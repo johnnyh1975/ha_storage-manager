@@ -7,6 +7,7 @@ import { HealthSection } from "./health-section.js";
 import { styles } from "./styles.js";
 import "./components/sm-dialog.js";
 import "./components/sm-detail-sheet.js";
+import "./components/sm-facets.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale } from "./i18n.js";
@@ -79,6 +80,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     _includePlan: { state: true },
     _facets: { state: true },
     _facetsOpen: { state: true },
+    _folder: { state: true },
     _overview: { state: true },
     _entities: { state: true },
     _backups: { state: true },
@@ -1120,7 +1122,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
 
       ${this._renderAddons()}
 
-      <sm-folder-explorer .host=${this} .busy=${this._working}></sm-folder-explorer>
+      <sm-folder-explorer .host=${this} .busy=${this._working} .folder=${this._folder}></sm-folder-explorer>
 
       ${scan.large_files.length
         ? html`<div class="card"><h2>${t("files_large")}</h2>

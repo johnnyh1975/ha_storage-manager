@@ -5,6 +5,8 @@
 // Read-only; the scans and the kept results live in the backend. While a
 // scan runs, the roots are asked every second for its progress, also when it
 // was started elsewhere. `busy` is the panel's running action: one at a time.
+// `folder`, the folder on show, is kept by the panel (its `_folder`): it stays
+// open when the tab is left, and a scan that ends meanwhile still lands there.
 import { html, nothing, svg } from "lit";
 import { LightElement } from "./light-element.js";
 import { bytes, number, dateTime } from "../format.js";
@@ -15,7 +17,7 @@ export class SmFolderExplorer extends LightElement {
   static properties = {
     busy: { attribute: false },
     _folders: { state: true },
-    _folder: { state: true },
+    folder: { attribute: false },
   };
 
   connectedCallback() {
@@ -36,7 +38,8 @@ export class SmFolderExplorer extends LightElement {
       this._folders = null;
     }
     // a scan started elsewhere (another tab, before a reload) is followed too
-    if (this._folders?.scanning && !this._scanPoll) {
+    // (not by a list that is no longer shown: it asks again when it is)
+    if (this._folders?.scanning && !this._scanPoll && this.isConnected) {
       this._scanPoll = setInterval(() => this._loadFolders(), 1000);
     } else if (!this._folders?.scanning && this._scanPoll && this.busy !== "folder_scan") {
       clearInterval(this._scanPoll);
@@ -50,7 +53,7 @@ export class SmFolderExplorer extends LightElement {
     clearInterval(this._scanPoll);
     this._scanPoll = setInterval(() => this._loadFolders(), 1000);
     try {
-      this._folder = await this.host._ws("folder_scan", { root });
+      this.host._folder = await this.host._ws("folder_scan", { root });
     } catch (err) {
       this.host._showToast(this.host._errorText(err));
     } finally {
@@ -71,7 +74,7 @@ export class SmFolderExplorer extends LightElement {
 
   async _browseFolder(path) {
     try {
-      this._folder = await this.host._ws("folder_browse", { root: this._folder.root, path });
+      this.host._folder = await this.host._ws("folder_browse", { root: this.folder.root, path });
     } catch (err) {
       this.host._showToast(this.host._errorText(err));
     }
@@ -81,14 +84,14 @@ export class SmFolderExplorer extends LightElement {
     const t = this.t;
     const roots = this._folders?.roots || [];
     if (!roots.length) return nothing;
-    const f = this._folder;
+    const f = this.folder;
     const busy = !!this.busy;
     return html`<div class="card">
       <h2 class="wrap">${t("explorer_title")}</h2>
       <p class="muted small" style="margin-top:0">${t("explorer_hint")}</p>
       <div class="explorer-roots">${roots.map(
         (r) => html`<button class=${f?.root === r.path ? "btn primary" : "btn"} ?disabled=${busy}
-          @click=${() => (r.scanned_at && f?.root !== r.path ? this.host._ws("folder_browse", { root: r.path, path: r.path }).then((x) => (this._folder = x)) : this._scanFolder(r.path))}>
+          @click=${() => (r.scanned_at && f?.root !== r.path ? this.host._ws("folder_browse", { root: r.path, path: r.path }).then((x) => (this.host._folder = x)) : this._scanFolder(r.path))}>
           ${this._rootLabel(r.path)}${r.size != null ? html` · ${bytes(r.size, this.lang)}` : nothing}</button>`
       )}</div>
       ${this.busy === "folder_scan" || this._folders?.scanning
