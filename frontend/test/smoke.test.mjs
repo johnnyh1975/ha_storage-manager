@@ -378,7 +378,10 @@ for (const lang of ["en", "de"]) {
           await tab(page, panel, "files");
           const status = panel.locator(".scan-progress [role=status]");
           await status.waitFor();
-          assert.ok((await status.textContent()).includes(lang === "de" ? "48.000" : "48,000"), "entries so far");
+          assert.ok((await panel.locator(".scan-progress").textContent()).includes(lang === "de" ? "48.000" : "48,000"), "entries so far");
+          await page.waitForTimeout(1200);
+          const polls = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/folder_roots")).length);
+          assert.ok(polls >= 2, "a scan running elsewhere is followed");
           await panel.locator(".scan-progress button").click();
           await page.waitForTimeout(100);
           assert.ok(await page.evaluate(() => window.__calls.some((c) => c.type.endsWith("/folder_scan_cancel"))), "cancel sent");

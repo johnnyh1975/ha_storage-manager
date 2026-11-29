@@ -37,19 +37,28 @@ FORBIDDEN = ("/proc", "/sys", "/dev", "/run")
 
 
 def invalid_folder(path: str) -> str | None:
-    """Why ``path`` can't be added as a folder to scan, or None (blocking)."""
+    """Why ``path`` can't be added as a folder to scan, or None (blocking).
+
+    The path is checked as the file system resolves it: ``..``, ``//`` and
+    links in any part of it lead to where they point, not past the check.
+    """
     if not path.startswith("/"):
         return "not_absolute"
-    candidate = Path(path)
-    if candidate == Path("/") or any(
-        candidate == Path(f) or Path(f) in candidate.parents for f in FORBIDDEN
+    resolved = Path(os.path.realpath(path))
+    if resolved == Path("/") or any(
+        resolved == Path(f) or Path(f) in resolved.parents for f in FORBIDDEN
     ):
         return "system"
-    if candidate.is_symlink():
+    if str(resolved) != os.path.normpath(path).replace("//", "/"):
         return "symlink"
-    if not candidate.is_dir():
+    if not resolved.is_dir():
         return "missing"
     return None
+
+
+def resolve(path: str) -> str:
+    """The folder as the file system resolves it (blocking)."""
+    return os.path.realpath(path)
 
 
 def roots(config_dir: str, extra: list[str] | tuple[str, ...] = ()) -> list[str]:
@@ -64,9 +73,8 @@ def roots(config_dir: str, extra: list[str] | tuple[str, ...] = ()) -> list[str]
         if path.is_dir() and not path.is_symlink() and str(path) not in found:
             found.append(str(path))
     for folder in extra:
-        normal = str(Path(folder))
-        if normal not in found and invalid_folder(normal) is None:
-            found.append(normal)
+        if invalid_folder(folder) is None and resolve(folder) not in found:
+            found.append(resolve(folder))
     return found
 
 

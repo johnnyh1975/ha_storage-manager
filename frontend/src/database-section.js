@@ -639,8 +639,11 @@ export const DatabaseSection = (Base) =>
               ${this._working === "include_plan" ? html`<span class="muted small"> ${t("include_working")}</span>` : nothing}`
           : html`
             ${p.uses_include ? html`<p class="small warn-text">${t("include_already")}</p>` : nothing}
+            ${p.conflicts && Object.keys(p.conflicts).length
+              ? html`<p class="small warn-text">${t("include_conflict", { list: [...(p.conflicts.domains || []), ...(p.conflicts.entity_globs || [])].join(", ") })}</p>`
+              : nothing}
             <p><b>${t("include_summary", { n: n(p.include), total: n(p.recorded) })}</b></p>
-            <p class="small">${t(p.by_reason.unknown ? "include_reasons" : "include_reasons_known", { used: n(p.by_reason.used), statistics: n(p.by_reason.statistics), unknown: n(p.by_reason.unknown) })}</p>
+            <p class="small">${t(p.by_reason.unknown ? "include_reasons" : "include_reasons_known", { used: n(p.by_reason.used), statistics: n(p.by_reason.statistics), unknown: n(p.by_reason.unknown) })}${p.by_reason.copy ? ` ${t("include_copies", { n: n(p.by_reason.copy) })}` : ""}</p>
             <label class="check-line small"><input type="checkbox" .checked=${live(p.keep_statistics)} ?disabled=${busy}
               @change=${(e) => this._loadInclude(e.target.checked)} />${t("include_keep_statistics")}</label>
             <p>${p.dropped
@@ -655,11 +658,12 @@ export const DatabaseSection = (Base) =>
                   </div>`)}</div>
                   ${p.dropped > p.biggest.length ? html`<p class="muted small">${t("include_more", { n: n(p.dropped - p.biggest.length) })}</p>` : nothing}`
               : nothing}
-            ${p.include
+            ${p.include && !(p.conflicts && Object.keys(p.conflicts).length)
               ? html`<h4>${t("include_before")}</h4>
                   <ul class="small include-notes">
                     <li>${t("include_note_new")}</li>
                     <li>${t("include_note_history")}</li>
+                    <li>${t("include_note_exclude")}</li>
                     <li>${t("include_note_unknown")}</li>
                     <li>${t("include_note_where")}</li>
                   </ul>

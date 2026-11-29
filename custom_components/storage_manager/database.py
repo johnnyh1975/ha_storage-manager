@@ -641,10 +641,12 @@ DAY_BUCKET = {
     "mysql": "FLOOR((s.last_updated_ts - :start) / 86400)",
     "postgresql": "FLOOR((s.last_updated_ts - :start) / 86400)",
 }
-HOUR_BUCKET = {
-    "sqlite": "CAST((s.last_updated_ts - :start) / 3600 AS INTEGER)",
-    "mysql": "FLOOR((s.last_updated_ts - :start) / 3600)",
-    "postgresql": "FLOOR((s.last_updated_ts - :start) / 3600)",
+# quarter hours since a start on a full quarter hour: each bucket lies within
+# one clock hour, also in time zones half an hour off UTC
+QUARTER_BUCKET = {
+    "sqlite": "CAST((s.last_updated_ts - :aligned) / 900 AS INTEGER)",
+    "mysql": "FLOOR((s.last_updated_ts - :aligned) / 900)",
+    "postgresql": "FLOOR((s.last_updated_ts - :aligned) / 900)",
 }
 DETAIL_DAYS = 14
 TOP_ATTRIBUTES = 8
@@ -658,6 +660,7 @@ def _entity_detail(hass: HomeAssistant, dialect: str, entity_id: str) -> dict[st
     start = now - DETAIL_DAYS * 86400
     daily = [0] * DETAIL_DAYS
     buckets: dict[int, int] = {}
+    aligned = start - start % activity.BUCKET
     attributes: list[dict[str, Any]] = []
     variants = 0
     blobs: list[str] = []
@@ -679,13 +682,13 @@ def _entity_detail(hass: HomeAssistant, dialect: str, entity_id: str) -> dict[st
                 index = int(day or 0)
                 if 0 <= index < DETAIL_DAYS:
                     daily[index] += int(count or 0)
-            hour = HOUR_BUCKET.get(dialect, HOUR_BUCKET["sqlite"])
+            quarter = QUARTER_BUCKET.get(dialect, QUARTER_BUCKET["sqlite"])
             per_hour = session.execute(
                 text(
-                    f"SELECT {hour} AS h, COUNT(*) FROM states s "  # noqa: S608 - constant expression
-                    "WHERE s.metadata_id = :m AND s.last_updated_ts >= :start GROUP BY h"
+                    f"SELECT {quarter} AS q, COUNT(*) FROM states s "  # noqa: S608 - constant expression
+                    "WHERE s.metadata_id = :m AND s.last_updated_ts >= :start GROUP BY q"
                 ),
-                {"m": metadata_id, "start": start},
+                {"m": metadata_id, "start": start, "aligned": aligned},
             )
             buckets = {int(h or 0): int(count or 0) for h, count in per_hour}
             variants = int(
@@ -722,7 +725,7 @@ def _entity_detail(hass: HomeAssistant, dialect: str, entity_id: str) -> dict[st
         "entity_id": entity_id,
         "daily": daily,
         "days": DETAIL_DAYS,
-        **activity.hours_of_day(buckets, start, dt_util.get_default_time_zone()),
+        **activity.hours_of_day(buckets, aligned, dt_util.get_default_time_zone()),
         "attribute_variants": variants,
         "attributes": attributes,
         "drivers": attribute_drivers(blobs) if metadata_id is not None else [],

@@ -14,13 +14,15 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from . import template_builder
+from . import recorder_config, template_builder
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -36,6 +38,8 @@ class LeanTemplates:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: store, hass and the package file come from it."""
         self._c = coordinator
+        # its own lock: the database lock is held for whole purges
+        self._lock = asyncio.Lock()
 
     def summary(self) -> dict[str, dict[str, Any]]:
         """The copies set up, by original entity (for the panel)."""
@@ -69,6 +73,37 @@ class LeanTemplates:
             return False
         return True
 
+    def adopt(self, package: dict[str, Any]) -> int:
+        """Take the copies back from the package file when the store was lost.
+
+        Without this the next write of the package would drop the copies
+        while their originals stay excluded: neither would be recorded.
+        """
+        data = self._c.store.data
+        found = template_builder.parse(package.get(recorder_config.TEMPLATE_KEY) or [])
+        for entity_id, entry in found.items():
+            data.lean_templates.setdefault(
+                entity_id,
+                {
+                    **entry,
+                    "created": None,
+                    "excluded_by_us": entity_id in data.excluded,
+                },
+            )
+        return len(found)
+
+    def _missing(self, blocks: list[dict[str, Any]]) -> list[str]:
+        """Unique ids of the copy that the template integration did not create."""
+        registry = er.async_get(self._c.hass)
+        return [
+            uid
+            for block in blocks
+            for kind, entities in block.items()
+            for entity in entities
+            if (uid := str(entity["unique_id"]))
+            and registry.async_get_entity_id(kind, TEMPLATE_DOMAIN, uid) is None
+        ]
+
     async def async_setup(
         self, entity_id: str, attributes: list[str], language: str | None = None
     ) -> dict[str, Any]:
@@ -76,14 +111,18 @@ class LeanTemplates:
         c = self._c
         if not c.packages.available:
             raise HomeAssistantError("packages_missing")
-        data = c.store.data
-        if entity_id in data.lean_templates:
-            raise HomeAssistantError("template_exists")
+        if (c.yaml_filters or {}).get("uses_include"):
+            # with an include list the exclusion has no effect and the copy
+            # would not be recorded unless added to the list by hand
+            raise HomeAssistantError("include_in_use")
         built = await c.async_attribute_template(entity_id, attributes, language)
-        if set(template_builder.unique_ids(built["blocks"])) & self._taken_unique_ids(entity_id):
-            raise HomeAssistantError("template_exists")
-        excluded_by_us = entity_id not in data.excluded
-        async with c.lock:
+        data = c.store.data
+        async with self._lock:
+            if entity_id in data.lean_templates or set(
+                template_builder.unique_ids(built["blocks"])
+            ) & self._taken_unique_ids(entity_id):
+                raise HomeAssistantError("template_exists")
+            excluded_by_us = entity_id not in data.excluded
             data.lean_templates[entity_id] = {
                 "attributes": list(attributes),
                 "blocks": built["blocks"],
@@ -95,7 +134,16 @@ class LeanTemplates:
                 data.excluded = sorted({*data.excluded, entity_id})
             c.store.schedule_save()
             await c.async_sync_package()  # packages are available: checked above
-        reloaded = await self._async_reload()
+            reloaded = await self._async_reload()
+            if reloaded and self._missing(built["blocks"]):
+                # Home Assistant refused the copy: take everything back
+                del data.lean_templates[entity_id]
+                if excluded_by_us:
+                    data.excluded = [e for e in data.excluded if e != entity_id]
+                c.store.schedule_save()
+                await c.async_sync_package()
+                await self._async_reload()
+                raise HomeAssistantError("template_invalid")
         c.store.log(
             "lean_template",
             0,
@@ -114,16 +162,16 @@ class LeanTemplates:
         """Take the copy out and record the original again (if we stopped it)."""
         c = self._c
         data = c.store.data
-        entry = data.lean_templates.get(entity_id)
-        if entry is None:
-            raise HomeAssistantError("template_unknown")
-        async with c.lock:
+        async with self._lock:
+            entry = data.lean_templates.get(entity_id)
+            if entry is None:
+                raise HomeAssistantError("template_unknown")
             del data.lean_templates[entity_id]
             if entry.get("excluded_by_us"):
                 data.excluded = [e for e in data.excluded if e != entity_id]
             c.store.schedule_save()
             written = await c.async_sync_package()
-        reloaded = await self._async_reload() if written else False
+            reloaded = await self._async_reload() if written else False
         c.store.log(
             "lean_template",
             0,

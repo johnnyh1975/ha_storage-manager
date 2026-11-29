@@ -292,6 +292,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data.filters = recorder_config.block_filters(self.package_at_start)
             data.settings = recorder_config.block_settings(self.package_at_start)
             data.package_written = dict(self.package_at_start)
+            self.lean_templates.adopt(self.package_at_start)
         data.excluded_written = recorder_config.block_entities(data.package_written)
         self.yaml_filters = recorder_config.summarize_filters(
             await recorder_config.async_yaml_recorder_config(self.hass)

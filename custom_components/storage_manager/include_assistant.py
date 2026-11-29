@@ -14,24 +14,29 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
+
+if TYPE_CHECKING:
+    from .coordinator import StorageCoordinator
 
 TOP = 10  # entities shown by name that would no longer be recorded
 
 REASON_USED = "used"
 REASON_STATISTICS = "statistics"
 REASON_UNKNOWN = "unknown"
+REASON_COPY = "copy"
 
 
-class _Rows(Protocol):
-    async def async_entity_rows(self) -> dict[str, Any]: ...
-
-
-def reason(row: dict[str, Any], has_statistics: bool, keep_statistics: bool) -> str | None:
+def reason(
+    row: dict[str, Any], has_statistics: bool, keep_statistics: bool, copy: bool = False
+) -> str | None:
     """Why an entity stays in the include list, or None when it would drop."""
     used = row.get("used")
+    if copy:
+        # a lean copy replaces an original that is no longer recorded
+        return REASON_COPY
     if used == "yes":
         return REASON_USED
     if has_statistics and keep_statistics:
@@ -53,6 +58,7 @@ def plan(
     with_statistics: set[str],
     *,
     keep_statistics: bool = True,
+    copies: set[str] | None = None,
 ) -> dict[str, Any]:
     """Split the recorded entities into kept and dropped (pure function).
 
@@ -60,14 +66,19 @@ def plan(
     entities that are excluded already stay as they are either way.
     """
     kept: list[str] = []
-    by_reason = {REASON_USED: 0, REASON_STATISTICS: 0, REASON_UNKNOWN: 0}
+    by_reason = {REASON_USED: 0, REASON_STATISTICS: 0, REASON_UNKNOWN: 0, REASON_COPY: 0}
     dropped: list[dict[str, Any]] = []
     rows_24h_total = 0
     for row in rows:
         if row.get("orphan") or not row.get("recorded"):
             continue
         rows_24h_total += int(row.get("rows_24h") or 0)
-        why = reason(row, row["entity_id"] in with_statistics, keep_statistics)
+        why = reason(
+            row,
+            row["entity_id"] in with_statistics,
+            keep_statistics,
+            row["entity_id"] in (copies or set()),
+        )
         if why is None:
             dropped.append(row)
             continue
@@ -108,13 +119,39 @@ def statistics_entities(hass: HomeAssistant) -> set[str]:
     }
 
 
+def conflicts(*filters: dict[str, Any]) -> dict[str, list[str]]:
+    """Excluded domains and patterns: with them, an include list barely matters.
+
+    Home Assistant's recorder filter with entity includes and domain or
+    pattern excludes records every entity outside those domains and patterns
+    (case 5 of ``entityfilter``): the include list only lets single entities
+    back in.
+    """
+    found: dict[str, set[str]] = {"domains": set(), "entity_globs": set()}
+    for block in filters:
+        for key, values in found.items():
+            values.update(str(v) for v in block.get(key) or [])
+    return {key: sorted(values) for key, values in found.items() if values}
+
+
 async def async_plan(
-    hass: HomeAssistant, coordinator: _Rows, *, keep_statistics: bool = True
+    hass: HomeAssistant, coordinator: StorageCoordinator, *, keep_statistics: bool = True
 ) -> dict[str, Any]:
     """The include plan for the running instance."""
     listing = await coordinator.async_entity_rows()
-    result = plan(listing["rows"], statistics_entities(hass), keep_statistics=keep_statistics)
+    copies = {
+        entity_id
+        for entry in coordinator.lean_templates.summary().values()
+        for entity_id in entry["entity_ids"]
+    }
+    result = plan(
+        listing["rows"],
+        statistics_entities(hass),
+        keep_statistics=keep_statistics,
+        copies=copies,
+    )
     filters = listing.get("yaml_filters") or {}
     result["uses_include"] = bool(filters.get("uses_include"))
+    result["conflicts"] = conflicts(filters.get("exclude") or {}, coordinator.store.data.filters)
     result["analysis_at"] = listing.get("analysis_at")
     return result

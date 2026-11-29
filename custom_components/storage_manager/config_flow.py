@@ -128,8 +128,11 @@ class StorageManagerOptionsFlow(OptionsFlow):
                     errors[CONF_EXTRA_FOLDERS] = f"folder_{reason}"
                     break
             if not errors:
+                resolved = [
+                    await self.hass.async_add_executor_job(explorer.resolve, f) for f in folders
+                ]
                 return self.async_create_entry(
-                    data=_clean({**user_input, CONF_EXTRA_FOLDERS: sorted(set(folders))})
+                    data=_clean({**user_input, CONF_EXTRA_FOLDERS: sorted(set(resolved))})
                 )
         return self.async_show_form(
             step_id="init",

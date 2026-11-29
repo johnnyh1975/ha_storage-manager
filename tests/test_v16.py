@@ -15,12 +15,19 @@ from zoneinfo import ZoneInfo
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.recorder import get_instance, session_scope
 import pytest
+from pytest_homeassistant_custom_component.components.recorder.common import (
+    async_wait_recording_done,
+)
+from sqlalchemy import text
 import yaml
 
 from custom_components.storage_manager import (
     activity,
     addons,
+    database,
     explorer,
     folder_explorer,
     include_assistant,
@@ -50,7 +57,12 @@ BREAKDOWN = _node(
         _node(
             "apps_data",
             300,
-            [_node("core_mariadb", 200), _node("a0_grafana", 60), _node("gone_addon", 40)],
+            [
+                _node("core_mariadb", 200),
+                _node("a0_grafana", 60),
+                _node("gone_addon", 40),
+                _node("core_broken", 5),
+            ],
         ),
         _node("apps_config", 30, [_node("a0_grafana", 20), _node("core_mariadb", 10)]),
     ],
@@ -78,6 +90,13 @@ INSTALLED = [
         "version": "9",
         "update_available": False,
     },
+    {
+        "slug": "core_broken",
+        "name": "Broken",
+        "state": "error",
+        "version": "1",
+        "update_available": False,
+    },
 ]
 
 
@@ -88,11 +107,12 @@ def test_sizes_per_addon() -> None:
     assert [(a["slug"], a["data"], a["config"], a["total"]) for a in result["items"]] == [
         ("core_mariadb", 200, 10, 210),
         ("a0_grafana", 60, 20, 80),
+        ("core_broken", 5, 0, 5),
         ("core_ssh", 0, 0, 0),
     ]
     assert result["leftovers"] == [{"slug": "gone_addon", "data": 40, "config": 0, "total": 40}]
-    assert result["total"] == 290 and result["leftover_bytes"] == 40
-    assert result["stopped_bytes"] == 80
+    assert result["total"] == 295 and result["leftover_bytes"] == 40
+    assert result["stopped_bytes"] == 80, "an add-on in error is not counted as stopped"
     assert result["measured"] is True
     assert addons.names(INSTALLED)["a0_grafana"] == "Grafana"
 
@@ -175,8 +195,8 @@ def test_busiest_hour_in_local_time() -> None:
     # every day 10 rows at 07:xx local time and 1 row at 13:xx, for 7 days
     buckets = {}
     for day in range(7):
-        buckets[day * 24 + 7] = 10
-        buckets[day * 24 + 13] = 1
+        buckets[day * 96 + 7 * 4] = 10
+        buckets[day * 96 + 13 * 4 + 3] = 1
     result = activity.hours_of_day(buckets, start, BERLIN)
     assert result["hourly"][7] == 70 and result["hourly"][13] == 7
     assert sum(result["hourly"]) == 77
@@ -189,7 +209,7 @@ def test_busiest_hour_across_daylight_saving() -> None:
     """After the clocks go back, the same UTC hour shows one hour earlier."""
     start = datetime(2026, 10, 23, 22, 0, tzinfo=UTC).timestamp()  # 24 Oct 00:00 local, summer time
     # 06:30 UTC is 08:30 local on 24 Oct (UTC+2) and 07:30 on 26 Oct (UTC+1)
-    buckets = {8: 30, 8 + 48: 30}
+    buckets = {8 * 4 + 2: 30, (8 + 48) * 4 + 2: 30}
     result = activity.hours_of_day(buckets, start, BERLIN)
     assert result["hourly"][8] == 30 and result["hourly"][7] == 30
 
@@ -197,10 +217,10 @@ def test_busiest_hour_across_daylight_saving() -> None:
 def test_busiest_hour_needs_a_peak() -> None:
     """An even spread, too few rows or nothing at all name no busiest hour."""
     start = 0.0
-    even = activity.hours_of_day({h: 10 for h in range(48)}, start, UTC)
-    assert even["busiest_hour"] is None and sum(even["hourly"]) == 480
+    even = activity.hours_of_day({q: 10 for q in range(96)}, start, UTC)
+    assert even["busiest_hour"] is None and sum(even["hourly"]) == 960
     assert even["busiest_none"] == "even"
-    few = activity.hours_of_day({3: 5}, start, UTC)
+    few = activity.hours_of_day({12: 5}, start, UTC)
     assert few["busiest_hour"] is None and few["hourly"][3] == 5
     assert few["busiest_none"] == "few_rows"
     empty = activity.hours_of_day({}, start, UTC)
@@ -243,7 +263,7 @@ def test_include_plan_keeps_what_is_needed() -> None:
     result = include_assistant.plan(ROWS, {"sensor.energy_total"})
     assert result["recorded"] == 6, "orphans and excluded entities don't count"
     assert result["include"] == 4
-    assert result["by_reason"] == {"used": 1, "statistics": 1, "unknown": 2}
+    assert result["by_reason"] == {"used": 1, "statistics": 1, "unknown": 2, "copy": 0}
     assert result["dropped"] == 2
     assert [b["entity_id"] for b in result["biggest"]] == ["sensor.rssi", "light.hall"]
     assert result["dropped_rows_24h"] == 430
@@ -268,6 +288,9 @@ def test_include_plan_without_statistics() -> None:
     assert "sensor.energy_total" not in result["yaml"]
     # a used entity with statistics counts as used
     assert include_assistant.reason(ROWS[0], True, True) == "used"
+    # a lean copy stays even though nothing uses it yet
+    copied = include_assistant.plan(ROWS, set(), copies={"light.hall"})
+    assert "light.hall" in copied["yaml"] and copied["by_reason"]["copy"] == 1
     empty = include_assistant.plan([], set())
     assert empty["yaml"] == "" and empty["dropped_share"] == 0.0 and empty["biggest"] == []
 
@@ -279,7 +302,16 @@ async def test_include_plan_command(hass: HomeAssistant, hass_ws_client) -> None
     hass.states.async_set("sensor.plain", "1")
     found = include_assistant.statistics_entities(hass)
     assert "sensor.energy_total" in found and "sensor.plain" not in found
-    listing = {"rows": ROWS, "yaml_filters": {"uses_include": True}, "analysis_at": 123.0}
+    listing = {
+        "rows": ROWS,
+        "yaml_filters": {"uses_include": True, "exclude": {"domains": ["media_player"]}},
+        "analysis_at": 123.0,
+    }
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    coordinator.store.data.filters = {
+        "entity_globs": ["sensor.*_rssi"],
+        "domains": ["media_player"],
+    }
     with patch.object(
         coord_mod.StorageCoordinator, "async_entity_rows", AsyncMock(return_value=listing)
     ):
@@ -294,6 +326,10 @@ async def test_include_plan_command(hass: HomeAssistant, hass_ws_client) -> None
     assert msg["result"]["include"] == 4
     assert msg["result"]["uses_include"] is True
     assert msg["result"]["analysis_at"] == 123.0
+    assert msg["result"]["conflicts"] == {
+        "domains": ["media_player"],
+        "entity_globs": ["sensor.*_rssi"],
+    }
     assert off["result"]["include"] == 3
 
 
@@ -305,6 +341,24 @@ def _packages(hass: HomeAssistant) -> Path:
         PACKAGES_YAML, encoding="utf-8"
     )
     return Path(hass.config.config_dir) / "packages" / PACKAGE_FILE
+
+
+def _template_reload(hass: HomeAssistant, coordinator, *, create: bool = True) -> list[ServiceCall]:
+    """A template reload that registers the copies in the package, as Home Assistant does."""
+    calls: list[ServiceCall] = []
+
+    async def _reload(call: ServiceCall) -> None:
+        calls.append(call)
+        if not create:
+            return
+        registry = er.async_get(hass)
+        for block in coordinator.recorder_settings.desired_block().get("template") or []:
+            for kind, entities in block.items():
+                for entity in entities:
+                    registry.async_get_or_create(kind, "template", entity["unique_id"])
+
+    hass.services.async_register("template", "reload", _reload)
+    return calls
 
 
 def _weather(hass: HomeAssistant) -> None:
@@ -326,12 +380,7 @@ async def test_lean_template_set_up_and_removed(hass: HomeAssistant, hass_ws_cli
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     _weather(hass)
-    reloads: list[ServiceCall] = []
-
-    async def _reload(call: ServiceCall) -> None:
-        reloads.append(call)
-
-    hass.services.async_register("template", "reload", _reload)
+    reloads = _template_reload(hass, coordinator)
     client = await hass_ws_client(hass)
     await client.send_json(
         {
@@ -516,6 +565,13 @@ def test_custom_folders(tmp_path) -> None:
     assert explorer.invalid_folder("/proc/self") == "system"
     assert explorer.invalid_folder(str(link)) == "symlink"
     assert explorer.invalid_folder(str(tmp_path / "nope")) == "missing"
+    # .. and // lead where the file system goes, not past the check
+    assert explorer.invalid_folder(f"{tmp_path}{'/..' * 30}/proc") == "system"
+    assert explorer.invalid_folder("//proc") == "system"
+    assert explorer.invalid_folder(f"{extra}/..//drive") is None
+    inner = extra / "inner"
+    inner.mkdir()
+    assert explorer.invalid_folder(f"{link}/inner") == "symlink", "a link in a parent folder"
     found = explorer.roots(str(config), [str(extra), str(link), "/proc", str(config)])
     assert found[0] == str(config)
     assert str(extra) in found and str(link) not in found and "/proc" not in found
@@ -589,3 +645,162 @@ async def test_options_take_extra_folders(hass: HomeAssistant, tmp_path) -> None
     roots = await entry.runtime_data.async_folder_roots()
     custom = [r for r in roots["roots"] if r["custom"]]
     assert [r["path"] for r in custom] == [str(drive)]
+
+
+async def test_lean_template_refused_by_home_assistant_is_taken_back(hass: HomeAssistant) -> None:
+    """When the reload creates no entity, the copy and the exclusion are taken back."""
+    package = _packages(hass)
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    _weather(hass)
+    calls = _template_reload(hass, coordinator, create=False)
+    with pytest.raises(HomeAssistantError, match="template_invalid"):
+        await coordinator.lean_templates.async_setup("sensor.weather", [])
+    assert len(calls) == 2, "reloaded again without the copy"
+    assert coordinator.store.data.lean_templates == {}
+    assert "sensor.weather" not in coordinator.store.data.excluded
+    assert not package.exists()
+
+
+async def test_lean_template_refused_with_an_include_list(hass: HomeAssistant) -> None:
+    """With recorder include, an exclusion has no effect: no copy is set up."""
+    _packages(hass)
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    _weather(hass)
+    coordinator.yaml_filters = {"uses_include": True}
+    with pytest.raises(HomeAssistantError, match="include_in_use"):
+        await coordinator.lean_templates.async_setup("sensor.weather", [])
+
+
+def test_template_classes_template_entities_accept() -> None:
+    """Device and state classes a template sensor rejects are left out."""
+    tv = template_builder.build(
+        "media_player.tv",
+        name="TV",
+        attributes={"device_class": "tv", "state_class": "nonsense", "unit_of_measurement": "W"},
+        extra=[],
+        language="en",
+    )["blocks"][0]["sensor"][0]
+    assert "device_class" not in tv and "state_class" not in tv
+    assert tv["unit_of_measurement"] == "W"
+    power = template_builder.build(
+        "sensor.power",
+        name="Power",
+        attributes={"device_class": "power", "state_class": "measurement"},
+        extra=[],
+        language="en",
+    )["blocks"][0]["sensor"][0]
+    assert power["device_class"] == "power" and power["state_class"] == "measurement"
+    door = template_builder.build(
+        "binary_sensor.door",
+        name="Door",
+        attributes={"device_class": "garage"},
+        extra=[],
+        language="en",
+    )["blocks"][0]["binary_sensor"][0]
+    assert "device_class" not in door
+
+
+def test_template_copies_are_read_back() -> None:
+    """Blocks in a package are grouped by their original again; foreign entities stay out."""
+    weather = template_builder.build(
+        "sensor.we'ird", name="W", attributes={}, extra=["a'b"], language="en"
+    )["blocks"]
+    door = template_builder.build(
+        "binary_sensor.door", name="Door", attributes={}, extra=["battery"], language="en"
+    )["blocks"]
+    foreign = [{"sensor": [{"name": "Own", "state": "1"}, {"unique_id": "storage_manager_x"}]}, "x"]
+    found = template_builder.parse([*weather, *door, *foreign])
+    assert set(found) == {"sensor.we'ird", "binary_sensor.door"}
+    assert found["sensor.we'ird"]["blocks"] == weather
+    assert found["sensor.we'ird"]["attributes"] == ["a'b"]
+    assert found["binary_sensor.door"]["entity_ids"] == [
+        "sensor.door_battery",
+        "binary_sensor.door_history",
+    ]
+
+
+async def test_lost_store_adopts_the_copies(hass: HomeAssistant) -> None:
+    """A package with copies but no store: the copies are taken over, not dropped."""
+    package = _packages(hass)
+    blocks = template_builder.build(
+        "sensor.weather", name="Weather", attributes={}, extra=[], language="en"
+    )["blocks"]
+    block = recorder_config.build_block(["sensor.weather"], {}, {}, None, blocks)
+    package.parent.mkdir(parents=True, exist_ok=True)
+    package.write_text(recorder_config.render_package(block, "include_dir_named"), encoding="utf-8")
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    adopted = coordinator.store.data.lean_templates["sensor.weather"]
+    assert adopted["blocks"] == blocks and adopted["excluded_by_us"] is True
+    # the next write keeps them
+    await coordinator.async_apply_settings(settings={})
+    assert yaml.safe_load(package.read_text(encoding="utf-8"))["template"] == blocks
+
+
+async def _rows_at(hass: HomeAssistant, entity_id: str, when: datetime, n: int) -> None:
+    """``n`` recorded rows of ``entity_id``, all moved to ``when``."""
+    for i in range(n):
+        hass.states.async_set(entity_id, str(i))
+    await async_wait_recording_done(hass)
+    instance = get_instance(hass)
+
+    def _move() -> None:
+        with session_scope(session=instance.get_session()) as session:
+            session.execute(
+                text(
+                    "UPDATE states SET last_updated_ts = :ts WHERE metadata_id = "
+                    "(SELECT metadata_id FROM states_meta WHERE entity_id = :e)"
+                ),
+                {"ts": when.timestamp(), "e": entity_id},
+            )
+
+    await instance.async_add_executor_job(_move)
+
+
+@pytest.mark.parametrize(
+    ("zone", "local", "hour"),
+    [("Europe/Berlin", (7, 5), 7), ("Asia/Kolkata", (7, 40), 7), ("Asia/Kolkata", (8, 5), 8)],
+)
+async def test_busiest_hour_from_the_database(hass: HomeAssistant, zone, local, hour) -> None:
+    """Rows land on the hour the clock showed, whatever minute the 14 days start at."""
+    await hass.config.async_set_time_zone(zone)
+    await setup_entry(hass)
+    tz = ZoneInfo(zone)
+    now = datetime(2026, 11, 20, 12, 10, 17, tzinfo=tz)  # not on a full hour or quarter
+    when = datetime(2026, 11, 19, *local, tzinfo=tz)
+    await _rows_at(hass, "sensor.clocked", when, 60)
+    with patch.object(database.time, "time", return_value=now.timestamp()):
+        detail = await database.async_entity_detail(hass, "sensor.clocked")
+    assert detail["hourly"][hour] == 60
+    assert detail["busiest_hour"] == hour
+
+
+async def test_cancelled_scan_keeps_the_complete_one(hass: HomeAssistant, monkeypatch) -> None:
+    """A cancelled scan is shown but doesn't replace the kept complete scan; removed folders go."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    config = hass.config.config_dir
+    _folders(Path(config), 4)
+    first = await coordinator.async_folder_scan(config)
+    kept = coordinator.folders._kept[config]  # noqa: SLF001
+    real = explorer.scan
+
+    def _cancelled(root, **kwargs):
+        stop = threading.Event()
+        stop.set()
+        monkeypatch.setattr(explorer, "PROGRESS_EVERY", 1)
+        return real(root, progress=kwargs.get("progress"), cancel=stop)
+
+    monkeypatch.setattr(explorer, "scan", _cancelled)
+    cut = await coordinator.async_folder_scan(config)
+    assert cut["cancelled"] is True
+    assert coordinator.folders._kept[config] is kept  # noqa: SLF001
+    assert first["size"] == kept["dirs"][config]["size"]
+    with pytest.raises(HomeAssistantError, match="folder_not_allowed"):
+        await coordinator.async_folder_browse("/etc", "/etc")
+    # a scan of a folder that is no longer allowed is forgotten
+    coordinator.folders._kept["/gone"] = kept  # noqa: SLF001
+    await coordinator.async_folder_roots()
+    assert "/gone" not in coordinator.folders._kept  # noqa: SLF001

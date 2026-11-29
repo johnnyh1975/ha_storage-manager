@@ -424,6 +424,13 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     } catch (err) {
       this._folders = null;
     }
+    // a scan started elsewhere (another tab, before a reload) is followed too
+    if (this._folders?.scanning && !this._scanPoll) {
+      this._scanPoll = setInterval(() => this._loadFolders(), 1000);
+    } else if (!this._folders?.scanning && this._scanPoll && this._working !== "folder_scan") {
+      clearInterval(this._scanPoll);
+      this._scanPoll = undefined;
+    }
   }
 
   async _scanFolder(root) {
@@ -1222,9 +1229,10 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       )}</div>
       ${this._working === "folder_scan" || this._folders?.scanning
         ? html`<div class="row scan-progress">
-            <span class="muted" role="status">${this._folders?.progress?.items
-              ? t("explorer_scanning_n", { n: number(this._folders.progress.items, this.lang), path: this._rootLabel(this._folders.progress.root) })
-              : t("explorer_scanning")}</span>
+            <span class="muted" role="status">${t("explorer_scanning")}</span>
+            ${this._folders?.progress?.items
+              ? html`<span class="muted" aria-hidden="true">${t("explorer_scanning_n", { n: number(this._folders.progress.items, this.lang), path: this._rootLabel(this._folders.progress.root) })}</span>`
+              : nothing}
             <button class="btn" @click=${() => this._cancelScan()}>${t("explorer_cancel")}</button>
           </div>`
         : nothing}

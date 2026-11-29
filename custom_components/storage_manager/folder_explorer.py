@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -35,16 +36,21 @@ class FolderExplorer:
         self._scans: dict[str, dict[str, Any]] = {}
         self._kept: dict[str, dict[str, Any]] = {}
         self._loaded = False
+        self._load_lock = asyncio.Lock()
         self.scanning: str | None = None
         self._progress: dict[str, Any] | None = None
         self._cancel = threading.Event()
 
     async def _async_load(self) -> None:
-        if self._loaded:
-            return
-        self._loaded = True
-        self._store = _store(self._c.hass)
-        stored = await self._store.async_load() or {}
+        async with self._load_lock:
+            if self._loaded:
+                return
+            self._store = _store(self._c.hass)
+            stored = await self._store.async_load() or {}
+            self._adopt(stored)
+            self._loaded = True
+
+    def _adopt(self, stored: Any) -> None:
         scans = stored.get("scans") if isinstance(stored, dict) else None
         if isinstance(scans, dict):
             self._kept = {
@@ -64,6 +70,12 @@ class FolderExplorer:
         await self._async_load()
         found = await self._async_allowed()
         extra = set(self._c.options.get(CONF_EXTRA_FOLDERS) or [])
+        gone = set(self._kept) - set(found)
+        if gone:  # a folder taken out of the options: forget its scan
+            for root in gone:
+                self._kept.pop(root, None)
+                self._scans.pop(root, None)
+            self._save()
         return {
             "roots": [
                 {
@@ -104,10 +116,15 @@ class FolderExplorer:
             self.scanning = None
             self._progress = None
         self._scans[root] = result
-        self._kept[root] = await self._c.hass.async_add_executor_job(explorer.compact, result)
-        if self._store is not None:  # loaded at the start of the scan
-            self._store.async_delay_save(lambda: {"scans": self._kept}, SAVE_DELAY)
+        if not result.get("cancelled") or root not in self._kept:
+            # a cancelled scan is shown, but doesn't replace a complete one kept
+            self._kept[root] = await self._c.hass.async_add_executor_job(explorer.compact, result)
+            self._save()
         return explorer.browse(result, root)
+
+    def _save(self) -> None:
+        if self._store is not None:  # set by the load before every change
+            self._store.async_delay_save(lambda: {"scans": self._kept}, SAVE_DELAY)
 
     def cancel(self) -> dict[str, Any]:
         """Stop the running scan; it returns what it has seen so far."""
@@ -119,6 +136,8 @@ class FolderExplorer:
     async def async_browse(self, root: str, path: str) -> dict[str, Any]:
         """A folder of the last scan of ``root``; only folders the scan kept."""
         await self._async_load()
+        if root not in await self._async_allowed():
+            raise HomeAssistantError("folder_not_allowed")
         result = self._scans.get(root)
         if result is None:
             raise HomeAssistantError("folder_not_scanned")

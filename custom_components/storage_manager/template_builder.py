@@ -11,8 +11,11 @@ stop recording the original. This module builds that YAML.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
+from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.util import slugify
 import yaml
 
@@ -21,6 +24,11 @@ BINARY_DOMAINS = frozenset(
     {"binary_sensor", "switch", "light", "fan", "input_boolean", "automation", "siren"}
 )
 UNIQUE_PREFIX = "storage_manager"
+SENSOR_DEVICE_CLASSES = frozenset(str(c) for c in SensorDeviceClass)
+SENSOR_STATE_CLASSES = frozenset(str(c) for c in SensorStateClass)
+BINARY_DEVICE_CLASSES = frozenset(str(c) for c in BinarySensorDeviceClass)
+_SOURCE = re.compile(r"(?:has_value|states|is_state)\('((?:[^'\\]|\\.)+)'")
+_ATTRIBUTE = re.compile(r"state_attr\('((?:[^'\\]|\\.)+)', '((?:[^'\\]|\\.)+)'\)")
 SUFFIX = {"de": "Verlauf", "en": "history"}
 
 
@@ -68,14 +76,20 @@ def build(
         "name": main_name,
         "unique_id": f"{UNIQUE_PREFIX}_{object_id}_state",
     }
+    # only classes a template entity accepts: an invalid one (a media player's
+    # "tv", a cover's "garage") makes Home Assistant drop the whole block
+    device_class = attributes.get("device_class")
     if binary:
-        if attributes.get("device_class") and domain == "binary_sensor":
-            main["device_class"] = attributes["device_class"]
+        if domain == "binary_sensor" and device_class in BINARY_DEVICE_CLASSES:
+            main["device_class"] = device_class
         main["state"] = f"{{{{ is_state('{source}', 'on') }}}}"
     else:
-        for key in ("unit_of_measurement", "device_class", "state_class"):
-            if attributes.get(key):
-                main[key] = attributes[key]
+        if attributes.get("unit_of_measurement"):
+            main["unit_of_measurement"] = attributes["unit_of_measurement"]
+        if device_class in SENSOR_DEVICE_CLASSES:
+            main["device_class"] = device_class
+        if attributes.get("state_class") in SENSOR_STATE_CLASSES:
+            main["state_class"] = attributes["state_class"]
         main["state"] = f"{{{{ states('{source}') }}}}"
     main["availability"] = f"{{{{ has_value('{source}') }}}}"
     sensors: list[dict[str, Any]] = []
@@ -123,3 +137,45 @@ def unique_ids(blocks: list[dict[str, Any]]) -> list[str]:
         for entity in entities
         if "unique_id" in entity
     ]
+
+
+def _unquote(value: str) -> str:
+    return value.replace("\\'", "'").replace("\\\\", "\\")
+
+
+def parse(blocks: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Group template blocks written by Storage Manager by their original entity.
+
+    The inverse of ``build`` for a package file whose store was lost: the
+    original is read from the templates (``has_value('…')``, ``state_attr('…',
+    '…')``). Entities that are not Storage Manager's copies are left out.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        for kind, entities in block.items():
+            for entity in entities if isinstance(entities, list) else []:
+                if not isinstance(entity, dict) or not str(entity.get("unique_id", "")).startswith(
+                    f"{UNIQUE_PREFIX}_"
+                ):
+                    continue
+                text = f"{entity.get('state', '')} {entity.get('availability', '')}"
+                attribute = _ATTRIBUTE.search(text)
+                match = attribute or _SOURCE.search(text)
+                if match is None:
+                    continue
+                source = _unquote(match.group(1))
+                entry = out.setdefault(
+                    source, {"blocks": [], "attributes": [], "entity_ids": [], "_by_kind": {}}
+                )
+                if kind not in entry["_by_kind"]:
+                    entry["_by_kind"][kind] = []
+                    entry["blocks"].append({kind: entry["_by_kind"][kind]})
+                entry["_by_kind"][kind].append(entity)
+                if attribute is not None:
+                    entry["attributes"].append(_unquote(attribute.group(2)))
+                entry["entity_ids"].append(f"{kind}.{_slug(str(entity.get('name', '')))}")
+    for entry in out.values():
+        del entry["_by_kind"]
+    return out

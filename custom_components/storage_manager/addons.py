@@ -96,5 +96,6 @@ def sizes(
         "leftovers": leftovers,
         "total": sum(a["total"] for a in items),
         "leftover_bytes": sum(a["total"] for a in leftovers),
-        "stopped_bytes": sum(a["total"] for a in items if a["state"] != "started"),
+        # only add-ons the user stopped: one in "error" or "unknown" is not a candidate to remove
+        "stopped_bytes": sum(a["total"] for a in items if a["state"] == "stopped"),
     }
