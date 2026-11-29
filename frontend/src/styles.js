@@ -700,6 +700,7 @@ export const styles = css`
   .explorer-row .bar { height: 6px; background: var(--divider-color, #e0e0e0); border-radius: 3px; overflow: hidden; }
   .explorer-row .bar span { display: block; height: 100%; background: var(--primary-color, #03a9f4); }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .scan-progress { gap: 12px; flex-wrap: wrap; margin: 8px 0; }
   .addon-row { display: grid; grid-template-columns: minmax(0, 1fr) 30% 80px; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--divider-color, #e0e0e0); }
   .addon-row:last-child { border-bottom: 0; }
   .addon-row .addon-name { overflow-wrap: anywhere; }

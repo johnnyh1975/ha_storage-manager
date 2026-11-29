@@ -167,6 +167,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     this.removeEventListener("keydown", this._keyListener);
     this._unsubscribe?.then((unsub) => unsub()).catch(() => {});
     this._unsubscribe = undefined;
+    clearInterval(this._scanPoll);
   }
 
   updated(changed) {
@@ -427,13 +428,26 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
 
   async _scanFolder(root) {
     this._working = "folder_scan";
+    // the scan answers when it is done; meanwhile the roots carry its progress
+    clearInterval(this._scanPoll);
+    this._scanPoll = setInterval(() => this._loadFolders(), 1000);
     try {
       this._folder = await this._ws("folder_scan", { root });
-      await this._loadFolders();
     } catch (err) {
       this._showToast(this._errorText(err));
     } finally {
+      clearInterval(this._scanPoll);
+      this._scanPoll = undefined;
       this._working = null;
+      await this._loadFolders();
+    }
+  }
+
+  async _cancelScan() {
+    try {
+      await this._ws("folder_scan_cancel");
+    } catch (err) {
+      this._showToast(this._errorText(err));
     }
   }
 
@@ -1206,7 +1220,14 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
           @click=${() => (r.scanned_at && f?.root !== r.path ? this._ws("folder_browse", { root: r.path, path: r.path }).then((x) => (this._folder = x)) : this._scanFolder(r.path))}>
           ${this._rootLabel(r.path)}${r.size != null ? html` · ${bytes(r.size, this.lang)}` : nothing}</button>`
       )}</div>
-      ${this._working === "folder_scan" ? html`<p class="muted">${t("explorer_scanning")}</p>` : nothing}
+      ${this._working === "folder_scan" || this._folders?.scanning
+        ? html`<div class="row scan-progress">
+            <span class="muted" role="status">${this._folders?.progress?.items
+              ? t("explorer_scanning_n", { n: number(this._folders.progress.items, this.lang), path: this._rootLabel(this._folders.progress.root) })
+              : t("explorer_scanning")}</span>
+            <button class="btn" @click=${() => this._cancelScan()}>${t("explorer_cancel")}</button>
+          </div>`
+        : nothing}
       ${f ? this._renderFolder(f) : nothing}
     </div>`;
   }
@@ -1233,7 +1254,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         }
       )}</div>
       <p class="muted small">${t("explorer_summary", { size: bytes(total, this.lang), files: number(f.files, this.lang), date: dateTime(f.scanned_at, this.lang) })}
-        ${f.partial ? html` <span class="warn-text">${t("explorer_partial", { n: number(f.items, this.lang) })}</span>` : nothing}
+        ${f.partial ? html` <span class="warn-text">${t(f.cancelled ? "explorer_cancelled" : "explorer_partial", { n: number(f.items, this.lang) })}</span>` : nothing}
         ${f.warnings ? html` · ${t("explorer_warnings", { n: f.warnings })}` : nothing}
         <button class="linklike" ?disabled=${!!this._working} @click=${() => this._scanFolder(f.root)}>${t("explorer_rescan")}</button></p>
       <div class="explorer">

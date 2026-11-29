@@ -27,7 +27,8 @@
           "targeted_backup": "Targeted backup with undo instead of a full backup",
           "nightly_run": "Nightly maintenance at 04:37",
           "update_interval": "Update interval",
-          "analysis_hour": "Daily database analysis at"
+          "analysis_hour": "Daily database analysis at",
+          "extra_folders": "More folders for the folder explorer"
         },
         "data_description": {
           "low_space_percent": "Create a repair issue when free space drops below this share.",
@@ -36,9 +37,16 @@
           "require_offsite": "Keep a local copy unless the same backup exists on another location (NAS, cloud).",
           "backup_before_delete": "Before history or statistics are deleted, a backup of Home Assistant with the database is created and verified. A backup with the database from the last six hours is reused.",
           "targeted_backup": "For orphaned history, statistics, dead entities and events, only the rows that are deleted are saved, and the history offers Undo. If that is not possible (too many rows, too little space), the full backup is created as before. The global purge always uses the full backup.",
-          "nightly_run": "Applies the retention tiers and the long-term statistics limits every night. Turn it off to run the action storage_manager.run_nightly from your own automation instead."
+          "nightly_run": "Applies the retention tiers and the long-term statistics limits every night. Turn it off to run the action storage_manager.run_nightly from your own automation instead.",
+          "extra_folders": "Absolute paths of folders the folder explorer may also scan, for example a mounted drive. Read-only: nothing in them is changed or deleted. System folders such as /proc are not allowed."
         }
       }
+    },
+    "error": {
+      "folder_not_absolute": "Enter absolute paths that start with /.",
+      "folder_system": "System folders (/, /proc, /sys, /dev, /run) can't be scanned.",
+      "folder_symlink": "That path is a symbolic link. Enter the folder it points to.",
+      "folder_missing": "That folder does not exist or is not visible to Home Assistant."
     }
   },
   "entity": {

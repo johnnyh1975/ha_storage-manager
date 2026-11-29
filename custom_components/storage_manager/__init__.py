@@ -17,7 +17,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from . import panel, recorder_config, repairs, services, websocket_api
+from . import folder_explorer, panel, recorder_config, repairs, services, websocket_api
 from .const import CONF_ANALYSIS_HOUR, CONF_NIGHTLY_RUN, DOMAIN
 from .coordinator import StorageCoordinator
 from .store import ManagerStore
@@ -120,3 +120,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
         await hass.async_add_executor_job(recorder_config.write_package, info, {})
     # both files: the settings and history, and the analysis
     await ManagerStore(hass).async_remove()
+    await folder_explorer.async_remove_store(hass)

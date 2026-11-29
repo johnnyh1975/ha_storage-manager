@@ -205,7 +205,11 @@ async def _folder_scan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> 
 
 
 async def _folder_browse(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return c.folder_browse(msg["root"], msg["path"])
+    return await c.async_folder_browse(msg["root"], msg["path"])
+
+
+async def _folder_scan_cancel(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return c.folders.cancel()
 
 
 async def _statistics_retention(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -459,6 +463,7 @@ def async_setup(hass: HomeAssistant) -> None:
         _writers,
     )
     _register(hass, {"type": f"{DOMAIN}/folder_roots"}, _folder_roots)
+    _register(hass, {"type": f"{DOMAIN}/folder_scan_cancel"}, _folder_scan_cancel)
     folder = vol.All(str, vol.Length(min=1, max=4096))
     _register(hass, {"type": f"{DOMAIN}/folder_scan", vol.Required("root"): folder}, _folder_scan)
     _register(

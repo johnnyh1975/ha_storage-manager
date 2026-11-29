@@ -78,9 +78,16 @@ const answers = {
     yaml: ["template:", "  - sensor:", "      - name: Weather forecast blob (history)", "        unique_id: storage_manager_weather_forecast_blob_state", "        state: '{{ states(sensor.weather_forecast_blob) }}'"].join(String.fromCharCode(10)),
     entity_ids: ["sensor.weather_forecast_blob_history"], blocks: [], switch: [], taken: [], packages: true,
   },
+  folder_scan_cancel: { cancelled: true },
   lean_template_setup: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, switch: [] },
   lean_template_remove: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, packages_missing: false },
 };
+// a folder scan that is running
+if (params.get("scanning")) {
+  const root = fixtures.folder_roots.roots[0].path;
+  fixtures.folder_roots.scanning = root;
+  fixtures.folder_roots.progress = { root, items: 48000, started: 0 };
+}
 // a lean copy set up earlier for the entity of the detail sheet
 if (params.get("lean")) {
   fixtures.overview.data.lean_templates = {

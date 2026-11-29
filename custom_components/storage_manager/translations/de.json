@@ -27,7 +27,8 @@
           "targeted_backup": "Gezielte Sicherung mit Rückgängig statt vollem Backup",
           "nightly_run": "Nächtliche Pflege um 04:37",
           "update_interval": "Aktualisierungsintervall",
-          "analysis_hour": "Tägliche Datenbankanalyse um"
+          "analysis_hour": "Tägliche Datenbankanalyse um",
+          "extra_folders": "Weitere Ordner für den Ordner-Explorer"
         },
         "data_description": {
           "low_space_percent": "Reparaturmeldung, wenn der freie Speicher unter diesen Anteil fällt.",
@@ -36,9 +37,16 @@
           "require_offsite": "Lokale Kopie behalten, solange dasselbe Backup nicht an einem anderen Ort (NAS, Cloud) liegt.",
           "backup_before_delete": "Bevor Verlauf oder Statistiken gelöscht werden, wird ein Backup von Home Assistant mit Datenbank erstellt und geprüft. Ein Backup mit Datenbank aus den letzten sechs Stunden wird wiederverwendet.",
           "targeted_backup": "Bei verwaisten Verläufen, Statistiken, toten Entitäten und Ereignissen werden nur die gelöschten Zeilen gesichert, und der Verlauf bietet „Rückgängig“. Geht das nicht (zu viele Zeilen, zu wenig Platz), wird wie bisher ein volles Backup erstellt. Der globale Purge nutzt immer das volle Backup.",
-          "nightly_run": "Wendet jede Nacht die Aufbewahrungsstufen und die Grenzen der Langzeitstatistik an. Ausschalten, um stattdessen die Aktion storage_manager.run_nightly aus einer eigenen Automation zu starten."
+          "nightly_run": "Wendet jede Nacht die Aufbewahrungsstufen und die Grenzen der Langzeitstatistik an. Ausschalten, um stattdessen die Aktion storage_manager.run_nightly aus einer eigenen Automation zu starten.",
+          "extra_folders": "Absolute Pfade von Ordnern, die der Ordner-Explorer zusätzlich durchsuchen darf, zum Beispiel ein eingebundenes Laufwerk. Nur lesend: Darin wird nichts geändert oder gelöscht. Systemordner wie /proc sind nicht erlaubt."
         }
       }
+    },
+    "error": {
+      "folder_not_absolute": "Gib absolute Pfade an, die mit / beginnen.",
+      "folder_system": "Systemordner (/, /proc, /sys, /dev, /run) können nicht durchsucht werden.",
+      "folder_symlink": "Der Pfad ist ein symbolischer Link. Gib den Ordner an, auf den er zeigt.",
+      "folder_missing": "Den Ordner gibt es nicht, oder Home Assistant sieht ihn nicht."
     }
   },
   "entity": {

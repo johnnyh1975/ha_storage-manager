@@ -37,7 +37,6 @@ from . import (
     advisor,
     database,
     disk,
-    explorer,
     files,
     health,
     logs,
@@ -71,6 +70,7 @@ from .const import (
     USAGE_MAX_AGE,
 )
 from .dead import DeadEntities
+from .folder_explorer import FolderExplorer
 from .lean_templates import LeanTemplates
 from .recorder_settings import RecorderSettings
 from .statistics_age import StatisticsAge
@@ -225,6 +225,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.statistics_age = StatisticsAge(self)
         self.recorder_settings = RecorderSettings(self)
         self.lean_templates = LeanTemplates(self)
+        self.folders = FolderExplorer(self)
         self.cleanup = CleanupService(self)
         super().__init__(
             hass,
@@ -256,8 +257,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._potential_key: tuple[Any, ...] | None = None
         self._unused: dict[str, int] | None = None
         self._unused_key: tuple[Any, ...] | None = None
-        self._scans: dict[str, dict[str, Any]] = {}
-        self._scanning: str | None = None
         self._analysis_control: database.AnalysisControl | None = None
         self.analysis_progress: dict[str, Any] | None = None
         self._progress_sent = 0.0
@@ -1022,48 +1021,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_folder_roots(self) -> dict[str, Any]:
         """Folders that may be scanned, with their last scan."""
-        found = await self.hass.async_add_executor_job(explorer.roots, self.hass.config.config_dir)
-        return {
-            "roots": [
-                {
-                    "path": root,
-                    "config": root == found[0],
-                    "scanned_at": (self._scans.get(root) or {}).get("scanned_at"),
-                    "size": ((self._scans.get(root) or {}).get("dirs") or {})
-                    .get(root, {})
-                    .get("size"),
-                }
-                for root in found
-            ],
-            "scanning": self._scanning,
-        }
+        return await self.folders.async_roots()
 
     async def async_folder_scan(self, root: str) -> dict[str, Any]:
         """Scan one of the allowed roots (read-only) and show its top level."""
-        allowed = await self.hass.async_add_executor_job(
-            explorer.roots, self.hass.config.config_dir
-        )
-        if root not in allowed:
-            raise HomeAssistantError("folder_not_allowed")
-        if self._scanning is not None:
-            raise HomeAssistantError("folder_scan_running")
-        self._scanning = root
-        try:
-            result: dict[str, Any] = await self.hass.async_add_executor_job(explorer.scan, root)
-        finally:
-            self._scanning = None
-        self._scans[root] = result
-        return explorer.browse(result, root)
+        return await self.folders.async_scan(root)
 
-    def folder_browse(self, root: str, path: str) -> dict[str, Any]:
+    async def async_folder_browse(self, root: str, path: str) -> dict[str, Any]:
         """A folder of the last scan of ``root``; only folders the scan saw."""
-        result = self._scans.get(root)
-        if result is None:
-            raise HomeAssistantError("folder_not_scanned")
-        try:
-            return explorer.browse(result, path)
-        except KeyError as err:
-            raise HomeAssistantError("folder_unknown") from err
+        return await self.folders.async_browse(root, path)
 
     def known_entities(self) -> set[str]:
         known = set(self.hass.states.async_entity_ids())

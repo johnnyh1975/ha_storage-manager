@@ -372,6 +372,23 @@ for (const lang of ["en", "de"]) {
         }
       });
 
+      test("a running folder scan shows its progress and can be cancelled", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport, "&scanning=1");
+        try {
+          await tab(page, panel, "files");
+          const status = panel.locator(".scan-progress [role=status]");
+          await status.waitFor();
+          assert.ok((await status.textContent()).includes(lang === "de" ? "48.000" : "48,000"), "entries so far");
+          await panel.locator(".scan-progress button").click();
+          await page.waitForTimeout(100);
+          assert.ok(await page.evaluate(() => window.__calls.some((c) => c.type.endsWith("/folder_scan_cancel"))), "cancel sent");
+          await noOverflow(page, "scan progress");
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      });
+
       test("an unknown recorder schema is shown", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&schema=1");
         try {

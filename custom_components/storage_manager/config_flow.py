@@ -18,10 +18,12 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 import probatio as vol
 
+from . import explorer
 from .const import (
     CONF_ANALYSIS_HOUR,
     CONF_BACKUP_BEFORE_DELETE,
     CONF_BACKUP_ROTATION,
+    CONF_EXTRA_FOLDERS,
     CONF_FORECAST_DAYS,
     CONF_KEEP_DAILY,
     CONF_KEEP_MONTHLY,
@@ -74,6 +76,9 @@ def _schema(options: dict[str, Any]) -> vol.Schema:
                 5, 240, "min"
             ),
             vol.Required(CONF_ANALYSIS_HOUR, default=o[CONF_ANALYSIS_HOUR]): _number(0, 23, "h"),
+            vol.Optional(
+                CONF_EXTRA_FOLDERS, default=list(o.get(CONF_EXTRA_FOLDERS) or [])
+            ): selector.TextSelector(selector.TextSelectorConfig(multiple=True)),
         }
     )
 
@@ -110,8 +115,24 @@ class StorageManagerOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Manage options."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data=_clean(user_input))
+            folders = [
+                f.strip().rstrip("/") or "/"
+                for f in user_input.get(CONF_EXTRA_FOLDERS) or []
+                if f.strip()
+            ]
+            for folder in folders:
+                reason = await self.hass.async_add_executor_job(explorer.invalid_folder, folder)
+                if reason is not None:
+                    errors[CONF_EXTRA_FOLDERS] = f"folder_{reason}"
+                    break
+            if not errors:
+                return self.async_create_entry(
+                    data=_clean({**user_input, CONF_EXTRA_FOLDERS: sorted(set(folders))})
+                )
         return self.async_show_form(
-            step_id="init", data_schema=_schema(dict(self.config_entry.options))
+            step_id="init",
+            data_schema=_schema({**self.config_entry.options, **(user_input or {})}),
+            errors=errors,
         )

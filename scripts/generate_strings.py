@@ -77,6 +77,13 @@ def build(lang):
         ),
         "update_interval": (t("Update interval", "Aktualisierungsintervall"), None),
         "analysis_hour": (t("Daily database analysis at", "Tägliche Datenbankanalyse um"), None),
+        "extra_folders": (
+            t("More folders for the folder explorer", "Weitere Ordner für den Ordner-Explorer"),
+            t(
+                "Absolute paths of folders the folder explorer may also scan, for example a mounted drive. Read-only: nothing in them is changed or deleted. System folders such as /proc are not allowed.",
+                "Absolute Pfade von Ordnern, die der Ordner-Explorer zusätzlich durchsuchen darf, zum Beispiel ein eingebundenes Laufwerk. Nur lesend: Darin wird nichts geändert oder gelöscht. Systemordner wie /proc sind nicht erlaubt.",
+            ),
+        ),
     }
     data = {k: v[0] for k, v in opt_fields.items()}
     desc = {k: v[1] for k, v in opt_fields.items() if v[1]}
@@ -109,7 +116,25 @@ def build(lang):
                     "data": data,
                     "data_description": desc,
                 }
-            }
+            },
+            "error": {
+                "folder_not_absolute": t(
+                    "Enter absolute paths that start with /.",
+                    "Gib absolute Pfade an, die mit / beginnen.",
+                ),
+                "folder_system": t(
+                    "System folders (/, /proc, /sys, /dev, /run) can't be scanned.",
+                    "Systemordner (/, /proc, /sys, /dev, /run) können nicht durchsucht werden.",
+                ),
+                "folder_symlink": t(
+                    "That path is a symbolic link. Enter the folder it points to.",
+                    "Der Pfad ist ein symbolischer Link. Gib den Ordner an, auf den er zeigt.",
+                ),
+                "folder_missing": t(
+                    "That folder does not exist or is not visible to Home Assistant.",
+                    "Den Ordner gibt es nicht, oder Home Assistant sieht ihn nicht.",
+                ),
+            },
         },
         "entity": {
             "sensor": {

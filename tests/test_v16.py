@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
@@ -20,6 +21,8 @@ import yaml
 from custom_components.storage_manager import (
     activity,
     addons,
+    explorer,
+    folder_explorer,
     include_assistant,
     recorder_config,
     template_builder,
@@ -449,3 +452,140 @@ def test_lean_templates_in_store_and_package() -> None:
     assert parsed["storage_manager"]["template"] == blocks
     assert "recorder" not in parsed["storage_manager"]
     assert template_builder.unique_ids(blocks) == ["storage_manager_weather_state"]
+
+
+def _folders(base: Path, n: int) -> None:
+    for i in range(n):
+        folder = base / f"d{i:02d}" / "inner"
+        folder.mkdir(parents=True)
+        (folder / "f.bin").write_bytes(b"x" * (100 * (i + 1)))
+    (base / "loose.txt").write_bytes(b"x" * 7)
+
+
+def test_scan_reports_progress_and_stops_on_cancel(tmp_path, monkeypatch) -> None:
+    """Progress comes every few entries; a set cancel flag ends with a partial result."""
+    _folders(tmp_path, 6)
+    monkeypatch.setattr(explorer, "PROGRESS_EVERY", 3)
+    seen: list[int] = []
+    full = explorer.scan(str(tmp_path), progress=seen.append)
+    assert seen and seen == sorted(seen) and all(n % 3 == 0 for n in seen)
+    assert full["cancelled"] is False and full["partial"] is False
+    stop = threading.Event()
+    stop.set()
+    cut = explorer.scan(str(tmp_path), cancel=stop)
+    assert cut["cancelled"] is True and cut["partial"] is True
+    assert cut["items"] < full["items"]
+    assert explorer.browse(cut, str(tmp_path))["cancelled"] is True
+
+
+def test_compact_keeps_the_largest_folders_exact(tmp_path) -> None:
+    """Folders left out are counted with their parent, so every size stays exact."""
+    _folders(tmp_path, 6)
+    result = explorer.scan(str(tmp_path))
+    small = explorer.compact(result, max_dirs=5, max_largest=2)
+    root = str(tmp_path)
+    assert root in small["dirs"] and len(small["dirs"]) == 5
+    assert len(small["largest"]) == 2 and small["compact"] is True
+    top = explorer.browse(small, root)
+    full_top = explorer.browse(result, root)
+    assert top["size"] == full_top["size"]
+    shown = sum(c["size"] for c in top["children"]) + top["rest"]["size"]
+    assert shown + top["own"] == top["size"]
+    assert [c["name"] for c in top["children"]] == ["d05", "d04"]
+    assert top["rest"]["count"] == 4
+    # every kept folder has its parent kept
+    for path in small["dirs"]:
+        if path != root:
+            assert str(Path(path).parent) in small["dirs"]
+    # compacting a compact result keeps the hidden counts
+    again = explorer.compact(small, max_dirs=2)
+    assert explorer.browse(again, root)["rest"]["count"] == 5
+
+
+def test_custom_folders(tmp_path) -> None:
+    """Valid folders from the options are added; system folders and links are not."""
+    config = tmp_path / "config"
+    config.mkdir()
+    extra = tmp_path / "drive"
+    extra.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(extra)
+    assert explorer.invalid_folder(str(extra)) is None
+    assert explorer.invalid_folder("relative/path") == "not_absolute"
+    assert explorer.invalid_folder("/") == "system"
+    assert explorer.invalid_folder("/proc/self") == "system"
+    assert explorer.invalid_folder(str(link)) == "symlink"
+    assert explorer.invalid_folder(str(tmp_path / "nope")) == "missing"
+    found = explorer.roots(str(config), [str(extra), str(link), "/proc", str(config)])
+    assert found[0] == str(config)
+    assert str(extra) in found and str(link) not in found and "/proc" not in found
+
+
+async def test_folder_scans_survive_a_restart(hass: HomeAssistant, hass_ws_client) -> None:
+    """A scan is kept compact across a reload; progress and cancel over the websocket."""
+    entry = await setup_entry(hass)
+    config = hass.config.config_dir
+    _folders(Path(config), 3)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/folder_scan_cancel"})
+    assert (await client.receive_json())["result"] == {"cancelled": False}
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/folder_scan", "root": config})
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    size = msg["result"]["size"]
+    await hass.async_block_till_done()
+    folders = entry.runtime_data.folders
+    folders._store.async_delay_save(lambda: {"scans": folders._kept}, 0)  # noqa: SLF001
+    await hass.async_block_till_done()
+
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    roots = await coordinator.async_folder_roots()
+    assert roots["roots"][0]["size"] == size and roots["roots"][0]["scanned_at"]
+    assert roots["progress"] is None and roots["scanning"] is None
+    kept = await coordinator.async_folder_browse(config, config)
+    assert kept["size"] == size
+
+    # a running scan reports progress and can be cancelled
+    coordinator.folders.scanning = config
+    coordinator.folders._progress = {"root": config, "items": 0, "started": 1.0}  # noqa: SLF001
+    coordinator.folders._report(4000)  # noqa: SLF001
+    assert (await coordinator.async_folder_roots())["progress"]["items"] == 4000
+    assert coordinator.folders.cancel() == {"cancelled": True}
+    coordinator.folders.scanning = None
+    coordinator.folders._report(5)  # noqa: SLF001 - after the scan: ignored
+    await folder_explorer.async_remove_store(hass)
+
+
+async def test_options_take_extra_folders(hass: HomeAssistant, tmp_path) -> None:
+    """The options flow checks the folders and stores them cleaned."""
+    entry = await setup_entry(hass)
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    base = {
+        "low_space_percent": 15,
+        "forecast_warning_days": 14,
+        "backup_rotation": False,
+        "keep_daily": 7,
+        "keep_weekly": 4,
+        "keep_monthly": 6,
+        "require_offsite": True,
+        "update_interval": 15,
+        "analysis_hour": 3,
+    }
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**base, "extra_folders": ["/proc"]}
+    )
+    assert result["type"] == "form"
+    assert result["errors"] == {"extra_folders": "folder_system"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**base, "extra_folders": [f"{drive}/", " ", f"{drive}"]}
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert entry.options["extra_folders"] == [str(drive)]
+    roots = await entry.runtime_data.async_folder_roots()
+    custom = [r for r in roots["roots"] if r["custom"]]
+    assert [r["path"] for r in custom] == [str(drive)]

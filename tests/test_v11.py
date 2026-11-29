@@ -311,6 +311,7 @@ async def test_explorer_ws(hass: HomeAssistant, hass_ws_client) -> None:
     assert msg["result"]["roots"][0] == {
         "path": config,
         "config": True,
+        "custom": False,
         "scanned_at": None,
         "size": None,
     }
@@ -329,6 +330,6 @@ async def test_explorer_ws(hass: HomeAssistant, hass_ws_client) -> None:
     assert msg["error"]["message"] == "folder_unknown"
     msg = await _ws(client, {"type": f"{DOMAIN}/folder_roots"})
     assert msg["result"]["roots"][0]["size"] > 0
-    coordinator._scanning = config
+    coordinator.folders.scanning = config
     with pytest.raises(HomeAssistantError, match="running"):
         await coordinator.async_folder_scan(config)
