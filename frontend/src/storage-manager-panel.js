@@ -6,6 +6,7 @@ import { DatabaseSection, TIER_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
 import { styles } from "./styles.js";
 import "./components/sm-dialog.js";
+import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale } from "./i18n.js";
 import { bytes, number, percent, relativeTime, dateTime } from "./format.js";
@@ -77,9 +78,6 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     _statsPlan: { state: true },
     _includePlan: { state: true },
     _raw: { state: true },
-    _win: { state: true },
-    _winDrag: { state: true },
-    _winCustom: { state: true },
     _facets: { state: true },
     _facetsOpen: { state: true },
     _overview: { state: true },
@@ -110,6 +108,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
 
   constructor() {
     super();
+    this._window = new TimeWindow(this);
     const hash = window.location.hash.replace("#", "");
     this._tab = TABS.includes(hash) ? hash : "overview";
     this._draft = new Map();

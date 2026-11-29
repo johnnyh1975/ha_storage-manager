@@ -308,7 +308,7 @@ export const DatabaseSection = (Base) =>
           ${this._renderEffect(ent)}
         </div>
         ${this._renderJumpBar(ent)}
-        ${this._renderWindowResult()}
+        ${this._window.renderResult()}
         ${this._renderDbHealth()}
 
         ${!ent
@@ -844,84 +844,8 @@ export const DatabaseSection = (Base) =>
         <h2>${t("effect_title")}</h2>
         ${samples.length >= 2 ? this._sizeChart(samples, changes) : html`<p class="muted small">${t("effect_need_samples")}</p>`}
         <p class="small" style="margin:8px 0 0">${summary}</p>
-        ${this._renderWindow()}
+        ${this._window.renderBar()}
         ${samples.length >= 2 && live.length < 2 ? html`<p class="muted small" style="margin:4px 0 0">${t("effect_data_soon")}</p>` : nothing}
-      </div>`;
-    }
-
-    async _loadWindow(start, end) {
-      this._win = { start, end, loading: true };
-      try {
-        this._win = { ...(await this._ws("writers", { start, end })), loading: false };
-      } catch (err) {
-        this._win = undefined;
-        this._showToast(this._errorText(err));
-      }
-    }
-
-    _renderWindow() {
-      const t = this.t;
-      const now = Date.now() / 1000;
-      const quick = [["24h", 86400], ["7d", 7 * 86400]];
-      return html`<div class="window-bar">
-          <span class="muted small">${t("window_hint")}</span>
-          <span class="spacer"></span>
-          ${quick.map(([k, s]) => html`<button class="chip" @click=${() => this._loadWindow(now - s, now)}>${t(`window_${k}`)}</button>`)}
-          <button class="chip" aria-expanded=${this._winCustom ? "true" : "false"}
-            @click=${() => (this._winCustom = !this._winCustom)}>${t("window_custom")}</button>
-        </div>
-        ${this._winCustom ? this._renderWindowForm(now) : nothing}`;
-    }
-
-    _renderWindowForm(now) {
-      // the same as dragging in the chart, for the keyboard and exact times
-      const t = this.t;
-      const local = (ts) => {
-        const d = new Date(ts * 1000);
-        const p = (n) => String(n).padStart(2, "0");
-        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-      };
-      const submit = (ev) => {
-        ev.preventDefault();
-        const form = new FormData(ev.target);
-        const start = Date.parse(String(form.get("from"))) / 1000;
-        const end = Date.parse(String(form.get("to"))) / 1000;
-        if (!(start < end)) {
-          this._showToast(t("window_order"));
-          return;
-        }
-        this._loadWindow(start, end);
-      };
-      return html`<form class="window-form" @submit=${submit}>
-        <label>${t("window_from")}<input type="datetime-local" name="from" required .value=${local(this._win?.start ?? now - 86400)} /></label>
-        <label>${t("window_to")}<input type="datetime-local" name="to" required .value=${local(this._win?.end ?? now)} /></label>
-        <button class="btn" type="submit">${t("window_show")}</button>
-      </form>`;
-    }
-
-    _renderWindowResult() {
-      const t = this.t;
-      const w = this._win;
-      if (!w) return nothing;
-      const row = (label, sub, rows, size) => html`<div class="list-row">
-          <div>${label}${sub ? html`<div class="muted small">${sub}</div>` : nothing}</div>
-          <div class="num small">${t("window_rows", { n: number(rows, this.lang) })}</div>
-          <div class="num"><b>${size ? bytes(size, this.lang) : "–"}</b></div></div>`;
-      return html`<div class="card window-result">
-        <div class="row">
-          <h2 style="margin:0">${t("window_title", { from: dateTime(w.start, this.lang), to: dateTime(w.end, this.lang) })}</h2>
-          <span class="spacer"></span>
-          <button class="btn" @click=${() => (this._win = undefined)}>${t("window_close")}</button>
-        </div>
-        ${w.loading
-          ? html`<div class="center"><span class="spinner"></span></div>`
-          : html`
-            ${w.complete_from && w.start < w.complete_from ? html`<p class="muted small">${t("window_partial", { date: dateTime(w.complete_from, this.lang) })}</p>` : nothing}
-            ${w.states.length === 0 && w.events.length === 0 ? html`<p class="muted">${t("window_none")}</p>` : nothing}
-            ${w.states.length ? html`<h4>${t("window_entities")}</h4>` : nothing}
-            ${w.states.map((x) => row(html`<button class="linklike" @click=${() => this._openDetail(x.entity_id)}>${x.name}</button>`, x.entity_id, x.rows, x.bytes))}
-            ${w.events.length ? html`<h4>${t("window_events")}</h4>` : nothing}
-            ${w.events.map((x) => row(html`<code>${x.event_type}</code>`, null, x.rows, x.bytes))}`}
       </div>`;
     }
 
@@ -955,12 +879,11 @@ export const DatabaseSection = (Base) =>
         return x0 + (Math.min(Math.max(x, left), w) - left) / (w - left) * (x1 - x0);
       };
       const clamp = (v) => Math.min(Math.max(v, x0), x1);
-      const rawSel = this._winDrag || (this._win ? [this._win.start, this._win.end] : null);
+      const rawSel = this._window.selection();
+      const drag = this._window.pointer(toTime);
       const sel = rawSel ? rawSel.map(clamp) : null;
       return html`<svg class="chart window" viewBox="0 0 ${w} ${h + 30}" role="img" aria-label=${this.t("effect_title")}
-        @pointerdown=${(ev) => { ev.currentTarget.setPointerCapture?.(ev.pointerId); const a = toTime(ev); this._winDrag = [a, a]; }}
-        @pointermove=${(ev) => { if (this._winDrag) this._winDrag = [this._winDrag[0], toTime(ev)]; }}
-        @pointerup=${() => { const d = this._winDrag; this._winDrag = null; if (d && Math.abs(d[1] - d[0]) > 60) this._loadWindow(Math.min(...d), Math.max(...d)); }}>
+        @pointerdown=${drag.down} @pointermove=${drag.move} @pointerup=${drag.up}>
         ${sel ? svg`<rect x=${sx(Math.min(...sel))} y="0" width=${Math.max(Math.abs(sx(sel[1]) - sx(sel[0])), 1)} height=${h} fill="var(--primary-color)" opacity="0.15"></rect>` : nothing}
         ${svg`<line x1=${left} x2=${w} y1="0" y2="0" stroke="var(--divider-color)"></line>
           <line x1=${left} x2=${w} y1=${h} y2=${h} stroke="var(--divider-color)"></line>
