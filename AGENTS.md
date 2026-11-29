@@ -4,7 +4,7 @@
 
 Storage Manager deletes data. These rules exist so that it never deletes the wrong thing.
 
-1. **Every fix comes with a test that fails without it.** Run `bash scripts/check_all.sh`; every module needs 95 % line coverage.
+1. **Every fix comes with a test that fails without it.** Tests live in the file of the module they test (`tests/test_<module>.py`); helpers several files use are in `tests/helpers.py`. Run `bash scripts/check_all.sh`; every module needs 95 % line coverage.
 2. **Only catalogued paths.** Files are deleted only through `files.HOG_DEFINITIONS`, inside the config directory, never through symlinks. New categories need a test that proves paths outside are untouched.
 3. **Preview first.** Every destructive action has a dry run (`async_preview` / `dry_run`) and a confirmation in the panel or repair flow. Backups: the only copy of a backup is never deleted while `require_offsite` is on.
 4. **No private Home Assistant APIs without a fallback.** If an internal (e.g. `recorder.tasks.SynchronizeTask`) is unavoidable, guard the import and keep working without it.
@@ -13,6 +13,6 @@ Storage Manager deletes data. These rules exist so that it never deletes the wro
 7. **Panel changes are rebuilt.** Edit `frontend/src`, run `npm run build` in `frontend/`, commit the bundle.
 8. **Releases are the maintainer's job.** Pull requests do not bump versions or add `release-notes/` files.
 9. **Typing.** `mypy --strict` must pass without ignores in the integration code.
-10. **Services stay services.** `cleanup.py`, `undo_service.py`, `dead.py`, `statistics_age.py` and `recorder_settings.py` use only the coordinator's public methods; `scripts/check_consistency.py` refuses `self._c._private`. New functions go into a module of their own, not into the coordinator.
+10. **Services stay services.** The coordinator gathers data and hands out work; everything else is a service module (`cleanup.py`, `undo_service.py`, `dead.py`, `statistics_age.py`, `recorder_settings.py`, `lean_templates.py`, `advice.py`, `unused_statistics.py`, `entity_list.py`, `safety_service.py`, `retention.py`, `emergency.py`, `folder_explorer.py`) that uses only the coordinator's public methods; `scripts/check_consistency.py` refuses `self._c._private`. New functions go into a module of their own, not into the coordinator. The coordinator keeps a thin method for every public service method, so the WebSocket commands, actions and other callers stay as they are; `tests/test_interface.py` checks the outside interface against `tests/interface.json`.
 11. **Every engine.** Own SQL must run on SQLite, MariaDB and PostgreSQL (CI runs the suite on all three; locally with `--dburl`). Behaviour that exists only on SQLite is tested with `@pytest.mark.sqlite_only`. A new table or column in own SQL goes into `database.SCHEMA_NEEDS`.
 12. **Panel tests.** A change in the panel keeps `npm test` in `frontend/` green, including axe on every tab in the light and dark theme.

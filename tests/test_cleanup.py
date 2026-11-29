@@ -684,7 +684,7 @@ async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
     rotation = AsyncMock(return_value=(5, []))
     hog = AsyncMock(return_value=3)
     with (
-        patch.object(coordinator, "backup_plan", side_effect=[shown, later]),
+        patch.object(coordinator.emergency, "backup_plan", side_effect=[shown, later]),
         patch.object(
             cleanup.backup_mod, "async_list", AsyncMock(return_value={"agent_errors": []})
         ),

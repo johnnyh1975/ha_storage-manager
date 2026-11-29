@@ -45,23 +45,17 @@ from .const import (
     BACKUPS_MAX_AGE,
     BREAKDOWN_MAX_AGE,
     CONF_BACKUP_ROTATION,
-    CONF_KEEP_DAILY,
-    CONF_KEEP_MONTHLY,
-    CONF_KEEP_WEEKLY,
-    CONF_REQUIRE_OFFSITE,
     CONF_UPDATE_INTERVAL,
     DEFAULT_OPTIONS,
     DOMAIN,
     EVENT_NIGHTLY_RUN,
     FILES_MAX_AGE,
-    LOGBOOK_EVENT_TYPES,
     SAMPLE_INTERVAL_MIN,
     SCHEMA_MAX_AGE,
     SIGNAL_UPDATED,
-    SYSTEM_LOG_EVENT,
-    SYSTEM_LOG_MIN_ROWS,
 )
 from .dead import DeadEntities
+from .emergency import Emergency
 from .entity_list import EntityList
 from .folder_explorer import FolderExplorer
 from .lean_templates import LeanTemplates
@@ -91,6 +85,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.recorder_settings = RecorderSettings(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
+        self.emergency = Emergency(self)
         self.retention = Retention(self)
         self.safety = Safety(self)
         self.entity_list = EntityList(self)
@@ -470,36 +465,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # statistics nobody needs
     # ------------------------------------------------------------------
 
-    def events_overview(self) -> list[dict[str, Any]]:
-        """Recorded event types with what deleting them would mean."""
-        events = (self.store.data.analysis or {}).get("events") or []
-        excluded = set(self.store.data.filters.get("event_types", []))
-        excluded |= set(((self.yaml_filters or {}).get("exclude") or {}).get("event_types", []))
-        return [
-            {
-                **event,
-                "excluded": event["event_type"] in excluded,
-                "logbook": event["event_type"] in LOGBOOK_EVENT_TYPES,
-                "deletable": event["event_type"] not in database.PROTECTED_EVENT_TYPES,
-            }
-            for event in events
-        ]
-
-    def system_log_events(self) -> dict[str, Any] | None:
-        """system_log_event rows pile up when system_log fires an event per log entry."""
-        handler = self.hass.data.get("system_log")
-        fire_event = bool(getattr(handler, "fire_event", False))
-        events = (self.store.data.analysis or {}).get("events") or []
-        row = next((e for e in events if e["event_type"] == SYSTEM_LOG_EVENT), None)
-        rows = int(row["rows"]) if row else 0
-        if not fire_event and rows < SYSTEM_LOG_MIN_ROWS:
-            return None
-        return {
-            "fire_event": fire_event,
-            "rows": rows,
-            "bytes": int(row.get("est_bytes") or 0) if row else 0,
-        }
-
     # ------------------------------------------------------------------
     # inspector and time window
     # ------------------------------------------------------------------
@@ -525,95 +490,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         known.update(er.async_get(self.hass).entities)
         return known
 
-    def orphans(self) -> dict[str, Any]:
-        """Recorded entities / statistics whose entity no longer exists."""
-        analysis = self.store.data.analysis or {}
-        known = self.known_entities()
-        entities = analysis.get("entities") or {}
-        orphan_entities = sorted(e for e in entities if e not in known)
-        stats = analysis.get("statistics") or {}
-        orphan_stats = sorted(
-            s for s, info in stats.items() if info.get("source") == "recorder" and s not in known
-        )
-        return {
-            "entities": orphan_entities,
-            "entity_bytes": sum(
-                entities[e].get("est_state_bytes", entities[e].get("est_bytes", 0))
-                for e in orphan_entities
-            ),
-            "statistics": orphan_stats,
-        }
-
-    async def async_emergency_plan(self) -> dict[str, Any]:
-        """The emergency path when the disk is nearly full, step by step.
-
-        1. What frees disk space without touching the database: caches and
-           logs, local backup copies the rotation may delete, Docker images.
-        2. The biggest causes in the database that nothing needs (history of
-           deleted entities, event types that are excluded), deleted in small
-           steps without a backup. This makes room inside the database, so it
-           stops growing; the file itself does not shrink yet.
-        3. Repacking gives that room back to the disk, if a method fits.
-
-        Built from the last refresh: the panel asks for it after every update,
-        and a refresh here would trigger the next one.
-        """
-        data = self.data
-        free = int(data["disk"]["free"])
-        analysis = self.store.data.analysis or {}
-        entities = analysis.get("entities") or {}
-        orphans = [
-            {
-                "entity_id": e,
-                "bytes": int(entities[e].get("est_state_bytes", entities[e].get("est_bytes", 0))),
-            }
-            for e in self.orphans()["entities"]
-        ]
-        orphans.sort(key=lambda i: i["bytes"], reverse=True)
-        events = [
-            {
-                "event_type": e["event_type"],
-                "rows": e["rows"],
-                "bytes": int(e.get("est_bytes") or 0),
-            }
-            for e in self.events_overview()
-            if e["excluded"] and e["deletable"]
-        ]
-        return {
-            "active": free < safety.EMERGENCY_BELOW,
-            "free": free,
-            "total": int(data["disk"]["total"]),
-            "below": safety.EMERGENCY_BELOW,
-            "step_floor": safety.EMERGENCY_MIN_FREE,
-            "files": int(data["reclaimable"]["files"]),
-            "backups": int(data["reclaimable"]["backups"]),
-            "rotation": bool(self.options[CONF_BACKUP_ROTATION]),
-            "docker": bool(data["is_hassio"]),
-            "orphans": orphans,
-            "orphan_bytes": sum(i["bytes"] for i in orphans),
-            "events": events,
-            "event_bytes": sum(i["bytes"] for i in events),
-            "repack": data["database"].get("repack"),
-            "repack_possible": self.repack_possible(),
-            "server": database.on_server(self.hass),
-        }
-
     # ------------------------------------------------------------------
     # backups
     # ------------------------------------------------------------------
-
-    def backup_plan(self, backup_list: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        """Rotation plan for local backup copies."""
-        backup_list = backup_list if backup_list is not None else self.cached_value("backups")
-        if not backup_list:
-            return []
-        return backup_mod.plan_rotation(
-            backup_list["backups"],
-            keep_daily=int(self.options[CONF_KEEP_DAILY]),
-            keep_weekly=int(self.options[CONF_KEEP_WEEKLY]),
-            keep_monthly=int(self.options[CONF_KEEP_MONTHLY]),
-            require_offsite=bool(self.options[CONF_REQUIRE_OFFSITE]),
-        )
 
     # ------------------------------------------------------------------
     # entity table for the panel
@@ -626,14 +505,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ------------------------------------------------------------------
     # cleanup
     # ------------------------------------------------------------------
-
-    def events_selection(self, event_types: list[str] | None) -> list[dict[str, Any]]:
-        """Event types to delete: the given ones, else every excluded type."""
-        events = [e for e in self.events_overview() if e["deletable"]]
-        if event_types:
-            wanted = set(event_types)
-            return [e for e in events if e["event_type"] in wanted]
-        return [e for e in events if e["excluded"]]
 
     # ------------------------------------------------------------------
     # health
@@ -964,3 +835,29 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return await self.retention.async_run_retention(
             include_drop=include_drop, include_daily=include_daily
         )
+
+    # ---- Emergency (emergency.py)
+
+    async def async_emergency_plan(self) -> dict[str, Any]:
+        """The emergency path when the disk is nearly full, step by step."""
+        return await self.emergency.async_emergency_plan()
+
+    def orphans(self) -> dict[str, Any]:
+        """Recorded entities / statistics whose entity no longer exists."""
+        return self.emergency.orphans()
+
+    def backup_plan(self, backup_list: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        """Rotation plan for local backup copies."""
+        return self.emergency.backup_plan(backup_list)
+
+    def events_overview(self) -> list[dict[str, Any]]:
+        """Recorded event types with what deleting them would mean."""
+        return self.emergency.events_overview()
+
+    def system_log_events(self) -> dict[str, Any] | None:
+        """system_log_event rows pile up when system_log fires an event per log entry."""
+        return self.emergency.system_log_events()
+
+    def events_selection(self, event_types: list[str] | None) -> list[dict[str, Any]]:
+        """Event types to delete: the given ones, else every excluded type."""
+        return self.emergency.events_selection(event_types)

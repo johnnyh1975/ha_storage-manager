@@ -100,6 +100,13 @@ SERVICES = (
     "statistics_age.py",
     "recorder_settings.py",
     "lean_templates.py",
+    "advice.py",
+    "unused_statistics.py",
+    "entity_list.py",
+    "safety_service.py",
+    "retention.py",
+    "emergency.py",
+    "folder_explorer.py",
 )
 PRIVATE = re.compile(r"\b(?:self\._c|c)\._[a-z]")
 
