@@ -15,7 +15,8 @@ import pytest
 from custom_components.storage_manager import (
     addons,
 )
-from custom_components.storage_manager import coordinator as coord_mod
+from custom_components.storage_manager import addons as addons_mod
+from custom_components.storage_manager import disk as disk_mod
 
 from .conftest import setup_entry
 
@@ -152,10 +153,8 @@ async def test_installed(hass: HomeAssistant) -> None:
 async def test_overview_has_addons(hass: HomeAssistant) -> None:
     """The overview carries the add-on sizes and the names as before."""
     with (
-        patch.object(
-            coord_mod.disk, "async_supervisor_breakdown", AsyncMock(return_value=BREAKDOWN)
-        ),
-        patch.object(coord_mod.addons, "async_installed", AsyncMock(return_value=INSTALLED)),
+        patch.object(disk_mod, "async_supervisor_breakdown", AsyncMock(return_value=BREAKDOWN)),
+        patch.object(addons_mod, "async_installed", AsyncMock(return_value=INSTALLED)),
     ):
         entry = await setup_entry(hass)
         data = entry.runtime_data.data

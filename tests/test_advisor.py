@@ -22,7 +22,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 
 from custom_components.storage_manager import advice, advisor, database, usage
 from custom_components.storage_manager import backups as backup_mod
-from custom_components.storage_manager import coordinator as coord_mod
+from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.usage import EntityUsage
 
@@ -343,7 +343,7 @@ async def test_apply_clears_dismissal_and_reanalyses(hass: HomeAssistant) -> Non
     await coordinator.async_apply_recorder_changes(retention={"sensor.b": "3"}, purge_now=False)
     assert coordinator.store.data.history[-1]["action"] == "recorder_changes"
 
-    with patch.object(coord_mod.database, "async_wait_idle", AsyncMock(return_value=True)):
+    with patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)):
         coordinator.schedule_reanalysis()
         await hass.async_block_till_done()
     assert coordinator.store.data.db_samples
@@ -634,7 +634,7 @@ async def test_new_sensors_get_their_rule(hass: HomeAssistant, hass_ws_client) -
             hass.states.async_set(ent.entity_id, str(-60 - i), {"state_class": "measurement"})
     await async_wait_recording_done(hass)
 
-    with patch.object(coord_mod.database, "async_purge_entities") as purge:
+    with patch.object(database_mod, "async_purge_entities") as purge:
         await coordinator.async_run_analysis()
     purge.assert_not_called()
     data = coordinator.store.data

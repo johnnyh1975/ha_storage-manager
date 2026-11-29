@@ -28,7 +28,9 @@ from custom_components.storage_manager import (
     safety,
 )
 from custom_components.storage_manager import cleanup as cleanup_mod
-from custom_components.storage_manager import coordinator as coord_mod
+from custom_components.storage_manager import database as database_mod
+from custom_components.storage_manager import repack as repack_mod
+from custom_components.storage_manager import safety as safety_mod
 
 from .conftest import setup_entry
 
@@ -248,7 +250,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     db = _make_db(tmp_path / "rec.db")
-    with patch.object(coord_mod.database, "sqlite_path", return_value=db):
+    with patch.object(database_mod, "sqlite_path", return_value=db):
         await coordinator.async_refresh()
         assert coordinator.data["database"]["repack"]["method"] == repack.METHOD_VACUUM
         assert coordinator.repack_possible()
@@ -257,7 +259,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
         assert "safety" not in preview
         run = AsyncMock()
         with (
-            patch.object(coord_mod.repack, "async_repack", run),
+            patch.object(repack_mod, "async_repack", run),
             patch.object(coordinator, "schedule_reanalysis"),
         ):
             result = await coordinator.async_clean(["repack"])
@@ -271,7 +273,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
         assert coordinator.busy == "repack:50"
 
         with (
-            patch.object(coord_mod.repack, "async_repack", run),
+            patch.object(repack_mod, "async_repack", run),
             patch.object(coordinator, "schedule_reanalysis"),
         ):
             result = await coordinator.async_clean(["repack"], repack_method="incremental")
@@ -279,7 +281,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
 
         coordinator.store.data.integrity = None
         with patch.object(
-            coord_mod.safety,
+            safety_mod,
             "integrity_check",
             return_value={"result": "corrupt", "details": ["x"]},
         ):
@@ -289,9 +291,9 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
     # other engines fall back to Home Assistant's own repack
     coordinator.store.data.integrity = None
     with (
-        patch.object(coordinator, "repack_possible", return_value=True),
-        patch.object(coord_mod.database, "async_repack", AsyncMock()) as ha_repack,
-        patch.object(coord_mod.database, "async_wait_idle", AsyncMock(return_value=True)),
+        patch.object(coordinator.safety, "repack_possible", return_value=True),
+        patch.object(database_mod, "async_repack", AsyncMock()) as ha_repack,
+        patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):
         await coordinator.async_clean(["repack"])
     ha_repack.assert_awaited_once()
@@ -307,10 +309,10 @@ async def test_repack_falls_back_without_recorder_tasks(
     db = _make_db(tmp_path / "fb.db")
     assert recorder_tasks.tasks_available()
     with (
-        patch.object(coord_mod.database, "sqlite_path", return_value=db),
+        patch.object(database_mod, "sqlite_path", return_value=db),
         patch.object(cleanup_mod, "tasks_available", return_value=False),
-        patch.object(coord_mod.database, "async_repack", AsyncMock()) as ha_repack,
-        patch.object(coord_mod.database, "async_wait_idle", AsyncMock(return_value=True)),
+        patch.object(database_mod, "async_repack", AsyncMock()) as ha_repack,
+        patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):
         await coordinator.async_refresh()
         await coordinator.async_clean(["repack"])
@@ -343,11 +345,11 @@ async def test_figures_refresh_after_cleanup(hass: HomeAssistant, tmp_path: Path
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     db = _make_db(tmp_path / "fresh.db")
-    with patch.object(coord_mod.database, "sqlite_path", return_value=db):
+    with patch.object(database_mod, "sqlite_path", return_value=db):
         await coordinator.async_refresh()
         coordinator._cache_at["breakdown"] = 1e12
         with (
-            patch.object(coord_mod.repack, "async_repack", AsyncMock()),
+            patch.object(repack_mod, "async_repack", AsyncMock()),
             patch.object(coordinator, "schedule_reanalysis") as reanalyse,
             patch.object(coordinator, "invalidate", wraps=coordinator.invalidate) as inv,
         ):

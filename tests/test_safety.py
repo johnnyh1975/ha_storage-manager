@@ -21,11 +21,12 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.storage_manager import coordinator as coord_mod
 from custom_components.storage_manager import (
     database,
     safety,
 )
+from custom_components.storage_manager import database as database_mod
+from custom_components.storage_manager import safety as safety_mod
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.store import ManagerStore
 
@@ -430,7 +431,7 @@ async def test_clean_runs_chain_and_logs(hass: HomeAssistant) -> None:
     }
     run = AsyncMock(return_value={"steps": [], "backup": backup})
     with (
-        patch.object(coord_mod.safety, "async_run", run),
+        patch.object(safety_mod, "async_run", run),
         patch.object(
             coordinator,
             "orphans",
@@ -440,9 +441,9 @@ async def test_clean_runs_chain_and_logs(hass: HomeAssistant) -> None:
                 "entity_bytes": 5,
             },
         ),
-        patch.object(coord_mod.database, "async_purge_entities", AsyncMock()) as purge,
-        patch.object(coord_mod.database, "async_clear_statistics", AsyncMock()) as clear,
-        patch.object(coord_mod.database, "async_wait_idle", AsyncMock(return_value=True)),
+        patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge,
+        patch.object(database_mod, "async_clear_statistics", AsyncMock()) as clear,
+        patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):
         result = await coordinator.async_clean(["orphans", "statistics"])
     assert result["blocked"] is None
@@ -459,8 +460,8 @@ async def test_clean_runs_chain_and_logs(hass: HomeAssistant) -> None:
 
     # skip_backup turns the backup off for this run only
     with (
-        patch.object(coord_mod.safety, "async_run", run),
-        patch.object(coord_mod.database, "async_clear_statistics", AsyncMock()),
+        patch.object(safety_mod, "async_run", run),
+        patch.object(database_mod, "async_clear_statistics", AsyncMock()),
     ):
         await coordinator.async_clean(["statistics"], statistic_ids=["a:b"], skip_backup=True)
     assert run.await_args.kwargs["backup"] is False
@@ -472,11 +473,11 @@ async def test_clean_blocked_keeps_safe_part(hass: HomeAssistant) -> None:
     coordinator = entry.runtime_data
     with (
         patch.object(
-            coord_mod.safety,
+            safety_mod,
             "async_run",
             AsyncMock(side_effect=safety.SafetyError("no_space", "9")),
         ),
-        patch.object(coord_mod.database, "async_purge", AsyncMock()) as purge,
+        patch.object(database_mod, "async_purge", AsyncMock()) as purge,
     ):
         result = await coordinator.async_clean(["files", "purge"])
     assert result["blocked"] == {"reason": "no_space", "detail": "9"}
@@ -486,9 +487,9 @@ async def test_clean_blocked_keeps_safe_part(hass: HomeAssistant) -> None:
     # purging outdated rows alone runs without a backup
     run = AsyncMock(return_value={"steps": [], "backup": None})
     with (
-        patch.object(coord_mod.safety, "async_run", run),
-        patch.object(coord_mod.database, "async_purge", AsyncMock()),
-        patch.object(coord_mod.database, "async_wait_idle", AsyncMock(return_value=True)),
+        patch.object(safety_mod, "async_run", run),
+        patch.object(database_mod, "async_purge", AsyncMock()),
+        patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):
         await coordinator.async_clean(["purge"])
     assert run.await_args.kwargs["backup"] is False
@@ -502,7 +503,7 @@ async def test_ws_integrity_and_safety_preview(
     coordinator = entry.runtime_data
     db = _make_db(tmp_path / "ws.db", rows=10)
     client = await hass_ws_client(hass)
-    with patch.object(coord_mod.database, "sqlite_path", return_value=db):
+    with patch.object(database_mod, "sqlite_path", return_value=db):
         await client.send_json({"id": 1, "type": f"{DOMAIN}/check_integrity"})
         msg = await client.receive_json()
         assert msg["success"], msg

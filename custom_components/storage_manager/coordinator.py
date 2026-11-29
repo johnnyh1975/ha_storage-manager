@@ -30,7 +30,6 @@ from . import (
     database,
     disk,
     files,
-    health,
     logs,
     recorder_config,
     repack,
@@ -42,8 +41,11 @@ from . import usage as usage_mod
 from .advice import Advice
 from .cleanup import CleanupService
 from .const import (
+    ADDONS_MAX_AGE,
     ALL_TIERS,
-    CONF_BACKUP_BEFORE_DELETE,
+    ANALYSIS_MAX_AGE,
+    BACKUPS_MAX_AGE,
+    BREAKDOWN_MAX_AGE,
     CONF_BACKUP_ROTATION,
     CONF_KEEP_DAILY,
     CONF_KEEP_MONTHLY,
@@ -54,9 +56,14 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
     EVENT_NIGHTLY_RUN,
+    FILES_MAX_AGE,
+    LOGBOOK_EVENT_TYPES,
     RETENTION_TIERS,
     SAMPLE_INTERVAL_MIN,
+    SCHEMA_MAX_AGE,
     SIGNAL_UPDATED,
+    SYSTEM_LOG_EVENT,
+    SYSTEM_LOG_MIN_ROWS,
     TIER_DEFAULT,
     TIER_DROP,
 )
@@ -65,51 +72,17 @@ from .entity_list import EntityList
 from .folder_explorer import FolderExplorer
 from .lean_templates import LeanTemplates
 from .recorder_settings import RecorderSettings
+from .safety_service import Safety
 from .statistics_age import StatisticsAge
 from .store import ManagerStore
 from .targets import (
     LOG_IDS_MAX,
     UNDO_CUTOFF_MARGIN,
-    UNDO_SPACE_MARGIN,
 )
 from .undo_service import UndoService
 from .unused_statistics import UnusedStatistics
 
 _LOGGER = logging.getLogger(__name__)
-
-BREAKDOWN_MAX_AGE = 3600
-ADDONS_MAX_AGE = 600  # add-ons are started, stopped and installed more often than disks change
-FILES_MAX_AGE = 6 * 3600
-BACKUPS_MAX_AGE = 3600
-ANALYSIS_MAX_AGE = 26 * 3600
-HEALTH_MAX_AGE = 600
-# a good schema check is reused this long; a failed one is repeated every time
-SCHEMA_MAX_AGE = 3600
-STATISTICS_CHECK_MAX_AGE = 6 * 3600
-# long-term statistics: keep options in months (None = forever)
-# event types the logbook shows: deleting them removes logbook entries
-LOGBOOK_EVENT_TYPES = frozenset(
-    {
-        "automation_triggered",
-        "script_started",
-        "logbook_entry",
-        "call_service",
-        "homeassistant_start",
-        "homeassistant_stop",
-    }
-)
-SYSTEM_LOG_EVENT = "system_log_event"
-SYSTEM_LOG_MIN_ROWS = 10000
-
-
-def _wal_size(path: Any) -> int | None:
-    """Size of the SQLite write-ahead log (blocking)."""
-    if path is None:
-        return None
-    try:
-        return int(path.with_name(path.name + "-wal").stat().st_size)
-    except OSError:
-        return 0
 
 
 class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -127,6 +100,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.recorder_settings = RecorderSettings(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
+        self.safety = Safety(self)
         self.entity_list = EntityList(self)
         self.unused = UnusedStatistics(self)
         self.advice = Advice(self)
@@ -890,167 +864,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return [e for e in events if e["event_type"] in wanted]
         return [e for e in events if e["excluded"]]
 
-    def live_bytes(self) -> int:
-        """Data in the database file (without free pages) as far as known."""
-        repack_plan = self.data["database"].get("repack")
-        if repack_plan is not None:
-            return int(repack_plan["live_bytes"])
-        return int(self.data["database"]["size"] or 0)
-
-    async def async_safety_plan(
-        self, *, delete_bytes: int = 0, backup_needed: bool = True, undo: bool = False
-    ) -> dict[str, Any]:
-        """Preview of the safety chain for the current state.
-
-        With a targeted backup the full backup is only the fallback: the plan
-        shows the targeted one and how much space it needs.
-        """
-        plan = await self._safety_plan(
-            delete_bytes=delete_bytes, backup_needed=backup_needed and not undo
-        )
-        if undo:
-            plan["backup"] = {
-                "action": "undo",
-                "fallback": bool(self.options[CONF_BACKUP_BEFORE_DELETE]),
-            }
-            plan["space"]["undo"] = delete_bytes // 2 + UNDO_SPACE_MARGIN
-        return plan
-
-    async def _safety_plan(
-        self, *, delete_bytes: int = 0, backup_needed: bool = True
-    ) -> dict[str, Any]:
-        return await safety.async_plan(
-            self.hass,
-            path=database.sqlite_path(self.hass),
-            store=self.store,
-            db_size=int(self.data["database"]["size"] or 0),
-            live_bytes=self.live_bytes(),
-            delete_bytes=delete_bytes,
-            disk_free=int(self.data["disk"]["free"]),
-            backup_enabled=bool(self.options[CONF_BACKUP_BEFORE_DELETE]),
-            backup_needed=backup_needed,
-            server=database.on_server(self.hass),
-            addon=database.database_addon(self.hass),
-        )
-
-    async def async_safety(
-        self,
-        *,
-        skip_backup: bool,
-        delete_bytes: int = 0,
-        backup_needed: bool = True,
-        emergency: bool = False,
-    ) -> dict[str, Any]:
-        """Run the safety chain on fresh numbers; raises safety.SafetyError."""
-        await self.async_refresh()
-        try:
-            return await safety.async_run(
-                self.hass,
-                path=database.sqlite_path(self.hass),
-                store=self.store,
-                db_size=int(self.data["database"]["size"] or 0),
-                live_bytes=self.live_bytes(),
-                delete_bytes=delete_bytes,
-                disk_free=int(self.data["disk"]["free"]),
-                backup=bool(self.options[CONF_BACKUP_BEFORE_DELETE])
-                and backup_needed
-                and not skip_backup,
-                on_step=lambda key: self.set_busy(f"safety_{key}"),
-                server=database.on_server(self.hass),
-                emergency=emergency,
-                addon=database.database_addon(self.hass),
-            )
-        finally:
-            self.set_busy(None)
-
-    async def async_check_integrity(self) -> dict[str, Any]:
-        """Run the integrity check now (from the panel)."""
-        if self._lock.locked():
-            raise HomeAssistantError("Another cleanup is running")
-        async with self._lock:
-            self.set_busy("safety_integrity")
-            try:
-                result = await safety.async_integrity(
-                    self.hass, database.sqlite_path(self.hass), self.store, force=True
-                )
-            finally:
-                self.set_busy(None)
-        self.invalidate("health")
-        await self.async_refresh()
-        return result
-
     # ------------------------------------------------------------------
     # health
     # ------------------------------------------------------------------
-
-    async def async_health(self, *, force: bool = False) -> dict[str, Any]:
-        """Health checks for the database and the backups (cached)."""
-        if force:
-            self.invalidate("health", "statistics_issues", "backup_info")
-        return dict(await self.cached("health", HEALTH_MAX_AGE, self._async_build_health))
-
-    async def _async_build_health(self) -> dict[str, Any]:
-        hass = self.hass
-        stat_issues = await self.cached(
-            "statistics_issues",
-            STATISTICS_CHECK_MAX_AGE,
-            lambda: health.async_statistics_issues(hass),
-        )
-        info = await self.cached(
-            "backup_info", BACKUPS_MAX_AGE, lambda: health.async_backup_info(hass)
-        )
-        path = database.sqlite_path(hass)
-        wal = await hass.async_add_executor_job(_wal_size, path)
-        data = self.data or {}
-        db_checks = health.database_checks(
-            dialect=(self.store.data.analysis or {}).get("dialect"),
-            file_bytes=(data.get("database") or {}).get("size"),
-            wal_bytes=wal,
-            samples=self.store.data.db_samples,
-            integrity=self.store.data.integrity,
-            statistics_issues=stat_issues,
-            now=time.time(),
-            writers=self.store.data.heavy_writers,
-        )
-        backup_checks = health.backup_checks(
-            info,
-            disk_free=int((data.get("disk") or {}).get("free") or 0),
-            attestations=self.store.data.attestations,
-            now=dt_util.utcnow(),
-        )
-        return {
-            "database": {"status": health.summary(db_checks), "checks": db_checks},
-            "backups": {"status": health.summary(backup_checks), "checks": backup_checks},
-            "checked_at": dt_util.utcnow().isoformat(),
-        }
-
-    def attest(self, key: str, done: bool) -> None:
-        """Record (or clear) a user confirmation such as a restore test."""
-        if key not in health.ATTESTATIONS:
-            raise HomeAssistantError(f"Unknown confirmation {key}")
-        if done:
-            self.store.data.attestations[key] = dt_util.utcnow().isoformat()
-        else:
-            self.store.data.attestations.pop(key, None)
-        self.store.schedule_save()
-        self.invalidate("health")
-
-    def safe_targets(self) -> list[str]:
-        """Targets of the one-click safe cleanup (backups only with rotation on)."""
-        targets = ["files"]
-        if self.options[CONF_BACKUP_ROTATION]:
-            targets.insert(0, "backups")
-        return targets
-
-    def repack_possible(self) -> bool:
-        """Whether a repack fits on the disk (SQLite: measured page layout)."""
-        if not self.data:
-            return False
-        plan = self.data["database"].get("repack")
-        if plan is not None:
-            return plan["method"] is not None
-        size = float(self.data["database"]["size"] or 0)
-        return bool(self.data["disk"]["free"] > size * 1.1)
 
     def adjust_analysis(self, by_tier: dict[int, list[str]]) -> None:
         """Update cached sizes after a purge so the UI reflects it at once."""
@@ -1293,3 +1109,53 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_usage(self, entity_ids: set[str]) -> dict[str, usage_mod.EntityUsage]:
         """Usage of entities, cached for USAGE_MAX_AGE seconds."""
         return await self.entity_list.async_usage(entity_ids)
+
+    # ---- Safety (safety_service.py)
+
+    async def async_safety_plan(
+        self, *, delete_bytes: int = 0, backup_needed: bool = True, undo: bool = False
+    ) -> dict[str, Any]:
+        """Preview of the safety chain for the current state."""
+        return await self.safety.async_safety_plan(
+            delete_bytes=delete_bytes, backup_needed=backup_needed, undo=undo
+        )
+
+    async def async_safety(
+        self,
+        *,
+        skip_backup: bool,
+        delete_bytes: int = 0,
+        backup_needed: bool = True,
+        emergency: bool = False,
+    ) -> dict[str, Any]:
+        """Run the safety chain on fresh numbers; raises safety.SafetyError."""
+        return await self.safety.async_safety(
+            skip_backup=skip_backup,
+            delete_bytes=delete_bytes,
+            backup_needed=backup_needed,
+            emergency=emergency,
+        )
+
+    async def async_check_integrity(self) -> dict[str, Any]:
+        """Run the integrity check now (from the panel)."""
+        return await self.safety.async_check_integrity()
+
+    async def async_health(self, *, force: bool = False) -> dict[str, Any]:
+        """Health checks for the database and the backups (cached)."""
+        return await self.safety.async_health(force=force)
+
+    def attest(self, key: str, done: bool) -> None:
+        """Record (or clear) a user confirmation such as a restore test."""
+        return self.safety.attest(key, done)
+
+    def safe_targets(self) -> list[str]:
+        """Targets of the one-click safe cleanup (backups only with rotation on)."""
+        return self.safety.safe_targets()
+
+    def repack_possible(self) -> bool:
+        """Whether a repack fits on the disk (SQLite: measured page layout)."""
+        return self.safety.repack_possible()
+
+    def live_bytes(self) -> int:
+        """Data in the database file (without free pages) as far as known."""
+        return self.safety.live_bytes()

@@ -22,7 +22,9 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.storage_manager import coordinator as coord_mod
+from custom_components.storage_manager import database as database_mod
+from custom_components.storage_manager import disk as disk_mod
+from custom_components.storage_manager import files as files_mod
 from custom_components.storage_manager.const import (
     DOMAIN,
     EVENT_NIGHTLY_RUN,
@@ -38,7 +40,7 @@ async def test_update_failed_on_disk_error(hass: HomeAssistant) -> None:
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     with (
-        patch.object(coord_mod.disk, "local_disk_usage", side_effect=OSError("io")),
+        patch.object(disk_mod, "local_disk_usage", side_effect=OSError("io")),
         pytest.raises(UpdateFailed),
     ):
         await coordinator._async_update_data()
@@ -49,7 +51,7 @@ async def test_cached_collector_error_keeps_running(hass: HomeAssistant) -> None
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     coordinator.invalidate("files")
-    with patch.object(coord_mod.files, "scan", side_effect=RuntimeError("boom")):
+    with patch.object(files_mod, "scan", side_effect=RuntimeError("boom")):
         await coordinator.async_refresh()
     assert coordinator.last_update_success
     assert coordinator.data["files"] is None or "hogs" in coordinator.data["files"]
@@ -102,9 +104,7 @@ async def test_running_marker_around_changes(hass: HomeAssistant) -> None:
     # a failing change still clears the marker
     with (
         patch.object(store, "async_mark_running", _mark),
-        patch.object(
-            coord_mod.database, "async_purge_entities", AsyncMock(side_effect=RuntimeError)
-        ),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(side_effect=RuntimeError)),
         pytest.raises(RuntimeError),
     ):
         await coordinator.async_apply_recorder_changes(retention={"sensor.tiered": "1"})

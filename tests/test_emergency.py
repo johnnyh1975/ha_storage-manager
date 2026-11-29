@@ -16,8 +16,8 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.storage_manager import coordinator as coord_mod
 from custom_components.storage_manager import database, safety
+from custom_components.storage_manager import disk as disk_mod
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
@@ -49,7 +49,7 @@ async def test_emergency_plan_lists_the_steps(hass: HomeAssistant) -> None:
     await _two_orphans(hass, coordinator)
     coordinator.store.data.filters = {"event_types": ["noisy_event"]}
     refresh = AsyncMock()
-    with patch.object(coord_mod.disk, "local_disk_usage", return_value=_free(300)):
+    with patch.object(disk_mod, "local_disk_usage", return_value=_free(300)):
         await coordinator.async_refresh()
         # built from the last refresh: no refresh of its own (the panel asks after every update)
         with patch.object(coordinator, "async_refresh", refresh):
@@ -60,7 +60,7 @@ async def test_emergency_plan_lists_the_steps(hass: HomeAssistant) -> None:
     assert [o["entity_id"] for o in plan["orphans"]][:2] == ["sensor.gone_big", "sensor.gone_small"]
     assert plan["orphan_bytes"] == sum(o["bytes"] for o in plan["orphans"])
     assert plan["step_floor"] == safety.EMERGENCY_MIN_FREE
-    with patch.object(coord_mod.disk, "local_disk_usage", return_value=_free(4096)):
+    with patch.object(disk_mod, "local_disk_usage", return_value=_free(4096)):
         await coordinator.async_refresh()
         assert (await coordinator.async_emergency_plan())["active"] is False
 
@@ -75,7 +75,7 @@ async def test_emergency_deletes_in_steps_without_backup(
     ids = ["sensor.gone_big", "sensor.gone_small"]
 
     with (
-        patch.object(coord_mod.disk, "local_disk_usage", return_value=_free(4096)),
+        patch.object(disk_mod, "local_disk_usage", return_value=_free(4096)),
         pytest.raises(HomeAssistantError, match="emergency_not_needed"),
     ):
         await coordinator.async_clean(["orphans"], entity_ids=ids, emergency=True)
@@ -85,7 +85,7 @@ async def test_emergency_deletes_in_steps_without_backup(
     purge = AsyncMock()
     backup = AsyncMock(side_effect=AssertionError("no backup in an emergency"))
     with (
-        patch.object(coord_mod.disk, "local_disk_usage", return_value=_free(300)),
+        patch.object(disk_mod, "local_disk_usage", return_value=_free(300)),
         patch.object(database, "async_purge_entities", purge),
         patch.object(safety, "async_create_backup", backup),
     ):
@@ -110,7 +110,7 @@ async def test_emergency_deletes_in_steps_without_backup(
     # the normal chain at the same free space would have stopped (on SQLite:
     # a database server needs its room there, which is not checked here)
     with (
-        patch.object(coord_mod.disk, "local_disk_usage", return_value=_free(300)),
+        patch.object(disk_mod, "local_disk_usage", return_value=_free(300)),
         patch.object(database, "on_server", return_value=False),
     ):
         result = await coordinator.async_clean(["orphans"], entity_ids=ids, skip_backup=True)
@@ -149,7 +149,7 @@ async def test_emergency_stops_before_a_step_without_room(hass: HomeAssistant) -
         free["mb"] = 10  # the first step used up the room
 
     with (
-        patch.object(coord_mod.disk, "local_disk_usage", side_effect=lambda _p: _free(free["mb"])),
+        patch.object(disk_mod, "local_disk_usage", side_effect=lambda _p: _free(free["mb"])),
         patch.object(database, "async_purge_entities", AsyncMock(side_effect=purge)) as purged,
     ):
         result = await coordinator.async_clean(["orphans"], entity_ids=ids, emergency=True)
@@ -177,14 +177,14 @@ async def test_emergency_refuses_a_database_server_and_recorded_events(hass: Hom
     await coordinator.async_run_analysis()
     delete = AsyncMock(return_value=0)
     with (
-        patch.object(coord_mod.disk, "local_disk_usage", return_value=_free(300)),
+        patch.object(disk_mod, "local_disk_usage", return_value=_free(300)),
         patch.object(database, "async_delete_events", delete),
     ):
         await coordinator.async_clean(["events"], event_types=["noisy_event"], emergency=True)
     delete.assert_not_awaited()
     coordinator.store.data.filters = {"event_types": ["noisy_event"]}
     with (
-        patch.object(coord_mod.disk, "local_disk_usage", return_value=_free(300)),
+        patch.object(disk_mod, "local_disk_usage", return_value=_free(300)),
         patch.object(database, "async_delete_events", delete),
     ):
         await coordinator.async_clean(["events"], event_types=["noisy_event"], emergency=True)

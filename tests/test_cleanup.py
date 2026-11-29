@@ -33,6 +33,8 @@ from custom_components.storage_manager import (
 )
 from custom_components.storage_manager import cleanup as cleanup_mod
 from custom_components.storage_manager import coordinator as coord_mod
+from custom_components.storage_manager import database as database_mod
+from custom_components.storage_manager import disk as disk_mod
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.targets import Target, chosen, needs_backup
 from custom_components.storage_manager.usage import EntityUsage
@@ -185,9 +187,9 @@ async def test_preview_and_clean_all_targets(hass: HomeAssistant) -> None:
             backup_mod, "async_apply_rotation", AsyncMock(return_value=(GB, []))
         ) as rotate,
         patch.object(cleanup_mod, "is_hassio", return_value=True),
-        patch.object(coord_mod.disk, "async_supervisor_repair", AsyncMock()) as repair,
-        patch.object(coord_mod.database, "async_wait_idle", AsyncMock(return_value=True)),
-        patch.object(coord_mod.database, "async_clear_statistics", AsyncMock()) as clear,
+        patch.object(disk_mod, "async_supervisor_repair", AsyncMock()) as repair,
+        patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
+        patch.object(database_mod, "async_clear_statistics", AsyncMock()) as clear,
     ):
         coordinator.invalidate("backups")
         targets = ["backups", "files", "orphans", "statistics", "repack", "docker"]
@@ -214,7 +216,7 @@ async def test_clean_errors(hass: HomeAssistant) -> None:
     async with coordinator._lock:
         with pytest.raises(HomeAssistantError):
             await coordinator.async_clean(["files"])
-    with patch.object(coordinator, "repack_possible", return_value=False):
+    with patch.object(coordinator.safety, "repack_possible", return_value=False):
         result = await coordinator.async_clean(["repack", "docker"], hog_keys=["bogus"])
     assert "not enough free space for repack" in result["errors"]
     assert "docker cleanup needs the Supervisor" in result["errors"]
@@ -227,7 +229,7 @@ async def test_clean_specific_orphans(hass: HomeAssistant) -> None:
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     coordinator.store.data.analysis = _analysis({"sensor.gone": _info(5, 500)})
-    with patch.object(coord_mod.database, "async_wait_idle", AsyncMock(return_value=True)):
+    with patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)):
         result = await coordinator.async_clean(["orphans"], entity_ids=["sensor.gone"])
     assert result["results"]["orphans"] == 500  # the size of exactly these entities
     assert "sensor.gone" not in coordinator.store.data.analysis["entities"]
@@ -251,8 +253,8 @@ async def test_obsolete_and_purge(hass: HomeAssistant) -> None:
     preview = await coordinator.async_preview(["purge"])
     assert preview["purge"] == {"bytes": 5000, "rows": 12}
     with (
-        patch.object(coord_mod.database, "async_purge", AsyncMock()) as purge,
-        patch.object(coord_mod.database, "async_wait_idle", AsyncMock(return_value=True)),
+        patch.object(database_mod, "async_purge", AsyncMock()) as purge,
+        patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
         patch.object(coordinator, "schedule_reanalysis"),
     ):
         result = await coordinator.async_clean(["purge"])
@@ -536,7 +538,7 @@ async def test_plan_rules(hass: HomeAssistant, hass_ws_client) -> None:
         await coordinator.async_clean(["orphans"], plan_id=plan_id)
     # a blocked safety chain keeps the plan for the retry
     blocked = AsyncMock(side_effect=safety.SafetyError("no_space", "1"))
-    with patch.object(coordinator, "async_safety", blocked):
+    with patch.object(coordinator.safety, "async_safety", blocked):
         result = await coordinator.async_clean(["events"], plan_id=plan_id)
     assert result["blocked"]["reason"] == "no_space"
     assert plan_id in coordinator.cleanup._plans

@@ -18,7 +18,9 @@ from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.storage_manager import coordinator as coord_mod
-from custom_components.storage_manager import health
+from custom_components.storage_manager import database as database_mod
+from custom_components.storage_manager import health, safety_service
+from custom_components.storage_manager import health as health_mod
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
@@ -335,8 +337,8 @@ async def test_health_ws_and_attestations(
     db.write_bytes(b"x" * 10)
     (tmp_path / "home-assistant_v2.db-wal").write_bytes(b"y" * 5)
     with (
-        patch.object(coord_mod.database, "sqlite_path", return_value=db),
-        patch.object(coord_mod.health, "async_statistics_issues", AsyncMock(return_value={})),
+        patch.object(database_mod, "sqlite_path", return_value=db),
+        patch.object(health_mod, "async_statistics_issues", AsyncMock(return_value={})),
     ):
         await client.send_json({"id": 1, "type": f"{DOMAIN}/health", "force": True})
         msg = await client.receive_json()
@@ -360,5 +362,5 @@ async def test_health_ws_and_attestations(
     with pytest.raises(HomeAssistantError, match="Unknown confirmation"):
         coordinator.attest("pinky_promise", True)
 
-    assert coord_mod._wal_size(None) is None
-    assert coord_mod._wal_size(tmp_path / "missing.db") == 0
+    assert safety_service._wal_size(None) is None
+    assert safety_service._wal_size(tmp_path / "missing.db") == 0

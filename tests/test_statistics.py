@@ -404,7 +404,7 @@ async def test_statistics_age_follows_the_plan(hass: HomeAssistant) -> None:
     with (
         patch.object(coordinator.statistics_age, "async_current", current),
         patch.object(coordinator.statistics_age, "async_delete", deleted),
-        patch.object(coordinator, "async_safety", AsyncMock(return_value={})),
+        patch.object(coordinator.safety, "async_safety", AsyncMock(return_value={})),
         patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=None)),
     ):
         plan_id = (await coordinator.async_preview(["statistics_age"]))["plan_id"]

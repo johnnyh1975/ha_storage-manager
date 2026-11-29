@@ -104,3 +104,29 @@ SIGNAL_UPDATED: Final = f"{DOMAIN}_updated"
 
 # where entities are used is read again after this many seconds
 USAGE_MAX_AGE: Final = 600
+
+# how long collected values are reused before they are read again (seconds)
+BREAKDOWN_MAX_AGE: Final = 3600
+ADDONS_MAX_AGE: Final = (
+    600  # add-ons are started, stopped and installed more often than disks change
+)
+FILES_MAX_AGE: Final = 6 * 3600
+BACKUPS_MAX_AGE: Final = 3600
+ANALYSIS_MAX_AGE: Final = 26 * 3600
+HEALTH_MAX_AGE: Final = 600
+# a good schema check is reused this long; a failed one is repeated every time
+SCHEMA_MAX_AGE: Final = 3600
+STATISTICS_CHECK_MAX_AGE: Final = 6 * 3600
+# event types the logbook shows: deleting them removes logbook entries
+LOGBOOK_EVENT_TYPES: Final = frozenset(
+    {
+        "automation_triggered",
+        "script_started",
+        "logbook_entry",
+        "call_service",
+        "homeassistant_start",
+        "homeassistant_stop",
+    }
+)
+SYSTEM_LOG_EVENT: Final = "system_log_event"
+SYSTEM_LOG_MIN_ROWS: Final = 10000
