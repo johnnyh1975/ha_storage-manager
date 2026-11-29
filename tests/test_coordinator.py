@@ -72,10 +72,10 @@ async def test_potential_survives_errors(hass: HomeAssistant) -> None:
 
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    assert await coordinator._async_retention_potential() is None  # no analysis yet
+    assert await coordinator.advice.async_retention_potential() is None  # no analysis yet
     coordinator.store.data.analysis = {"generated_at": 1, "entities": {"sensor.a": {"rows": 1}}}
-    with patch.object(coordinator, "async_advice", side_effect=RuntimeError("boom")):
-        assert await coordinator._async_retention_potential() is None
+    with patch.object(coordinator.advice, "async_advice", side_effect=RuntimeError("boom")):
+        assert await coordinator.advice.async_retention_potential() is None
 
 
 async def test_running_marker_around_changes(hass: HomeAssistant) -> None:

@@ -271,9 +271,9 @@ async def test_recommendations_empty(hass: HomeAssistant) -> None:
     coordinator = entry.runtime_data
     coordinator.store.data.analysis = _analysis({"sensor.small": _info(1, 10)})
     hass.states.async_set("sensor.small", "1")
-    assert coordinator._top_entities() is None
+    assert coordinator.advice._top_entities() is None
     coordinator.store.data.analysis = None
-    assert coordinator._top_entities() is None
+    assert coordinator.advice._top_entities() is None
     coordinator.data = None
     assert coordinator.recommendations() == []
     assert coordinator.repack_possible() is False
@@ -480,7 +480,7 @@ def test_inbox_groups_many_of_one_kind() -> None:
     rows += [_row("sensor.alone", 100)]
     rows += [_row("sensor.conflict", 0, group="power_statistics:powercalc", conflict=True)]
     rows += [{"entity_id": "sensor.none", "name": "x", "advice": {"action": None}}]
-    inbox = coordinator._build_inbox(rows)
+    inbox = coordinator.build_inbox(rows)
     assert inbox[0]["entity_id"] == "sensor.conflict"
     grouped = next(i for i in inbox if i.get("entity_ids"))
     assert grouped["count"] == 5
@@ -561,13 +561,13 @@ async def test_kind_rules_and_overview(hass: HomeAssistant, hass_ws_client) -> N
         assert kinds["noise"]["entities"] >= 1
         assert "sensor.kitchen_rssi" in [a["entity_id"] for a in rows["inbox"]]
 
-        coordinator._potential_key = None  # computed before the thresholds were patched
+        coordinator.advice._potential_key = None  # computed before the thresholds were patched
         await coordinator.async_refresh()
         overview = (await _ws(client, {"type": f"{DOMAIN}/overview"}))["result"]
         potential = overview["data"]["retention_potential"]
         assert potential["count"] >= 1 and potential["bytes"] > 0
         # cached until something changes
-        assert await coordinator._async_retention_potential() is coordinator._potential
+        assert await coordinator.advice.async_retention_potential() is coordinator.advice._potential
 
         res = await _ws(client, {"type": f"{DOMAIN}/kind_rules", "rules": {"noise": "off"}})
         assert res["result"] == {"kind_rules": {"noise": "off"}, "kind_auto": {}}
@@ -602,7 +602,7 @@ async def test_retention_replaces_top_entities(hass: HomeAssistant) -> None:
     coordinator = entry.runtime_data
     await coordinator.async_refresh()
     top = {"count": 10, "bytes": 500 * MB, "share": 0.5}
-    with patch.object(coordinator, "_top_entities", return_value=top):
+    with patch.object(coordinator.advice, "_top_entities", return_value=top):
         coordinator.data["retention_potential"] = {"count": 3, "bytes": 200 * MB}
         ids = [r["id"] for r in coordinator.recommendations()]
         assert "retention" in ids and "top_entities" not in ids
@@ -686,7 +686,7 @@ async def test_auto_exclusion_needs_packages(hass: HomeAssistant) -> None:
         assert ent.entity_id in data.excluded
     else:
         assert ent.entity_id not in data.excluded and not data.auto_applied
-    with patch.object(coordinator, "async_apply_kind_auto", side_effect=RuntimeError("x")):
+    with patch.object(coordinator.advice, "async_apply_kind_auto", side_effect=RuntimeError("x")):
         await coordinator.async_run_analysis()  # analysis still succeeds
 
 
