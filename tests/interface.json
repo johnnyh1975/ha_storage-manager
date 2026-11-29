@@ -1,0 +1,178 @@
+{
+  "actions": {
+    "analyze_database": {},
+    "cleanup": {
+      "dry_run": "optional",
+      "targets": "optional"
+    },
+    "run_nightly": {},
+    "set_retention": {
+      "entity_id": "required",
+      "purge_now": "optional",
+      "tier": "required"
+    }
+  },
+  "coordinator_data": [
+    "addon_names",
+    "addons",
+    "backups",
+    "breakdown",
+    "busy",
+    "database",
+    "dead_entities",
+    "disk",
+    "emergency",
+    "files",
+    "forecast",
+    "freed_total",
+    "heavy_writers",
+    "is_hassio",
+    "lean_templates",
+    "logging",
+    "reclaimable",
+    "recorder",
+    "retention_potential",
+    "system_log",
+    "unused_statistics",
+    "updated_at"
+  ],
+  "overview": [
+    "data",
+    "gui_recorder",
+    "gui_recorder_imported",
+    "history",
+    "options",
+    "recommendations",
+    "undo_available"
+  ],
+  "websocket": {
+    "storage_manager/ack_writers": {},
+    "storage_manager/analyze": {
+      "force_sizes": "optional"
+    },
+    "storage_manager/apply": {
+      "excluded": "optional",
+      "purge_now": "optional",
+      "retention": "optional",
+      "skip_backup": "optional"
+    },
+    "storage_manager/apply_preview": {
+      "excluded": "optional",
+      "retention": "optional"
+    },
+    "storage_manager/attest": {
+      "done": "required",
+      "key": "required"
+    },
+    "storage_manager/attribute_template": {
+      "attributes": "optional",
+      "entity_id": "required",
+      "language": "optional"
+    },
+    "storage_manager/backups": {},
+    "storage_manager/check_integrity": {},
+    "storage_manager/clean": {
+      "convert": "optional",
+      "emergency": "optional",
+      "entity_ids": "optional",
+      "event_types": "optional",
+      "hog_keys": "optional",
+      "plan_id": "optional",
+      "repack_method": "optional",
+      "skip_backup": "optional",
+      "statistic_ids": "optional",
+      "targets": "required"
+    },
+    "storage_manager/dead_entities": {},
+    "storage_manager/disable_dead": {
+      "entity_ids": "required"
+    },
+    "storage_manager/dismiss": {
+      "entity_ids": "optional",
+      "undo": "optional"
+    },
+    "storage_manager/emergency_plan": {},
+    "storage_manager/enable_dead": {
+      "entity_ids": "required"
+    },
+    "storage_manager/entities": {},
+    "storage_manager/entity_detail": {
+      "entity_id": "required"
+    },
+    "storage_manager/folder_browse": {
+      "path": "required",
+      "root": "required"
+    },
+    "storage_manager/folder_roots": {},
+    "storage_manager/folder_scan": {
+      "root": "required"
+    },
+    "storage_manager/folder_scan_cancel": {},
+    "storage_manager/health": {
+      "force": "optional"
+    },
+    "storage_manager/import_gui_recorder": {},
+    "storage_manager/include_plan": {
+      "keep_statistics": "optional"
+    },
+    "storage_manager/kind_rules": {
+      "auto": "optional",
+      "rules": "optional"
+    },
+    "storage_manager/lean_template_remove": {
+      "entity_id": "required"
+    },
+    "storage_manager/lean_template_setup": {
+      "attributes": "optional",
+      "entity_id": "required",
+      "language": "optional"
+    },
+    "storage_manager/orphans": {},
+    "storage_manager/overview": {},
+    "storage_manager/preview": {
+      "entity_ids": "optional",
+      "event_types": "optional",
+      "statistic_ids": "optional",
+      "targets": "required"
+    },
+    "storage_manager/raw_rows": {
+      "before": "optional",
+      "entity_id": "required",
+      "kind": "required",
+      "limit": "optional"
+    },
+    "storage_manager/refresh": {},
+    "storage_manager/remove_exclusion_orphans": {},
+    "storage_manager/retention_whatif": {
+      "days": "required"
+    },
+    "storage_manager/settings": {
+      "filters": "optional",
+      "settings": "optional"
+    },
+    "storage_manager/statistics_age_plan": {
+      "energy_months": "optional",
+      "stats_months": "optional"
+    },
+    "storage_manager/statistics_on": {
+      "entity_ids": "required"
+    },
+    "storage_manager/statistics_retention": {
+      "energy_months": "optional",
+      "stats_months": "optional"
+    },
+    "storage_manager/stop_analysis": {},
+    "storage_manager/subscribe": {},
+    "storage_manager/undo": {
+      "undo_id": "required"
+    },
+    "storage_manager/undo_preview": {
+      "undo_id": "required"
+    },
+    "storage_manager/unused_statistics": {},
+    "storage_manager/writers": {
+      "end": "required",
+      "start": "required"
+    }
+  }
+}
