@@ -617,12 +617,62 @@ export const DatabaseSection = (Base) =>
       return html`
         ${this._renderKinds(ent)}
         ${this._renderSettings(ent)}
+        ${this._renderInclude()}
         ${this._renderStatsRetention()}
         <div class="card">
           <h2>${t("more_options_title")}</h2>
           <p class="muted small" style="margin-top:0">${t("more_options_hint")}</p>
           <button class="btn" @click=${() => this._navigate("/config/integrations/integration/storage_manager")}>${t("options")}</button>
         </div>`;
+    }
+
+    _renderInclude() {
+      const t = this.t;
+      const p = this._includePlan;
+      const busy = !!this._working;
+      const n = (v) => number(v, this.lang);
+      return html`<div class="card" id="include">
+        <h2 class="wrap">${t("include_title")}</h2>
+        <p class="muted small" style="margin-top:0">${t("include_hint")}</p>
+        ${!p
+          ? html`<button class="btn" ?disabled=${busy} @click=${() => this._loadInclude(true)}>${t("include_calc")}</button>
+              ${this._working === "include_plan" ? html`<span class="muted small"> ${t("include_working")}</span>` : nothing}`
+          : html`
+            ${p.uses_include ? html`<p class="small warn-text">${t("include_already")}</p>` : nothing}
+            <p><b>${t("include_summary", { n: n(p.include), total: n(p.recorded) })}</b></p>
+            <p class="small">${t("include_reasons", { used: n(p.by_reason.used), statistics: n(p.by_reason.statistics), unknown: n(p.by_reason.unknown) })}</p>
+            <label class="check-line small"><input type="checkbox" .checked=${live(p.keep_statistics)} ?disabled=${busy}
+              @change=${(e) => this._loadInclude(e.target.checked)} />${t("include_keep_statistics")}</label>
+            <p>${p.dropped
+              ? t("include_dropped", { n: n(p.dropped), rows: n(p.dropped_rows_24h), share: percent(p.dropped_share, this.lang), bytes: bytes(p.dropped_bytes, this.lang) })
+              : t("include_nothing")}</p>
+            ${p.biggest.length
+              ? html`<h4>${t("include_biggest")}</h4>
+                  ${p.biggest.map((b) => html`<div class="list-row">
+                    <div><button class="linklike" @click=${() => this._openDetail(b.entity_id)}>${b.name}</button>
+                      <div class="muted small"><code>${b.entity_id}</code></div></div>
+                    <div></div>
+                    <div class="num small">${t("include_per_day", { n: n(b.rows_24h) })}</div>
+                  </div>`)}`
+              : nothing}
+            ${p.include
+              ? html`<h4>${t("include_before")}</h4>
+                  <ul class="small include-notes">
+                    <li>${t("include_note_new")}</li>
+                    <li>${t("include_note_history")}</li>
+                    <li>${t("include_note_unknown")}</li>
+                    <li>${t("include_note_where")}</li>
+                  </ul>
+                  <details class="include-yaml"><summary class="small">${t("include_yaml", { n: n(p.include) })}</summary>
+                    <pre>${p.yaml}</pre>
+                  </details>
+                  <div class="dead-actions">
+                    <button class="btn" ?disabled=${busy} @click=${() => this._loadInclude(p.keep_statistics)}>${t("include_recalc")}</button>
+                    <span class="spacer"></span>
+                    <button class="btn primary" @click=${() => this._copy(p.yaml)}>${t("include_copy")}</button>
+                  </div>`
+              : nothing}`}
+      </div>`;
     }
 
     _renderStatsRetention() {

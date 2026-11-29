@@ -304,6 +304,36 @@ for (const lang of ["en", "de"]) {
         }
       });
 
+      test("the include assistant shows what an include list would mean", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport);
+        try {
+          await tab(page, panel, "settings");
+          const card = panel.locator("#include");
+          await card.locator("button.btn").first().click();
+          await card.locator("details.include-yaml").waitFor();
+          const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/include_plan")).pop());
+          assert.equal(call.keep_statistics, true, "statistics kept by default");
+          assert.ok((await card.locator(".list-row").count()) > 0, "biggest that would stop are listed");
+          await card.locator("details.include-yaml > summary").click();
+          assert.ok((await card.locator("pre").textContent()).startsWith("recorder:"), "YAML to copy");
+          await card.locator('input[type="checkbox"]').click(); // the canned answer keeps it on
+          await page.waitForTimeout(100);
+          const again = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/include_plan")).pop());
+          assert.equal(again.keep_statistics, false);
+          await noOverflow(page, "include");
+          await page.addScriptTag({ content: AXE });
+          const found = await page.evaluate(async () => {
+            const card = document.querySelector("storage-manager-panel").shadowRoot.querySelector("#include");
+            const result = await window.axe.run(card, { resultTypes: ["violations"] });
+            return result.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ") + " " + (n.any[0]?.message || "")).join(" | ")}`);
+          });
+          assert.deepEqual(found, [], "axe on the include card");
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      });
+
       test("an unknown recorder schema is shown", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&schema=1");
         try {

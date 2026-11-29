@@ -75,6 +75,22 @@ const answers = {
   folder_browse: fixtures.folder_scan,
   subscribe: null,
 };
+// the include plan, worked out from the recorded entity list like the backend does
+{
+  const live = fixtures.entities.rows.filter((r) => !r.orphan && r.recorded);
+  const kept = live.filter((r) => r.used !== "no");
+  const dropped = live.filter((r) => r.used === "no").sort((a, b) => b.rows_24h - a.rows_24h);
+  const all24 = live.reduce((a, r) => a + r.rows_24h, 0);
+  const d24 = dropped.reduce((a, r) => a + r.rows_24h, 0);
+  answers.include_plan = {
+    recorded: live.length, include: kept.length, dropped: dropped.length,
+    by_reason: { used: kept.filter((r) => r.used === "yes").length, statistics: 0, unknown: kept.filter((r) => r.used !== "yes").length },
+    dropped_rows_24h: d24, dropped_share: all24 ? d24 / all24 : 0, dropped_bytes: dropped.reduce((a, r) => a + r.est_bytes, 0),
+    biggest: dropped.slice(0, 15).map((r) => ({ entity_id: r.entity_id, name: r.name, rows_24h: r.rows_24h, est_bytes: r.est_bytes })),
+    keep_statistics: true, uses_include: false, analysis_at: fixtures.entities.analysis_at,
+    yaml: ["recorder:", "  include:", "    entities:", ...kept.map((r) => "      - " + r.entity_id).sort(), ""].join(String.fromCharCode(10)),
+  };
+}
 const states = {};
 for (const row of fixtures.entities.rows) states[row.entity_id] = { entity_id: row.entity_id, state: "1", attributes: { friendly_name: row.name } };
 window.hass = {

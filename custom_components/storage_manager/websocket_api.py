@@ -26,7 +26,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 import probatio as vol
 
-from . import advisor, database, files
+from . import advisor, database, files, include_assistant
 from .const import ALL_TIERS, DOMAIN, SIGNAL_UPDATED
 from .coordinator import StorageCoordinator
 from .health import ATTESTATIONS
@@ -92,6 +92,10 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
         "gui_recorder": bool(hass.config_entries.async_entries("gui_recorder")),
         "gui_recorder_imported": "gui_recorder" in c.store.data.migrated_from,
     }
+
+
+async def _include_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await include_assistant.async_plan(hass, c, keep_statistics=msg["keep_statistics"])
 
 
 async def _entities(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -507,6 +511,11 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Optional("language"): vol.All(str, vol.Length(max=20)),
         },
         _attribute_template,
+    )
+    _register(
+        hass,
+        {"type": f"{DOMAIN}/include_plan", vol.Optional("keep_statistics", default=True): bool},
+        _include_plan,
     )
     _register(hass, {"type": f"{DOMAIN}/unused_statistics"}, _unused_statistics)
     _register(

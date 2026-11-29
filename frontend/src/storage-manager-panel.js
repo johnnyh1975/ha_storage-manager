@@ -74,6 +74,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     _statsRet: { state: true },
     _statsDraft: { state: true },
     _statsPlan: { state: true },
+    _includePlan: { state: true },
     _folders: { state: true },
     _typedValue: { state: true },
     _raw: { state: true },
@@ -374,6 +375,17 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       await this._loadStatsPlan();
     } catch (err) {
       this._statsRet = null;
+    }
+  }
+
+  async _loadInclude(keepStatistics = true) {
+    this._working = "include_plan";
+    try {
+      this._includePlan = await this._ws("include_plan", { keep_statistics: keepStatistics });
+    } catch (err) {
+      this._showToast(this._errorText(err));
+    } finally {
+      this._working = null;
     }
   }
 
