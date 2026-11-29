@@ -141,7 +141,7 @@ async def test_nightly_event_and_action(hass: HomeAssistant) -> None:
     coordinator = entry.runtime_data
     events = async_capture_events(hass, EVENT_NIGHTLY_RUN)
     with (
-        patch.object(coordinator, "async_run_retention", AsyncMock(return_value=3)),
+        patch.object(coordinator.retention, "async_run_retention", AsyncMock(return_value=3)),
         patch.object(coordinator, "async_run_statistics_age", AsyncMock(return_value=40)),
     ):
         summary = await coordinator.async_nightly("schedule")
@@ -158,7 +158,7 @@ async def test_nightly_event_and_action(hass: HomeAssistant) -> None:
 
     # a failing step is reported; the other still runs and the event still fires
     with (
-        patch.object(coordinator, "async_run_retention", AsyncMock(side_effect=RuntimeError("x"))),
+        patch.object(coordinator.retention, "async_run_retention", AsyncMock(side_effect=RuntimeError("x"))),
         patch.object(coordinator, "async_run_statistics_age", AsyncMock(return_value=5)) as age,
     ):
         summary = await coordinator.async_nightly("schedule")
@@ -166,7 +166,7 @@ async def test_nightly_event_and_action(hass: HomeAssistant) -> None:
     assert summary["statistics_rows"] == 5
     assert summary["errors"] == ["retention: x"]
     with (
-        patch.object(coordinator, "async_run_retention", AsyncMock(return_value=0)),
+        patch.object(coordinator.retention, "async_run_retention", AsyncMock(return_value=0)),
         patch.object(
             coordinator, "async_run_statistics_age", AsyncMock(side_effect=RuntimeError("y"))
         ),
@@ -185,7 +185,7 @@ async def test_daily_job_honours_option(hass: HomeAssistant, enabled: bool) -> N
     with (
         patch.object(coordinator, "async_nightly", AsyncMock()) as nightly,
         patch.object(coordinator.unused, "async_sweep_statistics_off", AsyncMock()),
-        patch.object(coordinator, "async_run_retention", AsyncMock(return_value=0)),
+        patch.object(coordinator.retention, "async_run_retention", AsyncMock(return_value=0)),
     ):
         now = dt_util.now()
         async_fire_time_changed(

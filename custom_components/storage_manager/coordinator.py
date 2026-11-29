@@ -34,7 +34,6 @@ from . import (
     recorder_config,
     repack,
     safety,
-    undo,
 )
 from . import backups as backup_mod
 from . import usage as usage_mod
@@ -42,7 +41,6 @@ from .advice import Advice
 from .cleanup import CleanupService
 from .const import (
     ADDONS_MAX_AGE,
-    ALL_TIERS,
     ANALYSIS_MAX_AGE,
     BACKUPS_MAX_AGE,
     BREAKDOWN_MAX_AGE,
@@ -51,34 +49,27 @@ from .const import (
     CONF_KEEP_MONTHLY,
     CONF_KEEP_WEEKLY,
     CONF_REQUIRE_OFFSITE,
-    CONF_TARGETED_BACKUP,
     CONF_UPDATE_INTERVAL,
     DEFAULT_OPTIONS,
     DOMAIN,
     EVENT_NIGHTLY_RUN,
     FILES_MAX_AGE,
     LOGBOOK_EVENT_TYPES,
-    RETENTION_TIERS,
     SAMPLE_INTERVAL_MIN,
     SCHEMA_MAX_AGE,
     SIGNAL_UPDATED,
     SYSTEM_LOG_EVENT,
     SYSTEM_LOG_MIN_ROWS,
-    TIER_DEFAULT,
-    TIER_DROP,
 )
 from .dead import DeadEntities
 from .entity_list import EntityList
 from .folder_explorer import FolderExplorer
 from .lean_templates import LeanTemplates
 from .recorder_settings import RecorderSettings
+from .retention import Retention
 from .safety_service import Safety
 from .statistics_age import StatisticsAge
 from .store import ManagerStore
-from .targets import (
-    LOG_IDS_MAX,
-    UNDO_CUTOFF_MARGIN,
-)
 from .undo_service import UndoService
 from .unused_statistics import UnusedStatistics
 
@@ -100,6 +91,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.recorder_settings = RecorderSettings(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
+        self.retention = Retention(self)
         self.safety = Safety(self)
         self.entity_list = EntityList(self)
         self.unused = UnusedStatistics(self)
@@ -438,178 +430,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # recorder: retention tiers and exclusions
     # ------------------------------------------------------------------
 
-    async def async_apply_recorder_changes(
-        self,
-        *,
-        retention: dict[str, str] | None = None,
-        excluded: dict[str, bool] | None = None,
-        purge_now: bool = True,
-        skip_backup: bool = False,
-        log_action: str = "recorder_changes",
-        log_details: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Apply a draft from the panel or an action call.
-
-        Settings are always saved. The immediate purge runs only after the
-        safety chain; if that stops it, the nightly retention applies the
-        new tiers later.
-        """
-        if purge_now and self._lock.locked():
-            # before anything is saved: an error after saving would hide that
-            # the tiers are set and the nightly run purges them anyway
-            raise HomeAssistantError("Another cleanup is running")
-        data = self.store.data
-        retention = retention or {}
-        excluded = excluded or {}
-        # what the entities had before: undo puts it back, or the next
-        # retention run deletes the restored rows again
-        previous_tiers = {e: data.retention.get(e, TIER_DEFAULT) for e in retention}
-        previous_excluded = {e: e in data.excluded for e in excluded}
-        for entity_id, tier in retention.items():
-            if tier not in ALL_TIERS:
-                raise HomeAssistantError(f"Unknown tier {tier}")
-            if tier == TIER_DEFAULT:
-                data.retention.pop(entity_id, None)
-            else:
-                data.retention[entity_id] = tier
-
-        new_excluded = set(data.excluded)
-        for entity_id, flag in excluded.items():
-            if flag:
-                new_excluded.add(entity_id)
-            else:
-                new_excluded.discard(entity_id)
-        data.excluded = sorted(new_excluded)
-        self.store.schedule_save()
-
-        result: dict[str, Any] = {
-            "restart_required": False,
-            "packages_missing": False,
-            "blocked": None,
-            "backup": None,
-            "undo": None,
-        }
-        if not await self.async_sync_package():
-            result["packages_missing"] = True
-
-        by_tier: dict[int, list[str]] = {}
-        undo_info: dict[str, Any] | None = None
-        if purge_now:
-            # as apply_preview counts them: entities excluded before are not purged again
-            newly_excluded = [e for e, f in excluded.items() if f and not previous_excluded[e]]
-            for entity_id, tier in retention.items():
-                if tier in RETENTION_TIERS:
-                    by_tier.setdefault(RETENTION_TIERS[tier], []).append(entity_id)
-            by_tier.setdefault(0, []).extend(newly_excluded)
-            by_tier = {k: v for k, v in by_tier.items() if v}
-            if by_tier:
-                try:
-                    if self._lock.locked():
-                        raise HomeAssistantError("Another cleanup is running")
-                    async with self._lock:
-                        planned = undo.AVAILABLE and bool(self.options[CONF_TARGETED_BACKUP])
-                        estimate = self._estimate_purge(by_tier)
-                        chain = await self.async_safety(
-                            skip_backup=skip_backup or planned,
-                            delete_bytes=estimate,
-                        )
-                        if planned:
-                            spec = undo.Spec()
-                            cutoff = time.time() + UNDO_CUTOFF_MARGIN
-                            for keep_days, ids in by_tier.items():
-                                before = None if keep_days == 0 else cutoff - keep_days * 86400
-                                spec.states.update(dict.fromkeys(ids, before))
-                            undo_info = await self.undo.async_protect(
-                                spec, estimate, skip_backup, chain
-                            )
-                        self.set_busy(None)
-                    result["backup"] = chain.get("backup")
-                    result["undo"] = undo_info
-                except safety.SafetyError as err:
-                    result["blocked"] = {"reason": err.reason, "detail": err.detail}
-                    self.store.log(
-                        "recorder_changes",
-                        0,
-                        {"entities": len(retention) + len(excluded), "blocked": err.reason},
-                    )
-                    by_tier = {}
-            estimate = self._estimate_purge(by_tier)
-            if by_tier:
-                async with self._lock:
-                    await self.store.async_mark_running(
-                        "purge_entities", {"entities": sum(len(v) for v in by_tier.values())}
-                    )
-                    try:
-                        for keep_days, entity_ids in by_tier.items():
-                            await database.async_purge_entities(self.hass, entity_ids, keep_days)
-                    finally:
-                        await self.store.async_clear_running()
-            self.adjust_analysis(by_tier)
-            if estimate:
-                details: dict[str, Any] = {
-                    "entities": sum(map(len, by_tier.values())),
-                    "deleted": {str(k): v[:LOG_IDS_MAX] for k, v in sorted(by_tier.items())},
-                }
-                if result["backup"]:
-                    details["backup"] = result["backup"]["name"]
-                if result.get("undo"):
-                    details["undo"] = result["undo"]
-                    purged = {e for ids in by_tier.values() for e in ids}
-                    details["revert"] = {
-                        "retention": {
-                            e: [previous_tiers[e], retention[e]]
-                            for e in retention
-                            if e in purged and previous_tiers[e] != retention[e]
-                        },
-                        "excluded": {
-                            e: [previous_excluded[e], flag]
-                            for e, flag in excluded.items()
-                            if e in purged and previous_excluded[e] != flag
-                        },
-                    }
-                self.store.log("purge_entities", estimate, details)
-            if any(by_tier.values()):
-                self.schedule_reanalysis()
-        changed = len(retention) + len(excluded)
-        if changed and not result["blocked"] and not (purge_now and any(by_tier.values())):
-            self.store.log(log_action, 0, {"entities": changed, **(log_details or {})})
-        for entity_id in [*retention, *excluded]:
-            self.store.data.dismissed.pop(entity_id, None)
-        self.invalidate_usage()
-
-        status = self.recorder_status()
-        result["restart_required"] = status["restart_required"]
-        result["status"] = status
-        self.invalidate("files")
-        await self.async_refresh()
-        return result
-
-    async def async_apply_preview(
-        self, *, retention: dict[str, str], excluded: dict[str, bool]
-    ) -> dict[str, Any]:
-        """What applying a draft deletes right away, and the safety chain before it."""
-        by_tier: dict[int, list[str]] = {}
-        for entity_id, tier in retention.items():
-            if tier not in ALL_TIERS:
-                raise HomeAssistantError(f"Unknown tier {tier}")
-            if tier in RETENTION_TIERS:
-                by_tier.setdefault(RETENTION_TIERS[tier], []).append(entity_id)
-        newly = [e for e, flag in excluded.items() if flag and e not in self.store.data.excluded]
-        if newly:
-            by_tier.setdefault(0, []).extend(newly)
-        estimate = self._estimate_purge(by_tier)
-        entities = sorted({e for ids in by_tier.values() for e in ids})
-        planned = undo.AVAILABLE and bool(self.options[CONF_TARGETED_BACKUP])
-        return {
-            "entities": len(entities),
-            "bytes": estimate,
-            "safety": (
-                await self.async_safety_plan(delete_bytes=estimate, undo=planned)
-                if entities
-                else None
-            ),
-        }
-
     def schedule_reanalysis(self) -> None:
         """Measure the effect once the queued purges are done."""
 
@@ -619,27 +439,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self._async_analysis_quietly()
 
         self.config_entry.async_create_background_task(self.hass, _run(), f"{DOMAIN}_reanalysis")
-
-    def _estimate_purge(self, by_tier: dict[int, list[str]]) -> int:
-        """Rough bytes freed when purging entities down to keep_days."""
-        analysis = self.store.data.analysis or {}
-        entities = analysis.get("entities") or {}
-        total = 0
-        for keep_days, entity_ids in by_tier.items():
-            for entity_id in entity_ids:
-                info = entities.get(entity_id)
-                if not info or not info.get("rows"):
-                    continue
-                # long-term statistics are not touched by purge_entities
-                state_part = info.get("est_state_bytes", info.get("est_bytes", 0))
-                if keep_days == 0:
-                    share = 1.0
-                else:
-                    per_day = info.get("rows_24h", 0)
-                    kept = min(per_day * keep_days, info["rows"])
-                    share = 1 - kept / info["rows"]
-                total += int(state_part * max(share, 0))
-        return total
 
     async def async_nightly(self, trigger: str) -> dict[str, Any]:
         """Retention tiers and statistics limits, then the event for own automations."""
@@ -666,34 +465,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
         self.hass.bus.async_fire(EVENT_NIGHTLY_RUN, summary)
         return summary
-
-    async def async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
-        """Enforce retention tiers (called by the scheduler); returns the entities purged."""
-        groups: dict[int, list[str]] = {}
-        for entity_id, tier in self.store.data.retention.items():
-            keep = RETENTION_TIERS.get(tier)
-            if keep is None:
-                continue
-            if tier == TIER_DROP and not include_drop:
-                continue
-            if tier != TIER_DROP and not include_daily:
-                continue
-            groups.setdefault(keep, []).append(entity_id)
-        if (self.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
-            _LOGGER.warning("Retention skipped: the database failed its integrity check")
-            return 0
-        count = sum(len(ids) for ids in groups.values())
-        if not count:
-            return 0
-        # one deletion at a time: a cleanup that runs now finishes first
-        async with self._lock:
-            await self.store.async_mark_running("retention", {"entities": count})
-            try:
-                for keep_days, entity_ids in groups.items():
-                    await database.async_purge_entities(self.hass, entity_ids, keep_days)
-            finally:
-                await self.store.async_clear_running()
-        return count
 
     # ------------------------------------------------------------------
     # statistics nobody needs
@@ -1159,3 +930,37 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def live_bytes(self) -> int:
         """Data in the database file (without free pages) as far as known."""
         return self.safety.live_bytes()
+
+    # ---- Retention (retention.py)
+
+    async def async_apply_recorder_changes(
+        self,
+        *,
+        retention: dict[str, str] | None = None,
+        excluded: dict[str, bool] | None = None,
+        purge_now: bool = True,
+        skip_backup: bool = False,
+        log_action: str = "recorder_changes",
+        log_details: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Apply a draft from the panel or an action call."""
+        return await self.retention.async_apply_recorder_changes(
+            retention=retention,
+            excluded=excluded,
+            purge_now=purge_now,
+            skip_backup=skip_backup,
+            log_action=log_action,
+            log_details=log_details,
+        )
+
+    async def async_apply_preview(
+        self, *, retention: dict[str, str], excluded: dict[str, bool]
+    ) -> dict[str, Any]:
+        """What applying a draft deletes right away, and the safety chain before it."""
+        return await self.retention.async_apply_preview(retention=retention, excluded=excluded)
+
+    async def async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
+        """Enforce retention tiers (called by the scheduler); returns the entities purged."""
+        return await self.retention.async_run_retention(
+            include_drop=include_drop, include_daily=include_daily
+        )
