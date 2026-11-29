@@ -7,16 +7,28 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 import pytest
+import yaml
 
-from custom_components.storage_manager import activity, addons, include_assistant
+from custom_components.storage_manager import (
+    activity,
+    addons,
+    include_assistant,
+    recorder_config,
+    template_builder,
+)
 from custom_components.storage_manager import coordinator as coord_mod
-from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager import (
+    store as store_mod,
+)
+from custom_components.storage_manager.const import DOMAIN, PACKAGE_FILE
 
 from .conftest import setup_entry
 
@@ -280,3 +292,160 @@ async def test_include_plan_command(hass: HomeAssistant, hass_ws_client) -> None
     assert msg["result"]["uses_include"] is True
     assert msg["result"]["analysis_at"] == 123.0
     assert off["result"]["include"] == 3
+
+
+PACKAGES_YAML = "homeassistant:\n  packages: !include_dir_named packages\n"
+
+
+def _packages(hass: HomeAssistant) -> Path:
+    (Path(hass.config.config_dir) / "configuration.yaml").write_text(
+        PACKAGES_YAML, encoding="utf-8"
+    )
+    return Path(hass.config.config_dir) / "packages" / PACKAGE_FILE
+
+
+def _weather(hass: HomeAssistant) -> None:
+    hass.states.async_set(
+        "sensor.weather",
+        "3",
+        {
+            "friendly_name": "Weather",
+            "forecast": [1, 2, 3],
+            "humidity": 50,
+            "unit_of_measurement": "°C",
+        },
+    )
+
+
+async def test_lean_template_set_up_and_removed(hass: HomeAssistant, hass_ws_client) -> None:
+    """The copy lands in the package file with unique ids; the original is no longer recorded."""
+    package = _packages(hass)
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    _weather(hass)
+    reloads: list[ServiceCall] = []
+
+    async def _reload(call: ServiceCall) -> None:
+        reloads.append(call)
+
+    hass.services.async_register("template", "reload", _reload)
+    client = await hass_ws_client(hass)
+    await client.send_json(
+        {
+            "id": 1,
+            "type": f"{DOMAIN}/lean_template_setup",
+            "entity_id": "sensor.weather",
+            "attributes": ["humidity"],
+            "language": "en",
+        }
+    )
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    result = msg["result"]
+    assert result["entity_ids"] == ["sensor.weather_history", "sensor.weather_humidity"]
+    assert result["reloaded"] is True and len(reloads) == 1
+    assert result["restart_required"] is True
+
+    written = yaml.safe_load(package.read_text(encoding="utf-8"))
+    assert written["recorder"]["exclude"]["entities"] == ["sensor.weather"]
+    sensors = written["template"][0]["sensor"]
+    assert [s["unique_id"] for s in sensors] == [
+        "storage_manager_weather_state",
+        "storage_manager_weather_humidity",
+    ]
+    assert sensors[0]["state"] == "{{ states('sensor.weather') }}"
+    assert "sensor.weather" in coordinator.store.data.excluded
+    assert coordinator.data["lean_templates"]["sensor.weather"]["attributes"] == ["humidity"]
+    # the file reads back with the copies; a template alone never asks for a restart
+    block = recorder_config.read_package(coordinator.packages)
+    assert block[recorder_config.TEMPLATE_KEY] == written["template"]
+    assert "template" not in " ".join(recorder_config.block_items(block))
+    assert coordinator.store.data.history[-1]["action"] == "lean_template"
+
+    with pytest.raises(HomeAssistantError, match="template_exists"):
+        await coordinator.lean_templates.async_setup("sensor.weather", [])
+
+    await client.send_json(
+        {"id": 2, "type": f"{DOMAIN}/lean_template_remove", "entity_id": "sensor.weather"}
+    )
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["restart_required"] is True
+    assert msg["result"]["packages_missing"] is False
+    assert len(reloads) == 2
+    assert "sensor.weather" not in coordinator.store.data.excluded
+    assert coordinator.store.data.lean_templates == {}
+    assert not package.exists(), "nothing left to write: the package file goes"
+    with pytest.raises(HomeAssistantError, match="template_unknown"):
+        await coordinator.lean_templates.async_remove("sensor.weather")
+
+
+async def test_lean_template_keeps_an_earlier_exclusion(hass: HomeAssistant) -> None:
+    """An original excluded before stays excluded when the copy is removed; no reload without template."""
+    _packages(hass)
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    _weather(hass)
+    coordinator.store.data.excluded = ["sensor.weather"]
+    result = await coordinator.lean_templates.async_setup("sensor.weather", [])
+    assert result["restart_required"] is False
+    assert result["reloaded"] is False, "template integration not loaded: restart"
+    removed = await coordinator.lean_templates.async_remove("sensor.weather")
+    assert removed["restart_required"] is False
+    assert coordinator.store.data.excluded == ["sensor.weather"]
+
+
+async def test_lean_template_refusals(hass: HomeAssistant) -> None:
+    """No packages, unknown entities and clashing unique ids are refused."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    _weather(hass)
+    with pytest.raises(HomeAssistantError, match="packages_missing"):
+        await coordinator.lean_templates.async_setup("sensor.weather", [])
+    _packages(hass)
+    await hass.config_entries.async_reload(entry.entry_id)
+    coordinator = entry.runtime_data
+    with pytest.raises(HomeAssistantError, match="Unknown entity"):
+        await coordinator.lean_templates.async_setup("sensor.nothing", [])
+    # another copy already uses the same unique id
+    blocks = template_builder.build(
+        "sensor.weather", name="Weather", attributes={}, extra=[], language="en"
+    )["blocks"]
+    coordinator.store.data.lean_templates["sensor.other"] = {"blocks": blocks, "entity_ids": []}
+    with pytest.raises(HomeAssistantError, match="template_exists"):
+        await coordinator.lean_templates.async_setup("sensor.weather", [])
+
+
+async def test_lean_template_reload_failure(hass: HomeAssistant) -> None:
+    """A failing reload is reported as not reloaded, the copy stays written."""
+    _packages(hass)
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    _weather(hass)
+
+    async def _fail(call: ServiceCall) -> None:
+        raise HomeAssistantError("bad yaml")
+
+    hass.services.async_register("template", "reload", _fail)
+    result = await coordinator.lean_templates.async_setup("sensor.weather", [])
+    assert result["reloaded"] is False
+    assert "sensor.weather" in coordinator.store.data.lean_templates
+
+
+def test_lean_templates_in_store_and_package() -> None:
+    """Stored copies survive a save; the package renders them under template."""
+    blocks = template_builder.build(
+        "sensor.weather", name="Weather", attributes={}, extra=[], language="en"
+    )["blocks"]
+    data = store_mod.ManagerData.from_dict(
+        {"lean_templates": {"sensor.weather": {"blocks": blocks}, "sensor.bad": {"blocks": "x"}}}
+    )
+    assert list(data.lean_templates) == ["sensor.weather"]
+    assert store_mod.ManagerData.from_dict(data.as_dict()).lean_templates == data.lean_templates
+    assert store_mod.ManagerData.from_dict({"lean_templates": []}).lean_templates == {}
+    block = recorder_config.build_block([], {}, {}, None, blocks)
+    text = recorder_config.render_package(block, "include_dir_merge_named")
+    parsed = yaml.safe_load(text)
+    assert parsed["storage_manager"]["template"] == blocks
+    assert "recorder" not in parsed["storage_manager"]
+    assert template_builder.unique_ids(blocks) == ["storage_manager_weather_state"]

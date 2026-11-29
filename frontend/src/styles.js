@@ -683,6 +683,7 @@ export const styles = css`
   .include-notes { padding-left: 18px; margin: 4px 0 8px; }
   .include-notes li { margin: 3px 0; }
   .include-yaml pre { max-height: 240px; overflow: auto; background: var(--secondary-background-color, #f5f5f5); padding: 8px; border-radius: 6px; font-size: 12px; }
+  .tpl-direct { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--divider-color, #e0e0e0); }
   .tpl-out pre {
     background: var(--secondary-background-color, #f5f5f5); padding: 10px; border-radius: 8px;
     overflow: auto; font-size: 12px; line-height: 1.4; max-height: 320px; white-space: pre;

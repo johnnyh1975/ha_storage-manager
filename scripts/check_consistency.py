@@ -99,6 +99,7 @@ SERVICES = (
     "dead.py",
     "statistics_age.py",
     "recorder_settings.py",
+    "lean_templates.py",
 )
 PRIVATE = re.compile(r"\b(?:self\._c|c)\._[a-z]")
 

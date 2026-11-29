@@ -1680,6 +1680,8 @@ export const DatabaseSection = (Base) =>
 
     _renderTemplate(d, advice) {
       const t = this.t;
+      const setUp = this._overview?.data?.lean_templates?.[d.entity_id];
+      if (setUp) return this._renderLeanSetUp(d.entity_id, setUp);
       if (!this._templateFits(d, advice)) return nothing;
       const state = this.hass.states[d.entity_id];
       if (!state) return nothing;
@@ -1718,8 +1720,80 @@ export const DatabaseSection = (Base) =>
                 <li>${t("tpl_step_drop")}</li>
               </ol>
               ${r.taken.length ? html`<p class="small warn-text">${t("tpl_taken", { ids: r.taken.join(", ") })}</p>` : nothing}
+              ${r.packages
+                ? html`<div class="tpl-direct">
+                    <p class="small">${t("tpl_direct_hint")}</p>
+                    <button class="btn primary" ?disabled=${!!this._working} @click=${() => this._confirmLeanSetup(tpl, r)}>${t("tpl_direct")}</button>
+                  </div>`
+                : html`<p class="small muted">${t("tpl_direct_no_packages")}</p>`}
             </div>`
           : nothing}`;
+    }
+
+    _renderLeanSetUp(entityId, setUp) {
+      const t = this.t;
+      return html`<h4>${t("tpl_title")}</h4>
+        <div class="tpl-out">
+          <p class="small" style="margin-top:0">${t("tpl_set_up", { date: dateTime(setUp.created, this.lang), ids: setUp.entity_ids.join(", ") })}</p>
+          <p class="small muted">${t("tpl_set_up_hint")}</p>
+          <button class="btn" ?disabled=${!!this._working} @click=${() => this._confirmLeanRemove(entityId, setUp)}>${t("tpl_remove")}</button>
+        </div>`;
+    }
+
+    _confirmLeanSetup(tpl, r) {
+      const t = this.t;
+      this._dialog = {
+        title: t("tpl_direct"),
+        body: html`<p>${t("tpl_direct_confirm")}</p>
+          <ul>
+            <li>${t("tpl_direct_new", { ids: r.entity_ids.join(", ") })}</li>
+            <li>${t("tpl_direct_original", { id: tpl.entity_id })}</li>
+            <li>${t("tpl_direct_keep")}</li>
+            ${r.switch.length ? html`<li>${t("tpl_step_switch")}<ul>${r.switch.map((x) => html`<li>${this._switchText(x)}</li>`)}</ul></li>` : nothing}
+          </ul>
+          <details><summary class="small">${t("tpl_direct_yaml")}</summary><pre class="small">${r.yaml}</pre></details>`,
+        confirm: t("tpl_direct"),
+        action: () => this._leanSetup(tpl),
+      };
+    }
+
+    async _leanSetup(tpl) {
+      this._working = "lean_template";
+      try {
+        const res = await this._ws("lean_template_setup", { entity_id: tpl.entity_id, attributes: [...tpl.attrs], language: this.hass.language });
+        this._tpl = null;
+        const key = !res.reloaded ? "tpl_direct_done_restart" : res.restart_required ? "tpl_direct_done" : "tpl_direct_done_now";
+        this._showToast(this.t(key, { ids: res.entity_ids.join(", ") }));
+        await this._loadOverview();
+      } catch (err) {
+        this._showToast(this._errorText(err));
+      } finally {
+        this._working = null;
+      }
+    }
+
+    _confirmLeanRemove(entityId, setUp) {
+      const t = this.t;
+      this._dialog = {
+        title: t("tpl_remove"),
+        body: html`<p>${t(setUp.excluded_by_us ? "tpl_remove_confirm" : "tpl_remove_confirm_kept", { ids: setUp.entity_ids.join(", "), id: entityId })}</p>`,
+        confirm: t("tpl_remove"),
+        danger: true,
+        action: () => this._leanRemove(entityId),
+      };
+    }
+
+    async _leanRemove(entityId) {
+      this._working = "lean_template";
+      try {
+        await this._ws("lean_template_remove", { entity_id: entityId });
+        this._showToast(this.t("tpl_removed"));
+        await this._loadOverview();
+      } catch (err) {
+        this._showToast(this._errorText(err));
+      } finally {
+        this._working = null;
+      }
     }
 
     _switchText(s) {

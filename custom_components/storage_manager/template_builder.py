@@ -99,7 +99,12 @@ def build(
         new_ids.append(f"sensor.{_slug(attr_name)}")
     if sensors:
         blocks.insert(0, {"sensor": sensors})
-    text = yaml.dump(
+    return {"yaml": render(blocks), "entity_ids": new_ids, "blocks": blocks}
+
+
+def render(blocks: list[dict[str, Any]]) -> str:
+    """The ``template:`` YAML for a list of template blocks."""
+    return yaml.dump(
         {"template": blocks},
         Dumper=_Dumper,
         sort_keys=False,
@@ -107,4 +112,14 @@ def build(
         default_flow_style=False,
         width=10000,
     )
-    return {"yaml": text, "entity_ids": new_ids}
+
+
+def unique_ids(blocks: list[dict[str, Any]]) -> list[str]:
+    """The unique ids of all entities in a list of template blocks."""
+    return [
+        str(entity["unique_id"])
+        for block in blocks
+        for entities in block.values()
+        for entity in entities
+        if "unique_id" in entity
+    ]

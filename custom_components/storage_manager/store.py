@@ -84,6 +84,9 @@ class ManagerData:
     running: dict[str, Any] | None = None
     # what Undo needs per undo file, kept as long as the file (not the history)
     undo_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # lean template copies set up from the panel: original entity_id ->
+    # {"attributes", "blocks", "entity_ids", "created", "excluded_by_us"}
+    lean_templates: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ManagerData:
@@ -142,6 +145,15 @@ class ManagerData:
                 if isinstance(data.get("undo_meta"), dict)
                 else {}
             ),
+            lean_templates=(
+                {
+                    str(k): v
+                    for k, v in data["lean_templates"].items()
+                    if isinstance(v, dict) and isinstance(v.get("blocks"), list)
+                }
+                if isinstance(data.get("lean_templates"), dict)
+                else {}
+            ),
             stats_limits_applied=(
                 [_months(v) for v in data["stats_limits_applied"]]
                 if isinstance(data.get("stats_limits_applied"), list)
@@ -181,6 +193,7 @@ class ManagerData:
             "stats_limits_applied": self.stats_limits_applied,
             "running": self.running,
             "undo_meta": self.undo_meta,
+            "lean_templates": self.lean_templates,
         }
 
 

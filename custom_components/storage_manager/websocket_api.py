@@ -94,6 +94,16 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
     }
 
 
+async def _lean_template_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.lean_templates.async_setup(
+        msg["entity_id"], msg.get("attributes") or [], msg.get("language")
+    )
+
+
+async def _lean_template_remove(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.lean_templates.async_remove(msg["entity_id"])
+
+
 async def _include_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await include_assistant.async_plan(hass, c, keep_statistics=msg["keep_statistics"])
 
@@ -516,6 +526,23 @@ def async_setup(hass: HomeAssistant) -> None:
         hass,
         {"type": f"{DOMAIN}/include_plan", vol.Optional("keep_statistics", default=True): bool},
         _include_plan,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/lean_template_setup",
+            vol.Required("entity_id"): ENTITY_ID,
+            vol.Optional("attributes"): vol.All(
+                [vol.All(str, vol.Length(min=1, max=255))], vol.Length(max=10)
+            ),
+            vol.Optional("language"): vol.All(str, vol.Length(max=20)),
+        },
+        _lean_template_setup,
+    )
+    _register(
+        hass,
+        {"type": f"{DOMAIN}/lean_template_remove", vol.Required("entity_id"): ENTITY_ID},
+        _lean_template_remove,
     )
     _register(hass, {"type": f"{DOMAIN}/unused_statistics"}, _unused_statistics)
     _register(

@@ -74,7 +74,19 @@ const answers = {
   clean: { freed: 0, results: {}, errors: [], blocked: null, backup: null, undo: null },
   folder_browse: fixtures.folder_scan,
   subscribe: null,
+  attribute_template: {
+    yaml: ["template:", "  - sensor:", "      - name: Weather forecast blob (history)", "        unique_id: storage_manager_weather_forecast_blob_state", "        state: '{{ states(sensor.weather_forecast_blob) }}'"].join(String.fromCharCode(10)),
+    entity_ids: ["sensor.weather_forecast_blob_history"], blocks: [], switch: [], taken: [], packages: true,
+  },
+  lean_template_setup: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, switch: [] },
+  lean_template_remove: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, packages_missing: false },
 };
+// a lean copy set up earlier for the entity of the detail sheet
+if (params.get("lean")) {
+  fixtures.overview.data.lean_templates = {
+    "sensor.weather_forecast_blob": { entity_ids: ["sensor.weather_forecast_blob_history"], attributes: [], created: "2026-11-28T10:00:00+00:00", excluded_by_us: true },
+  };
+}
 // the include plan, worked out from the recorded entity list like the backend does
 {
   const live = fixtures.entities.rows.filter((r) => !r.orphan && r.recorded);

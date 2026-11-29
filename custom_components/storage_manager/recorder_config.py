@@ -31,7 +31,7 @@ PACKAGES_RE = re.compile(
 )
 HEADER = (
     "# Managed by Storage Manager - do not edit, changes are overwritten.\n"
-    "# Recorder exclusions and settings chosen in the Storage Manager panel.\n"
+    "# Recorder exclusions, settings and lean template copies chosen in the Storage Manager panel.\n"
 )
 
 
@@ -91,6 +91,7 @@ SETTING_KEYS: dict[str, tuple[type, int, int]] = {
 
 
 CUSTOMIZE_KEY = "customize"  # in a block: entities whose statistics are switched off
+TEMPLATE_KEY = "template"  # in a block: lean template copies set up from the panel
 
 
 def build_block(
@@ -98,13 +99,17 @@ def build_block(
     filters: dict[str, list[str]],
     settings: dict[str, Any],
     stats_off: list[str] | None = None,
+    templates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """What Storage Manager contributes to the package (empty dict = nothing).
 
     The recorder block, plus under ``customize`` the entities whose
-    ``state_class`` is removed so that no long-term statistics are compiled.
+    ``state_class`` is removed so that no long-term statistics are compiled,
+    and under ``template`` the lean copies set up from the panel.
     """
     block: dict[str, Any] = {}
+    if templates:
+        block[TEMPLATE_KEY] = [dict(t) for t in templates]
     if stats_off:
         block[CUSTOMIZE_KEY] = sorted(set(stats_off))
     exclude: dict[str, list[str]] = {}
@@ -123,7 +128,11 @@ def build_block(
 
 
 def block_items(block: dict[str, Any]) -> set[str]:
-    """Flat, comparable representation of a block (for change detection)."""
+    """Flat, comparable representation of a block (for change detection).
+
+    Lean template copies are left out: a reload of the template integration
+    takes them in, they never need a restart.
+    """
     items: set[str] = set()
     for key, values in (block.get("exclude") or {}).items():
         for value in values or []:
@@ -138,8 +147,10 @@ def block_items(block: dict[str, Any]) -> set[str]:
 
 def render_package(block: dict[str, Any], mode: str | None) -> str:
     """YAML content of the managed package file."""
-    recorder = {k: v for k, v in block.items() if k != CUSTOMIZE_KEY}
+    recorder = {k: v for k, v in block.items() if k not in (CUSTOMIZE_KEY, TEMPLATE_KEY)}
     body: dict[str, Any] = {"recorder": recorder} if recorder else {}
+    if block.get(TEMPLATE_KEY):
+        body["template"] = block[TEMPLATE_KEY]
     if block.get(CUSTOMIZE_KEY):
         body["homeassistant"] = {
             "customize": {entity_id: {"state_class": None} for entity_id in block[CUSTOMIZE_KEY]}
@@ -176,6 +187,9 @@ def read_package(info: PackagesInfo) -> dict[str, Any]:
         data = data[PACKAGE_NAME] or {}
     recorder = data.get("recorder") or {}
     block = dict(recorder) if isinstance(recorder, dict) else {}
+    templates = data.get("template")
+    if isinstance(templates, list) and templates:
+        block[TEMPLATE_KEY] = templates
     customize = (data.get("homeassistant") or {}).get("customize") or {}
     if isinstance(customize, dict):
         off = sorted(

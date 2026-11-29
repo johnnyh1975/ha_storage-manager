@@ -71,6 +71,7 @@ from .const import (
     USAGE_MAX_AGE,
 )
 from .dead import DeadEntities
+from .lean_templates import LeanTemplates
 from .recorder_settings import RecorderSettings
 from .statistics_age import StatisticsAge
 from .store import ManagerStore
@@ -223,6 +224,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.dead = DeadEntities(self)
         self.statistics_age = StatisticsAge(self)
         self.recorder_settings = RecorderSettings(self)
+        self.lean_templates = LeanTemplates(self)
         self.cleanup = CleanupService(self)
         super().__init__(
             hass,
@@ -378,6 +380,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "breakdown": breakdown,
             "addon_names": addons.names(installed),
             "addons": addons.sizes(breakdown, installed),
+            "lean_templates": self.lean_templates.summary(),
             "forecast": fc,
             "database": {
                 "size": db_size,

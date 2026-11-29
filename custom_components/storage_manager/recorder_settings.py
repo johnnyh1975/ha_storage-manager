@@ -32,8 +32,13 @@ class RecorderSettings:
     def desired_block(self) -> dict[str, Any]:
         """The recorder block the package file should contain."""
         data = self._c.store.data
+        templates = [
+            block
+            for entity_id in sorted(data.lean_templates)
+            for block in data.lean_templates[entity_id]["blocks"]
+        ]
         return recorder_config.build_block(
-            data.excluded, data.filters, data.settings, data.stats_off
+            data.excluded, data.filters, data.settings, data.stats_off, templates
         )
 
     def status(self) -> dict[str, Any]:

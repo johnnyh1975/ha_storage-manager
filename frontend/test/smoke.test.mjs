@@ -334,6 +334,44 @@ for (const lang of ["en", "de"]) {
         }
       });
 
+      test("a lean copy is set up directly after a confirmation, and can be removed", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport);
+        try {
+          await tab(page, panel, "database");
+          await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
+          await panel.locator(".sheet").waitFor();
+          await panel.locator(".sheet button.btn", { hasText: lang === "de" ? "Template erzeugen" : "Create template" }).click();
+          const direct = panel.locator(".sheet .tpl-direct button.primary");
+          await direct.waitFor();
+          await noOverflow(page, "template");
+          await direct.click();
+          await panel.locator(".dialog").waitFor();
+          assert.ok(await panel.locator(".dialog li", { hasText: "sensor.weather_forecast_blob_history" }).count(), "the dialog names the new entity");
+          await panel.locator(".dialog .actions button.primary").click();
+          await page.waitForTimeout(150);
+          const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/lean_template_setup")).pop());
+          assert.equal(call.entity_id, "sensor.weather_forecast_blob");
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+        const second = await open(lang, viewport, "&lean=1");
+        try {
+          await tab(second.page, second.panel, "database");
+          await second.page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
+          const remove = second.panel.locator(".sheet .tpl-out button.btn");
+          await remove.waitFor();
+          await remove.click();
+          await second.panel.locator(".dialog .actions button.primary").click();
+          await second.page.waitForTimeout(150);
+          const call = await second.page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/lean_template_remove")).pop());
+          assert.equal(call.entity_id, "sensor.weather_forecast_blob");
+          assert.deepEqual(second.errors, []);
+        } finally {
+          await second.close();
+        }
+      });
+
       test("an unknown recorder schema is shown", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&schema=1");
         try {
