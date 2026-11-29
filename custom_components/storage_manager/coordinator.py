@@ -306,7 +306,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _stale(self, key: str, max_age: float) -> bool:
         return time.time() - self._cache_at.get(key, 0) > max_age
 
-    async def _cached(self, key: str, max_age: float, factory: Callable[[], Awaitable[Any]]) -> Any:
+    async def cached(self, key: str, max_age: float, factory: Callable[[], Awaitable[Any]]) -> Any:
         if key not in self._cache or self._stale(key, max_age):
             try:
                 self._cache[key] = await factory()
@@ -315,6 +315,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._cache.setdefault(key, None)
             self._cache_at[key] = time.time()
         return self._cache[key]
+
+    def cached_value(self, key: str) -> Any:
+        """The last value a cached collector returned, without running it."""
+        return self._cache.get(key)
 
     def invalidate(self, *keys: str) -> None:
         """Force re-collection of cached parts on the next refresh."""
@@ -338,20 +342,20 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.store.add_sample(usage["used"], usage["total"])
             self._last_sample = now
 
-        breakdown = await self._cached(
+        breakdown = await self.cached(
             "breakdown",
             BREAKDOWN_MAX_AGE,
             lambda: disk.async_supervisor_breakdown(hass),
         )
-        installed = await self._cached(
+        installed = await self.cached(
             "addons", ADDONS_MAX_AGE, lambda: addons.async_installed(hass)
         )
-        files_scan = await self._cached(
+        files_scan = await self.cached(
             "files",
             FILES_MAX_AGE,
             lambda: hass.async_add_executor_job(files.scan, hass.config.config_dir),
         )
-        backup_list = await self._cached(
+        backup_list = await self.cached(
             "backups", BACKUPS_MAX_AGE, lambda: backup_mod.async_list(hass)
         )
 
@@ -546,7 +550,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.store.add_db_sample(
                     file_bytes, int(sum(table_sizes.values())) if table_sizes else file_bytes
                 )
-            self._usage_at = 0.0
+            self.invalidate_usage()
             self._update_writers(result)
             self.store.schedule_save()
         finally:
@@ -670,7 +674,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             await database.async_purge_entities(self.hass, entity_ids, keep_days)
                     finally:
                         await self.store.async_clear_running()
-            self._adjust_analysis(by_tier)
+            self.adjust_analysis(by_tier)
             if estimate:
                 details: dict[str, Any] = {
                     "entities": sum(map(len, by_tier.values())),
@@ -701,7 +705,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.store.log(log_action, 0, {"entities": changed, **(log_details or {})})
         for entity_id in [*retention, *excluded]:
             self.store.data.dismissed.pop(entity_id, None)
-        self._usage_at = 0.0
+        self.invalidate_usage()
 
         status = self.recorder_status()
         result["restart_required"] = status["restart_required"]
@@ -1116,7 +1120,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def backup_plan(self, backup_list: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """Rotation plan for local backup copies."""
-        backup_list = backup_list if backup_list is not None else self._cache.get("backups")
+        backup_list = backup_list if backup_list is not None else self.cached_value("backups")
         if not backup_list:
             return []
         return backup_mod.plan_rotation(
@@ -1897,16 +1901,16 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Health checks for the database and the backups (cached)."""
         if force:
             self.invalidate("health", "statistics_issues", "backup_info")
-        return dict(await self._cached("health", HEALTH_MAX_AGE, self._async_build_health))
+        return dict(await self.cached("health", HEALTH_MAX_AGE, self._async_build_health))
 
     async def _async_build_health(self) -> dict[str, Any]:
         hass = self.hass
-        stat_issues = await self._cached(
+        stat_issues = await self.cached(
             "statistics_issues",
             STATISTICS_CHECK_MAX_AGE,
             lambda: health.async_statistics_issues(hass),
         )
-        info = await self._cached(
+        info = await self.cached(
             "backup_info", BACKUPS_MAX_AGE, lambda: health.async_backup_info(hass)
         )
         path = database.sqlite_path(hass)
@@ -1962,7 +1966,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         size = float(self.data["database"]["size"] or 0)
         return bool(self.data["disk"]["free"] > size * 1.1)
 
-    def _adjust_analysis(self, by_tier: dict[int, list[str]]) -> None:
+    def adjust_analysis(self, by_tier: dict[int, list[str]]) -> None:
         """Update cached sizes after a purge so the UI reflects it at once."""
         analysis = self.store.data.analysis
         if not analysis:

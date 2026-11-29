@@ -233,7 +233,7 @@ async def test_clean_specific_orphans(hass: HomeAssistant) -> None:
     assert "sensor.gone" not in coordinator.store.data.analysis["entities"]
     coordinator.store.data.analysis = None
     coordinator.drop_from_analysis(["x"])
-    coordinator._adjust_analysis({0: ["x"]})
+    coordinator.adjust_analysis({0: ["x"]})
 
 
 async def test_obsolete_and_purge(hass: HomeAssistant) -> None:
