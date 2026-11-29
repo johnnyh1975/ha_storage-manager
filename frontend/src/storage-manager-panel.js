@@ -81,6 +81,9 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     _facets: { state: true },
     _facetsOpen: { state: true },
     _folder: { state: true },
+    _folders: { state: true },
+    _raw: { state: true },
+    _tpl: { state: true },
     _overview: { state: true },
     _entities: { state: true },
     _backups: { state: true },
@@ -168,6 +171,9 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   }
 
   updated(changed) {
+    // the dialog's body may read the panel's state (a function body): it is
+    // drawn again with every render of the panel, as when it was part of it
+    if (this._dialog && !changed.has("_dialog")) this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
     this._manageFocus(changed, "_dialog", ".dialog label.typed input, .dialog .actions .btn");
     this._manageFocus(changed, "_detail", ".sheet .icon-btn");
     if (changed.has("_tab") || changed.has("_overview")) {
@@ -366,6 +372,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       this._loadDead();
     }
     if (tab === "settings") this._loadStatsRetention();
+    // the explorer asks for the roots on every visit, also when Files is chosen again
+    if (tab === "files") this.updateComplete.then(() => this.renderRoot.querySelector("sm-folder-explorer")?.reload());
   }
 
   async _loadStatsRetention() {
@@ -1122,7 +1130,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
 
       ${this._renderAddons()}
 
-      <sm-folder-explorer .host=${this} .busy=${this._working} .folder=${this._folder}></sm-folder-explorer>
+      <sm-folder-explorer .host=${this} .busy=${this._working} .folder=${this._folder} .folders=${this._folders}></sm-folder-explorer>
 
       ${scan.large_files.length
         ? html`<div class="card"><h2>${t("files_large")}</h2>

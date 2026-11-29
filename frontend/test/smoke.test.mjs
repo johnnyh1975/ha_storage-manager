@@ -392,6 +392,62 @@ for (const lang of ["en", "de"]) {
         }
       });
 
+      test("the components keep what the panel kept before it was split", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport);
+        const count = (suffix) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)).length, suffix);
+        const openSheet = () => page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
+        try {
+          await tab(page, panel, "database");
+          // an empty component draws no box: it adds no gap to the grid
+          const boxes = await page.evaluate(() => [...document.querySelector("storage-manager-panel").shadowRoot
+            .querySelectorAll("sm-dialog, sm-detail-sheet, sm-facets, sm-folder-explorer")].map((el) => el.getClientRects().length));
+          assert.ok(boxes.length >= 2 && boxes.every((n) => n === 0), `no box of their own: ${boxes}`);
+
+          // the template and the raw rows stay when the Database tab is left
+          await openSheet();
+          await panel.locator(".sheet .kpis").waitFor();
+          await panel.locator(".sheet button.btn", { hasText: lang === "de" ? "Template erzeugen" : "Create template" }).click();
+          await panel.locator(".sheet .tpl-out pre").waitFor();
+          await panel.locator(".sheet details.inspector > summary").click();
+          await panel.locator(".sheet .raw-row").first().waitFor();
+          const raw = await count("/raw_rows");
+          await page.keyboard.press("Escape");
+          await tab(page, panel, "files");
+          await tab(page, panel, "database");
+          await openSheet();
+          await panel.locator(".sheet .kpis").waitFor();
+          assert.equal(await panel.locator(".sheet .tpl-out pre").count(), 1, "the template is still there");
+          await panel.locator(".sheet details.inspector > summary").click();
+          await page.waitForTimeout(150);
+          assert.ok(await panel.locator(".sheet .raw-row").count(), "the raw rows are still there");
+          assert.equal(await count("/raw_rows"), raw, "the raw rows are not asked for again");
+          await page.keyboard.press("Escape");
+
+          // Files chosen again asks for the folders again; the roots show at once on the way back
+          await tab(page, panel, "files");
+          const roots = await count("/folder_roots");
+          await tab(page, panel, "files");
+          assert.equal(await count("/folder_roots"), roots + 1, "choosing Files again reloads the folders");
+          await tab(page, panel, "overview");
+          await panel.locator("nav.tabs button").nth(3).click();
+          await page.waitForTimeout(0);
+          assert.ok(await panel.locator(".explorer-roots button").count(), "the roots show before the answer");
+
+          // a dialog body drawn from a function follows the panel's state, here the language
+          await tab(page, panel, "database");
+          await page.evaluate(() => document.querySelector("storage-manager-panel")._previewAndClean(["orphans"]));
+          await panel.locator(".dialog").waitFor();
+          const other = lang === "de" ? "en" : "de";
+          await page.evaluate((l) => { const p = document.querySelector("storage-manager-panel"); p.hass = { ...p.hass, language: l, locale: { language: l } }; }, other);
+          await page.waitForTimeout(150);
+          const text = await panel.locator(".dialog").textContent();
+          assert.ok(text.includes(other === "de" ? "Folgendes wird entfernt" : "The following will be removed"), "the dialog follows the language");
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      });
+
       test("an unknown recorder schema is shown", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&schema=1");
         try {

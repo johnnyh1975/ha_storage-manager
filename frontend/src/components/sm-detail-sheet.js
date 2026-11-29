@@ -6,8 +6,10 @@
 // The panel keeps `detail` (the entity_detail answer; Escape and the focus
 // handling stay with it) and passes what the sheet shows from its own state:
 // the row, the effective tier (the draft), busy and a lean set-up. The raw
-// rows and the template being built are the sheet's own. Choices made here
-// (accept, tier, set-up, removal) go through the panel's methods.
+// rows and the template being built (`raw`, `tpl`) are kept by the panel
+// too (its `_raw`, `_tpl`): they stay when the Database tab is left and the
+// sheet is opened again. Choices made here (accept, tier, set-up, removal)
+// go through the panel's methods.
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
 import { bytes, number, percent, relativeTime, dateTime } from "../format.js";
@@ -23,8 +25,8 @@ export class SmDetailSheet extends LightElement {
     busy: { attribute: false },
     setUp: { attribute: false },
     hass: { attribute: false },
-    _raw: { state: true },
-    _tpl: { state: true },
+    raw: { attribute: false },
+    tpl: { attribute: false },
   };
 
   render() {
@@ -169,8 +171,8 @@ export class SmDetailSheet extends LightElement {
   }
 
   async _loadRaw(entityId, kind, more = false) {
-    const prev = this._raw?.entity_id === entityId && this._raw.kind === kind ? this._raw : null;
-    this._raw = { entity_id: entityId, kind, rows: more && prev ? prev.rows : [], next: null, loading: true };
+    const prev = this.raw?.entity_id === entityId && this.raw.kind === kind ? this.raw : null;
+    this.host._raw = { entity_id: entityId, kind, rows: more && prev ? prev.rows : [], next: null, loading: true };
     try {
       const res = await this.host._ws("raw_rows", {
         entity_id: entityId,
@@ -178,16 +180,16 @@ export class SmDetailSheet extends LightElement {
         ...(more && prev?.next ? { before: prev.next } : {}),
         limit: 50,
       });
-      this._raw = { entity_id: entityId, kind, rows: [...(more && prev ? prev.rows : []), ...res.rows], next: res.next, loading: false };
+      this.host._raw = { entity_id: entityId, kind, rows: [...(more && prev ? prev.rows : []), ...res.rows], next: res.next, loading: false };
     } catch (err) {
-      this._raw = undefined;
+      this.host._raw = undefined;
       this.host._showToast(this.host._errorText(err));
     }
   }
 
   _renderInspector(entityId) {
     const t = this.t;
-    const r = this._raw?.entity_id === entityId ? this._raw : null;
+    const r = this.raw?.entity_id === entityId ? this.raw : null;
     const hasStats = (this.host._rowById(entityId)?.stat_rows || 0) > 0;
     const kinds = hasStats ? ["states", "statistics", "statistics_short_term"] : ["states"];
     const val = (v) => (v == null ? "–" : typeof v === "number" ? number(Math.round(v * 1000) / 1000, this.lang) : v);
@@ -241,7 +243,7 @@ export class SmDetailSheet extends LightElement {
     if (!this._templateFits(d, advice)) return nothing;
     const state = this.hass.states[d.entity_id];
     if (!state) return nothing;
-    const tpl = this._tpl?.entity_id === d.entity_id ? this._tpl : { entity_id: d.entity_id, attrs: new Set() };
+    const tpl = this.tpl?.entity_id === d.entity_id ? this.tpl : { entity_id: d.entity_id, attrs: new Set() };
     const names = Object.keys(state.attributes).filter(
       (n) => !["friendly_name", "unit_of_measurement", "device_class", "state_class", "icon", "entity_picture", "attribution", "supported_features"].includes(n)
     );
@@ -249,7 +251,7 @@ export class SmDetailSheet extends LightElement {
       const attrs = new Set(tpl.attrs);
       if (on) attrs.add(name);
       else attrs.delete(name);
-      this._tpl = { ...tpl, attrs, result: undefined };
+      this.host._tpl = { ...tpl, attrs, result: undefined };
     };
     const r = tpl.result;
     return html`<h4>${t("tpl_title")}</h4>
@@ -309,9 +311,7 @@ export class SmDetailSheet extends LightElement {
         </ul>
         <details><summary class="small">${t("tpl_direct_yaml")}</summary><pre class="small">${r.yaml}</pre></details>`,
       confirm: t("tpl_direct"),
-      action: async () => {
-        if (await this.host._leanSetup(tpl)) this._tpl = null;
-      },
+      action: () => this.host._leanSetup(tpl),
     };
   }
 
@@ -327,12 +327,12 @@ export class SmDetailSheet extends LightElement {
   }
 
   async _buildTemplate(tpl) {
-    this._tpl = { ...tpl, loading: true };
+    this.host._tpl = { ...tpl, loading: true };
     try {
       const result = await this.host._ws("attribute_template", { entity_id: tpl.entity_id, attributes: [...tpl.attrs], language: this.hass.language });
-      this._tpl = { ...tpl, loading: false, result };
+      this.host._tpl = { ...tpl, loading: false, result };
     } catch (err) {
-      this._tpl = { ...tpl, loading: false };
+      this.host._tpl = { ...tpl, loading: false };
       this.host._showToast(this.host._errorText(err));
     }
   }

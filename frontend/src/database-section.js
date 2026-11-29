@@ -327,7 +327,7 @@ export const DatabaseSection = (Base) =>
       const d = this._detail;
       const row = d ? this._rowById(d.entity_id) : undefined;
       return html`<sm-detail-sheet .host=${this} .hass=${this.hass} .detail=${d} .row=${row}
-        .value=${row ? this._effective(row) : "default"} .busy=${this._working}
+        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl}
         .setUp=${d ? this._overview?.data?.lean_templates?.[d.entity_id] : undefined}
         @close=${() => (this._detail = undefined)}></sm-detail-sheet>`;
     }
@@ -1380,10 +1380,10 @@ export const DatabaseSection = (Base) =>
       this._working = "lean_template";
       try {
         const res = await this._ws("lean_template_setup", { entity_id: tpl.entity_id, attributes: [...tpl.attrs], language: this.hass.language });
+        this._tpl = null;
         const key = !res.reloaded ? "tpl_direct_done_restart" : res.restart_required ? "tpl_direct_done" : "tpl_direct_done_now";
         this._showToast(this.t(key, { ids: res.entity_ids.join(", ") }));
         await this._loadOverview();
-        return true;
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {

@@ -27,6 +27,14 @@ export const styles = css`
     /* white text on the fill: 72 % keeps 4.5:1 even for the light default #03a9f4 */
     --sm-accent-fill: color-mix(in srgb, var(--primary-color, #03a9f4) 72%, #000);
   }
+  /* the components draw only their content: no box of their own, so an empty
+     one adds no gap in a grid and the layout stays as it was without them */
+  sm-dialog,
+  sm-detail-sheet,
+  sm-facets,
+  sm-folder-explorer {
+    display: contents;
+  }
   header {
     position: sticky;
     top: 0;

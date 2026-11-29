@@ -5,8 +5,10 @@
 // Read-only; the scans and the kept results live in the backend. While a
 // scan runs, the roots are asked every second for its progress, also when it
 // was started elsewhere. `busy` is the panel's running action: one at a time.
-// `folder`, the folder on show, is kept by the panel (its `_folder`): it stays
-// open when the tab is left, and a scan that ends meanwhile still lands there.
+// `folder`, the folder on show, and `folders`, the roots, are kept by the
+// panel (its `_folder`, `_folders`): they stay when the tab is left, so the
+// list shows at once on the way back, and a scan that ends meanwhile still
+// lands there. The panel calls `reload()` on every visit of the Files tab.
 import { html, nothing, svg } from "lit";
 import { LightElement } from "./light-element.js";
 import { bytes, number, dateTime } from "../format.js";
@@ -16,13 +18,12 @@ const DONUT_COLORS = ["#03a9f4", "#ff9800", "#4caf50", "#e91e63", "#9c27b0", "#0
 export class SmFolderExplorer extends LightElement {
   static properties = {
     busy: { attribute: false },
-    _folders: { state: true },
+    folders: { attribute: false },
     folder: { attribute: false },
   };
 
-  connectedCallback() {
-    super.connectedCallback();
-    this._loadFolders();
+  reload() {
+    return this._loadFolders();
   }
 
   disconnectedCallback() {
@@ -33,15 +34,17 @@ export class SmFolderExplorer extends LightElement {
 
   async _loadFolders() {
     try {
-      this._folders = await this.host._ws("folder_roots");
+      this.host._folders = await this.host._ws("folder_roots");
     } catch (err) {
-      this._folders = null;
+      this.host._folders = null;
     }
     // a scan started elsewhere (another tab, before a reload) is followed too
-    // (not by a list that is no longer shown: it asks again when it is)
-    if (this._folders?.scanning && !this._scanPoll && this.isConnected) {
+    // (not by a list that is no longer shown: it asks again when it is);
+    // the answer is read from the panel, the property follows with its render
+    const roots = this.host._folders;
+    if (roots?.scanning && !this._scanPoll && this.isConnected) {
       this._scanPoll = setInterval(() => this._loadFolders(), 1000);
-    } else if (!this._folders?.scanning && this._scanPoll && this.busy !== "folder_scan") {
+    } else if (!roots?.scanning && this._scanPoll && this.busy !== "folder_scan") {
       clearInterval(this._scanPoll);
       this._scanPoll = undefined;
     }
@@ -82,7 +85,7 @@ export class SmFolderExplorer extends LightElement {
 
   render() {
     const t = this.t;
-    const roots = this._folders?.roots || [];
+    const roots = this.folders?.roots || [];
     if (!roots.length) return nothing;
     const f = this.folder;
     const busy = !!this.busy;
@@ -94,11 +97,11 @@ export class SmFolderExplorer extends LightElement {
           @click=${() => (r.scanned_at && f?.root !== r.path ? this.host._ws("folder_browse", { root: r.path, path: r.path }).then((x) => (this.host._folder = x)) : this._scanFolder(r.path))}>
           ${this._rootLabel(r.path)}${r.size != null ? html` · ${bytes(r.size, this.lang)}` : nothing}</button>`
       )}</div>
-      ${this.busy === "folder_scan" || this._folders?.scanning
+      ${this.busy === "folder_scan" || this.folders?.scanning
         ? html`<div class="row scan-progress">
             <span class="muted" role="status">${t("explorer_scanning")}</span>
-            ${this._folders?.progress?.items
-              ? html`<span class="muted" aria-hidden="true">${t("explorer_scanning_n", { n: number(this._folders.progress.items, this.lang), path: this._rootLabel(this._folders.progress.root) })}</span>`
+            ${this.folders?.progress?.items
+              ? html`<span class="muted" aria-hidden="true">${t("explorer_scanning_n", { n: number(this.folders.progress.items, this.lang), path: this._rootLabel(this.folders.progress.root) })}</span>`
               : nothing}
             <button class="btn" @click=${() => this._cancelScan()}>${t("explorer_cancel")}</button>
           </div>`
@@ -108,7 +111,7 @@ export class SmFolderExplorer extends LightElement {
   }
 
   _rootLabel(path) {
-    const root = (this._folders?.roots || []).find((r) => r.path === path);
+    const root = (this.folders?.roots || []).find((r) => r.path === path);
     return root?.config ? this.t("explorer_config") : path;
   }
 
