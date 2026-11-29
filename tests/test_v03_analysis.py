@@ -196,8 +196,10 @@ async def test_detail_has_drivers(hass: HomeAssistant) -> None:
     assert detail["drivers"][0]["driver"] is True
     assert detail["sample_rows"] == 30
     assert detail["sample_attr_only"] == 29
+    assert sum(detail["hourly"]) == sum(detail["daily"]) == 30, "every row lands on one hour"
     missing = await database.async_entity_detail(hass, "sensor.never")
     assert missing["drivers"] == [] and missing["sample_rows"] == 0
+    assert missing["hourly"] == [0] * 24 and missing["busiest_hour"] is None
 
 
 def _facts(**kwargs: Any) -> advisor.EntityFacts:

@@ -1440,6 +1440,26 @@ export const DatabaseSection = (Base) =>
       </div>`;
     }
 
+    _renderHours(d) {
+      const t = this.t;
+      const hourly = d.hourly || [];
+      const total = hourly.reduce((a, v) => a + v, 0);
+      if (!total) return nothing;
+      const max = Math.max(...hourly, 1);
+      const label = (h) => `${String(h).padStart(2, "0")}:00`;
+      const busiest = d.busiest_hour;
+      const summary = busiest != null
+        ? t("detail_busiest", { from: label(busiest), to: label((busiest + 1) % 24), share: percent(d.busiest_share, this.lang) })
+        : t(d.busiest_none === "few_rows" ? "detail_busiest_few" : "detail_busiest_none");
+      return html`<h4>${t("detail_hours", { n: d.days })} <span class="tag live" title=${t("detail_live_hint")}>${t("detail_live")}</span></h4>
+        <div class="spark hours" role="img" aria-label=${`${t("detail_hours", { n: d.days })}. ${summary}`}>
+          ${hourly.map((v, h) => html`<div title=${`${label(h)}: ${number(v, this.lang)}`}
+            style="height:${Math.max((v / max) * 100, v ? 3 : 0)}%" class=${h === busiest ? "today" : ""}></div>`)}
+        </div>
+        <div class="hours-axis muted small" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+        <p class="small" style="margin-top:4px">${summary}</p>`;
+    }
+
     _detailBody(d, row) {
       const t = this.t;
       const info = d.info || {};
@@ -1464,6 +1484,7 @@ export const DatabaseSection = (Base) =>
           ${d.daily.map((v, i) => html`<div title=${`${number(v, this.lang)}`} style="height:${Math.max((v / maxDay) * 100, v ? 3 : 0)}%"
             class=${i === d.daily.length - 1 ? "today" : ""}></div>`)}
         </div>
+        ${this._renderHours(d)}
 
         ${d.sample_rows
           ? html`<p class="small">${t("detail_attr_only", {

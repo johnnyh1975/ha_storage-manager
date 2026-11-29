@@ -620,6 +620,8 @@ export const styles = css`
   .spark { display: flex; align-items: flex-end; gap: 3px; height: 64px; }
   .spark > div { flex: 1; background: var(--sm-c1); opacity: 0.55; border-radius: 2px 2px 0 0; min-height: 0; }
   .spark > div.today { opacity: 1; }
+  .spark.hours { height: 48px; gap: 2px; }
+  .hours-axis { display: flex; justify-content: space-between; margin-top: 2px; }
   .attr { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--divider-color); }
   .usage { padding-left: 18px; margin: 4px 0; }
   .usage li { margin: 4px 0; }

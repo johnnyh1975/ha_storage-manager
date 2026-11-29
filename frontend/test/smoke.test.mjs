@@ -112,6 +112,11 @@ for (const lang of ["en", "de"]) {
 
           await panel.locator("table button.linklike").first().click();
           await panel.locator(".sheet").waitFor();
+          const hours = panel.locator(".sheet .spark.hours");
+          assert.equal(await hours.locator("div").count(), 24, "rows by time of day: 24 bars");
+          assert.equal(await hours.locator("div.today").count(), 1, "the busiest hour stands out");
+          assert.ok((await hours.getAttribute("aria-label")).includes("07:00"), "the busiest hour is named");
+          await noOverflow(page, "detail");
           await panel.locator("details.inspector > summary").click();
           await panel.locator(".raw-row").first().waitFor();
           await page.keyboard.press("Escape");

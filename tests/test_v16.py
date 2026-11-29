@@ -6,13 +6,15 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 from homeassistant.core import HomeAssistant
 import pytest
 
-from custom_components.storage_manager import addons
+from custom_components.storage_manager import activity, addons
 from custom_components.storage_manager import coordinator as coord_mod
 
 from .conftest import setup_entry
@@ -146,3 +148,51 @@ async def test_overview_has_addons(hass: HomeAssistant) -> None:
     assert data["addon_names"]["core_mariadb"] == "MariaDB"
     assert data["addons"]["items"][0]["slug"] == "core_mariadb"
     assert data["addons"]["leftovers"][0]["slug"] == "gone_addon"
+
+
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def test_busiest_hour_in_local_time() -> None:
+    """Hours since the start fold onto the local clock; a clear peak is named."""
+    start = datetime(2026, 11, 20, 0, 0, tzinfo=BERLIN).timestamp()
+    # every day 10 rows at 07:xx local time and 1 row at 13:xx, for 7 days
+    buckets = {}
+    for day in range(7):
+        buckets[day * 24 + 7] = 10
+        buckets[day * 24 + 13] = 1
+    result = activity.hours_of_day(buckets, start, BERLIN)
+    assert result["hourly"][7] == 70 and result["hourly"][13] == 7
+    assert sum(result["hourly"]) == 77
+    assert result["busiest_hour"] == 7
+    assert result["busiest_share"] == round(70 / 77, 3)
+    assert result["busiest_none"] is None
+
+
+def test_busiest_hour_across_daylight_saving() -> None:
+    """After the clocks go back, the same UTC hour shows one hour earlier."""
+    start = datetime(2026, 10, 23, 22, 0, tzinfo=UTC).timestamp()  # 24 Oct 00:00 local, summer time
+    # 06:30 UTC is 08:30 local on 24 Oct (UTC+2) and 07:30 on 26 Oct (UTC+1)
+    buckets = {8: 30, 8 + 48: 30}
+    result = activity.hours_of_day(buckets, start, BERLIN)
+    assert result["hourly"][8] == 30 and result["hourly"][7] == 30
+
+
+def test_busiest_hour_needs_a_peak() -> None:
+    """An even spread, too few rows or nothing at all name no busiest hour."""
+    start = 0.0
+    even = activity.hours_of_day({h: 10 for h in range(48)}, start, UTC)
+    assert even["busiest_hour"] is None and sum(even["hourly"]) == 480
+    assert even["busiest_none"] == "even"
+    few = activity.hours_of_day({3: 5}, start, UTC)
+    assert few["busiest_hour"] is None and few["hourly"][3] == 5
+    assert few["busiest_none"] == "few_rows"
+    empty = activity.hours_of_day({}, start, UTC)
+    assert empty == {
+        "hourly": [0] * 24,
+        "busiest_hour": None,
+        "busiest_share": None,
+        "busiest_none": "few_rows",
+    }
+    ignored = activity.hours_of_day({-1: 5, 2: 0}, start, UTC)
+    assert sum(ignored["hourly"]) == 0
