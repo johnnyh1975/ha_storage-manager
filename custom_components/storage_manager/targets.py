@@ -7,6 +7,7 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Any
 
 
 class Target(StrEnum):
@@ -55,3 +56,23 @@ def chosen(given: list[str] | None, valid: list[str]) -> list[str]:
 def needs_backup(db_targets: list[str]) -> bool:
     """Outdated rows go anyway in Home Assistant's nightly purge: no backup for those."""
     return any(t != Target.PURGE for t in db_targets)
+
+
+CHANGE_ACTIONS = (
+    "purge_entities",
+    "recorder_changes",
+    "auto_rules",
+    "statistics_on",
+)
+
+
+def changes_database(entry: dict[str, Any]) -> bool:
+    """History entries that change what the database holds (markers in the chart)."""
+    if entry.get("action") in CHANGE_ACTIONS:
+        return True
+    if entry.get("action") != "cleanup":
+        return False
+    targets = set((entry.get("details") or {}).get("targets") or [])
+    return bool(targets & {*DB_DELETE_TARGETS, "repack"}) and not (
+        (entry.get("details") or {}).get("blocked")
+    )

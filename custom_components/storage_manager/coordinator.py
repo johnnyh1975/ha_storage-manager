@@ -17,24 +17,16 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
-    area_registry as ar,
-)
-from homeassistant.helpers import (
-    device_registry as dr,
-)
-from homeassistant.helpers import (
     entity_registry as er,
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.hassio import is_hassio
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.loader import async_get_loaded_integration
 from homeassistant.util import dt as dt_util
 
 from . import (
     addons,
-    advisor,
     database,
     disk,
     files,
@@ -43,12 +35,11 @@ from . import (
     recorder_config,
     repack,
     safety,
-    template_builder,
     undo,
 )
 from . import backups as backup_mod
 from . import usage as usage_mod
-from .advice import Advice, build_inbox
+from .advice import Advice
 from .cleanup import CleanupService
 from .const import (
     ALL_TIERS,
@@ -68,16 +59,15 @@ from .const import (
     SIGNAL_UPDATED,
     TIER_DEFAULT,
     TIER_DROP,
-    USAGE_MAX_AGE,
 )
 from .dead import DeadEntities
+from .entity_list import EntityList
 from .folder_explorer import FolderExplorer
 from .lean_templates import LeanTemplates
 from .recorder_settings import RecorderSettings
 from .statistics_age import StatisticsAge
 from .store import ManagerStore
 from .targets import (
-    DB_DELETE_TARGETS,
     LOG_IDS_MAX,
     UNDO_CUTOFF_MARGIN,
     UNDO_SPACE_MARGIN,
@@ -112,53 +102,6 @@ SYSTEM_LOG_EVENT = "system_log_event"
 SYSTEM_LOG_MIN_ROWS = 10000
 
 
-CHANGE_ACTIONS = (
-    "purge_entities",
-    "recorder_changes",
-    "auto_rules",
-    "statistics_on",
-)
-
-
-def _changes_database(entry: dict[str, Any]) -> bool:
-    """History entries that change what the database holds (markers in the chart)."""
-    if entry.get("action") in CHANGE_ACTIONS:
-        return True
-    if entry.get("action") != "cleanup":
-        return False
-    targets = set((entry.get("details") or {}).get("targets") or [])
-    return bool(targets & {*DB_DELETE_TARGETS, "repack"}) and not (
-        (entry.get("details") or {}).get("blocked")
-    )
-
-
-def _integration_names(hass: HomeAssistant, domains: set[str]) -> dict[str, str]:
-    """Display names of loaded integrations (custom ones have no translated title)."""
-    names: dict[str, str] = {}
-    for domain in domains:
-        try:
-            names[domain] = async_get_loaded_integration(hass, domain).name
-        except Exception:  # noqa: BLE001 - not loaded: the panel falls back to the key
-            continue
-    return names
-
-
-def _used_flag(entity_usage: usage_mod.EntityUsage | None) -> str | None:
-    """yes / dynamic / no for the usage facet (None: not known)."""
-    if entity_usage is None:
-        return None
-    if entity_usage.used:
-        return "yes"
-    return "dynamic" if entity_usage.dynamic else "no"
-
-
-def _defined_in(entry: er.RegistryEntry | None, state: Any) -> str:
-    """Where an entity comes from: ui, yaml, yaml_no_id or gone."""
-    if entry is not None:
-        return "ui" if entry.config_entry_id else "yaml"
-    return "yaml_no_id" if state is not None else "gone"
-
-
 def _wal_size(path: Any) -> int | None:
     """Size of the SQLite write-ahead log (blocking)."""
     if path is None:
@@ -184,6 +127,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.recorder_settings = RecorderSettings(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
+        self.entity_list = EntityList(self)
         self.unused = UnusedStatistics(self)
         self.advice = Advice(self)
         self.cleanup = CleanupService(self)
@@ -209,8 +153,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.schema: dict[str, Any] | None = None
         self.analysis_running = False
         self.busy: str | None = None
-        self._usage: dict[str, usage_mod.EntityUsage] = {}
-        self._usage_at = 0.0
         self._analysis_control: database.AnalysisControl | None = None
         self.analysis_progress: dict[str, Any] | None = None
         self._progress_sent = 0.0
@@ -817,65 +759,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # inspector and time window
     # ------------------------------------------------------------------
 
-    async def async_raw_rows(
-        self, entity_id: str, kind: str, before: float | None, limit: int
-    ) -> dict[str, Any]:
-        """A page of stored rows, newest first, with the cursor for the next page."""
-        rows = await database.async_raw_rows(self.hass, entity_id, kind, before, limit + 1)
-        more = len(rows) > limit
-        rows = rows[:limit]
-        return {
-            "kind": kind,
-            "rows": rows,
-            "next": rows[-1]["ts"] if more and rows else None,
-        }
-
-    async def async_writers(self, start: float, end: float) -> dict[str, Any]:
-        """Who wrote in a period, with the bytes estimated from the analysis."""
-        if end <= start:
-            raise HomeAssistantError("Empty period")
-        found = await database.async_writers(self.hass, start, end)
-        analysis = self.store.data.analysis or {}
-        entities = analysis.get("entities") or {}
-        events = {e["event_type"]: e for e in analysis.get("events") or []}
-        states_meta = self.hass.states
-
-        def per_row(info: dict[str, Any] | None) -> float:
-            if not info or not info.get("rows"):
-                return 0.0
-            state_bytes = info.get("est_state_bytes", info.get("est_bytes")) or 0
-            return float(state_bytes) / float(info["rows"])
-
-        writers = []
-        for entity_id, rows in found["states"]:
-            state = states_meta.get(entity_id)
-            writers.append(
-                {
-                    "entity_id": entity_id,
-                    "name": (state.name if state is not None else None) or entity_id,
-                    "rows": rows,
-                    "bytes": int(rows * per_row(entities.get(entity_id))),
-                }
-            )
-        event_rows = [
-            {
-                "event_type": event_type,
-                "rows": rows,
-                "bytes": int(rows * per_row(events.get(event_type))),
-            }
-            for event_type, rows in found["events"]
-        ]
-        # the recorder purges rows older than its keep_days every night
-        oldest = time.time() - int(get_instance(self.hass).keep_days) * 86400
-        return {
-            "start": start,
-            "end": end,
-            "states": writers,
-            "events": event_rows,
-            # rows older than the retention are gone: the period may be partly empty
-            "complete_from": oldest,
-        }
-
     # ------------------------------------------------------------------
     # folder explorer
     # ------------------------------------------------------------------
@@ -990,167 +873,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ------------------------------------------------------------------
     # entity table for the panel
     # ------------------------------------------------------------------
-
-    async def async_usage(self, entity_ids: set[str]) -> dict[str, usage_mod.EntityUsage]:
-        """Usage of entities, cached for USAGE_MAX_AGE seconds."""
-        missing = entity_ids - set(self._usage)
-        if missing or time.time() - self._usage_at > USAGE_MAX_AGE:
-            self._usage = await usage_mod.async_collect(self.hass, entity_ids | set(self._usage))
-            self._usage_at = time.time()
-        return self._usage
-
-    async def async_entity_rows(self) -> dict[str, Any]:
-        """All entities with recording info and advice, sorted by size."""
-        hass = self.hass
-        ent_reg = er.async_get(hass)
-        dev_reg = dr.async_get(hass)
-        area_reg = ar.async_get(hass)
-        analysis = self.store.data.analysis or {}
-        stats = analysis.get("entities") or {}
-        data = self.store.data
-        advice = await self.async_advice()
-        top = advisor.mark_top({e: int(i.get("est_bytes", 0)) for e, i in stats.items()})
-        ids = (
-            set(hass.states.async_entity_ids())
-            | set(stats)
-            | set(data.retention)
-            | set(data.excluded)
-        )
-        known = self.known_entities()
-        try:
-            usage = await self.async_usage(ids)
-        except Exception:  # noqa: BLE001 - the list works without the usage facet
-            _LOGGER.debug("Usage for the entity list not available", exc_info=True)
-            usage = {}
-        rows: list[dict[str, Any]] = []
-        for entity_id in ids:
-            entry = ent_reg.async_get(entity_id)
-            state = hass.states.get(entity_id)
-            device = dev_reg.async_get(entry.device_id) if entry and entry.device_id else None
-            area_id = (entry.area_id if entry else None) or (device.area_id if device else None)
-            area = area_reg.async_get_area(area_id) if area_id else None
-            info = stats.get(entity_id) or {}
-            name = None
-            if state is not None:
-                name = state.attributes.get("friendly_name")
-            if not name and entry:
-                name = entry.name or entry.original_name
-            excluded_by_us = entity_id in data.excluded
-            recorded = recorder_config.is_recorded(hass, entity_id)
-            rows.append(
-                {
-                    "entity_id": entity_id,
-                    "name": name or entity_id,
-                    "domain": entity_id.split(".", 1)[0],
-                    "integration": entry.platform if entry else None,
-                    "area": area.name if area else None,
-                    "device": (device.name_by_user or device.name) if device else None,
-                    "rows": info.get("rows", 0),
-                    "rows_24h": info.get("rows_24h", 0),
-                    "stat_rows": info.get("stat_rows", 0),
-                    "attr_only": info.get("attr_only", 0),
-                    "est_bytes": info.get("est_bytes", 0),
-                    "est_state_bytes": info.get("est_state_bytes", info.get("est_bytes", 0)),
-                    "oldest": info.get("oldest"),
-                    "tier": data.retention.get(entity_id, TIER_DEFAULT),
-                    "excluded": excluded_by_us,
-                    "recorded": recorded,
-                    "excluded_by_yaml": (not recorded) and entity_id not in self.excluded_at_start,
-                    "orphan": entity_id not in known,
-                    "top": entity_id in top,
-                    "advice": advice.get(entity_id),
-                    "newest": info.get("newest"),
-                    "used": _used_flag(usage.get(entity_id)),
-                    "defined_in": _defined_in(entry, state),
-                }
-            )
-        rows.sort(key=lambda r: (r["est_bytes"], r["rows"]), reverse=True)
-        total = sum(r["est_bytes"] for r in rows) or 0
-        rest = [r for r in rows if not r["top"]]
-        inbox = build_inbox(rows)
-        return {
-            "rows": rows,
-            "analysis_at": analysis.get("generated_at"),
-            "calibrated": (analysis.get("totals") or {}).get("calibrated", False),
-            "estimated_sizes": (analysis.get("totals") or {}).get("estimated_sizes", True),
-            "scaled_to_file": (analysis.get("totals") or {}).get("scaled_to_file", False),
-            "dialect": analysis.get("dialect"),
-            "loose_attribute_bytes": (analysis.get("totals") or {}).get("loose_attribute_bytes", 0),
-            "events": analysis.get("events") or [],
-            "table_sizes": analysis.get("table_sizes") or {},
-            "keep_days": get_instance(hass).keep_days,
-            "packages_available": self.packages.available,
-            "yaml_filters": self.yaml_filters,
-            "total_bytes": total,
-            "top_count": len(top),
-            "rest_count": len(rest),
-            "rest_bytes": sum(r["est_bytes"] for r in rest),
-            "inbox": inbox,
-            "inbox_saving": sum(a["saving"] for a in inbox),
-            "kinds": self.advice.kinds,
-            "event_types": self.events_overview(),
-            "dismissed_count": len(data.dismissed),
-            "size_history": data.db_samples,
-            "changes": [h["time"] for h in data.history if _changes_database(h)],
-            "integration_names": _integration_names(
-                hass, {r["integration"] or r["domain"] for r in rows}
-            ),
-        }
-
-    async def async_entity_detail(self, entity_id: str) -> dict[str, Any]:
-        """Detail sheet data for one entity."""
-        detail = await database.async_entity_detail(self.hass, entity_id)
-        usage = (await self.async_usage({entity_id})).get(entity_id)
-        advice = (await self.async_advice()).get(entity_id)
-        analysis = self.store.data.analysis or {}
-        info = (analysis.get("entities") or {}).get(entity_id, {})
-        return {
-            **detail,
-            "usage": usage.as_dict() if usage else None,
-            "advice": advice,
-            "info": info,
-            # size, rows and rate come from the analysis; the rest is read now
-            "analysis_at": analysis.get("generated_at"),
-            "keep_days": get_instance(self.hass).keep_days,
-        }
-
-    async def async_attribute_template(
-        self, entity_id: str, attributes: list[str], language: str | None = None
-    ) -> dict[str, Any]:
-        """YAML for a template entity that records only what is needed.
-
-        Also lists what reads the original's history and would have to use
-        the new entity instead; automations only need the current state and
-        can keep using the original.
-        """
-        state = self.hass.states.get(entity_id)
-        if state is None:
-            raise HomeAssistantError(f"Unknown entity {entity_id}")
-        unknown = [a for a in attributes if a not in state.attributes]
-        if unknown:
-            raise HomeAssistantError(f"Unknown attributes: {', '.join(unknown)}")
-        result = template_builder.build(
-            entity_id,
-            name=state.name or entity_id,
-            attributes=dict(state.attributes),
-            extra=attributes,
-            language=language or self.hass.config.language or "en",
-        )
-        usage = (await self.async_usage({entity_id})).get(entity_id)
-        switch: list[dict[str, Any]] = []
-        if usage is not None:
-            switch += [{"type": "dashboard", **d} for d in usage.dashboards]
-            switch += [{"type": "statistics_card", "dashboard": d} for d in usage.statistics_cards]
-            switch += [{"type": "helper", **h} for h in usage.history_readers]
-            if usage.energy:
-                switch.append({"type": "energy"})
-        taken = [e for e in result["entity_ids"] if self.hass.states.get(e) is not None]
-        return {
-            **result,
-            "switch": switch,
-            "taken": taken,
-            "packages": self.packages.available,
-        }
 
     # ------------------------------------------------------------------
     # recommendations
@@ -1488,7 +1210,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def invalidate_usage(self) -> None:
         """Read where entities are used again on the next request."""
-        self._usage_at = 0.0
+        self.entity_list._usage_at = 0.0
 
     # ---- Advice (advice.py)
 
@@ -1541,3 +1263,33 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_unused_selection(self, statistic_ids: list[str] | None) -> list[dict[str, Any]]:
         """Unused statistics, limited to the given ids when there are any."""
         return await self.unused.async_unused_selection(statistic_ids)
+
+    # ---- EntityList (entity_list.py)
+
+    async def async_raw_rows(
+        self, entity_id: str, kind: str, before: float | None, limit: int
+    ) -> dict[str, Any]:
+        """A page of stored rows, newest first, with the cursor for the next page."""
+        return await self.entity_list.async_raw_rows(entity_id, kind, before, limit)
+
+    async def async_writers(self, start: float, end: float) -> dict[str, Any]:
+        """Who wrote in a period, with the bytes estimated from the analysis."""
+        return await self.entity_list.async_writers(start, end)
+
+    async def async_entity_detail(self, entity_id: str) -> dict[str, Any]:
+        """Detail sheet data for one entity."""
+        return await self.entity_list.async_entity_detail(entity_id)
+
+    async def async_attribute_template(
+        self, entity_id: str, attributes: list[str], language: str | None = None
+    ) -> dict[str, Any]:
+        """YAML for a template entity that records only what is needed."""
+        return await self.entity_list.async_attribute_template(entity_id, attributes, language)
+
+    async def async_entity_rows(self) -> dict[str, Any]:
+        """All entities with recording info and advice, sorted by size."""
+        return await self.entity_list.async_entity_rows()
+
+    async def async_usage(self, entity_ids: set[str]) -> dict[str, usage_mod.EntityUsage]:
+        """Usage of entities, cached for USAGE_MAX_AGE seconds."""
+        return await self.entity_list.async_usage(entity_ids)

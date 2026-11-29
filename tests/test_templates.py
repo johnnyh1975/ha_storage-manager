@@ -154,7 +154,7 @@ async def test_attribute_template(hass: HomeAssistant, hass_ws_client) -> None:
             energy=True,
         )
     }
-    with patch.object(coordinator, "async_usage", AsyncMock(return_value=usage)):
+    with patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)):
         result = await coordinator.async_attribute_template("sensor.weather", ["forecast"])
         assert [s["type"] for s in result["switch"]] == [
             "dashboard",
@@ -180,7 +180,7 @@ async def test_attribute_template(hass: HomeAssistant, hass_ws_client) -> None:
     assert msg["success"]
     assert "(Verlauf)" in msg["result"]["yaml"]
     assert "template" in yaml.safe_load(msg["result"]["yaml"])
-    with patch.object(coordinator, "async_usage", AsyncMock(return_value={})):
+    with patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value={})):
         result = await coordinator.async_attribute_template("sensor.weather", [])
     assert result["switch"] == []
 

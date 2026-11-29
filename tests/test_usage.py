@@ -24,8 +24,8 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.storage_manager import coordinator as coord_mod
 from custom_components.storage_manager import (
+    entity_list,
     usage,
 )
 from custom_components.storage_manager.usage import EntityUsage
@@ -362,17 +362,17 @@ async def test_dashboard_cards_count_as_used(hass: HomeAssistant) -> None:
 @pytest.mark.usefixtures("prepared_hass")
 def test_facet_helpers() -> None:
     """used / dynamic / no and where an entity is defined."""
-    assert coord_mod._used_flag(None) is None
-    assert coord_mod._used_flag(EntityUsage(automations=["automation.a"])) == "yes"
-    assert coord_mod._used_flag(EntityUsage(dynamic=["automation.b"])) == "dynamic"
-    assert coord_mod._used_flag(EntityUsage()) == "no"
+    assert entity_list._used_flag(None) is None
+    assert entity_list._used_flag(EntityUsage(automations=["automation.a"])) == "yes"
+    assert entity_list._used_flag(EntityUsage(dynamic=["automation.b"])) == "dynamic"
+    assert entity_list._used_flag(EntityUsage()) == "no"
 
     ui = SimpleNamespace(config_entry_id="abc")
     yaml = SimpleNamespace(config_entry_id=None)
-    assert coord_mod._defined_in(ui, None) == "ui"  # type: ignore[arg-type]
-    assert coord_mod._defined_in(yaml, object()) == "yaml"  # type: ignore[arg-type]
-    assert coord_mod._defined_in(None, object()) == "yaml_no_id"
-    assert coord_mod._defined_in(None, None) == "gone"
+    assert entity_list._defined_in(ui, None) == "ui"  # type: ignore[arg-type]
+    assert entity_list._defined_in(yaml, object()) == "yaml"  # type: ignore[arg-type]
+    assert entity_list._defined_in(None, object()) == "yaml_no_id"
+    assert entity_list._defined_in(None, None) == "gone"
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -395,7 +395,7 @@ async def test_entity_rows_facet_fields(hass: HomeAssistant) -> None:
 
     # usage that fails to load leaves the flag unknown, the rows still come
     # (advice reads it first and works; the facet read fails)
-    real = coordinator.async_usage
+    real = coordinator.entity_list.async_usage
     calls: list[int] = []
 
     async def _usage(ids):  # noqa: ANN001, ANN202 - spy
@@ -404,7 +404,7 @@ async def test_entity_rows_facet_fields(hass: HomeAssistant) -> None:
             raise RuntimeError
         return await real(ids)
 
-    with patch.object(coordinator, "async_usage", _usage):
+    with patch.object(coordinator.entity_list, "async_usage", _usage):
         rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
     assert rows["sensor.facet_live"]["used"] is None
 
@@ -419,6 +419,6 @@ async def test_integration_names(hass: HomeAssistant) -> None:
     await coordinator.async_run_analysis()
     rows = await coordinator.async_entity_rows()
     assert rows["integration_names"]["sensor"] == "Sensor"
-    from custom_components.storage_manager.coordinator import _integration_names
+    from custom_components.storage_manager.entity_list import _integration_names
 
     assert _integration_names(hass, {"not_loaded_at_all"}) == {}

@@ -20,7 +20,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.storage_manager import advisor, coordinator, database, usage
+from custom_components.storage_manager import advice, advisor, database, usage
 from custom_components.storage_manager import backups as backup_mod
 from custom_components.storage_manager import coordinator as coord_mod
 from custom_components.storage_manager.const import DOMAIN
@@ -289,8 +289,8 @@ async def test_entity_rows_detail_and_dismiss(hass: HomeAssistant, hass_ws_clien
     client = await hass_ws_client(hass)
 
     with (
-        patch.object(coord_mod.advisor, "MIN_BYTES", 0),
-        patch.object(coord_mod.advisor, "MIN_SHARE", 0),
+        patch.object(advisor, "MIN_BYTES", 0),
+        patch.object(advisor, "MIN_SHARE", 0),
     ):
         rows = (await _ws(client, {"type": f"{DOMAIN}/entities"}))["result"]
         by_id = {r["entity_id"]: r for r in rows["rows"]}
@@ -480,7 +480,7 @@ def test_inbox_groups_many_of_one_kind() -> None:
     rows += [_row("sensor.alone", 100)]
     rows += [_row("sensor.conflict", 0, group="power_statistics:powercalc", conflict=True)]
     rows += [{"entity_id": "sensor.none", "name": "x", "advice": {"action": None}}]
-    inbox = coordinator.build_inbox(rows)
+    inbox = advice.build_inbox(rows)
     assert inbox[0]["entity_id"] == "sensor.conflict"
     grouped = next(i for i in inbox if i.get("entity_ids"))
     assert grouped["count"] == 5
@@ -553,8 +553,8 @@ async def test_kind_rules_and_overview(hass: HomeAssistant, hass_ws_client) -> N
         return (await _ws(client, {"type": f"{DOMAIN}/entities"}))["result"]
 
     with (
-        patch.object(coord_mod.advisor, "MIN_BYTES", 0),
-        patch.object(coord_mod.advisor, "MIN_SHARE", 0),
+        patch.object(advisor, "MIN_BYTES", 0),
+        patch.object(advisor, "MIN_SHARE", 0),
     ):
         rows = await entities()
         kinds = {k["kind"]: k for k in rows["kinds"]}
@@ -714,7 +714,7 @@ async def test_auto_respects_usage_and_registry(hass: HomeAssistant) -> None:
     }
     usage = {read.entity_id: EntityUsage(helpers=[{"domain": "statistics", "title": "x"}])}
     with (
-        patch.object(coordinator, "async_usage", return_value=usage),
+        patch.object(coordinator.entity_list, "async_usage", return_value=usage),
         patch.object(type(coordinator.packages), "available", True),
         patch.object(coordinator, "async_sync_package", return_value=True),
     ):

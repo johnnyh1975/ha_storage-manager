@@ -334,7 +334,7 @@ async def test_startup_sweep_registered(hass: HomeAssistant) -> None:
 
 async def test_effect_samples_and_markers(hass: HomeAssistant, hass_ws_client) -> None:
     """Samples carry the bytes in use; cleanups that touch the database are markers."""
-    from custom_components.storage_manager.coordinator import _changes_database
+    from custom_components.storage_manager.targets import changes_database
 
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
@@ -377,14 +377,14 @@ async def test_effect_samples_and_markers(hass: HomeAssistant, hass_ws_client) -
         await coordinator.async_run_analysis()
     assert coordinator.store.data.db_samples[-1][1:] == [10 * MB, 7 * MB]
 
-    assert _changes_database({"action": "purge_entities"})
-    assert _changes_database({"action": "cleanup", "details": {"targets": ["repack"]}})
-    assert _changes_database({"action": "cleanup", "details": {"targets": ["events"]}})
-    assert not _changes_database({"action": "cleanup", "details": {"targets": ["files"]}})
-    assert not _changes_database(
+    assert changes_database({"action": "purge_entities"})
+    assert changes_database({"action": "cleanup", "details": {"targets": ["repack"]}})
+    assert changes_database({"action": "cleanup", "details": {"targets": ["events"]}})
+    assert not changes_database({"action": "cleanup", "details": {"targets": ["files"]}})
+    assert not changes_database(
         {"action": "cleanup", "details": {"targets": ["orphans"], "blocked": "no_space"}}
     )
-    assert not _changes_database({"action": "statistics_off_unknown"})
+    assert not changes_database({"action": "statistics_off_unknown"})
 
     with patch.object(coordinator, "schedule_reanalysis") as again:
         await coordinator.async_clean(["orphans"])
@@ -397,7 +397,7 @@ async def test_orphans_ignore_dead_selection(hass: HomeAssistant) -> None:
     coordinator.store.data.analysis["entities"]["sensor.removed"] = {"est_bytes": 10}
     with (
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
-        patch.object(coordinator, "async_usage", AsyncMock(return_value=usage)),
+        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
         patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge,
         patch.object(database, "async_clear_statistics", AsyncMock()),
         patch.object(database, "async_wait_idle", AsyncMock(return_value=True)),
