@@ -657,8 +657,14 @@ async def test_clean_blocked_keeps_safe_part(hass: HomeAssistant) -> None:
     assert run.await_args.kwargs["backup"] is False
 
 
+@pytest.mark.sqlite_only
 async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path) -> None:
-    """A repack alone checks integrity and uses the measured plan."""
+    """A repack alone checks integrity and uses the measured plan.
+
+    SQLite only: it replaces the database file with a test file. On PostgreSQL a
+    reanalysis left running after the test kept a connection open while the test
+    database was dropped (nightly CI, 2026-11-29).
+    """
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     db = _make_db(tmp_path / "rec.db")
@@ -684,7 +690,10 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
         coordinator.cleanup._repack_progress(0.5)
         assert coordinator.busy == "repack:50"
 
-        with patch.object(coord_mod.repack, "async_repack", run):
+        with (
+            patch.object(coord_mod.repack, "async_repack", run),
+            patch.object(coordinator, "schedule_reanalysis"),
+        ):
             result = await coordinator.async_clean(["repack"], repack_method="incremental")
         assert result["errors"] == ["not enough free space for repack"]
 
