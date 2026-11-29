@@ -158,7 +158,9 @@ async def test_nightly_event_and_action(hass: HomeAssistant) -> None:
 
     # a failing step is reported; the other still runs and the event still fires
     with (
-        patch.object(coordinator.retention, "async_run_retention", AsyncMock(side_effect=RuntimeError("x"))),
+        patch.object(
+            coordinator.retention, "async_run_retention", AsyncMock(side_effect=RuntimeError("x"))
+        ),
         patch.object(coordinator, "async_run_statistics_age", AsyncMock(return_value=5)) as age,
     ):
         summary = await coordinator.async_nightly("schedule")

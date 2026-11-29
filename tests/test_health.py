@@ -17,7 +17,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 import pytest
 
-from custom_components.storage_manager import coordinator as coord_mod
 from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import health, safety_service
 from custom_components.storage_manager import health as health_mod
