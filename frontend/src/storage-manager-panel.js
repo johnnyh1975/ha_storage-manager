@@ -6,6 +6,7 @@ import { DatabaseSection, TIER_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
 import { styles } from "./styles.js";
 import "./components/sm-dialog.js";
+import "./components/sm-detail-sheet.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale } from "./i18n.js";
@@ -72,12 +73,10 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     _folds: { state: true },
     _dead: { state: true },
     _deadSel: { state: true },
-    _tpl: { state: true },
     _statsRet: { state: true },
     _statsDraft: { state: true },
     _statsPlan: { state: true },
     _includePlan: { state: true },
-    _raw: { state: true },
     _facets: { state: true },
     _facetsOpen: { state: true },
     _overview: { state: true },
