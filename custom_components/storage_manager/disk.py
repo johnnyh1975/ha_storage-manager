@@ -72,22 +72,6 @@ async def async_supervisor_breakdown(hass: HomeAssistant) -> dict[str, Any] | No
     return _convert(usage)
 
 
-async def async_addon_names(hass: HomeAssistant) -> dict[str, str]:
-    """Map add-on slug -> name (best effort)."""
-    if not is_hassio(hass):
-        return {}
-    try:
-        from homeassistant.components.hassio import (  # noqa: PLC0415
-            get_supervisor_client,
-        )
-
-        addons = await get_supervisor_client(hass).addons.list()
-    except Exception as err:  # noqa: BLE001
-        _LOGGER.debug("Add-on list not available: %s", err)
-        return {}
-    return {a.slug: a.name for a in addons}
-
-
 async def async_supervisor_repair(hass: HomeAssistant) -> None:
     """Ask the Supervisor to prune unused Docker images, containers and builds."""
     from homeassistant.components.hassio import (  # noqa: PLC0415

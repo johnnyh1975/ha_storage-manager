@@ -693,6 +693,13 @@ export const styles = css`
   .explorer-row .bar { height: 6px; background: var(--divider-color, #e0e0e0); border-radius: 3px; overflow: hidden; }
   .explorer-row .bar span { display: block; height: 100%; background: var(--primary-color, #03a9f4); }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .addon-row { display: grid; grid-template-columns: minmax(0, 1fr) 30% 80px; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--divider-color, #e0e0e0); }
+  .addon-row:last-child { border-bottom: 0; }
+  .addon-row .addon-name { overflow-wrap: anywhere; }
+  .addon-row .bar { height: 6px; background: var(--divider-color, #e0e0e0); border-radius: 3px; overflow: hidden; }
+  .addon-row .bar span { display: block; height: 100%; background: var(--sm-c2, var(--primary-color, #03a9f4)); }
+  .addon-row .num { text-align: right; }
+  .addon-row .addon-split { grid-column: 1 / -1; }
   svg.donut circle { transition: opacity 0.2s; }
   svg.donut circle:hover { opacity: 0.8; }
   .donut-total { font-size: 14px; fill: var(--primary-text-color); }

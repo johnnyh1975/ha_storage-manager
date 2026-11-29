@@ -58,19 +58,16 @@ async def test_supervisor_breakdown(hass: HomeAssistant) -> None:
         patch("homeassistant.components.hassio.get_supervisor_client", return_value=client),
     ):
         result = await disk.async_supervisor_breakdown(hass)
-        names = await disk.async_addon_names(hass)
         await disk.async_supervisor_repair(hass)
     assert result["total_bytes"] == 200
     assert [c["id"] for c in result["children"]] == ["homeassistant", "system", "apps_data"]
     assert [c["id"] for c in result["children"][2]["children"]] == ["core_b", "core_a"]
-    assert names == {"core_b": "B"}
     client.supervisor.repair.assert_awaited_once()
 
 
 async def test_supervisor_unavailable(hass: HomeAssistant) -> None:
     """Errors and non-Supervisor installs return empty results."""
     assert await disk.async_supervisor_breakdown(hass) is None
-    assert await disk.async_addon_names(hass) == {}
     with (
         patch.object(disk, "is_hassio", return_value=True),
         patch(
@@ -78,7 +75,6 @@ async def test_supervisor_unavailable(hass: HomeAssistant) -> None:
         ),
     ):
         assert await disk.async_supervisor_breakdown(hass) is None
-        assert await disk.async_addon_names(hass) == {}
 
 
 def test_forecast_edges() -> None:

@@ -280,6 +280,25 @@ for (const lang of ["en", "de"]) {
         }
       });
 
+      test("each add-on shows its size, and the overview leads there", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport, "&supervisor=1");
+        try {
+          const link = panel.locator("button.linklike", { hasText: lang === "de" ? "Alle Add-ons (3)" : "All add-ons (3)" });
+          await link.click();
+          const card = panel.locator("#addons");
+          await card.waitFor();
+          assert.equal(await card.locator(".addon-row").count(), 4, "three add-ons and one leftover folder");
+          assert.ok(await card.locator(".tag", { hasText: lang === "de" ? "gestoppt" : "stopped" }).count(), "stopped add-on tagged");
+          assert.ok(await card.locator("code", { hasText: "old_addon_example" }).count(), "leftover folder named");
+          const [top, height] = await card.evaluate((el) => [el.getBoundingClientRect().top, window.innerHeight]);
+          assert.ok(top >= 0 && top < height - 100, `card in view (${top} of ${height})`);
+          await noOverflow(page, "add-ons");
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      });
+
       test("an unknown recorder schema is shown", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&schema=1");
         try {
@@ -371,7 +390,7 @@ for (const lang of ["en", "de"]) {
 
       for (const theme of ["light", "dark"]) {
         test(`no serious accessibility findings (${theme} theme)`, async () => {
-          const { page, panel, errors, close } = await open(lang, viewport, `&theme=${theme}`);
+          const { page, panel, errors, close } = await open(lang, viewport, `&theme=${theme}&supervisor=1`);
           try {
             await page.addScriptTag({ content: AXE });
             for (const name of TABS) {

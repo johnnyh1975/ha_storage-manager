@@ -33,6 +33,7 @@ from homeassistant.loader import async_get_loaded_integration
 from homeassistant.util import dt as dt_util
 
 from . import (
+    addons,
     advisor,
     database,
     disk,
@@ -84,6 +85,7 @@ from .undo_service import UndoService
 _LOGGER = logging.getLogger(__name__)
 
 BREAKDOWN_MAX_AGE = 3600
+ADDONS_MAX_AGE = 600  # add-ons are started, stopped and installed more often than disks change
 FILES_MAX_AGE = 6 * 3600
 BACKUPS_MAX_AGE = 3600
 ANALYSIS_MAX_AGE = 26 * 3600
@@ -339,8 +341,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             BREAKDOWN_MAX_AGE,
             lambda: disk.async_supervisor_breakdown(hass),
         )
-        addon_names = await self._cached(
-            "addon_names", 6 * 3600, lambda: disk.async_addon_names(hass)
+        installed = await self._cached(
+            "addons", ADDONS_MAX_AGE, lambda: addons.async_installed(hass)
         )
         files_scan = await self._cached(
             "files",
@@ -374,7 +376,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "is_hassio": is_hassio(hass),
             "disk": {**usage, "percent_used": percent_used},
             "breakdown": breakdown,
-            "addon_names": addon_names or {},
+            "addon_names": addons.names(installed),
+            "addons": addons.sizes(breakdown, installed),
             "forecast": fc,
             "database": {
                 "size": db_size,

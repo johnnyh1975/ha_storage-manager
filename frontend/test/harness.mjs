@@ -43,6 +43,27 @@ if (params.get("emergency")) {
     repack: fixtures.overview.data.database.repack, repack_possible: true,
   };
 }
+// a Supervisor installation: disk usage per category and per add-on (example data)
+if (params.get("supervisor")) {
+  const GB = 1024 ** 3;
+  const node = (id, used, children = []) => ({ id, label: id, used_bytes: used, total_bytes: null, children });
+  const d = fixtures.overview.data;
+  d.is_hassio = true;
+  d.breakdown = node("root", 0.6 * d.disk.used, [
+    node("homeassistant", 0.25 * d.disk.used),
+    node("apps_data", 1.9 * GB, [node("core_mariadb", 1.2 * GB), node("a0d7b954_influxdb", 0.6 * GB), node("old_addon_example", 0.1 * GB)]),
+    node("apps_config", 0.05 * GB, [node("a0d7b954_influxdb", 0.04 * GB)]),
+    node("system", 0.2 * d.disk.used),
+  ]);
+  const items = [
+    { slug: "core_mariadb", name: "MariaDB", state: "started", version: "2.7.2", update_available: false, data: 1.2 * GB, config: 0, total: 1.2 * GB },
+    { slug: "a0d7b954_influxdb", name: "InfluxDB", state: "stopped", version: "5.0.1", update_available: true, data: 0.6 * GB, config: 0.04 * GB, total: 0.64 * GB },
+    { slug: "core_ssh", name: "Terminal & SSH", state: "started", version: "9.14.0", update_available: false, data: 0, config: 0, total: 0 },
+  ];
+  const leftovers = [{ slug: "old_addon_example", data: 0.1 * GB, config: 0, total: 0.1 * GB }];
+  d.addon_names = Object.fromEntries(items.map((a) => [a.slug, a.name]));
+  d.addons = { measured: true, items, leftovers, total: 1.94 * GB, stopped_bytes: 0.64 * GB };
+}
 // a recorder schema this version does not know
 if (params.get("schema")) fixtures.overview.data.database.schema = { ok: false, missing: ["states.state_id"], version: 99 };
 const calls = [];

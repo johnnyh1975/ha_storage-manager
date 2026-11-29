@@ -1002,7 +1002,11 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         }
       }
     }
-    return this._bars(rows, data.disk.total);
+    const addons = data.addons;
+    return html`${this._bars(rows, data.disk.total)}
+      ${addons?.items?.length
+        ? html`<button class="linklike small" @click=${() => this._showAddons()}>${t("addons_all", { n: addons.items.length })} ›</button>`
+        : nothing}`;
   }
 
   _bars(rows, total) {
@@ -1132,6 +1136,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
           : nothing}
       </div>
 
+      ${this._renderAddons()}
+
       ${this._renderFolderExplorer()}
 
       ${scan.large_files.length
@@ -1140,6 +1146,38 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
             ${scan.large_files.map((f) => html`<div class="list-row"><div style="overflow-wrap:anywhere"><code>${f.path}</code></div><div></div><div class="num">${bytes(f.size_bytes, this.lang)}</div></div>`)}</div>`
         : nothing}
     `;
+  }
+
+  _renderAddons() {
+    const t = this.t;
+    const a = this._overview.data.addons;
+    if (!a || !(a.items.length || a.leftovers.length)) return nothing;
+    const max = Math.max(1, ...a.items.map((x) => x.total), ...a.leftovers.map((x) => x.total));
+    const row = (x, name, tag) => html`<div class="addon-row">
+        <div class="addon-name">${name}${tag}</div>
+        <span class="bar"><span style=${`width:${x.total ? Math.max((x.total / max) * 100, 0.5) : 0}%`}></span></span>
+        <span class="num"><b>${bytes(x.total, this.lang)}</b></span>
+        <span class="muted small addon-split">${t("addons_split", { data: bytes(x.data, this.lang), config: bytes(x.config, this.lang) })}</span>
+      </div>`;
+    return html`<div class="card" id="addons">
+      <h2 class="wrap">${t("addons_title")}<span class="spacer"></span>
+        ${a.measured ? html`<span class="muted small">${t("addons_total", { bytes: bytes(a.total, this.lang), n: a.items.length })}</span>` : nothing}</h2>
+      <p class="muted small" style="margin-top:0">${a.measured ? t("addons_hint") : t("addons_unmeasured")}</p>
+      ${a.stopped_bytes ? html`<p class="small">${t("addons_stopped", { bytes: bytes(a.stopped_bytes, this.lang) })}</p>` : nothing}
+      ${a.items.map((x) => row(x, x.name, x.state !== "started"
+        ? html` <span class="tag">${t(x.state === "stopped" ? "addons_state_stopped" : "addons_state_other", { state: x.state })}</span>`
+        : nothing))}
+      ${a.leftovers.length
+        ? html`<h4>${t("addons_leftovers")}</h4>
+          <p class="muted small" style="margin-top:0">${t("addons_leftovers_hint")}</p>
+          ${a.leftovers.map((x) => row(x, html`<code>${x.slug}</code>`, nothing))}`
+        : nothing}
+    </div>`;
+  }
+
+  _showAddons() {
+    this._setTab("files");
+    this.updateComplete.then(() => this.shadowRoot?.getElementById("addons")?.scrollIntoView({ block: "start" }));
   }
 
   _renderFolderExplorer() {
