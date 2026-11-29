@@ -188,10 +188,10 @@ async def test_unused_summary_survives_errors(hass: HomeAssistant) -> None:
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     coordinator.store.data.analysis = None
-    assert await coordinator._async_unused_summary() is None
+    assert await coordinator.unused.async_summary() is None
     coordinator.store.data.analysis = {"generated_at": 1, "statistics": {"x": {}}}
-    with patch.object(coordinator, "async_unused_statistics", side_effect=RuntimeError):
-        assert await coordinator._async_unused_summary() is None
+    with patch.object(coordinator.unused, "async_unused_statistics", side_effect=RuntimeError):
+        assert await coordinator.unused.async_summary() is None
 
 
 def test_statistics_noise_is_strict() -> None:

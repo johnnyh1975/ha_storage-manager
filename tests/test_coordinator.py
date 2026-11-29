@@ -184,7 +184,7 @@ async def test_daily_job_honours_option(hass: HomeAssistant, enabled: bool) -> N
     coordinator = entry.runtime_data
     with (
         patch.object(coordinator, "async_nightly", AsyncMock()) as nightly,
-        patch.object(coordinator, "async_sweep_statistics_off", AsyncMock()),
+        patch.object(coordinator.unused, "async_sweep_statistics_off", AsyncMock()),
         patch.object(coordinator, "async_run_retention", AsyncMock(return_value=0)),
     ):
         now = dt_util.now()

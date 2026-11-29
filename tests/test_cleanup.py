@@ -572,7 +572,7 @@ async def test_selection_from_a_plan(hass: HomeAssistant) -> None:
     unused = AsyncMock(return_value=[{"statistic_id": "sensor.u", "bytes": 5, "kind": "imported"}])
     dead = AsyncMock(return_value=[{"entity_id": "sensor.d", "bytes": 7}])
     with (
-        patch.object(coordinator, "async_unused_selection", unused),
+        patch.object(coordinator.unused, "async_unused_selection", unused),
         patch.object(coordinator, "async_dead_selection", dead),
         patch.object(
             coordinator,
