@@ -18,7 +18,7 @@ from typing import Any, Protocol
 
 from homeassistant.core import HomeAssistant
 
-TOP = 15  # entities shown by name that would no longer be recorded
+TOP = 10  # entities shown by name that would no longer be recorded
 
 REASON_USED = "used"
 REASON_STATISTICS = "statistics"

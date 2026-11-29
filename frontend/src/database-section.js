@@ -640,7 +640,7 @@ export const DatabaseSection = (Base) =>
           : html`
             ${p.uses_include ? html`<p class="small warn-text">${t("include_already")}</p>` : nothing}
             <p><b>${t("include_summary", { n: n(p.include), total: n(p.recorded) })}</b></p>
-            <p class="small">${t("include_reasons", { used: n(p.by_reason.used), statistics: n(p.by_reason.statistics), unknown: n(p.by_reason.unknown) })}</p>
+            <p class="small">${t(p.by_reason.unknown ? "include_reasons" : "include_reasons_known", { used: n(p.by_reason.used), statistics: n(p.by_reason.statistics), unknown: n(p.by_reason.unknown) })}</p>
             <label class="check-line small"><input type="checkbox" .checked=${live(p.keep_statistics)} ?disabled=${busy}
               @change=${(e) => this._loadInclude(e.target.checked)} />${t("include_keep_statistics")}</label>
             <p>${p.dropped
@@ -648,12 +648,12 @@ export const DatabaseSection = (Base) =>
               : t("include_nothing")}</p>
             ${p.biggest.length
               ? html`<h4>${t("include_biggest")}</h4>
-                  ${p.biggest.map((b) => html`<div class="list-row">
-                    <div><button class="linklike" @click=${() => this._openDetail(b.entity_id)}>${b.name}</button>
-                      <div class="muted small"><code>${b.entity_id}</code></div></div>
-                    <div></div>
-                    <div class="num small">${t("include_per_day", { n: n(b.rows_24h) })}</div>
-                  </div>`)}`
+                  <div class="include-list">${p.biggest.map((b) => html`<div class="include-row">
+                    <button class="linklike" @click=${() => this._openDetail(b.entity_id)}>${b.name}</button>
+                    <code class="muted small">${b.entity_id}</code>
+                    <span class="num small">${t("include_per_day", { n: n(b.rows_24h) })}</span>
+                  </div>`)}</div>
+                  ${p.dropped > p.biggest.length ? html`<p class="muted small">${t("include_more", { n: n(p.dropped - p.biggest.length) })}</p>` : nothing}`
               : nothing}
             ${p.include
               ? html`<h4>${t("include_before")}</h4>

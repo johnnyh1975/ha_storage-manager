@@ -313,7 +313,7 @@ for (const lang of ["en", "de"]) {
           await card.locator("details.include-yaml").waitFor();
           const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/include_plan")).pop());
           assert.equal(call.keep_statistics, true, "statistics kept by default");
-          assert.ok((await card.locator(".list-row").count()) > 0, "biggest that would stop are listed");
+          assert.ok((await card.locator(".include-row").count()) > 0, "biggest that would stop are listed");
           await card.locator("details.include-yaml > summary").click();
           assert.ok((await card.locator("pre").textContent()).startsWith("recorder:"), "YAML to copy");
           await card.locator('input[type="checkbox"]').click(); // the canned answer keeps it on

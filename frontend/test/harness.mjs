@@ -62,7 +62,7 @@ if (params.get("supervisor")) {
   ];
   const leftovers = [{ slug: "old_addon_example", data: 0.1 * GB, config: 0, total: 0.1 * GB }];
   d.addon_names = Object.fromEntries(items.map((a) => [a.slug, a.name]));
-  d.addons = { measured: true, items, leftovers, total: 1.94 * GB, stopped_bytes: 0.64 * GB };
+  d.addons = { measured: true, items, leftovers, total: 1.84 * GB, leftover_bytes: 0.1 * GB, stopped_bytes: 0.64 * GB };
 }
 // a recorder schema this version does not know
 if (params.get("schema")) fixtures.overview.data.database.schema = { ok: false, missing: ["states.state_id"], version: 99 };

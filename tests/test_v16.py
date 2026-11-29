@@ -91,7 +91,7 @@ def test_sizes_per_addon() -> None:
         ("core_ssh", 0, 0, 0),
     ]
     assert result["leftovers"] == [{"slug": "gone_addon", "data": 40, "config": 0, "total": 40}]
-    assert result["total"] == 330
+    assert result["total"] == 290 and result["leftover_bytes"] == 40
     assert result["stopped_bytes"] == 80
     assert result["measured"] is True
     assert addons.names(INSTALLED)["a0_grafana"] == "Grafana"
