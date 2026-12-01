@@ -166,7 +166,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await get_instance(self.hass).async_db_ready
         self.database_ready = True
         await self.async_schema()
-        await self.async_request_refresh()
+        # directly, not through the debouncer: in its cool-down the refresh
+        # (and the analysis it starts) would come seconds later, unawaited
+        await self.async_refresh()
 
     # ------------------------------------------------------------------
     # data collection

@@ -417,6 +417,8 @@ async def test_setup_does_not_wait_for_the_database(hass: HomeAssistant) -> None
         for key in ("dead_entities", "unused_statistics", "retention_potential"):
             assert coordinator.data[key] is None
 
+        # an update shortly before the start: its debouncer is still cooling down
+        await coordinator.async_request_refresh()
         hass.set_state(CoreState.running)
         hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -424,4 +426,7 @@ async def test_setup_does_not_wait_for_the_database(hass: HomeAssistant) -> None
         schema.assert_called()
         assert coordinator.schema is not None and coordinator.schema["ok"]
         values.assert_called()
+        # the refresh after the start came right away, with the analysis
         assert coordinator.data["dead_entities"] is not None
+        analyze.assert_called()
+        assert coordinator.store.data.analysis is not None
