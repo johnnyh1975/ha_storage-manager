@@ -44,6 +44,9 @@ MB = 1024 * 1024
 # limits: seconds per million rows, and MB of Python memory at the peak
 LIMITS = {
     "analysis": (60.0, 256),
+    # at startup every entity of a slow integration can be unavailable: the
+    # dead-entity check asks for all of them (one index seek each, not a scan)
+    "last_values": (2.0, 64),
     "undo_export": (60.0, 128),
     "purge_orphan": (240.0, 256),
     "delete_events": (60.0, 256),
@@ -172,6 +175,13 @@ async def test_large_database(hass: HomeAssistant, load_rows: int, tmp_path) -> 
     )
     entities = analysis["entities"]
     assert len(entities) >= ENTITIES + 1
+
+    names = [f"sensor.load_{i}" for i in range(ENTITIES)] + [ORPHAN]
+    values, _ = await _measure(
+        "last_values", load_rows, lambda: database.async_last_values(hass, names)
+    )
+    assert set(values) == set(names)
+    assert all(v["last"] is not None and v["oldest"] <= v["last"] for v in values.values())
     assert entities[ORPHAN]["rows"] == made["orphan_rows"]
     assert {e["event_type"]: e["rows"] for e in analysis["events"]}[EVENT] == made["events"]
 

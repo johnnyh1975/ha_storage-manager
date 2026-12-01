@@ -112,6 +112,12 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.yaml_filters: dict[str, Any] = {}
         # the recorder schema check (async_schema); None until it ran
         self.schema: dict[str, Any] | None = None
+        # The database is read only once Home Assistant has started and the
+        # recorder is connected (async_start_database): at startup the
+        # recorder can be busy for minutes (a migration, a slow or remote
+        # database), and a setup that waits on it is cancelled by Home
+        # Assistant's bootstrap after 300 seconds.
+        self.database_ready = False
         self.analysis_running = False
         self.busy: str | None = None
         self._analysis_control: database.AnalysisControl | None = None
@@ -154,7 +160,13 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.yaml_filters = recorder_config.summarize_filters(
             await recorder_config.async_yaml_recorder_config(self.hass)
         )
+
+    async def async_start_database(self) -> None:
+        """The database parts, once the recorder is connected (after the start)."""
+        await get_instance(self.hass).async_db_ready
+        self.database_ready = True
         await self.async_schema()
+        await self.async_request_refresh()
 
     # ------------------------------------------------------------------
     # data collection
@@ -189,7 +201,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except OSError as err:
             raise UpdateFailed(f"Cannot read disk usage: {err}") from err
 
-        if self.schema is not None and not self.schema["ok"]:
+        if self.database_ready and self.schema is not None and not self.schema["ok"]:
             # a failed check (the recorder starting, a database restarting)
             # is repeated with every update until it passes
             await self.async_schema()
@@ -218,7 +230,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         analysis = self.store.data.analysis
         db_size = await database.async_database_size(hass, analysis)
-        if analysis is None or now - float(analysis.get("generated_at", 0)) > ANALYSIS_MAX_AGE:
+        if self.database_ready and (
+            analysis is None or now - float(analysis.get("generated_at", 0)) > ANALYSIS_MAX_AGE
+        ):
             self.async_schedule_analysis()
 
         plan = self.backup_plan(backup_list)
@@ -230,6 +244,13 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         repack_plan = await repack.async_plan(hass, database.sqlite_path(hass), usage["free"])
         if repack_plan is not None:
             freelist = int(repack_plan["free_pages_bytes"])
+
+        # read from the database: only after the start (see database_ready)
+        potential = unused = dead = None
+        if self.database_ready:
+            potential = await self.advice.async_retention_potential()
+            unused = await self.unused.async_summary()
+            dead = await self.dead.async_summary()
 
         fc = disk.forecast(self.store.data.samples, now)
         percent_used = round(usage["used"] / usage["total"] * 100, 1) if usage["total"] else 0
@@ -283,7 +304,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "recorder": self.recorder_status(),
             # the disk is nearly full: the panel offers the emergency path
             "emergency": usage["free"] < safety.EMERGENCY_BELOW,
-            "retention_potential": await self.advice.async_retention_potential(),
+            "retention_potential": potential,
             "logging": {
                 "debug": logs.debug_sources(),
                 "log_bytes": await hass.async_add_executor_job(
@@ -291,8 +312,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
             },
             "heavy_writers": self.store.data.heavy_writers,
-            "unused_statistics": await self.unused.async_summary(),
-            "dead_entities": await self.dead.async_summary(),
+            "unused_statistics": unused,
+            "dead_entities": dead,
             "system_log": self.system_log_events(),
             "freed_total": self.store.data.freed_total,
             "busy": self.busy,

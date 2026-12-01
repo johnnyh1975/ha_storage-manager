@@ -983,13 +983,15 @@ def _last_values(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, dict[s
     not the empty row written when an entity is removed or disabled (None if
     every recorded row is one of them), ``oldest`` the oldest row at all.
     """
+    # one index seek per entity (states_meta x ix_states_metadata_id_last_updated_ts)
+    # instead of reading every row: at startup many entities are unavailable
     query = text(
         "SELECT m.entity_id, "
-        "MAX(CASE WHEN s.state IS NULL OR s.state IN :none THEN NULL "
-        "ELSE s.last_updated_ts END), "
-        "MIN(s.last_updated_ts) "
-        "FROM states s JOIN states_meta m ON m.metadata_id = s.metadata_id "
-        "WHERE m.entity_id IN :ids GROUP BY m.entity_id"
+        "(SELECT s.last_updated_ts FROM states s WHERE s.metadata_id = m.metadata_id "
+        "AND s.last_updated_ts IS NOT NULL AND s.state IS NOT NULL AND s.state NOT IN :none "
+        "ORDER BY s.last_updated_ts DESC LIMIT 1), "
+        "(SELECT MIN(s.last_updated_ts) FROM states s WHERE s.metadata_id = m.metadata_id) "
+        "FROM states_meta m WHERE m.entity_id IN :ids"
     ).bindparams(bindparam("ids", expanding=True), bindparam("none", expanding=True))
     found: dict[str, dict[str, Any]] = {}
     with session_scope(hass=hass, read_only=True) as session:
@@ -998,9 +1000,11 @@ def _last_values(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, dict[s
             for entity_id, last, oldest in session.execute(
                 query, {"ids": chunk, "none": list(NO_VALUE_STATES)}
             ):
+                if oldest is None:
+                    continue  # no recorded row at all, as before
                 found[str(entity_id)] = {
                     "last": float(last) if last is not None else None,
-                    "oldest": float(oldest) if oldest is not None else None,
+                    "oldest": float(oldest),
                 }
     return found
 

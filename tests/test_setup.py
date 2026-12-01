@@ -10,7 +10,9 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import Context, CoreState, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.util import dt as dt_util
 import pytest
@@ -22,6 +24,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 from custom_components.storage_manager import (
     button,
 )
+from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import store as store_mod
 from custom_components.storage_manager.const import DOMAIN, PACKAGE_FILE, STORAGE_KEY
 from custom_components.storage_manager.diagnostics import async_get_config_entry_diagnostics
@@ -383,3 +386,42 @@ async def test_button_refuses_other_users(hass: HomeAssistant, hass_read_only_us
     ):
         await entity.async_press()
     clean.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_setup_does_not_wait_for_the_database(hass: HomeAssistant) -> None:
+    """A setup during the start reads nothing from the database.
+
+    At startup the recorder can be busy for minutes (a migration, a slow or
+    remote database), and many entities are still unavailable. Home
+    Assistant's bootstrap cancels a setup that is still running after 300
+    seconds, so the database parts come after the start.
+    """
+    hass.set_state(CoreState.not_running)
+    # a YAML entity whose integration is not up yet: a dead-entity candidate
+    hass.states.async_set("sensor.still_starting", "unavailable")
+    with (
+        patch.object(database_mod, "async_last_values", AsyncMock(return_value={})) as values,
+        patch.object(
+            database_mod, "async_check_schema", wraps=database_mod.async_check_schema
+        ) as schema,
+        patch.object(database_mod, "async_analyze", wraps=database_mod.async_analyze) as analyze,
+    ):
+        entry = await setup_entry(hass)
+        coordinator = entry.runtime_data
+        assert entry.state is ConfigEntryState.LOADED
+        schema.assert_not_called()
+        values.assert_not_called()
+        analyze.assert_not_called()
+        assert not coordinator.database_ready
+        for key in ("dead_entities", "unused_statistics", "retention_potential"):
+            assert coordinator.data[key] is None
+
+        hass.set_state(CoreState.running)
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert coordinator.database_ready
+        schema.assert_called()
+        assert coordinator.schema is not None and coordinator.schema["ok"]
+        values.assert_called()
+        assert coordinator.data["dead_entities"] is not None

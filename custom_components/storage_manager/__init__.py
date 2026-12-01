@@ -72,9 +72,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
         if coordinator.options[CONF_NIGHTLY_RUN]:
             await coordinator.async_nightly("schedule")
 
-    async def _started(_hass: HomeAssistant) -> None:
+    async def _database() -> None:
+        await coordinator.async_start_database()
         # statistics switched off before the restart: clear what was compiled since
         await coordinator.async_sweep_statistics_off()
+
+    async def _started(_hass: HomeAssistant) -> None:
+        # not during setup: Home Assistant cancels a setup that waits on a
+        # busy recorder; in the background it does not hold up the start
+        entry.async_create_background_task(hass, _database(), f"{DOMAIN}_database_start")
 
     entry.async_on_unload(async_at_started(hass, _started))
 

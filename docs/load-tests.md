@@ -23,4 +23,6 @@ Measured on a small cloud machine (2 cores, 8 GB RAM, SSD), SQLite, database fil
 
 The load test found one slow path before 1.5.0: the targeted backup wrote every column of every row, NULL included; in a profile of 500,000 rows that took 1.6 times as long. Since 1.5.0 the file leaves NULL values out (format 2; files of format 1 still restore).
 
+Since 1.7.1 a phase checks the dead-entity look-up for all 501 entities at once, as at a start when many entities are still unavailable (limit 2 s per million rows). Its query read every row of each entity before; now it is one index look-up per entity: 0.4 s before, under 0.05 s after, with two million rows.
+
 MariaDB and PostgreSQL run the regular test suite in CI; the load test generates SQLite only.
