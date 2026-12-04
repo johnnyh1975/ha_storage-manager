@@ -68,7 +68,9 @@ def panel_registered() -> set[str]:
     match = re.search(r"const LANGS = \{([^}]*)\}", text)
     langs = set(re.findall(r"\w+", match.group(1))) if match else set()
     lazy = re.search(r"const LAZY = \{(.*?)\n\};", text, re.S)
-    for name, file in re.findall(r'^\s+(\w+): \(\) => import\("\./lang/(\w+)\.js"\)', lazy.group(1) if lazy else "", re.M):
+    for name, file in re.findall(
+        r'^\s+(\w+): \(\) => import\("\./lang/(\w+)\.js"\)', lazy.group(1) if lazy else "", re.M
+    ):
         langs.add(name if name == file else f"{name} (imports {file}.js)")
     return langs
 
