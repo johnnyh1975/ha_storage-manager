@@ -46,7 +46,7 @@ export class SmFacets extends LightElement {
         ? html`<div class="filters facets">
             ${sel("integration", t("facet_integration"), integrations.map((i) => [i, this.host._integrationName(i)]))}
             ${sel("device", t("facet_device"), devices.map((d) => [d, d]))}
-            ${sel("used", t("facet_used"), ["yes", "no", "dynamic"].map((v) => [v, t(`facet_used_${v}`)]))}
+            ${sel("used", t("facet_used"), ["yes", "no", "dynamic", "disabled"].map((v) => [v, t(`facet_used_${v}`)]))}
             ${sel("defined", t("facet_defined"), ["ui", "yaml", "yaml_no_id", "gone"].map((v) => [v, t(`facet_defined_${v}`)]))}
             ${sel("age", t("facet_age"), [["7", t("facet_age_7")], ["30", t("facet_age_30")], ["180", t("facet_age_180")]])}
           </div>`

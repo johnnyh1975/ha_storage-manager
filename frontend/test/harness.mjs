@@ -30,6 +30,20 @@ const lang = params.get("lang") || "en";
 const fixtures = await (await fetch("/fixtures.json")).json();
 // the recorded instance sets some recorder keys in YAML; a test can lift that
 if (params.get("unlocked")) fixtures.overview.data.recorder.locked_settings = {};
+// a disabled entity an automation that is on still names; another entity only
+// named by an automation that is off
+if (params.get("disabled")) {
+  const base = fixtures.entities.rows.find((r) => r.entity_id === "sensor.weather_forecast_blob");
+  fixtures.entities.rows.push({
+    ...structuredClone(base), entity_id: "sensor.old_lux", name: "Old lux", disabled: true, used: "yes",
+    advice: { ...base.advice, action: null }, est_bytes: 0, rows: 0, top: false,
+  });
+  fixtures.entities.disabled_used = 1;
+  fixtures.entity_detail.usage = {
+    ...(fixtures.entity_detail.usage || {}),
+    inactive: [{ type: "automation", id: "automation.basement_too_humid" }, { type: "helper", domain: "statistics", title: "Mean lux" }],
+  };
+}
 // a nearly full disk: the overview offers the emergency path
 if (params.get("emergency")) {
   fixtures.overview.data.emergency = true;

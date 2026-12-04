@@ -89,8 +89,10 @@ async def test_database_size_sqlite_file(hass: HomeAssistant, tmp_path: Path) ->
 async def test_engine_names_the_product(hass: HomeAssistant, recorder_db_url: str) -> None:
     """MariaDB and MySQL share a dialect; the version tells them apart."""
     await setup_entry(hass)
+    server = str(database.get_instance(hass).database_engine.version or "")
     expected = (
-        "MariaDB"
+        # MariaDB and MySQL share the URL; the server's version tells which
+        ("MariaDB" if server.startswith("1") else "MySQL")
         if recorder_db_url.startswith("mysql")
         else "PostgreSQL"
         if recorder_db_url.startswith("postgresql")

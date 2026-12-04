@@ -52,6 +52,14 @@ export class SmDetailSheet extends LightElement {
     </div>`;
   }
 
+  _inactiveName(i) {
+    // a reference from something switched off, which does not count as use
+    const t = this.t;
+    if (i.type === "helper") return t("inactive_helper", { title: i.title, domain: i.domain });
+    const name = this.hass.states[i.id]?.attributes?.friendly_name || i.id;
+    return t(`inactive_${i.type}`, { name });
+  }
+
   _renderHours(d) {
     const t = this.t;
     const hourly = d.hourly || [];
@@ -145,6 +153,9 @@ export class SmDetailSheet extends LightElement {
           : nothing}
         ${(usage.dynamic || []).length
           ? html`<li class="muted">${t("detail_dynamic", { files: usage.dynamic.join(", ") })}</li>`
+          : nothing}
+        ${(usage.inactive || []).length
+          ? html`<li class="muted">${t("detail_inactive", { names: usage.inactive.map((i) => this._inactiveName(i)).join(", ") })}</li>`
           : nothing}
         ${!autoNames.length && !scriptNames.length && !(usage.helpers || []).length && !(usage.dashboards || []).length && !usage.energy
           && !(usage.statistics_cards || []).length && !(usage.yaml || []).length && !(usage.dashboard_cards || []).length

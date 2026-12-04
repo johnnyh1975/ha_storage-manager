@@ -448,6 +448,33 @@ for (const lang of ["en", "de"]) {
         }
       });
 
+      test("disabled entities that are still used are flagged; switched-off use is named", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport, "&disabled=1");
+        try {
+          await tab(page, panel, "database");
+          await panel.locator("#sec-entities .segmented button").nth(2).click();
+          const banner = panel.locator(".banner", { hasText: "⚠" });
+          await banner.waitFor();
+          assert.ok((await banner.textContent()).includes(lang === "de" ? "Eine deaktivierte Entität" : "One disabled entity"));
+          await banner.locator("button").click();
+          await page.waitForTimeout(150);
+          const rows = await panel.locator("table tbody tr").allTextContents();
+          assert.equal(rows.length, 1, "the filter leaves only the disabled entity that is used");
+          assert.ok(rows[0].includes("Old lux") && rows[0].includes(lang === "de" ? "deaktiviert" : "disabled"));
+          assert.equal(await panel.locator(".banner", { hasText: "⚠" }).count(), 0, "no warning while the filter shows them");
+          assert.equal(await panel.locator(".filters.facets select").nth(2).inputValue(), "disabled");
+
+          await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
+          await panel.locator(".sheet .kpis").waitFor();
+          const usage = await panel.locator(".sheet ul.usage").textContent();
+          assert.ok(usage.includes(lang === "de" ? "zählt nicht als Verwendung" : "not counted as use"), usage);
+          assert.ok(usage.includes("Mean lux") && usage.includes(lang === "de" ? "(aus)" : "(off)"));
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      });
+
       test("an unknown recorder schema is shown", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&schema=1");
         try {

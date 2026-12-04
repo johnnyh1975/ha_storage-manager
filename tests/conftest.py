@@ -6,6 +6,9 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
+import contextlib
 from typing import Any
 from unittest.mock import patch
 
@@ -52,10 +55,16 @@ def setup_hass(recorder_mock, enable_custom_integrations):
 
 
 @pytest.fixture
-def prepared_hass(setup_hass, hass: HomeAssistant, tmp_path) -> HomeAssistant:
+async def prepared_hass(setup_hass, hass: HomeAssistant, tmp_path) -> AsyncIterator[HomeAssistant]:
     """A hass instance with recorder and a private config directory."""
     hass.config.config_dir = str(tmp_path)
-    return hass
+    yield hass
+    # Background work a test started (the analysis after a cleanup, the
+    # database parts after the start) ends before the recorder goes: one that
+    # still holds a session keeps PostgreSQL from dropping the test database.
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(30):
+            await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def setup_entry(

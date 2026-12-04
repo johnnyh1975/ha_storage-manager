@@ -100,11 +100,11 @@ export const DatabaseSection = (Base) =>
     }
 
     _engineNote(db, ent) {
-      // MariaDB and PostgreSQL are tested like SQLite; MySQL is not
+      // MariaDB, MySQL and PostgreSQL are tested like SQLite (since 1.8 with MySQL)
       const dialect = ent?.dialect || db.dialect;
       if (!dialect || dialect === "sqlite") return nothing;
       const name = db.engine?.name || ENGINES[dialect] || dialect;
-      const tested = name === "MariaDB" || name === "PostgreSQL";
+      const tested = ["MariaDB", "MySQL", "PostgreSQL"].includes(name);
       return html`<div class="banner ${tested ? "info" : ""}" style="margin-top:8px"><div class="txt">${this.t(tested ? "engine_sqlite_only" : "engine_untested", { engine: name })}</div></div>`;
     }
 
@@ -1039,7 +1039,8 @@ export const DatabaseSection = (Base) =>
         const f = this._facets || {};
         if (f.integration && (r.integration || r.domain) !== f.integration) return false;
         if (f.device && (r.device || "") !== f.device) return false;
-        if (f.used && r.used !== f.used) return false;
+        // "disabled": disabled in Home Assistant, but something switched on still names it
+        if (f.used === "disabled" ? !(r.disabled && r.used === "yes") : f.used && r.used !== f.used) return false;
         if (f.defined && r.defined_in !== f.defined) return false;
         if (f.age) {
           const limit = Date.now() / 1000 - Number(f.age) * 86400;
@@ -1085,6 +1086,12 @@ export const DatabaseSection = (Base) =>
           <button class="chip" aria-pressed=${this._onlyOrphans ? "true" : "false"}
             @click=${() => (this._onlyOrphans = !this._onlyOrphans)}>${t("filter_orphans")}</button>
         </div>
+        ${ent.disabled_used && (this._facets || {}).used !== "disabled"
+          ? html`<div class="banner" style="margin-bottom:8px">
+              <div class="txt">⚠ ${t("disabled_used_banner", { n: number(ent.disabled_used, this.lang) })}</div>
+              <button class="btn" @click=${() => { this._facets = { used: "disabled" }; this._facetsOpen = true; this._limit = PAGE; }}>${t("disabled_used_show")}</button>
+            </div>`
+          : nothing}
         ${this._renderFacets(ent, rows)}
         ${this._selected.size
           ? html`<div class="banner info" style="margin-bottom:8px">
@@ -1140,6 +1147,7 @@ export const DatabaseSection = (Base) =>
         <td class="c-ent ent">
           <div class="n"><button class="linklike" @click=${() => this._openDetail(r.entity_id)}>${r.name}</button>
             ${r.orphan ? html`<span class="tag bad">${t("orphan")}</span>` : nothing}
+            ${r.disabled ? html`<span class="tag ${r.used === "yes" ? "warn" : ""}" title=${r.used === "yes" ? t("disabled_used_hint") : ""}>${t("tag_disabled")}</span>` : nothing}
             ${r.excluded_by_yaml ? html`<span class="tag">${t("excluded_by_yaml")}</span>` : nothing}
             ${r.excluded && !r.recorded ? html`<span class="tag ok">${t("tier_excluded")}</span>` : nothing}
           </div>

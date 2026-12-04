@@ -11,6 +11,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -422,3 +423,157 @@ async def test_integration_names(hass: HomeAssistant) -> None:
     from custom_components.storage_manager.entity_list import _integration_names
 
     assert _integration_names(hass, {"not_loaded_at_all"}) == {}
+
+
+async def test_switched_off_references_do_not_count(prepared_hass: HomeAssistant) -> None:
+    """An automation turned off, a disabled script or helper does not protect an entity."""
+    hass = prepared_hass
+    ent_reg = er.async_get(hass)
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": [
+                {
+                    "id": "on1",
+                    "alias": "On",
+                    "triggers": [{"trigger": "state", "entity_id": "sensor.kept"}],
+                    "actions": [],
+                },
+                {
+                    "id": "off1",
+                    "alias": "Off",
+                    "triggers": [{"trigger": "state", "entity_id": "sensor.only_off"}],
+                    "actions": [],
+                },
+            ]
+        },
+    )
+    assert await async_setup_component(
+        hass,
+        "script",
+        {
+            "script": {
+                "gone": {
+                    "sequence": [
+                        {
+                            "action": "homeassistant.update_entity",
+                            "target": {"entity_id": "sensor.only_script"},
+                        }
+                    ]
+                }
+            }
+        },
+    )
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "automation", "turn_off", {"entity_id": "automation.off"}, blocking=True
+    )
+    ent_reg.async_update_entity("script.gone", disabled_by=er.RegistryEntryDisabler.USER)
+    await hass.async_block_till_done()
+
+    # a helper whose config entry is disabled, and one all of whose entities are
+    off_entry = MockConfigEntry(
+        domain="statistics",
+        title="Off mean",
+        options={"entity_id": "sensor.only_helper"},
+        disabled_by=ConfigEntryDisabler.USER,
+    )
+    off_entry.add_to_hass(hass)
+    quiet = MockConfigEntry(
+        domain="statistics", title="Quiet mean", options={"entity_id": "sensor.quiet_helper"}
+    )
+    quiet.add_to_hass(hass)
+    ent_reg.async_get_or_create(
+        "sensor",
+        "statistics",
+        "quiet",
+        config_entry=quiet,
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    # an entry with an entity switched on still counts
+    live = MockConfigEntry(
+        domain="statistics", title="Live mean", options={"entity_id": "sensor.live_helper"}
+    )
+    live.add_to_hass(hass)
+    ent_reg.async_get_or_create("sensor", "statistics", "live", config_entry=live)
+
+    result = await usage.async_collect(
+        hass,
+        {
+            "sensor.kept",
+            "sensor.only_off",
+            "sensor.only_script",
+            "sensor.only_helper",
+            "sensor.quiet_helper",
+            "sensor.live_helper",
+        },
+    )
+    assert result["sensor.kept"].automations == ["automation.on"]
+    assert result["sensor.kept"].used and not result["sensor.kept"].inactive
+
+    off = result["sensor.only_off"]
+    assert not off.used
+    assert off.automations == []
+    assert off.inactive == [{"type": "automation", "id": "automation.off"}]
+
+    # a disabled script (or automation) is removed from Home Assistant, whose
+    # lookup then no longer names it at all: not used, and nothing to list
+    script = result["sensor.only_script"]
+    assert not script.used
+    assert script.scripts == []
+
+    for entity_id, title in (
+        ("sensor.only_helper", "Off mean"),
+        ("sensor.quiet_helper", "Quiet mean"),
+    ):
+        helper = result[entity_id]
+        assert not helper.used, entity_id
+        assert helper.helpers == []
+        assert helper.inactive == [{"type": "helper", "domain": "statistics", "title": title}]
+        assert helper.as_dict()["inactive"] == helper.inactive
+
+    assert result["sensor.live_helper"].used
+    assert result["sensor.live_helper"].helpers == [{"domain": "statistics", "title": "Live mean"}]
+
+
+async def test_disabled_entities_still_used_are_listed(prepared_hass: HomeAssistant) -> None:
+    """A disabled entity that something switched on still names gets its own filter."""
+    hass = prepared_hass
+    ent_reg = er.async_get(hass)
+    named = ent_reg.async_get_or_create(
+        "sensor",
+        "demo",
+        "named",
+        suggested_object_id="named_off",
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        "demo",
+        "unnamed",
+        suggested_object_id="unnamed_off",
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "id": "a1",
+                "alias": "Uses it",
+                "triggers": [{"trigger": "state", "entity_id": named.entity_id}],
+                "actions": [],
+            }
+        },
+    )
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    answer = await coordinator.async_entity_rows()
+    rows = {r["entity_id"]: r for r in answer["rows"]}
+    assert rows[named.entity_id]["disabled"] is True
+    assert rows[named.entity_id]["used"] == "yes"
+    # a disabled entity nothing uses (and without recorded rows) is not listed
+    assert "sensor.unnamed_off" not in rows
+    assert answer["disabled_used"] == 1
+    assert all(not r["disabled"] for e, r in rows.items() if e != named.entity_id)

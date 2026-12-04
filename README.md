@@ -163,7 +163,7 @@ Release history: [GitHub Releases](https://github.com/johnnyh1975/ha_storage-man
 ## Requirements
 
 - Home Assistant **2026.10** or newer.
-- Recorder with SQLite (default), MariaDB or PostgreSQL; MySQL is not tested, see [Databases](https://github.com/johnnyh1975/ha_storage-manager#databases).
+- Recorder with SQLite (default), MariaDB, MySQL or PostgreSQL, see [Databases](https://github.com/johnnyh1975/ha_storage-manager#databases).
 - Disk breakdown, add-on sizes and Docker cleanup need Home Assistant OS or Supervised. Everything else works on every installation type.
 - The panel is visible to administrators only.
 
@@ -283,16 +283,16 @@ automation:
 
 ## Databases
 
-Since 1.5 the whole test suite runs in CI on SQLite, MariaDB 10.11 and PostgreSQL 16. MySQL shares MariaDB's dialect but is not tested; the panel says so when it finds MySQL.
+The whole test suite runs in CI on SQLite, MariaDB 10.11 and 11.4, MySQL 8.4 and PostgreSQL 14, 16 and 17 (MySQL and the extra versions since 1.8).
 
-| Function | SQLite | MariaDB, PostgreSQL | MySQL |
-| --- | --- | --- | --- |
-| Analysis per entity | tested | tested; MariaDB reports table sizes as estimates | not tested |
-| Purges and retention tiers | tested | tested | not tested |
-| Deleting statistics, events, dead entities; undo | tested | tested | not tested |
-| Integrity check | tested | not available | not available |
-| Repacking with little space | tested | not available; Home Assistant's own repack | the same |
-| Free-space check before deleting | this disk | on another machine: only what is written here (backup, undo file), the database server's space is not checked; the MariaDB add-on or a database on localhost counts as this disk, and the safety backup includes the add-on | the same |
+| Function | SQLite | MariaDB, MySQL, PostgreSQL |
+| --- | --- | --- |
+| Analysis per entity | tested | tested; MariaDB and MySQL report table sizes as estimates |
+| Purges and retention tiers | tested | tested |
+| Deleting statistics, events, dead entities; undo | tested | tested |
+| Integrity check | tested | not available |
+| Repacking with little space | tested | not available; Home Assistant's own repack |
+| Free-space check before deleting | this disk | on another machine: only what is written here (backup, undo file), the database server's space is not checked; the MariaDB add-on or a database on localhost counts as this disk, and the safety backup includes the add-on |
 
 A large database is covered by [load tests](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/load-tests.md) with ten million state rows (SQLite).
 
