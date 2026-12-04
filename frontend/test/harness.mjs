@@ -135,6 +135,19 @@ window.hass = {
   callWS: async (msg) => {
     const type = msg.type.replace("storage_manager/", "");
     calls.push(msg);
+    // a dropped connection: the next __drop calls fail as home-assistant-js-websocket does
+    if (window.__drop > 0) {
+      window.__drop -= 1;
+      throw { code: 3, message: "Connection lost" };
+    }
+    // the action runs, but its answer is lost on the way back
+    if (window.__loseAnswer === type) {
+      window.__loseAnswer = undefined;
+      // the history names the action as the backend logs it
+      const action = { apply: "recorder_changes", clean: "cleanup", undo: "undo" }[type] || type;
+      fixtures.overview.history.unshift({ time: new Date().toISOString(), action, freed_bytes: 0, details: {} });
+      throw { code: 3, message: "Connection lost" };
+    }
     if (type in fixtures) return structuredClone(fixtures[type]);
     if (type in answers) return structuredClone(answers[type]);
     throw new Error("no fixture for " + type);

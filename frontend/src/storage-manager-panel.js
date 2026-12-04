@@ -17,6 +17,30 @@ const DOMAIN = "storage_manager";
 const TYPED_FROM = 25; // from this many entities the count must be typed
 const TABS = ["overview", "database", "backups", "files", "settings"];
 const PAGE = 150;
+// Commands that only read: when the connection to Home Assistant drops (a
+// restart, the browser in the background, a long action on a slow system)
+// they are simply sent again. Everything else changes something and is not
+// repeated: the panel waits until Home Assistant is back and has finished,
+// then reads the history to say whether it ran.
+const READS = new Set([
+  "apply_preview", "attribute_template", "backups", "dead_entities", "emergency_plan",
+  "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
+  "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
+  "undo_preview", "unused_statistics", "writers",
+]);
+const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
+// after a lost answer: up to two minutes to get back, half an hour to finish
+const RECONNECT_DELAYS = Array(40).fill(3000);
+const FINISH_POLLS = 600;
+
+/** The answer was lost because the connection to Home Assistant dropped. */
+export function connectionLost(err) {
+  // home-assistant-js-websocket rejects with ERR_CONNECTION_LOST (3), as a
+  // number or as {code: 3, message: "Connection lost"}
+  return err === 3 || err?.code === 3 || /connection lost/i.test(String(err?.message || ""));
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const CATEGORY_COLORS = {
   homeassistant: "var(--sm-c1)",
   apps_data: "var(--sm-c2)",
@@ -244,8 +268,47 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
 
   // ------------------------------------------------------------------ data
 
-  _ws(type, data = {}) {
-    return this.hass.callWS({ type: `${DOMAIN}/${type}`, ...data });
+  async _ws(type, data = {}) {
+    const send = () => this.hass.callWS({ type: `${DOMAIN}/${type}`, ...data });
+    if (READS.has(type)) return this._retry(send);
+    const before = this._overview?.history?.[0]?.time;
+    try {
+      return await send();
+    } catch (err) {
+      if (!connectionLost(err)) throw err;
+      throw await this._afterLostAnswer(before);
+    }
+  }
+
+  async _retry(send, delays = RETRY_DELAYS) {
+    for (let i = 0; ; i++) {
+      try {
+        return await send();
+      } catch (err) {
+        if (!connectionLost(err) || i >= delays.length) throw err;
+        await sleep(delays[i]);
+      }
+    }
+  }
+
+  async _afterLostAnswer(before) {
+    // The action was sent, its answer lost. Home Assistant keeps working on
+    // it: wait until it is back and no longer busy, then the history says
+    // whether it ran. The error that comes back says so in its text.
+    this._showToast(this.t("lost_waiting"));
+    const overview = () => this._retry(() => this.hass.callWS({ type: `${DOMAIN}/overview` }), RECONNECT_DELAYS);
+    let ov = await overview();
+    for (let i = 0; ov?.data?.busy && i < FINISH_POLLS; i++) {
+      await sleep(3000);
+      ov = await overview();
+    }
+    this._overview = ov;
+    this._loadTab(this._tab);
+    const newest = ov?.history?.[0];
+    const ran = !!newest && newest.time !== before;
+    const err = new Error(ran ? "lost_ran" : "lost_unknown");
+    err.action = ran ? newest.action : undefined;
+    return err;
   }
 
   _scheduleReload() {
@@ -446,7 +509,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   _errorText(err) {
     // known error codes from the backend have a text of their own
     const key = `err_${err?.message}`;
-    const text = this.t(key);
+    const text = this.t(key, { action: err?.action ? this.t(`action_${err.action}`) : "" });
     return text !== key ? text : this.t("error", { msg: err?.message });
   }
 

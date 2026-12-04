@@ -475,6 +475,57 @@ for (const lang of ["en", "de"]) {
         }
       });
 
+      test("a dropped connection: reads are sent again, a lost answer is looked up", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport);
+        const count = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type === `storage_manager/${x}`).length, type);
+        try {
+          await tab(page, panel, "overview");
+          // a read: sent again until it works, no error shown
+          const before = await count("overview");
+          await page.evaluate(async () => {
+            window.__drop = 2;
+            await document.querySelector("storage-manager-panel")._loadOverview();
+          });
+          assert.equal(await count("overview"), before + 3, "two lost, the third arrives");
+          assert.equal(await page.evaluate(() => document.querySelector("storage-manager-panel")._error), undefined);
+
+          // an action whose answer is lost: not sent again; the history says it ran
+          const result = await page.evaluate(async () => {
+            const p = document.querySelector("storage-manager-panel");
+            window.__loseAnswer = "apply";
+            try {
+              await p._ws("apply", {});
+              return null;
+            } catch (err) {
+              return { message: err.message, text: p._errorText(err), toast: p._toast };
+            }
+          });
+          assert.equal(result.message, "lost_ran");
+          assert.ok(result.toast.includes(lang === "de" ? "wartet" : "waits"), result.toast);
+          assert.ok(result.text.includes(lang === "de" ? "gelaufen" : "it ran"), result.text);
+          assert.ok(result.text.includes(lang === "de" ? "Recorder-Einstellungen" : "Recorder settings"), result.text);
+          assert.ok(!result.text.includes("action_"), result.text);
+          assert.equal(await count("apply"), 1, "the action is sent once");
+
+          // nothing new in the history: the panel says it does not know
+          const unknown = await page.evaluate(async () => {
+            const p = document.querySelector("storage-manager-panel");
+            window.__drop = 1;
+            try {
+              await p._ws("dismiss", { entity_ids: [] });
+              return null;
+            } catch (err) {
+              return err.message;
+            }
+          });
+          assert.equal(unknown, "lost_unknown");
+          assert.equal(await count("dismiss"), 1);
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      });
+
       test("an unknown recorder schema is shown", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&schema=1");
         try {
