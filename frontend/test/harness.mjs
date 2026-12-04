@@ -84,6 +84,10 @@ if (params.get("supervisor")) {
 }
 // a recorder schema this version does not know
 if (params.get("schema")) fixtures.overview.data.database.schema = { ok: false, missing: ["states.state_id"], version: 99 };
+{
+  const dead = fixtures.dead_entities.items.find((i) => i.selectable);
+  if (dead) dead.inactive = [{ type: "automation", id: "automation.holiday_lights" }];
+}
 const calls = [];
 window.__calls = calls;
 // the socket's subscriptions; __reconnect drops them all and fires "ready"
@@ -156,12 +160,30 @@ window.hass = {
       window.__drop -= 1;
       throw LOST;
     }
-    // the action runs, but its answer is lost on the way back
+    // Home Assistant is back, Storage Manager still starting
+    if (window.__notReady > 0) {
+      window.__notReady -= 1;
+      throw { code: "unknown_command", message: "Unknown command." };
+    }
+    // the action runs, but its answer is lost on the way back; the history
+    // entry carries the panel's request id, as the backend writes it
+    const now = () => new Date().toISOString();
     if (window.__loseAnswer === type) {
       window.__loseAnswer = undefined;
-      // the history names the action as the backend logs it
       const action = { apply: "recorder_changes", clean: "cleanup", undo: "undo" }[type] || type;
-      fixtures.overview.history.unshift({ time: new Date().toISOString(), action, freed_bytes: 0, details: {} });
+      fixtures.overview.history.unshift({ time: now(), action, freed_bytes: 0, details: {}, request_id: msg.request_id });
+      throw LOST;
+    }
+    // a restart cut the action short: the start logs it as interrupted
+    if (window.__interruptAnswer === type) {
+      window.__interruptAnswer = undefined;
+      fixtures.overview.history.unshift({ time: now(), action: "interrupted", freed_bytes: 0, details: { interrupted_action: "cleanup" }, request_id: msg.request_id });
+      throw LOST;
+    }
+    // the answer is lost, and the hourly retention logs an entry meanwhile
+    if (window.__foreignEntry === type) {
+      window.__foreignEntry = undefined;
+      fixtures.overview.history.unshift({ time: now(), action: "purge_entities", freed_bytes: 0, details: {} });
       throw LOST;
     }
     if (type in fixtures) return structuredClone(fixtures[type]);

@@ -13,7 +13,7 @@
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
 import { bytes, number, percent, relativeTime, dateTime } from "../format.js";
-import { rate } from "../util.js";
+import { rate, inactiveName } from "../util.js";
 import { TIER_DAYS } from "../database-section.js";
 import { LightElement } from "./light-element.js";
 
@@ -54,10 +54,7 @@ export class SmDetailSheet extends LightElement {
 
   _inactiveName(i) {
     // a reference from something switched off, which does not count as use
-    const t = this.t;
-    if (i.type === "helper") return t("inactive_helper", { title: i.title, domain: i.domain });
-    const name = this.hass.states[i.id]?.attributes?.friendly_name || i.id;
-    return t(`inactive_${i.type}`, { name });
+    return inactiveName(this.t, this.hass, i);
   }
 
   _renderHours(d) {

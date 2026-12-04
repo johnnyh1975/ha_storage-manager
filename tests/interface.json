@@ -46,31 +46,42 @@
     "undo_available"
   ],
   "websocket": {
-    "storage_manager/ack_writers": {},
+    "storage_manager/ack_writers": {
+      "request_id": "optional"
+    },
     "storage_manager/analyze": {
-      "force_sizes": "optional"
+      "force_sizes": "optional",
+      "request_id": "optional"
     },
     "storage_manager/apply": {
       "excluded": "optional",
       "purge_now": "optional",
+      "request_id": "optional",
       "retention": "optional",
       "skip_backup": "optional"
     },
     "storage_manager/apply_preview": {
       "excluded": "optional",
+      "request_id": "optional",
       "retention": "optional"
     },
     "storage_manager/attest": {
       "done": "required",
-      "key": "required"
+      "key": "required",
+      "request_id": "optional"
     },
     "storage_manager/attribute_template": {
       "attributes": "optional",
       "entity_id": "required",
-      "language": "optional"
+      "language": "optional",
+      "request_id": "optional"
     },
-    "storage_manager/backups": {},
-    "storage_manager/check_integrity": {},
+    "storage_manager/backups": {
+      "request_id": "optional"
+    },
+    "storage_manager/check_integrity": {
+      "request_id": "optional"
+    },
     "storage_manager/clean": {
       "convert": "optional",
       "emergency": "optional",
@@ -79,59 +90,88 @@
       "hog_keys": "optional",
       "plan_id": "optional",
       "repack_method": "optional",
+      "request_id": "optional",
       "skip_backup": "optional",
       "statistic_ids": "optional",
       "targets": "required"
     },
-    "storage_manager/dead_entities": {},
+    "storage_manager/dead_entities": {
+      "request_id": "optional"
+    },
     "storage_manager/disable_dead": {
-      "entity_ids": "required"
+      "entity_ids": "required",
+      "request_id": "optional"
     },
     "storage_manager/dismiss": {
       "entity_ids": "optional",
+      "request_id": "optional",
       "undo": "optional"
     },
-    "storage_manager/emergency_plan": {},
-    "storage_manager/enable_dead": {
-      "entity_ids": "required"
+    "storage_manager/emergency_plan": {
+      "request_id": "optional"
     },
-    "storage_manager/entities": {},
+    "storage_manager/enable_dead": {
+      "entity_ids": "required",
+      "request_id": "optional"
+    },
+    "storage_manager/entities": {
+      "request_id": "optional"
+    },
     "storage_manager/entity_detail": {
-      "entity_id": "required"
+      "entity_id": "required",
+      "request_id": "optional"
     },
     "storage_manager/folder_browse": {
       "path": "required",
+      "request_id": "optional",
       "root": "required"
     },
-    "storage_manager/folder_roots": {},
+    "storage_manager/folder_roots": {
+      "request_id": "optional"
+    },
     "storage_manager/folder_scan": {
+      "request_id": "optional",
       "root": "required"
     },
-    "storage_manager/folder_scan_cancel": {},
-    "storage_manager/health": {
-      "force": "optional"
+    "storage_manager/folder_scan_cancel": {
+      "request_id": "optional"
     },
-    "storage_manager/import_gui_recorder": {},
+    "storage_manager/health": {
+      "force": "optional",
+      "request_id": "optional"
+    },
+    "storage_manager/import_gui_recorder": {
+      "request_id": "optional"
+    },
     "storage_manager/include_plan": {
-      "keep_statistics": "optional"
+      "keep_statistics": "optional",
+      "request_id": "optional"
     },
     "storage_manager/kind_rules": {
       "auto": "optional",
+      "request_id": "optional",
       "rules": "optional"
     },
     "storage_manager/lean_template_remove": {
-      "entity_id": "required"
+      "entity_id": "required",
+      "request_id": "optional"
     },
     "storage_manager/lean_template_setup": {
       "attributes": "optional",
       "entity_id": "required",
-      "language": "optional"
+      "language": "optional",
+      "request_id": "optional"
     },
-    "storage_manager/orphans": {},
-    "storage_manager/overview": {},
+    "storage_manager/orphans": {
+      "request_id": "optional"
+    },
+    "storage_manager/overview": {
+      "request_id": "optional"
+    },
     "storage_manager/preview": {
       "entity_ids": "optional",
       "event_types": "optional",
+      "request_id": "optional",
       "statistic_ids": "optional",
       "targets": "required"
     },
@@ -139,39 +179,56 @@
       "before": "optional",
       "entity_id": "required",
       "kind": "required",
-      "limit": "optional"
+      "limit": "optional",
+      "request_id": "optional"
     },
-    "storage_manager/refresh": {},
-    "storage_manager/remove_exclusion_orphans": {},
+    "storage_manager/refresh": {
+      "request_id": "optional"
+    },
+    "storage_manager/remove_exclusion_orphans": {
+      "request_id": "optional"
+    },
     "storage_manager/retention_whatif": {
-      "days": "required"
+      "days": "required",
+      "request_id": "optional"
     },
     "storage_manager/settings": {
       "filters": "optional",
+      "request_id": "optional",
       "settings": "optional"
     },
     "storage_manager/statistics_age_plan": {
       "energy_months": "optional",
+      "request_id": "optional",
       "stats_months": "optional"
     },
     "storage_manager/statistics_on": {
-      "entity_ids": "required"
+      "entity_ids": "required",
+      "request_id": "optional"
     },
     "storage_manager/statistics_retention": {
       "energy_months": "optional",
+      "request_id": "optional",
       "stats_months": "optional"
     },
-    "storage_manager/stop_analysis": {},
+    "storage_manager/stop_analysis": {
+      "request_id": "optional"
+    },
     "storage_manager/subscribe": {},
     "storage_manager/undo": {
+      "request_id": "optional",
       "undo_id": "required"
     },
     "storage_manager/undo_preview": {
+      "request_id": "optional",
       "undo_id": "required"
     },
-    "storage_manager/unused_statistics": {},
+    "storage_manager/unused_statistics": {
+      "request_id": "optional"
+    },
     "storage_manager/writers": {
       "end": "required",
+      "request_id": "optional",
       "start": "required"
     }
   }

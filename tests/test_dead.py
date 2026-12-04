@@ -36,6 +36,9 @@ DAY = 86400
 async def _dead_setup(hass: HomeAssistant):
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
+    # the start's database work (and an analysis it may begin) is done
+    # before the test puts its own analysis in place
+    await hass.async_block_till_done(wait_background_tasks=True)
     loaded = MockConfigEntry(domain="test", state=ConfigEntryState.LOADED)
     loaded.add_to_hass(hass)
     stopped = MockConfigEntry(domain="test2", state=ConfigEntryState.SETUP_RETRY)
@@ -77,7 +80,11 @@ async def _dead_setup(hass: HomeAssistant):
         "entities": {ids["old"]: {"est_bytes": 5000}, ids["never"]: {"est_bytes": 100}},
         "statistics": {ids["old"]: {"source": "recorder", "est_bytes": 700}},
     }
-    usage = {ids["used"]: EntityUsage(automations=["automation.x"])}
+    usage = {
+        ids["used"]: EntityUsage(automations=["automation.x"]),
+        # named only by an automation that is off: selectable, but it says so
+        ids["old"]: EntityUsage(inactive=[{"type": "automation", "id": "automation.holiday"}]),
+    }
     # placeholders count only some time after the start
     coordinator.setup_at = now - 2 * 3600
     return coordinator, ids, values, usage
@@ -106,6 +113,9 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
     with (
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
         patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
+        # the purge is mocked: an analysis started by a refresh would find the
+        # rows still there and put them back (flaky under load)
+        patch.object(coordinator, "async_schedule_analysis"),
     ):
         dead = await coordinator.async_dead_entities()
         by_id = {i["entity_id"]: i for i in dead["items"]}
@@ -123,6 +133,9 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
         assert not by_id["sensor.yaml_dead"]["selectable"]
         assert not by_id[ids["used"]]["selectable"]
         assert by_id[ids["used"]]["used"]["automations"] == ["automation.x"]
+        assert by_id[ids["old"]]["selectable"]
+        assert by_id[ids["old"]]["inactive"] == [{"type": "automation", "id": "automation.holiday"}]
+        assert by_id[ids["free"]]["inactive"] == []
         assert by_id[ids["never"]]["no_value_recorded"]
         assert by_id[ids["old"]]["bytes"] == 5700
         assert dead["bytes"] == 5800

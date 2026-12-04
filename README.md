@@ -342,7 +342,7 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
 
 ## Translations
 
-English, German, Spanish, French, Italian, Dutch, Polish and Portuguese, for the panel, the options, repair issues and actions. The panel follows the language set in your Home Assistant profile; a language it does not have falls back to English.
+English, German, Spanish, French, Italian, Dutch, Polish and Portuguese, for the panel, the options, repair issues and actions. The panel follows the language set in your Home Assistant profile; a language it does not have falls back to English. Portuguese is European Portuguese: with Brazilian Portuguese set, the panel uses it and the integration's own texts (options, repairs) stay in English.
 
 The panel carries English and German itself and loads the other languages as small files of their own, only the one your profile uses. Corrections from native speakers are welcome: the panel texts are in `frontend/src/i18n.js` (English and German) and `frontend/src/lang/`, the integration's in `strings.json` and `translations/`. `scripts/check_translations.py` checks that every language has every key and placeholder.
 

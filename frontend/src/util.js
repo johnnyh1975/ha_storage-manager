@@ -77,3 +77,17 @@ export function connectionLost(err) {
   const inner = err?.error ?? err;
   return inner === 3 || inner?.code === 3 || /connection lost/i.test(String(inner?.message || ""));
 }
+
+/** Home Assistant answers, but Storage Manager is not there yet: it is still
+ * starting after a restart (its commands unknown, or its entry not loaded). */
+export function notReady(err) {
+  const inner = err?.error ?? err;
+  return inner?.code === "unknown_command" || /not loaded/i.test(String(inner?.message || ""));
+}
+
+/** Name a reference from something switched off (usage "inactive"). */
+export function inactiveName(t, hass, ref) {
+  if (ref.type === "helper") return t("inactive_helper", { title: ref.title, domain: ref.domain });
+  const name = hass?.states?.[ref.id]?.attributes?.friendly_name || ref.id;
+  return t(`inactive_${ref.type}`, { name });
+}

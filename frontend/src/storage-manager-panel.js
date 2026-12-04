@@ -11,7 +11,7 @@ import "./components/sm-facets.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
-import { connectionLost } from "./util.js";
+import { connectionLost, notReady } from "./util.js";
 import { bytes, number, percent, relativeTime, dateTime } from "./format.js";
 
 const DOMAIN = "storage_manager";
@@ -30,9 +30,12 @@ const READS = new Set([
   "undo_preview", "unused_statistics", "writers",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
-// after a lost answer: up to two minutes to get back, half an hour to finish
-const RECONNECT_DELAYS = Array(40).fill(3000);
+// after a lost answer: up to ten minutes to get back (a slow start), half
+// an hour to finish
+const RECONNECT_DELAYS = Array(200).fill(3000);
 const FINISH_POLLS = 600;
+// subscribing again after a reconnect: no limit, at most every 30 seconds
+const SUBSCRIBE_DELAYS = [1000, 2000, 3000, 5000, 10000, 20000, 30000];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const CATEGORY_COLORS = {
@@ -239,10 +242,11 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     this._watching = conn;
     this._onReady = () => {
       this._subscription = undefined; // gone with the old socket
-      this._subscribe(conn);
-      // what changed while the connection was down
-      this._scheduleReload();
-      this._loadTab(this._tab);
+      // once Storage Manager answers again: what changed while it was away
+      this._subscribe(conn, () => {
+        this._scheduleReload();
+        this._loadTab(this._tab);
+      });
     };
     conn.addEventListener("ready", this._onReady);
     this._subscribe(conn);
@@ -257,7 +261,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     sub?.then((unsub) => unsub?.()).catch(() => {});
   }
 
-  _subscribe(conn) {
+  _subscribe(conn, onSubscribed) {
     const attempt = {};
     this._subscribing = attempt;
     this._subscription = (async () => {
@@ -269,12 +273,14 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
             unsub().catch(() => {});
             return undefined;
           }
+          onSubscribed?.();
           return unsub;
         } catch (err) {
-          // Storage Manager is still starting, or the socket dropped again
-          const again = err?.code === "unknown_command" || connectionLost(err);
-          if (!again || i >= RECONNECT_DELAYS.length || this._subscribing !== attempt) return undefined;
-          await sleep(RECONNECT_DELAYS[i]);
+          // Storage Manager is still starting (on a slow machine that takes
+          // minutes), or the socket dropped again: keep trying while the
+          // panel is open, less often the longer it takes
+          if (!(notReady(err) || connectionLost(err)) || this._subscribing !== attempt) return undefined;
+          await sleep(SUBSCRIBE_DELAYS[Math.min(i, SUBSCRIBE_DELAYS.length - 1)]);
           if (this._subscribing !== attempt) return undefined;
         }
       }
@@ -329,14 +335,15 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   // ------------------------------------------------------------------ data
 
   async _ws(type, data = {}) {
-    const send = () => this.hass.callWS({ type: `${DOMAIN}/${type}`, ...data });
-    if (READS.has(type)) return this._retry(send);
-    const before = this._overview?.history?.[0]?.time;
+    if (READS.has(type)) return this._retry(() => this.hass.callWS({ type: `${DOMAIN}/${type}`, ...data }));
+    // an action carries an id of its own: Home Assistant writes it into the
+    // history entry, so after a lost answer the panel can look it up
+    const request = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     try {
-      return await send();
+      return await this.hass.callWS({ type: `${DOMAIN}/${type}`, ...data, request_id: request });
     } catch (err) {
       if (!connectionLost(err)) throw err;
-      throw await this._afterLostAnswer(before);
+      throw await this._afterLostAnswer(request);
     }
   }
 
@@ -345,16 +352,19 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       try {
         return await send();
       } catch (err) {
-        if (!connectionLost(err) || i >= delays.length) throw err;
+        // the socket dropped, or Home Assistant is back but Storage Manager
+        // not yet loaded
+        if (!(connectionLost(err) || notReady(err)) || i >= delays.length) throw err;
         await sleep(delays[i]);
       }
     }
   }
 
-  async _afterLostAnswer(before) {
+  async _afterLostAnswer(request) {
     // The action was sent, its answer lost. Home Assistant keeps working on
-    // it: wait until it is back and no longer busy, then the history says
-    // whether it ran. The error that comes back says so in its text.
+    // it: wait until it is back and no longer busy, then the history entry
+    // with the action's id says whether it ran. The error that comes back
+    // says so in its text.
     this._showToast(this.t("lost_waiting"));
     const overview = () => this._retry(() => this.hass.callWS({ type: `${DOMAIN}/overview` }), RECONNECT_DELAYS);
     let ov = await overview();
@@ -364,10 +374,11 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     }
     this._overview = ov;
     this._loadTab(this._tab);
-    const newest = ov?.history?.[0];
-    const ran = !!newest && newest.time !== before;
-    const err = new Error(ran ? "lost_ran" : "lost_unknown");
-    err.action = ran ? newest.action : undefined;
+    const mine = (ov?.history || []).filter((entry) => entry.request_id === request);
+    const done = mine.find((entry) => entry.action !== "interrupted");
+    const cut = mine.find((entry) => entry.action === "interrupted");
+    const err = new Error(done ? "lost_ran" : cut ? "lost_interrupted" : "lost_unknown");
+    err.action = done ? done.action : cut?.details?.interrupted_action;
     return err;
   }
 
@@ -426,7 +437,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       p = await this._ws("undo_preview", { undo_id: undoId });
     } catch (err) {
       const key = `undo_error_${(err.message || "").replace("undo_", "")}`;
-      this._showToast(t(key) !== key ? t(key) : t("error", { msg: err.message }));
+      this._showToast(t(key) !== key ? t(key) : this._errorText(err));
       return;
     }
     const rows = Object.entries(p.rows).filter(([, n]) => n);
@@ -462,7 +473,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       if (this._dead) await this._loadDead();
     } catch (err) {
       const key = `undo_error_${(err.message || "").replace("undo_", "")}`;
-      this._showToast(t(key) !== key ? t(key) : t("error", { msg: err.message }));
+      this._showToast(t(key) !== key ? t(key) : this._errorText(err));
     } finally {
       this._working = null;
     }
@@ -569,7 +580,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   _errorText(err) {
     // known error codes from the backend have a text of their own
     const key = `err_${err?.message}`;
-    const text = this.t(key, { action: err?.action ? this.t(`action_${err.action}`) : "" });
+    const action = err?.action ? this.t(`action_${err.action}`) : "";
+    const text = this.t(key, { action: action === `action_${err?.action}` ? err.action : action });
     return text !== key ? text : this.t("error", { msg: err?.message });
   }
 
@@ -632,6 +644,9 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       } else if (target === "dead") {
         p.items.forEach((i) => items.push(`${i.name} · ${bytes(i.bytes, this.lang)}`));
         items.push(this.t("dead_confirm_note"));
+        // the preview's items carry no usage: the dead list has it
+        const known = new Map((this._dead?.items || []).map((i) => [i.entity_id, i]));
+        this._deadInactiveNotes(p.items.map((i) => known.get(i.entity_id)).filter(Boolean)).forEach((n) => items.push(n));
       } else if (target === "events") {
         p.items.forEach((e) => items.push(`${e.event_type}: ${this.t("events_rows", { n: number(e.rows, this.lang) })} · ${bytes(e.est_bytes || 0, this.lang)}`));
         if (p.items.some((e) => e.logbook)) items.push(this.t("events_logbook_note"));

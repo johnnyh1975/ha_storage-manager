@@ -81,6 +81,26 @@ async function tab(page, panel, name) {
 // the languages that are chunks of their own: loaded when the panel opens,
 // every tab drawn in them, nothing wider than a phone with their longer words
 const LAZY_LANGS = { es, fr, it, nl, pl, pt };
+describe("dead entities named by switched-off items", () => {
+  test("the list and the confirmation name them", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const section = panel.locator("#sec-dead");
+      await section.locator(".fold-toggle").click();
+      await page.waitForTimeout(300);
+      assert.ok(await section.locator(".dead-list", { hasText: "holiday_lights" }).count(), "named in the list");
+      await section.locator(".dead-list input[type=checkbox]").first().check();
+      await section.locator(".dead-actions .btn").first().click();
+      await page.waitForTimeout(200);
+      assert.ok(await panel.locator(".dialog", { hasText: "switched on again" }).count(), "named in the confirmation");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("live updates", () => {
   test("after a reconnect the panel subscribes again, also while Storage Manager is still starting", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
@@ -95,7 +115,8 @@ describe("live updates", () => {
       await page.evaluate(() => window.__reconnect(2));
       await page.waitForFunction(() => window.__subs.some((s) => s.active), null, { timeout: 15000 });
       assert.deepEqual(await active(), [{ resubscribe: false }], "subscribed again, once");
-      assert.ok((await count("overview")) > before, "what changed meanwhile is loaded");
+      // what changed meanwhile is loaded, once Storage Manager answers
+      await page.waitForFunction((n) => window.__calls.filter((c) => c.type === "storage_manager/overview").length > n, before, { timeout: 5000 });
       // and a message on it reloads the panel
       const loaded = await count("overview");
       await page.evaluate(() => window.__subs.find((s) => s.active).callback({ updated: true }));
@@ -611,6 +632,57 @@ for (const lang of ["en", "de"]) {
           });
           assert.equal(unknown, "lost_unknown");
           assert.equal(await count("dismiss"), 1);
+
+          // an entry of the hourly retention arrives meanwhile: not taken
+          // for the action's
+          const foreign = await page.evaluate(async () => {
+            const p = document.querySelector("storage-manager-panel");
+            window.__foreignEntry = "apply";
+            try {
+              await p._ws("apply", {});
+              return null;
+            } catch (err) {
+              return err.message;
+            }
+          });
+          assert.equal(foreign, "lost_unknown");
+
+          // a restart cut it short
+          const cut = await page.evaluate(async () => {
+            const p = document.querySelector("storage-manager-panel");
+            window.__interruptAnswer = "clean";
+            try {
+              await p._ws("clean", { targets: ["files"] });
+              return null;
+            } catch (err) {
+              return { message: err.message, text: p._errorText(err) };
+            }
+          });
+          assert.equal(cut.message, "lost_interrupted");
+          assert.ok(cut.text.includes(lang === "de" ? "abgebrochen" : "cut short"), cut.text);
+          assert.ok(!cut.text.includes("action_") && !cut.text.includes("{action}"), cut.text);
+
+          // Undo: the toast gives the verdict, not the code
+          const undo = await page.evaluate(async () => {
+            const p = document.querySelector("storage-manager-panel");
+            window.__loseAnswer = "undo";
+            await p._runUndo("u1");
+            return p._toast;
+          });
+          assert.ok(undo.includes(lang === "de" ? "gelaufen" : "it ran"), undo);
+
+          // reads while Storage Manager is still starting: sent again
+          const reads = await count("overview");
+          await page.evaluate(async () => {
+            window.__notReady = 2;
+            await document.querySelector("storage-manager-panel")._loadOverview();
+          });
+          assert.equal(await count("overview"), reads + 3);
+          assert.equal(await page.evaluate(() => document.querySelector("storage-manager-panel")._error), undefined);
+          // every action carried an id, no read did
+          const sent = await page.evaluate(() => window.__calls.map((c) => [c.type.replace("storage_manager/", ""), !!c.request_id]));
+          assert.ok(sent.filter(([t]) => ["apply", "clean", "dismiss", "undo"].includes(t)).every(([, id]) => id));
+          assert.ok(sent.filter(([t]) => t === "overview").every(([, id]) => !id));
           assert.deepEqual(errors, []);
         } finally {
           await close();

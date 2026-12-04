@@ -31,6 +31,7 @@ from .const import ALL_TIERS, DOMAIN, SIGNAL_UPDATED
 from .coordinator import StorageCoordinator
 from .health import ATTESTATIONS
 from .repack import REPACK_METHODS
+from .store import REQUEST_ID
 from .targets import ALL_CLEAN_TARGETS
 
 ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
@@ -52,11 +53,15 @@ def _wrap(
     """Translate errors into websocket errors."""
 
     async def handler(hass: HomeAssistant, connection: ActiveConnection, msg: Msg) -> None:
+        # history entries written while this command runs carry the panel's id
+        token = REQUEST_ID.set(msg.get("request_id"))
         try:
             result = await func(hass, _coordinator(hass), msg)
         except HomeAssistantError as err:
             connection.send_error(msg["id"], "storage_manager_error", str(err))
             return
+        finally:
+            REQUEST_ID.reset(token)
         connection.send_result(msg["id"], result)
 
     return handler
@@ -70,7 +75,14 @@ def _register(hass: HomeAssistant, schema: dict[Any, Any], func: Command) -> Non
         hass,
         command,
         handler,
-        BASE_COMMAND_MESSAGE_SCHEMA.extend({vol.Required("type"): command, **extra}),
+        BASE_COMMAND_MESSAGE_SCHEMA.extend(
+            {
+                vol.Required("type"): command,
+                # the panel's own id for the command (see store.REQUEST_ID)
+                vol.Optional("request_id"): vol.All(str, vol.Length(min=1, max=64)),
+                **extra,
+            }
+        ),
     )
 
 

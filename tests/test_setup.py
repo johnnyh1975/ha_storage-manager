@@ -239,6 +239,49 @@ async def test_ws_commands(hass: HomeAssistant, hass_ws_client) -> None:
 
 
 @pytest.mark.usefixtures("prepared_hass")
+async def test_history_names_the_request(hass: HomeAssistant, hass_ws_client) -> None:
+    """A history entry carries the panel's request id: after a lost answer
+    the panel looks for it to tell whether its action ran."""
+    entry = await setup_entry(hass)
+    store = entry.runtime_data.store
+    client = await hass_ws_client(hass)
+    await client.send_json(
+        {
+            "id": 1,
+            "type": f"{DOMAIN}/clean",
+            "targets": ["files"],
+            "hog_keys": ["esphome_build"],
+            "request_id": "panel-42",
+        }
+    )
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    assert store.data.history[-1]["action"] == "cleanup"
+    assert store.data.history[-1]["request_id"] == "panel-42"
+    # without an id nothing is added, and the id does not stick to later work
+    await client.send_json(
+        {"id": 2, "type": f"{DOMAIN}/clean", "targets": ["files"], "hog_keys": ["esphome_build"]}
+    )
+    assert (await client.receive_json())["success"]
+    assert "request_id" not in store.data.history[-1]
+    store.log("cleanup", 0)
+    assert "request_id" not in store.data.history[-1]
+    # an id that is not a short string is refused
+    await client.send_json({"id": 3, "type": f"{DOMAIN}/refresh", "request_id": "x" * 65})
+    assert (await client.receive_json())["success"] is False
+
+    # a change a restart cut short names the request it came from
+    token = store_mod.REQUEST_ID.set("panel-43")
+    try:
+        await store.async_mark_running("cleanup", {"targets": ["orphans"]})
+    finally:
+        store_mod.REQUEST_ID.reset(token)
+    store.log_interrupted()
+    assert store.data.history[-1]["action"] == "interrupted"
+    assert store.data.history[-1]["request_id"] == "panel-43"
+
+
+@pytest.mark.usefixtures("prepared_hass")
 async def test_subscription_before_the_entry_is_loaded(hass: HomeAssistant, hass_ws_client) -> None:
     """A panel reconnecting while Home Assistant starts subscribes as soon as
     the command exists, which is before the entry is loaded: it still hears

@@ -4,7 +4,7 @@
 import { html, nothing, svg } from "lit";
 import { live } from "lit/directives/live.js";
 import { bytes, number, percent, relativeTime, dateTime } from "./format.js";
-import { TM_COLORS, rate, readableOn, squarify } from "./util.js";
+import { TM_COLORS, rate, readableOn, squarify, inactiveName } from "./util.js";
 
 export { rate };
 
@@ -376,7 +376,9 @@ export const DatabaseSection = (Base) =>
             <ul class="dead-list">${selectable.map(
               (i) => html`<li><label class="check-line"><input type="checkbox" .checked=${live(sel.has(i.entity_id))}
                 ?disabled=${busy} @change=${(e) => toggle(i.entity_id, e.target.checked)} />
-                <span>${i.name}<br />${line(i)}</span></label></li>`
+                <span>${i.name}<br />${line(i)}${i.inactive?.length
+                  ? html`<br /><span class="small">${t("detail_inactive", { names: this._inactiveNames(i) })}</span>`
+                  : nothing}</span></label></li>`
             )}</ul>`
           : nothing}
         ${others.length
@@ -418,13 +420,27 @@ export const DatabaseSection = (Base) =>
       return parts.join(", ");
     }
 
+    _inactiveNames(item) {
+      return (item.inactive || []).map((ref) => inactiveName(this.t, this.hass, ref)).join(", ");
+    }
+
+    /** Dead entities switched-off things still name: they miss them when
+     * switched on again. One line each, for a confirmation. */
+    _deadInactiveNotes(items) {
+      return items
+        .filter((i) => i.inactive?.length)
+        .map((i) => this.t("dead_inactive_note", { name: i.name, names: this._inactiveNames(i) }));
+    }
+
     _confirmDisableDead(items) {
       const t = this.t;
+      const notes = this._deadInactiveNotes(items);
       this._dialog = {
         title: t("dead_disable_title"),
         body: html`<p>${t("dead_disable_body")}</p>
           <ul>${items.slice(0, 30).map((i) => html`<li>${i.name} <span class="muted small">${i.entity_id}</span></li>`)}
-            ${items.length > 30 ? html`<li class="muted">${t("more_n", { n: items.length - 30 })}</li>` : nothing}</ul>`,
+            ${items.length > 30 ? html`<li class="muted">${t("more_n", { n: items.length - 30 })}</li>` : nothing}</ul>
+          ${notes.map((n) => html`<p class="small">${n}</p>`)}`,
         confirm: t("dead_disable", { n: items.length }),
         typed: items.length >= 25 ? items.length : 0,
         action: () => this._disableDead(items.map((i) => i.entity_id)),
