@@ -4,7 +4,7 @@
 // https://github.com/tonylofgren/aurora-smart-home
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { squarify, rate, contrast, readableOn, TM_COLORS } from "../src/util.js";
+import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost } from "../src/util.js";
 import { translator } from "../src/i18n.js";
 import { bytes, number, dateTime } from "../src/format.js";
 
@@ -70,4 +70,17 @@ test("treemap labels are readable on every area colour", () => {
   }
   assert.equal(readableOn("#1f1f1f"), "#ffffff");
   assert.equal(readableOn("#f5f5f5"), "#1f1f1f");
+});
+
+test("a dropped connection is recognised in every shape the socket library uses", () => {
+  // as recorded from a real Home Assistant when the socket closed mid-command
+  assert.ok(connectionLost({ type: "result", success: false, error: { code: 3, message: "Connection lost" } }));
+  // nothing connected while sending
+  assert.ok(connectionLost(3));
+  assert.ok(connectionLost({ code: 3, message: "Connection lost" }));
+  // anything else is a real error and must not be sent again
+  assert.ok(!connectionLost({ type: "result", success: false, error: { code: "home_assistant_error", message: "busy" } }));
+  assert.ok(!connectionLost({ code: "unknown_command" }));
+  assert.ok(!connectionLost(new Error("no fixture")));
+  assert.ok(!connectionLost(undefined));
 });

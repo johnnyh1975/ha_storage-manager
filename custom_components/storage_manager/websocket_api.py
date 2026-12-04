@@ -332,19 +332,10 @@ def _subscribe(hass: HomeAssistant, connection: ActiveConnection, msg: Msg) -> N
     def _forward() -> None:
         connection.send_message(event_message(msg["id"], {"updated": True}))
 
-    unsub_signal = async_dispatcher_connect(hass, SIGNAL_UPDATED, _forward)
-    unsub_coordinator: Callable[[], None] | None = None
-    entries = hass.config_entries.async_loaded_entries(DOMAIN)
-    if entries:
-        unsub_coordinator = entries[0].runtime_data.async_add_listener(_forward)
-
-    @callback
-    def _unsub() -> None:
-        unsub_signal()
-        if unsub_coordinator:
-            unsub_coordinator()
-
-    connection.subscriptions[msg["id"]] = _unsub
+    # Only the signal: the coordinator sends it with every update. A panel
+    # that subscribes while Home Assistant starts, before the entry is
+    # loaded, then still hears of the updates that follow.
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_UPDATED, _forward)
     connection.send_result(msg["id"])
 
 

@@ -81,6 +81,43 @@ async function tab(page, panel, name) {
 // the languages that are chunks of their own: loaded when the panel opens,
 // every tab drawn in them, nothing wider than a phone with their longer words
 const LAZY_LANGS = { es, fr, it, nl, pl, pt };
+describe("live updates", () => {
+  test("after a reconnect the panel subscribes again, also while Storage Manager is still starting", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    const active = () => page.evaluate(() => window.__subs.filter((s) => s.active).map((s) => s.options));
+    const count = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type === `storage_manager/${x}`).length, type);
+    try {
+      await page.waitForFunction(() => window.__subs.some((s) => s.active));
+      assert.deepEqual(await active(), [{ resubscribe: false }], "one subscription, not left to the socket library");
+
+      // Home Assistant restarts: the first two tries meet unknown commands
+      const before = await count("overview");
+      await page.evaluate(() => window.__reconnect(2));
+      await page.waitForFunction(() => window.__subs.some((s) => s.active), null, { timeout: 15000 });
+      assert.deepEqual(await active(), [{ resubscribe: false }], "subscribed again, once");
+      assert.ok((await count("overview")) > before, "what changed meanwhile is loaded");
+      // and a message on it reloads the panel
+      const loaded = await count("overview");
+      await page.evaluate(() => window.__subs.find((s) => s.active).callback({ updated: true }));
+      await page.waitForTimeout(600);
+      assert.ok((await count("overview")) > loaded, "a pushed update reloads");
+
+      // Home Assistant shows another panel and comes back to this one
+      await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        p.remove();
+        document.body.appendChild(p);
+      });
+      await page.waitForTimeout(300);
+      assert.deepEqual(await active(), [{ resubscribe: false }], "subscribed again after coming back");
+      assert.equal(await page.evaluate(() => window.__listeners.ready.length), 1, "one reconnect listener");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("languages loaded on demand", () => {
   for (const [lang, dict] of Object.entries(LAZY_LANGS)) {
     test(`${lang}: the panel switches to it, every tab fits on a phone`, async () => {

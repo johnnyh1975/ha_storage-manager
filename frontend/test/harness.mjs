@@ -28,6 +28,9 @@ if (THEMES[params.get("theme")]) {
   document.head.appendChild(style);
 }
 const lang = params.get("lang") || "en";
+// what home-assistant-js-websocket rejects a command with when the socket
+// closes before its answer (recorded from a real Home Assistant)
+const LOST = { type: "result", success: false, error: { code: 3, message: "Connection lost" } };
 const fixtures = await (await fetch("/fixtures.json")).json();
 // the recorded instance sets some recorder keys in YAML; a test can lift that
 if (params.get("unlocked")) fixtures.overview.data.recorder.locked_settings = {};
@@ -83,6 +86,18 @@ if (params.get("supervisor")) {
 if (params.get("schema")) fixtures.overview.data.database.schema = { ok: false, missing: ["states.state_id"], version: 99 };
 const calls = [];
 window.__calls = calls;
+// the socket's subscriptions; __reconnect drops them all and fires "ready"
+// as home-assistant-js-websocket does after it connected again
+const listeners = {};
+const subs = [];
+window.__subs = subs;
+window.__subFail = 0;
+window.__reconnect = (failures = 0) => {
+  window.__subFail = failures;
+  for (const sub of subs) sub.active = false;
+  for (const fn of listeners.ready || []) fn();
+};
+window.__listeners = listeners;
 // what the panel's changes answer: enough for the flows, nothing is changed
 const answers = {
   apply: { restart_required: false, packages_missing: false, blocked: null, backup: null, undo: null, status: fixtures.overview.data.recorder },
@@ -139,7 +154,7 @@ window.hass = {
     // a dropped connection: the next __drop calls fail as home-assistant-js-websocket does
     if (window.__drop > 0) {
       window.__drop -= 1;
-      throw { code: 3, message: "Connection lost" };
+      throw LOST;
     }
     // the action runs, but its answer is lost on the way back
     if (window.__loseAnswer === type) {
@@ -147,13 +162,31 @@ window.hass = {
       // the history names the action as the backend logs it
       const action = { apply: "recorder_changes", clean: "cleanup", undo: "undo" }[type] || type;
       fixtures.overview.history.unshift({ time: new Date().toISOString(), action, freed_bytes: 0, details: {} });
-      throw { code: 3, message: "Connection lost" };
+      throw LOST;
     }
     if (type in fixtures) return structuredClone(fixtures[type]);
     if (type in answers) return structuredClone(answers[type]);
     throw new Error("no fixture for " + type);
   },
-  connection: { subscribeMessage: async () => () => undefined },
+  connection: {
+    addEventListener: (event, fn) => (listeners[event] ||= []).push(fn),
+    removeEventListener: (event, fn) => {
+      listeners[event] = (listeners[event] || []).filter((x) => x !== fn);
+    },
+    // fails while window.__subFail > 0, as a Home Assistant that is still
+    // starting answers before Storage Manager registered its commands
+    subscribeMessage: async (callback, msg, options) => {
+      if (window.__subFail > 0) {
+        window.__subFail -= 1;
+        throw { code: "unknown_command", message: "Unknown command." };
+      }
+      const sub = { type: msg.type, options, active: true, callback };
+      subs.push(sub);
+      return async () => {
+        sub.active = false;
+      };
+    },
+  },
 };
 await import("/panel.js");
 const panel = document.createElement("storage-manager-panel");

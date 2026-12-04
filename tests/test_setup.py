@@ -6,6 +6,8 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -14,6 +16,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Context, CoreState, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
@@ -233,6 +236,42 @@ async def test_ws_commands(hass: HomeAssistant, hass_ws_client) -> None:
     await hass.async_block_till_done()
     err = await call({"type": f"{DOMAIN}/overview"})
     assert err["success"] is False
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_subscription_before_the_entry_is_loaded(hass: HomeAssistant, hass_ws_client) -> None:
+    """A panel reconnecting while Home Assistant starts subscribes as soon as
+    the command exists, which is before the entry is loaded: it still hears
+    of the coordinator's updates that follow."""
+    assert await async_setup_component(hass, DOMAIN, {})
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/subscribe"})
+    assert (await client.receive_json())["success"]
+
+    # the test client has started the web server: no static path for the
+    # panel any more, which a real start registers before
+    with patch("custom_components.storage_manager.panel.async_register", AsyncMock()):
+        entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await hass.async_block_till_done()
+
+    async def drain() -> list[dict]:
+        out = []
+        with contextlib.suppress(TimeoutError):
+            while True:
+                out.append(await asyncio.wait_for(client.receive_json(), 0.3))
+        return out
+
+    await drain()  # what the setup itself announced
+    # a refresh of the coordinator alone, as after its update interval
+    coordinator.async_set_updated_data(coordinator.data)
+    assert [m["event"] for m in await drain() if m["id"] == 1] == [{"updated": True}]
+
+    # unsubscribed: nothing more arrives on it
+    await client.send_json({"id": 2, "type": "unsubscribe_events", "subscription": 1})
+    assert [m for m in await drain() if m["id"] == 2][0]["success"]
+    coordinator.async_set_updated_data(coordinator.data)
+    assert [m for m in await drain() if m["id"] == 1] == []
 
 
 @pytest.mark.usefixtures("prepared_hass")

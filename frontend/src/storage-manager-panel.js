@@ -11,6 +11,7 @@ import "./components/sm-facets.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
+import { connectionLost } from "./util.js";
 import { bytes, number, percent, relativeTime, dateTime } from "./format.js";
 
 const DOMAIN = "storage_manager";
@@ -32,13 +33,6 @@ const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
 // after a lost answer: up to two minutes to get back, half an hour to finish
 const RECONNECT_DELAYS = Array(40).fill(3000);
 const FINISH_POLLS = 600;
-
-/** The answer was lost because the connection to Home Assistant dropped. */
-export function connectionLost(err) {
-  // home-assistant-js-websocket rejects with ERR_CONNECTION_LOST (3), as a
-  // number or as {code: 3, message: "Connection lost"}
-  return err === 3 || err?.code === 3 || /connection lost/i.test(String(err?.message || ""));
-}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const CATEGORY_COLORS = {
@@ -183,6 +177,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       e.stopPropagation();
     };
     this.addEventListener("keydown", this._keyListener);
+    // back in the page after Home Assistant showed another panel
+    if (this._started) this._watch();
   }
 
   disconnectedCallback() {
@@ -190,8 +186,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     window.removeEventListener("hashchange", this._hashListener);
     window.removeEventListener("resize", this._resizeListener);
     this.removeEventListener("keydown", this._keyListener);
-    this._unsubscribe?.then((unsub) => unsub()).catch(() => {});
-    this._unsubscribe = undefined;
+    this._unwatch();
   }
 
   willUpdate(changed) {
@@ -228,10 +223,62 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       this._started = true;
       this._loadOverview();
       this._loadTab(this._tab);
-      this._unsubscribe = this.hass.connection
-        .subscribeMessage(() => this._scheduleReload(), { type: `${DOMAIN}/subscribe` })
-        .catch(() => undefined);
+      this._watch();
     }
+  }
+
+  // ---------------------------------------------------- live updates
+
+  _watch() {
+    // Home Assistant pushes a message whenever data or the busy state change.
+    // After a reconnect the panel subscribes again itself: the socket
+    // library's own resubscribe comes too early after a restart, before
+    // Storage Manager has registered its commands, and then is lost.
+    const conn = this.hass?.connection;
+    if (!conn || this._watching) return;
+    this._watching = conn;
+    this._onReady = () => {
+      this._subscription = undefined; // gone with the old socket
+      this._subscribe(conn);
+      // what changed while the connection was down
+      this._scheduleReload();
+      this._loadTab(this._tab);
+    };
+    conn.addEventListener("ready", this._onReady);
+    this._subscribe(conn);
+  }
+
+  _unwatch() {
+    this._watching?.removeEventListener?.("ready", this._onReady);
+    this._watching = undefined;
+    this._subscribing = undefined;
+    const sub = this._subscription;
+    this._subscription = undefined;
+    sub?.then((unsub) => unsub?.()).catch(() => {});
+  }
+
+  _subscribe(conn) {
+    const attempt = {};
+    this._subscribing = attempt;
+    this._subscription = (async () => {
+      for (let i = 0; ; i++) {
+        try {
+          const unsub = await conn.subscribeMessage(() => this._scheduleReload(), { type: `${DOMAIN}/subscribe` }, { resubscribe: false });
+          // the panel left, or a newer attempt began, while this one waited
+          if (this._subscribing !== attempt) {
+            unsub().catch(() => {});
+            return undefined;
+          }
+          return unsub;
+        } catch (err) {
+          // Storage Manager is still starting, or the socket dropped again
+          const again = err?.code === "unknown_command" || connectionLost(err);
+          if (!again || i >= RECONNECT_DELAYS.length || this._subscribing !== attempt) return undefined;
+          await sleep(RECONNECT_DELAYS[i]);
+          if (this._subscribing !== attempt) return undefined;
+        }
+      }
+    })();
   }
 
   _trapFocus(e) {

@@ -67,3 +67,13 @@ export function rate(rows24h, t, lang) {
   if (interval < 3600) return t("rate_minutes", { n: Math.round(interval / 60) });
   return t("rate_per_day", { n: number(rows24h, lang) });
 }
+
+/** The answer was lost because the connection to Home Assistant dropped.
+ * home-assistant-js-websocket rejects with ERR_CONNECTION_LOST (3): as the
+ * bare number when nothing is connected, and as a failed result message
+ * ({type: "result", success: false, error: {code: 3, message: "Connection
+ * lost"}}) for a command whose answer the dropped socket took with it. */
+export function connectionLost(err) {
+  const inner = err?.error ?? err;
+  return inner === 3 || inner?.code === 3 || /connection lost/i.test(String(inner?.message || ""));
+}
