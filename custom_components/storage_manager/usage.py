@@ -509,7 +509,9 @@ async def async_collect(hass: HomeAssistant, entity_ids: Iterable[str]) -> dict[
             automations=[a for a in automations if a not in off_ids],
             scripts=[s for s in scripts if s not in off_ids],
             helpers=[
-                {"domain": h["domain"], "title": h["title"]} for h in entity_helpers if not h.get("off")
+                {"domain": h["domain"], "title": h["title"]}
+                for h in entity_helpers
+                if not h.get("off")
             ],
             inactive=inactive,
             dashboards=[d for d in dashboards.get(entity_id, []) if d["days"]],
