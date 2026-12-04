@@ -92,6 +92,10 @@ jobs:
           FILES=$(unzip -Z1 storage_manager.zip)
           echo "$FILES" | grep -qx "manifest.json" || { echo "::error::manifest.json is not at the ZIP root"; exit 1; }
           echo "$FILES" | grep -qx "frontend/storage-manager-panel.js" || { echo "::error::panel bundle missing"; exit 1; }
+          # every chunk the panel imports (the languages) must be in the ZIP
+          for chunk in $(grep -ohE '"\./[A-Za-z0-9_-]+\.js"' custom_components/storage_manager/frontend/*.js | tr -d '"' | sed 's|^\./||' | sort -u); do
+            echo "$FILES" | grep -qx "frontend/$chunk" || { echo "::error::panel chunk $chunk missing"; exit 1; }
+          done
           if echo "$FILES" | grep -q "custom_components"; then
             echo "::error::ZIP contains a custom_components/ wrapper"; exit 1
           fi

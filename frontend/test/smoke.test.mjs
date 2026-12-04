@@ -10,6 +10,12 @@ import { chromium } from "playwright";
 import { startServer } from "./harness.mjs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { es } from "../src/lang/es.js";
+import { fr } from "../src/lang/fr.js";
+import { it } from "../src/lang/it.js";
+import { nl } from "../src/lang/nl.js";
+import { pl } from "../src/lang/pl.js";
+import { pt } from "../src/lang/pt.js";
 
 const AXE = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 
@@ -35,10 +41,12 @@ after(async () => {
   await server?.close();
 });
 
-async function open(lang, viewport, query = "") {
+async function open(lang, viewport, query = "", { block } = {}) {
   // the phone is a touch screen: the panel's coarse-pointer sizes apply
   const context = await browser.newContext({ viewport: VIEWPORTS[viewport], locale: lang, hasTouch: viewport === "phone" });
   const page = await context.newPage();
+  // a request that should fail, as a chunk the network did not deliver
+  if (block) await page.route(block, (route) => route.abort());
   const errors = [];
   page.on("pageerror", (err) => errors.push(String(err)));
   page.on("console", (msg) => msg.type() === "error" && errors.push(msg.text()));
@@ -69,6 +77,52 @@ async function tab(page, panel, name) {
   await panel.locator("nav.tabs button").nth(TABS.indexOf(name)).click();
   await page.waitForTimeout(250);
 }
+
+// the languages that are chunks of their own: loaded when the panel opens,
+// every tab drawn in them, nothing wider than a phone with their longer words
+const LAZY_LANGS = { es, fr, it, nl, pl, pt };
+describe("languages loaded on demand", () => {
+  for (const [lang, dict] of Object.entries(LAZY_LANGS)) {
+    test(`${lang}: the panel switches to it, every tab fits on a phone`, async () => {
+      const { page, panel, errors, close } = await open(lang, "phone");
+      try {
+        const first = panel.locator("nav.tabs button").first();
+        await page.waitForFunction(
+          (want) => document.querySelector("storage-manager-panel").shadowRoot.querySelector("nav.tabs button")?.textContent.includes(want),
+          dict.tab_overview,
+        );
+        assert.match(await first.textContent(), new RegExp(dict.tab_overview));
+        for (const name of TABS) {
+          await tab(page, panel, name);
+          await noOverflow(page, `${lang} ${name}`);
+        }
+        assert.match(await panel.locator("nav.tabs").textContent(), new RegExp(dict.tab_settings));
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  test("a language chunk that does not arrive leaves the panel in English", async () => {
+    const { page, panel, errors, close } = await open("fr", "desktop", "", { block: /\/fr-[\w]+\.js$/ });
+    try {
+      await page.waitForTimeout(500);
+      assert.match(await panel.locator("nav.tabs button").first().textContent(), /Overview/);
+      // the failed fetch is the browser's own console error; nothing else
+      assert.deepEqual(errors.filter((e) => !/fr-\w+\.js|Failed to fetch|net::ERR_FAILED/.test(e)), []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the bundle carries English and German only", async () => {
+    const bundle = await readFile(new URL("../../custom_components/storage_manager/frontend/storage-manager-panel.js", import.meta.url), "utf8");
+    for (const [lang, dict] of Object.entries(LAZY_LANGS)) {
+      assert.ok(!bundle.includes(dict.explorer_hint), `${lang} is in the bundle`);
+    }
+  });
+});
 
 for (const lang of ["en", "de"]) {
   for (const viewport of Object.keys(VIEWPORTS)) {

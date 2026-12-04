@@ -10,7 +10,7 @@ import "./components/sm-detail-sheet.js";
 import "./components/sm-facets.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
-import { translator, locale } from "./i18n.js";
+import { translator, locale, loadLanguage } from "./i18n.js";
 import { bytes, number, percent, relativeTime, dateTime } from "./format.js";
 
 const DOMAIN = "storage_manager";
@@ -192,6 +192,19 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     this.removeEventListener("keydown", this._keyListener);
     this._unsubscribe?.then((unsub) => unsub()).catch(() => {});
     this._unsubscribe = undefined;
+  }
+
+  willUpdate(changed) {
+    // a language that is a chunk of its own arrives after the first render:
+    // draw the panel and its parts again once it is there
+    if (changed.has("hass")) {
+      loadLanguage(this.hass).then(async (loaded) => {
+        if (!loaded) return;
+        this.requestUpdate();
+        await this.updateComplete;
+        for (const part of this.renderRoot.querySelectorAll("sm-dialog, sm-detail-sheet, sm-facets, sm-folder-explorer")) part.requestUpdate();
+      });
+    }
   }
 
   updated(changed) {

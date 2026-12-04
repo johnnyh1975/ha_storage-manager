@@ -15,6 +15,9 @@ if command -v npm >/dev/null; then
   echo "== panel build"
   (cd frontend && npm ci --silent && npm run build --silent)
   git diff --exit-code -- custom_components/storage_manager/frontend/
+  # the language chunks are files of their own: new or missing ones count too
+  git status --short -- custom_components/storage_manager/frontend/
+  test -z "$(git status --porcelain -- custom_components/storage_manager/frontend/)"
   echo "== panel tests"
   (cd frontend && npm test --silent)
 fi

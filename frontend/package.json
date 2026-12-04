@@ -4,7 +4,8 @@
   "version": "1.7.1",
   "type": "module",
   "scripts": {
-    "build": "esbuild src/storage-manager-panel.js --bundle --format=esm --minify --target=es2021 --legal-comments=none --outfile=../custom_components/storage_manager/frontend/storage-manager-panel.js",
+    "prebuild": "node scripts/clean.mjs",
+    "build": "esbuild src/storage-manager-panel.js --bundle --splitting --format=esm --minify --target=es2021 --legal-comments=none --outdir=../custom_components/storage_manager/frontend --entry-names=[name] --chunk-names=[name]-[hash]",
     "test:unit": "node --test test/unit.test.mjs",
     "test:smoke": "node --test test/smoke.test.mjs",
     "test": "node --test test/unit.test.mjs test/smoke.test.mjs"

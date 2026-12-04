@@ -269,7 +269,12 @@ jobs:
           npm ci
           npm run build
       - name: Built bundle matches the sources
-        run: git diff --exit-code -- custom_components/storage_manager/frontend/
+        # the language chunks are files of their own: a new or missing chunk
+        # counts as much as a changed one
+        run: |
+          git diff --exit-code -- custom_components/storage_manager/frontend/
+          git status --short -- custom_components/storage_manager/frontend/
+          test -z "$(git status --porcelain -- custom_components/storage_manager/frontend/)"
 
   panel-tests:
     name: Panel Tests (unit and smoke)
@@ -292,5 +297,5 @@ jobs:
         run: cd frontend && npx playwright install --with-deps chromium
       - name: Unit tests of the panel helpers
         run: cd frontend && npm run test:unit
-      - name: Smoke test of every tab and view (en/de, desktop/phone)
+      - name: Smoke test of every tab and view (en/de, desktop/phone; the other languages on a phone)
         run: cd frontend && npm run test:smoke

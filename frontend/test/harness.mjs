@@ -8,7 +8,8 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const BUNDLE = here("../../custom_components/storage_manager/frontend/storage-manager-panel.js");
+const BUILD = here("../../custom_components/storage_manager/frontend/");
+const BUNDLE = BUILD + "storage-manager-panel.js";
 const FIXTURES = here("./fixtures/ws.json");
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8">
@@ -172,6 +173,19 @@ export async function startServer() {
     if (path === "/panel.js") {
       res.writeHead(200, { "content-type": "text/javascript" });
       res.end(bundle);
+    } else if (/^\/[\w-]+\.js$/.test(path)) {
+      // chunks the bundle imports (languages): next to /panel.js, as in
+      // Home Assistant next to the panel
+      readFile(BUILD + path.slice(1)).then(
+        (chunk) => {
+          res.writeHead(200, { "content-type": "text/javascript" });
+          res.end(chunk);
+        },
+        () => {
+          res.writeHead(404);
+          res.end();
+        },
+      );
     } else if (path === "/fixtures.json") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(fixtures);

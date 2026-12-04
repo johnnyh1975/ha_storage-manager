@@ -9,7 +9,7 @@ Storage Manager deletes data. These rules exist so that it never deletes the wro
 3. **Preview first.** Every destructive action has a dry run (`async_preview` / `dry_run`) and a confirmation in the panel or repair flow. Backups: the only copy of a backup is never deleted while `require_offsite` is on.
 4. **No private Home Assistant APIs without a fallback.** If an internal (e.g. `recorder.tasks.SynchronizeTask`) is unavoidable, guard the import and keep working without it.
 5. **No private data** in code, tests, docs or screenshots: no real e-mail addresses, IPs, tokens, home paths or entity names from a real home. `scripts/check_private_data.py` enforces the obvious cases.
-6. **Texts in all languages.** Change `strings.json`, every `translations/*.json` and both dictionaries in `frontend/src/i18n.js` together. `scripts/check_translations.py` checks keys and placeholders.
+6. **Texts in all languages.** Change `strings.json`, every `translations/*.json`, both dictionaries in `frontend/src/i18n.js` and every file in `frontend/src/lang/` together. A new panel language is a file in `frontend/src/lang/` plus an entry in `LAZY` in `i18n.js`, and needs the same `translations/*.json`. `scripts/check_translations.py` checks keys, placeholders and that the panel and the integration know the same languages. Polish has more plural forms than the panel's `_one` variant: write counts so they read right for every number.
 7. **Panel changes are rebuilt.** Edit `frontend/src`, run `npm run build` in `frontend/`, commit the bundle.
 8. **Releases are the maintainer's job.** Pull requests do not bump versions or add `release-notes/` files.
 9. **Typing.** `mypy --strict` must pass without ignores in the integration code.

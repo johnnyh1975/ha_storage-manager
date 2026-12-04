@@ -19,6 +19,8 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 INTEGRATION = ROOT / "custom_components" / "storage_manager"
 PANEL_I18N = ROOT / "frontend" / "src" / "i18n.js"
+# one file per further language: frontend/src/lang/<code>.js
+PANEL_LANGS = ROOT / "frontend" / "src" / "lang"
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
@@ -48,12 +50,27 @@ def compare(name: str, reference: dict[str, str], other: dict[str, str]) -> list
 
 
 def panel_dicts() -> dict[str, dict[str, str]]:
-    text = PANEL_I18N.read_text(encoding="utf-8")
     dicts: dict[str, dict[str, str]] = {}
-    for match in re.finditer(r"const (\w+) = \{(.*?)\n\};", text, re.S):
-        entries = re.findall(r'^\s{2}(\w+):\s*"((?:[^"\\]|\\.)*)"', match.group(2), re.M)
-        dicts[match.group(1)] = dict(entries)
+    for path in [PANEL_I18N, *sorted(PANEL_LANGS.glob("*.js"))]:
+        text = path.read_text(encoding="utf-8")
+        for match in re.finditer(r"const (\w+) = \{(.*?)\n\};", text, re.S):
+            entries = re.findall(r'^\s{2}(\w+):\s*"((?:[^"\\]|\\.)*)"', match.group(2), re.M)
+            if entries:  # LANGS and LAZY are no dictionaries of texts
+                dicts[match.group(1)] = dict(entries)
     return dicts
+
+
+def panel_registered() -> set[str]:
+    """The languages the panel's translator knows: the dictionaries in the
+    bundle (LANGS in i18n.js) and the ones it loads on demand (LAZY), each
+    of those importing the file of its own name."""
+    text = PANEL_I18N.read_text(encoding="utf-8")
+    match = re.search(r"const LANGS = \{([^}]*)\}", text)
+    langs = set(re.findall(r"\w+", match.group(1))) if match else set()
+    lazy = re.search(r"const LAZY = \{(.*?)\n\};", text, re.S)
+    for name, file in re.findall(r'^\s+(\w+): \(\) => import\("\./lang/(\w+)\.js"\)', lazy.group(1) if lazy else "", re.M):
+        langs.add(name if name == file else f"{name} (imports {file}.js)")
+    return langs
 
 
 def completeness(strings: dict) -> list[str]:
@@ -90,6 +107,14 @@ def main() -> int:
         )
 
     dicts = panel_dicts()
+    # the same languages in the integration and in the panel, all registered
+    integration_langs = {p.stem for p in translations}
+    if set(dicts) != integration_langs:
+        errors.append(
+            f"languages differ: panel {sorted(dicts)}, integration {sorted(integration_langs)}"
+        )
+    if panel_registered() != set(dicts):
+        errors.append(f"panel LANGS {sorted(panel_registered())} is not {sorted(dicts)}")
     if "en" not in dicts:
         errors.append("panel i18n: no 'en' dictionary")
     else:
