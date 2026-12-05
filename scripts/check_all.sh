@@ -8,6 +8,7 @@ echo "== ruff";          ruff check . && ruff format --check .
 echo "== mypy";          mypy
 echo "== translations";  python3 scripts/check_translations.py
 echo "== consistency";   python3 scripts/check_consistency.py
+echo "== workflows";     zizmor --offline --min-severity low .github/workflows && actionlint
 echo "== private data";  python3 scripts/check_private_data.py --base "${BASE:-HEAD}"
 echo "== tests";         python3 -m pytest -q --cov=custom_components/storage_manager --cov-branch --cov-report=xml
 echo "== coverage";      python3 scripts/check_coverage_per_module.py coverage.xml

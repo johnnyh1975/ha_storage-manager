@@ -41,6 +41,7 @@
 - [Troubleshooting](#troubleshooting)
 - [Removal and recovery](#removal-and-recovery)
 - [Translations](#translations)
+- [Security](#security)
 - [Contributing](#contributing)
 - [Credits](#credits)
 
@@ -347,6 +348,10 @@ English, German, Spanish, French, Italian, Dutch, Polish and Portuguese, for the
 The panel carries English and German itself and loads the other languages as small files of their own, only the one your profile uses. Corrections from native speakers are welcome: the panel texts are in `frontend/src/i18n.js` (English and German) and `frontend/src/lang/`, the integration's in `strings.json` and `translations/`. `scripts/check_translations.py` checks that every language has every key and placeholder.
 
 ---
+
+## Security
+
+Please report a vulnerability [privately](https://github.com/johnnyh1975/ha_storage-manager/security/advisories/new), not as an issue. [SECURITY.md](https://github.com/johnnyh1975/ha_storage-manager/blob/main/SECURITY.md) says what Storage Manager talks to (nothing outside your Home Assistant installation) and how to check that a release ZIP was built by this repository.
 
 ## Contributing
 

@@ -6,13 +6,29 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # a new version waits a week: a broken or hijacked release is usually
+    # pulled by then
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
+  # The actions are pinned to commit SHAs with the version as a comment;
+  # Dependabot moves both. hacs/action and hassfest have no version tags:
+  # they are pinned to a commit of their default branch, which Dependabot
+  # does not move. Update those two by hand now and then.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    # a new version waits a week: a broken or hijacked release is usually
+    # pulled by then
+    cooldown:
+      default-days: 7
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
       interval: "weekly"
+    # a new version waits a week: a broken or hijacked release is usually
+    # pulled by then
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3

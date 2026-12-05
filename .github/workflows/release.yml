@@ -13,74 +13,118 @@ on:
         required: true
         type: string
 
+# One release at a time, never cancelled half-way.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+# The workflow token reads, nothing more. Only the release job asks for
+# more, and it installs and runs nothing but the standard library: the test
+# gate, which installs packages, runs in a job of its own with read rights.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  package-and-release:
+  version:
+    name: Check the tag
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
+      # The tag reaches the shell through the environment, never spelled
+      # into the script, and must look like a version.
       - name: Derive version from tag
         id: version
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]; then
+            echo "::error::'$TAG' is not a version tag like v1.2.3 or v1.2.3b4."
+            exit 1
+          fi
           VERSION="${TAG#v}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(a|b|rc)[0-9]+$ ]]; then
+          if [[ "$VERSION" =~ (a|b|rc)[0-9]+$ ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Refuse a tag that does not match the checked-out code
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          WANT: ${{ steps.version.outputs.version }}
         run: |
           HAVE=$(python3 -c "import json;print(json.load(open('custom_components/storage_manager/manifest.json'))['version'])")
-          WANT="${{ steps.version.outputs.version }}"
           if [ "$WANT" != "$HAVE" ]; then
-            echo "::error::Tag ${{ steps.version.outputs.tag }} would be cut against manifest version ${HAVE}."
+            echo "::error::Tag ${TAG} would be cut against manifest version ${HAVE}."
             echo "::error::Select the branch holding ${WANT}, or bump manifest.json first."
             exit 1
           fi
           python3 scripts/check_consistency.py
+          if [ ! -f "release-notes/${TAG}.md" ]; then
+            echo "::error::release-notes/${TAG}.md is missing. Commit it before releasing."
+            exit 1
+          fi
 
       - name: Refuse an existing release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          if gh release view "${{ steps.version.outputs.tag }}" >/dev/null 2>&1; then
-            echo "::error::Release ${{ steps.version.outputs.tag }} already exists."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release ${TAG} already exists."
             exit 1
           fi
 
+  test:
+    name: Release gate (full test suite)
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Python 3.14
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       - name: Install uv
         run: python -m pip install "uv==0.12.18"
       - name: Install pinned test tooling
         run: uv pip install --system -r requirements_test.txt
-      - name: Run full test suite (release gate - must pass before packaging)
+      - name: Run full test suite (must pass before packaging)
         run: |
           python -m pytest tests/ -q -p no:randomly \
             --cov=custom_components/storage_manager --cov-report=xml
           python scripts/check_coverage_per_module.py coverage.xml --min 95
 
-      - name: Prepare release notes
-        id: notes
-        run: |
-          NOTES="release-notes/${{ steps.version.outputs.tag }}.md"
-          if [ ! -f "$NOTES" ]; then
-            echo "::error::$NOTES is missing. Commit it before releasing."
-            exit 1
-          fi
-          echo "path=$NOTES" >> "$GITHUB_OUTPUT"
+  release:
+    name: Package and release
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # create the release
+      id-token: write      # sign the build provenance
+      attestations: write  # store it
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Build HACS-install ZIP
         run: |
@@ -104,13 +148,25 @@ jobs:
           fi
           echo "ZIP structure OK"
 
+      # Anyone can check that the ZIP came from this workflow and commit:
+      #   gh attestation verify storage_manager.zip -R johnnyh1975/ha_storage-manager
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: storage_manager.zip
+
+      # Created as a draft with its file, then published: works the same
+      # with immutable releases switched on, where a published release
+      # takes no more files.
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           FLAGS=""
-          if [ "${{ steps.version.outputs.prerelease }}" = "true" ]; then FLAGS="--prerelease"; fi
-          gh release create "${{ steps.version.outputs.tag }}" storage_manager.zip \
+          if [ "$PRERELEASE" = "true" ]; then FLAGS="--prerelease"; fi
+          gh release create "$TAG" storage_manager.zip --draft \
+            --repo "$GITHUB_REPOSITORY" \
             --target "${GITHUB_SHA}" \
-            --title "Storage Manager ${{ steps.version.outputs.version }}" \
-            --notes-file "${{ steps.notes.outputs.path }}" $FLAGS
+            --title "Storage Manager ${VERSION}" \
+            --notes-file "release-notes/${TAG}.md" $FLAGS
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false

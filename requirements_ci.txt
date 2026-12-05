@@ -1,0 +1,4 @@
+# Workflow checks (validate.yml "Workflow Security", scripts/check_all.sh).
+# Pinned here so Dependabot keeps them current.
+zizmor==1.33.1
+actionlint-py==1.7.12.25
