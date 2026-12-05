@@ -78,6 +78,9 @@ def check(lines: list[tuple[str, str]]) -> list[str]:
                     continue
                 findings.append(f"{path}: {label}: {match.group(0)}")
         for match in IPV4.finditer(line):
+            # a pinned version such as actionlint-py==1.7.12.25 is no address
+            if re.search(r"(?:==|>=|<=|~=|!=)\s*$", line[: match.start()]):
+                continue
             try:
                 ip = ipaddress.ip_address(match.group(0))
             except ValueError:
