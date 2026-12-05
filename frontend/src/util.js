@@ -61,6 +61,8 @@ export function squarify(items, x, y, w, h) {
 }
 
 export function rate(rows24h, t, lang) {
+  // not measured: n/a; measured and nothing written in the last day: a dash
+  if (rows24h === null || rows24h === undefined) return t("value_unavailable");
   if (!rows24h) return "–";
   const interval = 86400 / rows24h;
   if (interval < 60) return t("rate_seconds", { n: Math.max(1, Math.round(interval)) });

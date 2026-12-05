@@ -81,6 +81,29 @@ async function tab(page, panel, name) {
 // the languages that are chunks of their own: loaded when the panel opens,
 // every tab drawn in them, nothing wider than a phone with their longer words
 const LAZY_LANGS = { es, fr, it, nl, pl, pt };
+describe("values nobody knows yet", () => {
+  for (const [lang, na, notYet] of [["en", "n/a", "Not known yet"], ["de", "k. A.", "Noch nicht bekannt"]]) {
+    test(`${lang}: shown as ${na}, the unmeasured parts named, never 0 or blank`, async () => {
+      const { page, panel, errors, close } = await open(lang, "desktop", "&unknown=1");
+      try {
+        const overview = await panel.evaluate((el) => el.shadowRoot.textContent);
+        assert.ok(overview.includes(notYet), "the overview names what is not measured");
+        await tab(page, panel, "database");
+        const size = await panel.locator(".kpi .v").first().textContent();
+        assert.equal(size.replace("›", "").trim(), na, "the database size");
+        for (const name of TABS) {
+          await tab(page, panel, name);
+          const text = await panel.evaluate((el) => el.shadowRoot.textContent);
+          assert.doesNotMatch(text, /NaN|undefined|Infinity|\bnull\b/, name);
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+  }
+});
+
 describe("dead entities named by switched-off items", () => {
   test("the list and the confirmation name them", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");

@@ -158,7 +158,7 @@ export const HealthSection = (Base) =>
       if (Array.isArray(v.agents)) v.agents = v.agents.map((a) => this._agentName(a)).join(", ");
       if (typeof v.share === "number") v.share = `${Math.round(v.share * 100)} %`;
       if (typeof v.count === "number") v.count = number(v.count, this.lang);
-      for (const [key, value] of Object.entries(v)) if (value === null || value === undefined) v[key] = "–";
+      for (const [key, value] of Object.entries(v)) if (value === null || value === undefined) v[key] = t("value_unavailable");
       return html`<div class="check ${check.status}">
         <ha-icon icon=${STATUS_ICONS[check.status] || STATUS_ICONS.unknown}></ha-icon>
         <div class="txt">

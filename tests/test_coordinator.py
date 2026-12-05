@@ -207,3 +207,70 @@ async def test_services_behind_the_coordinator(hass: HomeAssistant) -> None:
     assert coordinator.statistics_retention() == coordinator.statistics_age.status()
     assert coordinator.recorder_status() == coordinator.recorder_settings.status()
     assert coordinator.desired_block() == coordinator.recorder_settings.desired_block()
+
+
+async def test_unknown_is_not_zero(hass: HomeAssistant) -> None:
+    """What is not known yet is marked as such, not counted as 0 without a word."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.storage_manager import backups as backup_mod
+    from custom_components.storage_manager import repack as repack_mod
+
+    entry = await setup_entry(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    coordinator = entry.runtime_data
+    reg = er.async_get(hass)
+    sensor = next(
+        e.entity_id
+        for e in er.async_entries_for_config_entry(reg, entry.entry_id)
+        if e.unique_id.endswith("reclaimable")
+    )
+
+    # right after a start on a server database: no analysis, no file scan,
+    # no backup integration
+    coordinator.store.data.analysis = None
+    coordinator._cache.pop("files", None)  # never collected, as after a start
+    coordinator.invalidate("backups")
+    with (
+        patch.object(files_mod, "scan", side_effect=RuntimeError("not yet")),
+        patch.object(backup_mod, "async_list", AsyncMock(return_value=None)),
+        patch.object(repack_mod, "async_plan", AsyncMock(return_value=None)),
+        patch.object(coordinator, "async_schedule_analysis"),
+    ):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    data = coordinator.data
+    assert data["reclaimable"]["unknown"] == ["backups", "files", "orphans", "repack"]
+    assert data["database"]["orphan_entities"] is None
+    assert data["database"]["orphan_entity_bytes"] is None
+    assert data["database"]["orphan_statistics"] is None
+    state = hass.states.get(sensor)
+    assert state.attributes["complete"] is False
+    assert state.attributes["orphans"] is None
+    assert state.attributes["files"] is None
+
+    # everything known: nothing marked, the sensor complete
+    coordinator.store.data.analysis = {
+        "generated_at": dt_util.utcnow().timestamp(),
+        "entities": {},
+        "statistics": {},
+    }
+    coordinator.invalidate("files")
+    coordinator.invalidate("backups")
+    with (
+        patch.object(
+            files_mod, "scan", return_value={"hogs": [], "large_files": [], "reclaimable_safe": 0}
+        ),
+        patch.object(
+            backup_mod, "async_list", AsyncMock(return_value={"backups": [], "local_total": 0})
+        ),
+        patch.object(coordinator, "async_schedule_analysis"),
+    ):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    data = coordinator.data
+    assert data["reclaimable"]["unknown"] == []
+    assert data["database"]["orphan_entities"] == 0
+    state = hass.states.get(sensor)
+    assert state.attributes["complete"] is True
+    assert state.attributes["orphans"] == 0

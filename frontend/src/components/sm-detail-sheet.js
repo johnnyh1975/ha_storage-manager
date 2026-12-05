@@ -88,8 +88,8 @@ export class SmDetailSheet extends LightElement {
     const scriptNames = (usage.scripts || []).map((id) => this.hass.states[id]?.attributes?.friendly_name || id);
     return html`
       <div class="kpis">
-        <div class="kpi"><div class="v">${bytes(info.est_bytes || 0, this.lang)}</div><div class="l">${t("col_size")}</div></div>
-        <div class="kpi"><div class="v">${number(info.rows || 0, this.lang)}</div><div class="l">${t("col_rows")}</div></div>
+        <div class="kpi"><div class="v">${bytes(info.est_bytes, this.lang)}</div><div class="l">${t("col_size")}</div></div>
+        <div class="kpi"><div class="v">${number(info.rows, this.lang)}</div><div class="l">${t("col_rows")}</div></div>
         <div class="kpi"><div class="v">${rate(info.rows_24h, t, this.lang)}</div><div class="l">${t("detail_rate")}</div></div>
       </div>
       <p class="muted small source-line">${d.analysis_at

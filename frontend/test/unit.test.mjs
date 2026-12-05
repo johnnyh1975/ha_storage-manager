@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost } from "../src/util.js";
 import { translator } from "../src/i18n.js";
-import { bytes, number, dateTime } from "../src/format.js";
+import { bytes, number, percent, dateTime, setUnavailable } from "../src/format.js";
 
 test("squarify fills the rectangle in proportion and without overlap", () => {
   const items = [60, 25, 10, 5].map((v, i) => ({ v, i }));
@@ -35,7 +35,9 @@ test("squarify fills the rectangle in proportion and without overlap", () => {
 
 test("rate reads like a person would say it", () => {
   const t = translator({ language: "en" });
-  assert.equal(rate(0, t, "en"), "–");
+  assert.equal(rate(0, t, "en"), "–"); // measured: nothing in the last day
+  assert.equal(rate(undefined, t, "en"), "n/a"); // not measured
+  assert.equal(rate(null, translator({ language: "de" }), "de"), "k. A.");
   assert.match(rate(86400 / 2, t, "en"), /2/);
   assert.match(rate(24 * 60, t, "en"), /1/);
   assert.match(rate(6, t, "en"), /6/);
@@ -59,6 +61,25 @@ test("formatting", () => {
   assert.equal(number(1234, "de"), "1.234");
   assert.match(dateTime(1795850000, "en", true), /\d{1,2}:\d{2}:\d{2}/);
   assert.equal(dateTime(null, "en"), "–");
+});
+
+test("a value nobody knows reads as n/a, never as 0", () => {
+  setUnavailable("n/a");
+  try {
+    for (const value of [null, undefined, Number.NaN]) {
+      assert.equal(bytes(value, "en"), "n/a");
+      assert.equal(number(value, "en"), "n/a");
+      assert.equal(percent(value, "en"), "n/a");
+    }
+    assert.equal(dateTime(null, "en"), "n/a");
+    // a real 0 stays a 0
+    assert.equal(bytes(0, "en"), "0 B");
+    assert.equal(number(0, "en"), "0");
+    assert.equal(percent(0, "en"), "0%");
+  } finally {
+    setUnavailable(undefined);
+  }
+  assert.equal(bytes(null, "en"), "–");
 });
 
 test("treemap labels are readable on every area colour", () => {

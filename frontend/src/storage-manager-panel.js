@@ -12,7 +12,7 @@ import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
 import { connectionLost, notReady } from "./util.js";
-import { bytes, number, percent, relativeTime, dateTime } from "./format.js";
+import { bytes, number, percent, relativeTime, dateTime, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
 const TYPED_FROM = 25; // from this many entities the count must be typed
@@ -148,7 +148,10 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   }
 
   get t() {
-    return translator(this.hass);
+    const t = translator(this.hass);
+    // a value nobody knows reads as the language's "n/a" everywhere
+    setUnavailable(t("value_unavailable"));
+    return t;
   }
 
   get lang() {
@@ -910,6 +913,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     else growth = t("growth_none");
 
     const segments = this._segments(data);
+    // parts of the reclaimable space nobody has measured yet (counted as 0)
+    const unknownParts = data.reclaimable.unknown || [];
     const lowSpace = 100 - d.percent_used < this._overview.options.low_space_percent;
     const soonFull = fc.days_until_full !== null && fc.days_until_full < this._overview.options.forecast_warning_days;
     return html`
@@ -963,8 +968,11 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
             : nothing}
         </h2>
         ${recommendations.length === 0
-          ? html`<p class="muted">${t("reclaim_none")}</p>`
+          ? html`<p class="muted">${t(unknownParts.length ? "reclaim_pending" : "reclaim_none")}</p>`
           : recommendations.map((r) => this._renderRec(r))}
+        ${unknownParts.length
+          ? html`<p class="muted small">${t("reclaim_unknown", { parts: unknownParts.map((p) => t(`part_${p}`)).join(", ") })}</p>`
+          : nothing}
       </div>
 
       <div class="grid2">

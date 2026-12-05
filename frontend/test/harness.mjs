@@ -83,6 +83,20 @@ if (params.get("supervisor")) {
   d.addons = { measured: true, items, leftovers, total: 1.84 * GB, leftover_bytes: 0.1 * GB, stopped_bytes: 0.64 * GB };
 }
 // a recorder schema this version does not know
+// what the panel gets while values are not known yet: right after a start
+// (database not ready, no analysis, no file scan) on a server database,
+// without the backup integration
+if (params.get("unknown")) {
+  const d = fixtures.overview.data;
+  Object.assign(d.database, { size: null, analysis_at: null, freelist_bytes: null, orphan_entities: null, orphan_entity_bytes: null, orphan_statistics: null, obsolete: null, repack: null });
+  Object.assign(d.forecast, { days_until_full: null, growth_per_day: null });
+  Object.assign(d.backups, { available: false, count: 0, local_count: 0, local_total: null, deletable_bytes: 0, deletable_count: 0 });
+  d.reclaimable = { backups: 0, files: 0, orphans: 0, repack: 0, total: 0, unknown: ["backups", "files", "orphans", "repack"] };
+  d.files = null;
+  d.dead_entities = null;
+  d.unused_statistics = null;
+  d.retention_potential = null;
+}
 if (params.get("schema")) fixtures.overview.data.database.schema = { ok: false, missing: ["states.state_id"], version: 99 };
 {
   const dead = fixtures.dead_entities.items.find((i) => i.selectable);

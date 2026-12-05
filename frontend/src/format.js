@@ -3,8 +3,16 @@
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
 
+// What a value that is not known reads as: the panel sets it to the
+// language's "n/a" (value_unavailable). Never 0, never empty.
+let unavailable = "–";
+export function setUnavailable(text) {
+  unavailable = text || "–";
+}
+const missing = (value) => value === null || value === undefined || Number.isNaN(value);
+
 export function bytes(value, lang = "en") {
-  if (value === null || value === undefined || Number.isNaN(value)) return "–";
+  if (missing(value)) return unavailable;
   let v = Math.abs(value);
   let i = 0;
   while (v >= 1024 && i < UNITS.length - 1) {
@@ -17,11 +25,12 @@ export function bytes(value, lang = "en") {
 }
 
 export function number(value, lang = "en") {
-  if (value === null || value === undefined) return "–";
+  if (missing(value)) return unavailable;
   return new Intl.NumberFormat(lang).format(value);
 }
 
 export function percent(value, lang = "en") {
+  if (missing(value)) return unavailable;
   return new Intl.NumberFormat(lang, { style: "percent", maximumFractionDigits: 0 }).format(value);
 }
 
@@ -48,7 +57,7 @@ export function relativeTime(ts, t, lang = "en") {
 }
 
 export function dateTime(value, lang = "en", seconds = false) {
-  if (!value) return "–";
+  if (!value) return unavailable;
   const d = typeof value === "number" ? new Date(value * 1000) : new Date(value);
   return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: seconds ? "medium" : "short" }).format(d);
 }

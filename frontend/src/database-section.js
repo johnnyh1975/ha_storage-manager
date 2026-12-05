@@ -251,7 +251,7 @@ export const DatabaseSection = (Base) =>
           ? html`<div class="banner"><ha-icon icon="mdi:database-alert"></ha-icon>
               <div class="txt">${db.schema.error
                 ? t("schema_banner_error", { error: db.schema.error })
-                : t("schema_banner", { version: db.schema.version ?? "–" })}</div></div>`
+                : t("schema_banner", { version: db.schema.version ?? t("value_unavailable") })}</div></div>`
           : nothing}
         ${rec.restart_required
           ? html`<div class="banner"><ha-icon icon="mdi:restart-alert"></ha-icon>
@@ -278,7 +278,7 @@ export const DatabaseSection = (Base) =>
             <div class="kpis">
               <button class="kpi link" title=${t("kpi_size_hint")} @click=${() => this._goTo("entities", { view: "all", sort: "size", orphans: false })}>
                 <div class="v">${bytes(db.size, this.lang)}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("db_size")}</div></button>
-              <div class="kpi"><div class="v">${db.engine?.name || ENGINES[db.dialect] || db.dialect || "–"}</div>
+              <div class="kpi"><div class="v">${db.engine?.name || ENGINES[db.dialect] || db.dialect || t("value_unavailable")}</div>
                 <div class="l">${t("db_engine")}${db.engine?.version && db.dialect !== "sqlite" ? ` ${db.engine.version}` : ""}</div></div>
               <button class="kpi link" title=${t("kpi_keep_hint")} @click=${() => this._setTab("settings")}>
                 <div class="v">${t("days", { n: db.keep_days })}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("db_keep")}</div></button>
@@ -1176,7 +1176,7 @@ export const DatabaseSection = (Base) =>
             ${this._noteChips(advice)}
           </div>
         </td>
-        <td class="c-size num">${r.est_bytes ? bytes(r.est_bytes, this.lang) : "–"}
+        <td class="c-size num">${bytes(r.est_bytes, this.lang)}
           <div class="sizebar" style="width:${Math.max((r.est_bytes / max) * 100, 1)}%"></div></td>
         <td class="c-rate num">${rate(r.rows_24h, t, this.lang)}</td>
         <td class="c-tier">${this._tierSelect(r, (v) => this._setValue([r], v))}</td>
