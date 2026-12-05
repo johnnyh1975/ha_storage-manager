@@ -296,6 +296,8 @@ jobs:
           python-version: "3.14"
       - name: Check versions agree and relative links resolve
         run: python3 scripts/check_consistency.py
+      - name: No broad except that swallows an error silently
+        run: python3 scripts/check_silent_excepts.py
 
   panel:
     name: Panel Build Is Committed

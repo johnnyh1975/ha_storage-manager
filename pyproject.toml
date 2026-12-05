@@ -30,7 +30,13 @@ show_error_codes = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
-filterwarnings = ["ignore::DeprecationWarning"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    # a coroutine nobody awaited, or an error raised where nobody catches it
+    # (a finaliser, a callback), fails the test instead of scrolling past
+    "error::RuntimeWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",
+]
 
 [tool.coverage.run]
 source = ["custom_components/storage_manager"]
