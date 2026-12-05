@@ -113,8 +113,6 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
     with (
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
         patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
-        # the purge is mocked: an analysis started by a refresh would find the
-        # rows still there and put them back (flaky under load)
         patch.object(coordinator, "async_schedule_analysis"),
     ):
         dead = await coordinator.async_dead_entities()
@@ -162,8 +160,13 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
             patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge,
             patch.object(database, "async_clear_statistics", AsyncMock()) as clear,
             patch.object(database, "async_wait_idle", AsyncMock(return_value=True)),
+            # the purge is mocked, so the rows are still there: the analysis
+            # a cleanup starts afterwards would find them and put them back
+            # into the sizes (the flaky failure in CI)
+            patch.object(coordinator, "schedule_reanalysis") as reanalysis,
         ):
             result = await coordinator.async_clean(["dead"], entity_ids=[ids["old"]])
+        reanalysis.assert_called_once()
         assert result["blocked"] is None
         assert result["results"]["dead"] == 5700
         purge.assert_awaited_once_with(hass, [ids["old"]], 0)
