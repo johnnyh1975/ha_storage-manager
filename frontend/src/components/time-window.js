@@ -113,7 +113,7 @@ export class TimeWindow {
         <div>${label}${sub ? html`<div class="muted small">${sub}</div>` : nothing}</div>
         <div class="num small">${t("window_rows", { n: number(rows, lang) })}</div>
         <div class="num"><b>${size ? bytes(size, lang) : "–"}</b></div></div>`;
-    return html`<div class="card window-result">
+    return html`<div class="card window-result" id="sec-window" tabindex="-1">
       <div class="row">
         <h2 style="margin:0">${t("window_title", { from: dateTime(w.start, lang), to: dateTime(w.end, lang) })}</h2>
         <span class="spacer"></span>

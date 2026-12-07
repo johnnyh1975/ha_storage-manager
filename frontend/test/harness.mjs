@@ -98,6 +98,57 @@ if (params.get("unknown")) {
   d.retention_potential = null;
 }
 if (params.get("schema")) fixtures.overview.data.database.schema = { ok: false, missing: ["states.state_id"], version: 99 };
+// switched-off left-overs (always: every tab is checked with them)
+{
+  const day = 86400;
+  const now = Date.now() / 1000;
+  fixtures.switched_off = {
+    items: [
+      { entity_id: "automation.old_idea", name: "Old idea", kind: "automation", disabled: false, since: now - 45 * day, path: "/config/automation/edit/1700000000001", inactive: [], bytes: 3 * 1024 ** 2 },
+      { entity_id: "input_boolean.guest_mode_test", name: "Guest mode test", kind: "helper", disabled: true, since: now - 60 * day, path: "/config/helpers", inactive: [{ type: "automation", id: "automation.holiday_lights" }], bytes: 0 },
+    ],
+    bytes: 3 * 1024 ** 2,
+  };
+  fixtures.overview.data.switched_off = { count: 2, bytes: 3 * 1024 ** 2 };
+}
+// a neighbour failed after dead entities were disabled
+if (params.get("followup")) {
+  const day = 86400;
+  const now = Date.now() / 1000;
+  const disabled = { entity_id: "sensor.garden_hub_link_quality", name: "Garden hub link quality" };
+  fixtures.overview.data.post_disable = [{
+    id: "1765000000_example", at: now - day, title: "Garden hub",
+    disabled: [disabled], failed: [{ entity_id: "sensor.garden_hub_temperature", name: "Garden hub temperature", since: now - day + 3600 }],
+  }];
+  fixtures.overview.history.unshift({ time: new Date((now - day) * 1000).toISOString(), action: "disable_dead", freed_bytes: 0, details: { entities: [disabled.entity_id] } });
+}
+// little space left, and everything that can be freed is in the database
+if (params.get("lowspace")) {
+  const d = fixtures.overview.data;
+  d.disk.percent_used = 95;
+  d.reclaimable = { backups: 0, files: 0, orphans: 40 * 1024 ** 2, repack: 80 * 1024 ** 2, total: 120 * 1024 ** 2, unknown: [] };
+}
+// checks that need a look: the database grows fast, an entity writes far
+// more than usual, there is no backup with the database
+if (params.get("checks")) {
+  const db = fixtures.health.database;
+  db.status = "warning";
+  const growth = db.checks.find((c) => c.key === "growth");
+  Object.assign(growth, { status: "warning", values: { bytes: 900 * 1024 ** 2, per_day: 128 * 1024 ** 2, before_per_day: 12 * 1024 ** 2 } });
+  const writers = db.checks.find((c) => c.key === "writers");
+  Object.assign(writers, { status: "warning", values: { count: 1, writers: [{ entity_id: "sensor.weather_forecast_blob", before: 120, per_day: 14400 }] } });
+  const bk = fixtures.health.backups;
+  bk.status = "error";
+  Object.assign(bk.checks.find((c) => c.key === "newest"), { status: "error", values: {} });
+}
+// a lean copy in the history, set up and removed
+fixtures.overview.history.unshift(
+  { time: new Date().toISOString(), action: "lean_template", freed_bytes: 0, details: { entity_id: "sensor.weather_forecast_blob", entity_ids: [], set_up: false } },
+  { time: new Date().toISOString(), action: "lean_template", freed_bytes: 0, details: { entity_id: "sensor.weather_forecast_blob", entity_ids: [], set_up: true } },
+);
+// which kind of sensor made a recommendation (since 1.9)
+const KIND = { noise: "noise", noise_statistics: "noise", time: "time", time_statistics: "time", power_statistics: "power", energy_statistics: "energy", gps_tracker: "gps", fast_presence: "presence", attribute_updates: "attribute_updates", attributes: "attributes", statistics_kept: "frequent", frequent: "frequent" };
+for (const row of fixtures.entities.rows) if (row.advice) row.advice.kind = KIND[row.advice.reason] || null;
 {
   const dead = fixtures.dead_entities.items.find((i) => i.selectable);
   if (dead) dead.inactive = [{ type: "automation", id: "automation.holiday_lights" }];
@@ -127,6 +178,8 @@ const answers = {
     entity_ids: ["sensor.weather_forecast_blob_history"], blocks: [], switch: [], taken: [], packages: true,
   },
   folder_scan_cancel: { cancelled: true },
+  watch_enable: { enabled: ["sensor.garden_hub_link_quality"] },
+  watch_dismiss: { dismissed: true },
   lean_template_setup: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, switch: [] },
   lean_template_remove: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, packages_missing: false },
 };
@@ -165,7 +218,9 @@ window.hass = {
   locale: { language: lang },
   states,
   localize: () => "",
-  callService: async () => undefined,
+  callService: async (domain, service, data) => {
+    calls.push({ type: "service/" + domain + "." + service, data });
+  },
   callWS: async (msg) => {
     const type = msg.type.replace("storage_manager/", "");
     calls.push(msg);

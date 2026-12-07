@@ -12,6 +12,17 @@ const STATUS_ICONS = {
   unknown: "mdi:help-circle-outline",
 };
 const BACKUP_REASONS = ["backup_unavailable", "backup_no_location", "backup_failed", "backup_not_verified"];
+// problems first: a warning between ten OK lines is easy to miss
+const STATUS_ORDER = { error: 0, warning: 1, info: 2, unknown: 3, ok: 4 };
+const NEEDS_LOOK = new Set(["error", "warning"]);
+// where Home Assistant sets up what a backup check misses
+const BACKUP_PLACES = {
+  schedule: ["backup_set_schedule", "/config/backup/settings"],
+  database_included: ["backup_open_settings", "/config/backup/settings"],
+  offsite: ["backup_add_location", "/config/backup/locations"],
+  encryption: ["backup_open_locations", "/config/backup/locations"],
+  agents: ["backup_open_locations", "/config/backup/locations"],
+};
 
 export const HealthSection = (Base) =>
   class extends Base {
@@ -165,16 +176,48 @@ export const HealthSection = (Base) =>
           <div>${t(`check_${check.key}`)}</div>
           <div class="muted small">${t(`check_${check.key}_${check.status}`, v)}</div>
           ${check.key === "writers" && Array.isArray(check.values?.writers)
-            ? html`<ul class="group-members">${check.values.writers.map(
-                (w) => html`<li><button class="linklike" @click=${() => this._openDetail?.(w.entity_id)}>${this._rowById?.(w.entity_id)?.name || w.entity_id}</button>
+            ? html`<ul class="group-members writers">${check.values.writers.map(
+                (w) => html`<li><span>${this._rowById?.(w.entity_id)?.name || w.entity_id}
                   <span class="muted small">${w.before === null || w.before === undefined
                     ? t("writer_new", { now: number(w.per_day, this.lang) })
-                    : t("writer_rate", { before: number(w.before, this.lang), now: number(w.per_day, this.lang) })}</span></li>`
+                    : t("writer_rate", { before: number(w.before, this.lang), now: number(w.per_day, this.lang) })}</span></span>
+                  <button class="btn" @click=${() => this._openDetail?.(w.entity_id)}>${t("writer_handle")}</button></li>`
               )}</ul>`
             : nothing}
         </div>
         ${extra}
       </div>`;
+    }
+
+    /** Checks with a problem first; the others behind one line that opens them. */
+    _sortedChecks(kind, checks) {
+      const sorted = [...checks].sort((a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3));
+      const look = sorted.filter((c) => NEEDS_LOOK.has(c.status));
+      const rest = sorted.filter((c) => !NEEDS_LOOK.has(c.status));
+      if (!look.length || !rest.length) return sorted.map((c) => this._checkRow(c, this._checkAction(c)));
+      const open = this._okOpen === kind;
+      return html`${look.map((c) => this._checkRow(c, this._checkAction(c)))}
+        <button class="linklike small checks-more" aria-expanded=${open ? "true" : "false"}
+          @click=${() => (this._okOpen = open ? null : kind)}>
+          <span class="chev">${open ? "▾" : "▸"}</span>${this.t("checks_more", { n: rest.length })}</button>
+        ${open ? rest.map((c) => this._checkRow(c, this._checkAction(c))) : nothing}`;
+    }
+
+    _confirmBackupNow() {
+      const t = this.t;
+      this._dialog = {
+        title: t("backup_now"),
+        body: html`<p>${t("backup_now_body")}</p>`,
+        confirm: t("backup_now"),
+        action: async () => {
+          try {
+            await this.hass.callService("backup", "create_automatic", {});
+            this._showToast(t("backup_now_started"));
+          } catch (err) {
+            this._showToast(this._errorText(err));
+          }
+        },
+      };
     }
 
     _healthCard(kind) {
@@ -191,7 +234,7 @@ export const HealthSection = (Base) =>
             : nothing}
           <button class="btn" ?disabled=${!!this._working} @click=${() => this._loadHealth(true)}>${t("check_again")}</button>
         </div>
-        ${h.checks.map((c) => this._checkRow(c, this._checkAction(c)))}
+        ${this._sortedChecks(kind, h.checks)}
       </div>`;
     }
 
@@ -237,6 +280,13 @@ export const HealthSection = (Base) =>
         return html`<button class="btn" ?disabled=${!!this._working} @click=${this._ackWriters}>${t("writers_ack")}</button>`;
       if (check.key === "statistics" && check.status === "warning")
         return html`<button class="btn" @click=${() => this._navigate("/developer-tools/statistics")}>${t("open")}</button>`;
+      if (check.key === "growth" && check.status === "warning")
+        return html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`;
+      if (!NEEDS_LOOK.has(check.status)) return nothing;
+      if (check.key === "newest" || check.key === "last_attempt")
+        return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._confirmBackupNow()}>${t("backup_now")}</button>`;
+      const place = BACKUP_PLACES[check.key];
+      if (place) return html`<button class="btn" @click=${() => this._navigate(place[1])}>${t(place[0])}</button>`;
       return nothing;
     }
   };

@@ -842,3 +842,191 @@ for (const lang of ["en", "de"]) {
     });
   }
 }
+
+describe("statistics lead to actions (1.9)", () => {
+  const sent = (page, type) => page.evaluate((x) => window.__calls.filter((c) => c.type === x), type);
+  const text = (panel) => panel.evaluate((el) => el.shadowRoot.textContent);
+
+  test("growth opens the writers of the last seven days", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await panel.locator(".hero button.linklike", { hasText: "Who writes so much?" }).click();
+      await panel.locator("#sec-window").waitFor();
+      const [call] = await sent(page, "storage_manager/writers");
+      assert.ok(Math.abs(call.end - call.start - 7 * 86400) < 5, "seven days");
+      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Database");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("checks that need a look carry their action", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&checks=1");
+    try {
+      await tab(page, panel, "database");
+      const health = panel.locator("#sec-health");
+      await health.locator(".check.warning", { hasText: "Who writes so much?" }).waitFor();
+      // the heavy writer is adjusted where its retention is set
+      await health.locator(".writers .btn", { hasText: "Adjust" }).click();
+      await panel.locator(".sheet").waitFor();
+      await page.keyboard.press("Escape");
+      await health.locator(".check.warning .btn", { hasText: "Who writes so much?" }).click();
+      await panel.locator("#sec-window").waitFor();
+
+      await tab(page, panel, "backups");
+      const card = panel.locator(".card").first();
+      const statuses = await card.locator(".check").evaluateAll((els) => els.map((e) => e.className.replace("check ", "")));
+      assert.deepEqual(statuses, ["error", "warning", "warning"], "problems first, the rest folded");
+      await card.locator(".checks-more").click();
+      assert.ok((await card.locator(".check").count()) > 3, "the folded checks open");
+      await card.locator(".check.warning .btn", { hasText: "Set up a schedule" }).click();
+      assert.match(page.url(), /\/config\/backup\/settings$/);
+      await card.locator(".check.error .btn", { hasText: "Back up now" }).click();
+      await panel.locator(".dialog .actions button.primary").click();
+      await page.waitForTimeout(100);
+      assert.equal((await sent(page, "service/backup.create_automatic")).length, 1);
+      // rotation is off: the button turns it on instead of a locked red one
+      assert.equal(await panel.locator(".card .btn.danger", { hasText: "Apply rotation now" }).count(), 0);
+      await panel.locator(".card .btn.primary", { hasText: "Turn on rotation" }).click();
+      assert.match(page.url(), /\/config\/integrations\/integration\/storage_manager$/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("orphaned entities: their history is deleted, not given a retention", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const line = panel.locator(".orphan-line");
+      await line.waitFor();
+      assert.match(await line.textContent(), /Orphaned entities: 42/);
+      await line.locator(".btn.danger").click();
+      await page.waitForTimeout(100);
+      const [whole] = await sent(page, "storage_manager/preview");
+      assert.deepEqual(whole.targets, ["orphans"]);
+      assert.equal(whole.entity_ids, undefined, "all of them");
+      await page.keyboard.press("Escape");
+      await line.locator(".btn", { hasText: "List" }).click();
+      await page.waitForTimeout(200);
+      const row = panel.locator("table tbody tr").first();
+      assert.equal(await row.locator("select").count(), 0, "no retention for an orphan");
+      await row.locator(".btn.danger", { hasText: "Delete history" }).click();
+      await page.waitForTimeout(100);
+      const one = (await sent(page, "storage_manager/preview")).pop();
+      assert.equal(one.entity_ids.length, 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the history says what happened, without zeros", async () => {
+    const { panel, errors, close } = await open("en", "desktop");
+    try {
+      const card = panel.locator(".grid2 .card").nth(1);
+      const txt = await card.textContent();
+      assert.match(txt, /Lean copy set up: /);
+      assert.match(txt, /Lean copy removed: /);
+      assert.doesNotMatch(txt, /\b0 B\b/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("little space, nothing right away: the banner does not promise 0 B", async () => {
+    const { panel, errors, close } = await open("en", "desktop", "&lowspace=1");
+    try {
+      const banner = await panel.locator(".banner").first().textContent();
+      assert.match(banner, /none of it right away/);
+      assert.doesNotMatch(banner, /\b0 B\b/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  for (const viewport of Object.keys(VIEWPORTS)) {
+    test(`a neighbour failed after disabling: hint, history tag, both answers (${viewport})`, async () => {
+      const { page, panel, errors, close } = await open("en", viewport, "&followup=1");
+      try {
+        const banner = panel.locator(".banner.post-disable");
+        assert.match(await banner.textContent(), /Garden hub temperature/);
+        assert.match(await text(panel), /failed afterwards: 1/);
+        await noOverflow(page, "post-disable");
+        await banner.locator(".btn", { hasText: "Enable again" }).click();
+        await page.waitForTimeout(100);
+        assert.deepEqual((await sent(page, "storage_manager/watch_enable")).map((c) => c.watch_id), ["1765000000_example"]);
+        await tab(page, panel, "database");
+        await panel.locator(".banner.post-disable .btn", { hasText: "It's fine" }).click();
+        await page.waitForTimeout(100);
+        assert.equal((await sent(page, "storage_manager/watch_dismiss")).length, 1);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  test("switched-off left-overs open where Home Assistant deletes them", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      await panel.locator("nav.jumpbar .chip", { hasText: "Switched off" }).click();
+      const section = panel.locator("#sec-switched_off");
+      await section.locator(".list-row").first().waitFor();
+      assert.match(await section.textContent(), /holiday_lights|Holiday lights/i, "switched-off things that name it");
+      await noOverflow(page, "switched off");
+      await section.locator(".btn", { hasText: "Open in Home Assistant" }).first().click();
+      assert.match(page.url(), /\/config\/automation\/edit\/1700000000001$/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a kind of sensor links to its recommendations; a what-if chip fills the field", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&unlocked=1");
+    try {
+      await tab(page, panel, "settings");
+      const link = panel.locator(".kind-row button.linklike", { hasText: "See recommendations" }).first();
+      const n = Number((await link.textContent()).match(/\((\d+)\)/)[1]);
+      await link.click();
+      await page.waitForTimeout(300);
+      assert.equal(await panel.locator('.chip[aria-pressed="true"]', { hasText: "With recommendation" }).count(), 1, "only recommendations");
+      assert.equal(await panel.locator("table tbody tr").count(), n);
+      assert.ok(await panel.locator('.facets select[aria-label="Kind of sensor"]').count(), "the kind filter shows and can be cleared");
+
+      await tab(page, panel, "settings");
+      const chip = panel.locator(".whatif button.tag").first();
+      await chip.waitFor();
+      const days = Number((await chip.textContent()).match(/(\d+)/)[1]);
+      const before = (await sent(page, "storage_manager/settings")).length;
+      await chip.click();
+      assert.equal(await panel.locator('input[name="purge_keep_days"]').inputValue(), String(days));
+      assert.equal((await sent(page, "storage_manager/settings")).length, before, "saving stays a step of its own");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the disk breakdown and the add-ons lead where they are looked after", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&supervisor=1");
+    try {
+      await panel.locator(".grid2 .card").first().locator("button.linklike", { hasText: "Home Assistant" }).click();
+      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Database");
+      await tab(page, panel, "overview");
+      await panel.locator(".grid2 .card").first().locator("button.linklike").nth(1).click();
+      await panel.locator("#addons").waitFor();
+      await panel.locator("#addons button.linklike", { hasText: "MariaDB" }).click();
+      assert.match(page.url(), /\/hassio\/addon\/core_mariadb\/info$/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});

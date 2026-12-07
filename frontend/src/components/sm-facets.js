@@ -35,6 +35,8 @@ export class SmFacets extends LightElement {
     const keyOf = (r) => r.integration || r.domain;
     const integrations = [...new Set(all.map(keyOf))].sort();
     const devices = [...new Set(all.filter((r) => !f.integration || keyOf(r) === f.integration).map((r) => r.device).filter(Boolean))].sort((x, y) => x.localeCompare(y, this.lang));
+    // kinds of sensor whose rule recommends something (Settings links here)
+    const kinds = [...new Set(all.map((r) => r.advice?.kind).filter(Boolean))].sort();
     const active = Object.values(f).filter(Boolean).length;
     const open = this.open || active > 0;
     const sel = (key, label, options) => html`<select aria-label=${label} @change=${(e) => set(key, e.target.value)}>
@@ -49,6 +51,7 @@ export class SmFacets extends LightElement {
             ${sel("used", t("facet_used"), ["yes", "no", "dynamic", "disabled"].map((v) => [v, t(`facet_used_${v}`)]))}
             ${sel("defined", t("facet_defined"), ["ui", "yaml", "yaml_no_id", "gone"].map((v) => [v, t(`facet_defined_${v}`)]))}
             ${sel("age", t("facet_age"), [["7", t("facet_age_7")], ["30", t("facet_age_30")], ["180", t("facet_age_180")]])}
+            ${kinds.length ? sel("kind", t("facet_kind"), kinds.map((k) => [k, t(`kind_${k}`)])) : nothing}
           </div>`
         : nothing}
       <div class="facet-bar small">

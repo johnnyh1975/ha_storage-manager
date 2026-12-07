@@ -27,7 +27,7 @@ const READS = new Set([
   "apply_preview", "attribute_template", "backups", "dead_entities", "emergency_plan",
   "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
-  "undo_preview", "unused_statistics", "writers",
+  "switched_off", "undo_preview", "unused_statistics", "writers",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
 // after a lost answer: up to ten minutes to get back (a slow start), half
@@ -63,6 +63,7 @@ const REC_ICONS = {
   system_log_rows: "mdi:text-box-remove-outline",
   debug_logging: "mdi:bug-outline",
   retention: "mdi:calendar-clock",
+  switched_off: "mdi:toggle-switch-off-outline",
 };
 
 // overview recommendations that open a part of the Database tab, prepared
@@ -72,6 +73,7 @@ const REC_JUMPS = {
   orphans: { key: "entities", opts: { view: "all", orphans: true } },
   unused_statistics: { key: "unused" },
   dead_entities: { key: "dead" },
+  switched_off: { key: "switched_off" },
   system_log_events: { key: "events" },
   system_log_rows: { key: "events" },
 };
@@ -94,6 +96,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     _emergency: { state: true },
     _folds: { state: true },
     _dead: { state: true },
+    _switched: { state: true },
+    _okOpen: { state: true },
     _deadSel: { state: true },
     _statsRet: { state: true },
     _statsDraft: { state: true },
@@ -492,6 +496,14 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     this._deadSel = new Set([...(this._deadSel || [])].filter((id) => ids.has(id)));
   }
 
+  async _loadSwitchedOff() {
+    try {
+      this._switched = await this._ws("switched_off");
+    } catch (err) {
+      this._switched = { items: [], bytes: 0 };
+    }
+  }
+
   async _loadBackups() {
     try {
       this._backups = await this._ws("backups");
@@ -507,6 +519,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     if (tab === "database") {
       this._loadUnused();
       this._loadDead();
+      this._loadSwitchedOff();
     }
     if (tab === "settings") this._loadStatsRetention();
     // the explorer asks for the roots on every visit, also when Files is chosen again
@@ -917,25 +930,32 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     const unknownParts = data.reclaimable.unknown || [];
     const lowSpace = 100 - d.percent_used < this._overview.options.low_space_percent;
     const soonFull = fc.days_until_full !== null && fc.days_until_full < this._overview.options.forecast_warning_days;
+    const safe = data.reclaimable.files + data.reclaimable.backups;
+    // growing noticeably: the question is always who writes so much
+    const growing = fc.growth_per_day !== null && fc.growth_per_day > 1024 * 1024;
+    let bannerText;
+    if (!lowSpace) bannerText = t("forecast_banner", { days: Math.round(fc.days_until_full) });
+    else if (data.reclaimable.total > 0)
+      bannerText = t(safe > 0 ? "low_space_banner" : "low_space_banner_nosafe", {
+        free: bytes(d.free, this.lang),
+        reclaim: bytes(data.reclaimable.total, this.lang),
+        safe: bytes(safe, this.lang),
+      });
+    else bannerText = t("low_space_banner_db", { free: bytes(d.free, this.lang) });
     return html`
       ${this._renderEmergency()}
       ${lowSpace || soonFull
         ? html`<div class="banner"><ha-icon icon="mdi:harddisk-remove"></ha-icon>
-            <div class="txt">${!lowSpace
-              ? t("forecast_banner", { days: Math.round(fc.days_until_full) })
-              : data.reclaimable.total > 0
-              ? t("low_space_banner", {
-                  free: bytes(d.free, this.lang),
-                  reclaim: bytes(data.reclaimable.total, this.lang),
-                  safe: bytes(data.reclaimable.files + data.reclaimable.backups, this.lang),
-                })
-              : t("low_space_banner_db", { free: bytes(d.free, this.lang) })}</div>
-            ${data.reclaimable.files + data.reclaimable.backups > 0
+            <div class="txt">${bannerText}</div>
+            ${lowSpace && safe > 0
               ? html`<button class="btn primary" ?disabled=${!!this._working}
                   @click=${() => this._previewAndClean(this._safeTargets())}>${t("safe_cleanup")}</button>`
+              : !lowSpace
+              ? html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`
               : html`<button class="btn" @click=${() => this._setTab("database")}>${t("tab_database")}</button>`}
           </div>`
         : nothing}
+      ${this._renderPostDisable()}
       <div class="card">
         <div class="hero">
           <div>
@@ -950,7 +970,9 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
             <div class="legend">
               ${segments.map((s) => html`<span><i class="dot" style="background:${s.color}"></i>${s.label} ${bytes(s.bytes, this.lang)}</span>`)}
             </div>
-            <p class="muted small" style="margin:10px 0 0">${growth}</p>
+            <p class="muted small" style="margin:10px 0 0">${growth}${growing
+              ? html` <button class="linklike small" @click=${() => this._showWriters()}>${t("growth_causes")} ›</button>`
+              : nothing}</p>
           </div>
         </div>
       </div>
@@ -987,18 +1009,82 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
             ? html`<p class="muted">${t("history_empty")}</p>`
             : history.slice(0, 8).map(
                 (h) => html`<div class="list-row">
-                  <div>${t(`action_${h.action}`)}<div class="muted small">${dateTime(h.time, this.lang)}${h.details?.interrupted_action
+                  <div>${this._historyLabel(h)}${this._postDisableTag(h)}<div class="muted small">${dateTime(h.time, this.lang)}${h.details?.interrupted_action
                     ? ` · ${t(`action_${h.details.interrupted_action}`)}`
                     : ""}${(h.details?.targets || []).length
                     ? ` · ${h.details.targets.map((x) => t(`target_${x}`)).join(", ")}`
                     : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div></div>
                   <div>${this._undoCell(h)}</div>
-                  <div class="num"><b>${bytes(h.freed_bytes, this.lang)}</b></div>
+                  <div class="num">${h.freed_bytes > 0 ? html`<b>${bytes(h.freed_bytes, this.lang)}</b>` : nothing}</div>
                 </div>`
               )}
         </div>
       </div>
     `;
+  }
+
+  /** The history line: what happened, with the entity where it says which. */
+  _historyLabel(h) {
+    const t = this.t;
+    if (h.action === "lean_template" && typeof h.details?.set_up === "boolean") {
+      const id = h.details.entity_id;
+      const name = this.hass.states[id]?.attributes?.friendly_name || id;
+      return t(h.details.set_up ? "action_lean_template_on" : "action_lean_template_off", { name });
+    }
+    return t(`action_${h.action}`);
+  }
+
+  /** Entities a history entry disabled: the post-disable watch that names them. */
+  _watchFor(h) {
+    const ids = h.details?.entities || h.details?.deleted?.dead;
+    if (!Array.isArray(ids) || !ids.length) return undefined;
+    return (this._overview?.data?.post_disable || []).find((w) => w.disabled.some((d) => ids.includes(d.entity_id)));
+  }
+
+  _postDisableTag(h) {
+    if (h.action !== "disable_dead" && h.action !== "cleanup") return nothing;
+    const w = this._watchFor(h);
+    if (!w) return nothing;
+    return html` <span class="tag warn">${this.t("post_disable_tag", { n: w.failed.length })}</span>`;
+  }
+
+  /** Neighbours that failed after disabling dead entities: the hint, with its two answers. */
+  _renderPostDisable() {
+    const watches = this._overview?.data?.post_disable || [];
+    if (!watches.length) return nothing;
+    const t = this.t;
+    const busy = !!this._working;
+    return watches.map(
+      (w) => html`<div class="banner post-disable"><ha-icon icon="mdi:link-variant-off"></ha-icon>
+        <div class="txt">${t("post_disable_text", {
+          integration: w.title,
+          disabled: w.disabled.map((d) => d.name).join(", "),
+          failed: w.failed.map((f) => f.name).join(", "),
+        })}<div class="muted small">${t("post_disable_hint")}</div></div>
+        <button class="btn primary" ?disabled=${busy} @click=${() => this._watchAnswer("watch_enable", w.id)}>${t("post_disable_enable")}</button>
+        <button class="btn" ?disabled=${busy} @click=${() => this._watchAnswer("watch_dismiss", w.id)}>${t("post_disable_dismiss")}</button>
+      </div>`
+    );
+  }
+
+  async _watchAnswer(type, watchId) {
+    this._working = type;
+    try {
+      const res = await this._ws(type, { watch_id: watchId });
+      this._showToast(this.t(type === "watch_enable" ? "dead_enabled_done" : "post_disable_dismissed", { n: res.enabled?.length ?? 0 }));
+      await Promise.all([this._loadOverview(), ...(this._dead ? [this._loadDead()] : [])]);
+    } catch (err) {
+      this._showToast(this._errorText(err));
+    } finally {
+      this._working = null;
+    }
+  }
+
+  /** Who writes so much: the Database tab with the last seven days' writers. */
+  _showWriters() {
+    const now = Date.now() / 1000;
+    this._window.load(now - 7 * 86400, now);
+    return this._goTo("window");
   }
 
   // ------------------------------------------------------------- emergency
@@ -1133,7 +1219,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     const names = data.addon_names || {};
     const rows = [];
     for (const c of tree.children) {
-      rows.push({ label: t(`cat_${c.id}`) !== `cat_${c.id}` ? t(`cat_${c.id}`) : c.label || c.id, bytes: c.used_bytes, color: CATEGORY_COLORS[c.id] });
+      rows.push({ label: t(`cat_${c.id}`) !== `cat_${c.id}` ? t(`cat_${c.id}`) : c.label || c.id, bytes: c.used_bytes, color: CATEGORY_COLORS[c.id], go: this._categoryJump(c.id) });
       if (c.id === "apps_data" && c.children?.length) {
         for (const a of c.children.slice(0, 6)) {
           rows.push({ label: names[a.id] || a.label || a.id, bytes: a.used_bytes, color: CATEGORY_COLORS.apps_data, indent: true });
@@ -1147,10 +1233,43 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         : nothing}`;
   }
 
+  /** Where a category of the disk breakdown is looked after (or nowhere). */
+  _categoryJump(id) {
+    if (id === "backup") return () => this._setTab("backups");
+    if (id === "homeassistant") return () => this._setTab("database");
+    if (id === "media" || id === "share") return () => this._showFolder(id);
+    if (id === "apps_data" || id === "apps_config") return () => this._showAddons();
+    return null;
+  }
+
+  /** The Files tab's folder explorer at /media or /share. */
+  async _showFolder(name) {
+    this._setTab("files");
+    await this.updateComplete;
+    const explorer = this.renderRoot.querySelector("sm-folder-explorer");
+    await explorer?.reload?.();
+    const root = (this._folders?.roots || []).find((r) => r.path.endsWith(`/${name}`));
+    if (root && explorer && this._folder?.root !== root.path) {
+      if (root.scanned_at) {
+        try {
+          this._folder = await this._ws("folder_browse", { root: root.path, path: root.path });
+        } catch (err) {
+          this._showToast(this._errorText(err));
+        }
+      } else {
+        explorer._scanFolder(root.path);
+      }
+    }
+    await this.updateComplete;
+    this.renderRoot.getElementById?.("explorer")?.scrollIntoView({ block: "start" });
+  }
+
   _bars(rows, total) {
     return rows.map(
       (r) => html`<div style="margin:8px 0 ${r.indent ? "6px 18px" : "10px"}">
-        <div class="row small"><span>${r.label}</span><span class="spacer"></span><span class="muted">${bytes(r.bytes, this.lang)}</span></div>
+        <div class="row small">${r.go
+          ? html`<button class="linklike" @click=${r.go}>${r.label} ›</button>`
+          : html`<span>${r.label}</span>`}<span class="spacer"></span><span class="muted">${bytes(r.bytes, this.lang)}</span></div>
         <div class="bar"><div style="width:${Math.max((r.bytes / total) * 100, 0.5)}%;background:${r.color || "var(--sm-c1)"}"></div></div>
       </div>`
     );
@@ -1195,8 +1314,10 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         <div class="row" style="margin-top:12px">
           <button class="btn" @click=${() => this._navigate(`/config/integrations/integration/${DOMAIN}`)}>${t("options")}</button>
           <span class="spacer"></span>
-          <button class="btn primary danger" ?disabled=${!summary.deletable_count || !!this._working}
-            @click=${() => this._previewAndClean(["backups"])}>${t("bk_apply")}</button>
+          ${summary.rotation_enabled
+            ? html`<button class="btn primary danger" ?disabled=${!summary.deletable_count || !!this._working}
+                @click=${() => this._previewAndClean(["backups"])}>${t("bk_apply")}</button>`
+            : html`<button class="btn primary" @click=${() => this._navigate(`/config/integrations/integration/${DOMAIN}`)}>${t("bk_rotation_enable")}</button>`}
         </div>
       </div>
       <div class="card">
@@ -1302,7 +1423,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         ${a.measured ? html`<span class="muted small">${t("addons_total", { bytes: bytes(a.total, this.lang), n: a.items.length })}</span>` : nothing}</h2>
       <p class="muted small" style="margin-top:0">${a.measured ? t("addons_hint") : t("addons_unmeasured")}</p>
       ${a.stopped_bytes ? html`<p class="small">${t("addons_stopped", { bytes: bytes(a.stopped_bytes, this.lang) })}</p>` : nothing}
-      ${a.items.map((x) => row(x, x.name, x.state !== "started"
+      ${a.items.map((x) => row(x, html`<button class="linklike" @click=${() => this._navigate(`/hassio/addon/${x.slug}/info`)}>${x.name}</button>`, x.state !== "started"
         ? html` <span class="tag">${t(x.state === "stopped" ? "addons_state_stopped" : "addons_state_other", { state: x.state })}</span>`
         : nothing))}
       ${a.leftovers.length

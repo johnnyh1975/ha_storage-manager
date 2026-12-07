@@ -13,7 +13,7 @@ export const TIER_DAYS = { "7": 7, "3": 3, "1": 1, drop: 0, excluded: 0 };
 const ENGINES = { sqlite: "SQLite", mysql: "MariaDB/MySQL", postgresql: "PostgreSQL" };
 const PAGE = 150;
 // sections of the Database tab that fold; open by default: none of them
-export const FOLDS = ["health", "dead", "unused", "events"];
+export const FOLDS = ["health", "dead", "switched_off", "unused", "events"];
 const FOLD_KEY = "storage_manager.folds";
 
 /** "every 2 s" / "every 5 min" / "12× per day" from rows in the last 24 h. */
@@ -169,6 +169,8 @@ export const DatabaseSection = (Base) =>
       if (ent?.analysis_at) items.push({ key: "inbox", label: t("jump_inbox"), n: (ent.inbox || []).length });
       const d = this._dead;
       if (d && (d.items.length || d.disabled.length)) items.push({ key: "dead", label: t("jump_dead"), n: d.items.length || null });
+      const so = this._switched;
+      if (so?.items.length) items.push({ key: "switched_off", label: t("jump_switched_off"), n: so.items.length });
       const u = this._unused;
       if (u && (u.items.length || u.off.length)) items.push({ key: "unused", label: t("jump_unused"), n: u.items.length || null });
       if ((ent?.event_types || []).length) items.push({ key: "events", label: t("jump_events"), n: ent.event_types.length });
@@ -210,13 +212,14 @@ export const DatabaseSection = (Base) =>
     }
 
     /** Open the Database tab at a section; with ``view`` the entity list is prepared (drill-down). */
-    async _goTo(key, { view, orphans, sort, facets } = {}) {
+    async _goTo(key, { view, orphans, sort, facets, advice } = {}) {
       if (this._tab !== "database") this._setTab("database");
       if (FOLDS.includes(key)) this._setFold(key, true, false);
       if (view) {
         this._resetFilters();
         this._view = view;
         if (orphans) this._onlyOrphans = true;
+        if (advice) this._onlyAdvice = true;
         if (facets) this._facets = facets;
         if (sort) this._sort = sort;
       }
@@ -307,6 +310,7 @@ export const DatabaseSection = (Base) =>
           </div>
           ${this._renderEffect(ent)}
         </div>
+        ${this._renderPostDisable()}
         ${this._renderJumpBar(ent)}
         ${this._window.renderResult()}
         ${this._renderDbHealth()}
@@ -316,7 +320,7 @@ export const DatabaseSection = (Base) =>
           : !ent.analysis_at
           ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
           : this._renderInbox(ent)}
-        ${this._renderDead()} ${this._renderUnused()} ${this._renderEvents(ent)}
+        ${this._renderDead()} ${this._renderSwitchedOff()} ${this._renderUnused()} ${this._renderEvents(ent)}
         ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
         ${this._renderDetailSheet()}
       `;
@@ -472,6 +476,35 @@ export const DatabaseSection = (Base) =>
       } finally {
         this._working = null;
       }
+    }
+
+    // --------------------------------------------- switched-off left-overs
+
+    _renderSwitchedOff() {
+      const t = this.t;
+      const so = this._switched;
+      if (!so?.items.length) return nothing;
+      return this._section(
+        "switched_off",
+        {
+          title: t("switched_off_title_n", { n: so.items.length }),
+          meta: so.bytes ? html`<span class="muted small">${bytes(so.bytes, this.lang)}</span>` : nothing,
+          fold: true,
+        },
+        () => html`
+        <p class="muted small" style="margin-top:0">${t("switched_off_hint")}</p>
+        ${so.items.map(
+          (i) => html`<div class="list-row">
+            <div>${i.name} <span class="tag">${t(`switched_off_kind_${i.kind}`)}</span>
+              <div class="muted small">${i.entity_id} · ${t(i.disabled ? "switched_off_disabled" : "switched_off_off", { date: dateTime(i.since, this.lang) })}</div>
+              ${i.inactive?.length ? html`<div class="small">${t("detail_inactive", { names: this._inactiveNames(i) })}</div>` : nothing}
+            </div>
+            <div class="num">${i.bytes ? bytes(i.bytes, this.lang) : nothing}</div>
+            <div><button class="btn" @click=${() => this._navigate(i.path)}>${t("switched_off_open")}</button></div>
+          </div>`
+        )}
+        <p class="muted small">${t("switched_off_after")}</p>`
+      );
     }
 
     // ------------------------------------------------ unused statistics
@@ -759,7 +792,9 @@ export const DatabaseSection = (Base) =>
           <div class="muted small">${t(`kind_${k.kind}_desc`)}</div>
           <div class="muted small">${k.entities
             ? t(k.saving ? "kind_stats" : "kind_stats_nosave", { n: number(k.entities, this.lang), bytes: bytes(k.bytes, this.lang), saving: bytes(k.saving, this.lang) })
-            : t("kind_none")}</div>
+            : t("kind_none")}${this._kindRecs(k.kind)
+            ? html` <button class="linklike small" @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) })} ›</button>`
+            : nothing}</div>
           <label class="small kind-auto">
             <input type="checkbox" .checked=${!!k.auto && k.value !== "off"}
               ?disabled=${!!this._working || k.value === "off"}
@@ -778,6 +813,11 @@ export const DatabaseSection = (Base) =>
           </select>
         </div>
       </div>`;
+    }
+
+    /** Open recommendations a kind's rule makes (the list filtered on it shows them). */
+    _kindRecs(kind) {
+      return (this._entities?.rows || []).filter((r) => r.advice?.action && r.advice.kind === kind).length;
     }
 
     _setKind(kind, value) {
@@ -952,11 +992,28 @@ export const DatabaseSection = (Base) =>
 
     _renderTop(ent) {
       const t = this.t;
-      const rows = ent.rows.filter((r) => r.top || this._draft.has(r.entity_id));
+      // orphaned entities are one line here, not a row each: they have no
+      // retention to set, only their history to delete
+      const top = ent.rows.filter((r) => r.top || this._draft.has(r.entity_id));
+      const rows = top.filter((r) => !r.orphan);
+      const orphans = ent.rows.filter((r) => r.orphan);
+      const orphanBytes = orphans.reduce((a, r) => a + (r.est_bytes || 0), 0);
       const max = rows.reduce((m, r) => Math.max(m, r.est_bytes), 1);
       const share = ent.total_bytes ? 1 - ent.rest_bytes / ent.total_bytes : 0;
       return html`
-        <p class="muted small" style="margin-top:0">${t("top_hint", { n: rows.length, share: percent(share, this.lang) })}</p>
+        <p class="muted small" style="margin-top:0">${t("top_hint", { n: top.length, share: percent(share, this.lang) })}</p>
+        ${orphans.length
+          ? html`<div class="list-row orphan-line">
+              <div>${t("top_orphans", { n: number(orphans.length, this.lang) })}
+                <div class="muted small">${t("top_orphans_hint")}</div></div>
+              <div class="num"><b>${bytes(orphanBytes, this.lang)}</b></div>
+              <div class="row">
+                <button class="btn" @click=${() => this._goTo("entities", { view: "all", orphans: true })}>${t("rec_show_list")}</button>
+                <button class="btn danger" ?disabled=${!!this._working}
+                  @click=${() => this._previewAndClean(["orphans"])}>${t("orphan_delete")}</button>
+              </div>
+            </div>`
+          : nothing}
         ${this._table(rows, max)}
         ${ent.rest_count
           ? html`<div class="restline">
@@ -1054,6 +1111,7 @@ export const DatabaseSection = (Base) =>
         if (this._onlyAdvice && !r.advice?.action) return false;
         const f = this._facets || {};
         if (f.integration && (r.integration || r.domain) !== f.integration) return false;
+        if (f.kind && r.advice?.kind !== f.kind) return false;
         if (f.device && (r.device || "") !== f.device) return false;
         // "disabled": disabled in Home Assistant, but something switched on still names it
         if (f.used === "disabled" ? !(r.disabled && r.used === "yes") : f.used && r.used !== f.used) return false;
@@ -1179,7 +1237,10 @@ export const DatabaseSection = (Base) =>
         <td class="c-size num">${bytes(r.est_bytes, this.lang)}
           <div class="sizebar" style="width:${Math.max((r.est_bytes / max) * 100, 1)}%"></div></td>
         <td class="c-rate num">${rate(r.rows_24h, t, this.lang)}</td>
-        <td class="c-tier">${this._tierSelect(r, (v) => this._setValue([r], v))}</td>
+        <td class="c-tier">${r.orphan
+          ? html`<button class="btn danger" ?disabled=${!!this._working}
+              @click=${() => this._previewAndClean(["orphans"], { entity_ids: [r.entity_id] })}>${t("orphan_delete")}</button>`
+          : this._tierSelect(r, (v) => this._setValue([r], v))}</td>
       </tr>`;
     }
 
@@ -1338,9 +1399,16 @@ export const DatabaseSection = (Base) =>
         ${mine
           ? html`<b>${t(mine.bytes <= 0 ? "whatif_less" : "whatif_more", { days: chosen, bytes: bytes(Math.abs(mine.bytes), this.lang) })}</b>`
           : nothing}
-        <span class="chips">${chips.map((r) => html`<span class="tag">${t("days", { n: r.days })}: ${fmt(r)}</span>`)}</span>
+        <span class="chips">${chips.map((r) => html`<button class="tag tagbtn" ?disabled=${"purge_keep_days" in locked}
+          title=${t("whatif_pick")} @click=${() => this._pickKeepDays(st, r.days)}>${t("days", { n: r.days })}: ${fmt(r)}</button>`)}</span>
         <span class="muted small">${t("whatif_hint", { days: current })}</span>
       </div>`;
+    }
+
+    /** A what-if chip sets the field; saving stays a step of its own. */
+    _pickKeepDays(st, days) {
+      st.settings = { ...st.settings, purge_keep_days: days };
+      this._settingsDraft = { ...st };
     }
 
     async _saveSettings(confirmed = false) {

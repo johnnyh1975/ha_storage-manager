@@ -89,7 +89,7 @@ export class SmFolderExplorer extends LightElement {
     if (!roots.length) return nothing;
     const f = this.folder;
     const busy = !!this.busy;
-    return html`<div class="card">
+    return html`<div class="card" id="explorer">
       <h2 class="wrap">${t("explorer_title")}</h2>
       <p class="muted small" style="margin-top:0">${t("explorer_hint")}</p>
       <div class="explorer-roots">${roots.map(
