@@ -274,3 +274,52 @@ async def test_unknown_is_not_zero(hass: HomeAssistant) -> None:
     state = hass.states.get(sensor)
     assert state.attributes["complete"] is True
     assert state.attributes["orphans"] == 0
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_problem_sensor_and_open_recommendations(hass: HomeAssistant) -> None:
+    """The problem sensor names what needs a look; the counter counts suggestions."""
+    from custom_components.storage_manager import health as health_mod  # noqa: PLC0415
+
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    problem = "binary_sensor.storage_manager_problem"
+    counter = "sensor.storage_manager_open_recommendations"
+    roomy = {"total": 100, "used": 50, "free": 50}
+    with patch.object(disk_mod, "local_disk_usage", return_value=roomy):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    assert hass.states.get(problem).state == "off"
+    assert hass.states.get(problem).attributes["problems"] == []
+    assert hass.states.get(counter).state == str(len(coordinator.data["open_recommendations"]))
+
+    no_backup = {
+        "recurrence": "never",
+        "last_attempted": None,
+        "last_completed": None,
+        "include_database": True,
+        "agent_ids": [],
+        "protected": {},
+        "local_ids": ["backup.local"],
+        "agent_errors": [],
+        "backups": [],
+    }
+    coordinator.store.data.integrity = {"result": "corrupt", "at": 1, "details": []}
+    full = {"total": 100, "used": 95, "free": 5}
+    with (
+        patch.object(health_mod, "async_backup_info", AsyncMock(return_value=no_backup)),
+        patch.object(disk_mod, "local_disk_usage", return_value=full),
+    ):
+        coordinator.invalidate("backup_info")
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    state = hass.states.get(problem)
+    assert state.state == "on"
+    assert state.attributes["problems"] == ["low_space", "backups", "database_damaged"]
+
+    # an automation reads the number of suggestions and which they are
+    coordinator.data["open_recommendations"] = ["files", "orphans"]
+    coordinator.async_update_listeners()
+    state = hass.states.get(counter)
+    assert state.state == "2"
+    assert state.attributes["recommendations"] == ["files", "orphans"]

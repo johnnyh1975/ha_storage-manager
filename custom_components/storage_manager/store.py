@@ -93,6 +93,8 @@ class ManagerData:
     # lean template copies set up from the panel: original entity_id ->
     # {"attributes", "blocks", "entity_ids", "created", "excluded_by_us"}
     lean_templates: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # neighbours watched after disabling dead entities (see watch.py)
+    post_disable: list[dict[str, Any]] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ManagerData:
@@ -160,6 +162,13 @@ class ManagerData:
                 if isinstance(data.get("lean_templates"), dict)
                 else {}
             ),
+            post_disable=[
+                w
+                for w in data.get("post_disable") or []
+                if isinstance(w, dict)
+                and {"id", "at", "disabled", "watched", "flagged"} <= set(w)
+                and isinstance(w["watched"], dict)
+            ],
             stats_limits_applied=(
                 [_months(v) for v in data["stats_limits_applied"]]
                 if isinstance(data.get("stats_limits_applied"), list)
@@ -200,6 +209,7 @@ class ManagerData:
             "running": self.running,
             "undo_meta": self.undo_meta,
             "lean_templates": self.lean_templates,
+            "post_disable": self.post_disable,
         }
 
 

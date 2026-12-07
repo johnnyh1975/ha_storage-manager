@@ -96,6 +96,8 @@ ISSUE_PACKAGES: Final = "packages_missing"
 ISSUE_HEAVY_WRITERS: Final = "heavy_writers"
 ISSUE_DATABASE_DAMAGED: Final = "database_damaged"
 ISSUE_SCHEMA: Final = "schema_unknown"
+# one issue per watch: f"{ISSUE_POST_DISABLE}_{watch id}"
+ISSUE_POST_DISABLE: Final = "post_disable"
 
 PACKAGE_NAME: Final = "storage_manager"
 PACKAGE_FILE: Final = "storage_manager.yaml"

@@ -29,9 +29,13 @@
     "is_hassio",
     "lean_templates",
     "logging",
+    "open_recommendations",
+    "post_disable",
+    "problems",
     "reclaimable",
     "recorder",
     "retention_potential",
+    "switched_off",
     "system_log",
     "unused_statistics",
     "updated_at"
@@ -215,6 +219,9 @@
       "request_id": "optional"
     },
     "storage_manager/subscribe": {},
+    "storage_manager/switched_off": {
+      "request_id": "optional"
+    },
     "storage_manager/undo": {
       "request_id": "optional",
       "undo_id": "required"
@@ -225,6 +232,14 @@
     },
     "storage_manager/unused_statistics": {
       "request_id": "optional"
+    },
+    "storage_manager/watch_dismiss": {
+      "request_id": "optional",
+      "watch_id": "required"
+    },
+    "storage_manager/watch_enable": {
+      "request_id": "optional",
+      "watch_id": "required"
     },
     "storage_manager/writers": {
       "end": "required",

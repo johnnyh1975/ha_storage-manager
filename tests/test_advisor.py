@@ -560,6 +560,9 @@ async def test_kind_rules_and_overview(hass: HomeAssistant, hass_ws_client) -> N
         kinds = {k["kind"]: k for k in rows["kinds"]}
         assert kinds["noise"]["entities"] >= 1
         assert "sensor.kitchen_rssi" in [a["entity_id"] for a in rows["inbox"]]
+        # each recommendation names the kind of sensor whose rule made it
+        row = next(r for r in rows["rows"] if r["entity_id"] == "sensor.kitchen_rssi")
+        assert row["advice"]["kind"] == "noise"
 
         coordinator.advice._potential_key = None  # computed before the thresholds were patched
         await coordinator.async_refresh()
