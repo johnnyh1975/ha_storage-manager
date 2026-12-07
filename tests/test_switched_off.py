@@ -144,9 +144,19 @@ async def test_turned_off_today_is_not_old(hass: HomeAssistant) -> None:
     """An automation that last ran long ago but was turned off today waits 30 days."""
     coordinator, ids, usage = await _setup(hass)
     now = time.time()
+    # never run and turned off: only when Storage Manager first saw it off counts
+    never = (
+        er.async_get(hass)
+        .async_get_or_create(
+            "automation", "automation", "never_ran", suggested_object_id="never_ran"
+        )
+        .entity_id
+    )
+    hass.states.async_set(never, "off", {"last_triggered": None})
     with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
         listed = await coordinator.async_switched_off()
     assert ids["auto_off"] not in [i["entity_id"] for i in listed["items"]]
+    assert never not in [i["entity_id"] for i in listed["items"]]
     assert coordinator.store.data.seen_off[ids["auto_off"]] <= now
 
 

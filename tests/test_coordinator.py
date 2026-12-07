@@ -304,6 +304,27 @@ async def test_problem_sensor_and_open_recommendations(hass: HomeAssistant) -> N
         "agent_errors": [],
         "backups": [],
     }
+    # a warning (no schedule) is not a problem; no backup with the database is
+    fresh = dict(
+        no_backup,
+        backups=[
+            {
+                "date": dt_util.utcnow().isoformat(),
+                "size": 10,
+                "database_included": True,
+                "agents": {"backup.local": False},
+                "failed_agent_ids": [],
+                "automatic": False,
+            }
+        ],
+    )
+    with (
+        patch.object(health_mod, "async_backup_info", AsyncMock(return_value=fresh)),
+        patch.object(disk_mod, "local_disk_usage", return_value=roomy),
+    ):
+        coordinator.invalidate("backup_info")
+        await coordinator.async_refresh()
+    assert coordinator.data["problems"] == []
     coordinator.store.data.integrity = {"result": "corrupt", "at": 1, "details": []}
     full = {"total": 100, "used": 95, "free": 5}
     with (
