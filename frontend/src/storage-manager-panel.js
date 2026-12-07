@@ -980,7 +980,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       <div class="card">
         <h2 class="wrap">${t("reclaim_title")}<span class="spacer"></span>
           ${data.reclaimable.total > 0
-            ? html`<span class="muted small">${t("reclaim_total", {
+            ? html`<span class="muted small">${t(safe > 0 ? "reclaim_total" : "reclaim_total_nosafe", {
                 bytes: bytes(data.reclaimable.total, this.lang),
                 safe: bytes(data.reclaimable.files + data.reclaimable.backups, this.lang),
               })}</span>`

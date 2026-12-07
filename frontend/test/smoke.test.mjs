@@ -943,6 +943,9 @@ describe("statistics lead to actions (1.9)", () => {
       const banner = await panel.locator(".banner").first().textContent();
       assert.match(banner, /none of it right away/);
       assert.doesNotMatch(banner, /\b0 B\b/);
+      const head = await panel.locator(".card h2.wrap").first().textContent();
+      assert.match(head, /Reclaimable: /);
+      assert.doesNotMatch(head, /\b0 B\b/, "the card's total either");
       assert.deepEqual(errors, []);
     } finally {
       await close();

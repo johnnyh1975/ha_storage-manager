@@ -21,6 +21,7 @@ export const nl = {
   growth_ok: "Groeit {growth}/dag.",
   reclaim_title: "Grootste besparingen",
   reclaim_total: "Terug te winnen: {bytes}, waarvan {safe} meteen met Veilig opruimen",
+  reclaim_total_nosafe: "Terug te winnen: {bytes}",
   reclaim_none: "Op dit moment valt er niets op te ruimen. Goed bijgehouden!",
   value_unavailable: "n.b.",
   reclaim_unknown: "Nog niet bekend: {parts}.",

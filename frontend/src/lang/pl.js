@@ -23,6 +23,7 @@ export const pl = {
   growth_ok: "Wzrost {growth}/dzień.",
   reclaim_title: "Największe oszczędności",
   reclaim_total: "Do odzyskania: {bytes}, z czego {safe} od razu dzięki bezpiecznemu czyszczeniu",
+  reclaim_total_nosafe: "Do odzyskania: {bytes}",
   reclaim_none: "Teraz nie ma nic wartego czyszczenia. Dobrze utrzymane!",
   value_unavailable: "b.d.",
   reclaim_unknown: "Jeszcze nieznane: {parts}.",

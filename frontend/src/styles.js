@@ -661,6 +661,13 @@ export const styles = css`
   .check.error ha-icon { color: var(--error-color, #db4437); }
   .check.info ha-icon, .check.unknown ha-icon { color: var(--secondary-text-color); }
   .check .btn { flex: none; }
+  /* on a phone the action goes under the text, which keeps its width */
+  @media (max-width: 600px) {
+    .check { flex-wrap: wrap; }
+    .check .txt { flex-basis: calc(100% - 34px); }
+    .check > .btn { margin-left: 34px; }
+  }
+  ul.writers li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; }
   .progress-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
   .progress { flex: 1; min-width: 120px; height: 6px; border-radius: 3px; background: var(--divider-color); overflow: hidden; }
   .progress > div { height: 100%; background: var(--primary-color); transition: width 0.4s ease; }

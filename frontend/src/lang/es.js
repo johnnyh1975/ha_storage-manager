@@ -21,6 +21,7 @@ export const es = {
   growth_ok: "Crece {growth}/día.",
   reclaim_title: "Mayores ahorros",
   reclaim_total: "Recuperable: {bytes}, de ello {safe} al instante con la limpieza segura",
+  reclaim_total_nosafe: "Recuperable: {bytes}",
   reclaim_none: "Ahora mismo no hay nada que merezca limpiarse. ¡Bien cuidado!",
   value_unavailable: "n/d",
   reclaim_unknown: "Aún sin conocer: {parts}.",
