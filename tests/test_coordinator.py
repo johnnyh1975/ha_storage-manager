@@ -323,3 +323,26 @@ async def test_problem_sensor_and_open_recommendations(hass: HomeAssistant) -> N
     state = hass.states.get(counter)
     assert state.state == "2"
     assert state.attributes["recommendations"] == ["files", "orphans"]
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_backup_changes_are_read_at_once(hass: HomeAssistant) -> None:
+    """A backup entity changes: backups and their checks are read again, not after an hour."""
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    reg = er.async_get(hass)
+    backup_sensor = reg.async_get_or_create("sensor", "backup", "last_ok").entity_id
+    other = reg.async_get_or_create("sensor", "other", "x").entity_id
+    with (
+        patch.object(coordinator, "invalidate") as invalidate,
+        patch.object(coordinator, "async_request_refresh", AsyncMock()) as refresh,
+    ):
+        hass.states.async_set(other, "1")
+        await hass.async_block_till_done()
+        invalidate.assert_not_called()
+        hass.states.async_set(backup_sensor, "2026-12-07T21:00:00+00:00")
+        await hass.async_block_till_done()
+    invalidate.assert_called_once_with("backups", "backup_info", "health")
+    refresh.assert_awaited_once()

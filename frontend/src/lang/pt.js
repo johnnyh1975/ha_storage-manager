@@ -884,7 +884,7 @@ export const pt = {
   busy_watch_enable: "A reativar entidades",
   busy_watch_dismiss: "A fechar o aviso",
   writer_handle: "Ajustar",
-  checks_more: "Sem problemas: mais {n} verificações",
+  checks_more: "Mais verificações sem problemas: {n}",
   backup_now: "Fazer cópia agora",
   backup_now_body: "O Home Assistant cria agora uma cópia com as definições das cópias automáticas (conteúdo e localizações). Demora alguns minutos e precisa temporariamente do espaço de uma cópia.",
   backup_now_started: "Cópia iniciada. Aparece em Definições → Sistema → Cópias de segurança.",

@@ -883,7 +883,7 @@ export const nl = {
   busy_watch_enable: "Entiteiten worden weer ingeschakeld",
   busy_watch_dismiss: "Melding wordt gesloten",
   writer_handle: "Aanpassen",
-  checks_more: "Zonder bevindingen: nog {n} controles",
+  checks_more: "Meer controles zonder bevindingen: {n}",
   backup_now: "Nu back-up maken",
   backup_now_body: "Home Assistant maakt nu een back-up met de instellingen van de automatische back-ups (inhoud en locaties). Dat duurt een paar minuten en vraagt tijdelijk de ruimte van een back-up.",
   backup_now_started: "Back-up gestart. Die verschijnt onder Instellingen → Systeem → Back-ups.",

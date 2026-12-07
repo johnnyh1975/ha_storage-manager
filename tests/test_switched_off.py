@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.storage_manager import switched_off
 from custom_components.storage_manager.const import DOMAIN
@@ -35,9 +36,12 @@ async def _setup(hass: HomeAssistant):
     reg = er.async_get(hass)
     user = er.RegistryEntryDisabler.USER
 
-    def add(domain: str, platform: str, key: str, disabled=None) -> str:
+    helper_entry = MockConfigEntry(domain="template", title="Tpl")
+    helper_entry.add_to_hass(hass)
+
+    def add(domain: str, platform: str, key: str, disabled=None, config_entry=None) -> str:
         entity_id = reg.async_get_or_create(
-            domain, platform, key, suggested_object_id=key
+            domain, platform, key, suggested_object_id=key, config_entry=config_entry
         ).entity_id
         if disabled is not None:
             reg.async_update_entity(entity_id, disabled_by=disabled)
@@ -50,7 +54,13 @@ async def _setup(hass: HomeAssistant):
         "auto_on": add("automation", "automation", "lights"),
         "script": add("script", "script", "unused_script", user),
         "scene_int": add("scene", "scene", "by_integration", er.RegistryEntryDisabler.INTEGRATION),
-        "template": add("sensor", "template", "tpl_helper", er.RegistryEntryDisabler.CONFIG_ENTRY),
+        "template": add(
+            "sensor", "template", "tpl_helper", er.RegistryEntryDisabler.CONFIG_ENTRY, helper_entry
+        ),
+        # the same platform in YAML: not deleted on the helpers page
+        "template_yaml": add("sensor", "template", "tpl_yaml", user),
+        # a dead entity Storage Manager disabled: listed with the dead ones
+        "ours": add("input_text", "input_text", "dead_text", user),
         "device": add("sensor", "hue", "lamp_power", user),
         "used": add("input_number", "input_number", "setpoint", user),
     }
@@ -64,6 +74,7 @@ async def _setup(hass: HomeAssistant):
         ids["auto_recent"], "off", {"last_triggered": (later - timedelta(days=5)).isoformat()}
     )
     hass.states.async_set(ids["auto_on"], "on", {"last_triggered": None})
+    coordinator.store.data.disabled_dead[ids["ours"]] = dt_util.utcnow().isoformat()
     coordinator.store.data.analysis = {
         "generated_at": time.time(),
         "entities": {ids["auto_off"]: {"est_bytes": 3000}, ids["helper"]: {"est_bytes": 100}},
@@ -120,6 +131,23 @@ async def test_left_overs_are_listed(hass: HomeAssistant, hass_ws_client) -> Non
         client = await hass_ws_client(hass)
         msg = await _ws(client, {"type": f"{DOMAIN}/switched_off"})
         assert len(msg["result"]["items"]) == 4
+
+    # when it was first seen off is kept; turned on again, it is forgotten
+    assert set(coordinator.store.data.seen_off) == {ids["auto_off"], ids["auto_recent"]}
+    hass.states.async_set(ids["auto_recent"], "on")
+    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
+        await coordinator.async_switched_off()
+    assert set(coordinator.store.data.seen_off) == {ids["auto_off"]}
+
+
+async def test_turned_off_today_is_not_old(hass: HomeAssistant) -> None:
+    """An automation that last ran long ago but was turned off today waits 30 days."""
+    coordinator, ids, usage = await _setup(hass)
+    now = time.time()
+    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
+        listed = await coordinator.async_switched_off()
+    assert ids["auto_off"] not in [i["entity_id"] for i in listed["items"]]
+    assert coordinator.store.data.seen_off[ids["auto_off"]] <= now
 
 
 async def test_nothing_before_a_month(hass: HomeAssistant) -> None:

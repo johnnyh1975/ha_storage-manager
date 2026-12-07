@@ -885,7 +885,7 @@ export const pl = {
   busy_watch_enable: "Ponowne włączanie encji",
   busy_watch_dismiss: "Zamykanie wskazówki",
   writer_handle: "Dostosuj",
-  checks_more: "Bez uwag, pozostałe sprawdzenia: {n}",
+  checks_more: "Pozostałe sprawdzenia bez uwag: {n}",
   backup_now: "Utwórz kopię teraz",
   backup_now_body: "Home Assistant utworzy teraz kopię z ustawieniami automatycznych kopii (zawartość i lokalizacje). Trwa to kilka minut i chwilowo wymaga miejsca na jedną kopię.",
   backup_now_started: "Kopia uruchomiona. Pojawi się w Ustawienia → System → Kopie zapasowe.",

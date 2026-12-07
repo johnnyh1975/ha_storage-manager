@@ -2,7 +2,9 @@
 
 Disabling an entity can take something with it that shares the device or
 the connection. For a while after the action Storage Manager watches the
-other entities of the same config entry that were working at that moment.
+other entities of the same device (and the devices connected through it)
+that were working at that moment; for an entity without a device, those of
+its config entry, unless that entry is a hub with many entities.
 It reports one that went down within a day of the action, has had no valid
 value since and has been down for hours, as a hint (not proof) with a way
 to enable the entities again.
@@ -16,8 +18,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 import time
 from typing import TYPE_CHECKING, Any
+import uuid
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
@@ -29,6 +33,12 @@ WATCH_DAYS = 14  # how long after the action a failure is reported
 DOWN_WITHIN = 24 * 3600  # it must go down within this time after the action
 DOWN_FOR = 3 * 3600  # and stay down this long (a short dropout does not count)
 NAMES_MAX = 8
+# an entity without a device in an entry with more than this many entities
+# (a hub: MQTT, Zigbee) has no neighbours worth watching: a battery that dies
+# somewhere would be reported as caused by the action
+ENTRY_MAX = 50
+# no value: down; at the start only entities with a value are watched
+DOWN = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 
 def evaluate(
@@ -48,7 +58,7 @@ def evaluate(
         if current is None:
             continue  # removed since: nothing to report about it
         state, changed = current
-        if state == STATE_UNAVAILABLE:
+        if state in DOWN:
             watched[entity_id] = float(since) if since is not None else max(float(changed), at)
         else:
             watched[entity_id] = None
@@ -61,8 +71,12 @@ def evaluate(
 
 
 def expired(watch: dict[str, Any], now: float) -> bool:
-    """The watch ended: it reports nothing after WATCH_DAYS."""
-    return now - float(watch["at"]) > WATCH_DAYS * 86400
+    """The watch ended: nothing new after WATCH_DAYS.
+
+    A hint that is still open stays until it is answered or the neighbour
+    works again: it would otherwise vanish with the entities still disabled.
+    """
+    return now - float(watch["at"]) > WATCH_DAYS * 86400 and not watch.get("flagged")
 
 
 class PostDisableWatch:
@@ -77,44 +91,79 @@ class PostDisableWatch:
         """The running watches (stored)."""
         return self._c.store.data.post_disable
 
+    def _neighbours(
+        self, entry: er.RegistryEntry
+    ) -> tuple[str, str, list[er.RegistryEntry]] | None:
+        """(group key, title, candidates) for one entity about to be disabled."""
+        hass = self._c.hass
+        ent_reg = er.async_get(hass)
+        if entry.device_id:
+            dev_reg = dr.async_get(hass)
+            device = dev_reg.async_get(entry.device_id)
+            # a mapping by id in older Home Assistant versions, a collection since
+            items: Any = dev_reg.devices
+            known = items.values() if isinstance(items, Mapping) else items
+            devices = {entry.device_id} | {
+                d.id for d in list(known) if getattr(d, "via_device_id", None) == entry.device_id
+            }
+            found = [e for d in devices for e in er.async_entries_for_device(ent_reg, d)]
+            title = (device.name_by_user or device.name) if device else None
+            return f"device:{entry.device_id}", str(title or entry.device_id), found
+        if not entry.config_entry_id:
+            return None
+        found = er.async_entries_for_config_entry(ent_reg, entry.config_entry_id)
+        if len(found) > ENTRY_MAX:
+            return None
+        config_entry = hass.config_entries.async_get_entry(entry.config_entry_id)
+        title = config_entry.title if config_entry else entry.config_entry_id
+        return f"entry:{entry.config_entry_id}", str(title), found
+
     def start(self, entity_ids: Iterable[str]) -> list[str]:
-        """Before disabling: note the working neighbours per config entry.
+        """Before disabling: note the working neighbours per device (or entry).
 
         Called with the entities about to be disabled; returns the ids of the
-        watches started (none for entities without a config entry).
+        watches started.
         """
         hass = self._c.hass
         ent_reg = er.async_get(hass)
         wanted = set(entity_ids)
-        by_entry: dict[str, list[str]] = {}
+        groups: dict[str, dict[str, Any]] = {}
         for entity_id in sorted(wanted):
             entry = ent_reg.async_get(entity_id)
-            if entry is not None and entry.config_entry_id and entry.disabled_by is None:
-                by_entry.setdefault(entry.config_entry_id, []).append(entity_id)
+            if entry is None or entry.disabled_by is not None:
+                continue
+            found = self._neighbours(entry)
+            if found is None:
+                continue
+            key, title, candidates = found
+            group = groups.setdefault(key, {"title": title, "disabled": [], "candidates": {}})
+            group["disabled"].append(entity_id)
+            for neighbour in candidates:
+                group["candidates"][neighbour.entity_id] = neighbour
         now = time.time()
         started = []
-        for entry_id, disabled in by_entry.items():
+        for key, group in groups.items():
             watched: dict[str, float | None] = {}
-            for neighbour in er.async_entries_for_config_entry(ent_reg, entry_id):
+            for neighbour in group["candidates"].values():
                 if neighbour.entity_id in wanted or neighbour.disabled_by is not None:
                     continue
                 if neighbour.platform == DOMAIN:
                     continue
                 state = hass.states.get(neighbour.entity_id)
-                if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                if state is None or state.state in DOWN:
                     continue  # not working now: its failure is not ours
                 watched[neighbour.entity_id] = None
             if not watched:
                 continue
-            config_entry = hass.config_entries.async_get_entry(entry_id)
-            watch_id = f"{int(now)}_{entry_id}"
+            # unique also for two actions in the same second
+            watch_id = f"{int(now)}_{uuid.uuid4().hex[:8]}"
             self.watches.append(
                 {
                     "id": watch_id,
                     "at": now,
-                    "entry": entry_id,
-                    "title": config_entry.title if config_entry else entry_id,
-                    "disabled": disabled,
+                    "entry": key,
+                    "title": group["title"],
+                    "disabled": group["disabled"],
                     "watched": watched,
                     "flagged": [],
                 }
@@ -131,15 +180,15 @@ class PostDisableWatch:
         before = self.watches
         after = []
         for watch in before:
-            if expired(watch, now):
-                continue
             states: dict[str, tuple[str, float] | None] = {}
             for entity_id in watch.get("watched") or {}:
                 state = hass.states.get(entity_id)
                 states[entity_id] = (
                     (state.state, state.last_changed.timestamp()) if state is not None else None
                 )
-            after.append(evaluate(watch, states, now))
+            looked = evaluate(watch, states, now)
+            if not expired(looked, now):
+                after.append(looked)
         if after == before:
             return False
         self._c.store.data.post_disable = after
@@ -207,6 +256,5 @@ class PostDisableWatch:
         watch = self.get(watch_id)
         if watch is None:
             return {"enabled": []}
-        result = await self._c.async_enable_dead(list(watch["disabled"]))
-        self.dismiss(watch_id)
-        return result
+        # enabling them again ends the watch (forget)
+        return await self._c.async_enable_dead(list(watch["disabled"]))

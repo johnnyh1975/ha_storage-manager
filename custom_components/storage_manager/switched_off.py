@@ -77,18 +77,20 @@ def kind_of(entry: er.RegistryEntry) -> str | None:
         return domain
     if domain in HELPER_DOMAINS and entry.platform == domain:
         return "helper"
-    if entry.platform in HELPER_PLATFORMS:
+    # set up with "Create helper"; the same platforms in YAML are not
+    # deleted on the helpers page
+    if entry.platform in HELPER_PLATFORMS and entry.config_entry_id:
         return "helper"
     return None
 
 
 def editor_path(entry: er.RegistryEntry, kind: str) -> str:
     """Where Home Assistant edits or deletes it."""
-    if kind == "script":
-        return f"/config/script/edit/{entry.entity_id.split('.', 1)[1]}"
-    if kind in ("automation", "scene") and entry.unique_id:
+    # the editors go by the key in the configuration: the unique id (the
+    # entity id changes with a rename, the key does not)
+    if kind in ("automation", "script", "scene") and entry.unique_id:
         return f"/config/{kind}/edit/{entry.unique_id}"
-    if kind in ("automation", "scene"):
+    if kind in ("automation", "script", "scene"):
         return f"/config/{kind}/dashboard"
     return "/config/helpers"
 
@@ -103,8 +105,16 @@ class SwitchedOff:
         self._summary_key: tuple[Any, ...] | None = None
 
     def _off_since(self, entry: er.RegistryEntry, now: float) -> float | None:
-        """Since when it is switched off, if it is (at least as far as known)."""
+        """Since when it is switched off at the latest (a lower bound), if it is.
+
+        - disabled by a person: the registry entry's last change (the disable
+          or something after it)
+        - an automation turned off: when Storage Manager first saw it off,
+          kept across restarts; its first sighting counts from its
+          last_changed (a restart moves that later, never earlier)
+        """
         hass = self._c.hass
+        seen = self._c.store.data.seen_off
         if entry.disabled_by in OFF_BY:
             return entry.modified_at.timestamp()
         if entry.disabled_by is not None or entry.domain != "automation":
@@ -112,14 +122,13 @@ class SwitchedOff:
         state = hass.states.get(entry.entity_id)
         if state is None or state.state != STATE_OFF:
             return None
-        # turned off: last_changed restarts with Home Assistant; the last run
-        # does not, and an automation that is off does not run
+        if entry.entity_id not in seen:
+            seen[entry.entity_id] = min(state.last_changed.timestamp(), now)
+            self._c.store.schedule_save()
+        # run by hand while off (automation.trigger): counts from that run
         last = state.attributes.get("last_triggered")
         ran = dt_util.parse_datetime(str(last)) if last else None
-        return max(
-            entry.created_at.timestamp(),
-            ran.timestamp() if ran is not None else 0.0,
-        )
+        return max(seen[entry.entity_id], ran.timestamp() if ran is not None else 0.0)
 
     async def async_list(self) -> dict[str, Any]:
         """The left-overs, with what they cost in the database.
@@ -131,10 +140,12 @@ class SwitchedOff:
         """
         ent_reg = er.async_get(self._c.hass)
         now = time.time()
+        # dead entities Storage Manager disabled are listed there
+        ours = self._c.store.data.disabled_dead
         found: dict[str, dict[str, Any]] = {}
         for entry in list(ent_reg.entities.values()):
             kind = kind_of(entry)
-            if kind is None:
+            if kind is None or entry.entity_id in ours:
                 continue
             since = self._off_since(entry, now)
             if since is None or now - since < OFF_DAYS * 86400:
@@ -147,6 +158,11 @@ class SwitchedOff:
                 "since": since,
                 "path": editor_path(entry, kind),
             }
+        # automations on again, or gone: forget when they were first seen off
+        seen = self._c.store.data.seen_off
+        for entity_id in [e for e in seen if e not in found and not self._is_off(e)]:
+            del seen[entity_id]
+            self._c.store.schedule_save()
         if not found:
             return {"items": [], "bytes": 0}
         usage = await self._c.async_usage(set(found))
@@ -165,6 +181,10 @@ class SwitchedOff:
             items.append(item)
         items.sort(key=lambda i: (-i["bytes"], i["kind"], str(i["name"]).lower()))
         return {"items": items, "bytes": sum(i["bytes"] for i in items)}
+
+    def _is_off(self, entity_id: str) -> bool:
+        state = self._c.hass.states.get(entity_id)
+        return state is not None and state.state == STATE_OFF
 
     async def async_summary(self) -> dict[str, int] | None:
         """Count and size for the overview (cached like the dead entities)."""

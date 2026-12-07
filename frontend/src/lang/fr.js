@@ -883,7 +883,7 @@ export const fr = {
   busy_watch_enable: "Réactivation des entités",
   busy_watch_dismiss: "Fermeture de l'avis",
   writer_handle: "Régler",
-  checks_more: "Sans problème : {n} autres vérifications",
+  checks_more: "Autres vérifications sans problème : {n}",
   backup_now: "Sauvegarder maintenant",
   backup_now_body: "Home Assistant crée maintenant une sauvegarde avec les réglages des sauvegardes automatiques (contenu et emplacements). Cela prend quelques minutes et demande temporairement la place d'une sauvegarde.",
   backup_now_started: "Sauvegarde lancée. Elle apparaît sous Paramètres → Système → Sauvegardes.",

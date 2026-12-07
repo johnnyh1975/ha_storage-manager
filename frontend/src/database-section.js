@@ -997,7 +997,8 @@ export const DatabaseSection = (Base) =>
       const top = ent.rows.filter((r) => r.top || this._draft.has(r.entity_id));
       const rows = top.filter((r) => !r.orphan);
       const orphans = ent.rows.filter((r) => r.orphan);
-      const orphanBytes = orphans.reduce((a, r) => a + (r.est_bytes || 0), 0);
+      // the history only: what the orphans cleanup frees (statistics are their own target)
+      const orphanBytes = orphans.reduce((a, r) => a + (r.est_state_bytes ?? r.est_bytes ?? 0), 0);
       const max = rows.reduce((m, r) => Math.max(m, r.est_bytes), 1);
       const share = ent.total_bytes ? 1 - ent.rest_bytes / ent.total_bytes : 0;
       return html`

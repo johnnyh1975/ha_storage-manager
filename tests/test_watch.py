@@ -78,6 +78,12 @@ def test_down_before_the_watch_counts_from_the_action() -> None:
     assert w["flagged"] == ["sensor.n"]
 
 
+def test_unknown_counts_as_down() -> None:
+    """A neighbour stuck at unknown has no value either."""
+    w = watch.evaluate(_watch(), {"sensor.n": ("unknown", AT + H)}, AT + 4 * H)
+    assert w["flagged"] == ["sensor.n"]
+
+
 def test_removed_neighbour_is_dropped() -> None:
     """A neighbour deleted since is no longer watched."""
     w = watch.evaluate(_watch(), {"sensor.n": None}, AT + 4 * H)
@@ -86,9 +92,10 @@ def test_removed_neighbour_is_dropped() -> None:
 
 
 def test_expired_after_14_days() -> None:
-    """The watch ends after WATCH_DAYS."""
+    """The watch ends after WATCH_DAYS; an open hint stays until it is answered."""
     assert not watch.expired(_watch(), AT + 13 * 86400)
     assert watch.expired(_watch(), AT + 15 * 86400)
+    assert not watch.expired({**_watch(), "flagged": ["sensor.n"]}, AT + 60 * 86400)
 
 
 def test_stored_watches_are_validated() -> None:
@@ -213,16 +220,83 @@ async def test_no_working_neighbour_no_watch(hass: HomeAssistant) -> None:
 
 
 async def test_watch_ends_after_14_days(hass: HomeAssistant) -> None:
-    """A failed neighbour is no longer reported after the watch ended."""
+    """Quiet watches end after 14 days; an open hint stays until it is answered."""
     coordinator, ids = await _neighbours(hass)
     coordinator.disable_entities([ids["dead"]])
     [started] = coordinator.store.data.post_disable
     now = time.time()
     started["at"] = now - 15 * 86400
+    # failed the day of the action, never back: still reported
     hass.states.async_set(ids["works"], "unavailable", timestamp=now - 15 * 86400 + H)
+    assert coordinator.watch.check() is True
+    assert coordinator.store.data.post_disable[0]["flagged"] == [ids["works"]]
+    # it works again: the hint goes, and with it the old watch
+    hass.states.async_set(ids["works"], "20")
     assert coordinator.watch.check() is True
     assert coordinator.store.data.post_disable == []
     assert coordinator.watch.check() is False
+
+
+async def test_neighbours_by_device(hass: HomeAssistant) -> None:
+    """With a device: the device and those connected through it, not the whole hub."""
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+
+    coordinator, _ids = await _neighbours(hass)
+    hub = MockConfigEntry(domain="zigbee_like", title="Hub", state=ConfigEntryState.LOADED)
+    hub.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    plug = dev_reg.async_get_or_create(
+        config_entry_id=hub.entry_id, identifiers={("z", "plug")}, name="Plug"
+    )
+    child = dev_reg.async_get_or_create(
+        config_entry_id=hub.entry_id,
+        identifiers={("z", "child")},
+        name="Child",
+        via_device_id=plug.id,
+    )
+    other = dev_reg.async_get_or_create(
+        config_entry_id=hub.entry_id, identifiers={("z", "other")}, name="Other"
+    )
+    reg = er.async_get(hass)
+
+    def add(key: str, device_id: str, value: str, platform: str = "zigbee_like") -> str:
+        entity_id = reg.async_get_or_create(
+            "sensor", platform, key, config_entry=hub, device_id=device_id, suggested_object_id=key
+        ).entity_id
+        hass.states.async_set(entity_id, value)
+        return entity_id
+
+    dead = add("plug_link", plug.id, "unavailable")
+    power = add("plug_power", plug.id, "12")
+    via = add("child_temp", child.id, "21")
+    add("other_temp", other.id, "19")
+    add("plug_ours", plug.id, "1", platform=DOMAIN)
+    coordinator.disable_entities([dead])
+    [started] = coordinator.store.data.post_disable
+    assert set(started["watched"]) == {power, via}
+    assert started["title"] == "Plug"
+    # two actions in the same second get different ids
+    with patch.object(watch.time, "time", return_value=started["at"]):
+        er.async_get(hass).async_update_entity(dead, disabled_by=None)
+        coordinator.disable_entities([dead])
+    assert len({w["id"] for w in coordinator.store.data.post_disable}) == 2
+
+
+async def test_hub_without_device_is_not_watched(hass: HomeAssistant) -> None:
+    """An entity without a device in a large entry: no neighbours worth watching."""
+    coordinator, _ids = await _neighbours(hass)
+    hub = MockConfigEntry(domain="mqtt_like", title="Broker", state=ConfigEntryState.LOADED)
+    hub.add_to_hass(hass)
+    reg = er.async_get(hass)
+    ids = []
+    for i in range(watch.ENTRY_MAX + 1):
+        entity_id = reg.async_get_or_create(
+            "sensor", "mqtt_like", f"t{i}", config_entry=hub, suggested_object_id=f"t{i}"
+        ).entity_id
+        hass.states.async_set(entity_id, "1")
+        ids.append(entity_id)
+    coordinator.disable_entities([ids[0]])
+    assert coordinator.store.data.post_disable == []
 
 
 async def test_names_are_shortened(hass: HomeAssistant) -> None:

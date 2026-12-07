@@ -883,7 +883,7 @@ export const it = {
   busy_watch_enable: "Riattivazione delle entità",
   busy_watch_dismiss: "Chiusura dell'avviso",
   writer_handle: "Regola",
-  checks_more: "Senza problemi: altri {n} controlli",
+  checks_more: "Altri controlli senza problemi: {n}",
   backup_now: "Esegui backup ora",
   backup_now_body: "Home Assistant crea ora un backup con le impostazioni dei backup automatici (contenuto e posizioni). Richiede qualche minuto e, per un po', lo spazio di un backup.",
   backup_now_started: "Backup avviato. Compare in Impostazioni → Sistema → Backup.",

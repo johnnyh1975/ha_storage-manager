@@ -883,7 +883,7 @@ export const es = {
   busy_watch_enable: "Reactivando entidades",
   busy_watch_dismiss: "Cerrando el aviso",
   writer_handle: "Ajustar",
-  checks_more: "Sin incidencias: {n} comprobaciones más",
+  checks_more: "Más comprobaciones sin incidencias: {n}",
   backup_now: "Hacer copia ahora",
   backup_now_body: "Home Assistant crea ahora una copia con los ajustes de las copias automáticas (contenido y ubicaciones). Tarda unos minutos y necesita temporalmente el espacio de una copia.",
   backup_now_started: "Copia iniciada. Aparece en Ajustes → Sistema → Copias de seguridad.",
