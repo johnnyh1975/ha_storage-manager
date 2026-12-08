@@ -252,6 +252,19 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
+def _creating(manager: Any) -> bool:
+    """True while the backup manager creates a backup that has not failed.
+
+    An automatic backup notes its attempt when it starts and its completion
+    when it ends: while it runs, the attempt is newer than the completion
+    without having failed. The states are StrEnums ("create_backup",
+    "failed"); a manager without them keeps the attempt/completion rule.
+    """
+    if str(getattr(manager, "state", "")) != "create_backup":
+        return False
+    return str(getattr(getattr(manager, "last_event", None), "state", "")) != "failed"
+
+
 async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
     """Plain facts about the backup setup; None without the backup integration."""
     manager = backup_mod.backup_manager(hass)
@@ -268,6 +281,7 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
         "recurrence": str(getattr(config.schedule.recurrence, "value", config.schedule.recurrence)),
         "last_attempted": _iso(config.last_attempted_automatic_backup),
         "last_completed": _iso(config.last_completed_automatic_backup),
+        "creating": _creating(manager),
         "include_database": bool(config.create_backup.include_database),
         "agent_ids": list(config.create_backup.agent_ids),
         "protected": {k: bool(v.protected) for k, v in (config.agents or {}).items()},
@@ -331,7 +345,12 @@ def backup_checks(
 
     attempted = _parse(info["last_attempted"])
     completed = _parse(info["last_completed"])
-    failed = attempted is not None and (completed is None or attempted - completed > ATTEMPT_GRACE)
+    # a backup that is running now is not a failed attempt
+    failed = (
+        attempted is not None
+        and (completed is None or attempted - completed > ATTEMPT_GRACE)
+        and not info.get("creating")
+    )
     checks.append(
         _check(
             "last_attempt",

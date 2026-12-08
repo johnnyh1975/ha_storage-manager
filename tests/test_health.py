@@ -199,6 +199,30 @@ def test_backup_checks_healthy() -> None:
     assert health.summary(list(checks.values())) == health.OK
 
 
+def test_running_backup_is_not_a_failed_attempt() -> None:
+    """An automatic backup that runs now: attempt newer than completion, no error."""
+    started = dict(
+        last_attempted=(UTC_NOW - timedelta(minutes=5)).isoformat(),
+        last_completed=(UTC_NOW - timedelta(days=1)).isoformat(),
+    )
+    attest = {"restore_test": (UTC_NOW - timedelta(days=10)).isoformat()}
+    running = _by_key(
+        health.backup_checks(
+            _info(**started, creating=True), disk_free=10_000 * MB, attestations=attest, now=UTC_NOW
+        )
+    )
+    assert running["last_attempt"]["status"] == health.OK
+    done = _by_key(
+        health.backup_checks(
+            _info(**started, creating=False),
+            disk_free=10_000 * MB,
+            attestations=attest,
+            now=UTC_NOW,
+        )
+    )
+    assert done["last_attempt"]["status"] == health.ERROR
+
+
 def test_backup_checks_problems() -> None:
     """Every problem is reported with its own status."""
     info = _info(
@@ -317,6 +341,21 @@ async def test_backup_info(hass: HomeAssistant) -> None:
     assert info["agent_errors"] == ["nas.y"]
     assert info["backups"][0]["agents"] == {"cloud.x": True}
     assert "backup.local" in info["local_ids"]
+    assert info["creating"] is False
+
+    # while it creates a backup that has not failed, the attempt is not a failure
+    running = _Manager()
+    running.state = "create_backup"  # type: ignore[attr-defined]
+    running.last_event = SimpleNamespace(state="in_progress")  # type: ignore[attr-defined]
+    with patch.object(health.backup_mod, "backup_manager", return_value=running):
+        info = await health.async_backup_info(hass)
+    assert info is not None
+    assert info["creating"] is True
+    running.last_event = SimpleNamespace(state="failed")  # type: ignore[attr-defined]
+    with patch.object(health.backup_mod, "backup_manager", return_value=running):
+        info = await health.async_backup_info(hass)
+    assert info is not None
+    assert info["creating"] is False
 
     broken = _Manager()
     broken.async_get_backups = AsyncMock(side_effect=RuntimeError("agent down"))  # type: ignore[method-assign]
