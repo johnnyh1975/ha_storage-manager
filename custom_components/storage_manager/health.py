@@ -52,6 +52,9 @@ WRITERS_SHOWN = 10
 BACKUP_MAX_AGE_DAILY = timedelta(hours=36)
 BACKUP_MAX_AGE_CUSTOM = timedelta(days=8)
 ATTEMPT_GRACE = timedelta(hours=1)
+# a backup that runs longer than this is not "running" any more but stuck
+# (an upload that never returns): its attempt counts as failed again
+CREATING_MAX = timedelta(hours=6)
 SIZE_LOW = 0.5
 SIZE_HIGH = 2.0
 SIZE_HISTORY = 5
@@ -349,7 +352,7 @@ def backup_checks(
     failed = (
         attempted is not None
         and (completed is None or attempted - completed > ATTEMPT_GRACE)
-        and not info.get("creating")
+        and not (info.get("creating") and now - attempted < CREATING_MAX)
     )
     checks.append(
         _check(

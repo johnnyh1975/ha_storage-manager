@@ -18,6 +18,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.storage_manager import switched_off
 from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.store import ManagerData
 from custom_components.storage_manager.usage import EntityUsage
 
 from .conftest import setup_entry
@@ -132,8 +133,11 @@ async def test_left_overs_are_listed(hass: HomeAssistant, hass_ws_client) -> Non
         msg = await _ws(client, {"type": f"{DOMAIN}/switched_off"})
         assert len(msg["result"]["items"]) == 4
 
-    # when it was first seen off is kept; turned on again, it is forgotten
+    # when it was first seen off is kept, also across restarts; turned on
+    # again, it is forgotten
     assert set(coordinator.store.data.seen_off) == {ids["auto_off"], ids["auto_recent"]}
+    stored = ManagerData.from_dict(coordinator.store.data.as_dict())
+    assert stored.seen_off == coordinator.store.data.seen_off
     hass.states.async_set(ids["auto_recent"], "on")
     with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
         await coordinator.async_switched_off()
@@ -157,6 +161,17 @@ async def test_turned_off_today_is_not_old(hass: HomeAssistant) -> None:
         listed = await coordinator.async_switched_off()
     assert ids["auto_off"] not in [i["entity_id"] for i in listed["items"]]
     assert never not in [i["entity_id"] for i in listed["items"]]
+    # the first sighting is saved, so a restart does not start the count again
+    with (
+        patch.object(coordinator.store, "schedule_save") as save,
+        patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)),
+    ):
+        hass.states.async_set(never, "on")
+        await coordinator.async_switched_off()
+        save.reset_mock()
+        hass.states.async_set(never, "off", {"last_triggered": None})
+        await coordinator.async_switched_off()
+        save.assert_called()
     assert coordinator.store.data.seen_off[ids["auto_off"]] <= now
 
 

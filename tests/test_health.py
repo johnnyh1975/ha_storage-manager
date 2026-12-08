@@ -221,6 +221,20 @@ def test_running_backup_is_not_a_failed_attempt() -> None:
         )
     )
     assert done["last_attempt"]["status"] == health.ERROR
+    # running for more than six hours: stuck (an upload that never returns)
+    stuck = _by_key(
+        health.backup_checks(
+            _info(
+                last_attempted=(UTC_NOW - timedelta(hours=7)).isoformat(),
+                last_completed=(UTC_NOW - timedelta(days=1)).isoformat(),
+                creating=True,
+            ),
+            disk_free=10_000 * MB,
+            attestations=attest,
+            now=UTC_NOW,
+        )
+    )
+    assert stuck["last_attempt"]["status"] == health.ERROR
 
 
 def test_backup_checks_problems() -> None:

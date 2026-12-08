@@ -367,3 +367,40 @@ async def test_backup_changes_are_read_at_once(hass: HomeAssistant) -> None:
         await hass.async_block_till_done()
     invalidate.assert_called_once_with("backups", "backup_info", "health")
     refresh.assert_awaited_once()
+
+    # unloaded: nothing listens any more
+    await hass.config_entries.async_unload(entry.entry_id)
+    with patch.object(coordinator, "invalidate") as invalidate:
+        hass.states.async_set(backup_sensor, "2026-12-08T21:00:00+00:00")
+        await hass.async_block_till_done()
+    invalidate.assert_not_called()
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_backup_manager_events_are_followed(hass: HomeAssistant) -> None:
+    """The backup manager's own events count too, also with its entities disabled."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from custom_components.storage_manager import backups as backups_mod  # noqa: PLC0415
+
+    listeners: list = []
+
+    def subscribe(callback):
+        listeners.append(callback)
+        return lambda: listeners.remove(callback)
+
+    manager = SimpleNamespace(async_subscribe_events=subscribe)
+    with patch.object(backups_mod, "backup_manager", return_value=manager):
+        entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    assert len(listeners) == 1
+    with (
+        patch.object(coordinator, "invalidate") as invalidate,
+        patch.object(coordinator, "async_request_refresh", AsyncMock()) as refresh,
+    ):
+        listeners[0](SimpleNamespace(manager_state="create_backup"))
+        await hass.async_block_till_done()
+    invalidate.assert_called_once_with("backups", "backup_info", "health")
+    refresh.assert_awaited_once()
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert listeners == []

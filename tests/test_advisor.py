@@ -731,6 +731,9 @@ async def test_system_log_events(hass: HomeAssistant) -> None:
     """fire_event on, or many old rows, becomes a recommendation."""
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
+    # the start's background work (database ready, first analysis) must not
+    # replace the analysis set below in the middle of the test
+    await hass.async_block_till_done(wait_background_tasks=True)
     coordinator.store.data.analysis = {
         "generated_at": 1,
         "events": [{"event_type": "system_log_event", "rows": 50000, "est_bytes": 9 * MB}],

@@ -78,10 +78,11 @@ def test_down_before_the_watch_counts_from_the_action() -> None:
     assert w["flagged"] == ["sensor.n"]
 
 
-def test_unknown_counts_as_down() -> None:
-    """A neighbour stuck at unknown has no value either."""
+def test_unknown_is_not_down() -> None:
+    """Many working entities go to unknown on purpose (a washer's time left after a cycle)."""
     w = watch.evaluate(_watch(), {"sensor.n": ("unknown", AT + H)}, AT + 4 * H)
-    assert w["flagged"] == ["sensor.n"]
+    assert w["flagged"] == []
+    assert w["watched"] == {"sensor.n": None}
 
 
 def test_removed_neighbour_is_dropped() -> None:
@@ -95,7 +96,9 @@ def test_expired_after_14_days() -> None:
     """The watch ends after WATCH_DAYS; an open hint stays until it is answered."""
     assert not watch.expired(_watch(), AT + 13 * 86400)
     assert watch.expired(_watch(), AT + 15 * 86400)
-    assert not watch.expired({**_watch(), "flagged": ["sensor.n"]}, AT + 60 * 86400)
+    assert not watch.expired({**_watch(), "flagged": ["sensor.n"]}, AT + 59 * 86400)
+    # an open hint nobody answers (HA's "Ignore") does not stay in the store for good
+    assert watch.expired({**_watch(), "flagged": ["sensor.n"]}, AT + 61 * 86400)
 
 
 def test_stored_watches_are_validated() -> None:
@@ -280,6 +283,89 @@ async def test_neighbours_by_device(hass: HomeAssistant) -> None:
         er.async_get(hass).async_update_entity(dead, disabled_by=None)
         coordinator.disable_entities([dead])
     assert len({w["id"] for w in coordinator.store.data.post_disable}) == 2
+
+
+async def test_hub_device_watches_only_itself(hass: HomeAssistant) -> None:
+    """A bridge with a network behind it: its own entities only, none if too many."""
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+
+    coordinator, _ids = await _neighbours(hass)
+    hub = MockConfigEntry(domain="zigbee_like", title="Hub", state=ConfigEntryState.LOADED)
+    hub.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    bridge = dev_reg.async_get_or_create(
+        config_entry_id=hub.entry_id, identifiers={("z", "bridge")}, name="Bridge"
+    )
+    reg = er.async_get(hass)
+
+    def add(key: str, device_id: str, value: str) -> str:
+        entity_id = reg.async_get_or_create(
+            "sensor",
+            "zigbee_like",
+            key,
+            config_entry=hub,
+            device_id=device_id,
+            suggested_object_id=key,
+        ).entity_id
+        hass.states.async_set(entity_id, value)
+        return entity_id
+
+    version = add("bridge_version", bridge.id, "unavailable")
+    state = add("bridge_state", bridge.id, "online")
+    for i in range(watch.ENTRY_MAX + 1):
+        device = dev_reg.async_get_or_create(
+            config_entry_id=hub.entry_id,
+            identifiers={("z", f"d{i}")},
+            name=f"D{i}",
+            via_device_id=bridge.id,
+        )
+        add(f"d{i}_battery", device.id, "80")
+    coordinator.disable_entities([version])
+    [started] = coordinator.store.data.post_disable
+    assert set(started["watched"]) == {state}
+
+    # even the bridge's own entities are too many: nothing is watched
+    reg.async_update_entity(version, disabled_by=None)
+    coordinator.store.data.post_disable.clear()
+    for i in range(watch.ENTRY_MAX + 1):
+        add(f"bridge_extra{i}", bridge.id, "1")
+    coordinator.disable_entities([version])
+    assert coordinator.store.data.post_disable == []
+
+
+async def test_devices_as_a_collection(hass: HomeAssistant) -> None:
+    """The device registry's devices typed as a collection of devices also work."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+
+    coordinator, _ids = await _neighbours(hass)
+    hub = MockConfigEntry(domain="zigbee_like", title="Hub", state=ConfigEntryState.LOADED)
+    hub.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    plug = dev_reg.async_get_or_create(
+        config_entry_id=hub.entry_id, identifiers={("z", "p")}, name="P"
+    )
+    child = dev_reg.async_get_or_create(
+        config_entry_id=hub.entry_id, identifiers={("z", "c")}, name="C", via_device_id=plug.id
+    )
+    reg = er.async_get(hass)
+    dead = reg.async_get_or_create(
+        "sensor", "zigbee_like", "p_link", config_entry=hub, device_id=plug.id
+    ).entity_id
+    temp = reg.async_get_or_create(
+        "sensor", "zigbee_like", "c_temp", config_entry=hub, device_id=child.id
+    ).entity_id
+    hass.states.async_set(dead, "unavailable")
+    hass.states.async_set(temp, "20")
+    listed = [
+        SimpleNamespace(id=plug.id, via_device_id=None),
+        SimpleNamespace(id=child.id, via_device_id=plug.id),
+    ]
+    with patch.object(dev_reg, "devices", listed):
+        coordinator.disable_entities([dead])
+    [started] = coordinator.store.data.post_disable
+    assert set(started["watched"]) == {temp}
 
 
 async def test_hub_without_device_is_not_watched(hass: HomeAssistant) -> None:
