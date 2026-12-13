@@ -35,6 +35,7 @@
 - [Installation](#installation)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
+- [Who can use it](#who-can-use-it)
 - [How it works](#how-it-works)
 - [Databases](#databases)
 - [Known limitations](#known-limitations)
@@ -281,6 +282,35 @@ automation:
 ```
 
 ---
+
+## Who can use it
+
+Storage Manager is for administrators only, on purpose. It deletes history and backups, disables entities, changes the recorder settings, writes a package file and restarts Home Assistant, which only administrators may do elsewhere in Home Assistant too. Even looking would show too much: file names in `/media` and `/share`, backups and where they are kept, and which automations and YAML files use which entity.
+
+| | Administrators | Other users |
+|---|---|---|
+| Panel | yes | not in the sidebar, and not loaded through its address |
+| Its commands, reading and writing | yes | refused |
+| Actions (`cleanup`, `set_retention`, `run_nightly`, `analyze_database` …) and buttons | yes | refused |
+| Repair issues | yes | not shown (Home Assistant shows them to administrators only) |
+| Sensors | yes | yes, like every entity |
+
+Home Assistant has no permissions per entity, so every user can see the sensors. They hold numbers and the ids of the open recommendations, no names, paths or file contents. A test checks that the panel and every command refuse a user without admin rights. Automations may still call the actions: they run without a user, as Home Assistant's own administrator-only actions do.
+
+Everyone else in the household gets what they need from the sensors on an ordinary dashboard (the entity ids are those of an English installation):
+
+```yaml
+type: entities
+title: Storage
+entities:
+  - entity: binary_sensor.storage_manager_problem
+    name: Needs a look
+  - entity: sensor.storage_manager_free_disk_space
+  - entity: sensor.storage_manager_days_until_full
+  - entity: sensor.storage_manager_open_recommendations
+```
+
+`binary_sensor.storage_manager_problem` is on while free space is low, the backup protection is red or the database is damaged; an automation can notify everyone (see [Actions](#actions)). What to do about it is then a job for an administrator in the panel.
 
 ## How it works
 
