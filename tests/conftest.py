@@ -24,6 +24,12 @@ pytest_plugins = ["pytest_homeassistant_custom_component"]
 def pytest_addoption(parser: pytest.Parser) -> None:
     """--load-rows: size of the generated database for tests/load (0 skips them)."""
     parser.addoption("--load-rows", action="store", type=int, default=0)
+    # a pause between analysis chunks as on a slow database: background
+    # analyses then overlap with what a test does next (finds races)
+    parser.addoption("--analysis-pause", action="store", type=float, default=0.0)
+    # background analyses (after a cleanup, after the start) begin this much
+    # later: they then land in the middle of what a test does next
+    parser.addoption("--background-delay", action="store", type=float, default=0.0)
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -42,9 +48,31 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture(autouse=True)
-def _no_chunk_pause():
-    """Chunked analysis without the pause between chunks."""
-    with patch("custom_components.storage_manager.database.CHUNK_PAUSE", 0):
+def _no_chunk_pause(request: pytest.FixtureRequest):
+    """Chunked analysis without the pause between chunks (unless --analysis-pause)."""
+    pause = request.config.getoption("analysis_pause")
+    with patch("custom_components.storage_manager.database.CHUNK_PAUSE", pause):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _late_background_analysis(request: pytest.FixtureRequest):
+    """With --background-delay, background analyses start late (finds races)."""
+    delay = request.config.getoption("background_delay")
+    if not delay:
+        yield
+        return
+    from custom_components.storage_manager.coordinator import (  # noqa: PLC0415
+        StorageCoordinator,
+    )
+
+    real = StorageCoordinator._async_analysis_quietly
+
+    async def late(self: StorageCoordinator) -> None:
+        await asyncio.sleep(delay)
+        await real(self)
+
+    with patch.object(StorageCoordinator, "_async_analysis_quietly", late):
         yield
 
 

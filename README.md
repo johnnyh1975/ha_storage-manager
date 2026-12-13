@@ -247,7 +247,7 @@ All actions, and the cleanup and repack buttons, are for administrators; automat
 | Action | Fields | What it does |
 |---|---|---|
 | `storage_manager.cleanup` | `targets`, `dry_run` | Cleans `backups`, `files`, `orphans`, `statistics`, `purge`, `unused_statistics`, `events`, `repack`, `docker` (dead entities and long-term statistics by age only in the panel, with a selection and a preview). Returns what was or would be freed |
-| `storage_manager.analyze_database` | – | Runs the analysis and returns the 20 largest entities |
+| `storage_manager.analyze_database` | – | Runs the analysis and returns the 20 largest entities; while one runs, waits for it and returns its result |
 | `storage_manager.set_retention` | `entity_id`, `tier`, `purge_now` | Sets `default`, `7`, `3`, `1` or `drop` for entities |
 | `storage_manager.run_nightly` | – | Runs the nightly maintenance now and returns what it did |
 

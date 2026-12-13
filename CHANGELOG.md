@@ -15,6 +15,8 @@ The last two gaps to DB Storage Manager closed, and the smaller points of the UX
   - Reclaimable files say how many and how old the oldest is (for a folder such as the TTS cache, the files inside it); the file names are behind a click.
   - The Settings tab explains each card in one sentence; the rest is under *More about it*.
   - On a phone the effect chart shows the days alone, in a larger font, and the legend is text below the chart.
+- **An analysis asked for while one runs waits for it** and returns its result, instead of failing with "Analysis already running". The analysis after a cleanup or a rule change, the first after the start and the scheduled one often run just when the action `storage_manager.analyze_database` (in an automation), the *Analyze* button entity or the panel ask for one. Asked to measure the table sizes again during a run without that, it waits and then runs its own. The analysis is a task of its own: a closed panel does not stop it; *Stop* still does, for everyone waiting.
+- Tests: the cause of the occasional CI failures was this refusal (a test asked for an analysis while the one after its rule change ran); reproduced and fixed at the source. CI now also runs the suite with analyses that run long and with background analyses that start late, so a test that only passes with the usual timing fails every time.
 - Interface: the switched-off list has the kind `energy` and the field `left_over`; entity rows have `unavailable`; reclaimable files have `count` and `oldest`; the overview's database has `orphan_statistic_bytes`.
 
 ## 1.9.1 – 2026-12-08

@@ -125,6 +125,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Assistant's bootstrap after 300 seconds.
         self.database_ready = False
         self.analysis_running = False
+        # the analysis runs as a task of its own; who asks meanwhile joins it
+        self._analysis_task: asyncio.Task[dict[str, Any]] | None = None
+        self._analysis_forced = False
         self.busy: str | None = None
         self._analysis_control: database.AnalysisControl | None = None
         self.analysis_progress: dict[str, Any] | None = None
@@ -389,7 +392,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     @callback
     def async_schedule_analysis(self) -> None:
         """Run the database analysis in the background (no-op when running)."""
-        if self.analysis_running:
+        if self._analysis_task is not None and not self._analysis_task.done():
             return
 
         self.config_entry.async_create_background_task(
@@ -466,9 +469,38 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise HomeAssistantError("schema_unknown")
 
     async def async_run_analysis(self, *, force_sizes: bool = False) -> dict[str, Any]:
-        """Analyze the recorder database now (stoppable, in chunks)."""
-        if self.analysis_running:
-            raise HomeAssistantError("Analysis already running")
+        """Analyze the recorder database now (stoppable, in chunks).
+
+        Asked while an analysis runs, it waits for that one and returns its
+        result: the analysis after a cleanup, the first after the start or
+        the scheduled one often runs just when a person or an automation asks
+        for one, which used to be refused as "already running". Asked to
+        measure the table sizes again while a run without that is on, it
+        waits for that run and then starts its own. The analysis is a task of
+        its own: a caller that goes away (a closed panel) does not stop it;
+        Stop does, for everyone waiting.
+        """
+        # done but not yet cleared: Home Assistant starts tasks eagerly, so a
+        # run that never waits is over before its done callback comes
+        while (running := self._analysis_task) is not None and not running.done():
+            if self._analysis_forced or not force_sizes:
+                return await asyncio.shield(running)
+            await asyncio.wait({running})
+        task = self.config_entry.async_create_background_task(
+            self.hass, self._async_analyze(force_sizes), f"{DOMAIN}_analysis_run"
+        )
+        self._analysis_task = task
+        self._analysis_forced = force_sizes
+        task.add_done_callback(self._analysis_done)
+        return await asyncio.shield(task)
+
+    @callback
+    def _analysis_done(self, task: asyncio.Task[dict[str, Any]]) -> None:
+        if self._analysis_task is task:
+            self._analysis_task = None
+
+    async def _async_analyze(self, force_sizes: bool) -> dict[str, Any]:
+        """One analysis run (async_run_analysis starts it and lets others join)."""
         await self.async_require_schema()
         self.analysis_running = True
         self.analysis_progress = {"phase": "states", "share": 0.0}

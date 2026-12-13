@@ -6,11 +6,11 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 import pytest
@@ -57,15 +57,93 @@ async def test_cached_collector_error_keeps_running(hass: HomeAssistant) -> None
     assert coordinator.data["files"] is None or "hogs" in coordinator.data["files"]
 
 
-async def test_analysis_guard_and_schedule(hass: HomeAssistant) -> None:
-    """A second analysis while one runs is refused; scheduling is a no-op then."""
+class _GatedAnalysis:
+    """The real analysis, held at its start until released."""
+
+    def __init__(self) -> None:
+        self.real = database_mod.async_analyze
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self.forced: list[bool] = []
+
+    async def __call__(self, hass, control, previous, *, force_sizes=False):
+        self.forced.append(force_sizes)
+        self.entered.set()
+        await self.release.wait()
+        return await self.real(hass, control, previous, force_sizes=force_sizes)
+
+
+async def test_analysis_request_joins_a_running_one(hass: HomeAssistant) -> None:
+    """Asked while an analysis runs (one in the background), it waits for that one.
+
+    It used to be refused as "already running": after a cleanup, the start or
+    at the scheduled hour, a person or an automation asking for an analysis
+    got an error, and tests failed now and then.
+    """
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    coordinator.analysis_running = True
-    with pytest.raises(HomeAssistantError):
-        await coordinator.async_run_analysis()
-    coordinator.async_schedule_analysis()
-    coordinator.analysis_running = False
+    gate = _GatedAnalysis()
+    with patch.object(database_mod, "async_analyze", gate):
+        coordinator.async_schedule_analysis()
+        await gate.entered.wait()
+        assert coordinator.analysis_running
+        # scheduling again while one runs adds none
+        coordinator.async_schedule_analysis()
+        first = asyncio.ensure_future(coordinator.async_run_analysis())
+        second = asyncio.ensure_future(coordinator.async_run_analysis())
+        await asyncio.sleep(0)
+        gate.release.set()
+        results = await asyncio.gather(first, second)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert gate.forced == [False], "one run for all three"
+    assert results[0] is results[1] is coordinator.store.data.analysis
+    assert not coordinator.analysis_running
+
+
+async def test_sizes_again_wait_for_a_run_without(hass: HomeAssistant) -> None:
+    """Measuring table sizes again while a run without that is on: a second run after it."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    gate = _GatedAnalysis()
+    with patch.object(database_mod, "async_analyze", gate):
+        plain = asyncio.ensure_future(coordinator.async_run_analysis())
+        await gate.entered.wait()
+        forced = asyncio.ensure_future(coordinator.async_run_analysis(force_sizes=True))
+        await asyncio.sleep(0)
+        gate.release.set()
+        await plain
+        result = await forced
+    assert gate.forced == [False, True]
+    assert result is coordinator.store.data.analysis
+
+
+async def test_analysis_outlives_its_caller_and_stops_for_all(hass: HomeAssistant) -> None:
+    """A caller that goes away does not stop the analysis; Stop ends it for everyone."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    before = coordinator.store.data.analysis
+    gate = _GatedAnalysis()
+    with patch.object(database_mod, "async_analyze", gate):
+        caller = asyncio.ensure_future(coordinator.async_run_analysis())
+        await gate.entered.wait()
+        caller.cancel()
+        gate.release.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert caller.cancelled()
+    assert coordinator.store.data.analysis is not before, "it ran to the end"
+
+    gate = _GatedAnalysis()
+    with patch.object(database_mod, "async_analyze", gate):
+        first = asyncio.ensure_future(coordinator.async_run_analysis())
+        await gate.entered.wait()
+        second = asyncio.ensure_future(coordinator.async_run_analysis())
+        await asyncio.sleep(0)
+        assert coordinator.stop_analysis()
+        gate.release.set()
+        for task in (first, second):
+            with pytest.raises(database_mod.AnalysisCancelled):
+                await task
+    assert not coordinator.analysis_running
 
 
 async def test_potential_survives_errors(hass: HomeAssistant) -> None:

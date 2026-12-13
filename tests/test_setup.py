@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Context, CoreState, HomeAssistant
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
@@ -225,10 +225,14 @@ async def test_ws_commands(hass: HomeAssistant, hass_ws_client) -> None:
         {"type": f"{DOMAIN}/clean", "targets": ["files"], "hog_keys": ["esphome_build"]}
     )
     assert bad["success"]
-    entry.runtime_data.analysis_running = True
-    err = await call({"type": f"{DOMAIN}/analyze"})
+    # an analysis that cannot run (here: the recorder schema) is an error
+    with patch.object(
+        entry.runtime_data,
+        "async_require_schema",
+        AsyncMock(side_effect=HomeAssistantError("schema_unknown")),
+    ):
+        err = await call({"type": f"{DOMAIN}/analyze"})
     assert err["success"] is False and err["error"]["code"] == "storage_manager_error"
-    entry.runtime_data.analysis_running = False
 
     sub = await call({"type": f"{DOMAIN}/subscribe"})
     assert sub["success"]
