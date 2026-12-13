@@ -282,6 +282,9 @@ export const HealthSection = (Base) =>
         return html`<button class="btn" @click=${() => this._navigate("/developer-tools/statistics")}>${t("open")}</button>`;
       if (check.key === "growth" && check.status === "warning")
         return html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`;
+      // the hint names a restart as the remedy
+      if (check.key === "wal" && check.status === "warning")
+        return html`<button class="btn" @click=${() => this._confirmRestart()}>${t("restart")}</button>`;
       if (!NEEDS_LOOK.has(check.status)) return nothing;
       if (check.key === "newest" || check.key === "last_attempt")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._confirmBackupNow()}>${t("backup_now")}</button>`;

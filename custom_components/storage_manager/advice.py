@@ -246,7 +246,7 @@ class Advice:
             recs.append(
                 {
                     "id": "statistics",
-                    "bytes": 0,
+                    "bytes": db.get("orphan_statistic_bytes") or 0,
                     "count": db["orphan_statistics"],
                     "action": "clean",
                     "targets": ["statistics"],

@@ -1033,3 +1033,141 @@ describe("statistics lead to actions (1.9)", () => {
     }
   });
 });
+
+describe("the last gaps and the smaller points (1.10)", () => {
+  const sent = (page, type) => page.evaluate((x) => window.__calls.filter((c) => c.type === x), type);
+
+  async function allEntities(page, panel) {
+    await tab(page, panel, "database");
+    await panel.locator('.segmented [role="tab"]', { hasText: "All" }).click();
+    await panel.locator("table tbody tr").first().waitFor();
+  }
+
+  test("a sensor the Energy dashboard no longer makes is listed with where it goes", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      await panel.locator("nav.jumpbar .chip", { hasText: "Switched off" }).click();
+      const row = panel.locator("#sec-switched_off .list-row", { hasText: "Old meter cost" });
+      await row.waitFor();
+      assert.match(await row.textContent(), /Energy dashboard/);
+      assert.match(await row.textContent(), /no longer made by the Energy dashboard, noticed on/);
+      await row.locator(".btn", { hasText: "Open in Home Assistant" }).click();
+      assert.match(page.url(), /\/config\/entities\?domain=energy$/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the entity list filters by retention and status, and starts short", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await allEntities(page, panel);
+      const rows = panel.locator("table tbody tr");
+      assert.equal(await rows.count(), 15, "the biggest 15 first");
+      await panel.locator(".row .btn", { hasText: "more" }).click();
+      assert.ok((await rows.count()) > 15, "more on request");
+
+      await panel.locator(".facet-bar button", { hasText: "More filters" }).click();
+      await panel.locator('.facets select[aria-label="Status"]').selectOption("unavailable");
+      assert.equal(await rows.count(), 3, "the three reported unavailable");
+      await panel.locator('.facets select[aria-label="Status"]').selectOption("orphan");
+      assert.equal(await rows.count(), 15);
+      assert.equal(await panel.locator("table tbody tr .tag.bad").count(), 15, "only orphaned ones");
+      await panel.locator('.facets select[aria-label="Status"]').selectOption("active");
+      assert.equal(await panel.locator("table tbody tr .tag.bad").count(), 0, "active: none orphaned");
+
+      await panel.locator('.facets select[aria-label="Status"]').selectOption("");
+      await panel.locator('.facets select[aria-label="Retention"]').selectOption("drop");
+      assert.equal(await rows.count(), 1, "the one kept for the last hour");
+      // a changed retention in the draft does not make the row disappear
+      await rows.first().locator('select[aria-label="Retention"]').selectOption("3");
+      await page.waitForTimeout(100);
+      assert.equal(await rows.count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the free space leads to what can be freed", async () => {
+    const { panel, errors, close } = await open("en", "phone");
+    try {
+      await panel.locator(".hero button.big").click();
+      await panel.page().waitForTimeout(600);
+      const focused = await panel.evaluate((el) => el.shadowRoot.activeElement?.id);
+      assert.equal(focused, "reclaim");
+      const top = await panel.locator("#reclaim").evaluate((el) => el.getBoundingClientRect().top);
+      assert.ok(top < 120, `scrolled to it (${top})`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a large write-ahead log offers the restart that shrinks it", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&checks=1");
+    try {
+      await tab(page, panel, "database");
+      const health = panel.locator("#sec-health");
+      await health.locator(".check.warning .btn", { hasText: "Restart" }).click();
+      await panel.locator(".dialog .actions button.primary").click();
+      await page.waitForTimeout(100);
+      assert.equal((await sent(page, "service/homeassistant.restart")).length, 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("files say how many and how old; the names wait behind a click", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "files");
+      const row = panel.locator(".list-row", { hasText: "Backups for Undo" });
+      await row.waitFor();
+      assert.match(await row.textContent(), /12 files · oldest 9 days ago|12 files · oldest last week/);
+      const names = row.locator("details.hog-names");
+      assert.equal(await names.evaluate((el) => el.open), false);
+      assert.equal(await row.locator("details.hog-names div").isVisible(), false, "no file names before the click");
+      await names.locator("summary").click();
+      assert.match(await names.textContent(), /\.ndjson\.gz/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("settings explain in one sentence, the rest under More about it", async () => {
+    const { page, panel, errors, close } = await open("de", "desktop");
+    try {
+      await tab(page, panel, "settings");
+      const card = panel.locator(".card", { hasText: "Regeln nach Sensorart" }).first();
+      await card.locator("details.more-hint").first().waitFor();
+      assert.equal(await card.locator("p.muted.small", { hasText: "Die Regeln ändern nur die Empfehlungen." }).count(), 1);
+      assert.equal(await card.getByText("Automatisch gilt nur").isVisible(), false);
+      await card.locator("details.more-hint summary", { hasText: "Mehr dazu" }).click();
+      assert.equal(await card.getByText("Automatisch gilt nur", { exact: false }).isVisible(), true);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("on a phone the effect chart shows the days, large enough to read", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      const chart = panel.locator("svg.chart.window");
+      await chart.waitFor();
+      assert.equal(await chart.locator("text.long").first().isVisible(), false);
+      const height = await chart.locator("text.short").first().evaluate((el) => el.getBoundingClientRect().height);
+      assert.ok(height >= 12, `axis text ${height}px`);
+      assert.ok(await panel.locator(".chart-legend span").count() >= 2, "the legend is text below the chart");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});

@@ -216,3 +216,78 @@ async def test_summary_is_cached_and_survives_errors(hass: HomeAssistant) -> Non
         assert await service.async_summary() == {"count": 1, "bytes": 5}
         assert await service.async_summary() == {"count": 1, "bytes": 5}
         listed.assert_awaited_once()
+
+
+async def test_energy_sensors_left_over(hass: HomeAssistant) -> None:
+    """A sensor the Energy dashboard no longer makes is listed at once."""
+    coordinator, _ids, usage = await _setup(hass)
+    reg = er.async_get(hass)
+
+    def energy(key: str) -> str:
+        return reg.async_get_or_create("sensor", "energy", key, suggested_object_id=key).entity_id
+
+    current = energy("grid_import_grid_cost")
+    gone = energy("old_meter_grid_cost")
+    restored = energy("gas_meter_gas_cost")
+    power = energy("energy_power_grid_inverted_sensor_x")
+    used = energy("water_meter_water_cost")
+    disabled = energy("solar_grid_compensation")
+    reg.async_update_entity(disabled, disabled_by=er.RegistryEntryDisabler.USER)
+    hass.states.async_set(current, "1.5")
+    # Home Assistant's placeholder for a registry entry nothing provides
+    hass.states.async_set(restored, "unavailable", {"restored": True})
+    usage = {**usage, used: EntityUsage(automations=["automation.bill"])}
+    mock_usage = AsyncMock(side_effect=lambda w: usage)
+
+    def listed() -> dict:
+        return {i["entity_id"]: i for i in result["items"]}
+
+    with patch.object(coordinator, "async_usage", mock_usage):
+        # before the energy sensors are set up, every one lacks its state
+        result = await coordinator.async_switched_off()
+        assert not listed()
+        hass.config.components.add("energy.sensor")
+        result = await coordinator.async_switched_off()
+    assert set(listed()) == {gone, restored, power}
+    item = listed()[gone]
+    assert item["kind"] == "energy"
+    assert item["left_over"] is True
+    assert item["path"] == "/config/entities?domain=energy"
+    # a person disabled it today: waits a month like everything else
+    assert disabled not in listed()
+    with (
+        patch.object(switched_off.time, "time", return_value=time.time() + LATER),
+        patch.object(coordinator, "async_usage", mock_usage),
+    ):
+        result = await coordinator.async_switched_off()
+    assert listed()[disabled]["left_over"] is False
+    assert listed()[disabled]["kind"] == "energy"
+    # when it was first noticed stays; made again, it is forgotten
+    first = coordinator.store.data.seen_off[gone]
+    with patch.object(coordinator, "async_usage", mock_usage):
+        await coordinator.async_switched_off()
+        assert coordinator.store.data.seen_off[gone] == first
+        hass.states.async_set(gone, "0.2")
+        result = await coordinator.async_switched_off()
+    assert gone not in listed()
+    assert gone not in coordinator.store.data.seen_off
+
+
+async def test_energy_sensors_wait_for_home_assistant(hass: HomeAssistant) -> None:
+    """While Home Assistant starts, nothing counts as left over."""
+    from homeassistant.core import CoreState  # noqa: PLC0415
+
+    coordinator, _ids, usage = await _setup(hass)
+    entity_id = (
+        er.async_get(hass)
+        .async_get_or_create("sensor", "energy", "x_grid_cost", suggested_object_id="x_cost")
+        .entity_id
+    )
+    hass.config.components.add("energy.sensor")
+    hass.set_state(CoreState.starting)
+    try:
+        with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
+            result = await coordinator.async_switched_off()
+    finally:
+        hass.set_state(CoreState.running)
+    assert entity_id not in [i["entity_id"] for i in result["items"]]

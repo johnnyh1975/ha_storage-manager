@@ -106,6 +106,7 @@ class Emergency:
                 for e in orphan_entities
             ),
             "statistics": orphan_stats,
+            "statistic_bytes": sum(int(stats[s].get("est_bytes") or 0) for s in orphan_stats),
         }
 
     def backup_plan(self, backup_list: dict[str, Any] | None = None) -> list[dict[str, Any]]:

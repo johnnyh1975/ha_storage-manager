@@ -385,12 +385,17 @@ async def test_entity_rows_facet_fields(hass: HomeAssistant) -> None:
     await async_wait_recording_done(hass)
     hass.states.async_remove("sensor.facet")
     hass.states.async_set("sensor.facet_live", "2")
+    hass.states.async_set("sensor.facet_down", "unavailable")
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
     rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
     live = rows["sensor.facet_live"]
     assert live["newest"] == pytest.approx(time.time(), abs=60)
     assert live["used"] == "no"
+    # the status facet: reported unavailable, or not
+    assert rows["sensor.facet_down"]["unavailable"] is True
+    assert live["unavailable"] is False
+    assert rows["sensor.facet"]["unavailable"] is False
     assert live["defined_in"] == "yaml_no_id"
     assert rows["sensor.facet"]["defined_in"] == "gone"
 

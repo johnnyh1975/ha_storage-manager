@@ -305,6 +305,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "orphan_entities": len(orphans["entities"]) if analysis else None,
                 "orphan_entity_bytes": orphans["entity_bytes"] if analysis else None,
                 "orphan_statistics": len(orphans["statistics"]) if analysis else None,
+                "orphan_statistic_bytes": orphans["statistic_bytes"] if analysis else None,
                 "obsolete": (analysis or {}).get("obsolete"),
                 "repack": repack_plan,
                 "integrity": self.store.data.integrity,

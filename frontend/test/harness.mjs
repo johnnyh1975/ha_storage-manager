@@ -106,10 +106,12 @@ if (params.get("schema")) fixtures.overview.data.database.schema = { ok: false, 
     items: [
       { entity_id: "automation.old_idea", name: "Old idea", kind: "automation", disabled: false, since: now - 45 * day, path: "/config/automation/edit/1700000000001", inactive: [], bytes: 3 * 1024 ** 2 },
       { entity_id: "input_boolean.guest_mode_test", name: "Guest mode test", kind: "helper", disabled: true, since: now - 60 * day, path: "/config/helpers", inactive: [{ type: "automation", id: "automation.holiday_lights" }], bytes: 0 },
+      // a sensor the Energy dashboard no longer makes (since 1.10)
+      { entity_id: "sensor.old_meter_grid_cost", name: "Old meter cost", kind: "energy", disabled: false, left_over: true, since: now - 2 * day, path: "/config/entities?domain=energy", inactive: [], bytes: 0 },
     ],
     bytes: 3 * 1024 ** 2,
   };
-  fixtures.overview.data.switched_off = { count: 2, bytes: 3 * 1024 ** 2 };
+  fixtures.overview.data.switched_off = { count: 3, bytes: 3 * 1024 ** 2 };
 }
 // a neighbour failed after dead entities were disabled
 if (params.get("followup")) {
@@ -140,6 +142,18 @@ if (params.get("checks")) {
   const bk = fixtures.health.backups;
   bk.status = "error";
   Object.assign(bk.checks.find((c) => c.key === "newest"), { status: "error", values: {} });
+}
+// since 1.10: reported unavailable (the status filter), how many files and
+// how old (the files tab), a large write-ahead log (its restart button)
+{
+  const live = fixtures.entities.rows.filter((r) => !r.orphan && !r.disabled);
+  for (const r of fixtures.entities.rows) r.unavailable = false;
+  live.slice(0, 3).forEach((r) => (r.unavailable = true));
+  const undo = fixtures.overview.data.files?.hogs.find((h) => h.key === "undo_files");
+  if (undo) Object.assign(undo, { count: 12, oldest: Date.now() / 1000 - 9 * 86400 });
+  if (params.get("checks")) {
+    Object.assign(fixtures.health.database.checks.find((c) => c.key === "wal"), { status: "warning", values: { bytes: 600 * 1024 ** 2, share: 0.4 } });
+  }
 }
 // a lean copy in the history, set up and removed
 fixtures.overview.history.unshift(

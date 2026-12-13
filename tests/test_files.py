@@ -36,6 +36,10 @@ def test_scan_large_files_and_core_dumps(tmp_path: Path) -> None:
     hogs = {h["key"]: h for h in result["hogs"]}
     assert hogs["core_dumps"]["size_bytes"] == 10
     assert hogs["core_dumps"]["paths"] == ["core.123"]
+    # how many and how old, for the panel's short line
+    assert hogs["core_dumps"]["count"] == 1
+    assert hogs["core_dumps"]["oldest"] == (tmp_path / "core.123").stat().st_mtime
+    assert files._mtime(tmp_path / "missing") is None
     unreadable = tmp_path / "core.9"
     unreadable.write_bytes(b"\x7fELF")
     unreadable.chmod(0)

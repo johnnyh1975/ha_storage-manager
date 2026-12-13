@@ -56,6 +56,13 @@ export function relativeTime(ts, t, lang = "en") {
   return "";
 }
 
+/** The day alone, short: an axis on a phone has no room for the time. */
+export function dateOnly(value, lang = "en") {
+  if (!value) return unavailable;
+  const d = typeof value === "number" ? new Date(value * 1000) : new Date(value);
+  return new Intl.DateTimeFormat(lang, { dateStyle: "short" }).format(d);
+}
+
 export function dateTime(value, lang = "en", seconds = false) {
   if (!value) return unavailable;
   const d = typeof value === "number" ? new Date(value * 1000) : new Date(value);

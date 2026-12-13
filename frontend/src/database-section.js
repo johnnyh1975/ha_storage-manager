@@ -3,8 +3,8 @@
 // https://github.com/tonylofgren/aurora-smart-home
 import { html, nothing, svg } from "lit";
 import { live } from "lit/directives/live.js";
-import { bytes, number, percent, relativeTime, dateTime } from "./format.js";
-import { TM_COLORS, rate, readableOn, squarify, inactiveName } from "./util.js";
+import { bytes, number, percent, relativeTime, dateTime, dateOnly } from "./format.js";
+import { TM_COLORS, rate, readableOn, squarify, inactiveName, sentences } from "./util.js";
 
 export { rate };
 
@@ -12,9 +12,21 @@ export const TIER_ORDER = ["default", "7", "3", "1", "drop", "excluded"];
 export const TIER_DAYS = { "7": 7, "3": 3, "1": 1, drop: 0, excluded: 0 };
 const ENGINES = { sqlite: "SQLite", mysql: "MariaDB/MySQL", postgresql: "PostgreSQL" };
 const PAGE = 150;
+// the full list starts short: the biggest first, more on request
+export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
 export const FOLDS = ["health", "dead", "switched_off", "unused", "events"];
 const FOLD_KEY = "storage_manager.folds";
+
+/** Whether a row of the entity list has a status of the status filter. */
+export function statusIs(r, status) {
+  const notRecorded = r.excluded_by_yaml || (r.excluded && !r.recorded);
+  if (status === "orphan") return !!r.orphan;
+  if (status === "disabled") return !!r.disabled;
+  if (status === "unavailable") return !!r.unavailable;
+  if (status === "not_recorded") return !!notRecorded;
+  return !r.orphan && !r.disabled && !r.unavailable && !notRecorded;
+}
 
 /** "every 2 s" / "every 5 min" / "12× per day" from rows in the last 24 h. */
 
@@ -208,7 +220,7 @@ export const DatabaseSection = (Base) =>
       this._onlyOrphans = false;
       this._onlyChanged = false;
       this._onlyAdvice = false;
-      this._limit = PAGE;
+      this._limit = FIRST;
     }
 
     /** Open the Database tab at a section; with ``view`` the entity list is prepared (drill-down). */
@@ -494,9 +506,9 @@ export const DatabaseSection = (Base) =>
         () => html`
         <p class="muted small" style="margin-top:0">${t("switched_off_hint")}</p>
         ${so.items.map(
-          (i) => html`<div class="list-row">
+          (i) => html`<div class="list-row so-row">
             <div>${i.name} <span class="tag">${t(`switched_off_kind_${i.kind}`)}</span>
-              <div class="muted small">${i.entity_id} · ${t(i.disabled ? "switched_off_disabled" : "switched_off_off", { date: dateTime(i.since, this.lang) })}</div>
+              <div class="muted small" style="overflow-wrap:anywhere">${i.entity_id} · ${t(i.left_over ? "switched_off_left_over" : i.disabled ? "switched_off_disabled" : "switched_off_off", { date: dateTime(i.since, this.lang) })}</div>
               ${i.inactive?.length ? html`<div class="small">${t("detail_inactive", { names: this._inactiveNames(i) })}</div>` : nothing}
             </div>
             <div class="num">${i.bytes ? bytes(i.bytes, this.lang) : nothing}</div>
@@ -664,10 +676,20 @@ export const DatabaseSection = (Base) =>
           <span class="spacer"></span>
           ${changed ? html`<span class="tag">${t("kinds_changed", { n: changed })}</span>` : nothing}
         </h2>
-        <p class="muted small" style="margin-top:0">${t("kinds_hint")}</p>
-        <p class="muted small">${t("kinds_auto_hint")}</p>
+        ${this._shortHint(t("kinds_hint"), t("kinds_auto_hint"))}
         ${kinds.length ? kinds.map((k) => this._renderKind(k)) : html`<p class="muted">${t("analysis_needed")}</p>`}
       </div>`;
+    }
+
+    /** An explanation as one sentence; the rest (and more paragraphs) under "More about it". */
+    _shortHint(text, ...more) {
+      const [first, ...rest] = sentences(text, this.lang);
+      const paragraphs = [rest.join("").trim(), ...more].filter(Boolean);
+      if (!paragraphs.length) return html`<p class="muted small" style="margin-top:0">${text}</p>`;
+      return html`<p class="muted small" style="margin-top:0">${first.trim()}</p>
+        <details class="more-hint"><summary class="small">${this.t("more_about")}</summary>
+          ${paragraphs.map((p) => html`<p class="muted small">${p}</p>`)}
+        </details>`;
     }
 
     _renderSettingsTab() {
@@ -692,7 +714,7 @@ export const DatabaseSection = (Base) =>
       const n = (v) => number(v, this.lang);
       return html`<div class="card" id="include">
         <h2 class="wrap">${t("include_title")}</h2>
-        <p class="muted small" style="margin-top:0">${t("include_hint")}</p>
+        ${this._shortHint(t("include_hint"))}
         ${!p
           ? html`<button class="btn" ?disabled=${busy} @click=${() => this._loadInclude(true)}>${t("include_calc")}</button>
               ${this._working === "include_plan" ? html`<span class="muted small"> ${t("include_working")}</span>` : nothing}`
@@ -762,7 +784,7 @@ export const DatabaseSection = (Base) =>
       };
       return html`<div class="card">
         <h2 class="wrap">${t("stats_ret_title")}</h2>
-        <p class="muted small" style="margin-top:0">${t("stats_ret_hint")}</p>
+        ${this._shortHint(t("stats_ret_hint"))}
         <div class="list-row kind-row">
           <div><div>${t("stats_ret_other")}</div><div class="muted small">${line("other")}</div></div>
           ${select("stats")}
@@ -923,7 +945,7 @@ export const DatabaseSection = (Base) =>
       const samples = liveCount >= 2 ? all.filter((s) => s[0] >= firstLive[0]) : all;
       const w = 320;
       const h = 96;
-      const left = 44;
+      const left = 60; // room for the size labels, also in the larger phone font
       const xs = samples.map((s) => s[0]);
       const files = samples.map((s) => [s[0], s[1]]).filter((s) => s[1] > 0);
       const data = samples.filter((s) => s[3] === 1 && s[2] > 0).map((s) => [s[0], s[2]]);
@@ -948,25 +970,28 @@ export const DatabaseSection = (Base) =>
       const rawSel = this._window.selection();
       const drag = this._window.pointer(toTime);
       const sel = rawSel ? rawSel.map(clamp) : null;
-      return html`<svg class="chart window" viewBox="0 0 ${w} ${h + 30}" role="img" aria-label=${this.t("effect_title")}
+      // the legend is text below the chart, readable at any width; on a phone
+      // the axis shows the days alone, larger
+      return html`<svg class="chart window" viewBox="0 0 ${w} ${h + 18}" role="img" aria-label=${this.t("effect_title")}
         @pointerdown=${drag.down} @pointermove=${drag.move} @pointerup=${drag.up}>
         ${sel ? svg`<rect x=${sx(Math.min(...sel))} y="0" width=${Math.max(Math.abs(sx(sel[1]) - sx(sel[0])), 1)} height=${h} fill="var(--primary-color)" opacity="0.15"></rect>` : nothing}
         ${svg`<line x1=${left} x2=${w} y1="0" y2="0" stroke="var(--divider-color)"></line>
           <line x1=${left} x2=${w} y1=${h} y2=${h} stroke="var(--divider-color)"></line>
-          <text x=${left - 4} y="8" font-size="9" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y1, this.lang)}</text>
-          <text x=${left - 4} y=${h} font-size="9" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y0, this.lang)}</text>
+          <text class="ax" x=${left - 4} y="11" font-size="9" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y1, this.lang)}</text>
+          <text class="ax" x=${left - 4} y=${h} font-size="9" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y0, this.lang)}</text>
           ${changes.filter((c) => c >= x0 && c <= x1).map((c) => svg`<line x1=${sx(c)} x2=${sx(c)} y1="0" y2=${h} stroke="var(--warning-color, #ffa600)" stroke-dasharray="3 3"></line>`)}
           ${files.length >= 2 ? svg`<path d=${path(files)} fill="none" stroke="var(--secondary-text-color)" stroke-width="1.25" stroke-dasharray="4 3"></path>` : nothing}
           ${data.length >= 2 ? svg`<path d=${path(data)} fill="none" stroke="var(--sm-c1)" stroke-width="2"></path>` : nothing}
-          <text x=${left} y=${h + 12} font-size="10" fill="var(--secondary-text-color)">${dateTime(x0, this.lang)}</text>
-          <text x=${w} y=${h + 12} font-size="10" text-anchor="end" fill="var(--secondary-text-color)">${dateTime(x1, this.lang)}</text>
-          ${data.length >= 2 ? svg`<line x1=${left} x2=${left + 14} y1=${h + 24} y2=${h + 24} stroke="var(--sm-c1)" stroke-width="2"></line>
-            <text x=${left + 18} y=${h + 27} font-size="10" fill="var(--secondary-text-color)">${this.t("effect_legend_data")}</text>` : nothing}
-          <line x1=${left + 110} x2=${left + 124} y1=${h + 24} y2=${h + 24} stroke="var(--secondary-text-color)" stroke-dasharray="4 3"></line>
-          <text x=${left + 128} y=${h + 27} font-size="10" fill="var(--secondary-text-color)">${this.t("effect_legend_file")}</text>
-          <line x1=${left + 200} x2=${left + 210} y1=${h + 24} y2=${h + 24} stroke="var(--warning-color, #ffa600)" stroke-dasharray="3 3"></line>
-          <text x=${left + 214} y=${h + 27} font-size="10" fill="var(--secondary-text-color)">${this.t("effect_legend_change")}</text>`}
-      </svg>`;
+          <text class="ax long" x=${left} y=${h + 13} font-size="10" fill="var(--secondary-text-color)">${dateTime(x0, this.lang)}</text>
+          <text class="ax long" x=${w} y=${h + 13} font-size="10" text-anchor="end" fill="var(--secondary-text-color)">${dateTime(x1, this.lang)}</text>
+          <text class="ax short" x=${left} y=${h + 15} font-size="10" fill="var(--secondary-text-color)">${dateOnly(x0, this.lang)}</text>
+          <text class="ax short" x=${w} y=${h + 15} font-size="10" text-anchor="end" fill="var(--secondary-text-color)">${dateOnly(x1, this.lang)}</text>`}
+      </svg>
+      <div class="legend chart-legend">
+        ${data.length >= 2 ? html`<span><i class="key" style="border-top:2px solid var(--sm-c1)"></i>${this.t("effect_legend_data")}</span>` : nothing}
+        <span><i class="key" style="border-top:1.5px dashed var(--secondary-text-color)"></i>${this.t("effect_legend_file")}</span>
+        <span><i class="key" style="border-top:1.5px dashed var(--warning-color, #ffa600)"></i>${this.t("effect_legend_change")}</span>
+      </div>`;
     }
 
     // ----------------------------------------------------------- explorer
@@ -980,7 +1005,7 @@ export const DatabaseSection = (Base) =>
           <div class="segmented" role="tablist">
             ${["top", "groups", "all"].map(
               (v) => html`<button role="tab" aria-selected=${v === view ? "true" : "false"}
-                @click=${() => { this._view = v; this._limit = PAGE; }}>${t(`view_${v}`)}</button>`
+                @click=${() => { this._view = v; this._limit = FIRST; }}>${t(`view_${v}`)}</button>`
             )}
           </div>
           <span class="spacer"></span>
@@ -1117,6 +1142,9 @@ export const DatabaseSection = (Base) =>
         // "disabled": disabled in Home Assistant, but something switched on still names it
         if (f.used === "disabled" ? !(r.disabled && r.used === "yes") : f.used && r.used !== f.used) return false;
         if (f.defined && r.defined_in !== f.defined) return false;
+        // the saved retention: a row changed in the draft stays in the list
+        if (f.retention && this._original(r) !== f.retention) return false;
+        if (f.status && !statusIs(r, f.status)) return false;
         if (f.age) {
           const limit = Date.now() / 1000 - Number(f.age) * 86400;
           if (r.newest && r.newest >= limit) return false;
@@ -1133,7 +1161,7 @@ export const DatabaseSection = (Base) =>
     _renderFacets(ent, rows) {
       return html`<sm-facets .host=${this} .rows=${ent.rows} .matches=${rows} .facets=${this._facets} .selected=${this._selected} .open=${this._facetsOpen}
         @open-change=${(e) => (this._facetsOpen = e.detail)}
-        @facets-change=${(e) => { this._facets = e.detail; this._limit = PAGE; }}
+        @facets-change=${(e) => { this._facets = e.detail; this._limit = FIRST; }}
         @select-matching=${() => (this._selected = new Set([...this._selected, ...rows.map((r) => r.entity_id)]))}></sm-facets>`;
     }
 
@@ -1146,8 +1174,8 @@ export const DatabaseSection = (Base) =>
       return html`
         <div class="filters">
           <input type="search" placeholder=${t("search")} .value=${this._search}
-            @input=${(e) => { this._search = e.target.value; this._limit = PAGE; }} />
-          <select @change=${(e) => { this._domain = e.target.value; this._limit = PAGE; }} aria-label=${t("all_domains")}>
+            @input=${(e) => { this._search = e.target.value; this._limit = FIRST; }} />
+          <select @change=${(e) => { this._domain = e.target.value; this._limit = FIRST; }} aria-label=${t("all_domains")}>
             <option value="">${t("all_domains")}</option>
             ${domains.map((d) => html`<option value=${d} ?selected=${d === this._domain}>${d}</option>`)}
           </select>
@@ -1164,7 +1192,7 @@ export const DatabaseSection = (Base) =>
         ${ent.disabled_used && (this._facets || {}).used !== "disabled"
           ? html`<div class="banner" style="margin-bottom:8px">
               <div class="txt">⚠ ${t("disabled_used_banner", { n: number(ent.disabled_used, this.lang) })}</div>
-              <button class="btn" @click=${() => { this._facets = { used: "disabled" }; this._facetsOpen = true; this._limit = PAGE; }}>${t("disabled_used_show")}</button>
+              <button class="btn" @click=${() => { this._facets = { used: "disabled" }; this._facetsOpen = true; this._limit = FIRST; }}>${t("disabled_used_show")}</button>
             </div>`
           : nothing}
         ${this._renderFacets(ent, rows)}

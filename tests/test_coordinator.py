@@ -244,6 +244,7 @@ async def test_unknown_is_not_zero(hass: HomeAssistant) -> None:
     assert data["database"]["orphan_entities"] is None
     assert data["database"]["orphan_entity_bytes"] is None
     assert data["database"]["orphan_statistics"] is None
+    assert data["database"]["orphan_statistic_bytes"] is None
     state = hass.states.get(sensor)
     assert state.attributes["complete"] is False
     assert state.attributes["orphans"] is None

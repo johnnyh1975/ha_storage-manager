@@ -225,7 +225,9 @@ async def test_recommendations_all_kinds(hass: HomeAssistant) -> None:
     big = {f"sensor.big{i}": _info(1000, 10 * MB) for i in range(10)}
     big["sensor.gone"] = _info(10, MB)
     coordinator.store.data.analysis = _analysis(
-        big, statistics={"sensor.removed": {"source": "recorder", "rows": 5}}, freelist=60 * MB
+        big,
+        statistics={"sensor.removed": {"source": "recorder", "rows": 5, "est_bytes": 700}},
+        freelist=60 * MB,
     )
     for i in range(10):
         hass.states.async_set(f"sensor.big{i}", "1")
@@ -239,6 +241,9 @@ async def test_recommendations_all_kinds(hass: HomeAssistant) -> None:
         await coordinator.async_refresh()
         ids = [r["id"] for r in coordinator.recommendations()]
         assert {"backups", "orphans", "statistics", "repack", "top_entities"} <= set(ids)
+        # statistics of deleted entities show what they take
+        stats_rec = next(r for r in coordinator.recommendations() if r["id"] == "statistics")
+        assert stats_rec["bytes"] == 700
         assert ids == sorted(
             ids,
             key=lambda i: -next(r["bytes"] for r in coordinator.recommendations() if r["id"] == i),

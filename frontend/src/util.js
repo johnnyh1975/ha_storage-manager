@@ -93,3 +93,9 @@ export function inactiveName(t, hass, ref) {
   const name = hass?.states?.[ref.id]?.attributes?.friendly_name || ref.id;
   return t(`inactive_${ref.type}`, { name });
 }
+
+/** The sentences of a text (the whole text where the browser cannot split it). */
+export function sentences(text, lang) {
+  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return [text];
+  return [...new Intl.Segmenter(lang, { granularity: "sentence" }).segment(text)].map((s) => s.segment);
+}

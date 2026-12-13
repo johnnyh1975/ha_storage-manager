@@ -107,6 +107,14 @@ HOG_DEFINITIONS: tuple[HogDefinition, ...] = (
 HOGS_BY_KEY = {h.key: h for h in HOG_DEFINITIONS}
 
 
+def _mtime(path: Path) -> float | None:
+    """When a file or folder last changed; None when it cannot be read."""
+    try:
+        return path.lstat().st_mtime
+    except OSError:
+        return None
+
+
 def _size(path: Path) -> int:
     """Size of a file or directory tree, not following symlinks."""
     try:
@@ -157,11 +165,15 @@ def scan(config_dir: str) -> dict[str, Any]:
         size = sum(_size(p) for p in paths)
         if size <= 0:
             continue
+        times = [t for t in (_mtime(p) for p in paths) if t is not None]
         hogs.append(
             {
                 "key": hog.key,
                 "safety": hog.safety,
                 "size_bytes": size,
+                # the panel says how many and how old; names only unfolded
+                "count": len(paths),
+                "oldest": min(times) if times else None,
                 "paths": [str(p.relative_to(base)) for p in paths][:20],
             }
         )

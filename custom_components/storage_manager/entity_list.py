@@ -10,6 +10,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
@@ -263,6 +264,7 @@ class EntityList:
                     "newest": info.get("newest"),
                     "used": _used_flag(usage.get(entity_id)),
                     "disabled": entry is not None and entry.disabled_by is not None,
+                    "unavailable": state is not None and state.state == STATE_UNAVAILABLE,
                     "defined_in": _defined_in(entry, state),
                 }
             )
