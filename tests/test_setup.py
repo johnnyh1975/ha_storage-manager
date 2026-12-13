@@ -212,6 +212,11 @@ async def test_ws_commands(hass: HomeAssistant, hass_ws_client) -> None:
             if msg["id"] == msg_id and msg["type"] == "result":
                 return msg
 
+    # a background analysis (scheduled by a refresh while none is stored)
+    # must not be running: once, on a slow PostgreSQL runner, "analyze" was
+    # refused as already running
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert not entry.runtime_data.analysis_running
     assert (await call({"type": f"{DOMAIN}/analyze"}))["success"]
     assert (await call({"type": f"{DOMAIN}/orphans"}))["success"]
     assert (await call({"type": f"{DOMAIN}/refresh"}))["result"] == {"ok": True}
