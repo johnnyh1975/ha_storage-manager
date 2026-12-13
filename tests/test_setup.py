@@ -517,3 +517,37 @@ async def test_setup_does_not_wait_for_the_database(hass: HomeAssistant) -> None
         assert coordinator.data["dead_entities"] is not None
         analyze.assert_called()
         assert coordinator.store.data.analysis is not None
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_panel_and_every_command_need_admin(
+    hass: HomeAssistant, hass_ws_client, hass_read_only_access_token, hass_read_only_user
+) -> None:
+    """Without admin rights: no panel and no answer to any command, read or write."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from homeassistant.components import frontend  # noqa: PLC0415
+    from homeassistant.components.websocket_api.const import (  # noqa: PLC0415
+        DOMAIN as WS_DOMAIN,
+    )
+
+    from custom_components.storage_manager.const import PANEL_URL_PATH  # noqa: PLC0415
+
+    await setup_entry(hass)
+    assert hass.data[frontend.DATA_PANELS][PANEL_URL_PATH].require_admin is True
+
+    # every command of ours refuses a user without admin rights before it does
+    # anything (the decorator raises; the connection answers "unauthorized")
+    ours = {k: v for k, v in hass.data[WS_DOMAIN].items() if k.startswith(f"{DOMAIN}/")}
+    assert len(ours) > 40
+    connection = SimpleNamespace(user=hass_read_only_user)
+    for command, (handler, _schema) in sorted(ours.items()):
+        with pytest.raises(Unauthorized):
+            handler(hass, connection, {"id": 1, "type": command})
+
+    # and end to end, with a read-only user's own token
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/overview"})
+    msg = await client.receive_json()
+    assert msg["success"] is False
+    assert msg["error"]["code"] == "unauthorized"
