@@ -107,34 +107,41 @@ HOG_DEFINITIONS: tuple[HogDefinition, ...] = (
 HOGS_BY_KEY = {h.key: h for h in HOG_DEFINITIONS}
 
 
-def _mtime(path: Path) -> float | None:
-    """When a file or folder last changed; None when it cannot be read."""
-    try:
-        return path.lstat().st_mtime
-    except OSError:
-        return None
-
-
-def _size(path: Path) -> int:
-    """Size of a file or directory tree, not following symlinks."""
+def _stats(path: Path) -> list[os.stat_result]:
+    """The regular files of a file or a folder tree, not following symlinks."""
     try:
         if path.is_symlink():
-            return 0
+            return []
         if path.is_file():
-            return path.stat().st_size
-        total = 0
+            return [path.stat()]
+        out = []
         for root, dirs, files in os.walk(path, followlinks=False):
             dirs[:] = [d for d in dirs if not (Path(root) / d).is_symlink()]
             for name in files:
                 fp = Path(root) / name
                 try:
                     if not fp.is_symlink():
-                        total += fp.stat().st_size
+                        out.append(fp.stat())
                 except OSError:
                     continue
-        return total
+        return out
     except OSError:
-        return 0
+        return []
+
+
+def _size(path: Path) -> int:
+    """Size of a file or directory tree, not following symlinks."""
+    return sum(st.st_size for st in _stats(path))
+
+
+def _files(path: Path) -> tuple[int, float | None]:
+    """How many files and when the oldest last changed, of a file or a folder tree.
+
+    A folder's own time moves whenever a file in it comes or goes, so the
+    files inside count.
+    """
+    stats = _stats(path)
+    return len(stats), min((st.st_mtime for st in stats), default=None)
 
 
 def _inside(base: Path, candidate: Path) -> bool:
@@ -165,14 +172,15 @@ def scan(config_dir: str) -> dict[str, Any]:
         size = sum(_size(p) for p in paths)
         if size <= 0:
             continue
-        times = [t for t in (_mtime(p) for p in paths) if t is not None]
+        counted = [_files(p) for p in paths]
+        times = [t for _n, t in counted if t is not None]
         hogs.append(
             {
                 "key": hog.key,
                 "safety": hog.safety,
                 "size_bytes": size,
                 # the panel says how many and how old; names only unfolded
-                "count": len(paths),
+                "count": sum(n for n, _t in counted),
                 "oldest": min(times) if times else None,
                 "paths": [str(p.relative_to(base)) for p in paths][:20],
             }

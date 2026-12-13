@@ -295,6 +295,8 @@ export const styles = css`
   button.kpi .go { margin-left: 6px; color: var(--sm-accent-text); font-weight: 500; }
   section.card { scroll-margin-top: calc(var(--header-height, 56px) + 72px); }
   section.card:focus, #reclaim:focus { outline: none; }
+  #reclaim { scroll-margin-top: calc(var(--header-height, 56px) + 72px); }
+  #reclaim:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   section.card:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .fold-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .fold-head .spacer { flex: 1; }

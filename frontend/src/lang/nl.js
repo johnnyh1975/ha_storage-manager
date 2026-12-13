@@ -736,7 +736,7 @@ export const nl = {
   kpi_keep_hint: "Recorderinstellingen openen",
   rec_show_list: "Lijst",
   sort_label: "Sorteren",
-  select_all_label: "Alles selecteren",
+  select_all_label: "Alle getoonde selecteren",
   menu_label: "Menu",
   dead_hint: "Entiteiten die minstens 7 dagen onbeschikbaar zijn zonder echte waarde in die tijd, of die hun integratie niet meer levert. Integraties die nu niet geladen zijn, blijven buiten beschouwing. Uitschakelen kan altijd ongedaan worden gemaakt; verwijderde geschiedenis komt terug met Ongedaan maken in de geschiedenis van het overzicht zolang de back-up bestaat (14 dagen).",
   dead_kind_gone: "niet meer geleverd door de integratie",

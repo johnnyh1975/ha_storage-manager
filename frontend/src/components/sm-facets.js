@@ -13,7 +13,7 @@ import { number } from "../format.js";
 import { TIER_ORDER } from "../database-section.js";
 import { LightElement } from "./light-element.js";
 
-// what the status filter offers; matches() in the Database tab says which rows
+// what the status filter offers; statusIs() in database-section.js says which rows
 export const STATUSES = ["active", "unavailable", "disabled", "orphan", "not_recorded"];
 
 export class SmFacets extends LightElement {
@@ -63,7 +63,7 @@ export class SmFacets extends LightElement {
         : nothing}
       <div class="facet-bar small">
         <span class="muted">${t("facet_matches", { n: number(rows.length, this.lang) })}</span>
-        ${rows.length && rows.length !== all.length && !rows.every((r) => selected.has(r.entity_id))
+        ${rows.length && !rows.every((r) => selected.has(r.entity_id))
           ? html`<button class="linklike" @click=${() => this.dispatchEvent(new CustomEvent("select-matching"))}>${t("select_matching", { n: number(rows.length, this.lang) })}</button>`
           : nothing}
         <span class="spacer"></span>

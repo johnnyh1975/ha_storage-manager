@@ -1143,7 +1143,8 @@ export const DatabaseSection = (Base) =>
         if (f.used === "disabled" ? !(r.disabled && r.used === "yes") : f.used && r.used !== f.used) return false;
         if (f.defined && r.defined_in !== f.defined) return false;
         // the saved retention: a row changed in the draft stays in the list
-        if (f.retention && this._original(r) !== f.retention) return false;
+        // excluded in YAML: not recorded, whatever the tier says
+        if (f.retention && (r.excluded_by_yaml ? "excluded" : this._original(r)) !== f.retention) return false;
         if (f.status && !statusIs(r, f.status)) return false;
         if (f.age) {
           const limit = Date.now() / 1000 - Number(f.age) * 86400;

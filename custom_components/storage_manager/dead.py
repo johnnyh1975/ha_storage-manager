@@ -73,6 +73,10 @@ class DeadEntities:
             gone = bool(state.attributes.get("restored"))
             if gone and now - self._c.setup_at < GONE_GRACE:
                 continue
+            if gone and self._c.energy_left_over(entity_id):
+                # listed under Switched off and unused, with where Home
+                # Assistant deletes it; not twice
+                continue
             candidates[entity_id] = {
                 "entity_id": entity_id,
                 "name": state.name or entity_id,

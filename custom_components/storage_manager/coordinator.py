@@ -696,6 +696,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ---- switched-off left-overs (switched_off.py) ------------------------
 
+    def energy_left_over(self, entity_id: str) -> bool:
+        """A sensor the Energy dashboard no longer makes (Switched off lists it)."""
+        return self.switched_off.left_over(entity_id)
+
     async def async_switched_off(self) -> dict[str, Any]:
         """Switched-off helpers, automations, scripts and scenes nothing uses."""
         return await self.switched_off.async_list()

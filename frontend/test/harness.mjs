@@ -169,6 +169,7 @@ for (const row of fixtures.entities.rows) if (row.advice) row.advice.kind = KIND
 }
 const calls = [];
 window.__calls = calls;
+window.__fixtures = fixtures;
 // the socket's subscriptions; __reconnect drops them all and fires "ready"
 // as home-assistant-js-websocket does after it connected again
 const listeners = {};

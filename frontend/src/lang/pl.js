@@ -738,7 +738,7 @@ export const pl = {
   kpi_keep_hint: "Otwórz ustawienia recordera",
   rec_show_list: "Lista",
   sort_label: "Sortuj",
-  select_all_label: "Zaznacz wszystko",
+  select_all_label: "Zaznacz wszystkie widoczne",
   menu_label: "Menu",
   dead_hint: "Encje niedostępne od co najmniej 7 dni bez prawdziwej wartości w tym czasie albo takie, których integracja już nie dostarcza. Integracje, które nie są teraz załadowane, są pomijane. Wyłączenie można w każdej chwili cofnąć; usunięta historia wraca przez Cofnij w historii przeglądu, dopóki istnieje jej kopia (14 dni).",
   dead_kind_gone: "integracja już jej nie dostarcza",

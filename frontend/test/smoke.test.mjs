@@ -1066,6 +1066,12 @@ describe("the last gaps and the smaller points (1.10)", () => {
       await allEntities(page, panel);
       const rows = panel.locator("table tbody tr");
       assert.equal(await rows.count(), 15, "the biggest 15 first");
+      // the header box picks the 15 shown; all matches are a click away
+      assert.equal(await panel.locator('thead input[aria-label="Select all shown"]').count(), 1);
+      const total = (await page.evaluate(() => window.__fixtures.entities.rows.length));
+      await panel.locator(".facet-bar button", { hasText: `Select all ${total}` }).click();
+      assert.match(await panel.locator(".banner.info").textContent(), new RegExp(`${total} selected`));
+      await panel.locator(".banner.info .btn", { hasText: "Clear" }).click();
       await panel.locator(".row .btn", { hasText: "more" }).click();
       assert.ok((await rows.count()) > 15, "more on request");
 
@@ -1079,6 +1085,14 @@ describe("the last gaps and the smaller points (1.10)", () => {
       assert.equal(await panel.locator("table tbody tr .tag.bad").count(), 0, "active: none orphaned");
 
       await panel.locator('.facets select[aria-label="Status"]').selectOption("");
+      // excluded in YAML counts as "don't record", whatever its tier says
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const row = host._entities.rows.find((r) => !r.orphan && !r.excluded && r.tier === "default");
+        host._entities = { ...host._entities, rows: host._entities.rows.map((r) => (r === row ? { ...r, excluded_by_yaml: true } : r)) };
+      });
+      await panel.locator('.facets select[aria-label="Retention"]').selectOption("excluded");
+      assert.equal(await rows.count(), 2, "the one excluded here and the one in YAML");
       await panel.locator('.facets select[aria-label="Retention"]').selectOption("drop");
       assert.equal(await rows.count(), 1, "the one kept for the last hour");
       // a changed retention in the draft does not make the row disappear
@@ -1098,8 +1112,10 @@ describe("the last gaps and the smaller points (1.10)", () => {
       await panel.page().waitForTimeout(600);
       const focused = await panel.evaluate((el) => el.shadowRoot.activeElement?.id);
       assert.equal(focused, "reclaim");
-      const top = await panel.locator("#reclaim").evaluate((el) => el.getBoundingClientRect().top);
-      assert.ok(top < 120, `scrolled to it (${top})`);
+      // its heading lands below the sticky header, not under it
+      const heading = await panel.locator("#reclaim h2").evaluate((el) => el.getBoundingClientRect().top);
+      const header = await panel.locator("header").first().evaluate((el) => el.getBoundingClientRect().bottom);
+      assert.ok(heading >= header && heading < header + 80, `heading ${heading}, header ${header}`);
       assert.deepEqual(errors, []);
     } finally {
       await close();

@@ -736,7 +736,7 @@ export const it = {
   kpi_keep_hint: "Apri le impostazioni del recorder",
   rec_show_list: "Elenco",
   sort_label: "Ordina",
-  select_all_label: "Seleziona tutto",
+  select_all_label: "Seleziona tutte quelle mostrate",
   menu_label: "Menu",
   dead_hint: "Entità non disponibili da almeno 7 giorni senza un valore reale in quel periodo, oppure che la loro integrazione non fornisce più. Le integrazioni non caricate al momento sono escluse. La disattivazione si può annullare in qualsiasi momento; la cronologia eliminata torna con Annulla nella cronologia della panoramica finché esiste il suo backup (14 giorni).",
   dead_kind_gone: "non più fornita dall'integrazione",

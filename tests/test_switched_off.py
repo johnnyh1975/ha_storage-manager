@@ -235,7 +235,10 @@ async def test_energy_sensors_left_over(hass: HomeAssistant) -> None:
     reg.async_update_entity(disabled, disabled_by=er.RegistryEntryDisabler.USER)
     hass.states.async_set(current, "1.5")
     # Home Assistant's placeholder for a registry entry nothing provides
-    hass.states.async_set(restored, "unavailable", {"restored": True})
+    for entity_id in (gone, restored, power, used):
+        hass.states.async_set(entity_id, "unavailable", {"restored": True})
+    # enabled again: no state until the next restart, not left over
+    again = energy("heat_pump_grid_cost")
     usage = {**usage, used: EntityUsage(automations=["automation.bill"])}
     mock_usage = AsyncMock(side_effect=lambda w: usage)
 
@@ -249,6 +252,7 @@ async def test_energy_sensors_left_over(hass: HomeAssistant) -> None:
         hass.config.components.add("energy.sensor")
         result = await coordinator.async_switched_off()
     assert set(listed()) == {gone, restored, power}
+    assert again not in listed()
     item = listed()[gone]
     assert item["kind"] == "energy"
     assert item["left_over"] is True
@@ -262,15 +266,34 @@ async def test_energy_sensors_left_over(hass: HomeAssistant) -> None:
         result = await coordinator.async_switched_off()
     assert listed()[disabled]["left_over"] is False
     assert listed()[disabled]["kind"] == "energy"
-    # when it was first noticed stays; made again, it is forgotten
-    first = coordinator.store.data.seen_off[gone]
+    # when it was first noticed stays, also while Home Assistant stops
+    from homeassistant.core import CoreState  # noqa: PLC0415
+
+    seen = coordinator.store.data.seen_off
+    first = seen[gone]
     with patch.object(coordinator, "async_usage", mock_usage):
         await coordinator.async_switched_off()
-        assert coordinator.store.data.seen_off[gone] == first
+        assert seen[gone] == first
+        hass.set_state(CoreState.stopping)
+        try:
+            await coordinator.async_switched_off()
+            assert seen[gone] == first
+            # deleted meanwhile: forgotten even then
+            reg.async_remove(power)
+            await coordinator.async_switched_off()
+            assert power not in seen
+        finally:
+            hass.set_state(CoreState.running)
+        # made again: forgotten
         hass.states.async_set(gone, "0.2")
         result = await coordinator.async_switched_off()
-    assert gone not in listed()
-    assert gone not in coordinator.store.data.seen_off
+        assert gone not in listed()
+        assert gone not in seen
+        # deleted in Home Assistant: forgotten, a new sensor of that name starts afresh
+        reg.async_remove(restored)
+        hass.states.async_remove(restored)
+        await coordinator.async_switched_off()
+    assert restored not in seen
 
 
 async def test_energy_sensors_wait_for_home_assistant(hass: HomeAssistant) -> None:
@@ -291,3 +314,31 @@ async def test_energy_sensors_wait_for_home_assistant(hass: HomeAssistant) -> No
     finally:
         hass.set_state(CoreState.running)
     assert entity_id not in [i["entity_id"] for i in result["items"]]
+
+
+async def test_energy_left_over_listed_once(hass: HomeAssistant) -> None:
+    """A left-over energy sensor is not also a dead entity: one place, one remedy."""
+    coordinator, _ids, usage = await _setup(hass)
+    reg = er.async_get(hass)
+    energy = reg.async_get_or_create(
+        "sensor", "energy", "a_grid_cost", suggested_object_id="a_cost"
+    ).entity_id
+    other = reg.async_get_or_create(
+        "sensor", "gone_platform", "b", suggested_object_id="b_gone"
+    ).entity_id
+    for entity_id in (energy, other):
+        hass.states.async_set(entity_id, "unavailable", {"restored": True})
+    coordinator.setup_at = time.time() - 2 * 3600
+    mock_usage = AsyncMock(side_effect=lambda w: usage)
+    with patch.object(coordinator, "async_usage", mock_usage):
+        # energy not set up: Switched off cannot tell, so Dead entities lists it
+        dead = {i["entity_id"] for i in (await coordinator.async_dead_entities())["items"]}
+        assert {energy, other} <= dead
+        hass.config.components.add("energy.sensor")
+        dead = {i["entity_id"] for i in (await coordinator.async_dead_entities())["items"]}
+        switched = {i["entity_id"] for i in (await coordinator.async_switched_off())["items"]}
+    assert energy in switched
+    assert energy not in dead
+    # only the Energy dashboard's own sensors move over
+    assert other in dead
+    assert not coordinator.energy_left_over(other)

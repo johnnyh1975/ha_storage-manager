@@ -737,7 +737,7 @@ export const pt = {
   kpi_keep_hint: "Abrir as definições do recorder",
   rec_show_list: "Lista",
   sort_label: "Ordenar",
-  select_all_label: "Selecionar tudo",
+  select_all_label: "Selecionar todas as mostradas",
   menu_label: "Menu",
   dead_hint: "Entidades indisponíveis há pelo menos 7 dias sem um valor real nesse período, ou que a sua integração já não fornece. As integrações que não estão carregadas de momento são ignoradas. A desativação pode ser anulada a qualquer momento; o histórico eliminado volta com Anular no histórico da visão geral enquanto existir a sua cópia (14 dias).",
   dead_kind_gone: "a integração já não a fornece",

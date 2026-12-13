@@ -15,6 +15,29 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from custom_components.storage_manager import files
 
 
+def test_folder_hogs_count_the_files_inside(tmp_path: Path) -> None:
+    """A folder match says how many files it holds and how old the oldest is.
+
+    The folder's own time moves with every file that comes or goes, so it
+    would read as "just now" for a cache full of old files.
+    """
+    import os  # noqa: PLC0415
+
+    tts = tmp_path / "tts"
+    (tts / "sub").mkdir(parents=True)
+    old = 1_700_000_000.0
+    for i, name in enumerate(("a.mp3", "b.mp3", "sub/c.mp3")):
+        (tts / name).write_bytes(b"x" * 10)
+        os.utime(tts / name, (old + i, old + i))
+    (tts / "link.mp3").symlink_to(tts / "a.mp3")  # not followed, not counted
+    (tts / "loop").symlink_to(tts)
+    hogs = {h["key"]: h for h in files.scan(str(tmp_path))["hogs"]}
+    assert hogs["tts_cache"]["paths"] == ["tts"]
+    assert hogs["tts_cache"]["count"] == 3
+    assert hogs["tts_cache"]["oldest"] == old
+    assert files._files(tts / "link.mp3") == (0, None)
+
+
 def test_scan_large_files_and_core_dumps(tmp_path: Path) -> None:
     """Large unknown files are listed, a core dump is a hog, small files are not."""
     big = tmp_path / "www" / "video.mp4"
@@ -39,7 +62,7 @@ def test_scan_large_files_and_core_dumps(tmp_path: Path) -> None:
     # how many and how old, for the panel's short line
     assert hogs["core_dumps"]["count"] == 1
     assert hogs["core_dumps"]["oldest"] == (tmp_path / "core.123").stat().st_mtime
-    assert files._mtime(tmp_path / "missing") is None
+    assert files._files(tmp_path / "missing") == (0, None)
     unreadable = tmp_path / "core.9"
     unreadable.write_bytes(b"\x7fELF")
     unreadable.chmod(0)

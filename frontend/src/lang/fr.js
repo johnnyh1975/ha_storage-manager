@@ -736,7 +736,7 @@ export const fr = {
   kpi_keep_hint: "Ouvrir les réglages du recorder",
   rec_show_list: "Liste",
   sort_label: "Trier",
-  select_all_label: "Tout sélectionner",
+  select_all_label: "Sélectionner toutes les lignes affichées",
   menu_label: "Menu",
   dead_hint: "Entités indisponibles depuis au moins 7 jours sans aucune vraie valeur pendant ce temps, ou que leur intégration ne fournit plus. Les intégrations non chargées actuellement sont ignorées. La désactivation peut être annulée à tout moment ; l'historique supprimé revient avec Annuler dans l'historique de la vue d'ensemble tant que sa sauvegarde existe (14 jours).",
   dead_kind_gone: "n'est plus fournie par l'intégration",

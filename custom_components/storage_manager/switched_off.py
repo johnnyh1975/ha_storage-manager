@@ -128,7 +128,7 @@ class SwitchedOff:
         if entry.disabled_by in OFF_BY:
             return entry.modified_at.timestamp()
         if entry.disabled_by is None and entry.platform == ENERGY:
-            if not self._left_over(entry.entity_id):
+            if not self.left_over(entry.entity_id):
                 return None
             if entry.entity_id not in seen:
                 seen[entry.entity_id] = now
@@ -147,19 +147,29 @@ class SwitchedOff:
         ran = dt_util.parse_datetime(str(last)) if last else None
         return max(seen[entry.entity_id], ran.timestamp() if ran is not None else 0.0)
 
-    def _left_over(self, entity_id: str) -> bool:
-        """The Energy dashboard no longer makes this sensor.
+    def _energy_ready(self) -> bool:
+        """Home Assistant runs and the energy sensors are set up.
 
-        Only once Home Assistant runs and the energy sensors are set up:
-        before that every one of them still lacks its state. A sensor it
-        forgot has none, or the "restored" placeholder Home Assistant writes
-        for registry entries nothing provides.
+        Before that every one of them still lacks its state.
         """
         hass = self._c.hass
-        if hass.state is not CoreState.running or f"{ENERGY}.sensor" not in hass.config.components:
+        return hass.state is CoreState.running and f"{ENERGY}.sensor" in hass.config.components
+
+    def left_over(self, entity_id: str) -> bool:
+        """The Energy dashboard no longer makes this sensor.
+
+        Home Assistant writes the "restored" placeholder for a registry entry
+        nothing provides, at the start and when an entity goes at run time.
+        No state at all is something else: a sensor enabled again that only
+        comes back with the next restart.
+        """
+        if not self._energy_ready():
             return False
-        state = hass.states.get(entity_id)
-        return state is None or bool(state.attributes.get(ATTR_RESTORED))
+        entry = er.async_get(self._c.hass).async_get(entity_id)
+        if entry is None or entry.platform != ENERGY:
+            return False
+        state = self._c.hass.states.get(entity_id)
+        return state is not None and bool(state.attributes.get(ATTR_RESTORED))
 
     async def async_list(self) -> dict[str, Any]:
         """The left-overs, with what they cost in the database.
@@ -195,7 +205,11 @@ class SwitchedOff:
             }
         # automations on again, or gone: forget when they were first seen off
         seen = self._c.store.data.seen_off
-        for entity_id in [e for e in seen if e not in found and not self._still_off(e)]:
+        # while Home Assistant starts or stops nothing counts as left over:
+        # keep when energy sensors were first seen left over until then
+        ready = self._energy_ready()
+        gone = [e for e in seen if e not in found and not self._still_off(e, ready)]
+        for entity_id in gone:
             del seen[entity_id]
             self._c.store.schedule_save()
         if not found:
@@ -217,10 +231,13 @@ class SwitchedOff:
         items.sort(key=lambda i: (-i["bytes"], i["kind"], str(i["name"]).lower()))
         return {"items": items, "bytes": sum(i["bytes"] for i in items)}
 
-    def _still_off(self, entity_id: str) -> bool:
+    def _still_off(self, entity_id: str, ready: bool) -> bool:
         """Still off: an automation turned off, an energy sensor left over."""
         if entity_id.startswith("sensor."):
-            return self._left_over(entity_id)
+            if not ready:
+                # cannot tell yet; an entry deleted meanwhile goes next time
+                return er.async_get(self._c.hass).async_get(entity_id) is not None
+            return self.left_over(entity_id)
         state = self._c.hass.states.get(entity_id)
         return state is not None and state.state == STATE_OFF
 
