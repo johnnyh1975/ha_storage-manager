@@ -391,10 +391,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     @callback
     def async_schedule_analysis(self) -> None:
-        """Run the database analysis in the background (no-op when running)."""
-        if self._analysis_task is not None and not self._analysis_task.done():
-            return
-
+        """Run the database analysis in the background (joins a running one)."""
         self.config_entry.async_create_background_task(
             self.hass, self._async_analysis_quietly(), f"{DOMAIN}_analysis"
         )
@@ -480,8 +477,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         its own: a caller that goes away (a closed panel) does not stop it;
         Stop does, for everyone waiting.
         """
-        # done but not yet cleared: Home Assistant starts tasks eagerly, so a
-        # run that never waits is over before its done callback comes
+        # a finished task is not running (the last one stays referenced)
         while (running := self._analysis_task) is not None and not running.done():
             if self._analysis_forced or not force_sizes:
                 return await asyncio.shield(running)
@@ -491,13 +487,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._analysis_task = task
         self._analysis_forced = force_sizes
-        task.add_done_callback(self._analysis_done)
         return await asyncio.shield(task)
-
-    @callback
-    def _analysis_done(self, task: asyncio.Task[dict[str, Any]]) -> None:
-        if self._analysis_task is task:
-            self._analysis_task = None
 
     async def _async_analyze(self, force_sizes: bool) -> dict[str, Any]:
         """One analysis run (async_run_analysis starts it and lets others join)."""

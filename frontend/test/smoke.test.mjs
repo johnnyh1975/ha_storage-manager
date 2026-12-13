@@ -1083,6 +1083,10 @@ describe("the last gaps and the smaller points (1.10)", () => {
       assert.equal(await panel.locator("table tbody tr .tag.bad").count(), 15, "only orphaned ones");
       await panel.locator('.facets select[aria-label="Status"]').selectOption("active");
       assert.equal(await panel.locator("table tbody tr .tag.bad").count(), 0, "active: none orphaned");
+      // active: none of the other statuses, the unavailable ones included
+      const active = await page.evaluate(() => window.__fixtures.entities.rows.filter(
+        (r) => !r.orphan && !r.disabled && !r.unavailable && !r.excluded_by_yaml && !(r.excluded && !r.recorded)).length);
+      assert.match(await panel.locator(".facet-bar .muted").first().textContent(), new RegExp(`^${active} `));
 
       await panel.locator('.facets select[aria-label="Status"]').selectOption("");
       // excluded in YAML counts as "don't record", whatever its tier says

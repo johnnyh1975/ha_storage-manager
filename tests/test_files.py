@@ -36,6 +36,13 @@ def test_folder_hogs_count_the_files_inside(tmp_path: Path) -> None:
     assert hogs["tts_cache"]["count"] == 3
     assert hogs["tts_cache"]["oldest"] == old
     assert files._files(tts / "link.mp3") == (0, None)
+    # several matches: all files together, the oldest of all
+    for i, name in enumerate(("core.1", "core.2")):
+        (tmp_path / name).write_bytes(b"\x7fELF")
+        os.utime(tmp_path / name, (old + 100 - i * 50, old + 100 - i * 50))
+    hogs = {h["key"]: h for h in files.scan(str(tmp_path))["hogs"]}
+    assert hogs["core_dumps"]["count"] == 2
+    assert hogs["core_dumps"]["oldest"] == old + 50
 
 
 def test_scan_large_files_and_core_dumps(tmp_path: Path) -> None:

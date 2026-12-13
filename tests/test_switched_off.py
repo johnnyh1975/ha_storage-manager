@@ -307,6 +307,8 @@ async def test_energy_sensors_wait_for_home_assistant(hass: HomeAssistant) -> No
         .entity_id
     )
     hass.config.components.add("energy.sensor")
+    # it has the placeholder: once running, it would be listed
+    hass.states.async_set(entity_id, "unavailable", {"restored": True})
     hass.set_state(CoreState.starting)
     try:
         with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
@@ -314,6 +316,9 @@ async def test_energy_sensors_wait_for_home_assistant(hass: HomeAssistant) -> No
     finally:
         hass.set_state(CoreState.running)
     assert entity_id not in [i["entity_id"] for i in result["items"]]
+    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
+        result = await coordinator.async_switched_off()
+    assert entity_id in [i["entity_id"] for i in result["items"]]
 
 
 async def test_energy_left_over_listed_once(hass: HomeAssistant) -> None:
