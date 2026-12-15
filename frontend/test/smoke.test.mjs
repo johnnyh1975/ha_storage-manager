@@ -1892,6 +1892,8 @@ describe("2.0: for a first visit", () => {
       const card = panel.locator(".card.first-run");
       assert.match(await card.locator("h2").textContent(), /The database has not been analysed yet/);
       assert.match(await card.textContent(), /only reads and deletes nothing/);
+      // framed like the other cards, also where the theme sets no primary colour
+      assert.equal(await card.evaluate((e) => getComputedStyle(e).borderTopStyle), "solid");
       await card.locator("button.primary").click();
       await page.waitForTimeout(200);
       assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/analyze").length), 1);
