@@ -416,6 +416,8 @@ export const styles = css`
     border-color: color-mix(in srgb, var(--info-color, #039be5) 35%, transparent);
   }
   .banner .txt { flex: 1; }
+  /* on a phone the button goes under the text, so the text keeps the width */
+  @media (max-width: 560px) { .banner { flex-wrap: wrap; } .banner .txt { flex: 1 1 calc(100% - 48px); } }
   .filters {
     display: flex;
     gap: 8px;
