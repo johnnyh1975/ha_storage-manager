@@ -194,6 +194,29 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
     assert log["details"]["deleted"] == {"0": ["sensor.a"]}
 
 
+async def test_apply_is_logged_when_nothing_older_is_expected(hass: HomeAssistant) -> None:
+    """A purge the analysis expects to free nothing still lands in the activity, with its undo."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    coordinator.store.data.analysis = {"entities": {}}
+    undo_info = {"id": "1-abc", "bytes": 10, "rows": {"states": 0}}
+    with (
+        patch.object(safety_mod, "async_run", AsyncMock(return_value={})),
+        patch.object(coordinator.undo, "planned", return_value=True),
+        patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=undo_info)),
+        patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge,
+        patch.object(coordinator, "schedule_reanalysis"),
+    ):
+        result = await coordinator.async_apply_recorder_changes(retention={"sensor.new": "1"})
+    purge.assert_awaited_once()
+    assert result["undo"] == undo_info
+    log = coordinator.store.data.history[-1]
+    assert log["action"] == "purge_entities"
+    assert log["freed_bytes"] == 0
+    assert log["details"]["undo"] == undo_info
+    assert log["details"]["deleted"] == {"1": ["sensor.new"]}
+
+
 async def test_retention_skipped_on_damaged_database(hass: HomeAssistant) -> None:
     """The nightly purge does not run on a database that failed its check."""
     entry = await setup_entry(hass)

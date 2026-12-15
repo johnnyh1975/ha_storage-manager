@@ -170,7 +170,8 @@ export const RulesSection = (Base) =>
       for (const r of ent.rows) {
         if (r.orphan) continue;
         if (r.device_id && !devices.has(r.device_id)) devices.set(r.device_id, r.device || r.device_id);
-        const i = r.integration || r.domain;
+        // only what Home Assistant registered: YAML entities without a unique_id belong to no integration
+        const i = r.integration;
         if (i && !integrations.has(i)) integrations.set(i, this._integrationName(i));
       }
       const choices = [...(f.kind === "device" ? devices : integrations).entries()].sort((a, b) => a[1].localeCompare(b[1]));

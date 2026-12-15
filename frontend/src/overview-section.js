@@ -58,6 +58,7 @@ export const OverviewSection = (Base) =>
             </div>`
           : nothing}
         ${this._renderPostDisable()}
+        ${this._renderFirstRun(data)}
         <div class="ov-grid">
           ${this._renderDiskCard(data)}
           ${this._renderForecast(data)}
@@ -73,6 +74,24 @@ export const OverviewSection = (Base) =>
         ${this._renderAddons()}
         <sm-folder-explorer .host=${this} .busy=${this._working} .folder=${this._folder} .folders=${this._folders}></sm-folder-explorer>
       `;
+    }
+
+    /**
+     * The first visit: the own analysis has not run yet. Say what is already
+     * there, what follows, and that the page may be left meanwhile.
+     */
+    _renderFirstRun(data) {
+      const db = data.database || {};
+      if (db.analysis_at) return nothing;
+      const t = this.t;
+      const running = !!db.analysis_running;
+      return html`<section class="card first-run" aria-labelledby="first-run-title">
+        <h2 id="first-run-title">${t(running ? "first_run_title" : "first_run_idle_title")}</h2>
+        <p>${t(running ? "first_run_body" : "first_run_idle_body")}</p>
+        ${running
+          ? this._renderAnalysisProgress(db)
+          : html`<button class="btn primary" ?disabled=${!!this._working} @click=${() => this._analyze()}>${t("first_run_start")}</button>`}
+      </section>`;
     }
 
     // ------------------------------------------------------------ the disk

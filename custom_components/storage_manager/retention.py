@@ -149,7 +149,9 @@ class Retention:
                     finally:
                         await self._c.store.async_clear_running()
             self._c.adjust_analysis(by_tier)
-            if estimate:
+            # also when the analysis expects nothing older to go: the change and its
+            # backup for Undo must reach the activity (found on a real instance)
+            if any(by_tier.values()):
                 details: dict[str, Any] = {
                     "entities": sum(map(len, by_tier.values())),
                     "deleted": {str(k): v[:LOG_IDS_MAX] for k, v in sorted(by_tier.items())},

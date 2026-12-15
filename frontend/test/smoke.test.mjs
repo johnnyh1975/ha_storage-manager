@@ -750,7 +750,7 @@ for (const lang of ["en", "de"]) {
           assert.ok(await list.count(), "a recommendation offers its list");
           await list.first().click();
           await panel.locator("#sec-entities table").waitFor();
-          const orphans = panel.locator(".chip", { hasText: lang === "de" ? "Nur verwaiste" : "Orphans only" });
+          const orphans = panel.locator(".chip", { hasText: lang === "de" ? "Nur gelöschte Entitäten" : "Deleted entities only" });
           assert.equal(await orphans.getAttribute("aria-pressed"), "true", "filtered to orphans");
 
           // the size opens all entities, without the filter of the drill-down before
@@ -1878,6 +1878,62 @@ describe("2.0: how long what stays", () => {
       assert.match(await disk.getAttribute("aria-label"), /Free space before .+, after .+/);
       assert.equal(await disk.locator(".cl-diskbar .gain").count(), 1);
       assert.match(await disk.textContent(), /freed: /);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: for a first visit", () => {
+  test("before the first analysis the overview says what is there and what follows", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&unknown=1");
+    try {
+      const card = panel.locator(".card.first-run");
+      assert.match(await card.locator("h2").textContent(), /The database has not been analysed yet/);
+      assert.match(await card.textContent(), /only reads and deletes nothing/);
+      await card.locator("button.primary").click();
+      await page.waitForTimeout(200);
+      assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/analyze").length), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("with an analysis the first-visit card is gone; the effect chart keeps its labels small", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      assert.equal(await panel.locator(".card.first-run").count(), 0);
+      await tab(page, panel, "database");
+      const label = panel.locator("svg.chart.window text.ax").first();
+      await label.waitFor();
+      const height = await label.evaluate((el) => el.getBoundingClientRect().height);
+      assert.ok(height < 18, `axis label ${height}px high`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: rules only where Home Assistant knows the integration", () => {
+  test("entities without a registry entry get no integration rule (found on a real instance)", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(() => {
+        for (const r of window.__fixtures.entities.rows) if (r.integration === "statistics") r.integration = null;
+      });
+      await tab(page, panel, "rules");
+      await tab(page, panel, "database");
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._loadEntities());
+      const fill = panel.locator("#sec-fill");
+      // the rows of no integration are grouped by their domain: no rule for that
+      await fill.locator("g.tm[aria-label^='Sensor']").click();
+      assert.equal(await fill.locator(".crumbs + label.group-rule, .crumbs ~ label.group-rule").count(), 0);
+      await tab(page, panel, "rules");
+      const options = await panel.locator("#sec-exceptions .new-rule select").nth(1).locator("option").allTextContents();
+      assert.ok(!options.includes("Sensor"), options.join(", "));
       assert.deepEqual(errors, []);
     } finally {
       await close();

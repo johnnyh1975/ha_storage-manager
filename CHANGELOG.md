@@ -5,6 +5,11 @@
 ## Unreleased
 The last two gaps to DB Storage Manager closed, and the smaller points of the UX review.
 
+- For a first visit: until the first analysis has run, the overview says what is already shown, what follows and that nothing is deleted, with a button to start the analysis.
+- Plainer words for beginners in all languages: "make the database file smaller" instead of repack, "nightly cleanup" instead of purge, "deleted entities" instead of orphans, "write buffer" and "error check" for the database checks.
+- Fix: the effect chart on the database page scaled its labels up at full width.
+- Fix (found on a real instance): an applied retention whose purge the analysis expected to free nothing was missing from the activity, with its backup for Undo.
+- Fix (found on a real instance): YAML entities without a unique_id belong to no integration; the panel no longer offers an integration rule for them, which the backend refused.
 - Backups on a timeline: what stays (daily, weekly, monthly), what is held and what goes, filled when also kept off this device; a dot marks its backup in the list.
 - The folder explorer shows a folder as a map to click into (subfolders, the files right there, the rest) instead of a ring. Fix: on the first visit the folder explorer did not show until the tab was changed.
 - Rules: "How long what stays" leads the page as a ladder (standard, exceptions by tier, events, statistics), each row leads to where it is changed; the recorder settings and the long-term statistics are folded (the settings open by themselves while something needs a look).

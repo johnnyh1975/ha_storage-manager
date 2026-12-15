@@ -928,8 +928,9 @@ export const DatabaseSection = (Base) =>
       const firstLive = all.find((s) => s[3] === 1 && s[2] > 0);
       const liveCount = all.filter((s) => s[3] === 1 && s[2] > 0).length;
       const samples = liveCount >= 2 ? all.filter((s) => s[0] >= firstLive[0]) : all;
-      const w = 320;
-      const h = 96;
+      // full width since 2.0: a wider box keeps the labels at their size instead of scaling them up
+      const w = this.narrow ? 320 : 960;
+      const h = this.narrow ? 96 : 180;
       const left = 60; // room for the size labels, also in the larger phone font
       const xs = samples.map((s) => s[0]);
       const files = samples.map((s) => [s[0], s[1]]).filter((s) => s[1] > 0);
@@ -1149,7 +1150,9 @@ export const DatabaseSection = (Base) =>
                 <span aria-hidden="true">›</span><span aria-current="location">${this._integrationName(this._tmLevel)} · ${value({ value: total })}</span>`
             : html`<span aria-current="location">${t("fill_all")} · ${value({ value: total })}</span>`}
         </nav>
-        ${this._tmLevel ? this._groupRuleControl(`integration:${this._tmLevel}`, this._integrationName(this._tmLevel)) : nothing}
+        ${this._tmLevel && ent.rows.some((r) => r.integration === this._tmLevel)
+          ? this._groupRuleControl(`integration:${this._tmLevel}`, this._integrationName(this._tmLevel))
+          : nothing}
         <div class="fill-grid">
           <div class="fill-map">
             <svg class="treemap big" viewBox="0 0 ${W} ${H}" role="group" aria-label=${t("treemap_label")}>

@@ -191,6 +191,9 @@ export const styles = css`
     line-height: 1.1;
   }
   /* 2.0 overview */
+  .card.first-run { border: 1px solid var(--primary-color); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-bottom: 16px; }
+  .card.first-run h2, .card.first-run p { margin: 0; }
+  .card.first-run .progress-row { width: 100%; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
   .ov-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
