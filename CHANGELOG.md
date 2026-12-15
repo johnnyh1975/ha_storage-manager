@@ -5,6 +5,8 @@
 ## Unreleased
 The last two gaps to DB Storage Manager closed, and the smaller points of the UX review.
 
+- Database page: a large map of what fills the database leads the page. A click goes from an integration to its devices; the device's entities sit beside the map with their retention, which goes into the draft. Size or rows per day can be measured. The small map under "By integration" is gone.
+- Usage protection in every retention choice: a tier shorter than a dashboard or automation reads is offered locked, unless the entity already keeps less.
 - **Sensors the Energy dashboard no longer makes** are listed under *Switched off and unused*: when a source goes from the Energy dashboard (or its cost tracking), Home Assistant stops making its cost, compensation or power sensor, but the registry entry stays. Such a sensor is listed at once, not after 30 days, because Home Assistant itself dropped it; with its size and a link to the Energy integration's entities, where Home Assistant deletes it. Only once Home Assistant runs and the energy sensors are set up, so a start does not make every one of them look left over. One a person disabled waits 30 days like everything else. Such a sensor is no longer also listed under *Dead entities*: one place, one remedy. A sensor enabled again, which only comes back with the next restart, does not count.
 - **Two more filters in the entity list:** *Retention* (the saved tier: default, 7, 3, 1 day, last hour, don't record) and *Status* (active, unavailable, disabled, orphaned, not recorded). A retention changed in the draft keeps its row in the filtered list until it is applied.
 - **Smaller points of the UX review:**

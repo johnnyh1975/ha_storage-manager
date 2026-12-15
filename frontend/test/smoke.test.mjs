@@ -230,15 +230,15 @@ for (const lang of ["en", "de"]) {
         const { page, panel, errors, close } = await open(lang, viewport);
         try {
           await tab(page, panel, "database");
-          const views = panel.locator(".segmented").first().locator("button");
+          const views = panel.locator("#sec-entities .segmented button");
           assert.equal(await views.count(), 3, "database: three views of the entity list");
           await views.nth(0).click();
           assert.ok(await panel.locator("table").count(), "top causes: table");
+          assert.ok(await panel.locator("#sec-fill svg.treemap").count(), "the map of what fills the database");
           await views.nth(1).click();
           await page.waitForTimeout(150);
-          assert.ok(await panel.locator("svg.treemap").count(), "by integration: treemap");
           await noOverflow(page, "groups");
-          await panel.locator("svg.treemap g.tm").first().click();
+          await panel.locator("#sec-entities .group-head button.linklike.small").first().click();
           await page.waitForTimeout(150);
           assert.ok(await panel.locator(".filters.facets").count(), "drill-down: filters open");
           assert.ok(await panel.locator("table tbody tr").count(), "drill-down: rows");
@@ -270,7 +270,7 @@ for (const lang of ["en", "de"]) {
         const { page, panel, errors, close } = await open(lang, viewport);
         try {
           await tab(page, panel, "database");
-          await panel.locator(".segmented").first().locator("button").nth(2).click();
+          await panel.locator("#sec-entities .segmented button").nth(2).click();
           await panel.locator("table select, .table select").first().selectOption("drop");
           await panel.locator(".draftbar button.primary").click();
           await panel.locator(".dialog").waitFor();
@@ -773,17 +773,16 @@ for (const lang of ["en", "de"]) {
         const { page, panel, errors, close } = await open(lang, viewport);
         try {
           await tab(page, panel, "database");
-          await panel.locator("#sec-entities .segmented button").nth(1).click();
-          const area = panel.locator("svg.treemap g.tm").first();
-          await area.focus();
+          const crumbs = panel.locator("#sec-fill .crumbs");
+          const before = await crumbs.textContent();
+          await panel.locator("#sec-fill g.tm").first().focus();
           await page.keyboard.press("Enter");
           await page.waitForTimeout(300);
-          assert.ok(await panel.locator(".filters.facets").count(), "Enter on an area opens its entities");
-          assert.equal(
-            await page.evaluate(() => document.querySelector("storage-manager-panel").shadowRoot.activeElement?.id),
-            "sec-entities",
-            "the focus stays in the list it opened"
-          );
+          assert.notEqual(await crumbs.textContent(), before, "Enter on an integration opens its devices");
+          await panel.locator("#sec-fill g.tm").nth(1).focus();
+          await page.keyboard.press(" ");
+          await page.waitForTimeout(200);
+          assert.equal(await panel.locator("#sec-fill g.tm").nth(1).getAttribute("aria-pressed"), "true", "Space picks a device");
 
           await panel.locator(".window-bar button.chip").last().click();
           const form = panel.locator("form.window-form");
@@ -1262,4 +1261,110 @@ describe("2.0: five areas, the status line and the activity", () => {
       await close();
     }
   });
+});
+
+describe("2.0: the database map, from integration to device", () => {
+  test("the map leads the page; a click goes to the devices, a device shows its entities", async () => {
+    const { page, panel, errors, close } = await open("de", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const fill = panel.locator("#sec-fill");
+      await fill.waitFor();
+      // the map comes before the effect chart and the entity list
+      const order = await panel.evaluate((root) => {
+        const ids = [...root.shadowRoot.querySelectorAll("#sec-fill, #sec-entities")].map((el) => el.id);
+        return ids;
+      });
+      assert.equal(order[0], "sec-fill");
+      assert.match(await fill.locator(".crumbs").textContent(), /Alle Integrationen/);
+      assert.match(await fill.locator(".fill-sheet h3").textContent(), /Größte Integrationen/);
+      await fill.locator("g.tm").first().click();
+      assert.match(await fill.locator(".crumbs").textContent(), /Template/);
+      // the biggest device of that integration is shown at once
+      await fill.locator(".fill-sheet .sheet-title").waitFor();
+      await fill.locator("g.tm").nth(1).click();
+      assert.equal(await fill.locator("g.tm").nth(1).getAttribute("aria-pressed"), "true");
+      const title = (await fill.locator(".fill-sheet .sheet-title").textContent()).trim();
+      assert.ok(title.length > 0);
+      // back to all integrations
+      await fill.locator(".crumbs button").click();
+      assert.doesNotMatch(await fill.locator(".crumbs").textContent(), /›/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a retention chosen in the device sheet goes into the draft", async () => {
+    const { page, panel, errors, close } = await open("de", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const fill = panel.locator("#sec-fill");
+      await fill.locator("g.tm").first().click();
+      const select = fill.locator(".fill-ents select").first();
+      await select.selectOption("1");
+      await panel.locator(".draftbar").waitFor();
+      assert.match(await fill.locator(".fill-ents li").first().getAttribute("class"), /changed/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("measure by rows per day changes the map; usage protection locks shorter tiers", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const fill = panel.locator("#sec-fill");
+      const before = await fill.locator(".crumbs").textContent();
+      await fill.locator(".segmented button", { hasText: "Rows per day" }).click();
+      assert.equal(await fill.locator(".segmented button", { hasText: "Rows per day" }).getAttribute("aria-pressed"), "true");
+      assert.notEqual(await fill.locator(".crumbs").textContent(), before);
+      await fill.locator(".segmented button", { hasText: "Size" }).click();
+      // a dashboard reads 7 days: shorter tiers are locked, unless the entity already keeps less
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const rows = host._entities.rows.map((r) =>
+          r.entity_id === "sensor.plug_uptime" ? { ...r, tier: "default", advice: { ...(r.advice || {}), used: { min_days: 7 } } } : r);
+        host._entities = { ...host._entities, rows };
+      });
+      await fill.locator("g.tm").first().click();
+      await fill.locator("g.tm[aria-label^='Plug Uptime']").click();
+      const locked = () => fill.locator(".fill-ents select").first().evaluate((el) =>
+        [...el.options].filter((o) => o.disabled).map((o) => o.value));
+      assert.deepEqual(await locked(), ["3", "1", "drop", "excluded"]);
+      assert.match(await fill.locator(".fill-ents option[value='3']").textContent(), /locked/);
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const rows = host._entities.rows.map((r) => (r.entity_id === "sensor.plug_uptime" ? { ...r, tier: "drop" } : r));
+        host._entities = { ...host._entities, rows };
+      });
+      assert.deepEqual(await locked(), [], "from one hour, longer tiers stay open");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  for (const theme of ["light", "dark"]) {
+    test(`the device sheet has no serious accessibility findings (${theme})`, async () => {
+      const { page, panel, errors, close } = await open("de", "desktop", `&theme=${theme}`);
+      try {
+        await tab(page, panel, "database");
+        await panel.locator("#sec-fill g.tm").first().click();
+        await page.addScriptTag({ content: AXE });
+        const found = await page.evaluate(async () => {
+          const root = document.querySelector("storage-manager-panel").shadowRoot.querySelector("#sec-fill");
+          const result = await window.axe.run(root, { resultTypes: ["violations"] });
+          return result.violations
+            .filter((v) => v.impact === "serious" || v.impact === "critical")
+            .map((v) => `${v.id} (${v.nodes.length}): ${v.nodes[0]?.target?.join(" ")}`);
+        });
+        assert.deepEqual(found, []);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+  }
 });

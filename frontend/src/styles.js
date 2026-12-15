@@ -612,6 +612,29 @@ export const styles = css`
   .facets { margin-top: -4px; }
   .facets select { max-width: 180px; }
   svg.treemap { width: 100%; height: auto; display: block; margin-bottom: 4px; }
+  /* 2.0: what fills the database, the map beside the device it shows */
+  section.card.fill .crumbs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; margin: 0 0 10px; }
+  .fill-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 16px; align-items: start; }
+  @media (max-width: 860px) { .fill-grid { grid-template-columns: minmax(0, 1fr); } }
+  svg.treemap.big .tm-label { font-size: 15px; font-weight: 600; }
+  svg.treemap.big .tm-sub { font-size: 14px; }
+  svg.treemap.big g.tm.more rect { fill: var(--sm-free); }
+  svg.treemap.big g.tm-text { pointer-events: none; color: var(--secondary-text-color); }
+  svg.treemap.big g.tm.on rect { stroke: var(--primary-text-color); stroke-width: 3; }
+  .fill-sheet { border-radius: var(--sm-radius); background: var(--secondary-background-color, rgba(127, 127, 127, 0.06)); padding: 16px; min-width: 0; }
+  .fill-sheet h3 { margin: 0 0 10px; font-size: 16px; font-weight: 500; }
+  .fill-sheet .sheet-title { margin: 2px 0 12px; font-size: 20px; font-weight: 400; overflow-wrap: anywhere; }
+  .fill-sheet .kpis.small { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .fill-sheet .kpis.small .v { font-size: 18px; }
+  .fill-sheet .btn.primary { margin: 4px 0 8px; }
+  ol.fill-top, ul.fill-ents { list-style: none; margin: 0; padding: 0; }
+  ol.fill-top li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 8px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
+  ol.fill-top li .bar { flex-basis: 100%; height: 6px; border-radius: 3px; background: var(--sm-free); overflow: hidden; }
+  ol.fill-top li .bar div { height: 100%; background: var(--sm-c1, var(--primary-color)); }
+  ul.fill-ents li { padding: 10px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); display: flex; flex-direction: column; gap: 6px; }
+  ul.fill-ents li.changed { box-shadow: inset 3px 0 0 var(--primary-color); padding-left: 8px; }
+  ul.fill-ents li .row { gap: 8px; align-items: center; }
+  ul.fill-ents li .chips:empty { display: none; }
   svg.treemap .tm { cursor: pointer; }
   svg.treemap .tm:hover rect { opacity: 0.85; }
   svg.treemap .tm-label { font-size: 12px; font-weight: 600; pointer-events: none; }
@@ -634,7 +657,7 @@ export const styles = css`
     cursor: pointer;
   }
   .segmented button + button { border-left: 1px solid var(--divider-color); }
-  .segmented button[aria-selected="true"] {
+  .segmented button[aria-selected="true"], .segmented button[aria-pressed="true"] {
     background: color-mix(in srgb, var(--primary-color) 16%, transparent);
     color: var(--sm-accent-text);
     font-weight: 500;

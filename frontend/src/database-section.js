@@ -291,8 +291,8 @@ export const DatabaseSection = (Base) =>
               <button class="btn" @click=${this._importGuiRecorder}>${t("gui_recorder_import")}</button></div>`
           : nothing}
 
-        <div class="grid2">
-          <div class="card">
+        <div class="card db-head">
+          <div>
             <div class="kpis">
               <button class="kpi link" title=${t("kpi_size_hint")} @click=${() => this._goTo("entities", { view: "all", sort: "size", orphans: false })}>
                 <div class="v">${bytes(db.size, this.lang)}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("db_size")}</div></button>
@@ -323,16 +323,17 @@ export const DatabaseSection = (Base) =>
             ${this._engineNote(db, ent)}
             ${this._renderAnalysisProgress(db)}
           </div>
-          ${this._renderEffect(ent)}
         </div>
         ${this._renderJumpBar(ent)}
-        ${this._window.renderResult()}
-        ${this._renderDbHealth()}
         ${!ent
           ? html`<div class="card"><div class="center"><span class="spinner"></span></div></div>`
           : !ent.analysis_at
           ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
-          : this._renderExplorer(ent)}
+          : this._renderFill(ent)}
+        ${this._renderDbHealth()}
+        ${this._renderEffect(ent)}
+        ${this._window.renderResult()}
+        ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
         ${this._renderDetailSheet()}
       `;
     }
@@ -1070,7 +1071,7 @@ export const DatabaseSection = (Base) =>
       const groups = this._groups(ent);
       const open = this._openGroups || new Set();
       const total = ent.total_bytes || 1;
-      return html`${this._treemap(groups, total)}${groups.map((g) => {
+      return html`${groups.map((g) => {
         const isOpen = open.has(g.key);
         const max = g.rows.reduce((m, r) => Math.max(m, r.est_bytes), 1);
         return html`<div class="group">
@@ -1096,37 +1097,156 @@ export const DatabaseSection = (Base) =>
       })}`;
     }
 
+    /** Rows of one treemap level: integrations, or the devices of one integration. */
+    _fillTiles(ent) {
+      const measure = this._measure === "rows" ? (r) => r.rows_24h || 0 : (r) => r.est_bytes || 0;
+      const level = this._tmLevel;
+      const groups = new Map();
+      for (const r of ent.rows) {
+        if (r.orphan) continue;
+        const integration = r.integration || r.domain;
+        if (level && integration !== level) continue;
+        const key = level ? (r.device ? `d:${r.device}` : `e:${r.entity_id}`) : integration;
+        if (!groups.has(key)) groups.set(key, { key, integration, device: r.device, rows: [], value: 0, bytes: 0 });
+        const g = groups.get(key);
+        g.rows.push(r);
+        g.value += measure(r);
+        g.bytes += r.est_bytes || 0;
+      }
+      return [...groups.values()].filter((g) => g.value > 0).sort((a, b) => b.value - a.value);
+    }
+
+    _tileName(g) {
+      if (!this._tmLevel) return this._integrationName(g.key);
+      return g.device || g.rows[0]?.name || g.key.slice(2);
+    }
+
+    /** What fills the database: a treemap down to the device, and the device beside it. */
+    _renderFill(ent) {
+      const t = this.t;
+      const tiles = this._fillTiles(ent);
+      if (!tiles.length) return nothing;
+      const total = tiles.reduce((a, g) => a + g.value, 0) || 1;
+      // Tiles under one percent become one quiet "more" tile, so the map has no unreadable slivers.
+      const big = tiles.filter((g, i) => i < 14 && g.value / total >= 0.01);
+      const rest = tiles.slice(big.length);
+      const shown = rest.length
+        ? [...big, { key: "__more", more: rest.length, value: rest.reduce((a, g) => a + g.value, 0), rows: [] }]
+        : big;
+      // the phone gets a squarer map, so names stay readable at its width
+      const W = this.narrow ? 360 : 640;
+      const H = this.narrow ? 400 : 360;
+      const rects = squarify(shown.map((g) => ({ g, v: g.value })), 0, 0, W, H);
+      const selected = this._tmLevel ? tiles.find((g) => g.key === this._tmPick) || tiles[0] : null;
+      const value = (g) => (this._measure === "rows" ? t("fill_rows", { n: number(g.value, this.lang) }) : bytes(g.value, this.lang));
+      const pick = (g) => {
+        if (!this._tmLevel) {
+          this._tmLevel = g.key;
+          this._tmPick = undefined;
+        } else this._tmPick = g.key;
+      };
+      const key = (ev, g) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          pick(g);
+        }
+      };
+      return html`<section class="card fill" id="sec-fill" aria-labelledby="sec-fill-title">
+        <div class="fold-head"><h2 class="fold-title" id="sec-fill-title">${t("fill_title")}</h2><span class="spacer"></span>
+          <div class="segmented" role="group" aria-label=${t("fill_measure")}>
+            ${["size", "rows"].map((m) => html`<button aria-pressed=${(this._measure || "size") === m ? "true" : "false"}
+              @click=${() => (this._measure = m)}>${t(`fill_measure_${m}`)}</button>`)}
+          </div>
+        </div>
+        <nav class="crumbs" aria-label=${t("fill_level")}>
+          ${this._tmLevel
+            ? html`<button class="linklike" @click=${() => { this._tmLevel = undefined; this._tmPick = undefined; }}>${t("fill_all")}</button>
+                <span aria-hidden="true">›</span><span aria-current="location">${this._integrationName(this._tmLevel)} · ${value({ value: total })}</span>`
+            : html`<span aria-current="location">${t("fill_all")} · ${value({ value: total })}</span>`}
+        </nav>
+        <div class="fill-grid">
+          <div class="fill-map">
+            <svg class="treemap big" viewBox="0 0 ${W} ${H}" role="group" aria-label=${t("treemap_label")}>
+              ${rects.map((r, i) => {
+                const box = { x: r.x + 2, y: r.y + 2, w: Math.max(r.w - 4, 0), h: Math.max(r.h - 4, 0) };
+                if (r.g.more) {
+                  const label = `${t("fill_more", { n: r.g.more })}: ${value(r.g)}`;
+                  return svg`<g class="tm more" role="img" aria-label=${label}>
+                    <rect x=${box.x} y=${box.y} width=${box.w} height=${box.h} rx="8"><title>${label}</title></rect></g>`;
+                }
+                const on = selected && r.g.key === selected.key;
+                const label = `${this._tileName(r.g)}: ${value(r.g)} (${percent(r.g.value / total, this.lang)})`;
+                return svg`<g class="tm ${on ? "on" : ""}" tabindex="0" role="button" aria-pressed=${on ? "true" : "false"} aria-label=${label}
+                  @click=${() => pick(r.g)} @keydown=${(ev) => key(ev, r.g)}>
+                  <rect x=${box.x} y=${box.y} width=${box.w} height=${box.h} rx="8" fill=${TM_COLORS[i % TM_COLORS.length]}><title>${label}</title></rect></g>`;
+              })}
+              ${/* The shortened names sit on a layer of their own: each tile's label names it in full. */ ""}
+              <g class="tm-text" aria-hidden="true">
+                ${rects.map((r, i) => {
+                  if (r.w <= 70 || r.h <= 34) return nothing;
+                  const color = r.g.more ? null : TM_COLORS[i % TM_COLORS.length];
+                  const name = r.g.more ? t("fill_more", { n: r.g.more }) : this._tileName(r.g);
+                  return svg`<text x=${r.x + 12} y=${r.y + 24} class="tm-label" fill=${color ? readableOn(color) : "currentColor"}>${this._clip(name, r.w)}</text>
+                    ${r.g.more ? nothing : svg`<text x=${r.x + 12} y=${r.y + r.h - 12} class="tm-sub" fill=${readableOn(color)}>${value(r.g)}</text>`}`;
+                })}
+              </g>
+            </svg>
+            <p class="muted small">${t(this._tmLevel ? "fill_hint_devices" : "fill_hint_integrations", { n: tiles.length })}</p>
+          </div>
+          <aside class="fill-sheet" aria-live="polite">
+            ${selected ? this._renderDeviceSheet(selected, total) : this._renderFillTop(tiles, total, pick, value)}
+          </aside>
+        </div>
+      </section>`;
+    }
+
+    _clip(text, width) {
+      const max = Math.max(4, Math.floor((width - 24) / 7.5));
+      return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+    }
+
+    /** Before a pick: the biggest integrations as a list, one click to their devices. */
+    _renderFillTop(tiles, total, pick, value) {
+      const t = this.t;
+      return html`<h3>${t("fill_biggest")}</h3>
+        <ol class="fill-top">${tiles.slice(0, 6).map((g) => html`<li>
+          <button class="linklike" @click=${() => pick(g)}>${this._integrationName(g.key)}</button>
+          <span class="muted small">${t("group_count", { n: g.rows.length })}</span>
+          <span class="spacer"></span><b>${value(g)}</b>
+          <div class="bar"><div style="width:${Math.max((g.value / total) * 100, 1)}%"></div></div>
+        </li>`)}</ol>`;
+    }
+
+    /** One device (or entity without device): its entities with their retention, into the draft. */
+    _renderDeviceSheet(g, total) {
+      const t = this.t;
+      const rows = [...g.rows].sort((a, b) => (b.est_bytes || 0) - (a.est_bytes || 0));
+      const perDay = rows.reduce((a, r) => a + (r.rows_24h || 0), 0);
+      const advice = rows.filter((r) => r.advice?.action && this._effective(r) !== r.advice.action).map((r) => r.entity_id);
+      return html`<div class="muted small">${this._integrationName(g.integration)}${g.device ? ` · ${t("fill_device")}` : ""}</div>
+        <h3 class="sheet-title">${this._tileName(g)}</h3>
+        <div class="kpis small">
+          <div class="kpi"><div class="v">${bytes(g.bytes, this.lang)}</div><div class="l">${t("fill_share", { share: percent(g.bytes / (this._entities?.total_bytes || total), this.lang) })}</div></div>
+          <div class="kpi"><div class="v">${number(perDay, this.lang)}</div><div class="l">${t("fill_rows_day")}</div></div>
+          <div class="kpi"><div class="v">${number(rows.length, this.lang)}</div><div class="l">${t("fill_entities")}</div></div>
+        </div>
+        ${advice.length
+          ? html`<button class="btn primary" @click=${() => this._accept(advice)}>${t("fill_accept", { n: advice.length })}</button>`
+          : nothing}
+        <ul class="fill-ents">${rows.slice(0, 12).map((r) => html`<li class=${this._draft.has(r.entity_id) ? "changed" : ""}>
+          <div class="row"><button class="linklike" @click=${() => this._openDetail(r.entity_id)}>${r.name}</button>
+            <span class="spacer"></span><span class="num">${bytes(r.est_bytes, this.lang)}</span></div>
+          <div class="row"><label class="muted small">${t("col_retention")}</label>${this._tierSelect(r, (v) => this._setValue([r], v))}</div>
+          <div class="chips">${this._noteChips(r.advice)}</div>
+        </li>`)}</ul>
+        ${rows.length > 12 ? html`<button class="linklike" @click=${() => this._drillIntegration(g.integration)}>${t("group_list")}</button>` : nothing}`;
+    }
+
     _drillIntegration(key) {
       // like every drill-down: fresh filters, and the focus goes to the list
       this._goTo("entities", { view: "all", facets: { integration: key || "" } });
     }
 
-    _treemap(groups, total) {
-      const items = groups.filter((g) => g.bytes > 0).slice(0, 24);
-      if (items.length < 2) return nothing;
-      const W = 600;
-      const H = 220;
-      const rects = squarify(items.map((g) => ({ g, v: g.bytes })), 0, 0, W, H);
-      const key = (ev, g) => {
-        if (ev.key === "Enter" || ev.key === " ") {
-          ev.preventDefault();
-          this._drillIntegration(g.key);
-        }
-      };
-      return html`<svg class="treemap" viewBox="0 0 ${W} ${H}" role="group" aria-label=${this.t("treemap_label")}>
-        ${rects.map((r, i) => svg`<g class="tm" tabindex="0" role="button"
-          aria-label=${`${this._integrationName(r.g.key)}: ${bytes(r.g.bytes, this.lang)} (${percent(r.g.bytes / total, this.lang)})`}
-          @click=${() => this._drillIntegration(r.g.key)} @keydown=${(ev) => key(ev, r.g)}>
-          <rect x=${r.x + 1} y=${r.y + 1} width=${Math.max(r.w - 2, 0)} height=${Math.max(r.h - 2, 0)} rx="4"
-            fill=${TM_COLORS[i % TM_COLORS.length]}><title>${this._integrationName(r.g.key)}: ${bytes(r.g.bytes, this.lang)} (${percent(r.g.bytes / total, this.lang)})</title></rect>
-          ${r.w > 60 && r.h > 28
-            ? svg`<text x=${r.x + 7} y=${r.y + 17} class="tm-label" fill=${readableOn(TM_COLORS[i % TM_COLORS.length])}>${this._integrationName(r.g.key)}</text>
-                <text x=${r.x + 7} y=${r.y + 31} class="tm-sub" fill=${readableOn(TM_COLORS[i % TM_COLORS.length])}>${bytes(r.g.bytes, this.lang)}</text>`
-            : nothing}
-        </g>`)}
-      </svg>
-      <p class="muted small" style="margin-top:4px">${this.t("treemap_hint")}</p>`;
-    }
 
     _filteredRows(rows) {
       const q = (this._search || "").trim().toLowerCase();
@@ -1280,8 +1400,22 @@ export const DatabaseSection = (Base) =>
       return html`<select aria-label=${t("col_retention")} ?disabled=${row?.excluded_by_yaml} .value=${live(value)}
         @change=${(e) => { onChange(e.target.value); if (!row) e.target.value = ""; }}>
         ${placeholder ? html`<option value="" selected disabled>${placeholder}</option>` : nothing}
-        ${TIER_ORDER.map((tier) => html`<option value=${tier} ?selected=${tier === value}>${this._tierLabel(tier)}</option>`)}
+        ${TIER_ORDER.map((tier) => {
+          const locked = this._tierLocked(row, tier);
+          return html`<option value=${tier} ?selected=${tier === value} ?disabled=${locked && tier !== value}>${this._tierLabel(tier)}${locked ? ` (${t("tier_locked")})` : ""}</option>`;
+        })}
       </select>`;
+    }
+
+    /**
+     * Usage protection: a tier shorter than what a dashboard or automation reads is offered locked,
+     * unless the entity already keeps less, so raising it towards the need stays possible.
+     */
+    _tierLocked(row, tier) {
+      const min = row?.advice?.used?.min_days || 0;
+      if (!min || !(tier in TIER_DAYS) || TIER_DAYS[tier] >= min) return false;
+      const now = this._effective(row);
+      return !(now in TIER_DAYS) || TIER_DAYS[tier] < TIER_DAYS[now];
     }
 
     // ----------------------------------------------------------- settings
