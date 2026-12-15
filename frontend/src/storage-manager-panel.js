@@ -1439,7 +1439,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
                   <td>${b.local_agents.map((a) => html`<span class="tag" title=${a}>${this._agentName(a)}</span>`)}${b.remote_agents.map((a) => html`<span class="tag ok" title=${a}>${this._agentName(a)}</span>`)}</td>
                   <td>${b.action === "delete_local"
                     ? html`<span class="tag bad">${t("bk_reason_rotated")}</span>`
-                    : html`<span class=${b.reason === "only_local" ? "tag warn" : "tag"}>${t(`bk_reason_${b.reason}`)}</span>`}</td>
+                    : html`<span class=${b.reason === "only_local" || b.reason === "db_damaged" ? "tag warn" : "tag"}>${t(`bk_reason_${b.reason}`)}</span>`}</td>
                 </tr>`
               )}</tbody>
             </table>`}

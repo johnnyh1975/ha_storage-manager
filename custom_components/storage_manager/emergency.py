@@ -120,7 +120,12 @@ class Emergency:
             keep_weekly=int(self._c.options[CONF_KEEP_WEEKLY]),
             keep_monthly=int(self._c.options[CONF_KEEP_MONTHLY]),
             require_offsite=bool(self._c.options[CONF_REQUIRE_OFFSITE]),
+            hold="db_damaged" if self._database_damaged() else None,
         )
+
+    def _database_damaged(self) -> bool:
+        """The last integrity check found damage: older backups may be the healthy copy."""
+        return (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
 
     def events_overview(self) -> list[dict[str, Any]]:
         """Recorded event types with what deleting them would mean."""

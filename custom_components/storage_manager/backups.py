@@ -83,8 +83,13 @@ def plan_rotation(
     keep_weekly: int,
     keep_monthly: int,
     require_offsite: bool,
+    hold: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Decide for each local copy whether it stays and why (pure function)."""
+    """Decide for each local copy whether it stays and why (pure function).
+
+    ``hold`` keeps every copy the schedule would delete, with that reason
+    (``db_damaged``: an older backup may hold the last healthy database).
+    """
     local = [b for b in backups if b["local_agents"]]
     local.sort(key=lambda b: b["date"], reverse=True)
 
@@ -116,7 +121,9 @@ def plan_rotation(
         reason = keep_reason.get(item["backup_id"])
         action = "keep"
         if reason is None:
-            if require_offsite and not item["remote_agents"]:
+            if hold is not None:
+                reason = hold
+            elif require_offsite and not item["remote_agents"]:
                 reason = "only_local"
             else:
                 action = "delete_local"

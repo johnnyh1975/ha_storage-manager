@@ -250,3 +250,31 @@ async def test_rotation_uses_a_fresh_list(hass: HomeAssistant) -> None:
     ):
         await coordinator.async_clean(["backups"])
     assert plan.call_args.args[0] == [item]
+
+
+def test_rotation_holds_everything_while_the_database_is_damaged() -> None:
+    """An older backup may hold the last healthy database: nothing is rotated."""
+    items = [_backup(d) for d in range(0, 30)]
+    plan = backups.plan_rotation(
+        items, keep_daily=3, keep_weekly=0, keep_monthly=0, require_offsite=True, hold="db_damaged"
+    )
+    assert not [p for p in plan if p["action"] == "delete_local"]
+    assert {p["reason"] for p in plan[1:]} <= {"daily", "db_damaged"}
+    assert any(p["reason"] == "db_damaged" for p in plan)
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_damaged_database_keeps_every_backup(hass: HomeAssistant) -> None:
+    """With a failed integrity check the plan, the preview and the cleanup keep all copies."""
+    entry = await setup_entry(hass, {"backup_rotation": True})
+    coordinator = entry.runtime_data
+    listing = {"backups": [_backup(d) for d in range(0, 30)], "local_total": 0, "agent_errors": []}
+    assert any(p["action"] == "delete_local" for p in coordinator.backup_plan(listing))
+    coordinator.store.data.integrity = {"at": 0.0, "result": "corrupt", "details": ["page 3"]}
+    assert not any(p["action"] == "delete_local" for p in coordinator.backup_plan(listing))
+    with (
+        patch.object(backup_mod, "async_list", AsyncMock(return_value=listing)),
+        patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(0, []))) as apply,
+    ):
+        await coordinator.async_clean(["backups"])
+    assert all(p["action"] == "keep" for p in apply.call_args.args[1])
