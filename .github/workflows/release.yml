@@ -146,6 +146,13 @@ jobs:
           if echo "$FILES" | grep -qx "hacs.json"; then
             echo "::error::hacs.json must not be inside the ZIP"; exit 1
           fi
+          # HACS installs this file (zip_release): its name must match
+          python3 - <<'PY'
+          import json, sys
+          hacs = json.load(open("hacs.json"))
+          if hacs.get("zip_release") is not True or hacs.get("filename") != "storage_manager.zip":
+              sys.exit("::error::hacs.json must set zip_release and filename storage_manager.zip")
+          PY
           echo "ZIP structure OK"
 
       # Anyone can check that the ZIP came from this workflow and commit:
