@@ -16,6 +16,8 @@ const PAGE = 150;
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
 export const FOLDS = ["health", "dead", "switched_off", "unused", "events"];
+// sections and the area they live in since 2.0 (the rest is in Database)
+export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", inbox: "rules" };
 const FOLD_KEY = "storage_manager.folds";
 
 /** Whether a row of the entity list has a status of the status filter. */
@@ -225,7 +227,8 @@ export const DatabaseSection = (Base) =>
 
     /** Open the Database tab at a section; with ``view`` the entity list is prepared (drill-down). */
     async _goTo(key, { view, orphans, sort, facets, advice } = {}) {
-      if (this._tab !== "database") this._setTab("database");
+      const tab = SECTION_TAB[key] || "database";
+      if (this._tab !== tab) this._setTab(tab);
       if (FOLDS.includes(key)) this._setFold(key, true, false);
       if (view) {
         this._resetFilters();
@@ -295,7 +298,7 @@ export const DatabaseSection = (Base) =>
                 <div class="v">${bytes(db.size, this.lang)}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("db_size")}</div></button>
               <div class="kpi"><div class="v">${db.engine?.name || ENGINES[db.dialect] || db.dialect || t("value_unavailable")}</div>
                 <div class="l">${t("db_engine")}${db.engine?.version && db.dialect !== "sqlite" ? ` ${db.engine.version}` : ""}</div></div>
-              <button class="kpi link" title=${t("kpi_keep_hint")} @click=${() => this._setTab("settings")}>
+              <button class="kpi link" title=${t("kpi_keep_hint")} @click=${() => this._setTab("rules")}>
                 <div class="v">${t("days", { n: db.keep_days })}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("db_keep")}</div></button>
               <div class="kpi"><div class="v">${running ? html`<span class="spinner" style="width:18px;height:18px"></span>` : relativeTime(db.analysis_at, t, this.lang)}</div>
                 <div class="l">${t("db_analysis")}</div></div>
@@ -322,18 +325,14 @@ export const DatabaseSection = (Base) =>
           </div>
           ${this._renderEffect(ent)}
         </div>
-        ${this._renderPostDisable()}
         ${this._renderJumpBar(ent)}
         ${this._window.renderResult()}
         ${this._renderDbHealth()}
-
         ${!ent
           ? html`<div class="card"><div class="center"><span class="spinner"></span></div></div>`
           : !ent.analysis_at
           ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
-          : this._renderInbox(ent)}
-        ${this._renderDead()} ${this._renderSwitchedOff()} ${this._renderUnused()} ${this._renderEvents(ent)}
-        ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
+          : this._renderExplorer(ent)}
         ${this._renderDetailSheet()}
       `;
     }
@@ -648,7 +647,7 @@ export const DatabaseSection = (Base) =>
           ? html`<p class="muted">${t("inbox_empty")}</p>`
           : html`
               <p class="muted small" style="margin-top:-4px">${t("inbox_hint")}
-                <button class="linklike" @click=${() => this._setTab("settings")}>${t("kinds_link")}</button></p>
+                <button class="linklike" @click=${() => this._setTab("rules")}>${t("kinds_link")}</button></p>
               ${items.map((a) => this._renderInboxItem(a))}
               <div class="row" style="margin-top:12px">
                 ${ent.dismissed_count
@@ -692,19 +691,20 @@ export const DatabaseSection = (Base) =>
         </details>`;
     }
 
-    _renderSettingsTab() {
+    /** What applies for good: recommendations, kinds, recorder settings, statistics. */
+    _renderRulesTab() {
       const t = this.t;
       const ent = this._entities;
       return html`
+        ${!ent
+          ? html`<div class="card"><div class="center"><span class="spinner"></span></div></div>`
+          : !ent.analysis_at
+          ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
+          : this._renderInbox(ent)}
         ${this._renderKinds(ent)}
         ${this._renderSettings(ent)}
         ${this._renderInclude()}
-        ${this._renderStatsRetention()}
-        <div class="card">
-          <h2>${t("more_options_title")}</h2>
-          <p class="muted small" style="margin-top:0">${t("more_options_hint")}</p>
-          <button class="btn" @click=${() => this._navigate("/config/integrations/integration/storage_manager")}>${t("options")}</button>
-        </div>`;
+        ${this._renderStatsRetention()}`;
     }
 
     _renderInclude() {

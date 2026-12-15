@@ -23,7 +23,7 @@ const VIEWPORTS = {
   desktop: { width: 1100, height: 1000 },
   phone: { width: 390, height: 844 },
 };
-const TABS = ["overview", "database", "backups", "files", "settings"];
+const TABS = ["overview", "cleanup", "database", "rules", "backups"];
 
 let server;
 let browser;
@@ -108,7 +108,7 @@ describe("dead entities named by switched-off items", () => {
   test("the list and the confirmation name them", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
-      await tab(page, panel, "database");
+      await tab(page, panel, "cleanup");
       const section = panel.locator("#sec-dead");
       await section.locator(".fold-toggle").click();
       await page.waitForTimeout(300);
@@ -177,7 +177,7 @@ describe("languages loaded on demand", () => {
           await tab(page, panel, name);
           await noOverflow(page, `${lang} ${name}`);
         }
-        assert.match(await panel.locator("nav.tabs").textContent(), new RegExp(dict.tab_settings));
+        assert.match(await panel.locator("nav.tabs").textContent(), new RegExp(dict.tab_rules));
         assert.deepEqual(errors, []);
       } finally {
         await close();
@@ -217,9 +217,8 @@ for (const lang of ["en", "de"]) {
           }
           await tab(page, panel, "overview");
           assert.ok(await panel.locator(".hero").count(), "overview: disk card");
-          await tab(page, panel, "files");
-          assert.ok(await panel.locator(".explorer-roots button").count(), "files: folder explorer");
-          await tab(page, panel, "settings");
+          assert.ok(await panel.locator(".explorer-roots button").count(), "overview: folder explorer");
+          await tab(page, panel, "rules");
           assert.ok(await panel.locator("button.primary").count(), "settings: save button");
           assert.deepEqual(errors, []);
         } finally {
@@ -306,7 +305,7 @@ for (const lang of ["en", "de"]) {
       test("a shorter global retention asks first", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&unlocked=1");
         try {
-          await tab(page, panel, "settings");
+          await tab(page, panel, "rules");
           const field = panel.locator('input[name="purge_keep_days"]');
           await field.fill("2");
           await field.dispatchEvent("change");
@@ -442,7 +441,7 @@ for (const lang of ["en", "de"]) {
       test("the include assistant shows what an include list would mean", async () => {
         const { page, panel, errors, close } = await open(lang, viewport);
         try {
-          await tab(page, panel, "settings");
+          await tab(page, panel, "rules");
           const card = panel.locator("#include");
           await card.locator("button.btn").first().click();
           await card.locator("details.include-yaml").waitFor();
@@ -510,7 +509,7 @@ for (const lang of ["en", "de"]) {
       test("a running folder scan shows its progress and can be cancelled", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&scanning=1");
         try {
-          await tab(page, panel, "files");
+          await tab(page, panel, "overview");
           const status = panel.locator(".scan-progress [role=status]");
           await status.waitFor();
           assert.ok((await panel.locator(".scan-progress").textContent()).includes(lang === "de" ? "48.000" : "48,000"), "entries so far");
@@ -547,7 +546,7 @@ for (const lang of ["en", "de"]) {
           await panel.locator(".sheet .raw-row").first().waitFor();
           const raw = await count("/raw_rows");
           await page.keyboard.press("Escape");
-          await tab(page, panel, "files");
+          await tab(page, panel, "cleanup");
           await tab(page, panel, "database");
           await openSheet();
           await panel.locator(".sheet .kpis").waitFor();
@@ -558,13 +557,13 @@ for (const lang of ["en", "de"]) {
           assert.equal(await count("/raw_rows"), raw, "the raw rows are not asked for again");
           await page.keyboard.press("Escape");
 
-          // Files chosen again asks for the folders again; the roots show at once on the way back
-          await tab(page, panel, "files");
-          const roots = await count("/folder_roots");
-          await tab(page, panel, "files");
-          assert.equal(await count("/folder_roots"), roots + 1, "choosing Files again reloads the folders");
+          // the overview chosen again asks for the folders again; the roots show at once on the way back
           await tab(page, panel, "overview");
-          await panel.locator("nav.tabs button").nth(3).click();
+          const roots = await count("/folder_roots");
+          await tab(page, panel, "overview");
+          assert.equal(await count("/folder_roots"), roots + 1, "choosing the overview again reloads the folders");
+          await tab(page, panel, "cleanup");
+          await panel.locator("nav.tabs button").nth(0).click();
           await page.waitForTimeout(0);
           assert.ok(await panel.locator(".explorer-roots button").count(), "the roots show before the answer");
 
@@ -726,14 +725,14 @@ for (const lang of ["en", "de"]) {
       test("sections fold, and keep their state", async () => {
         const { page, panel, errors, close } = await open(lang, viewport);
         try {
-          await tab(page, panel, "database");
+          await tab(page, panel, "cleanup");
           const toggle = panel.locator("#sec-dead .fold-toggle");
           assert.equal(await toggle.getAttribute("aria-expanded"), "false");
           await toggle.click();
           assert.equal(await toggle.getAttribute("aria-expanded"), "true");
           assert.ok(await panel.locator("#sec-dead-body").count(), "the body is there when open");
           await tab(page, panel, "overview");
-          await tab(page, panel, "database");
+          await tab(page, panel, "cleanup");
           assert.equal(await panel.locator("#sec-dead .fold-toggle").getAttribute("aria-expanded"), "true", "remembered");
           assert.deepEqual(errors, []);
         } finally {
@@ -827,6 +826,7 @@ for (const lang of ["en", "de"]) {
       test("undo shows what comes back", async () => {
         const { page, panel, errors, close } = await open(lang, viewport);
         try {
+          await panel.locator(".statusline .status.muted").click();
           const undo = panel.locator(".history button.btn, .list-row button.btn").filter({
             hasText: lang === "de" ? "Rückgängig" : "Undo",
           });
@@ -959,15 +959,17 @@ describe("statistics lead to actions (1.9)", () => {
       try {
         const banner = panel.locator(".banner.post-disable");
         assert.match(await banner.textContent(), /Garden hub temperature/);
-        assert.match(await text(panel), /failed afterwards: 1/);
         await noOverflow(page, "post-disable");
         await banner.locator(".btn", { hasText: "Enable again" }).click();
         await page.waitForTimeout(100);
         assert.deepEqual((await sent(page, "storage_manager/watch_enable")).map((c) => c.watch_id), ["1765000000_example"]);
-        await tab(page, panel, "database");
+        await tab(page, panel, "cleanup");
         await panel.locator(".banner.post-disable .btn", { hasText: "It's fine" }).click();
         await page.waitForTimeout(100);
         assert.equal((await sent(page, "storage_manager/watch_dismiss")).length, 1);
+        // the history entry carries the tag; the full history is the activity page
+        await panel.locator(".statusline .status.muted").click();
+        assert.match(await text(panel), /failed afterwards: 1/);
         assert.deepEqual(errors, []);
       } finally {
         await close();
@@ -978,9 +980,9 @@ describe("statistics lead to actions (1.9)", () => {
   test("switched-off left-overs open where Home Assistant deletes them", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
-      await tab(page, panel, "database");
-      await panel.locator("nav.jumpbar .chip", { hasText: "Switched off" }).click();
+      await tab(page, panel, "cleanup");
       const section = panel.locator("#sec-switched_off");
+      await section.locator(".fold-toggle").click();
       await section.locator(".list-row").first().waitFor();
       assert.match(await section.textContent(), /holiday_lights|Holiday lights/i, "switched-off things that name it");
       await noOverflow(page, "switched off");
@@ -995,7 +997,7 @@ describe("statistics lead to actions (1.9)", () => {
   test("a kind of sensor links to its recommendations; a what-if chip fills the field", async () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&unlocked=1");
     try {
-      await tab(page, panel, "settings");
+      await tab(page, panel, "rules");
       const link = panel.locator(".kind-row button.linklike", { hasText: "See recommendations" }).first();
       const n = Number((await link.textContent()).match(/\((\d+)\)/)[1]);
       await link.click();
@@ -1004,7 +1006,7 @@ describe("statistics lead to actions (1.9)", () => {
       assert.equal(await panel.locator("table tbody tr").count(), n);
       assert.ok(await panel.locator('.facets select[aria-label="Kind of sensor"]').count(), "the kind filter shows and can be cleared");
 
-      await tab(page, panel, "settings");
+      await tab(page, panel, "rules");
       const chip = panel.locator(".whatif button.tag").first();
       await chip.waitFor();
       const days = Number((await chip.textContent()).match(/(\d+)/)[1]);
@@ -1047,8 +1049,8 @@ describe("the last gaps and the smaller points (1.10)", () => {
   test("a sensor the Energy dashboard no longer makes is listed with where it goes", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
-      await tab(page, panel, "database");
-      await panel.locator("nav.jumpbar .chip", { hasText: "Switched off" }).click();
+      await tab(page, panel, "cleanup");
+      await panel.locator("#sec-switched_off .fold-toggle").click();
       const row = panel.locator("#sec-switched_off .list-row", { hasText: "Old meter cost" });
       await row.waitFor();
       assert.match(await row.textContent(), /Energy dashboard/);
@@ -1145,7 +1147,7 @@ describe("the last gaps and the smaller points (1.10)", () => {
   test("files say how many and how old; the names wait behind a click", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
-      await tab(page, panel, "files");
+      await tab(page, panel, "cleanup");
       const row = panel.locator(".list-row", { hasText: "Backups for Undo" });
       await row.waitFor();
       assert.match(await row.textContent(), /12 files · oldest 9 days ago|12 files · oldest last week/);
@@ -1163,8 +1165,8 @@ describe("the last gaps and the smaller points (1.10)", () => {
   test("settings explain in one sentence, the rest under More about it", async () => {
     const { page, panel, errors, close } = await open("de", "desktop");
     try {
-      await tab(page, panel, "settings");
-      const card = panel.locator(".card", { hasText: "Regeln nach Sensorart" }).first();
+      await tab(page, panel, "rules");
+      const card = panel.locator(".card", { has: page.locator("h2", { hasText: "Regeln nach Sensorart" }) }).first();
       await card.locator("details.more-hint").first().waitFor();
       assert.equal(await card.locator("p.muted.small", { hasText: "Die Regeln ändern nur die Empfehlungen." }).count(), 1);
       assert.equal(await card.getByText("Automatisch gilt nur").isVisible(), false);
@@ -1186,6 +1188,75 @@ describe("the last gaps and the smaller points (1.10)", () => {
       const height = await chart.locator("text.short").first().evaluate((el) => el.getBoundingClientRect().height);
       assert.ok(height >= 12, `axis text ${height}px`);
       assert.ok(await panel.locator(".chart-legend span").count() >= 2, "the legend is text below the chart");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: five areas, the status line and the activity", () => {
+  test("old addresses open their new area; the gear opens the integration's options", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(() => { window.location.hash = "files"; });
+      await page.waitForTimeout(250);
+      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Cleanup");
+      await page.evaluate(() => { window.location.hash = "settings"; });
+      await page.waitForTimeout(250);
+      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Rules");
+      await panel.locator("header .icon-btn[aria-label='Integration options (Home Assistant dialog)']").click();
+      assert.match(page.url(), /\/config\/integrations\/integration\/storage_manager$/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  for (const viewport of Object.keys(VIEWPORTS)) {
+    test(`the status line leads to the overview, the backups and the activity (${viewport})`, async () => {
+      const { page, panel, errors, close } = await open("en", viewport);
+      try {
+        const line = panel.locator(".statusline");
+        await line.locator(".status.muted").waitFor();
+        assert.match(await line.textContent(), /free/);
+        assert.match(await line.textContent(), /Last: /);
+        await noOverflow(page, "status line");
+        await tab(page, panel, "database");
+        await line.locator(".status", { hasText: "Backups" }).click();
+        assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Backups");
+        await line.locator(".status.muted").click();
+        assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').count(), 0, "the activity is no tab");
+        assert.match(await panel.locator("h1.page-title").textContent(), /Activity/);
+        const overviewRows = await page.evaluate(() => window.__fixtures?.overview?.history?.length ?? null);
+        const rows = await panel.locator("main .list-row").count();
+        if (overviewRows !== null) assert.equal(rows, overviewRows, "every history entry");
+        assert.ok(rows > 3, "more than the overview shows");
+        await line.locator(".status", { hasText: "free" }).click();
+        assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Overview");
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  test("the overview shows three next steps and three latest actions; the rest is one click away", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const reclaim = panel.locator("#reclaim");
+      assert.ok((await reclaim.locator(".rec").count()) <= 3, "three next steps at most");
+      const more = reclaim.locator("button.linklike", { hasText: "in Cleanup" });
+      if (await more.count()) {
+        await more.click();
+        assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Cleanup");
+        assert.ok((await panel.locator(".rec").count()) > 3, "Cleanup lists every step");
+        await tab(page, panel, "overview");
+      }
+      const latest = panel.locator(".grid2 .card").nth(1);
+      assert.ok((await latest.locator(".list-row").count()) <= 3, "three latest actions");
+      await latest.locator("button.linklike", { hasText: "All activity" }).click();
+      assert.match(await panel.locator("h1.page-title").textContent(), /Activity/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

@@ -107,6 +107,39 @@ export const styles = css`
   @media (max-width: 560px) {
     nav.tabs button { padding: 12px 12px; }
   }
+  /* 2.0: the status line on every page, on the page's own surface */
+  .statusline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 12px;
+    padding: 0 12px;
+    background: var(--card-background-color, #fff);
+    color: var(--primary-text-color);
+    border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
+    font-size: 13px;
+  }
+  .statusline .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .statusline span.status { cursor: default; }
+  .statusline .status.bad { color: color-mix(in srgb, var(--error-color, #db4437) 78%, var(--primary-text-color, #212121)); font-weight: 500; }
+  .statusline .status.warn { color: var(--primary-text-color); font-weight: 500; }
+  .statusline .status.muted { color: var(--secondary-text-color); }
+  .statusline .status .btn { min-height: 28px; padding: 0 10px; }
+  .statusline .dot.ok { background: var(--success-color, #43a047); }
+  .statusline .dot.warning { background: var(--warning-color, #ffa600); }
+  .statusline .dot.error { background: var(--error-color, #db4437); }
+  .page-title { margin: 0 0 4px; font-size: 22px; font-weight: 400; }
   main {
     max-width: 1400px;
     margin: 0;
@@ -321,7 +354,7 @@ export const styles = css`
     .btn, .chip, select, input[type="search"] { min-height: 44px; }
     .chip { border-radius: 22px; }
     .fold-toggle, .group-toggle, .dead-actions .linklike, ul.group-members .linklike, nav.tabs button,
-    .segmented button, .window-form input { min-height: 44px; }
+    .segmented button, .window-form input, .statusline .status { min-height: 44px; }
     /* links inside text and tables keep their line; their hit area grows invisibly */
     .linklike { position: relative; }
     .linklike::after { content: ""; position: absolute; inset: -14px -6px; }
