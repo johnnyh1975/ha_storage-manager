@@ -769,8 +769,7 @@ export const DatabaseSection = (Base) =>
           ? t("stats_ret_frees", { n: number(g.statistics, this.lang), rows: number(g.rows, this.lang), bytes: bytes(g.bytes, this.lang), date: g.oldest ? dateTime(g.oldest, this.lang) : "" })
           : t("stats_ret_nothing_older");
       };
-      return html`<div class="card">
-        <h2 class="wrap">${t("stats_ret_title")}</h2>
+      return this._section("stats", { title: t("stats_ret_title"), fold: true }, () => html`
         ${this._shortHint(t("stats_ret_hint"))}
         <div class="list-row kind-row">
           <div><div>${t("stats_ret_other")}</div><div class="muted small">${line("other")}</div></div>
@@ -787,8 +786,7 @@ export const DatabaseSection = (Base) =>
           <span class="spacer"></span>
           <button class="btn" ?disabled=${busy || !changed} @click=${() => this._saveStatsRetention(false)}>${t("settings_save")}</button>
           <button class="btn danger" ?disabled=${busy || (d.stats == null && d.energy == null)} @click=${() => this._saveStatsRetention(true)}>${t("stats_ret_apply")}</button>
-        </div>
-      </div>`;
+        </div>`);
     }
 
     _renderKind(k) {
@@ -1425,14 +1423,17 @@ export const DatabaseSection = (Base) =>
       const rec = this._overview.data.recorder;
       const orphans = rec.exclusion_orphans || { entities: [], domains: [], entity_globs: [] };
       const orphanCount = orphans.entities.length + orphans.domains.length + orphans.entity_globs.length;
-      return html`<div class="card">
-        <h2>${t("settings_title")}
-          <span class="spacer"></span>
-          ${orphanCount ? html`<span class="tag warn">${t("orphans_badge", { n: orphanCount })}</span>` : nothing}
-        </h2>
-        <p class="muted small" style="margin-top:0">${t("settings_hint")}</p>
-        ${this._settingsBody(rec, ent, orphans, orphanCount)}
-      </div>`;
+      return this._section(
+        "settings",
+        {
+          title: t("settings_title"),
+          badge: orphanCount ? html`<span class="tag warn">${t("orphans_badge", { n: orphanCount })}</span>` : nothing,
+          fold: true,
+          open: !!orphanCount || !!this._settingsDraft,
+        },
+        () => html`<p class="muted small" style="margin-top:0">${t("settings_hint")}</p>
+          ${this._settingsBody(rec, ent, orphans, orphanCount)}`
+      );
     }
 
     _settingsBody(rec, ent, orphans, orphanCount) {

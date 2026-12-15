@@ -5,6 +5,10 @@
 ## Unreleased
 The last two gaps to DB Storage Manager closed, and the smaller points of the UX review.
 
+- Backups on a timeline: what stays (daily, weekly, monthly), what is held and what goes, filled when also kept off this device; a dot marks its backup in the list.
+- The folder explorer shows a folder as a map to click into (subfolders, the files right there, the rest) instead of a ring. Fix: on the first visit the folder explorer did not show until the tab was changed.
+- Rules: "How long what stays" leads the page as a ladder (standard, exceptions by tier, events, statistics), each row leads to where it is changed; the recorder settings and the long-term statistics are folded (the settings open by themselves while something needs a look).
+- Cleanup: before and after as one disk bar, the part that comes free in green.
 - Before the first own analysis, the entity sizes come from Home Assistant's own database usage report where the recorder offers it (newer Home Assistant versions; looked up by name, without it nothing changes), so the database map shows at once, marked as preliminary.
 - Retention per event type: an event type can be kept 7, 3 or 1 day instead of the standard; the nightly maintenance deletes what is older (nothing while the database is damaged) and lists the run in the activity. Set on the Rules page with a confirmation. New WebSocket command `storage_manager/event_retention`; the nightly event reports `event_rows`.
 - Rules per device and per integration: one retention for every entity of a device or an integration, also for entities added later. The most exact rule wins (own tier or exclusion, then device, then integration, then the standard); an entity a dashboard or an automation reads for longer stays protected. Set from the database map (integration level and device sheet) or on the Rules page, with a preview of what it reaches and a confirmation; enforced by the scheduled retention runs and written to the activity. New WebSocket command `storage_manager/group_rule`.

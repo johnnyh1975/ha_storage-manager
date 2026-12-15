@@ -161,6 +161,25 @@ fixtures.overview.history.unshift(
   { time: new Date().toISOString(), action: "lean_template", freed_bytes: 0, details: { entity_id: "sensor.weather_forecast_blob", entity_ids: [], set_up: true } },
   { time: new Date().toISOString(), action: "rename_followed", freed_bytes: 0, details: { from: "sensor.washer_power", to: "sensor.washing_machine_power", kept: ["retention"] } },
 );
+// many backups over half a year: dailies, weeklies, monthlies, some only here, three to go
+if (params.get("manybackups")) {
+  const day = 86400000;
+  const plan = [];
+  const add = (age, reason, action, remote) => plan.push({
+    backup_id: "b" + age, name: "Automatic backup " + new Date(Date.now() - age * day).toISOString().slice(0, 10),
+    date: new Date(Date.now() - age * day).toISOString(), local_agents: ["hassio.local"], remote_agents: remote ? ["hassio.nas"] : [],
+    local_size: (1.6 + (age % 5) * 0.1) * 1024 ** 3, size: 2 * 1024 ** 3, reason, action, automatic: true,
+  });
+  add(0, "newest", "keep", true);
+  for (let d = 1; d < 7; d++) add(d, "daily", "keep", d !== 3);
+  add(3.5, "only_local", "keep", false);
+  for (let w = 1; w < 4; w++) add(7 * w + 1, "weekly", "keep", true);
+  add(10, "daily", "delete_local", true);
+  add(12, "daily", "delete_local", true);
+  add(19, "daily", "delete_local", true);
+  for (let m = 1; m < 6; m++) add(30 * m + 2, "monthly", "keep", true);
+  fixtures.backups.plan = plan.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+}
 // the backup rotation is on and the nightly run thinned the backups out
 if (params.get("rotation")) {
   const o = fixtures.overview;

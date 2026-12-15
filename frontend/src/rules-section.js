@@ -18,18 +18,78 @@ export const RulesSection = (Base) =>
           <h1 class="page-title">${t("tab_rules")}</h1>
           <p class="muted">${t("rules_intro")}</p>
         </div>
+        ${this._renderLadder(ent)}
         ${!ent
           ? html`<div class="card"><div class="center"><span class="spinner"></span></div></div>`
           : !ent.analysis_at
           ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
           : this._renderInbox(ent)}
-        ${this._renderSettings(ent)}
-        ${this._renderStatsRetention()}
         ${ent ? this._renderExceptions(ent) : nothing}
         ${ent?.analysis_at ? this._renderWhy(ent) : nothing}
         ${ent ? this._renderEventRetention(ent) : nothing}
+        ${this._renderSettings(ent)}
+        ${this._renderStatsRetention()}
         ${this._section("kinds", { title: t("kinds_title"), fold: true, meta: this._kindsMeta(ent) }, () => this._renderKindsBody(ent))}
         ${this._section("include", { title: t("include_title"), fold: true }, () => this._renderIncludeBody())}`;
+    }
+
+    // ------------------------------------------------------------ the ladder
+
+    /** How long what stays: the standard, the exceptions by tier, events, statistics. */
+    _ladderRows(ent) {
+      const t = this.t;
+      const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? 10;
+      const count = { "7": 0, "3": 0, "1": 0, drop: 0, excluded: 0 };
+      for (const r of ent?.rows || []) {
+        if (r.orphan) continue;
+        let tier = this._effective(r);
+        if (tier === "default" && r.group && !r.group.protected) tier = r.group.tier;
+        if (r.excluded_by_yaml) tier = "excluded";
+        if (tier in count) count[tier] += 1;
+      }
+      const n = (v) => number(v, this.lang);
+      const rows = [{ key: "standard", label: t("ladder_standard"), hours: keep * 24, value: this._tierLabel("default"), go: "settings" }];
+      for (const [tier, hours] of [["7", 168], ["3", 72], ["1", 24], ["drop", 1]]) {
+        if (count[tier]) rows.push({ key: tier, label: t("ladder_entities", { n: n(count[tier]) }), hours, value: this._tierLabel(tier), go: "exceptions", short: true });
+      }
+      if (count.excluded) rows.push({ key: "excluded", label: t("ladder_entities", { n: n(count.excluded) }), hours: 0, value: t("tier_excluded"), go: "exceptions", short: true });
+      const ev = Object.values(ent?.event_retention || {});
+      if (ev.length) rows.push({ key: "events", label: t("ladder_events", { n: n(ev.length) }), hours: Math.max(...ev) * 24, value: t("ladder_upto", { tier: this._tierLabel(String(Math.max(...ev))) }), go: "evret", short: true });
+      const st = this._statsRet;
+      if (st) {
+        const months = (m) => (m == null ? null : m * 730);
+        const label = (m) => (m == null ? t("stats_ret_forever") : m === 12 ? t("stats_ret_year") : m % 12 === 0 ? t("stats_ret_years", { n: m / 12 }) : t("stats_ret_months", { n: m }));
+        rows.push({ key: "stats", label: t("stats_ret_other"), hours: months(st.stats_months), value: label(st.stats_months), go: "stats", long: true });
+        rows.push({ key: "energy", label: t("stats_ret_energy"), hours: months(st.energy_months), value: label(st.energy_months), go: "stats", long: true });
+      }
+      return rows;
+    }
+
+    _renderLadder(ent) {
+      const t = this.t;
+      const rows = this._ladderRows(ent);
+      const MAX = 5 * 8760; // the axis ends at five years; "for ever" goes past it
+      const pos = (h) => (h == null ? 1 : h <= 0 ? 0 : Math.log1p(h) / Math.log1p(MAX));
+      const ticks = [[1, t("ladder_hour")], [24, t("ladder_day")], [168, t("bk_tl_week")], [720, t("bk_tl_month")], [8760, t("bk_tl_year")]];
+      const open = async (key) => {
+        this._setFold(key, true);
+        await this.updateComplete;
+        this.renderRoot.getElementById?.(`sec-${key}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+      };
+      return html`<section class="card ladder" aria-labelledby="ladder-title">
+        <h2 id="ladder-title">${t("ladder_title")}</h2>
+        <p class="muted small" style="margin-top:0">${t("ladder_hint")}</p>
+        <div class="ladder-rows" role="list">
+          ${rows.map((r) => html`<div class="ladder-row ${r.short ? "short" : ""} ${r.long ? "long" : ""}" role="listitem">
+            <button class="linklike name" @click=${() => open(r.go)}>${r.label}</button>
+            <div class="track" aria-hidden="true">
+              <div class="fill ${r.hours == null ? "forever" : ""}" style="width:${Math.max(pos(r.hours) * 100, r.hours === 0 ? 0 : 1.5)}%"></div>
+            </div>
+            <span class="value">${r.value}</span>
+          </div>`)}
+          <div class="ladder-axis" aria-hidden="true"><span></span><div class="ticks">${ticks.map(([h, name]) => html`<span style="left:${pos(h) * 100}%">${name}</span>`)}</div><span></span></div>
+        </div>
+      </section>`;
     }
 
     _kindsMeta(ent) {

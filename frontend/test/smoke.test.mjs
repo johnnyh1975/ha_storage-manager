@@ -306,6 +306,7 @@ for (const lang of ["en", "de"]) {
         const { page, panel, errors, close } = await open(lang, viewport, "&unlocked=1");
         try {
           await tab(page, panel, "rules");
+          if (!(await panel.locator("#sec-settings-body").count())) await panel.locator("#sec-settings .fold-toggle").click();
           const field = panel.locator('input[name="purge_keep_days"]');
           await field.fill("2");
           await field.dispatchEvent("change");
@@ -1008,6 +1009,7 @@ describe("statistics lead to actions (1.9)", () => {
       assert.ok(await panel.locator('.facets select[aria-label="Kind of sensor"]').count(), "the kind filter shows and can be cleared");
 
       await tab(page, panel, "rules");
+      if (!(await panel.locator("#sec-settings-body").count())) await panel.locator("#sec-settings .fold-toggle").click();
       const chip = panel.locator(".whatif button.tag").first();
       await chip.waitFor();
       const days = Number((await chip.textContent()).match(/(\d+)/)[1]);
@@ -1789,6 +1791,93 @@ describe("2.0: sizes before the first analysis", () => {
       const fill = panel.locator("#sec-fill");
       await fill.waitFor();
       assert.match(await fill.textContent(), /Preliminary: sizes from Home Assistant's own measurement/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: backups on a timeline", () => {
+  test("the plan is drawn by what stays and what goes; a dot leads to its backup", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&manybackups=1");
+    try {
+      await tab(page, panel, "backups");
+      const svgEl = panel.locator(".bk-timeline svg");
+      await svgEl.waitFor();
+      assert.match(await svgEl.getAttribute("aria-label"), /Backups: 19\. Staying: 16, going locally: 3\./);
+      assert.equal(await svgEl.locator("circle.dot").count(), 19);
+      // hollow = only here
+      const hollow = await svgEl.locator("circle.dot").evaluateAll((els) => els.filter((e) => e.getAttribute("fill").startsWith("var(--card")).length);
+      assert.equal(hollow, 2);
+      await svgEl.locator("circle.dot").last().click();
+      await page.waitForTimeout(400);
+      assert.equal(await panel.locator(".bk-list li.picked").count(), 1, "the dot's backup is marked in the list");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: the folder map", () => {
+  test("a scanned folder shows as a map; a click on a tile opens that folder", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await panel.locator("#explorer .explorer-roots button").first().click();
+      const map = panel.locator("#explorer svg.folder-map");
+      await map.waitFor();
+      const tiles = map.locator("g.tm[role=button]");
+      assert.ok((await tiles.count()) >= 2, "subfolders are tiles");
+      assert.match(await tiles.first().getAttribute("aria-label"), /^backups: /);
+      await tiles.first().click();
+      await page.waitForTimeout(200);
+      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/folder_browse")).pop());
+      assert.equal(call.path, "/config/backups");
+      await tiles.nth(1).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(200);
+      const again = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/folder_browse")).pop());
+      assert.equal(again.path, "/config/esphome");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: how long what stays", () => {
+  test("the ladder leads the rules page; a row opens the place where it is changed", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      const ladder = panel.locator(".card.ladder");
+      await ladder.waitFor();
+      const first = await panel.evaluate((root) => root.shadowRoot.querySelector("main .card, main section.card").className);
+      assert.match(first, /ladder/, "the ladder comes first");
+      const names = await ladder.locator(".ladder-row .name").allTextContents();
+      assert.equal(names[0], "History (standard)");
+      assert.ok(names.some((n) => /^Entities: \d+$/.test(n)), names.join(" | "));
+      // the recorder settings open by themselves only while something needs a look (here: exclusions that match nothing)
+      assert.equal(await panel.locator("#sec-settings-body").count(), 1);
+      await panel.locator("#sec-settings .fold-toggle").click();
+      assert.equal(await panel.locator("#sec-settings-body").count(), 0);
+      await ladder.locator(".ladder-row .name").first().click();
+      await panel.locator("#sec-settings-body").waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("cleanup shows the disk with the part that comes free", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "cleanup");
+      const disk = panel.locator(".cl-disk");
+      assert.match(await disk.getAttribute("aria-label"), /Free space before .+, after .+/);
+      assert.equal(await disk.locator(".cl-diskbar .gain").count(), 1);
+      assert.match(await disk.textContent(), /freed: /);
       assert.deepEqual(errors, []);
     } finally {
       await close();

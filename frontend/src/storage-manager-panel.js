@@ -123,6 +123,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     _whyQuery: { state: true },
     _run: { state: true },
     _newRule: { state: true },
+    _bkPick: { state: true },
     _tmPick: { state: true },
     _measure: { state: true },
     _onlyAdvice: { state: true },

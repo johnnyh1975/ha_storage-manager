@@ -245,7 +245,7 @@ export const CleanupSection = (Base) =>
       const withRepack = chosen.some((r) => r.targets.includes("repack"));
       const free = data.disk.free;
       const after = free + good + repack + (withRepack ? back : 0);
-      const scale = Math.max(after, 1);
+      const disk = { total: Math.max(data.disk.total || 1, after) };
       const o = this._overview.options;
       const targeted = !!o.targeted_backup;
       const backups = this._health?.backups?.status;
@@ -265,9 +265,17 @@ export const CleanupSection = (Base) =>
           ${repack ? html`<div><dt>${t("cl_sum_repack")}</dt><dd>${bytes(repack, this.lang)}</dd></div>` : nothing}
           <div class="total" aria-live="polite"><dt>${t("cl_sum_total", { n: chosen.length })}</dt><dd>${bytes(total, this.lang)}</dd></div>
         </dl>
-        <div class="cl-bars" role="img" aria-label=${t("cl_bars_label", { before: bytes(free, this.lang), after: bytes(after, this.lang) })}>
-          <div class="cl-bar"><span>${t("cl_before")}</span><div><div style="width:${(free / scale) * 100}%"></div></div><b>${bytes(free, this.lang)}</b></div>
-          <div class="cl-bar after"><span>${t("cl_after")}</span><div><div class="now" style="width:${(free / scale) * 100}%"></div><div style="width:${((after - free) / scale) * 100}%"></div></div><b>${bytes(after, this.lang)}</b></div>
+        <div class="cl-disk" role="img" aria-label=${t("cl_bars_label", { before: bytes(free, this.lang), after: bytes(after, this.lang) })}>
+          <div class="cl-diskbar" aria-hidden="true">
+            <div class="used" style="width:${Math.max(((disk.total - after) / disk.total) * 100, 0)}%"></div>
+            ${after > free ? html`<div class="gain" style="width:${Math.max(((after - free) / disk.total) * 100, 1.5)}%"></div>` : nothing}
+            <div class="free" style="width:${(free / disk.total) * 100}%"></div>
+          </div>
+          <div class="cl-disk-legend small" aria-hidden="true">
+            <span><i class="key used"></i>${t("cl_used")}</span>
+            <span><i class="key gain"></i>${t("cl_gain", { bytes: bytes(after - free, this.lang) })}</span>
+            <span><i class="key free"></i>${t("cl_free_now", { before: bytes(free, this.lang), after: bytes(after, this.lang) })}</span>
+          </div>
         </div>
         ${back && !withRepack ? html`<p class="muted small">${t("cl_after_note")}</p>` : nothing}
         ${safety || backups === "warning" || backups === "error"
