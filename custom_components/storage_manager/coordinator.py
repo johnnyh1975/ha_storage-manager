@@ -60,6 +60,7 @@ from .dead import DeadEntities
 from .emergency import Emergency
 from .entity_list import EntityList
 from .folder_explorer import FolderExplorer
+from .group_rules import GroupRules
 from .lean_templates import LeanTemplates
 from .recorder_settings import RecorderSettings
 from .renames import Renames
@@ -91,6 +92,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.recorder_settings = RecorderSettings(self)
         self.renames = Renames(self)
         self.thinning = BackupThinning(self)
+        self.group_rules = GroupRules(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)
@@ -813,6 +815,16 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def notify(self) -> None:
         """Tell the panel to reload."""
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
+
+    # ---- rules per device and integration (group_rules.py) -------------
+
+    async def async_group_rule(
+        self, key: str, tier: str | None, *, dry_run: bool = False
+    ) -> dict[str, Any]:
+        """Preview or set the retention rule of a device or an integration."""
+        if dry_run:
+            return await self.group_rules.async_preview(key, tier)
+        return await self.group_rules.async_set(key, tier)
 
     async def async_follow_rename(self, old: str, new: str) -> list[str]:
         """Move the rules of a renamed entity to its new id (renames.py)."""

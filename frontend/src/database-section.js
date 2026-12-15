@@ -1150,6 +1150,7 @@ export const DatabaseSection = (Base) =>
                 <span aria-hidden="true">›</span><span aria-current="location">${this._integrationName(this._tmLevel)} · ${value({ value: total })}</span>`
             : html`<span aria-current="location">${t("fill_all")} · ${value({ value: total })}</span>`}
         </nav>
+        ${this._tmLevel ? this._groupRuleControl(`integration:${this._tmLevel}`, this._integrationName(this._tmLevel)) : nothing}
         <div class="fill-grid">
           <div class="fill-map">
             <svg class="treemap big" viewBox="0 0 ${W} ${H}" role="group" aria-label=${t("treemap_label")}>
@@ -1219,6 +1220,7 @@ export const DatabaseSection = (Base) =>
         ${advice.length
           ? html`<button class="btn primary" @click=${() => this._accept(advice)}>${t("fill_accept", { n: advice.length })}</button>`
           : nothing}
+        ${g.device && rows[0]?.device_id ? this._groupRuleControl(`device:${rows[0].device_id}`, this._tileName(g)) : nothing}
         <ul class="fill-ents">${rows.slice(0, 12).map((r) => html`<li class=${this._draft.has(r.entity_id) ? "changed" : ""}>
           <div class="row"><button class="linklike" @click=${() => this._openDetail(r.entity_id)}>${r.name}</button>
             <span class="spacer"></span><span class="num">${bytes(r.est_bytes, this.lang)}</span></div>
@@ -1388,7 +1390,8 @@ export const DatabaseSection = (Base) =>
         ${placeholder ? html`<option value="" selected disabled>${placeholder}</option>` : nothing}
         ${TIER_ORDER.map((tier) => {
           const locked = this._tierLocked(row, tier);
-          return html`<option value=${tier} ?selected=${tier === value} ?disabled=${locked && tier !== value}>${this._tierLabel(tier)}${locked ? ` (${t("tier_locked")})` : ""}</option>`;
+          const label = tier === "default" && row?.group ? this._groupLabel(row.group) : this._tierLabel(tier);
+          return html`<option value=${tier} ?selected=${tier === value} ?disabled=${locked && tier !== value}>${label}${locked ? ` (${t("tier_locked")})` : ""}</option>`;
         })}
       </select>`;
     }

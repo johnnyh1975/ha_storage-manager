@@ -19,6 +19,7 @@ from . import advisor
 from .const import (
     ALL_TIERS,
     HISTORY_MAX,
+    RETENTION_TIERS,
     SAMPLE_MAX_AGE_DAYS,
     STORAGE_KEY,
     STORAGE_VERSION,
@@ -68,6 +69,8 @@ class ManagerData:
     attestations: dict[str, str] = field(default_factory=dict)
     # kind of sensor -> tier or "off" (see advisor.KINDS); missing = built-in rule
     kind_rules: dict[str, str] = field(default_factory=dict)
+    # "device:<id>" / "integration:<domain>" -> retention tier (see group_rules.py)
+    group_rules: dict[str, str] = field(default_factory=dict)
     # kind of sensor -> ISO time from which new entities get its rule automatically
     kind_auto: dict[str, str] = field(default_factory=dict)
     # entities that got their kind's rule automatically (never applied twice)
@@ -127,6 +130,11 @@ class ManagerData:
             db_samples=[list(x) for x in data.get("db_samples") or [] if len(x) in (3, 4)],
             integrity=data.get("integrity"),
             attestations={str(k): str(v) for k, v in (data.get("attestations") or {}).items()},
+            group_rules={
+                str(k): str(v)
+                for k, v in (data.get("group_rules") or {}).items()
+                if str(v) in RETENTION_TIERS
+            },
             kind_rules={
                 str(k): str(v)
                 for k, v in (data.get("kind_rules") or {}).items()
@@ -203,6 +211,7 @@ class ManagerData:
             "integrity": self.integrity,
             "attestations": self.attestations,
             "kind_rules": self.kind_rules,
+            "group_rules": self.group_rules,
             "kind_auto": self.kind_auto,
             "auto_applied": self.auto_applied,
             "rate_baselines": self.rate_baselines,

@@ -42,6 +42,14 @@ export const RulesSection = (Base) =>
     _exceptions(ent) {
       const t = this.t;
       const out = [];
+      for (const [key, tier] of Object.entries(ent.group_rules || {})) {
+        const [kind, ref] = key.split(":");
+        const members = ent.rows.filter((r) => r.group?.rule === key).length;
+        const name = kind === "device"
+          ? ent.rows.find((r) => r.device_id === ref)?.device || ref
+          : this._integrationName(ref);
+        out.push({ key, name, scope: t(`exc_${kind}_rule`, { n: number(members, this.lang) }), group: { key, name, tier } });
+      }
       for (const r of ent.rows) {
         if (r.orphan) continue;
         if (r.excluded_by_yaml) out.push({ key: r.entity_id, name: r.name, scope: t("exc_entity_yaml", { id: r.entity_id }), value: t("tier_excluded"), row: r, locked: true });
@@ -78,15 +86,111 @@ export const RulesSection = (Base) =>
                   <div class="muted small">${x.scope}</div>
                   ${x.gone ? html`<div class="small warn-text">${t("exc_gone")}</div>` : nothing}
                 </div>
-                ${x.row && !x.locked
+                ${x.group
+                  ? this._groupRuleControl(x.group.key, x.group.name)
+                  : x.row && !x.locked
                   ? this._tierSelect(x.row, (v) => this._setValue([x.row], v))
                   : html`<span class="exc-value">${x.value}</span>`}
                 ${x.kind ? html`<button class="btn" @click=${() => this._openKinds()}>${t("exc_change")}</button>` : nothing}
               </li>`)}</ul>
               ${all.length > SHOWN
                 ? html`<button class="linklike" @click=${() => this._setFold("exceptions:all", !showAll)}>${showAll ? t("exc_fewer") : t("exc_all", { n: all.length })}</button>`
-                : nothing}`}`
+                : nothing}`}
+          ${this._renderNewGroupRule(ent)}`
       );
+    }
+
+    /** A new rule for a device or an integration, picked by name. */
+    _renderNewGroupRule(ent) {
+      const t = this.t;
+      const f = this._newRule || { kind: "integration", ref: "", tier: "3" };
+      const devices = new Map();
+      const integrations = new Map();
+      for (const r of ent.rows) {
+        if (r.orphan) continue;
+        if (r.device_id && !devices.has(r.device_id)) devices.set(r.device_id, r.device || r.device_id);
+        const i = r.integration || r.domain;
+        if (i && !integrations.has(i)) integrations.set(i, this._integrationName(i));
+      }
+      const choices = [...(f.kind === "device" ? devices : integrations).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+      const set = (patch) => (this._newRule = { ...f, ...patch });
+      const name = choices.find(([k]) => k === f.ref)?.[1];
+      return html`<div class="new-rule">
+        <span class="small muted">${t("new_rule_title")}</span>
+        <select aria-label=${t("new_rule_kind")} @change=${(e) => set({ kind: e.target.value, ref: "" })}>
+          <option value="integration" ?selected=${f.kind === "integration"}>${t("new_rule_integration")}</option>
+          <option value="device" ?selected=${f.kind === "device"}>${t("new_rule_device")}</option>
+        </select>
+        <select aria-label=${t("new_rule_which")} @change=${(e) => set({ ref: e.target.value })}>
+          <option value="" ?selected=${!f.ref}>${t("new_rule_pick")}</option>
+          ${choices.map(([k, v]) => html`<option value=${k} ?selected=${f.ref === k}>${v}</option>`)}
+        </select>
+        <select aria-label=${t("col_retention")} @change=${(e) => set({ tier: e.target.value })}>
+          ${["7", "3", "1", "drop"].map((tier) => html`<option value=${tier} ?selected=${f.tier === tier}>${this._tierLabel(tier)}</option>`)}
+        </select>
+        <button class="btn" ?disabled=${!f.ref || !!this._working}
+          @click=${() => this._askGroupRule(`${f.kind}:${f.ref}`, name, f.tier)}>${t("new_rule_go")}</button>
+      </div>`;
+    }
+
+    // ------------------------------------------------------------ device and integration rules
+
+    /** "As the device: 1 day" for an entity that follows a rule of its device or integration. */
+    _groupLabel(group) {
+      if (group.protected) return this.t("group_protected", { tier: this._tierLabel("default") });
+      const kind = group.rule.split(":")[0];
+      return this.t(`group_follows_${kind}`, { tier: this._tierLabel(group.tier) });
+    }
+
+    /** A select that sets the rule of a whole device or integration. */
+    _groupRuleControl(key, name) {
+      const t = this.t;
+      const kind = key.split(":")[0];
+      const current = this._entities?.group_rules?.[key] || "";
+      return html`<label class="group-rule small">
+        <span>${t(`group_rule_${kind}`)}</span>
+        <select aria-label=${t(`group_rule_${kind}_for`, { name })} .value=${current} ?disabled=${!!this._working}
+          @change=${(e) => { const v = e.target.value; e.target.value = current; this._askGroupRule(key, name, v || null); }}>
+          <option value="" ?selected=${!current}>${t("group_rule_none")}</option>
+          ${["7", "3", "1", "drop"].map((tier) => html`<option value=${tier} ?selected=${current === tier}>${this._tierLabel(tier)}</option>`)}
+        </select>
+      </label>`;
+    }
+
+    /** What a rule would reach, then a confirmation; it takes effect with the next nightly run. */
+    async _askGroupRule(key, name, tier) {
+      const t = this.t;
+      let p;
+      try {
+        p = await this._ws("group_rule", { key, tier, dry_run: true });
+      } catch (err) {
+        this._showToast(this._errorText(err));
+        return;
+      }
+      const n = (v) => number(v, this.lang);
+      this._dialog = {
+        title: t(tier ? "group_rule_confirm_title" : "group_rule_remove_title", { name }),
+        body: html`${tier
+            ? html`<p>${t("group_rule_reaches", { n: n(p.entities), tier: this._tierLabel(tier) })}</p>`
+            : html`<p>${t("group_rule_remove_body")}</p>`}
+          ${p.own.length ? html`<p class="small">${t("group_rule_own", { n: n(p.own.length) })}</p>` : nothing}
+          ${p.protected.length ? html`<p class="small">${t("group_rule_protected", { n: n(p.protected.length) })}</p>` : nothing}
+          ${tier ? html`<p class="small warn-text">${t("group_rule_when")}</p>` : nothing}`,
+        confirm: t(tier ? "group_rule_set" : "group_rule_remove"),
+        danger: !!tier,
+        action: async () => {
+          this._working = "group_rule";
+          try {
+            await this._ws("group_rule", { key, tier });
+            await Promise.all([this._loadEntities(), this._loadOverview()]);
+            this._showToast(t(tier ? "group_rule_saved" : "group_rule_removed"));
+          } catch (err) {
+            this._showToast(this._errorText(err));
+          } finally {
+            this._working = null;
+          }
+        },
+      };
     }
 
     // ------------------------------------------------------------ why
@@ -96,10 +200,15 @@ export const RulesSection = (Base) =>
       const t = this.t;
       const lines = [];
       const value = this._effective(row);
-      lines.push({ strong: true, text: t("why_applies", { tier: this._tierLabel(value) }) });
+      const shown = value === "default" && row.group && !row.group.protected ? row.group.tier : value;
+      lines.push({ strong: true, text: t("why_applies", { tier: this._tierLabel(shown) }) });
       if (this._draft.has(row.entity_id)) lines.push({ text: t("why_draft", { tier: this._tierLabel(this._original(row)) }) });
       if (row.excluded_by_yaml) lines.push({ text: t("why_yaml") });
       else if (row.excluded || row.tier !== "default") lines.push({ text: t("why_own") });
+      else if (row.group) {
+        lines.push({ text: t(`why_group_${row.group.rule.split(":")[0]}`, { tier: this._tierLabel(row.group.tier) }) });
+        if (row.group.protected) lines.push({ text: t("why_group_protected") });
+      }
       else lines.push({ text: t("why_none") });
       const a = row.advice || {};
       if (a.action && a.action !== value) lines.push({ text: t("why_suggestion", { tier: this._tierLabel(a.action) }) });

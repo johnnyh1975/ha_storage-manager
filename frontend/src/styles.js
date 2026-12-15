@@ -453,6 +453,10 @@ export const styles = css`
   .card.bk-list .where { flex: 0 1 200px; display: flex; gap: 4px; flex-wrap: wrap; }
   .card.bk-list .plan { flex: 0 1 200px; }
   /* 2.0 rules */
+  label.group-rule { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
+  label.group-rule span { color: var(--secondary-text-color); }
+  .new-rule { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-top: 12px; margin-top: 8px; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
+  .new-rule span { flex: 1 1 100%; }
   .page-head p { margin: 4px 0 0; }
   ul.exc-list { list-style: none; margin: 0; padding: 0; }
   ul.exc-list li { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }

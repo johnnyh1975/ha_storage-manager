@@ -181,6 +181,8 @@ for (const row of fixtures.entities.rows) if (row.advice) row.advice.kind = KIND
 const calls = [];
 window.__calls = calls;
 window.__fixtures = fixtures;
+for (const r of fixtures.entities.rows) r.device_id = r.device ? "dev_" + r.device.toLowerCase().replace(/[^a-z0-9]+/g, "_") : null;
+fixtures.entities.group_rules = fixtures.entities.group_rules || {};
 // the socket's subscriptions; __reconnect drops them all and fires "ready"
 // as home-assistant-js-websocket does after it connected again
 const listeners = {};
@@ -281,6 +283,24 @@ window.hass = {
       window.__foreignEntry = undefined;
       fixtures.overview.history.unshift({ time: now(), action: "purge_entities", freed_bytes: 0, details: {} });
       throw LOST;
+    }
+    // rules per device and integration: what they reach, and set
+    if (type === "group_rule") {
+      const ent = fixtures.entities;
+      const [kind, ref] = msg.key.split(":");
+      const members = ent.rows.filter((r) => (kind === "device" ? r.device_id === ref : r.integration === ref));
+      const own = members.filter((r) => r.tier !== "default" || r.excluded).map((r) => r.entity_id);
+      const prot = members.filter((r) => !own.includes(r.entity_id) && (r.advice?.used?.min_days || 0) > ({ 7: 7, 3: 3, 1: 1, drop: 0 }[msg.tier] ?? 0)).map((r) => r.entity_id);
+      const preview = { key: msg.key, tier: msg.tier ?? null, entities: members.length - own.length - prot.length, own, protected: prot };
+      if (msg.dry_run) return preview;
+      ent.group_rules = { ...(ent.group_rules || {}) };
+      if (msg.tier) ent.group_rules[msg.key] = msg.tier;
+      else delete ent.group_rules[msg.key];
+      for (const r of members) {
+        if (own.includes(r.entity_id)) continue;
+        r.group = msg.tier ? { tier: msg.tier, rule: msg.key, protected: prot.includes(r.entity_id) } : null;
+      }
+      return { ...preview, rules: ent.group_rules };
     }
     // a cleanup that runs until the test lets it finish
     if (type === "clean" && window.__holdClean) {

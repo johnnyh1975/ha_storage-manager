@@ -27,7 +27,7 @@ from homeassistant.helpers.storage import Store
 import probatio as vol
 
 from . import advisor, database, files, include_assistant
-from .const import ALL_TIERS, DOMAIN, SIGNAL_UPDATED
+from .const import ALL_TIERS, DOMAIN, RETENTION_TIERS, SIGNAL_UPDATED
 from .coordinator import StorageCoordinator
 from .health import ATTESTATIONS
 from .repack import REPACK_METHODS
@@ -148,6 +148,10 @@ async def _kind_rules(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> M
     auto = c.set_kind_auto(msg.get("auto") or {})
     await c.async_refresh()
     return {"kind_rules": rules, "kind_auto": auto}
+
+
+async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_group_rule(msg["key"], msg.get("tier"), dry_run=msg["dry_run"])
 
 
 async def _whatif(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -433,6 +437,18 @@ def async_setup(hass: HomeAssistant) -> None:
         _whatif,
     )
     _register(hass, {"type": f"{DOMAIN}/ack_writers"}, _ack_writers)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/group_rule",
+            vol.Required("key"): vol.All(
+                str, vol.Match(r"^(device|integration):[A-Za-z0-9_.-]{1,128}$")
+            ),
+            vol.Optional("tier"): vol.Any(None, vol.In(list(RETENTION_TIERS))),
+            vol.Optional("dry_run", default=False): bool,
+        },
+        _group_rule,
+    )
     _register(
         hass,
         {

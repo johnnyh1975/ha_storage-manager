@@ -140,6 +140,12 @@
     "storage_manager/folder_scan_cancel": {
       "request_id": "optional"
     },
+    "storage_manager/group_rule": {
+      "dry_run": "optional",
+      "key": "required",
+      "request_id": "optional",
+      "tier": "optional"
+    },
     "storage_manager/health": {
       "force": "optional",
       "request_id": "optional"

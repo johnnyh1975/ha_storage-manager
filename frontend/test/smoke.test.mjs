@@ -1674,3 +1674,73 @@ describe("2.0: a cleanup run, step by step", () => {
     }
   });
 });
+
+describe("2.0: rules per device and integration", () => {
+  test("a rule for a whole integration: what it reaches, a confirmation, and where it shows", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const fill = panel.locator("#sec-fill");
+      await fill.locator("g.tm[aria-label^='Storage Manager']").click();
+      const control = fill.locator("label.group-rule select");
+      await control.first().selectOption("3");
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /Entities affected: \d+\. Their history is cut to “3 days”/);
+      assert.match(await dialog.textContent(), /next nightly maintenance/);
+      const preview = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/group_rule")).pop());
+      assert.equal(preview.dry_run, true);
+      await dialog.locator(".actions button.primary").click();
+      await page.waitForTimeout(300);
+      const set = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/group_rule")).pop());
+      assert.deepEqual([set.key, set.tier, !!set.dry_run], ["integration:storage_manager", "3", false]);
+      // an entity of it follows the rule; its own select says so
+      const option = await fill.locator(".fill-ents select").first().locator("option[value=default]").textContent();
+      assert.match(option, /As the integration: 3 days/);
+      // the rules page lists it, and removing it asks too
+      await tab(page, panel, "rules");
+      const row = panel.locator("#sec-exceptions li", { hasText: "Integration · entities:" });
+      await row.waitFor();
+      await row.locator("select").selectOption("");
+      assert.match(await panel.locator(".dialog").textContent(), /Remove the rule/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the rules page sets up a new rule by name", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      const form = panel.locator("#sec-exceptions .new-rule");
+      const go = form.locator("button");
+      assert.equal(await go.isDisabled(), true, "nothing chosen yet");
+      await form.locator("select").nth(0).selectOption("device");
+      await form.locator("select").nth(1).selectOption({ label: "Storage Manager" });
+      await form.locator("select").nth(2).selectOption("1");
+      await go.click();
+      await panel.locator(".dialog").waitFor();
+      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/group_rule")).pop());
+      assert.deepEqual([call.key, call.tier, call.dry_run], ["device:dev_storage_manager", "1", true]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a device's sheet offers the rule for the whole device", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const fill = panel.locator("#sec-fill");
+      await fill.locator("g.tm[aria-label^='Storage Manager']").click();
+      await fill.locator(".fill-sheet .sheet-title").waitFor();
+      assert.equal(await fill.locator(".fill-sheet label.group-rule").count(), 1);
+      assert.match(await fill.locator(".fill-sheet label.group-rule").textContent(), /Rule for the whole device/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});

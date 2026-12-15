@@ -238,7 +238,9 @@ class Retention:
     async def async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
         """Enforce retention tiers (called by the scheduler); returns the entities purged."""
         groups: dict[int, list[str]] = {}
-        for entity_id, tier in self._c.store.data.retention.items():
+        # rules per device and integration reach what has no rule of its own
+        tiers = {**await self._c.group_rules.async_enforced(), **self._c.store.data.retention}
+        for entity_id, tier in tiers.items():
             keep = RETENTION_TIERS.get(tier)
             if keep is None:
                 continue
