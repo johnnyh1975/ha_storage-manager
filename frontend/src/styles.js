@@ -190,6 +190,46 @@ export const styles = css`
     font-weight: 300;
     line-height: 1.1;
   }
+  /* 2.0 overview */
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
+  .ov-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .card.disk { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+  .card.disk > .row { justify-content: flex-start; }
+  .card.disk .disk-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .card.disk .big { font-size: 40px; font-weight: 300; line-height: 1.1; }
+  .card.disk .used { font-size: 14px; }
+  .card.disk .used.low { color: color-mix(in srgb, var(--error-color, #db4437) 78%, var(--primary-text-color, #212121)); font-weight: 500; }
+  .diskbar { display: flex; gap: 2px; height: 28px; }
+  .diskbar > div { border-radius: 4px; min-width: 3px; }
+  .diskbar > div.free { background: transparent; border: 1px dashed var(--secondary-text-color); box-sizing: border-box; flex: 1 1 auto; }
+  ul.disk-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 24px; font-size: 13px; }
+  ul.disk-legend li { display: flex; align-items: center; gap: 8px; min-height: 36px; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
+  ul.disk-legend .dot { border-radius: 3px; }
+  ul.disk-legend .spacer { flex: 1; }
+  ul.disk-legend .dot.free { background: transparent; border: 1px dashed var(--secondary-text-color); box-sizing: border-box; }
+  .card.disk p, .card.forecast p { margin: 0; }
+  .card.forecast { display: flex; flex-direction: column; gap: 10px; }
+  svg.fc-chart { width: 100%; height: auto; display: block; color: var(--primary-text-color); }
+  svg.fc-chart .grid { stroke: currentColor; opacity: 0.15; }
+  svg.fc-chart .ax { fill: var(--secondary-text-color); font-size: 12px; }
+  svg.fc-chart .band { fill: var(--sm-c4); opacity: 0.18; }
+  svg.fc-chart .today { stroke: var(--sm-c4); stroke-width: 3; stroke-linecap: round; }
+  svg.fc-chart .after { stroke: var(--sm-c1); stroke-width: 3; stroke-dasharray: 8 5; stroke-linecap: round; }
+  ul.fc-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  ul.fc-legend .key { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin-right: 8px; }
+  ul.fc-legend .key.today { border-top: 3px solid var(--sm-c4); }
+  ul.fc-legend .key.after { border-top: 3px dashed var(--sm-c1); }
+  .card.action { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    border: 1px solid var(--primary-color); background: color-mix(in srgb, var(--primary-color) 8%, var(--card-background-color, #fff)); padding: 20px; }
+  .card.action .txt { flex: 1 1 280px; }
+  .card.action h2 { margin: 0; font-size: 18px; }
+  .card.action p { margin: 6px 0 0; }
+  .card.dbcard { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .card.dbcard h2.label { margin: 0; font-size: 12px; font-weight: 400; color: var(--secondary-text-color); }
+  .card.dbcard .big-link { font-size: 20px; color: var(--primary-text-color); text-align: left; min-height: 40px; }
+  .card.dbcard .warn { color: color-mix(in srgb, var(--warning-color, #ffa600) 55%, var(--primary-text-color)); }
+  .card.latest .row { margin-bottom: 4px; }
   .stack {
     display: flex;
     height: 14px;

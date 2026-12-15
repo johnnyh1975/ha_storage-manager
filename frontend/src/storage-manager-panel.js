@@ -4,6 +4,7 @@
 import { LitElement, html, nothing } from "lit";
 import { DatabaseSection, FIRST, TIER_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
+import { OverviewSection } from "./overview-section.js";
 import { styles } from "./styles.js";
 import "./components/sm-dialog.js";
 import "./components/sm-detail-sheet.js";
@@ -15,8 +16,6 @@ import { connectionLost, notReady } from "./util.js";
 import { bytes, number, percent, relativeTime, dateTime, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
-const NEXT_STEPS = 3; // the overview shows the three biggest steps; the rest is in Cleanup
-const LATEST = 3; // and the three latest actions; the rest is in the activity
 const TYPED_FROM = 25; // from this many entities the count must be typed
 // 2.0: five areas; the activity is a page of its own without a tab
 const TABS = ["overview", "cleanup", "database", "rules", "backups"];
@@ -27,7 +26,7 @@ const route = (hash) => {
   return TABS.includes(name) || name === "activity" ? name : null;
 };
 // areas that show entity rows (the list, recommendations, event types)
-const ENTITY_TABS = ["database", "rules", "cleanup"];
+const ENTITY_TABS = ["overview", "database", "rules", "cleanup"];
 // Commands that only read: when the connection to Home Assistant drops (a
 // restart, the browser in the background, a long action on a slow system)
 // they are simply sent again. Everything else changes something and is not
@@ -48,16 +47,6 @@ const FINISH_POLLS = 600;
 const SUBSCRIBE_DELAYS = [1000, 2000, 3000, 5000, 10000, 20000, 30000];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const CATEGORY_COLORS = {
-  homeassistant: "var(--sm-c1)",
-  apps_data: "var(--sm-c2)",
-  apps_config: "var(--sm-c6)",
-  backup: "var(--sm-c4)",
-  media: "var(--sm-c3)",
-  share: "var(--sm-c5)",
-  ssl: "var(--sm-c6)",
-  system: "var(--sm-c7)",
-};
 const REC_ICONS = {
   backups: "mdi:backup-restore",
   backups_rotation_off: "mdi:backup-restore",
@@ -94,7 +83,7 @@ const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const REFRESH = "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z";
 const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
 
-class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
+class StorageManagerPanel extends OverviewSection(HealthSection(DatabaseSection(LitElement))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -960,117 +949,6 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
 
   // -------------------------------------------------------------- overview
 
-  _renderOverview() {
-    const t = this.t;
-    const { data, recommendations, history } = this._overview;
-    const d = data.disk;
-    const fc = data.forecast;
-    let growth;
-    if (fc.growth_per_day === null) growth = t("growth_unknown");
-    else if (fc.days_until_full !== null)
-      growth = t("growth_full", { growth: bytes(fc.growth_per_day, this.lang), days: Math.round(fc.days_until_full) });
-    else if (fc.growth_per_day > 1024 * 1024) growth = t("growth_ok", { growth: bytes(fc.growth_per_day, this.lang) });
-    else growth = t("growth_none");
-
-    const segments = this._segments(data);
-    // parts of the reclaimable space nobody has measured yet (counted as 0)
-    const unknownParts = data.reclaimable.unknown || [];
-    const lowSpace = 100 - d.percent_used < this._overview.options.low_space_percent;
-    const soonFull = fc.days_until_full !== null && fc.days_until_full < this._overview.options.forecast_warning_days;
-    const safe = data.reclaimable.files + data.reclaimable.backups;
-    // growing noticeably: the question is always who writes so much
-    const growing = fc.growth_per_day !== null && fc.growth_per_day > 1024 * 1024;
-    let bannerText;
-    if (!lowSpace) bannerText = t("forecast_banner", { days: Math.round(fc.days_until_full) });
-    else if (data.reclaimable.total > 0)
-      bannerText = t(safe > 0 ? "low_space_banner" : "low_space_banner_nosafe", {
-        free: bytes(d.free, this.lang),
-        reclaim: bytes(data.reclaimable.total, this.lang),
-        safe: bytes(safe, this.lang),
-      });
-    else bannerText = t("low_space_banner_db", { free: bytes(d.free, this.lang) });
-    return html`
-      ${this._renderEmergency()}
-      ${lowSpace || soonFull
-        ? html`<div class="banner"><ha-icon icon="mdi:harddisk-remove"></ha-icon>
-            <div class="txt">${bannerText}</div>
-            ${lowSpace && safe > 0
-              ? html`<button class="btn primary" ?disabled=${!!this._working}
-                  @click=${() => this._previewAndClean(this._safeTargets())}>${t("safe_cleanup")}</button>`
-              : !lowSpace
-              ? html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`
-              : html`<button class="btn" @click=${() => this._setTab("rules")}>${t("tab_rules")}</button>`}
-          </div>`
-        : nothing}
-      ${this._renderPostDisable()}
-      <div class="card">
-        <div class="hero">
-          <div>
-            <button class="big linklike" aria-label=${t("free_jump", { free: bytes(d.free, this.lang) })}
-              @click=${() => this._jumpReclaim()}>${bytes(d.free, this.lang)}</button>
-            <div class="muted">${t("free")} ${t("of")} ${bytes(d.total, this.lang)}</div>
-          </div>
-          <div>
-            <div class="row"><b>${percent(d.percent_used / 100, this.lang)} ${t("used")}</b></div>
-            <div class="stack" role="img" aria-label=${`${percent(d.percent_used / 100, this.lang)} ${t("used")}`}>
-              ${segments.map((s) => html`<div style="width:${s.share * 100}%;background:${s.color}" title=${`${s.label}: ${bytes(s.bytes, this.lang)}`}></div>`)}
-            </div>
-            <div class="legend">
-              ${segments.map((s) => html`<span><i class="dot" style="background:${s.color}"></i>${s.label} ${bytes(s.bytes, this.lang)}</span>`)}
-            </div>
-            <p class="muted small" style="margin:10px 0 0">${growth}${growing
-              ? html` <button class="linklike small" @click=${() => this._showWriters()}>${t("growth_causes")} ›</button>`
-              : nothing}</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="card" id="reclaim" tabindex="-1">
-        <h2 class="wrap">${t("reclaim_title")}<span class="spacer"></span>
-          ${data.reclaimable.total > 0
-            ? html`<span class="muted small">${t(safe > 0 ? "reclaim_total" : "reclaim_total_nosafe", {
-                bytes: bytes(data.reclaimable.total, this.lang),
-                safe: bytes(data.reclaimable.files + data.reclaimable.backups, this.lang),
-              })}</span>`
-            : nothing}
-          ${data.retention_potential?.bytes
-            ? html`<span class="muted small">&nbsp;· ${t("reclaim_retention", { bytes: bytes(data.retention_potential.bytes, this.lang) })}</span>`
-            : nothing}
-        </h2>
-        ${recommendations.length === 0
-          ? html`<p class="muted">${t(unknownParts.length ? "reclaim_pending" : "reclaim_none")}</p>`
-          : recommendations.slice(0, NEXT_STEPS).map((r) => this._renderRec(r))}
-        ${recommendations.length > NEXT_STEPS
-          ? html`<button class="linklike" @click=${() => this._setTab("cleanup")}>${t("reclaim_more", { n: recommendations.length })} ›</button>`
-          : nothing}
-        ${unknownParts.length
-          ? html`<p class="muted small">${t("reclaim_unknown", { parts: unknownParts.map((p) => t(`part_${p}`)).join(", ") })}</p>`
-          : nothing}
-      </div>
-
-      <div class="grid2">
-        <div class="card">
-          <h2>${t("breakdown_title")}</h2>
-          ${this._renderBreakdown(data)}
-        </div>
-        <div class="card">
-          <h2>${t("history_title")}<span class="spacer"></span>
-            <span class="muted small">${t("history_total", { bytes: bytes(data.freed_total, this.lang) })}</span></h2>
-          ${history.length === 0
-            ? html`<p class="muted">${t("history_empty")}</p>`
-            : history.slice(0, LATEST).map((h) => this._historyRow(h))}
-          ${history.length
-            ? html`<button class="linklike" @click=${() => this._setTab("activity")}>${t("activity_all")} ›</button>`
-            : nothing}
-        </div>
-      </div>
-
-      ${this._renderAddons()}
-
-      <sm-folder-explorer .host=${this} .busy=${this._working} .folder=${this._folder} .folders=${this._folders}></sm-folder-explorer>
-    `;
-  }
-
   _historyRow(h) {
     const t = this.t;
     return html`<div class="list-row">
@@ -1267,28 +1145,6 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     return this._overview.options.backup_rotation ? ["backups", "files"] : ["files"];
   }
 
-  _segments(data) {
-    const d = data.disk;
-    const out = [];
-    const children = data.breakdown?.children;
-    if (children?.length) {
-      for (const c of children) {
-        if (!c.used_bytes) continue;
-        out.push({
-          id: c.id,
-          label: this.t(`cat_${c.id}`) !== `cat_${c.id}` ? this.t(`cat_${c.id}`) : c.label || c.id,
-          bytes: c.used_bytes,
-          share: c.used_bytes / d.total,
-          color: CATEGORY_COLORS[c.id] || "var(--sm-c7)",
-        });
-      }
-      out.sort((a, b) => b.bytes - a.bytes);
-    } else {
-      out.push({ id: "used", label: this.t("used_cap"), bytes: d.used, share: d.used / d.total, color: "var(--sm-c1)" });
-    }
-    return out;
-  }
-
   _renderRec(r) {
     const t = this.t;
     const vars = {
@@ -1317,39 +1173,6 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     </div>`;
   }
 
-  _renderBreakdown(data) {
-    const t = this.t;
-    const tree = data.breakdown;
-    if (!tree?.children?.length) {
-      return html`<p class="muted small">${t("breakdown_unavailable")}</p>
-        ${this._bars([{ label: t("used_cap"), bytes: data.disk.used }, { label: t("cat_free"), bytes: data.disk.free }], data.disk.total)}`;
-    }
-    const names = data.addon_names || {};
-    const rows = [];
-    for (const c of tree.children) {
-      rows.push({ label: t(`cat_${c.id}`) !== `cat_${c.id}` ? t(`cat_${c.id}`) : c.label || c.id, bytes: c.used_bytes, color: CATEGORY_COLORS[c.id], go: this._categoryJump(c.id) });
-      if (c.id === "apps_data" && c.children?.length) {
-        for (const a of c.children.slice(0, 6)) {
-          rows.push({ label: names[a.id] || a.label || a.id, bytes: a.used_bytes, color: CATEGORY_COLORS.apps_data, indent: true });
-        }
-      }
-    }
-    const addons = data.addons;
-    return html`${this._bars(rows, data.disk.total)}
-      ${addons?.items?.length
-        ? html`<button class="linklike small" @click=${() => this._showAddons()}>${t("addons_all", { n: addons.items.length })} ›</button>`
-        : nothing}`;
-  }
-
-  /** Where a category of the disk breakdown is looked after (or nowhere). */
-  _categoryJump(id) {
-    if (id === "backup") return () => this._setTab("backups");
-    if (id === "homeassistant") return () => this._setTab("database");
-    if (id === "media" || id === "share") return () => this._showFolder(id);
-    if (id === "apps_data" || id === "apps_config") return () => this._showAddons();
-    return null;
-  }
-
   /** The overview's folder explorer at /media or /share. */
   async _showFolder(name) {
     this._setTab("overview");
@@ -1370,17 +1193,6 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     }
     await this.updateComplete;
     this.renderRoot.getElementById?.("explorer")?.scrollIntoView({ block: "start" });
-  }
-
-  _bars(rows, total) {
-    return rows.map(
-      (r) => html`<div style="margin:8px 0 ${r.indent ? "6px 18px" : "10px"}">
-        <div class="row small">${r.go
-          ? html`<button class="linklike" @click=${r.go}>${r.label} ›</button>`
-          : html`<span>${r.label}</span>`}<span class="spacer"></span><span class="muted">${bytes(r.bytes, this.lang)}</span></div>
-        <div class="bar"><div style="width:${Math.max((r.bytes / total) * 100, 0.5)}%;background:${r.color || "var(--sm-c1)"}"></div></div>
-      </div>`
-    );
   }
 
   _renderDraftBar() {

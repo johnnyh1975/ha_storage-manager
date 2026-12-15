@@ -422,7 +422,7 @@ for (const lang of ["en", "de"]) {
       test("each add-on shows its size, and the overview leads there", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&supervisor=1");
         try {
-          const link = panel.locator("button.linklike", { hasText: lang === "de" ? "Alle Add-ons (3)" : "All add-ons (3)" });
+          const link = panel.locator(".card.disk button.btn", { hasText: lang === "de" ? "Alle Add-ons (3)" : "All add-ons (3)" });
           await link.click();
           const card = panel.locator("#addons");
           await card.waitFor();
@@ -849,7 +849,7 @@ describe("statistics lead to actions (1.9)", () => {
   test("growth opens the writers of the last seven days", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
-      await panel.locator(".hero button.linklike", { hasText: "Who writes so much?" }).click();
+      await panel.locator(".card.forecast button.linklike", { hasText: "Who writes so much?" }).click();
       await panel.locator("#sec-window").waitFor();
       const [call] = await sent(page, "storage_manager/writers");
       assert.ok(Math.abs(call.end - call.start - 7 * 86400) < 5, "seven days");
@@ -925,7 +925,7 @@ describe("statistics lead to actions (1.9)", () => {
   test("the history says what happened, without zeros", async () => {
     const { panel, errors, close } = await open("en", "desktop");
     try {
-      const card = panel.locator(".grid2 .card").nth(1);
+      const card = panel.locator(".card.latest");
       const txt = await card.textContent();
       assert.match(txt, /Lean copy set up: /);
       assert.match(txt, /Lean copy removed: /);
@@ -943,9 +943,9 @@ describe("statistics lead to actions (1.9)", () => {
       const banner = await panel.locator(".banner").first().textContent();
       assert.match(banner, /none of it right away/);
       assert.doesNotMatch(banner, /\b0 B\b/);
-      const head = await panel.locator(".card h2.wrap").first().textContent();
-      assert.match(head, /Reclaimable: /);
-      assert.doesNotMatch(head, /\b0 B\b/, "the card's total either");
+      const band = await panel.locator(".card.action").textContent();
+      assert.match(band, /About 120 MB can be freed/);
+      assert.doesNotMatch(band, /\b0 B\b/, "the band's split either");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -1022,10 +1022,10 @@ describe("statistics lead to actions (1.9)", () => {
   test("the disk breakdown and the add-ons lead where they are looked after", async () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&supervisor=1");
     try {
-      await panel.locator(".grid2 .card").first().locator("button.linklike", { hasText: "Home Assistant" }).click();
+      await panel.locator(".card.disk ul.disk-legend button.linklike", { hasText: "Home Assistant" }).click();
       assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Database");
       await tab(page, panel, "overview");
-      await panel.locator(".grid2 .card").first().locator("button.linklike").nth(1).click();
+      await panel.locator(".card.disk button.btn", { hasText: /add-ons/i }).click();
       await panel.locator("#addons").waitFor();
       await panel.locator("#addons button.linklike", { hasText: "MariaDB" }).click();
       assert.match(page.url(), /\/hassio\/addon\/core_mariadb\/info$/);
@@ -1252,7 +1252,7 @@ describe("2.0: five areas, the status line and the activity", () => {
         assert.ok((await panel.locator(".rec").count()) > 3, "Cleanup lists every step");
         await tab(page, panel, "overview");
       }
-      const latest = panel.locator(".grid2 .card").nth(1);
+      const latest = panel.locator(".card.latest");
       assert.ok((await latest.locator(".list-row").count()) <= 3, "three latest actions");
       await latest.locator("button.linklike", { hasText: "All activity" }).click();
       assert.match(await panel.locator("h1.page-title").textContent(), /Activity/);
@@ -1367,4 +1367,88 @@ describe("2.0: the database map, from integration to device", () => {
       }
     });
   }
+});
+
+describe("2.0: the overview", () => {
+  test("without the Supervisor the disk is split into what Storage Manager measures", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const legend = await panel.locator(".card.disk ul.disk-legend").textContent();
+      for (const part of ["Database", "Local backups", "Other configuration", "Outside Home Assistant", "Free"]) {
+        assert.match(legend, new RegExp(part));
+      }
+      assert.match(await panel.locator(".card.disk").textContent(), /Without the Supervisor/);
+      await panel.locator(".card.disk ul.disk-legend button.linklike", { hasText: "Database" }).click();
+      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Database");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the forecast draws its range and says it in words", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const card = panel.locator(".card.forecast");
+      assert.match(await card.locator(".fc-legend").textContent(), /As today: full between .+ and .+\./);
+      assert.equal(await card.locator("svg.fc-chart polygon.band").count(), 1, "the range is a band");
+      assert.match(await card.locator("svg.fc-chart").getAttribute("aria-label"), /As today: full between/);
+      assert.match(await card.textContent(), /from 7 days of samples/);
+      // a gain under one percent of the free space draws no second line
+      assert.equal(await card.locator("svg.fc-chart line.after").count(), 0);
+      // a larger one does, with its own range
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const o = host._overview;
+        host._overview = { ...o, data: { ...o.data, reclaimable: { ...o.data.reclaimable, files: 8 * 1024 ** 3, total: 8 * 1024 ** 3 + o.data.reclaimable.orphans } } };
+      });
+      assert.equal(await card.locator("svg.fc-chart line.after").count(), 1);
+      assert.match(await card.locator(".fc-legend").textContent(), /After the cleanup \(.+\): full between/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("without a forecast yet, the card says what it waits for", async () => {
+    const { panel, errors, close } = await open("en", "desktop", "&unknown=1");
+    try {
+      const card = panel.locator(".card.forecast");
+      assert.equal(await card.locator("svg").count(), 0);
+      assert.match(await card.textContent(), /about 12 hours/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("what can be freed is split into for good and from the database, and leads to Cleanup", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&lowspace=1");
+    try {
+      const band = panel.locator(".card.action");
+      assert.match(await band.locator("h2").textContent(), /About 120 MB can be freed/);
+      // the repack frees space in the database file, nothing is deleted from the disk
+      assert.match(await band.textContent(), /120 MB in the database: deleted history can be brought back/);
+      assert.doesNotMatch(await band.textContent(), /files and backups/);
+      await band.locator("button.primary").click();
+      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Cleanup");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the database card names its biggest consumer and leads to the notes", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&checks=1");
+    try {
+      const card = panel.locator(".card.dbcard");
+      await card.locator("button", { hasText: "Biggest consumer" }).waitFor();
+      assert.match(await card.textContent(), /Biggest consumer: Template/);
+      await card.locator("button.warn").click();
+      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Database");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
 });

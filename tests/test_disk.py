@@ -102,3 +102,34 @@ def test_forecast() -> None:
 def test_forecast_not_enough_data() -> None:
     """Few samples produce no forecast."""
     assert disk.forecast([[1.0, 1.0, 2.0]], 2.0)["days_until_full"] is None
+
+
+def test_forecast_range() -> None:
+    """Noisy growth gives a band around the trend; a steady one gives none."""
+    gib, mib = 1024**3, 1024**2
+    now = 1_800_000_000.0
+    steady = [[now - h * 3600, 5 * gib - h * (100 * mib / 24), 10 * gib] for h in range(48, -1, -1)]
+    fc = disk.forecast(steady, now)
+    assert fc["span_days"] == 2.0
+    assert abs(fc["growth_high"] - fc["growth_low"]) < mib
+    noisy = [
+        [now - h * 3600, 5 * gib - h * (100 * mib / 24) + (300 * mib if h % 2 else 0), 10 * gib]
+        for h in range(48, -1, -1)
+    ]
+    fc = disk.forecast(noisy, now)
+    assert fc["growth_low"] < fc["growth_per_day"] < fc["growth_high"]
+    assert fc["days_full_min"] < fc["days_until_full"] < fc["days_full_max"]
+
+
+def test_forecast_range_open_ended() -> None:
+    """When the slow end of the band does not grow, the latest day is unknown."""
+    gib, mib = 1024**3, 1024**2
+    now = 1_800_000_000.0
+    samples = [
+        [now - h * 3600, 5 * gib - h * (2 * mib / 24) + (400 * mib if h % 2 else 0), 10 * gib]
+        for h in range(48, -1, -1)
+    ]
+    fc = disk.forecast(samples, now)
+    assert fc["growth_low"] < 1024 * 1024
+    assert fc["days_full_max"] is None
+    assert fc["days_full_min"] is not None

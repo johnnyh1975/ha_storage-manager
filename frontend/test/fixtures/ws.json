@@ -4176,8 +4176,13 @@
     "reclaimable_safe": 5000000
    },
    "forecast": {
+    "days_full_max": 3317.4,
+    "days_full_min": 1613.8,
     "days_until_full": 2169.7,
-    "growth_per_day": 13762383
+    "growth_high": 18500000,
+    "growth_low": 9000000,
+    "growth_per_day": 13762383,
+    "span_days": 7.0
    },
    "freed_total": 37693688,
    "heavy_writers": [],

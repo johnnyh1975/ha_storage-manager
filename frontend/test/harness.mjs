@@ -89,7 +89,7 @@ if (params.get("supervisor")) {
 if (params.get("unknown")) {
   const d = fixtures.overview.data;
   Object.assign(d.database, { size: null, analysis_at: null, freelist_bytes: null, orphan_entities: null, orphan_entity_bytes: null, orphan_statistics: null, obsolete: null, repack: null });
-  Object.assign(d.forecast, { days_until_full: null, growth_per_day: null });
+  Object.assign(d.forecast, { days_until_full: null, growth_per_day: null, growth_low: null, growth_high: null, days_full_min: null, days_full_max: null, span_days: null });
   Object.assign(d.backups, { available: false, count: 0, local_count: 0, local_total: null, deletable_bytes: 0, deletable_count: 0 });
   d.reclaimable = { backups: 0, files: 0, orphans: 0, repack: 0, total: 0, unknown: ["backups", "files", "orphans", "repack"] };
   d.files = null;
