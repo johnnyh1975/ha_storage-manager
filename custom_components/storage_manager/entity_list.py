@@ -29,6 +29,7 @@ from . import (
     advisor,
     database,
     recorder_config,
+    recorder_usage,
     template_builder,
 )
 from . import usage as usage_mod
@@ -213,6 +214,10 @@ class EntityList:
         area_reg = ar.async_get(hass)
         analysis = self._c.store.data.analysis or {}
         stats = analysis.get("entities") or {}
+        # before the own analysis has run once: the recorder's report, where there is one
+        source = "analysis" if stats else None
+        if not stats and (sizes := await recorder_usage.async_entity_sizes(hass)):
+            stats, source = sizes, "recorder"
         data = self._c.store.data
         advice = await self._c.async_advice()
         top = advisor.mark_top({e: int(i.get("est_bytes", 0)) for e, i in stats.items()})
@@ -300,6 +305,7 @@ class EntityList:
             "packages_available": self._c.packages.available,
             "yaml_filters": self._c.yaml_filters,
             "group_rules": self._c.group_rules.rules(),
+            "size_source": source,
             "event_retention": self._c.event_retention.rules(),
             "total_bytes": total,
             "top_count": len(top),

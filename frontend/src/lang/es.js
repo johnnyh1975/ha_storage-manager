@@ -182,6 +182,7 @@ export const es = {
   evret_logbook: "El registro muestra estos eventos; después faltarán allí las entradas antiguas.",
   tab_overview: "Resumen",
   tier_locked: "bloqueado",
+  fill_from_recorder: "Provisional: tamaños de la medición propia de Home Assistant. Storage Manager aún analiza la base de datos con más detalle; las sugerencias llegarán después.",
   fill_title: "¿Qué llena la base de datos?",
   fill_measure: "Medida",
   fill_measure_size: "Tamaño",

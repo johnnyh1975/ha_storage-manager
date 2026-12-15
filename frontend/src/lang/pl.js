@@ -184,6 +184,7 @@ export const pl = {
   evret_logbook: "Dziennik pokazuje te zdarzenia; starszych wpisów potem tam zabraknie.",
   tab_overview: "Przegląd",
   tier_locked: "zablokowane",
+  fill_from_recorder: "Wstępnie: rozmiary z pomiaru Home Assistant. Storage Manager wciąż dokładniej analizuje bazę; propozycje pojawią się potem.",
   fill_title: "Co wypełnia bazę danych?",
   fill_measure: "Miara",
   fill_measure_size: "Rozmiar",

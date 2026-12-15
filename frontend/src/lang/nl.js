@@ -182,6 +182,7 @@ export const nl = {
   evret_logbook: "Het logboek toont deze gebeurtenissen; oudere items ontbreken daar daarna.",
   tab_overview: "Overzicht",
   tier_locked: "vergrendeld",
+  fill_from_recorder: "Voorlopig: groottes uit de eigen meting van Home Assistant. Storage Manager analyseert de database nog nauwkeuriger; voorstellen volgen daarna.",
   fill_title: "Wat vult de database?",
   fill_measure: "Maat",
   fill_measure_size: "Grootte",

@@ -327,7 +327,7 @@ export const DatabaseSection = (Base) =>
         ${this._renderJumpBar(ent)}
         ${!ent
           ? html`<div class="card"><div class="center"><span class="spinner"></span></div></div>`
-          : !ent.analysis_at
+          : !ent.analysis_at && ent.size_source !== "recorder"
           ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
           : this._renderFill(ent)}
         ${this._renderDbHealth()}
@@ -1144,6 +1144,7 @@ export const DatabaseSection = (Base) =>
               @click=${() => (this._measure = m)}>${t(`fill_measure_${m}`)}</button>`)}
           </div>
         </div>
+        ${ent.size_source === "recorder" ? html`<p class="small muted" style="margin:0 0 8px">${t("fill_from_recorder")}</p>` : nothing}
         <nav class="crumbs" aria-label=${t("fill_level")}>
           ${this._tmLevel
             ? html`<button class="linklike" @click=${() => { this._tmLevel = undefined; this._tmPick = undefined; }}>${t("fill_all")}</button>

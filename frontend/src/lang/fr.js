@@ -182,6 +182,7 @@ export const fr = {
   evret_logbook: "Le journal affiche ces événements ; les entrées plus anciennes y manqueront ensuite.",
   tab_overview: "Vue d'ensemble",
   tier_locked: "verrouillé",
+  fill_from_recorder: "Provisoire : tailles issues de la mesure de Home Assistant. Storage Manager analyse encore la base plus en détail ; les suggestions suivront.",
   fill_title: "Qu'est-ce qui remplit la base de données ?",
   fill_measure: "Mesure",
   fill_measure_size: "Taille",

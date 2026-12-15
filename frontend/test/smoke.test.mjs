@@ -1773,3 +1773,25 @@ describe("2.0: retention per event type", () => {
     }
   });
 });
+
+describe("2.0: sizes before the first analysis", () => {
+  test("with Home Assistant's own report the map shows at once, marked as preliminary", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(() => {
+        const e = window.__fixtures.entities;
+        e.analysis_at = null;
+        e.size_source = "recorder";
+      });
+      await tab(page, panel, "rules");
+      await tab(page, panel, "database");
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._loadEntities());
+      const fill = panel.locator("#sec-fill");
+      await fill.waitFor();
+      assert.match(await fill.textContent(), /Preliminary: sizes from Home Assistant's own measurement/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
