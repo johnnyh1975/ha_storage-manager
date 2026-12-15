@@ -571,6 +571,7 @@ export const pt = {
   hint_shelly: "Melhor na origem: aumente o intervalo de envio ou o limiar de variação de potência na interface web do Shelly.",
   hint_generic: "Melhor na origem: se a integração tiver um intervalo de consulta ou de envio, um mais longo escreve menos linhas.",
   action_recorder_changes: "Definições do recorder alteradas",
+  action_rename_followed: "As regras seguem a mudança de nome: {old} → {new}",
   target_backups: "cópias de segurança",
   target_files: "ficheiros",
   target_orphans: "histórico de entidades eliminadas",

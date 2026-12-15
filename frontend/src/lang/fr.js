@@ -570,6 +570,7 @@ export const fr = {
   hint_shelly: "Mieux à la source : augmentez l'intervalle de rapport ou le seuil de variation de puissance dans l'interface web Shelly.",
   hint_generic: "Mieux à la source : si l'intégration a un intervalle d'interrogation ou de rapport, un intervalle plus long écrit moins de lignes.",
   action_recorder_changes: "Réglages du recorder modifiés",
+  action_rename_followed: "Les règles suivent le renommage : {old} → {new}",
   target_backups: "sauvegardes",
   target_files: "fichiers",
   target_orphans: "historique d'entités supprimées",

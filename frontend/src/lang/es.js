@@ -570,6 +570,7 @@ export const es = {
   hint_shelly: "Mejor en el origen: aumente el intervalo de informe o el umbral de cambio de potencia en la interfaz web de Shelly.",
   hint_generic: "Mejor en el origen: si la integración tiene un intervalo de consulta o de informe, uno más largo escribe menos filas.",
   action_recorder_changes: "Ajustes del recorder modificados",
+  action_rename_followed: "Las reglas siguen el cambio de nombre: {old} → {new}",
   target_backups: "copias de seguridad",
   target_files: "archivos",
   target_orphans: "historial de entidades eliminadas",

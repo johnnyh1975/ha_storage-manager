@@ -12,7 +12,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_STATE_CHANGED, Platform
-from homeassistant.core import EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_change
@@ -98,6 +98,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
         entry.async_on_unload(manager.async_subscribe_events(_backup_changed))
     entry.async_on_unload(
         hass.bus.async_listen(EVENT_STATE_CHANGED, _backup_changed, event_filter=_is_backup)
+    )
+
+    @callback
+    def _is_rename(event_data: er.EventEntityRegistryUpdatedData) -> bool:
+        return event_data["action"] == "update" and "old_entity_id" in event_data
+
+    async def _renamed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        data = event.data
+        if data["action"] == "update" and "old_entity_id" in data:
+            await coordinator.async_follow_rename(data["old_entity_id"], data["entity_id"])
+
+    # rules follow an entity that is renamed (renames.py)
+    entry.async_on_unload(
+        hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _renamed, event_filter=_is_rename)
     )
 
     async def _hourly(_now: datetime) -> None:

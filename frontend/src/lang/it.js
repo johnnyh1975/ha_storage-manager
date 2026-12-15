@@ -570,6 +570,7 @@ export const it = {
   hint_shelly: "Meglio alla fonte: aumenta l'intervallo di invio o la soglia di variazione della potenza nell'interfaccia web di Shelly.",
   hint_generic: "Meglio alla fonte: se l'integrazione ha un intervallo di interrogazione o di invio, uno più lungo scrive meno righe.",
   action_recorder_changes: "Impostazioni del recorder modificate",
+  action_rename_followed: "Le regole seguono la ridenominazione: {old} → {new}",
   target_backups: "backup",
   target_files: "file",
   target_orphans: "cronologia di entità eliminate",

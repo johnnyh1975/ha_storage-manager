@@ -930,6 +930,7 @@ describe("statistics lead to actions (1.9)", () => {
       const txt = await card.textContent();
       assert.match(txt, /Lean copy set up: /);
       assert.match(txt, /Lean copy removed: /);
+      assert.match(txt, /Rules follow the rename: sensor\.washer_power → sensor\.washing_machine_power/);
       assert.doesNotMatch(txt, /\b0 B\b/);
       assert.deepEqual(errors, []);
     } finally {

@@ -572,6 +572,7 @@ export const pl = {
   hint_shelly: "Lepiej u źródła: zwiększ interwał raportowania lub próg zmiany mocy w interfejsie WWW Shelly.",
   hint_generic: "Lepiej u źródła: jeśli integracja ma interwał odpytywania lub raportowania, dłuższy zapisuje mniej wierszy.",
   action_recorder_changes: "Zmieniono ustawienia recordera",
+  action_rename_followed: "Reguły podążają za zmianą nazwy: {old} → {new}",
   target_backups: "kopie zapasowe",
   target_files: "pliki",
   target_orphans: "historia usuniętych encji",

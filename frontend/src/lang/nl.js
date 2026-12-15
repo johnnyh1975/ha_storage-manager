@@ -570,6 +570,7 @@ export const nl = {
   hint_shelly: "Beter bij de bron: verhoog het rapportage-interval of de drempel voor vermogensverandering in de webinterface van Shelly.",
   hint_generic: "Beter bij de bron: heeft de integratie een poll- of rapportage-interval, dan schrijft een langer interval minder rijen.",
   action_recorder_changes: "Recorderinstellingen gewijzigd",
+  action_rename_followed: "Regels volgen de hernoeming: {old} → {new}",
   target_backups: "back-ups",
   target_files: "bestanden",
   target_orphans: "geschiedenis van verwijderde entiteiten",

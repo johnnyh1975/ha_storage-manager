@@ -62,6 +62,7 @@ from .entity_list import EntityList
 from .folder_explorer import FolderExplorer
 from .lean_templates import LeanTemplates
 from .recorder_settings import RecorderSettings
+from .renames import Renames
 from .retention import Retention
 from .safety_service import Safety
 from .statistics_age import StatisticsAge
@@ -87,6 +88,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.dead = DeadEntities(self)
         self.statistics_age = StatisticsAge(self)
         self.recorder_settings = RecorderSettings(self)
+        self.renames = Renames(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)
@@ -802,6 +804,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def notify(self) -> None:
         """Tell the panel to reload."""
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
+
+    async def async_follow_rename(self, old: str, new: str) -> list[str]:
+        """Move the rules of a renamed entity to its new id (renames.py)."""
+        return await self.renames.async_follow(old, new)
 
     def invalidate_usage(self) -> None:
         """Read where entities are used again on the next request."""

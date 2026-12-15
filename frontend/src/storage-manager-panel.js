@@ -1039,6 +1039,9 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       const name = this.hass.states[id]?.attributes?.friendly_name || id;
       return t(h.details.set_up ? "action_lean_template_on" : "action_lean_template_off", { name });
     }
+    if (h.action === "rename_followed") {
+      return t("action_rename_followed", { old: h.details?.from ?? "", new: h.details?.to ?? "" });
+    }
     return t(`action_${h.action}`);
   }
 

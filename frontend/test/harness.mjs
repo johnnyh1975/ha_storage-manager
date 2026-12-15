@@ -159,6 +159,7 @@ if (params.get("checks")) {
 fixtures.overview.history.unshift(
   { time: new Date().toISOString(), action: "lean_template", freed_bytes: 0, details: { entity_id: "sensor.weather_forecast_blob", entity_ids: [], set_up: false } },
   { time: new Date().toISOString(), action: "lean_template", freed_bytes: 0, details: { entity_id: "sensor.weather_forecast_blob", entity_ids: [], set_up: true } },
+  { time: new Date().toISOString(), action: "rename_followed", freed_bytes: 0, details: { from: "sensor.washer_power", to: "sensor.washing_machine_power", kept: ["retention"] } },
 );
 // which kind of sensor made a recommendation (since 1.9)
 const KIND = { noise: "noise", noise_statistics: "noise", time: "time", time_statistics: "time", power_statistics: "power", energy_statistics: "energy", gps_tracker: "gps", fast_presence: "presence", attribute_updates: "attribute_updates", attributes: "attributes", statistics_kept: "frequent", frequent: "frequent" };
