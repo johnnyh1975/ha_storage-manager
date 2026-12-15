@@ -33,7 +33,7 @@
         "data_description": {
           "low_space_percent": "Tworzy zgłoszenie naprawy, gdy wolne miejsce spadnie poniżej tego udziału.",
           "forecast_warning_days": "Liczba dni do zapełnienia dysku według trendu wzrostu.",
-          "backup_rotation": "Podczas czyszczenia usuwa lokalne kopie zapasowe spoza planu dziennego/tygodniowego/miesięcznego.",
+          "backup_rotation": "Usuwaj lokalne kopie spoza schematu dziennego/tygodniowego/miesięcznego: co noc z nocną konserwacją (widoczne w aktywności) i przy sprzątaniu. Jedyna kopia kopii zapasowej zostaje, dopóki wymagana jest kopia poza urządzeniem.",
           "require_offsite": "Zachowuje lokalną kopię, chyba że ta sama kopia zapasowa istnieje w innej lokalizacji (NAS, chmura).",
           "backup_before_delete": "Przed usunięciem historii lub statystyk tworzona i sprawdzana jest kopia zapasowa Home Assistant z bazą danych. Kopia z bazą danych z ostatnich sześciu godzin jest używana ponownie.",
           "targeted_backup": "Dla osieroconej historii, statystyk, martwych encji i zdarzeń zapisywane są tylko usuwane wiersze, a historia oferuje Cofnij. Jeśli to niemożliwe (za dużo wierszy, za mało miejsca), jak dotąd tworzona jest pełna kopia. Globalne czyszczenie zawsze używa pełnej kopii.",

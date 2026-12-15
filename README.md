@@ -219,7 +219,7 @@ Copy `custom_components/storage_manager` from the [latest release](https://githu
 |---|---|---|
 | Warn below free space | 15 % | Creates a repair issue below this value |
 | Warn when full within | 14 days | Repair issue based on the growth trend |
-| Rotate local backups | off | Includes the backup rotation in the safe cleanup |
+| Rotate local backups | off | Thins out local backup copies every night with the nightly maintenance (listed in the activity, held while the database is damaged) and includes the rotation in the safe cleanup |
 | Keep daily / weekly / monthly | 7 / 4 / 6 | Rotation schedule for local copies |
 | Only delete if stored elsewhere | on | Never deletes the only copy of a backup |
 | Back up before deleting from the database | on | Creates and verifies a backup with the database first; one from the last 6 hours is reused |
@@ -251,7 +251,7 @@ All actions, and the cleanup and repack buttons, are for administrators; automat
 | `storage_manager.set_retention` | `entity_id`, `tier`, `purge_now` | Sets `default`, `7`, `3`, `1` or `drop` for entities |
 | `storage_manager.run_nightly` | – | Runs the nightly maintenance now and returns what it did |
 
-When the nightly maintenance is done (scheduled or by the action), Storage Manager fires the event `storage_manager_nightly_run` with `trigger` (`schedule` or `action`), `entities` (entities purged to their retention tier), `statistics_rows` (long-term statistics rows deleted by age), `seconds` and `errors` (empty when every step worked).
+When the nightly maintenance is done (scheduled or by the action), Storage Manager fires the event `storage_manager_nightly_run` with `trigger` (`schedule` or `action`), `entities` (entities purged to their retention tier), `statistics_rows` (long-term statistics rows deleted by age), `backups_bytes` (local backup copies thinned out by the rotation, when it is on), `seconds` and `errors` (empty when every step worked).
 
 To be told when something needs a look (the entity ids are those of an English installation):
 

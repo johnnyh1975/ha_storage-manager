@@ -33,7 +33,7 @@
         "data_description": {
           "low_space_percent": "Crea un problema di riparazione quando lo spazio libero scende sotto questa quota.",
           "forecast_warning_days": "Giorni prima che il disco sia pieno secondo l'andamento della crescita.",
-          "backup_rotation": "Durante una pulizia elimina le copie locali dei backup fuori dal piano giornaliero/settimanale/mensile.",
+          "backup_rotation": "Eliminare le copie locali fuori dallo schema giornaliero/settimanale/mensile: ogni notte con la manutenzione notturna (compare nell'attività) e durante una pulizia. L'unica copia di un backup resta finché è richiesta una copia fuori dal dispositivo.",
           "require_offsite": "Mantiene una copia locale a meno che lo stesso backup esista in un'altra posizione (NAS, cloud).",
           "backup_before_delete": "Prima di eliminare cronologia o statistiche, viene creato e verificato un backup di Home Assistant con il database. Un backup con il database delle ultime sei ore viene riutilizzato.",
           "targeted_backup": "Per cronologia orfana, statistiche, entità morte ed eventi vengono salvate solo le righe eliminate, e la cronologia offre Annulla. Se non è possibile (troppe righe, poco spazio), viene creato il backup completo come prima. La pulizia globale usa sempre il backup completo.",

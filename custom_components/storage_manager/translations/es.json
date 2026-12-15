@@ -33,7 +33,7 @@
         "data_description": {
           "low_space_percent": "Crea un problema de reparación cuando el espacio libre baja de esta proporción.",
           "forecast_warning_days": "Días hasta que el disco se llene según la tendencia de crecimiento.",
-          "backup_rotation": "Al hacer una limpieza, borra las copias locales que quedan fuera del plan diario/semanal/mensual.",
+          "backup_rotation": "Borrar las copias locales que quedan fuera del esquema diario/semanal/mensual: cada noche con el mantenimiento nocturno (aparece en la actividad) y al limpiar. La única copia de una copia de seguridad se queda mientras se exija una copia fuera del dispositivo.",
           "require_offsite": "Conserva una copia local salvo que la misma copia exista en otra ubicación (NAS, nube).",
           "backup_before_delete": "Antes de borrar historial o estadísticas, se crea y se comprueba una copia de seguridad de Home Assistant con la base de datos. Se reutiliza una copia con la base de datos de las últimas seis horas.",
           "targeted_backup": "Para historial huérfano, estadísticas, entidades muertas y eventos, solo se guardan las filas que se borran, y el historial ofrece Deshacer. Si no es posible (demasiadas filas, poco espacio), se crea la copia completa como antes. La purga global siempre usa la copia completa.",

@@ -68,6 +68,7 @@ from .safety_service import Safety
 from .statistics_age import StatisticsAge
 from .store import ManagerStore
 from .switched_off import SwitchedOff
+from .thinning import BackupThinning
 from .undo_service import UndoService
 from .unused_statistics import UnusedStatistics
 from .watch import PostDisableWatch
@@ -89,6 +90,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.statistics_age = StatisticsAge(self)
         self.recorder_settings = RecorderSettings(self)
         self.renames = Renames(self)
+        self.thinning = BackupThinning(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)
@@ -544,7 +546,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.config_entry.async_create_background_task(self.hass, _run(), f"{DOMAIN}_reanalysis")
 
     async def async_nightly(self, trigger: str) -> dict[str, Any]:
-        """Retention tiers and statistics limits, then the event for own automations."""
+        """Retention tiers, statistics limits and backup thinning, then the event for own automations."""
         started = time.time()
         errors: list[str] = []
         entities = statistics_rows = 0
@@ -559,10 +561,17 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
             _LOGGER.warning("Nightly statistics run failed: %s", err)
             errors.append(f"statistics: {err}")
+        backups = 0
+        try:
+            backups = await self.thinning.async_run()
+        except Exception as err:  # noqa: BLE001 - reported in the event and the log
+            _LOGGER.warning("Nightly backup thinning failed: %s", err)
+            errors.append(f"backups: {err}")
         summary = {
             "trigger": trigger,
             "entities": entities,
             "statistics_rows": statistics_rows,
+            "backups_bytes": backups,
             "seconds": round(time.time() - started, 1),
             "errors": errors,
         }

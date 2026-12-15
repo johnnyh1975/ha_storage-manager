@@ -323,6 +323,7 @@ class CleanupService:
         event_types: list[str] | None = None,
         plan_id: str | None = None,
         emergency: bool = False,
+        automatic: bool = False,
     ) -> dict[str, Any]:
         """Execute cleanup targets. Returns freed bytes per target.
 
@@ -334,6 +335,9 @@ class CleanupService:
         deleted one entity, statistic or event type at a time, with a work
         space for the largest single step and without a backup or undo; the
         person confirmed that. Only below EMERGENCY_BELOW free space.
+
+        ``automatic``: started by Storage Manager itself (the nightly backup
+        thinning), marked so in the history.
         """
         unknown = set(targets) - set(ALL_CLEAN_TARGETS)
         if unknown:
@@ -457,6 +461,8 @@ class CleanupService:
                     details["failed"] = str(failure)[:200] or type(failure).__name__
                 if emergency:
                     details["emergency"] = True
+                if automatic:
+                    details["automatic"] = True
                 if deleted:
                     details["deleted"] = deleted
                 if backup_info:

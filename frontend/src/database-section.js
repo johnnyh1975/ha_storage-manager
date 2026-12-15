@@ -376,7 +376,7 @@ export const DatabaseSection = (Base) =>
           fold: true,
         },
         () => html`
-        <p class="muted small" style="margin-top:0">${t("dead_hint")}</p>
+        ${this._shortHint(t("dead_hint"))}
         ${selectable.length
           ? html`<div class="dead-actions">
               <button class="linklike" ?disabled=${busy} @click=${() =>
@@ -504,7 +504,7 @@ export const DatabaseSection = (Base) =>
           fold: true,
         },
         () => html`
-        <p class="muted small" style="margin-top:0">${t("switched_off_hint")}</p>
+        ${this._shortHint(t("switched_off_hint"))}
         ${so.items.map(
           (i) => html`<div class="list-row so-row">
             <div>${i.name} <span class="tag">${t(`switched_off_kind_${i.kind}`)}</span>
@@ -537,7 +537,7 @@ export const DatabaseSection = (Base) =>
           fold: true,
         },
         () => html`
-        <p class="muted small" style="margin-top:0">${t("unused_hint")}</p>
+        ${this._shortHint(t("unused_hint"))}
         ${groups.map((g) => {
           const open = this._unusedOpen === g.kind;
           const sum = g.items.reduce((a, i) => a + i.bytes, 0);
@@ -602,11 +602,11 @@ export const DatabaseSection = (Base) =>
           fold: true,
         },
         () => html`
-        <p class="muted small" style="margin-top:0">${t("events_hint")}</p>
+        ${this._shortHint(t("events_hint"))}
         ${sys?.fire_event
           ? html`<div class="banner" style="margin:8px 0"><div class="txt">${t("system_log_fire_event", { rows: number(sys.rows, this.lang) })}</div></div>`
           : nothing}
-        ${events.slice(0, 12).map(
+        ${events.slice(0, this._foldOpen("events:all", false) ? events.length : 6).map(
           (e) => html`<div class="list-row">
             <div><code>${e.event_type}</code>
               ${e.excluded
@@ -621,6 +621,9 @@ export const DatabaseSection = (Base) =>
               : nothing}</div>
           </div>`
         )}
+        ${events.length > 6
+          ? html`<button class="linklike" @click=${() => this._setFold("events:all", !this._foldOpen("events:all", false))}>${this._foldOpen("events:all", false) ? t("exc_fewer") : t("exc_all", { n: events.length })}</button>`
+          : nothing}
         ${excluded.length > 1
           ? html`<div class="row" style="margin-top:8px"><button class="btn" ?disabled=${busy}
               @click=${() => this._previewAndClean(["events"], { event_types: excluded.map((e) => e.event_type) })}>${t("events_delete_excluded", { n: excluded.length })}</button></div>`
@@ -648,7 +651,7 @@ export const DatabaseSection = (Base) =>
           ? html`<p class="muted">${t("inbox_empty")}</p>`
           : html`
               <p class="muted small" style="margin-top:-4px">${t("inbox_hint")}
-                <button class="linklike" @click=${() => this._setTab("rules")}>${t("kinds_link")}</button></p>
+                <button class="linklike" @click=${() => this._openKinds()}>${t("kinds_link")}</button></p>
               ${items.map((a) => this._renderInboxItem(a))}
               <div class="row" style="margin-top:12px">
                 ${ent.dismissed_count
@@ -666,19 +669,19 @@ export const DatabaseSection = (Base) =>
 
     // ------------------------------------------------------- kinds of sensor
 
-    _renderKinds(ent) {
+    _renderKindsBody(ent) {
       const t = this.t;
-      if (!ent) return html`<div class="card"><h2>${t("kinds_title")}</h2><div class="center"><span class="spinner"></span></div></div>`;
+      if (!ent) return html`<div class="center"><span class="spinner"></span></div>`;
       const kinds = ent.kinds || [];
-      const changed = kinds.filter((k) => k.value).length;
-      return html`<div class="card">
-        <h2>${t("kinds_title")}
-          <span class="spacer"></span>
-          ${changed ? html`<span class="tag">${t("kinds_changed", { n: changed })}</span>` : nothing}
-        </h2>
-        ${this._shortHint(t("kinds_hint"), t("kinds_auto_hint"))}
-        ${kinds.length ? kinds.map((k) => this._renderKind(k)) : html`<p class="muted">${t("analysis_needed")}</p>`}
-      </div>`;
+      return html`${this._shortHint(t("kinds_hint"), t("kinds_auto_hint"))}
+        ${kinds.length ? kinds.map((k) => this._renderKind(k)) : html`<p class="muted">${t("analysis_needed")}</p>`}`;
+    }
+
+    async _openKinds() {
+      this._setTab("rules");
+      this._setFold("kinds", true);
+      await this.updateComplete;
+      this.renderRoot.getElementById?.("sec-kinds")?.scrollIntoView({ block: "start" });
     }
 
     /** An explanation as one sentence; the rest (and more paragraphs) under "More about it". */
@@ -692,29 +695,12 @@ export const DatabaseSection = (Base) =>
         </details>`;
     }
 
-    /** What applies for good: recommendations, kinds, recorder settings, statistics. */
-    _renderRulesTab() {
-      const t = this.t;
-      const ent = this._entities;
-      return html`
-        ${!ent
-          ? html`<div class="card"><div class="center"><span class="spinner"></span></div></div>`
-          : !ent.analysis_at
-          ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
-          : this._renderInbox(ent)}
-        ${this._renderKinds(ent)}
-        ${this._renderSettings(ent)}
-        ${this._renderInclude()}
-        ${this._renderStatsRetention()}`;
-    }
-
-    _renderInclude() {
+    _renderIncludeBody() {
       const t = this.t;
       const p = this._includePlan;
       const busy = !!this._working;
       const n = (v) => number(v, this.lang);
-      return html`<div class="card" id="include">
-        <h2 class="wrap">${t("include_title")}</h2>
+      return html`<div id="include">
         ${this._shortHint(t("include_hint"))}
         ${!p
           ? html`<button class="btn" ?disabled=${busy} @click=${() => this._loadInclude(true)}>${t("include_calc")}</button>

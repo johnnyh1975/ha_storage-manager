@@ -23,8 +23,85 @@ const FOR_GOOD = new Set(["files", "backups", "docker"]);
 // how long an undo file is kept (undo.KEEP_DAYS)
 const UNDO_DAYS = 14;
 
+// the steps of a cleanup run, in the order the backend runs them, with the busy keys of each
+const RUN_STEPS = [
+  { key: "outside", targets: ["files", "backups", "docker"], busy: ["files", "backups", "docker"] },
+  { key: "safety", targets: [...COMES_BACK, "purge"], busy: ["safety_", "undo_export"] },
+  { key: "delete", targets: [...COMES_BACK, "purge"], busy: ["orphans", "statistics", "purge", "unused_statistics", "dead", "events", "statistics_age"] },
+  { key: "repack", targets: ["repack"], busy: ["repack"] },
+];
+const stepOf = (busy) => {
+  const key = String(busy || "").split(":")[0];
+  return RUN_STEPS.findIndex((s) => s.busy.some((b) => (b.endsWith("_") ? key.startsWith(b) : key === b)));
+};
+
 export const CleanupSection = (Base) =>
   class extends Base {
+    /** A cleanup starts: its steps are shown while it runs. */
+    _runStart(targets) {
+      this._run = { targets, reached: -1, state: "running" };
+    }
+
+    /** The busy step the backend reports moved on: earlier steps are done. */
+    _runSeen(busy) {
+      if (!this._run || this._run.state !== "running") return;
+      const i = stepOf(busy);
+      if (i > this._run.reached) this._run = { ...this._run, reached: i };
+    }
+
+    _runEnd(result, error) {
+      if (!this._run) return;
+      if (error) this._run = { ...this._run, state: "failed", error };
+      else if (result?.blocked) this._run = { ...this._run, state: "blocked", result };
+      else this._run = { ...this._run, state: "done", result };
+    }
+
+    _renderRun() {
+      const run = this._run;
+      if (!run) return nothing;
+      const t = this.t;
+      const steps = RUN_STEPS.filter((s) => s.targets.some((x) => run.targets.includes(x)));
+      const busy = this._overview?.data?.busy;
+      const now = run.state === "running" ? stepOf(busy) : -1;
+      const at = Math.max(now, run.reached);
+      const state = (s) => {
+        const i = RUN_STEPS.indexOf(s);
+        if (run.state === "done") return "done";
+        if (run.state === "running") return i < at ? "done" : i === at ? "now" : "wait";
+        // blocked or failed: what ran before is done, the step it stopped in did not finish
+        return i < at ? "done" : i === at ? "stopped" : "not";
+      };
+      const r = run.result;
+      const title = run.state === "running"
+        ? t("run_title")
+        : run.state === "done"
+        ? (r?.freed > 0 ? t("done_freed", { bytes: bytes(r.freed, this.lang) }) : t("done"))
+        : run.state === "blocked"
+        ? t("run_blocked")
+        : t("run_failed");
+      return html`<section class="card run ${run.state}" aria-labelledby="run-title">
+        <div class="row">
+          ${run.state === "running" ? html`<span class="spinner"></span>` : nothing}
+          <h2 id="run-title" style="margin:0">${title}</h2>
+          <span class="spacer"></span>
+          ${run.state === "running"
+            ? nothing
+            : html`<button class="btn" @click=${() => this._setTab("activity")}>${t("run_activity")}</button>
+                <button class="btn" @click=${() => (this._run = undefined)}>${t("run_close")}</button>`}
+        </div>
+        <ol class="run-steps" role="status">
+          ${steps.map((s) => {
+            const st = state(s);
+            return html`<li class=${st}><span class="mark" aria-hidden="true">${st === "done" ? "✓" : st === "now" ? "●" : st === "stopped" ? "✕" : "○"}</span>
+              <span>${t(`run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}
+              <span class="sr-only">${t(`run_state_${st}`)}</span></span></li>`;
+          })}
+        </ol>
+        ${run.state === "failed" ? html`<p class="small warn-text" style="margin:0">${run.error}</p>` : nothing}
+        ${run.state === "done" && r?.errors?.length ? html`<p class="small warn-text" style="margin:0">${r.errors.join("; ")}</p>` : nothing}
+      </section>`;
+    }
+
     /** Title and description of a recommendation. */
     _recText(r) {
       const t = this.t;

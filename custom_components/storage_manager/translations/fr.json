@@ -33,7 +33,7 @@
         "data_description": {
           "low_space_percent": "Crée un problème de réparation quand l'espace libre passe sous cette part.",
           "forecast_warning_days": "Jours avant que le disque soit plein selon la tendance de croissance.",
-          "backup_rotation": "Supprime, lors d'un nettoyage, les copies locales de sauvegarde hors du plan quotidien/hebdomadaire/mensuel.",
+          "backup_rotation": "Supprimer les copies locales hors du schéma quotidien/hebdomadaire/mensuel : chaque nuit avec la maintenance nocturne (visible dans l'activité) et lors d'un nettoyage. La seule copie d'une sauvegarde reste tant qu'une copie hors de l'appareil est exigée.",
           "require_offsite": "Garde une copie locale sauf si la même sauvegarde existe à un autre emplacement (NAS, cloud).",
           "backup_before_delete": "Avant de supprimer l'historique ou des statistiques, une sauvegarde de Home Assistant avec la base de données est créée et vérifiée. Une sauvegarde avec la base de données des six dernières heures est réutilisée.",
           "targeted_backup": "Pour l'historique orphelin, les statistiques, les entités mortes et les événements, seules les lignes supprimées sont enregistrées, et l'historique propose Annuler. Si ce n'est pas possible (trop de lignes, trop peu d'espace), la sauvegarde complète est créée comme avant. La purge globale utilise toujours la sauvegarde complète.",

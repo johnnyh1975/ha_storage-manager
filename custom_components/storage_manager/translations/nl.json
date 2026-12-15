@@ -33,7 +33,7 @@
         "data_description": {
           "low_space_percent": "Maakt een reparatiemelding aan als de vrije ruimte onder dit aandeel zakt.",
           "forecast_warning_days": "Dagen tot de schijf vol is volgens de groeitrend.",
-          "backup_rotation": "Verwijdert bij een opruiming lokale back-upkopieën die buiten het dag-/week-/maandschema vallen.",
+          "backup_rotation": "Lokale back-upkopieën buiten het dag-/week-/maandschema verwijderen: elke nacht met het nachtelijke onderhoud (staat in de activiteit) en bij het opruimen. De enige kopie van een back-up blijft zolang een kopie buiten het apparaat vereist is.",
           "require_offsite": "Bewaart een lokale kopie tenzij dezelfde back-up op een andere locatie bestaat (NAS, cloud).",
           "backup_before_delete": "Voordat geschiedenis of statistieken worden verwijderd, wordt een back-up van Home Assistant met de database gemaakt en gecontroleerd. Een back-up met de database van de laatste zes uur wordt hergebruikt.",
           "targeted_backup": "Voor verweesde geschiedenis, statistieken, dode entiteiten en gebeurtenissen worden alleen de verwijderde rijen bewaard, en de geschiedenis biedt Ongedaan maken. Als dat niet kan (te veel rijen, te weinig ruimte), wordt zoals voorheen de volledige back-up gemaakt. De globale opschoning gebruikt altijd de volledige back-up.",

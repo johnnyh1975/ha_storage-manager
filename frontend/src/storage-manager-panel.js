@@ -6,6 +6,8 @@ import { DatabaseSection, FIRST, TIER_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
 import { OverviewSection } from "./overview-section.js";
 import { CleanupSection, REC_JUMPS } from "./cleanup-section.js";
+import { RulesSection } from "./rules-section.js";
+import { BackupsSection } from "./backups-section.js";
 import { styles } from "./styles.js";
 import "./components/sm-dialog.js";
 import "./components/sm-detail-sheet.js";
@@ -73,7 +75,7 @@ const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const REFRESH = "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z";
 const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
 
-class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement)))) {
+class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement)))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -118,6 +120,8 @@ class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(D
     _openGroups: { state: true },
     _tmLevel: { state: true },
     _cleanOff: { state: true },
+    _whyQuery: { state: true },
+    _run: { state: true },
     _tmPick: { state: true },
     _measure: { state: true },
     _onlyAdvice: { state: true },
@@ -391,6 +395,7 @@ class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(D
     try {
       this._overview = await this._ws("overview");
       this._error = undefined;
+      this._runSeen(this._overview?.data?.busy);
     } catch (err) {
       this._error = err.message || String(err);
     }
@@ -696,8 +701,10 @@ class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(D
 
   async _clean(targets, extra = {}) {
     this._working = targets.join(",");
+    this._runStart(targets);
     try {
       const result = await this._ws("clean", { targets, ...extra });
+      this._runEnd(result);
       const msg = result.freed > 0 ? this.t("done_freed", { bytes: bytes(result.freed, this.lang) }) : this.t("done");
       if (result.blocked) {
         this._handleBlocked(result.blocked, () => this._clean(targets, { ...extra, skip_backup: true }));
@@ -713,6 +720,7 @@ class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(D
       if (this._dead) await this._loadDead();
       if (this._tab === "backups") await this._loadBackups();
     } catch (err) {
+      this._runEnd(null, this._errorText(err));
       this._showToast(this._errorText(err));
     } finally {
       this._working = null;
@@ -888,6 +896,8 @@ class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(D
   }
 
   _busyBanner() {
+    // a cleanup shows its steps instead
+    if (this._run) return this._renderRun();
     const busy = this._overview?.data?.busy || (this._working && this._working !== "refresh" ? this._working : null);
     if (!busy) return nothing;
     return html`<div class="banner info"><span class="spinner"></span><div class="txt">${this.t("busy", { what: this._busyText(busy) })}</div></div>`;
@@ -980,6 +990,9 @@ class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(D
       const id = h.details.entity_id;
       const name = this.hass.states[id]?.attributes?.friendly_name || id;
       return t(h.details.set_up ? "action_lean_template_on" : "action_lean_template_off", { name });
+    }
+    if (h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups")) {
+      return t("action_backups_thinned");
     }
     if (h.action === "rename_followed") {
       return t("action_rename_followed", { old: h.details?.from ?? "", new: h.details?.to ?? "" });
@@ -1172,57 +1185,6 @@ class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(D
 
   // --------------------------------------------------------------- backups
 
-  _renderBackups() {
-    const t = this.t;
-    const ov = this._overview;
-    const summary = ov.data.backups;
-    const opts = ov.options;
-    if (!summary.available) return html`<div class="card"><p class="muted">${t("bk_unavailable")}</p></div>`;
-    const plan = this._backups?.plan;
-    return html`
-      ${this._healthCard("backups")}
-      <div class="card">
-        <div class="kpis">
-          <div class="kpi"><div class="v">${bytes(summary.local_total, this.lang)}</div><div class="l">${t("bk_kpi_local")}</div></div>
-          <div class="kpi"><div class="v">${number(summary.local_count, this.lang)}</div><div class="l">${t("bk_kpi_count")}</div></div>
-          <div class="kpi"><div class="v">${bytes(summary.deletable_bytes, this.lang)}</div><div class="l">${t("bk_kpi_deletable")}</div></div>
-        </div>
-        <p class="muted small" style="margin:12px 0 0">
-          ${summary.rotation_enabled ? t("bk_rotation_on") : t("bk_rotation_off")} ·
-          ${t("bk_schedule", { d: opts.keep_daily, w: opts.keep_weekly, m: opts.keep_monthly })}
-          ${opts.require_offsite ? html`<br />${t("bk_offsite_required")}` : nothing}
-        </p>
-        <div class="row" style="margin-top:12px">
-          <button class="btn" @click=${() => this._navigate(`/config/integrations/integration/${DOMAIN}`)}>${t("options")}</button>
-          <span class="spacer"></span>
-          ${summary.rotation_enabled
-            ? html`<button class="btn primary danger" ?disabled=${!summary.deletable_count || !!this._working}
-                @click=${() => this._previewAndClean(["backups"])}>${t("bk_apply")}</button>`
-            : html`<button class="btn primary" @click=${() => this._navigate(`/config/integrations/integration/${DOMAIN}`)}>${t("bk_rotation_enable")}</button>`}
-        </div>
-      </div>
-      <div class="card">
-        ${!plan
-          ? html`<div class="center"><span class="spinner"></span></div>`
-          : plan.length === 0
-          ? html`<p class="muted">${t("bk_none")}</p>`
-          : html`<table>
-              <thead><tr><th>${t("col_backup")}</th><th class="num">${t("col_size")}</th><th>${t("col_locations")}</th><th>${t("col_action")}</th></tr></thead>
-              <tbody>${plan.map(
-                (b) => html`<tr>
-                  <td><div>${b.name}</div><div class="muted small">${dateTime(b.date, this.lang)}</div></td>
-                  <td class="num">${bytes(b.local_size, this.lang)}</td>
-                  <td>${b.local_agents.map((a) => html`<span class="tag" title=${a}>${this._agentName(a)}</span>`)}${b.remote_agents.map((a) => html`<span class="tag ok" title=${a}>${this._agentName(a)}</span>`)}</td>
-                  <td>${b.action === "delete_local"
-                    ? html`<span class="tag bad">${t("bk_reason_rotated")}</span>`
-                    : html`<span class=${b.reason === "only_local" || b.reason === "db_damaged" ? "tag warn" : "tag"}>${t(`bk_reason_${b.reason}`)}</span>`}</td>
-                </tr>`
-              )}</tbody>
-            </table>`}
-      </div>
-    `;
-  }
-
   _agentName(agentId) {
     if (agentId === "hassio.local" || agentId === "backup.local") return this.t("bk_local");
     if (agentId === "cloud.cloud") return "Home Assistant Cloud";
@@ -1242,10 +1204,13 @@ class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(D
     const repackOk = repackPlan
       ? !!repackPlan.method && (repackPlan.free_pages_bytes > 0 || repackPlan.can_convert)
       : data.disk.free > (data.database.size || 0) * 1.1;
+    const hogBytes = scan.hogs.reduce((a, h) => a + (h.size_bytes || 0), 0);
     return html`
-      <div class="card">
-        <h2>${t("files_hogs")}</h2>
-        ${scan.hogs.length === 0
+      ${this._section("files", {
+        title: t("files_hogs_n", { n: scan.hogs.length }),
+        meta: hogBytes ? html`<span class="muted small">${bytes(hogBytes, this.lang)}</span>` : nothing,
+        fold: true,
+      }, () => html`${scan.hogs.length === 0
           ? html`<p class="muted">${t("files_none")}</p>`
           : scan.hogs.map(
               (h) => html`<div class="list-row">
@@ -1257,11 +1222,13 @@ class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(D
                 <button class="btn danger" ?disabled=${busy}
                   @click=${() => this._confirmHog(h)}>${t("delete")}</button>
               </div>`
-            )}
-      </div>
+            )}`)}
 
-      <div class="card">
-        <h2>${t("maintenance")}</h2>
+      ${this._section("maintenance", {
+        title: t("maintenance"),
+        meta: data.reclaimable.repack ? html`<span class="muted small">${bytes(data.reclaimable.repack, this.lang)}</span>` : nothing,
+        fold: true,
+      }, () => html`
         <div class="list-row">
           <div><div>${t("repack_title")}</div><div class="muted small">${repackPlan ? this._repackPlanText(repackPlan) : repackOk ? t("repack_desc") : t("repack_impossible")}</div></div>
           <div class="num">${data.reclaimable.repack ? bytes(data.reclaimable.repack, this.lang) : ""}</div>
@@ -1273,13 +1240,12 @@ class StorageManagerPanel extends CleanupSection(OverviewSection(HealthSection(D
               <div></div>
               <button class="btn" ?disabled=${busy} @click=${() => this._previewAndClean(["docker"])}>${t("run")}</button>
             </div>`
-          : nothing}
-      </div>
+          : nothing}`)}
 
       ${scan.large_files.length
-        ? html`<div class="card"><h2>${t("files_large")}</h2>
-            <p class="muted small">${t("files_large_hint")}</p>
-            ${scan.large_files.map((f) => html`<div class="list-row"><div style="overflow-wrap:anywhere"><code>${f.path}</code></div><div></div><div class="num">${bytes(f.size_bytes, this.lang)}</div></div>`)}</div>`
+        ? this._section("large", { title: t("files_large"), fold: true }, () => html`
+            <p class="muted small" style="margin-top:0">${t("files_large_hint")}</p>
+            ${scan.large_files.map((f) => html`<div class="list-row"><div style="overflow-wrap:anywhere"><code>${f.path}</code></div><div></div><div class="num">${bytes(f.size_bytes, this.lang)}</div></div>`)}`)
         : nothing}
     `;
   }

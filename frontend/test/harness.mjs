@@ -161,6 +161,16 @@ fixtures.overview.history.unshift(
   { time: new Date().toISOString(), action: "lean_template", freed_bytes: 0, details: { entity_id: "sensor.weather_forecast_blob", entity_ids: [], set_up: true } },
   { time: new Date().toISOString(), action: "rename_followed", freed_bytes: 0, details: { from: "sensor.washer_power", to: "sensor.washing_machine_power", kept: ["retention"] } },
 );
+// the backup rotation is on and the nightly run thinned the backups out
+if (params.get("rotation")) {
+  const o = fixtures.overview;
+  o.options.backup_rotation = true;
+  o.data.backups.rotation_enabled = true;
+  o.history.unshift({
+    action: "cleanup", time: new Date(Date.now() + 60000).toISOString(), freed_bytes: 2 * 1024 ** 3,
+    details: { targets: ["backups"], results: { backups: 2 * 1024 ** 3 }, errors: [], automatic: true },
+  });
+}
 // which kind of sensor made a recommendation (since 1.9)
 const KIND = { noise: "noise", noise_statistics: "noise", time: "time", time_statistics: "time", power_statistics: "power", energy_statistics: "energy", gps_tracker: "gps", fast_presence: "presence", attribute_updates: "attribute_updates", attributes: "attributes", statistics_kept: "frequent", frequent: "frequent" };
 for (const row of fixtures.entities.rows) if (row.advice) row.advice.kind = KIND[row.advice.reason] || null;
@@ -199,6 +209,7 @@ const answers = {
   lean_template_setup: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, switch: [] },
   lean_template_remove: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, packages_missing: false },
 };
+window.__answers = answers;
 // a folder scan that is running
 if (params.get("scanning")) {
   const root = fixtures.folder_roots.roots[0].path;
@@ -270,6 +281,10 @@ window.hass = {
       window.__foreignEntry = undefined;
       fixtures.overview.history.unshift({ time: now(), action: "purge_entities", freed_bytes: 0, details: {} });
       throw LOST;
+    }
+    // a cleanup that runs until the test lets it finish
+    if (type === "clean" && window.__holdClean) {
+      await new Promise((resolve) => (window.__releaseClean = resolve));
     }
     if (type in fixtures) return structuredClone(fixtures[type]);
     if (type in answers) return structuredClone(answers[type]);

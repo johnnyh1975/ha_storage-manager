@@ -5,6 +5,11 @@
 ## Unreleased
 The last two gaps to DB Storage Manager closed, and the smaller points of the UX review.
 
+- Backups thin out on their own: with the rotation on in the options, the nightly maintenance deletes the local copies the plan no longer keeps (never the only copy while an off-device copy is required, nothing while the database is damaged) and lists the run in the activity as automatic. The nightly event reports it as `backups_bytes`.
+- Backups page: a verdict whether the backups protect, with the checks below it; the space the local copies take; the automatic thinning with its rule and its last run; every backup with what the plan does with it.
+- Rules page: every exception that acts in one list, also domains, patterns and event types from the recorder configuration (with those that match nothing any more); an entity's own exception is changed right there. "Why does this retention apply?" explains one entity line by line, with the lower limit from dashboards and automations. Kinds of sensor and the include list are folded below.
+- A cleanup shows its steps while it runs (files and backups, checks and backup, deleting in the database, making the file smaller) and ends with what was freed.
+- Cleanup: the detail lists fold like the others, their explanations are one sentence with the rest behind "More about it", and the event types show six first.
 - Cleanup: the steps that can go are grouped by whether they come back (from the database, saved first and brought back from the activity for up to 14 days) or not (files and backups). Everything is ticked until unticked; a summary beside the list sums up what is chosen, shows the free space before and after and says what is backed up first. One "Preview and free up" covers the whole selection. On a phone the sum and the button stay in reach.
 - A damaged database locks the database steps and the backups on the Cleanup page, with a banner that says why; files and caches can still go.
 - Texts no longer promise that deleted history comes back when the targeted backup is off in the options.
