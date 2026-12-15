@@ -282,9 +282,11 @@ export const OverviewSection = (Base) =>
       const retention = data.retention_potential?.bytes || 0;
       if (!r.total && !retention) return nothing;
       const parts = [];
-      if (disk && db) parts.push(t("act_split", { disk: bytes(disk, this.lang), db: bytes(db, this.lang) }));
+      // deleted history only comes back when the targeted backup saves it first
+      const back = this._overview.options.targeted_backup ? "" : "_plain";
+      if (disk && db) parts.push(t(`act_split${back}`, { disk: bytes(disk, this.lang), db: bytes(db, this.lang) }));
       else if (disk) parts.push(t("act_disk", { disk: bytes(disk, this.lang) }));
-      else if (db) parts.push(t("act_db", { db: bytes(db, this.lang) }));
+      else if (db) parts.push(t(`act_db${back}`, { db: bytes(db, this.lang) }));
       if (retention) parts.push(t("act_retention", { bytes: bytes(retention, this.lang) }));
       return html`<section class="card action" aria-labelledby="ov-act">
         <div class="txt">

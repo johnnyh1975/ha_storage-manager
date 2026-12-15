@@ -411,6 +411,49 @@ export const styles = css`
     background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, var(--card-background-color, #fff));
     border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 40%, transparent);
   }
+  .banner.error {
+    background: color-mix(in srgb, var(--error-color, #db4437) 12%, var(--card-background-color, #fff));
+    border: 2px solid var(--error-color, #db4437);
+  }
+  /* 2.0 cleanup: groups on the left, the sum beside them */
+  .cl-layout { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .cl-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  .card.cl-summary { flex: 1 1 320px; position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .card.cl-summary h2 { margin: 0; }
+  .cl-summary dl { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+  .cl-summary dl > div { display: flex; justify-content: space-between; gap: 12px; }
+  .cl-summary dt { color: var(--secondary-text-color); }
+  .cl-summary dd { margin: 0; font-weight: 500; white-space: nowrap; }
+  .cl-summary dl > .total { padding-top: 8px; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); font-size: 18px; }
+  .cl-summary dl > .total dt { color: var(--primary-text-color); }
+  .cl-bars { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--secondary-text-color); }
+  .cl-bar { display: grid; grid-template-columns: 64px 1fr auto; gap: 8px; align-items: center; }
+  .cl-bar > div { height: 10px; border-radius: 5px; background: var(--sm-free); overflow: hidden; }
+  .cl-bar > div > div { height: 100%; border-radius: 5px; background: var(--secondary-text-color); }
+  .cl-bar.after > div { display: flex; }
+  .cl-bar.after > div > div { background: var(--primary-color); border-radius: 0; }
+  .cl-bar.after > div > div.now { background: var(--secondary-text-color); }
+  .cl-bar-fixed { position: sticky; bottom: 12px; z-index: 6; display: flex; align-items: center; gap: 12px; margin-top: 16px;
+    padding: 10px 12px 10px 20px; border-radius: 28px; background: var(--card-background-color, #fff); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); }
+  .cl-bar-fixed .txt { flex: 1; }
+  .cl-bar-fixed b { white-space: nowrap; }
+  .cl-bar b { color: var(--primary-text-color); font-weight: 500; }
+  .cl-safety { padding: 12px; border-radius: 8px; font-size: 13px; display: flex; flex-direction: column; gap: 4px;
+    background: color-mix(in srgb, var(--success-color, #43a047) 10%, var(--card-background-color, #fff));
+    border: 1px solid color-mix(in srgb, var(--success-color, #43a047) 45%, transparent); }
+  .cl-safety.warn { background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, var(--card-background-color, #fff));
+    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 45%, transparent); }
+  .cl-summary .btn.primary { min-height: 48px; font-size: 15px; }
+  .card.cl-group h2 { margin: 0 0 4px; }
+  .card.cl-group > p { margin: 0 0 8px; }
+  .card.cl-group ul { list-style: none; margin: 0; padding: 0; }
+  li.cl-item { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
+  li.cl-item input[type="checkbox"] { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--primary-color); flex: none; }
+  li.cl-item label { flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+  li.cl-item.locked label { cursor: default; opacity: 0.75; }
+  li.cl-item .lock { color: color-mix(in srgb, var(--error-color, #db4437) 78%, var(--primary-text-color, #212121)); }
+  li.cl-item .act { margin-left: auto; }
+  h2.cl-more { margin: 24px 0 0; font-size: 16px; font-weight: 500; color: var(--secondary-text-color); }
   .banner.info {
     background: color-mix(in srgb, var(--info-color, #039be5) 12%, var(--card-background-color, #fff));
     border-color: color-mix(in srgb, var(--info-color, #039be5) 35%, transparent);

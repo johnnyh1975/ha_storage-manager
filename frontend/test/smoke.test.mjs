@@ -1452,3 +1452,84 @@ describe("2.0: the overview", () => {
     }
   });
 });
+
+describe("2.0: Cleanup", () => {
+  const patch = (page, fn) => page.evaluate(fn);
+
+  test("steps are grouped by whether they come back; the sum follows the ticks; one preview for all", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "cleanup");
+      assert.match(await panel.locator(".cl-group.back h2").textContent(), /From the database · can be brought back for up to 14 days/);
+      assert.match(await panel.locator(".cl-group.good h2").textContent(), /From the disk · for good/);
+      const boxes = panel.locator(".cl-group input[type=checkbox]");
+      assert.equal(await boxes.count(), 3);
+      for (let i = 0; i < 3; i++) assert.equal(await boxes.nth(i).isChecked(), true, "everything that can go is ticked");
+      const total = panel.locator(".cl-summary .total dd");
+      const all = await total.textContent();
+      await panel.locator("label", { hasText: "Caches and old logs" }).click();
+      assert.notEqual(await total.textContent(), all, "the sum follows");
+      assert.match(await panel.locator(".cl-summary .total dt").textContent(), /steps: 2/);
+      await panel.locator(".cl-summary button.primary").click();
+      await panel.locator("sm-dialog").first().waitFor();
+      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/preview")).pop());
+      assert.deepEqual([...call.targets].sort(), ["orphans", "statistics"]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a damaged database locks its steps and the backups; files can still go", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "cleanup");
+      await patch(page, () => {
+        const host = document.querySelector("storage-manager-panel");
+        const o = host._overview;
+        host._overview = { ...o, data: { ...o.data, database: { ...o.data.database, integrity: { ...o.data.database.integrity, result: "corrupt" } } } };
+      });
+      assert.match(await panel.locator(".banner.error").textContent(), /The database has errors/);
+      assert.equal(await panel.locator(".cl-group.back input[type=checkbox]:disabled").count(), 2);
+      assert.equal(await panel.locator(".cl-group.good input[type=checkbox]:checked").count(), 1);
+      assert.match(await panel.locator(".cl-group.back").textContent(), /Locked until the database is repaired/);
+      await panel.locator(".cl-summary button.primary").click();
+      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/preview")).pop());
+      assert.deepEqual(call.targets, ["files"]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("without the targeted backup, nothing promises that history comes back", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await patch(page, () => {
+        const host = document.querySelector("storage-manager-panel");
+        const o = host._overview;
+        host._overview = { ...o, options: { ...o.options, targeted_backup: false } };
+      });
+      assert.doesNotMatch(await panel.locator(".card.action").textContent(), /brought back/);
+      await tab(page, panel, "cleanup");
+      assert.equal((await panel.locator(".cl-group.back h2").textContent()).trim(), "From the database");
+      assert.match(await panel.locator(".cl-safety").textContent(), /full backup/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("on a phone the sum and the button stay in reach", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "cleanup");
+      const bar = panel.locator(".cl-bar-fixed");
+      assert.match(await bar.textContent(), /Selected: /);
+      await noOverflow(page, "cleanup");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});

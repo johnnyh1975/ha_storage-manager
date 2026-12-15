@@ -5,6 +5,9 @@
 ## Unreleased
 The last two gaps to DB Storage Manager closed, and the smaller points of the UX review.
 
+- Cleanup: the steps that can go are grouped by whether they come back (from the database, saved first and brought back from the activity for up to 14 days) or not (files and backups). Everything is ticked until unticked; a summary beside the list sums up what is chosen, shows the free space before and after and says what is backed up first. One "Preview and free up" covers the whole selection. On a phone the sum and the button stay in reach.
+- A damaged database locks the database steps and the backups on the Cleanup page, with a banner that says why; files and caches can still go.
+- Texts no longer promise that deleted history comes back when the targeted backup is off in the options.
 - Overview: the disk as one bar by area, also without the Supervisor (database, local backups, other configuration, outside Home Assistant). A forecast chart shows the range of the day the disk is full and, when it matters, the same after the cleanup. One band says what can be freed, split into files and backups (for good) and the database (deleted history can be brought back). Next steps, the database at a glance and the latest actions follow.
 - The disk forecast reports its range (two standard errors of the growth) and how many days it is measured from.
 - Database page: a large map of what fills the database leads the page. A click goes from an integration to its devices; the device's entities sit beside the map with their retention, which goes into the draft. Size or rows per day can be measured. The small map under "By integration" is gone.
