@@ -251,7 +251,7 @@ All actions, and the cleanup and repack buttons, are for administrators; automat
 | `storage_manager.set_retention` | `entity_id`, `tier`, `purge_now` | Sets `default`, `7`, `3`, `1` or `drop` for entities |
 | `storage_manager.run_nightly` | – | Runs the nightly maintenance now and returns what it did |
 
-When the nightly maintenance is done (scheduled or by the action), Storage Manager fires the event `storage_manager_nightly_run` with `trigger` (`schedule` or `action`), `entities` (entities purged to their retention tier), `statistics_rows` (long-term statistics rows deleted by age), `backups_bytes` (local backup copies thinned out by the rotation, when it is on), `seconds` and `errors` (empty when every step worked).
+When the nightly maintenance is done (scheduled or by the action), Storage Manager fires the event `storage_manager_nightly_run` with `trigger` (`schedule` or `action`), `entities` (entities purged to their retention tier), `statistics_rows` (long-term statistics rows deleted by age), `event_rows` (events deleted by the retention per event type), `backups_bytes` (local backup copies thinned out by the rotation, when it is on), `seconds` and `errors` (empty when every step worked).
 
 To be told when something needs a look (the entity ids are those of an English installation):
 

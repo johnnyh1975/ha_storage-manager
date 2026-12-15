@@ -284,6 +284,14 @@ window.hass = {
       fixtures.overview.history.unshift({ time: now(), action: "purge_entities", freed_bytes: 0, details: {} });
       throw LOST;
     }
+    // retention per event type
+    if (type === "event_retention") {
+      const ent = fixtures.entities;
+      ent.event_retention = { ...(ent.event_retention || {}) };
+      if (msg.days) ent.event_retention[msg.event_type] = msg.days;
+      else delete ent.event_retention[msg.event_type];
+      return { event_retention: ent.event_retention };
+    }
     // rules per device and integration: what they reach, and set
     if (type === "group_rule") {
       const ent = fixtures.entities;

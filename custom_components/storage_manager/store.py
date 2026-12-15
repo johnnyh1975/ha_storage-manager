@@ -69,6 +69,8 @@ class ManagerData:
     attestations: dict[str, str] = field(default_factory=dict)
     # kind of sensor -> tier or "off" (see advisor.KINDS); missing = built-in rule
     kind_rules: dict[str, str] = field(default_factory=dict)
+    # event_type -> days kept (see event_retention.py)
+    event_retention: dict[str, int] = field(default_factory=dict)
     # "device:<id>" / "integration:<domain>" -> retention tier (see group_rules.py)
     group_rules: dict[str, str] = field(default_factory=dict)
     # kind of sensor -> ISO time from which new entities get its rule automatically
@@ -130,6 +132,11 @@ class ManagerData:
             db_samples=[list(x) for x in data.get("db_samples") or [] if len(x) in (3, 4)],
             integrity=data.get("integrity"),
             attestations={str(k): str(v) for k, v in (data.get("attestations") or {}).items()},
+            event_retention={
+                str(k): int(v)
+                for k, v in (data.get("event_retention") or {}).items()
+                if isinstance(v, int) and v in (1, 3, 7)
+            },
             group_rules={
                 str(k): str(v)
                 for k, v in (data.get("group_rules") or {}).items()
@@ -212,6 +219,7 @@ class ManagerData:
             "attestations": self.attestations,
             "kind_rules": self.kind_rules,
             "group_rules": self.group_rules,
+            "event_retention": self.event_retention,
             "kind_auto": self.kind_auto,
             "auto_applied": self.auto_applied,
             "rate_baselines": self.rate_baselines,

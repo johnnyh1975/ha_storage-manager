@@ -1744,3 +1744,32 @@ describe("2.0: rules per device and integration", () => {
     }
   });
 });
+
+describe("2.0: retention per event type", () => {
+  test("an event type is kept shorter after a confirmation, and back to the standard at once", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      const card = panel.locator("#sec-evret");
+      await card.waitFor();
+      const row = card.locator("li").first();
+      const type = (await row.locator("code").textContent()).trim();
+      await row.locator("select").selectOption("3");
+      const dialog = panel.locator(".dialog");
+      assert.match(await dialog.textContent(), new RegExp(`Keep ${type} shorter`));
+      await dialog.locator(".actions button.primary").click();
+      await page.waitForTimeout(300);
+      let call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/event_retention")).pop());
+      assert.deepEqual([call.event_type, call.days], [type, 3]);
+      assert.match(await card.locator(".tag").textContent(), /Rules: 1/);
+      // removing needs no confirmation
+      await card.locator("li", { hasText: type }).locator("select").selectOption("");
+      await page.waitForTimeout(300);
+      call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/event_retention")).pop());
+      assert.equal(call.days, null);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});

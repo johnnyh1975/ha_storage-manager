@@ -1090,8 +1090,12 @@ def delete_events_chunk(
     limit: int,
     purged_data: set[int] | None = None,
     max_id: int | None = None,
+    before: float | None = None,
 ) -> int:
     """Delete up to ``limit`` events of the given types and the event data only they used.
+
+    With ``before`` only events fired before that timestamp go (retention
+    per event type).
 
     Only the data rows of the deleted events are checked, so a chunk stays
     small on a large table. Deleted data ids go to ``purged_data``: the
@@ -1114,6 +1118,9 @@ def delete_events_chunk(
     params: dict[str, Any] = {"types": type_ids, "n": limit}
     if max_id is not None:
         params["max"] = max_id
+    if before is not None:
+        bound += " AND time_fired_ts < :before"
+        params["before"] = before
     rows = session.execute(
         text(
             f"SELECT event_id, data_id FROM events WHERE event_type_id IN :types{bound} LIMIT :n"  # noqa: S608
@@ -1171,6 +1178,7 @@ async def async_delete_events(
     *,
     chunk: int = EVENT_DELETE_CHUNK,
     max_id: int | None = None,
+    before: float | None = None,
 ) -> int:
     """Delete recorded events of these types in chunks on the recorder thread.
 
@@ -1190,7 +1198,7 @@ async def async_delete_events(
         def job(instance: Any, out: list[int] = counted) -> None:
             purged: set[int] = set()
             with session_scope(session=instance.get_session()) as session:
-                out.append(delete_events_chunk(session, types, chunk, purged, max_id))
+                out.append(delete_events_chunk(session, types, chunk, purged, max_id, before))
             evict_event_data(instance, purged)
 
         if not await async_run_on_recorder(hass, job):  # pragma: no cover

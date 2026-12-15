@@ -150,6 +150,12 @@ async def _kind_rules(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> M
     return {"kind_rules": rules, "kind_auto": auto}
 
 
+async def _event_retention(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return {
+        "event_retention": await c.async_set_event_retention(msg["event_type"], msg.get("days"))
+    }
+
+
 async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_group_rule(msg["key"], msg.get("tier"), dry_run=msg["dry_run"])
 
@@ -437,6 +443,15 @@ def async_setup(hass: HomeAssistant) -> None:
         _whatif,
     )
     _register(hass, {"type": f"{DOMAIN}/ack_writers"}, _ack_writers)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/event_retention",
+            vol.Required("event_type"): vol.All(str, vol.Length(min=1, max=64)),
+            vol.Optional("days"): vol.Any(None, vol.In([1, 3, 7])),
+        },
+        _event_retention,
+    )
     _register(
         hass,
         {

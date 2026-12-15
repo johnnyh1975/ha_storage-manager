@@ -27,6 +27,7 @@ export const RulesSection = (Base) =>
         ${this._renderStatsRetention()}
         ${ent ? this._renderExceptions(ent) : nothing}
         ${ent?.analysis_at ? this._renderWhy(ent) : nothing}
+        ${ent ? this._renderEventRetention(ent) : nothing}
         ${this._section("kinds", { title: t("kinds_title"), fold: true, meta: this._kindsMeta(ent) }, () => this._renderKindsBody(ent))}
         ${this._section("include", { title: t("include_title"), fold: true }, () => this._renderIncludeBody())}`;
     }
@@ -191,6 +192,66 @@ export const RulesSection = (Base) =>
           }
         },
       };
+    }
+
+    // ------------------------------------------------------------ events
+
+    _renderEventRetention(ent) {
+      const t = this.t;
+      const events = (ent.event_types || []).filter((e) => e.deletable);
+      if (!events.length) return nothing;
+      const rules = ent.event_retention || {};
+      const all = this._foldOpen("evret:all", false);
+      const sorted = [...events].sort((a, b) => (rules[b.event_type] ? 1 : 0) - (rules[a.event_type] ? 1 : 0) || b.rows - a.rows);
+      const shown = all ? sorted : sorted.slice(0, 6);
+      const count = Object.keys(rules).length;
+      return this._section(
+        "evret",
+        { title: t("evret_title"), meta: count ? html`<span class="tag">${t("evret_count", { n: count })}</span>` : nothing },
+        () => html`${this._shortHint(t("evret_hint"))}
+          <ul class="exc-list">${shown.map((e) => {
+            const days = rules[e.event_type] || "";
+            return html`<li>
+              <div class="exc-name"><code>${e.event_type}</code>
+                <div class="muted small">${t("events_rows", { n: number(e.rows, this.lang) })}${e.logbook ? ` · ${t("events_logbook")}` : ""}</div></div>
+              <select aria-label=${t("evret_for", { type: e.event_type })} .value=${String(days)} ?disabled=${!!this._working}
+                @change=${(ev) => { const v = ev.target.value; ev.target.value = String(days); this._askEventRetention(e, v ? Number(v) : null); }}>
+                <option value="" ?selected=${!days}>${this._tierLabel("default")}</option>
+                ${[7, 3, 1].map((d) => html`<option value=${d} ?selected=${days === d}>${this._tierLabel(String(d))}</option>`)}
+              </select>
+            </li>`;
+          })}</ul>
+          ${sorted.length > 6
+            ? html`<button class="linklike" @click=${() => this._setFold("evret:all", !all)}>${all ? t("exc_fewer") : t("exc_all", { n: sorted.length })}</button>`
+            : nothing}`
+      );
+    }
+
+    _askEventRetention(e, days) {
+      const t = this.t;
+      const save = async () => {
+        this._working = "event_retention";
+        try {
+          await this._ws("event_retention", { event_type: e.event_type, days });
+          await this._loadEntities();
+          this._showToast(t(days ? "group_rule_saved" : "group_rule_removed"));
+        } catch (err) {
+          this._showToast(this._errorText(err));
+        } finally {
+          this._working = null;
+        }
+      };
+      if (!days) return save();
+      this._dialog = {
+        title: t("evret_confirm_title", { type: e.event_type }),
+        body: html`<p>${t("evret_confirm", { tier: this._tierLabel(String(days)) })}</p>
+          ${e.logbook ? html`<p class="small">${t("evret_logbook")}</p>` : nothing}
+          <p class="small warn-text">${t("group_rule_when")}</p>`,
+        confirm: t("group_rule_set"),
+        danger: true,
+        action: save,
+      };
+      return undefined;
     }
 
     // ------------------------------------------------------------ why

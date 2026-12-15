@@ -30,6 +30,7 @@ async def async_get_config_entry_diagnostics(
         "recorder": coordinator.recorder_status(),
         "retention": coordinator.store.data.retention,
         "group_rules": coordinator.store.data.group_rules,
+        "event_retention": coordinator.store.data.event_retention,
         "excluded": coordinator.store.data.excluded,
         "dismissed": coordinator.store.data.dismissed,
         "db_samples": coordinator.store.data.db_samples[-10:],

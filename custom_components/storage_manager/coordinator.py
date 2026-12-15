@@ -59,6 +59,7 @@ from .const import (
 from .dead import DeadEntities
 from .emergency import Emergency
 from .entity_list import EntityList
+from .event_retention import EventRetention
 from .folder_explorer import FolderExplorer
 from .group_rules import GroupRules
 from .lean_templates import LeanTemplates
@@ -93,6 +94,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.renames = Renames(self)
         self.thinning = BackupThinning(self)
         self.group_rules = GroupRules(self)
+        self.event_retention = EventRetention(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)
@@ -563,6 +565,12 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
             _LOGGER.warning("Nightly statistics run failed: %s", err)
             errors.append(f"statistics: {err}")
+        event_rows = 0
+        try:
+            event_rows = await self.event_retention.async_run()
+        except Exception as err:  # noqa: BLE001 - reported in the event and the log
+            _LOGGER.warning("Nightly event retention failed: %s", err)
+            errors.append(f"events: {err}")
         backups = 0
         try:
             backups = await self.thinning.async_run()
@@ -573,6 +581,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "trigger": trigger,
             "entities": entities,
             "statistics_rows": statistics_rows,
+            "event_rows": event_rows,
             "backups_bytes": backups,
             "seconds": round(time.time() - started, 1),
             "errors": errors,
@@ -815,6 +824,12 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def notify(self) -> None:
         """Tell the panel to reload."""
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
+
+    # ---- retention per event type (event_retention.py) ------------------
+
+    async def async_set_event_retention(self, event_type: str, days: int | None) -> dict[str, int]:
+        """Keep one event type shorter than the standard, or back to it."""
+        return await self.event_retention.async_set(event_type, days)
 
     # ---- rules per device and integration (group_rules.py) -------------
 

@@ -125,6 +125,11 @@
       "entity_id": "required",
       "request_id": "optional"
     },
+    "storage_manager/event_retention": {
+      "days": "optional",
+      "event_type": "required",
+      "request_id": "optional"
+    },
     "storage_manager/folder_browse": {
       "path": "required",
       "request_id": "optional",

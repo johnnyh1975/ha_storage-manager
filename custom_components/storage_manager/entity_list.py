@@ -300,6 +300,7 @@ class EntityList:
             "packages_available": self._c.packages.available,
             "yaml_filters": self._c.yaml_filters,
             "group_rules": self._c.group_rules.rules(),
+            "event_retention": self._c.event_retention.rules(),
             "total_bytes": total,
             "top_count": len(top),
             "rest_count": len(rest),
