@@ -174,7 +174,10 @@ export const HealthSection = (Base) =>
         <ha-icon icon=${STATUS_ICONS[check.status] || STATUS_ICONS.unknown}></ha-icon>
         <div class="txt">
           <div>${t(`check_${check.key}`)}</div>
-          <div class="muted small">${t(`check_${check.key}_${check.status}`, v)}</div>
+          <div class="muted small">${check.key === "statistics" && check.status === "warning" && !check.values?.count
+            ? t("stat_duplicates", { count: number(check.values?.duplicates || 0, this.lang) })
+            : t(`check_${check.key}_${check.status}`, v)}</div>
+          ${check.key === "statistics" ? this._statisticsDetail(check.values || {}) : nothing}
           ${check.key === "writers" && Array.isArray(check.values?.writers)
             ? html`<ul class="group-members writers">${check.values.writers.map(
                 (w) => html`<li><span>${this._rowById?.(w.entity_id)?.name || w.entity_id}
@@ -187,6 +190,135 @@ export const HealthSection = (Base) =>
         </div>
         ${extra}
       </div>`;
+    }
+
+    /** What the statistics check found, in plain words: per statistic, hours missing, hours twice. */
+    _statisticsDetail(values) {
+      const t = this.t;
+      const items = Array.isArray(values.items) ? values.items : [];
+      const gaps = values.gaps;
+      const span = gaps?.spans?.[0];
+      const lines = [];
+      if (values.count && values.duplicates)
+        lines.push(html`<p class="muted small">${t("stat_duplicates", { count: number(values.duplicates, this.lang) })}</p>`);
+      if (gaps?.hours && span)
+        lines.push(html`<p class="muted small stat-gaps">${t("stat_gaps", {
+          hours: number(gaps.hours, this.lang),
+          days: number(gaps.days || 30, this.lang),
+          start: dateTime(span.start, this.lang),
+          end: dateTime(span.end, this.lang),
+        })}</p>`);
+      if (!items.length && !lines.length) return nothing;
+      return html`${items.length
+        ? html`<ul class="group-members stat-issues">${items.map((item) => html`<li><span>${this._rowById?.(item.statistic_id)?.name || item.statistic_id}
+              <span class="muted small">${this._statIssueText(item)}</span></span>
+              ${item.type === "no_state" && this._canMoveStatistic?.(item.statistic_id)
+                ? html`<button class="btn" @click=${() => this._askMoveStatistic(item.statistic_id)}>${t("stat_move")}</button>`
+                : nothing}</li>`)}
+            ${values.more ? html`<li class="muted small">${t("stat_more", { count: number(values.more, this.lang) })}</li>` : nothing}</ul>`
+        : nothing}${lines}`;
+    }
+
+    // ------------------------------------------------------------ statistic to a successor
+
+    _canMoveStatistic() {
+      return true;
+    }
+
+    /** Pick the successor, see what happens, confirm: one dialog. */
+    async _askMoveStatistic(statisticId) {
+      const t = this.t;
+      let found;
+      try {
+        found = await this._ws("statistic_successors", { statistic_id: statisticId });
+      } catch (err) {
+        this._showToast(this._errorText(err));
+        return;
+      }
+      this._movePick = null;
+      this._movePreview = null;
+      const host = this;
+      this._dialog = {
+        title: t("move_title", { name: statisticId }),
+        body: () => this._moveBody(found),
+        confirm: t("move_confirm"),
+        get disabled() {
+          return !host._movePreview || !!host._movePreview.blocked || !!host._working;
+        },
+        action: () => this._moveStatistic(statisticId, host._movePick),
+      };
+    }
+
+    _moveBody(found) {
+      const t = this.t;
+      const unit = found.unit || "–";
+      if (!found.items.length) return html`<p>${t("move_none", { unit })}</p>`;
+      return html`<p>${t("move_intro")}</p>
+        <fieldset class="move-pick">
+          <legend class="small">${t("move_pick", { unit })}</legend>
+          ${found.items.map((i) => html`<label>
+            <input type="radio" name="move-target" .checked=${this._movePick === i.entity_id}
+              @change=${() => this._pickMove(found.statistic_id, i.entity_id)} />
+            <span>${i.name} <span class="muted small">${i.entity_id}</span></span>
+          </label>`)}
+        </fieldset>
+        ${this._moveText(unit)}`;
+    }
+
+    async _pickMove(statisticId, target) {
+      this._movePick = target;
+      this._movePreview = null;
+      try {
+        this._movePreview = await this._ws("move_statistic", { statistic_id: statisticId, target, dry_run: true });
+      } catch (err) {
+        this._movePreview = { blocked: "error", detail: this._errorText(err) };
+      }
+    }
+
+    _moveText(unit) {
+      const t = this.t;
+      const p = this._movePreview;
+      if (!this._movePick) return nothing;
+      if (!p) return html`<p class="muted small">${t("move_checking")}</p>`;
+      const n = (v) => number(v, this.lang);
+      if (p.blocked) {
+        const key = `move_blocked_${p.blocked}`;
+        const text = t(key);
+        return html`<p class="warn-text small move-result">${text !== key ? text : p.detail || t("move_blocked", { reason: p.blocked })}</p>`;
+      }
+      return html`<p class="move-result">${p.mode === "rename"
+          ? t("move_rename", { hours: n(p.old.rows), target: p.target })
+          : t("move_merge", { old: n(p.old.rows), new: n(p.new.rows), target: p.target })}</p>
+        ${p.adjustment ? html`<p class="small">${t("move_adjust", { adj: n(p.adjustment), unit })}</p>` : nothing}
+        <p class="muted small">${t("move_undo_note")}</p>`;
+    }
+
+    async _moveStatistic(statisticId, target) {
+      const t = this.t;
+      this._working = "move_statistic";
+      try {
+        const res = await this._ws("move_statistic", { statistic_id: statisticId, target });
+        if (res.blocked) {
+          const key = `blocked_${res.blocked}`;
+          const vars = { need: bytes(Number(res.detail) || 0, this.lang), detail: res.detail || "" };
+          this._showToast(t(key, vars) !== key ? t(key, vars) : t("move_blocked", { reason: res.blocked }));
+        } else {
+          this._showToast(t("move_done", { target }));
+        }
+        await Promise.all([this._loadHealth(true), this._loadOverview()]);
+      } catch (err) {
+        this._showToast(this._errorText(err));
+      } finally {
+        this._working = null;
+      }
+    }
+
+    _statIssueText(item) {
+      const t = this.t;
+      const data = item.data || {};
+      const key = `stat_issue_${item.type}`;
+      const text = t(key, { from: data.metadata_unit ?? "–", to: data.state_unit ?? "–" });
+      return text === key ? item.type : text;
     }
 
     /** Checks with a problem first; the others behind one line that opens them. */

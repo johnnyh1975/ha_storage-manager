@@ -18,8 +18,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.storage_manager import database as database_mod
-from custom_components.storage_manager import health, safety_service
-from custom_components.storage_manager import health as health_mod
+from custom_components.storage_manager import health, safety_service, statistics_check
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
@@ -102,7 +101,7 @@ def test_database_checks() -> None:
             wal_bytes=1200 * MB,
             samples=samples,
             integrity={"result": "corrupt", "details": ["page 4"], "at": NOW},
-            statistics_issues={"units_changed": 2},
+            statistics_issues={"types": {"units_changed": 2}, "items": [], "gaps": None},
             now=NOW,
         )
     )
@@ -170,20 +169,20 @@ def test_database_checks() -> None:
     assert "integrity" not in mariadb and "wal" not in mariadb
 
 
-async def test_statistics_issues(hass: HomeAssistant) -> None:
-    """Home Assistant's own statistics validation is counted by type."""
-    await setup_entry(hass)
-    issue = SimpleNamespace(type="units_changed")
-    with patch(
-        "homeassistant.components.recorder.statistics.validate_statistics",
-        return_value={"sensor.a": [issue, issue], "sensor.b": [SimpleNamespace(type="x")]},
-    ):
-        assert await health.async_statistics_issues(hass) == {"units_changed": 2, "x": 1}
-    with patch(
-        "homeassistant.components.recorder.statistics.validate_statistics",
-        side_effect=RuntimeError("changed"),
-    ):
-        assert await health.async_statistics_issues(hass) is None
+def test_statistics_check_row() -> None:
+    """Reported problems or duplicate hours need a look; hours without statistics inform."""
+    gaps = {"hours": 5, "spans": [{"start": 0, "end": 18000, "hours": 5}], "days": 30}
+    row = health.statistics_check_row({"types": {}, "items": [], "gaps": gaps, "duplicates": 0})
+    assert row["status"] == health.INFO
+    assert row["values"]["gaps"] == gaps
+    twice = health.statistics_check_row({"types": {}, "gaps": None, "duplicates": 3})
+    assert twice["status"] == health.WARNING
+    assert twice["values"]["duplicates"] == 3
+    item = {"statistic_id": "sensor.a", "type": "units_changed", "data": {}}
+    found = health.statistics_check_row({"types": {"units_changed": 1}, "items": [item], "more": 2})
+    assert found["status"] == health.WARNING
+    assert found["values"]["items"] == [item] and found["values"]["more"] == 2
+    assert health.statistics_check_row({"types": {}})["status"] == health.OK
 
 
 def test_backup_checks_healthy() -> None:
@@ -390,7 +389,7 @@ async def test_health_ws_and_attestations(
     (tmp_path / "home-assistant_v2.db-wal").write_bytes(b"y" * 5)
     with (
         patch.object(database_mod, "sqlite_path", return_value=db),
-        patch.object(health_mod, "async_statistics_issues", AsyncMock(return_value={})),
+        patch.object(statistics_check, "async_report", AsyncMock(return_value={})),
     ):
         await client.send_json({"id": 1, "type": f"{DOMAIN}/health", "force": True})
         msg = await client.receive_json()

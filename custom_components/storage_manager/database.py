@@ -194,7 +194,7 @@ SCHEMA_NEEDS: dict[str, tuple[str, ...]] = {
     "state_attributes": ("attributes_id", "shared_attrs"),
     "statistics": ("id", "metadata_id", "start_ts", "mean", "min", "max", "sum", "state"),
     "statistics_short_term": ("id", "metadata_id", "start_ts"),
-    "statistics_meta": ("id", "statistic_id", "source"),
+    "statistics_meta": ("id", "statistic_id", "source", "unit_of_measurement", "has_sum"),
     "events": ("event_id", "event_type_id", "data_id", "time_fired_ts"),
     "event_types": ("event_type_id", "event_type"),
     "event_data": ("data_id", "shared_data"),

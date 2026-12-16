@@ -177,6 +177,12 @@
       "language": "optional",
       "request_id": "optional"
     },
+    "storage_manager/move_statistic": {
+      "dry_run": "optional",
+      "request_id": "optional",
+      "statistic_id": "required",
+      "target": "required"
+    },
     "storage_manager/orphans": {
       "request_id": "optional"
     },
@@ -211,6 +217,10 @@
       "filters": "optional",
       "request_id": "optional",
       "settings": "optional"
+    },
+    "storage_manager/statistic_successors": {
+      "request_id": "optional",
+      "statistic_id": "required"
     },
     "storage_manager/statistics_age_plan": {
       "energy_months": "optional",
@@ -251,6 +261,9 @@
     "storage_manager/watch_enable": {
       "request_id": "optional",
       "watch_id": "required"
+    },
+    "storage_manager/write_heatmap": {
+      "request_id": "optional"
     },
     "storage_manager/writers": {
       "end": "required",

@@ -124,6 +124,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     _run: { state: true },
     _newRule: { state: true },
     _bkPick: { state: true },
+    _movePick: { state: true },
+    _heat: { state: true },
+    _movePreview: { state: true },
     _tmPick: { state: true },
     _measure: { state: true },
     _onlyAdvice: { state: true },
@@ -452,7 +455,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     this._dialog = {
       title: t("undo_title"),
       body: html`<p>${t("undo_body", { date: dateTime(p.created, this.lang) })}</p>
-        <ul>${rows.map(([k, n]) => html`<li>${t(`undo_rows_${k}`, { n: number(n, this.lang) })}</li>`)}</ul>
+        ${p.moved
+          ? html`<p>${t("undo_moved", { old: p.moved.statistic_id, target: p.moved.target })}</p>`
+          : html`<ul>${rows.map(([k, n]) => html`<li>${t(`undo_rows_${k}`, { n: number(n, this.lang) })}</li>`)}</ul>`}
         ${p.enable.length ? html`<p>${t("undo_enable", { n: p.enable.length })}</p>` : nothing}
         ${p.statistics_on.length ? html`<p>${t("undo_statistics_on", { n: p.statistics_on.length })}</p>` : nothing}
         ${Object.keys(p.retention || {}).length ? html`<p>${t("undo_retention", { n: Object.keys(p.retention).length })}</p>` : nothing}
@@ -517,6 +522,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     if (tab === "backups") this._loadBackups();
     // the status line shows the backup protection on every page
     if (tab === "database" || tab === "backups" || !this._health) this._loadHealth();
+    if (tab === "database") this._loadHeat();
     if (tab === "cleanup") {
       this._loadUnused();
       this._loadDead();

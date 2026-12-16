@@ -16,7 +16,6 @@ from statistics import median
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
@@ -105,7 +104,7 @@ def database_checks(
     wal_bytes: int | None,
     samples: list[list[float]],
     integrity: dict[str, Any] | None,
-    statistics_issues: dict[str, int] | None,
+    statistics_issues: dict[str, Any] | None,
     now: float,
     writers: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
@@ -159,15 +158,40 @@ def database_checks(
             )
         )
 
-    if statistics_issues is None:
-        checks.append(_check("statistics", UNKNOWN))
-    else:
-        count = sum(statistics_issues.values())
-        checks.append(
-            _check("statistics", WARNING if count else OK, count=count, types=statistics_issues)
-        )
+    checks.append(statistics_check_row(statistics_issues))
     checks.append(writers_check(writers))
     return checks
+
+
+def statistics_check_row(report: dict[str, Any] | None) -> dict[str, Any]:
+    """Health check row for the long-term statistics (statistics_check.async_report).
+
+    A problem Home Assistant reports, or an hour a statistic has twice, needs
+    a look. Hours without statistics are only information: Home Assistant did
+    not run then, and nothing can fill them.
+    """
+    if report is None:
+        return _check("statistics", UNKNOWN)
+    types: dict[str, int] = dict(report.get("types") or {})
+    count = sum(types.values())
+    duplicates = int(report.get("duplicates") or 0)
+    gaps = report.get("gaps") or {}
+    if count or duplicates:
+        status = WARNING
+    elif gaps.get("hours"):
+        status = INFO
+    else:
+        status = OK
+    return _check(
+        "statistics",
+        status,
+        count=count,
+        types=types,
+        items=list(report.get("items") or []),
+        more=int(report.get("more") or 0),
+        gaps=gaps or None,
+        duplicates=report.get("duplicates"),
+    )
 
 
 def find_writers(
@@ -223,27 +247,6 @@ def writers_check(writers: list[dict[str, Any]] | None) -> dict[str, Any]:
     if not writers:
         return _check("writers", OK)
     return _check("writers", WARNING, count=len(writers), writers=writers[:WRITERS_SHOWN])
-
-
-def _validate(hass: HomeAssistant) -> dict[str, int]:
-    from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
-        validate_statistics,
-    )
-
-    counts: dict[str, int] = {}
-    for issues in validate_statistics(hass).values():
-        for issue in issues:
-            counts[issue.type] = counts.get(issue.type, 0) + 1
-    return counts
-
-
-async def async_statistics_issues(hass: HomeAssistant) -> dict[str, int] | None:
-    """What Home Assistant's own statistics check reports, by type."""
-    try:
-        return await get_instance(hass).async_add_executor_job(_validate, hass)
-    except Exception as err:  # noqa: BLE001 - recorder internals may change
-        _LOGGER.debug("Statistics validation failed: %s", err)
-        return None
 
 
 # ----------------------------------------------------------------------

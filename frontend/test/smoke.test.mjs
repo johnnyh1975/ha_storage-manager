@@ -903,7 +903,7 @@ describe("statistics lead to actions (1.9)", () => {
       await tab(page, panel, "database");
       const line = panel.locator(".orphan-line");
       await line.waitFor();
-      assert.match(await line.textContent(), /Orphaned entities: 42/);
+      assert.match(await line.textContent(), /Deleted entities: 42/);
       await line.locator(".btn.danger").click();
       await page.waitForTimeout(100);
       const [whole] = await sent(page, "storage_manager/preview");
@@ -1936,6 +1936,92 @@ describe("2.0: rules only where Home Assistant knows the integration", () => {
       await tab(page, panel, "rules");
       const options = await panel.locator("#sec-exceptions .new-rule select").nth(1).locator("option").allTextContents();
       assert.ok(!options.includes("Sensor"), options.join(", "));
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: Home Assistant's own measurement after the analysis", () => {
+  test("the database page says the sizes are as Home Assistant measures them", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(() => { window.__fixtures.entities.sizes_from_recorder = true; });
+      await tab(page, panel, "database");
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._loadEntities());
+      await page.waitForTimeout(200);
+      assert.match(await panel.locator(".db-head").textContent(), /Sizes as Home Assistant measures them itself/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: when is data written", () => {
+  test("a week by 24 hours, the busiest hour marked; a field shows who wrote then", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const heat = panel.locator("#sec-heat");
+      await heat.waitFor();
+      assert.equal(await heat.locator("rect").count(), 7 * 24);
+      assert.equal(await heat.locator("rect.heat-none").count(), 13);
+      assert.equal(await heat.locator("rect.peak").count(), 1);
+      assert.match(await heat.locator("svg").getAttribute("aria-label"), /Most at .*14:00/);
+      const peak = await page.evaluate(() => window.__fixtures.write_heatmap.peak.start);
+      await heat.locator("button", { hasText: "Who wrote in the busiest hour?" }).click();
+      await page.waitForTimeout(200);
+      let asked = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/writers").pop());
+      assert.deepEqual([asked.start, asked.end], [peak, peak + 3600]);
+      // any other hour by its field
+      await heat.locator("rect.heat-cell").first().click();
+      await page.waitForTimeout(200);
+      asked = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/writers").pop());
+      const first = await page.evaluate(() => window.__fixtures.write_heatmap.days[0].starts[0]);
+      assert.equal(asked.start, first);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: the statistics check and a statistic to its successor", () => {
+  test("problems per statistic, hours Home Assistant did not run, and the move with a preview", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const row = panel.locator(".check", { hasText: "sensor.old_energy_meter" });
+      await row.waitFor();
+      const text = await row.textContent();
+      assert.match(text, /Unit changed: W → kW/);
+      assert.match(text, /The sensor no longer exists/);
+      assert.match(text, /More: 42/);
+      assert.match(text, /statistics are missing for hours: 5/);
+      await row.locator("button", { hasText: "Choose successor" }).click();
+      const dialog = panel.locator("sm-dialog .dialog");
+      await dialog.waitFor();
+      const confirm = dialog.locator("button.primary");
+      assert.equal(await confirm.isDisabled(), true, "nothing chosen yet");
+      // a successor whose hours overlap: said why, cannot be confirmed
+      await dialog.locator("label", { hasText: "Heat pump energy" }).click();
+      await page.waitForTimeout(200);
+      assert.match(await dialog.textContent(), /Both have values for the same hours/);
+      assert.equal(await confirm.isDisabled(), true);
+      await dialog.locator("label", { hasText: "Energy meter (new)" }).click();
+      await page.waitForTimeout(200);
+      const preview = await dialog.textContent();
+      assert.match(preview, /go in front of those of sensor.energy_meter_new/);
+      assert.match(preview, /raised by 15,234(\.5)? kWh/);
+      assert.equal(await confirm.isDisabled(), false);
+      await confirm.click();
+      await page.waitForTimeout(300);
+      const moves = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/move_statistic" && !c.dry_run));
+      assert.equal(moves.length, 1);
+      assert.equal(moves[0].target, "sensor.energy_meter_new");
+      assert.match(await panel.locator(".toast").textContent(), /Statistic moved to sensor.energy_meter_new/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

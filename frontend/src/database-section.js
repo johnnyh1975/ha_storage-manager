@@ -315,7 +315,7 @@ export const DatabaseSection = (Base) =>
                 </div>`
               : nothing}
             <div class="row" style="margin-top:12px">
-              <span class="muted small">${ent?.estimated_sizes === false ? t("db_calibrated") : ent?.dialect === "mysql" && ent?.calibrated ? t("db_estimated_innodb") : ent?.scaled_to_file ? t("db_scaled") : t("db_estimated")}
+              <span class="muted small">${ent?.sizes_from_recorder ? t("db_from_recorder") : ent?.estimated_sizes === false ? t("db_calibrated") : ent?.dialect === "mysql" && ent?.calibrated ? t("db_estimated_innodb") : ent?.scaled_to_file ? t("db_scaled") : t("db_estimated")}
                 ${rec.yaml_filters?.uses_include ? html` <b>${t("yaml_include_warning")}</b>` : nothing}</span>
               <span class="spacer"></span>
               <button class="btn" ?disabled=${running || !!this._working} @click=${this._analyze}>${t("analyze")}</button>
@@ -332,6 +332,7 @@ export const DatabaseSection = (Base) =>
           : this._renderFill(ent)}
         ${this._renderDbHealth()}
         ${this._renderEffect(ent)}
+        ${this._renderHeatmap()}
         ${this._window.renderResult()}
         ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
         ${this._renderDetailSheet()}
@@ -889,6 +890,69 @@ export const DatabaseSection = (Base) =>
     }
 
     // ------------------------------------------------------------- effect
+
+    // ------------------------------------------------------------ when it writes
+
+    async _loadHeat() {
+      try {
+        this._heat = await this._ws("write_heatmap");
+      } catch (err) {
+        this._heat = null;
+      }
+    }
+
+    /** Who wrote in one hour: the writers of that hour below the chart. */
+    _heatPick(start) {
+      this._window.load(start, start + 3600);
+      return this._goTo("window");
+    }
+
+    _heatLabel(date, hour) {
+      const day = new Intl.DateTimeFormat(this.lang, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
+        .format(new Date(`${date}T00:00:00Z`));
+      return this.t("heat_cell", { day, hour: String(hour).padStart(2, "0") });
+    }
+
+    _renderHeatmap() {
+      const h = this._heat;
+      if (!h || !h.days?.length) return nothing;
+      const t = this.t;
+      const n = (v) => number(v, this.lang);
+      const peak = h.peak;
+      const w = this.narrow ? 320 : 960;
+      const left = this.narrow ? 34 : 64;
+      const top = 16;
+      const cw = (w - left) / 24;
+      const ch = this.narrow ? 16 : 24;
+      const height = top + ch * h.days.length;
+      const shade = (rows) => (rows === null ? 0 : h.max ? 0.12 + 0.88 * Math.sqrt(rows / h.max) : 0.12);
+      const weekday = (date) => new Intl.DateTimeFormat(this.lang, { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+      const summary = peak
+        ? t("heat_summary", { rows: n(h.total), peak: this._heatLabel(peak.date, peak.hour), peak_rows: n(peak.rows) })
+        : t("heat_empty");
+      return this._section("heat", {
+        title: t("heat_title"),
+        meta: peak ? html`<span class="muted small">${t("heat_meta", { when: this._heatLabel(peak.date, peak.hour) })}</span>` : nothing,
+      }, () => html`
+        <p class="small">${t("heat_intro")}</p>
+        <svg class="heatmap" viewBox="0 0 ${w} ${height}" role="img" aria-label=${summary}>
+          ${[0, 3, 6, 9, 12, 15, 18, 21].map((hour) => svg`<text class="heat-hour" x=${left + hour * cw + 2} y="11">${String(hour).padStart(2, "0")}</text>`)}
+          ${h.days.map((day, row) => svg`
+            <text class="heat-day" x="0" y=${top + row * ch + ch * 0.7}>${weekday(day.date)}</text>
+            ${day.hours.map((rows, hour) => rows === null
+              ? svg`<rect class="heat-none" x=${left + hour * cw + 1} y=${top + row * ch + 1} width=${cw - 2} height=${ch - 2} rx="2"></rect>`
+              : svg`<rect class="heat-cell${peak && peak.start === day.starts[hour] ? " peak" : ""}" x=${left + hour * cw + 1} y=${top + row * ch + 1}
+                  width=${cw - 2} height=${ch - 2} rx="2" style="fill-opacity:${shade(rows).toFixed(2)}"
+                  @click=${() => this._heatPick(day.starts[hour])}><title>${this._heatLabel(day.date, hour)}: ${t("heat_rows", { n: n(rows) })}</title></rect>`)}`)}
+        </svg>
+        <div class="row heat-foot">
+          <span class="muted small">${t("heat_legend")}</span>
+          <span class="spacer"></span>
+          ${peak ? html`<button class="btn" @click=${() => this._heatPick(peak.start)}>${t("heat_peak_who")}</button>` : nothing}
+        </div>
+        ${h.keep_days < 7 ? html`<p class="muted small">${t("heat_kept", { days: n(h.keep_days) })}</p>` : nothing}
+        <p class="muted small">${summary}</p>`);
+    }
 
     _renderEffect(ent) {
       const t = this.t;

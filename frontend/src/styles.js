@@ -986,4 +986,22 @@ export const styles = css`
   label.typed input { display: block; margin-top: 6px; padding: 8px; font-size: 16px; width: 8em;
     border: 1px solid var(--divider-color, #ccc); border-radius: 6px; background: var(--card-background-color); color: var(--primary-text-color); }
   ul.group-members { margin: 6px 0 0; padding-left: 18px; max-height: 220px; overflow: auto; font-size: 13px; }
+  svg.heatmap { width: 100%; height: auto; display: block; margin: 8px 0; }
+  svg.heatmap .heat-cell { fill: var(--primary-color, #03a9f4); cursor: pointer; }
+  svg.heatmap .heat-cell:hover { stroke: var(--primary-text-color); stroke-width: 1; }
+  svg.heatmap .heat-cell.peak { stroke: var(--primary-text-color); stroke-width: 2; }
+  svg.heatmap .heat-none { fill: var(--divider-color, #e0e0e0); opacity: 0.35; }
+  svg.heatmap text { font-size: 11px; fill: var(--secondary-text-color); }
+  .heat-foot { margin-top: 4px; gap: 8px; flex-wrap: wrap; }
+  fieldset.move-pick { border: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow: auto; }
+  fieldset.move-pick legend { padding: 0; margin-bottom: 4px; }
+  fieldset.move-pick label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+  fieldset.move-pick input { margin-top: 3px; }
+  ul.stat-issues li { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 4px 0; }
+  ul.stat-issues li > span { display: flex; flex-direction: column; }
+  /* on a phone the actions go below the text: three columns leave the text a word wide */
+  @media (max-width: 600px) {
+    .list-row.orphan-line { grid-template-columns: minmax(0, 1fr) auto; }
+    .list-row.orphan-line > .row { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; }
+  }
 `;

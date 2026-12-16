@@ -33,8 +33,10 @@ from . import (
     health,
     logs,
     recorder_config,
+    recorder_usage,
     repack,
     safety,
+    write_heatmap,
 )
 from . import backups as backup_mod
 from . import usage as usage_mod
@@ -67,6 +69,7 @@ from .recorder_settings import RecorderSettings
 from .renames import Renames
 from .retention import Retention
 from .safety_service import Safety
+from .statistic_move import StatisticMove
 from .statistics_age import StatisticsAge
 from .store import ManagerStore
 from .switched_off import SwitchedOff
@@ -95,6 +98,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.thinning = BackupThinning(self)
         self.group_rules = GroupRules(self)
         self.event_retention = EventRetention(self)
+        self.statistic_move = StatisticMove(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)
@@ -509,6 +513,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             result = await database.async_analyze(
                 self.hass, control, self.store.data.analysis, force_sizes=force_sizes
             )
+            # bytes as Home Assistant measures them itself, where it offers its report
+            self._set_progress("recorder", 0.0)
+            await recorder_usage.async_adopt(self.hass, result)
             self.store.data.analysis = result
             file_bytes = await database.async_database_size(self.hass, result)
             table_sizes = result.get("table_sizes") or {}
@@ -830,6 +837,22 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_set_event_retention(self, event_type: str, days: int | None) -> dict[str, int]:
         """Keep one event type shorter than the standard, or back to it."""
         return await self.event_retention.async_set(event_type, days)
+
+    async def async_write_heatmap(self) -> dict[str, Any]:
+        """New states per local hour over the last seven days (write_heatmap.py)."""
+        return await write_heatmap.async_heatmap(self.hass)
+
+    # ---- statistic to a successor (statistic_move.py) ------------------
+
+    async def async_statistic_successors(self, statistic_id: str) -> dict[str, Any]:
+        """Sensors that could take over the statistic of a sensor that is gone."""
+        return await self.statistic_move.async_successors(statistic_id)
+
+    async def async_move_statistic(
+        self, statistic_id: str, target: str, *, dry_run: bool = False
+    ) -> dict[str, Any]:
+        """Move a statistic to its successor, or preview it."""
+        return await self.statistic_move.async_move(statistic_id, target, dry_run=dry_run)
 
     # ---- rules per device and integration (group_rules.py) -------------
 

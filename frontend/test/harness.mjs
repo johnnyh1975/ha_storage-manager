@@ -202,6 +202,41 @@ window.__calls = calls;
 window.__fixtures = fixtures;
 for (const r of fixtures.entities.rows) r.device_id = r.device ? "dev_" + r.device.toLowerCase().replace(/[^a-z0-9]+/g, "_") : null;
 fixtures.entities.group_rules = fixtures.entities.group_rules || {};
+// a week of writes: busy days, a quiet night, one storm, hours still to come
+{
+  const days = [];
+  const base = Date.UTC(2026, 11, 10) / 1000;
+  let total = 0;
+  let peak = null;
+  for (let d = 0; d < 7; d++) {
+    const hours = [];
+    const starts = [];
+    for (let h = 0; h < 24; h++) {
+      const start = base + d * 86400 + h * 3600;
+      starts.push(start);
+      if (d === 6 && h > 10) { hours.push(null); continue; }
+      const rows = (h >= 7 && h <= 22 ? 200 + ((h * 37) % 400) : 40) + (d === 2 && h === 14 ? 5000 : 0);
+      hours.push(rows);
+      total += rows;
+      if (!peak || rows > peak.rows) peak = { date: "2026-12-" + String(10 + d), hour: h, rows, start };
+    }
+    days.push({ date: "2026-12-" + String(10 + d), hours, starts });
+  }
+  fixtures.write_heatmap = { days, total, peak, max: peak.rows, keep_days: 10 };
+}
+// the statistics check: per statistic, with hours Home Assistant did not run
+{
+  const check = fixtures.health.database.checks.find((c) => c.key === "statistics");
+  if (check) {
+    check.values.items = [
+      { statistic_id: "sensor.old_energy_meter", type: "no_state", data: { statistic_id: "sensor.old_energy_meter" } },
+      { statistic_id: "sensor.boiler_power", type: "units_changed", data: { statistic_id: "sensor.boiler_power", metadata_unit: "W", state_unit: "kW" } },
+    ];
+    check.values.more = 42;
+    check.values.gaps = { hours: 5, days: 30, spans: [{ start: 1765800000, end: 1765818000, hours: 5 }] };
+    check.values.duplicates = 0;
+  }
+}
 // the socket's subscriptions; __reconnect drops them all and fires "ready"
 // as home-assistant-js-websocket does after it connected again
 const listeners = {};
@@ -328,6 +363,21 @@ window.hass = {
         r.group = msg.tier ? { tier: msg.tier, rule: msg.key, protected: prot.includes(r.entity_id) } : null;
       }
       return { ...preview, rules: ent.group_rules };
+    }
+    // a statistic to a successor: candidates, then a preview, then the move
+    if (type === "statistic_successors") {
+      return { statistic_id: msg.statistic_id, unit: "kWh", items: [
+        { entity_id: "sensor.energy_meter_new", name: "Energy meter (new)", score: 0.8 },
+        { entity_id: "sensor.heat_pump_energy", name: "Heat pump energy", score: 0.4 },
+      ] };
+    }
+    if (type === "move_statistic") {
+      const merge = msg.target === "sensor.energy_meter_new";
+      const preview = merge
+        ? { statistic_id: msg.statistic_id, target: msg.target, mode: "merge", blocked: null, old: { rows: 8760 }, new: { rows: 120 }, adjustment: 15234.5 }
+        : { statistic_id: msg.statistic_id, target: msg.target, mode: "merge", blocked: "overlap", old: { rows: 8760 }, new: { rows: 900 }, adjustment: 0 };
+      if (msg.dry_run) return preview;
+      return { ...preview, done: true, undo: { id: "9-move" } };
     }
     // a cleanup that runs until the test lets it finish
     if (type === "clean" && window.__holdClean) {

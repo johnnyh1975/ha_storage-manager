@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 from . import database, safety, undo
 from .const import CONF_BACKUP_BEFORE_DELETE, CONF_TARGETED_BACKUP, TIER_DEFAULT
 from .recorder_tasks import async_run_on_recorder
+from .statistic_move import ACTION as ACTION_MOVED
 from .targets import UNDO_SPACE_MARGIN
 
 if TYPE_CHECKING:
@@ -210,6 +211,10 @@ class UndoService:
         info["statistics_limits"] = bool(
             "statistics_age" in deleted and data.stats_limits_applied is not None
         )
+        moved = ((entry or {}).get("details") or {}).get("moved")
+        if (entry or {}).get("action") == ACTION_MOVED and isinstance(moved, dict):
+            # a move is undone by moving back, not by restoring the file
+            info["moved"] = {k: moved.get(k) for k in ("statistic_id", "target", "mode")}
         info["need"] = info["bytes"] * 10 + UNDO_SPACE_MARGIN
         info["free"] = int(self._c.data["disk"]["free"])
         return info
@@ -234,7 +239,10 @@ class UndoService:
             self._c.set_busy("undo")
             await self._c.store.async_mark_running("undo", {"undo_id": undo_id})
             try:
-                if not await async_run_on_recorder(self._c.hass, job):  # pragma: no cover
+                if preview.get("moved"):
+                    entry_moved = self.entry(undo_id) or {}
+                    result["added"] = await self._c.statistic_move.async_revert(entry_moved)
+                elif not await async_run_on_recorder(self._c.hass, job):  # pragma: no cover
                     raise HomeAssistantError("undo_unavailable")
             finally:
                 self._c.set_busy(None)

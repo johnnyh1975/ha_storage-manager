@@ -16,6 +16,7 @@ from . import (
     database,
     health,
     safety,
+    statistics_check,
 )
 from .const import (
     BACKUPS_MAX_AGE,
@@ -142,7 +143,7 @@ class Safety:
         stat_issues = await self._c.cached(
             "statistics_issues",
             STATISTICS_CHECK_MAX_AGE,
-            lambda: health.async_statistics_issues(hass),
+            lambda: statistics_check.async_report(hass),
         )
         info = await self._c.cached(
             "backup_info", BACKUPS_MAX_AGE, lambda: health.async_backup_info(hass)

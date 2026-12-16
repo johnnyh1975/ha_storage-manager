@@ -5,6 +5,11 @@
 ## Unreleased
 The last two gaps to DB Storage Manager closed, and the smaller points of the UX review.
 
+- Home Assistant's own database report (`recorder/database_usage`, from Home Assistant 2027.1): after each analysis the sizes per entity and per statistic are taken from it, so they match what Home Assistant shows; a page load reuses its last report instead of scanning again. Older versions work as before.
+- Statistics check with details: the problems Home Assistant reports, per statistic and in plain words; hours without statistics in the last 30 days (Home Assistant was not running); hours a statistic has twice, where the database lacks the index against it.
+- Move the statistic of a sensor that is gone to its successor instead of deleting it: renamed when the successor has none, otherwise put in front of the new hours, with the meter sum raised so it runs on. Preview, safety chain, undo file and Undo in the activity. New WebSocket commands `statistic_successors` and `move_statistic`.
+- "When is data written?": new states per hour over the last seven days as a heatmap on the Database page; a field shows who wrote in that hour. New WebSocket command `write_heatmap`.
+- Plainer words: "deleted entities" also in the entity list; on a phone the line of deleted entities puts its buttons below the text.
 - For a first visit: until the first analysis has run, the overview says what is already shown, what follows and that nothing is deleted, with a button to start the analysis.
 - Plainer words for beginners in all languages: "make the database file smaller" instead of repack, "nightly cleanup" instead of purge, "deleted entities" instead of orphans, "write buffer" and "error check" for the database checks.
 - Fix: the effect chart on the database page scaled its labels up at full width.

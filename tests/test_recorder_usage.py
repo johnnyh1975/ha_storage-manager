@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.core import HomeAssistant
 import pytest
 
-from custom_components.storage_manager import recorder_usage
+from custom_components.storage_manager import database, recorder_usage
 
 from .conftest import setup_entry
 
@@ -52,7 +52,7 @@ async def test_sizes_from_the_report_before_the_first_analysis(hass: HomeAssista
     hass.states.async_set("sensor.big", "1")
     with patch.dict(sys.modules, {MODULE: _module(cache)}):
         sizes = await recorder_usage.async_entity_sizes(hass)
-        assert sizes == {"sensor.big": {"rows": 40, "est_bytes": 4000, "est_state_bytes": 3000}}
+        assert sizes == {"sensor.big": {"rows": 40, "est_bytes": 4000, "est_state_bytes": 4000}}
         listing = await coordinator.async_entity_rows()
     assert listing["size_source"] == "recorder"
     row = next(r for r in listing["rows"] if r["entity_id"] == "sensor.big")
@@ -65,3 +65,101 @@ async def test_a_failing_report_is_no_error(hass: HomeAssistant) -> None:
     hass.data["recorder_database_usage"] = cache
     with patch.dict(sys.modules, {MODULE: _module(cache)}):
         assert await recorder_usage.async_entity_sizes(hass) is None
+
+
+FULL = {
+    "tables": [{"table": "states", "bytes": 5000}],
+    "entities": [
+        {"entity_id": "sensor.big", "states": 40, "states_bytes": 3000, "attributes_bytes": 1000},
+        {"entity_id": "sensor.new", "states": 1, "states_bytes": 50, "attributes_bytes": 0},
+    ],
+    "statistics": [
+        {
+            "statistic_id": "sensor.big",
+            "source": "recorder",
+            "statistics": 10,
+            "statistics_short_term": 5,
+            "statistics_bytes": 700,
+            "statistics_short_term_bytes": 300,
+        },
+        {
+            "statistic_id": "sensor.gone",
+            "source": "recorder",
+            "statistics": 2,
+            "statistics_short_term": 0,
+            "statistics_bytes": 90,
+            "statistics_short_term_bytes": 0,
+        },
+    ],
+}
+
+
+def _own() -> dict:
+    return {
+        "generated_at": 1.0,
+        "entities": {
+            "sensor.big": {
+                "rows": 40,
+                "est_attr_bytes": 10,
+                "est_state_bytes": 100,
+                "est_bytes": 150,
+            },
+            "sensor.own": {"rows": 3, "est_attr_bytes": 0, "est_state_bytes": 30, "est_bytes": 30},
+        },
+        "statistics": {
+            "sensor.big": {"source": "recorder", "rows": 15, "est_bytes": 50},
+            "sensor.gone": {"source": "recorder", "rows": 2, "est_bytes": 5},
+        },
+        "events": [],
+        "table_sizes": {},
+        "totals": {"calibrated": False, "estimated_sizes": True},
+    }
+
+
+async def test_a_recent_report_is_reused(hass: HomeAssistant) -> None:
+    """A page load takes the last report and does not scan the database again."""
+    cache = SimpleNamespace(usage=REPORT, async_refresh=AsyncMock(return_value=REPORT))
+    hass.data["recorder_database_usage"] = cache
+    with patch.dict(sys.modules, {MODULE: _module(cache)}):
+        sizes = await recorder_usage.async_entity_sizes(hass)
+    assert sizes is not None and sizes["sensor.big"]["est_bytes"] == 4000
+    cache.async_refresh.assert_not_awaited()
+
+
+async def test_after_an_analysis_the_sizes_match_home_assistant(hass: HomeAssistant) -> None:
+    """The own analysis takes the bytes Home Assistant measures; the rest stays its own."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    cache = SimpleNamespace(usage=None, async_refresh=AsyncMock(return_value=FULL))
+    hass.data["recorder_database_usage"] = cache
+    with (
+        patch.dict(sys.modules, {MODULE: _module(cache)}),
+        patch.object(database, "async_analyze", AsyncMock(return_value=_own())),
+        patch.object(database, "async_database_size", AsyncMock(return_value=None)),
+    ):
+        await coordinator.async_run_analysis()
+        listing = await coordinator.async_entity_rows()
+    cache.async_refresh.assert_awaited()
+    analysis = coordinator.store.data.analysis
+    big = analysis["entities"]["sensor.big"]
+    # states and attributes from the report, statistics from the report too
+    assert (big["est_attr_bytes"], big["est_state_bytes"], big["est_bytes"]) == (1000, 4000, 5000)
+    # not in the report: the own estimate stays
+    assert analysis["entities"]["sensor.own"]["est_bytes"] == 30
+    assert analysis["entities"]["sensor.own"]["rows"] == 3
+    assert analysis["statistics"]["sensor.gone"]["est_bytes"] == 90
+    assert analysis["totals"]["sizes_from_recorder"] is True
+    assert listing["sizes_from_recorder"] is True
+    assert listing["size_source"] == "analysis"
+
+
+async def test_without_table_sizes_the_own_estimate_stays(hass: HomeAssistant) -> None:
+    """A recorder that cannot measure its tables has no bytes: nothing is taken."""
+    report = {**FULL, "tables": None}
+    cache = SimpleNamespace(usage=None, async_refresh=AsyncMock(return_value=report))
+    hass.data["recorder_database_usage"] = cache
+    result = _own()
+    with patch.dict(sys.modules, {MODULE: _module(cache)}):
+        assert await recorder_usage.async_adopt(hass, result) is False
+    assert result == _own()
+    with patch.dict(sys.modules, {MODULE: None}):
+        assert await recorder_usage.async_adopt(hass, result) is False

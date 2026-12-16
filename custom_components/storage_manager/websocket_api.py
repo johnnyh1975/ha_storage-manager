@@ -156,6 +156,18 @@ async def _event_retention(hass: HomeAssistant, c: StorageCoordinator, msg: Msg)
     }
 
 
+async def _write_heatmap(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_write_heatmap()
+
+
+async def _statistic_successors(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_statistic_successors(msg["statistic_id"])
+
+
+async def _move_statistic(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_move_statistic(msg["statistic_id"], msg["target"], dry_run=msg["dry_run"])
+
+
 async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_group_rule(msg["key"], msg.get("tier"), dry_run=msg["dry_run"])
 
@@ -451,6 +463,22 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Optional("days"): vol.Any(None, vol.In([1, 3, 7])),
         },
         _event_retention,
+    )
+    _register(hass, {"type": f"{DOMAIN}/write_heatmap"}, _write_heatmap)
+    _register(
+        hass,
+        {"type": f"{DOMAIN}/statistic_successors", vol.Required("statistic_id"): ENTITY_ID},
+        _statistic_successors,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/move_statistic",
+            vol.Required("statistic_id"): ENTITY_ID,
+            vol.Required("target"): ENTITY_ID,
+            vol.Optional("dry_run", default=False): bool,
+        },
+        _move_statistic,
     )
     _register(
         hass,
