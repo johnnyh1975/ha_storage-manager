@@ -103,7 +103,7 @@
         "step": {
           "confirm": {
             "title": "Nettoyage sûr",
-            "description": "{free} libres ({percent} % du disque).\n\nCela supprime les copies locales de sauvegarde hors de votre rotation ({backups}) et les fichiers régénérables comme les caches et les anciens journaux ({files}).\n\nPour nettoyer la base de données, ouvrez le [panneau Storage Manager]({panel})."
+            "description": "{free} libres ({percent} % du disque).\n\nCeci supprime définitivement, sans annulation :\n- {backup_count} anciennes sauvegardes sur ce disque que votre règle de conservation (jours, semaines, mois) ne garde plus ({backups}) : {backup_names}. Les copies sur d'autres emplacements restent ; une sauvegarde sans autre copie disparaît.\n- des fichiers que Home Assistant recrée lui-même, comme les caches et les anciens journaux ({files}).\n\nLa base de données n'est pas touchée ici : ouvrez le [panneau Storage Manager]({panel})."
           }
         },
         "abort": {

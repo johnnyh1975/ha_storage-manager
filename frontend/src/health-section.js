@@ -424,7 +424,8 @@ export const HealthSection = (Base) =>
         return html`<button class="btn" ?disabled=${!!this._working} @click=${this._checkIntegrity}>${t("integrity_run")}</button>`;
       if (check.key === "emergency_kit" || check.key === "restore_test") {
         const done = check.status === "ok";
-        return html`<button class="btn" @click=${() => this._attest(check.key, !done)}>${t(done ? "attest_undo" : `attest_${check.key}`)}</button>`;
+        return html`<button class="btn" aria-label=${t("action_for", { action: t(done ? "attest_undo" : `attest_${check.key}`), what: t(`check_${check.key}`) })}
+          @click=${() => this._attest(check.key, !done)}>${t(done ? "attest_undo" : `attest_${check.key}`)}</button>`;
       }
       if (check.key === "writers" && check.status === "warning")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${this._ackWriters}>${t("writers_ack")}</button>`;

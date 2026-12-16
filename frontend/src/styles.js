@@ -668,6 +668,7 @@ export const styles = css`
     table.responsive.noselect td.c-size { grid-column: 1 / 3; }
   }
   /* centred without a transform: a shrink-to-fit box with left 50% gets only half the screen */
+  .scroll-list { max-height: 40vh; overflow: auto; padding-left: 20px; }
   .draftbar {
     position: fixed;
     left: 16px;
@@ -1044,6 +1045,8 @@ export const styles = css`
   fieldset.move-pick input { margin-top: 3px; }
   ul.stat-issues li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: space-between; margin: 4px 0; }
   .check .check-act { margin: 6px 0 2px; }
+  /* a long label wraps instead of pushing the card wider than a phone */
+  .check .check-act .btn { white-space: normal; text-align: start; max-width: 100%; }
   ul.stat-issues li > span { display: flex; flex-direction: column; }
   /* on a phone the actions go below the text: three columns leave the text a word wide */
   @media (max-width: 600px) {

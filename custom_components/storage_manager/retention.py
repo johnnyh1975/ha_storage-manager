@@ -267,6 +267,8 @@ class Retention:
         planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
         return {
             "entities": len(entities),
+            # which ones lose rows at once: named in the confirmation
+            "entity_ids": entities,
             "bytes": estimate,
             "safety": (
                 await self._c.async_safety_plan(delete_bytes=estimate, undo=planned)

@@ -125,6 +125,8 @@ async def test_cleanup_fix_flow(hass: HomeAssistant) -> None:
     result = await flow.async_step_init()
     assert result["type"] == "form"
     assert result["description_placeholders"]["files"] == "4.0 KB"
+    assert result["description_placeholders"]["backup_count"] == "0"
+
     # a category that turned up after the form was shown is not in what it summed up
     tts = Path(hass.config.config_dir) / "tts"
     tts.mkdir()
@@ -145,6 +147,26 @@ async def test_cleanup_fix_flow(hass: HomeAssistant) -> None:
         again = await flow.async_step_confirm({})
     assert again["type"] == "form"
     assert (tts / "late.mp3").exists()
+
+
+async def test_the_fix_names_the_backups_it_deletes(hass: HomeAssistant) -> None:
+    """Each backup that goes for good is named with its date; sizes in the user's notation."""
+    assert await async_setup_component(hass, REPAIRS_DOMAIN, {})
+    await setup_entry(hass)
+    hass.config.language = "de"
+    flow = await repairs.async_create_fix_flow(hass, "low_space", None)
+    flow.hass = hass
+    items = [
+        {"name": f"Auto {n}", "date": f"2026-0{n}-01T03:00:00+00:00", "bytes": 1536}
+        for n in range(1, 8)
+    ]
+    flow._preview = {"total": 7 * 1536, "backups": {"bytes": 7 * 1536, "items": items}}
+    result = await flow.async_step_confirm()
+    placeholders = result["description_placeholders"]
+    assert placeholders["backup_count"] == "7"
+    assert placeholders["backups"] == "10,5 KB"
+    assert placeholders["backup_names"].startswith("Auto 1 (2026-01-01), Auto 2 (2026-02-01)")
+    assert placeholders["backup_names"].endswith("… (+2)")
 
 
 async def test_a_failing_fix_says_why_in_the_dialog(hass: HomeAssistant) -> None:

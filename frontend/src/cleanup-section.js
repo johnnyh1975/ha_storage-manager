@@ -231,7 +231,7 @@ export const CleanupSection = (Base) =>
               ${lock ? html`<span class="small lock">${t(`cl_lock_${lock}`)}</span>` : nothing}</label>
             <div class="act row">
               ${r.bytes ? html`<span class="amount">${bytes(r.bytes, this.lang)}</span>` : nothing}
-              ${jump ? html`<button class="btn" @click=${() => this._goTo(jump.key, jump.opts)}>${t("rec_show_list")}</button>` : nothing}
+              ${jump ? html`<button class="btn" aria-label=${t("action_for", { action: t("rec_show_list"), what: name })} @click=${() => this._goTo(jump.key, jump.opts)}>${t("rec_show_list")}</button>` : nothing}
             </div>
           </li>`;
         })}</ul>

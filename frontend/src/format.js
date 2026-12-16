@@ -28,8 +28,8 @@ export function uses12h(lang = "en") {
 }
 
 // an hour of the day as the person reads times: "07:00" or "7:00 AM"
-export function hourClock(hour, lang = "en") {
-  const at = new Date(Date.UTC(2000, 0, 1, hour));
+export function hourClock(hour, lang = "en", minute = 0) {
+  const at = new Date(Date.UTC(2000, 0, 1, hour, minute));
   return new Intl.DateTimeFormat(lang, { hour: uses12h(lang) ? "numeric" : "2-digit", minute: "2-digit", hour12, timeZone: "UTC" }).format(at);
 }
 

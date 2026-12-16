@@ -80,7 +80,10 @@ const CLEAN_ERRORS = [
   ["not enough free space for repack", "clean_err_repack_space"],
   ["backup integration not available", "clean_err_backup_integration"],
   ["purge still running", "clean_err_purge_running"],
+  ["backup rotation is off", "clean_err_rotation_off"],
 ];
+// how long an undo file is kept (undo.KEEP_DAYS)
+const UNDO_DAYS = 14;
 const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const REFRESH = "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z";
 const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
@@ -462,9 +465,12 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
   _undoCell(h) {
     const u = h.details?.undo;
     if (!u || typeof u !== "object") return nothing;
-    if (h.details.undone) return html`<span class="muted small" title=${dateTime(h.details.undone, this.lang)}>${this.t("undo_done_at")}</span>`;
+    // the date in the text itself: a title shows nothing on a phone or to a screen reader
+    if (h.details.undone) return html`<span class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</span>`;
     if (!(this._history?.undo_available || this._overview?.undo_available || []).includes(u.id)) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
-    return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._previewUndo(u.id)}>${this.t("undo_button")}</button>`;
+    return html`<button class="btn" ?disabled=${!!this._working}
+      aria-label=${this.t("action_for", { action: this.t("undo_button"), what: `${this._historyLabel(h)}, ${dateTime(h.time, this.lang)}` })}
+      @click=${() => this._previewUndo(u.id)}>${this.t("undo_button")}</button>`;
   }
 
   async _previewUndo(undoId) {
@@ -706,9 +712,21 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       return;
     }
     const items = [];
+    // what goes for good apart from what comes back: two lists in the dialog
+    const undoPlanned = preview.safety?.backup?.action === "undo";
+    const groups = { good: [], back: [], db: [], other: [] };
+    const groupOf = (target) =>
+      ["files", "backups", "docker"].includes(target)
+        ? "good"
+        : target === "repack"
+          ? "other"
+          : undoPlanned && target !== "purge"
+            ? "back"
+            : "db";
     for (const target of targets) {
       const p = preview[target];
       if (!p) continue;
+      const from = items.length;
       if (target === "backups") p.items.forEach((b) => items.push(`${b.name} · ${bytes(b.bytes, this.lang)}`));
       else if (target === "files") p.items.forEach((f) => items.push(`${this.t(`hog_${f.name}`)} · ${bytes(f.bytes, this.lang)}`));
       else if (target === "orphans") {
@@ -742,7 +760,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         p.items.forEach((e) => items.push(`${e.event_type}: ${this.t("events_rows", { n: number(e.rows, this.lang) })} · ${bytes(e.est_bytes || 0, this.lang)}`));
         if (p.items.some((e) => e.logbook)) items.push(this.t("events_logbook_note"));
       }
+      groups[groupOf(target)].push(...items.splice(from));
     }
+    const sum = (kind) => targets.filter((x) => groupOf(x) === kind).reduce((a, x) => a + Number(preview[x]?.bytes || 0), 0);
+    const diskNow = sum("good");
+    const inDatabase = sum("back") + sum("db");
     const repackOnly = targets.length === 1 && targets[0] === "repack";
     const plan = preview.repack?.plan;
     const canConvert = !!plan?.can_convert;
@@ -758,8 +780,22 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       title: this.t("confirm_title"),
       typed: entities >= TYPED_FROM ? entities : 0,
       body: () => html`<p>${this.t(repackOnly ? "confirm_repack_only" : "confirm_cleanup")}</p>
-        <ul>${items.map((i) => html`<li>${i}</li>`)}</ul>
-        ${preview.total ? html`<p><b>${this.t("confirm_total", { bytes: bytes(preview.total, this.lang) })}</b></p>` : nothing}
+        ${[
+          ["good", "confirm_group_good"],
+          ["back", "confirm_group_back"],
+          ["db", "confirm_group_db"],
+          ["other", ""],
+        ].map(([kind, title]) =>
+          groups[kind].length
+            ? html`${title ? html`<p class="confirm-group"><b>${this.t(title, { days: UNDO_DAYS })}</b></p>` : nothing}
+                <ul>${groups[kind].map((i) => html`<li>${i}</li>`)}</ul>`
+            : nothing
+        )}
+        ${diskNow && inDatabase
+          ? html`<p><b>${this.t("confirm_total_split", { disk: bytes(diskNow, this.lang), db: bytes(inDatabase, this.lang) })}</b></p>`
+          : preview.total
+            ? html`<p><b>${this.t("confirm_total", { bytes: bytes(preview.total, this.lang) })}</b></p>`
+            : nothing}
         ${this._safetyItems(preview.safety)}
         ${canConvert
           ? html`<label class="check-line"><input type="checkbox" .checked=${this._repackConvert}
@@ -913,6 +949,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         )}${changes.length > shown.length ? html`<li class="muted">${t("apply_more", { n: changes.length - shown.length })}</li>` : nothing}</ul>
         ${preview.entities
           ? html`<p><b>${t("apply_deletes", { n: preview.entities, bytes: bytes(preview.bytes, this.lang) })}</b></p>
+              ${preview.entity_ids?.length
+                ? html`<ul class="scroll-list">${preview.entity_ids.map((id) => html`<li>${this._rowById(id)?.name || id} <code class="muted small">${id}</code></li>`)}</ul>`
+                : nothing}
               ${this._safetyItems(preview.safety)}`
           : html`<p>${t("apply_no_delete")}</p>`}
         ${count >= TYPED_FROM ? html`<p>${t("apply_many", { n: count })}</p>` : nothing}`,
@@ -932,7 +971,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         this._showToast(this.t("applied_purge_waits"));
         this._handleBlocked(res.blocked, () => this._sendApply({ ...payload, skip_backup: true }));
       } else {
-        this._showToast(res.backup ? `${this.t("applied")} ${this.t("backup_used", { name: res.backup.name })}` : this.t("applied"));
+        const parts = [this.t("applied")];
+        if (res.backup) parts.push(this.t("backup_used", { name: res.backup.name }));
+        // the recorder's purge outlasted the wait: it goes on by itself, the sizes follow later
+        if (res.rows_left) parts.push(this.t("clean_err_purge_running", { n: number(res.rows_left, this.lang), detail: "" }));
+        this._showToast(parts.join(" "));
       }
       await Promise.all([this._loadOverview(), this._loadEntities()]);
       if (res.packages_missing) this._showToast(this.t("packages_banner"));
@@ -1090,6 +1133,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     if (h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups")) {
       return t("action_backups_thinned");
     }
+    // an Undo that stopped half way: rows already back stay, trying again is safe
+    if (h.action === "undo" && h.details?.failed) return t("action_undo_failed");
+    if (h.action === "undo" && h.details?.recreated?.length) return t("action_undo_partly");
     if (h.action === "rename_followed") {
       return t("action_rename_followed", { old: h.details?.from ?? "", new: h.details?.to ?? "" });
     }
@@ -1159,6 +1205,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const busy = !!this._working;
     const outside = e.files + (e.rotation ? e.backups : 0);
     const dbItems = e.orphans.length + e.events.length;
+    // every item not named here is counted: all of them go without a backup
+    const hidden = dbItems - Math.min(e.orphans.length, 5) - Math.min(e.events.length, 3);
     return html`<section class="card emergency" aria-labelledby="emergency-title">
       <h2 id="emergency-title"><ha-icon icon="mdi:harddisk-remove"></ha-icon>${t("emergency_title")}</h2>
       <p>${t("emergency_intro", { free: bytes(e.free, this.lang), total: bytes(e.total, this.lang) })}</p>
@@ -1180,10 +1228,10 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
                 : t("emergency_step2_none")}</div>
               ${dbItems
                 ? html`<ul class="group-members">${e.orphans.slice(0, 5).map(
-                    (o) => html`<li>${o.entity_id} <span class="muted small">${bytes(o.bytes, this.lang)}</span></li>`
+                    (o) => html`<li><code>${o.entity_id}</code> <span class="muted small">${bytes(o.bytes, this.lang)}</span></li>`
                   )}${e.events.slice(0, 3).map(
                     (o) => html`<li><code>${o.event_type}</code> <span class="muted small">${bytes(o.bytes, this.lang)}</span></li>`
-                  )}${dbItems > 8 ? html`<li class="muted">${t("more_n", { n: dbItems - Math.min(e.orphans.length, 5) - Math.min(e.events.length, 3) })}</li>` : nothing}</ul>`
+                  )}${hidden ? html`<li class="muted">${t("more_n", { n: hidden })}</li>` : nothing}</ul>`
                 : nothing}
               <button class="btn danger" ?disabled=${busy || !dbItems} @click=${() => this._confirmEmergency(e)}>${t("emergency_step2_button")}</button>
             </li>
@@ -1203,7 +1251,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const n = e.orphans.length + e.events.length;
     this._dialog = {
       title: t("emergency_confirm_title"),
+      // every one by name: they go without a backup
       body: html`<p>${t("emergency_confirm_body", { n, bytes: bytes(e.orphan_bytes + e.event_bytes, this.lang) })}</p>
+        <ul class="scroll-list">${e.orphans.map((o) => html`<li><code>${o.entity_id}</code> · ${bytes(o.bytes, this.lang)}</li>`)}${e.events.map(
+          (o) => html`<li><code>${o.event_type}</code> · ${bytes(o.bytes, this.lang)}</li>`
+        )}</ul>
         <p><b>${t("emergency_confirm_no_backup")}</b></p>`,
       confirm: t("emergency_step2_confirm"),
       danger: true,
@@ -1320,7 +1372,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
                   ${this._hogSummary(h)}
                 </div>
                 <div class="num"><b>${bytes(h.size_bytes, this.lang)}</b></div>
-                <button class="btn danger" ?disabled=${busy}
+                <button class="btn danger" ?disabled=${busy} aria-label=${t("action_for", { action: t("delete"), what: t(`hog_${h.key}`) })}
                   @click=${() => this._confirmHog(h)}>${t("delete")}</button>
               </div>`
             )}`)}

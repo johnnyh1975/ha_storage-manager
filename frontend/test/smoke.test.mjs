@@ -268,7 +268,7 @@ describe("what a cleanup could not do", () => {
       assert.match(toast, /Angehalten: zu wenig freier Platz/);
       assert.match(toast, /hassio\.nas/);
       assert.match(toast, /Nicht alles ging: something odd/);
-      assert.match(toast, /Home Assistant löscht noch: 7 Zeilen übrig/);
+      assert.match(toast, /Home Assistant löscht noch: 7 Einträge übrig/);
       assert.doesNotMatch(toast, /backup rotation skipped/);
       assert.deepEqual(errors, []);
     } finally {
@@ -450,6 +450,7 @@ for (const lang of ["en", "de"]) {
           await panel.locator(".draftbar button.primary").click();
           await panel.locator(".dialog").waitFor();
           assert.ok(await panel.locator(".dialog ul.changes li").count(), "dialog lists the changes");
+          assert.ok((await panel.locator(".dialog ul.scroll-list").textContent()).includes("sensor.weather_forecast_blob"), "and names what loses rows at once");
           const focused = await page.evaluate(
             () => document.querySelector("storage-manager-panel").shadowRoot.activeElement?.className
           );
@@ -597,6 +598,7 @@ for (const lang of ["en", "de"]) {
           const card = panel.locator("section.emergency");
           await card.waitFor();
           assert.equal(await card.locator("ol.emergency-steps > li").count(), 3, "three steps");
+          assert.equal(await panel.locator(".banner ha-icon[icon='mdi:harddisk-remove']").count(), 0, "no second low-space banner beside it");
           await noOverflow(page, "emergency");
           await page.addScriptTag({ content: AXE });
           const found = await page.evaluate(async () => {
@@ -607,8 +609,13 @@ for (const lang of ["en", "de"]) {
           assert.deepEqual(found, [], "axe on the emergency card");
           const names = await card.locator("button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim()));
           assert.equal(new Set(names).size, names.length, `every button has its own name: ${names}`);
+          // what the step lists plus "and N more" covers every item (12 deleted entities + 1 event type)
+          const listed = await card.locator("ul.group-members > li:not(.muted)").count();
+          const more = await card.locator("ul.group-members > li.muted").textContent();
+          assert.equal(listed + Number(more.replace(/\D/g, "")), 13, more);
           await card.locator("button.danger").click();
           await panel.locator(".dialog").waitFor();
+          assert.equal(await panel.locator(".dialog ul.scroll-list > li").count(), 13, "the dialog names every item");
           const typed = await page.evaluate(() => document.querySelector("storage-manager-panel")._dialog.typed);
           assert.equal(typed, 13, "the number of items is typed in");
           const confirm = panel.locator(".dialog .actions button.primary");
@@ -784,6 +791,50 @@ for (const lang of ["en", "de"]) {
           await page.waitForTimeout(150);
           const text = await panel.locator(".dialog").textContent();
           assert.ok(text.includes(other === "de" ? "Folgendes wird entfernt" : "The following will be removed"), "the dialog follows the language");
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      });
+
+      test("buttons that repeat say what they act on", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport, "");
+        try {
+          for (const name of TABS) {
+            await tab(page, panel, name);
+            const twice = await page.evaluate(() => {
+              const root = document.querySelector("storage-manager-panel").shadowRoot;
+              const seen = {};
+              for (const el of root.querySelectorAll("button, input[type=checkbox]")) {
+                // a name link may show twice for one entity (suggestion and list): it opens the same thing
+                // the phone's fixed bar repeats the summary's button: the same action, in its own named region
+                if (el.closest("nav.tabs, .cl-bar-fixed") || el.offsetParent === null || el.classList.contains("linklike")) continue;
+                const label = el.getAttribute("aria-label") || el.labels?.[0]?.textContent.trim() || el.textContent.trim().replace(/\s+/g, " ");
+                seen[label] = (seen[label] || 0) + 1;
+              }
+              return Object.entries(seen).filter(([, n]) => n > 1).map(([label]) => label);
+            });
+            assert.deepEqual(twice, [], `${name}: one name for several buttons`);
+          }
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      });
+
+      test("the cleanup confirmation separates what goes for good from what comes back", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport, "");
+        try {
+          await tab(page, panel, "cleanup");
+          await page.evaluate(() => document.querySelector("storage-manager-panel")._previewAndClean(["files", "orphans", "statistics"]));
+          await panel.locator(".dialog").waitFor();
+          const groups = await panel.locator(".dialog p.confirm-group").allTextContents();
+          assert.equal(groups.length, 2, `two lists: ${groups}`);
+          assert.ok(groups[0].includes(lang === "de" ? "Endgültig weg" : "Gone for good"), groups[0]);
+          assert.ok(groups[1].includes("14"), groups[1]);
+          const total = await panel.locator(".dialog p b", { hasText: lang === "de" ? "Auf der Platte sofort frei" : "Free on the disk at once" }).textContent();
+          assert.ok(/4(\.|,)77 MB/.test(total) && /26(\.|,)6 MB/.test(total), `the files on the disk, the rows in the file: ${total}`);
+          await noOverflow(page, "confirmation");
           assert.deepEqual(errors, []);
         } finally {
           await close();
@@ -1855,7 +1906,7 @@ describe("2.0: Backups", () => {
       const head = panel.locator(".bk-protect");
       assert.match(await head.getAttribute("class"), /\bwarning\b/);
       assert.match(await head.locator("h2").textContent(), /Please have a look/);
-      assert.match(await head.textContent(), /Notes: 2\./);
+      assert.match(await head.textContent(), /2 notes; the most important/);
       assert.equal(await panel.locator(".bk-thin .tag").textContent(), "off");
       assert.equal(await panel.locator(".bk-list li").count(), 2);
       assert.deepEqual(errors, []);

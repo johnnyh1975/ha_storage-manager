@@ -81,7 +81,7 @@ export const RulesSection = (Base) =>
         <p class="muted small" style="margin-top:0">${t("ladder_hint")}</p>
         <div class="ladder-rows" role="list">
           ${rows.map((r) => html`<div class="ladder-row ${r.short ? "short" : ""} ${r.long ? "long" : ""}" role="listitem">
-            <button class="linklike name" @click=${() => open(r.go)}>${r.label}</button>
+            <button class="linklike name" aria-label=${`${r.label} · ${r.value}`} @click=${() => open(r.go)}>${r.label}</button>
             <div class="track" aria-hidden="true">
               <div class="fill ${r.hours == null ? "forever" : ""}" style="width:${Math.max(pos(r.hours) * 100, r.hours === 0 ? 0 : 1.5)}%"></div>
             </div>

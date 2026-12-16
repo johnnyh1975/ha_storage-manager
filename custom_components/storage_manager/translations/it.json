@@ -103,7 +103,7 @@
         "step": {
           "confirm": {
             "title": "Pulizia sicura",
-            "description": "{free} liberi ({percent} % del disco).\n\nVengono rimosse le copie locali dei backup fuori dalla tua rotazione ({backups}) e i file rigenerabili come cache e vecchi log ({files}).\n\nPer pulire il database apri il [pannello di Storage Manager]({panel})."
+            "description": "{free} liberi ({percent} % del disco).\n\nQuesto elimina per sempre, senza annullare:\n- {backup_count} backup vecchi su questo disco che la tua regola di conservazione (giorni, settimane, mesi) non tiene più ({backups}): {backup_names}. Le copie in altre posizioni restano; un backup senza altra copia sparisce.\n- file che Home Assistant ricrea da solo, come cache e vecchi log ({files}).\n\nIl database qui non viene toccato: apri il [pannello di Storage Manager]({panel})."
           }
         },
         "abort": {

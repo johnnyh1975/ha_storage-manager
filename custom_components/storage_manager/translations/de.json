@@ -103,7 +103,7 @@
         "step": {
           "confirm": {
             "title": "Sicher aufräumen",
-            "description": "{free} frei ({percent} % des Speichers).\n\nDas entfernt lokale Backup-Kopien außerhalb deiner Rotation ({backups}) und Dateien, die sich neu erzeugen, z. B. Caches und alte Logs ({files}).\n\nFür die Datenbank öffne das [Storage-Manager-Panel]({panel})."
+            "description": "{free} frei ({percent} % der Platte).\n\nDas löscht endgültig, ohne Rückgängig:\n- {backup_count} ältere Backups auf dieser Platte, die deine Aufbewahrung (Tage, Wochen, Monate) nicht mehr behält ({backups}): {backup_names}. Kopien an anderen Backup-Orten bleiben; ein Backup ohne andere Kopie ist weg.\n- Dateien, die Home Assistant von selbst neu anlegt, etwa Zwischenspeicher und alte Logs ({files}).\n\nDie Datenbank bleibt hier unberührt: öffne das [Storage-Manager-Panel]({panel})."
           }
         },
         "abort": {

@@ -51,7 +51,7 @@ export const OverviewSection = (Base) =>
       return html`
         <h1 class="sr-only">${t("tab_overview")}</h1>
         ${this._renderEmergency()}
-        ${lowSpace || soonFull
+        ${(lowSpace || soonFull) && !this._emergency?.active
           ? html`<div class="banner"><ha-icon icon="mdi:harddisk-remove"></ha-icon>
               <div class="txt">${bannerText}</div>
               ${lowSpace && safe > 0
@@ -195,7 +195,10 @@ export const OverviewSection = (Base) =>
     /** A day from now, as a date: a range of dates needs no plural forms. */
     _when(days) {
       const at = new Date(Date.now() + days * DAY_MS);
-      const opts = days < 60 ? { day: "numeric", month: "long" } : { month: "long", year: "numeric" };
+      // Polish needs the month's genitive after "między", "około": a month standing alone is
+      // nominative ("styczeń"), so the month is given as a number there ("01.2029")
+      const monthOnly = this.lang.startsWith("pl") ? { month: "2-digit", year: "numeric" } : { month: "long", year: "numeric" };
+      const opts = days < 60 ? { day: "numeric", month: "long" } : monthOnly;
       return at.toLocaleDateString(this.lang, opts);
     }
 
@@ -243,6 +246,17 @@ export const OverviewSection = (Base) =>
         ${!text
           ? html`<p class="muted">${t("growth_unknown")}</p>`
           : html`${this._forecastChart(data, text)}
+            ${(() => {
+              // the sentences may name a day past the chart's end: say how far the chart reaches
+              const span = this._forecastSpan(data);
+              // always more than one of the unit: "the next 2 years", never "the next 1 year"
+              const reach = span >= 730
+                ? t("age_years", { n: Math.round(span / 365) })
+                : span >= 60
+                ? t("age_months", { n: Math.round(span / 30.4) })
+                : t("age_days", { n: Math.round(span) });
+              return html`<p class="muted small fc-span">${t("fc_chart_span", { span: reach })}</p>`;
+            })()}
             <ul class="fc-legend">
               <li><span class="key today" aria-hidden="true"></span>${text.today}</li>
               ${text.after ? html`<li><span class="key after" aria-hidden="true"></span>${text.after}</li>` : nothing}
@@ -253,6 +267,15 @@ export const OverviewSection = (Base) =>
               ? html` <button class="linklike small" @click=${() => this._showWriters()}>${t("growth_causes")} <span aria-hidden="true">›</span></button>`
               : nothing}</p>`}
       </section>`;
+    }
+
+    /** Days the chart shows: a little past the latest full day, at least a month, at most three years. */
+    _forecastSpan(data) {
+      const fc = data.forecast;
+      const g = Math.max(fc.growth_per_day || 0, 0);
+      const reach = data.disk.free + (data.reclaimable?.total || 0);
+      const ends = [g, Math.max(fc.growth_low ?? g, 0), Math.max(fc.growth_high ?? g, 0)].filter((x) => x > MIB).map((x) => reach / x);
+      return Math.min(Math.max(ends.length ? Math.max(...ends) * 1.1 : 365, 30), 1095);
     }
 
     /** Whether the database grows enough to be worth naming as a cause of the disk growth. */
@@ -269,9 +292,7 @@ export const OverviewSection = (Base) =>
       const g = Math.max(fc.growth_per_day || 0, 0);
       const gl = Math.max(fc.growth_low ?? g, 0);
       const gh = Math.max(fc.growth_high ?? g, 0);
-      // the horizon: a little past the latest day the disk is full, at least a month, at most three years
-      const ends = [g, gl, gh].filter((x) => x > MIB).map((x) => (free + gain) / x);
-      const span = Math.min(Math.max(ends.length ? Math.max(...ends) * 1.1 : 365, 30), 1095);
+      const span = this._forecastSpan(data);
       // a phone gets a narrower box, so the labels keep their size instead of shrinking with it
       const W = this.narrow ? 360 : 560;
       const H = this.narrow ? 220 : 200;

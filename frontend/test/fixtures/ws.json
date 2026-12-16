@@ -2,6 +2,9 @@
  "apply_preview": {
   "bytes": 19381018,
   "entities": 1,
+  "entity_ids": [
+   "sensor.weather_forecast_blob"
+  ],
   "safety": {
    "backup": {
     "action": "undo",

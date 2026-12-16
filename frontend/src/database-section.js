@@ -318,7 +318,7 @@ export const DatabaseSection = (Base) =>
                   <span class="small">${t(rec.effective_settings?.auto_purge === false ? "obsolete_no_purge" : "obsolete", {
                     n: number((db.obsolete.states || 0) + (db.obsolete.events || 0), this.lang),
                     bytes: bytes(db.obsolete.bytes, this.lang),
-                    days: db.obsolete.keep_days,
+                    age: t("age_days", { n: db.obsolete.keep_days }),
                   })}${db.analysis_at ? ` ${t("obsolete_as_of", { date: dateTime(db.analysis_at, this.lang) })}` : ""}</span>
                   <span class="spacer"></span>
                   <button class="btn" ?disabled=${!!this._working} @click=${() => this._previewAndClean(["purge"])}>${t("obsolete_purge")}</button>
@@ -523,7 +523,7 @@ export const DatabaseSection = (Base) =>
               ${i.inactive?.length ? html`<div class="small">${t("detail_inactive", { names: this._inactiveNames(i) })}</div>` : nothing}
             </div>
             <div class="num">${i.bytes ? bytes(i.bytes, this.lang) : nothing}</div>
-            <div><button class="btn" @click=${() => this._navigate(i.path)}>${t("switched_off_open")}</button></div>
+            <div><button class="btn" aria-label=${t("action_for", { action: t("switched_off_open"), what: i.name })} @click=${() => this._navigate(i.path)}>${t("switched_off_open")}</button></div>
           </div>`
         )}
         <p class="muted small">${t("switched_off_after")}</p>`
@@ -669,8 +669,9 @@ export const DatabaseSection = (Base) =>
                   ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
                   : nothing}
                 <span class="spacer"></span>
-                <button class="btn primary" ?disabled=${!pending.length}
-                  @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>
+                ${pending.length
+                  ? html`<button class="btn primary" @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>`
+                  : nothing}
               </div>`}
         ${!items.length && ent.dismissed_count
           ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
@@ -811,10 +812,11 @@ export const DatabaseSection = (Base) =>
           <div class="muted small">${k.entities
             ? t(k.saving ? "kind_stats" : "kind_stats_nosave", { n: number(k.entities, this.lang), bytes: bytes(k.bytes, this.lang), saving: bytes(k.saving, this.lang) })
             : t("kind_none")}${this._kindRecs(k.kind)
-            ? html` <button class="linklike small" @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) })} <span aria-hidden="true">›</span></button>`
+            ? html` <button class="linklike small" aria-label=${t("action_for", { action: t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) }), what: t(`kind_${k.kind}`) })} @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) })} <span aria-hidden="true">›</span></button>`
             : nothing}</div>
           <label class="small kind-auto">
             <input type="checkbox" .checked=${!!k.auto && k.value !== "off"}
+              aria-label=${t("action_for", { action: k.auto && k.value !== "off" ? t("kind_auto_since", { date: dateTime(k.auto, this.lang) }) : t("kind_auto"), what: t(`kind_${k.kind}`) })}
               ?disabled=${!!this._working || k.value === "off"}
               @change=${(e) => this._setKindAuto(k.kind, e.target.checked)} />
             ${k.auto && k.value !== "off"
@@ -871,6 +873,8 @@ export const DatabaseSection = (Base) =>
       const ids = a.entity_ids || [a.entity_id];
       const inDraft = ids.every((id) => this._draft.get(id)?.value === a.action);
       const open = this._openGroups?.has(`inbox:${a.group}`);
+      // the plain name, for the buttons that repeat on every item
+      const what = a.entity_ids ? t("inbox_group_title", { integration: this._integrationName(a.integration), n: a.count }) : a.name;
       const title = a.entity_ids
         ? html`<button class="linklike t" @click=${() => this._toggleGroup(`inbox:${a.group}`)}>
             ${t("inbox_group_title", { integration: this._integrationName(a.integration), n: a.count })}</button>`
@@ -893,8 +897,8 @@ export const DatabaseSection = (Base) =>
           ${a.saving ? html`<span class="amount">${bytes(a.saving, this.lang)}</span>` : nothing}
           ${inDraft
             ? html`<span class="tag ok">${t("inbox_in_draft")}</span>`
-            : html`<button class="btn" @click=${() => this._dismiss(ids)}>${t("inbox_dismiss")}</button>
-                <button class="btn primary" @click=${() => this._accept(ids)}>${t("inbox_accept")}</button>`}
+            : html`<button class="btn" aria-label=${t("action_for", { action: t("inbox_dismiss"), what })} @click=${() => this._dismiss(ids)}>${t("inbox_dismiss")}</button>
+                <button class="btn primary" aria-label=${t("action_for", { action: t("inbox_accept"), what })} @click=${() => this._accept(ids)}>${t("inbox_accept")}</button>`}
         </div>
       </div>`;
     }
@@ -1542,6 +1546,7 @@ export const DatabaseSection = (Base) =>
           <div class="chips">
             ${suggestion
               ? html`<button class="tag ${advice.conflict ? "warn" : "ok"} tagbtn" title=${this._reasonText(advice, r)}
+                  aria-label=${t("action_for", { action: t("suggested", { tier: this._tierLabel(advice.action) }), what: r.name || r.entity_id })}
                   @click=${() => this._accept([r.entity_id])}>${advice.conflict ? "⚠ " : ""}${t("suggested", { tier: this._tierLabel(advice.action) })}</button>`
               : nothing}
             ${this._noteChips(advice)}
@@ -1551,7 +1556,7 @@ export const DatabaseSection = (Base) =>
           <div class="sizebar" style="width:${Math.max((r.est_bytes / max) * 100, 1)}%"></div></td>
         <td class="c-rate num">${rate(r.rows_24h, t, this.lang)}</td>
         <td class="c-tier">${r.orphan
-          ? html`<button class="btn danger" ?disabled=${!!this._working}
+          ? html`<button class="btn danger" ?disabled=${!!this._working} aria-label=${t("action_for", { action: t("orphan_delete"), what: r.name || r.entity_id })}
               @click=${() => this._previewAndClean(["orphans"], { entity_ids: [r.entity_id] })}>${t("orphan_delete")}</button>`
           : this._tierSelect(r, (v) => this._setValue([r], v))}</td>
       </tr>`;
@@ -1646,7 +1651,7 @@ export const DatabaseSection = (Base) =>
           <input type="checkbox" .checked=${!!value} ?disabled=${isLocked}
             @change=${(e) => { st.settings = { ...st.settings, [key]: e.target.checked }; update(); }} />
           <span><span>${t(`setting_${key}`)}</span><br />
-            <span class="muted small">${isLocked ? t("setting_locked") : t(`setting_${key}_hint`)}</span></span>
+            <span class="muted small">${isLocked ? t("setting_locked") : t(`setting_${key}_hint`, { time: hourClock(4, this.lang, 12) })}</span></span>
         </label>`;
       };
       const domains = [...new Set((ent?.rows || []).map((r) => r.domain))].sort();
@@ -1674,7 +1679,7 @@ export const DatabaseSection = (Base) =>
                 if (e.key !== "Enter") return;
                 add(e.target);
               }} />
-            <button class="btn" @click=${(e) => add(e.target.closest(".row").querySelector("input"))}>${t("add")}</button>
+            <button class="btn" aria-label=${t("action_for", { action: t("add"), what: t(`filter_${key}`) })} @click=${(e) => add(e.target.closest(".row").querySelector("input"))}>${t("add")}</button>
             <datalist id=${listId}>${suggestions.map((sug) => html`<option value=${sug}></option>`)}</datalist>
           </span>
           <span class="muted small">${t(`filter_${key}_hint`)}</span>

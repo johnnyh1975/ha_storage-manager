@@ -40,13 +40,19 @@ def _gb(value: float) -> str:
     return f"{value / 1024**3:.1f}"
 
 
-def _human(value: float | None) -> str:
+def _human(value: float | None, language: str = "en") -> str:
     value = float(value or 0)
     for unit in ("B", "KB", "MB", "GB"):
         if value < 1024 or unit == "GB":
-            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+            text = f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+            break
         value /= 1024
-    return f"{value:.1f} TB"
+    # the decimal comma of the languages this integration speaks besides English
+    return text if language.split("-")[0] == "en" else text.replace(".", ",")
+
+
+# backups named in the repair form; the rest are counted
+NAMED_BACKUPS = 5
 
 
 @callback
@@ -303,13 +309,22 @@ class CleanupRepairFlow(RepairsFlow):
                 # left open too long: the numbers again, then the question again
                 return await self.async_step_init()
             return self.async_create_entry(data={})
+        language = self.hass.config.language
+        backups = self._preview.get("backups", {})
+        items = backups.get("items", [])
+        # every backup that goes is named (up to a few), with its date
+        names = ", ".join(f"{b['name']} ({str(b['date'])[:10]})" for b in items[:NAMED_BACKUPS])
+        if len(items) > NAMED_BACKUPS:
+            names += f" … (+{len(items) - NAMED_BACKUPS})"
         return self.async_show_form(
             step_id="confirm",
             description_placeholders={
-                "free": _human(coordinator.data["disk"]["free"]),
+                "free": _human(coordinator.data["disk"]["free"], language),
                 "percent": f"{100 - coordinator.data['disk']['percent_used']:.0f}",
-                "backups": _human(self._preview.get("backups", {}).get("bytes", 0)),
-                "files": _human(self._preview.get("files", {}).get("bytes", 0)),
+                "backups": _human(backups.get("bytes", 0), language),
+                "backup_count": str(len(items)),
+                "backup_names": names or "–",
+                "files": _human(self._preview.get("files", {}).get("bytes", 0), language),
                 "panel": f"/{PANEL_URL_PATH}",
             },
         )

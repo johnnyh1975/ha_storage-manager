@@ -259,12 +259,14 @@ async def test_apply_preview(hass: HomeAssistant, hass_ws_client) -> None:
         retention={"sensor.p": "drop"}, excluded={"sensor.q": True}
     )
     assert preview["entities"] == 2
+    # named in the confirmation
+    assert preview["entity_ids"] == ["sensor.p", "sensor.q"]
     assert preview["bytes"] > 0
     assert preview["safety"]["backup"]["action"] == "undo"
     nothing = await coordinator.async_apply_preview(
         retention={"sensor.p": "default"}, excluded={"sensor.q": False}
     )
-    assert nothing == {"entities": 0, "bytes": 0, "safety": None}
+    assert nothing == {"entities": 0, "entity_ids": [], "bytes": 0, "safety": None}
     with pytest.raises(HomeAssistantError):
         await coordinator.async_apply_preview(retention={"sensor.p": "x"}, excluded={})
 

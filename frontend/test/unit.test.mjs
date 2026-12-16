@@ -46,11 +46,11 @@ test("rate reads like a person would say it", () => {
 test("translator: language, fallback, placeholders and one of something", () => {
   const de = translator({ language: "de" });
   const en = translator({ locale: { language: "en-GB" } });
-  assert.equal(de("window_rows", { n: "1" }), "1 Zeile");
-  assert.equal(de("window_rows", { n: "1.000" }), "1.000 Zeilen");
+  assert.equal(de("window_rows", { n: "1" }), "1 Eintrag");
+  assert.equal(de("window_rows", { n: "1.000" }), "1.000 Einträge");
   assert.equal(en("window_rows", { n: 2 }), "2 rows");
   // the counted value decides, not another number in the text
-  assert.match(de("stats_ret_frees", { rows: "5", n: 1, bytes: "1 KB", date: "x" }), /5 Zeilen/);
+  assert.match(de("stats_ret_frees", { rows: "5", n: 1, bytes: "1 KB", date: "x" }), /5 Einträge/);
   assert.equal(translator({ language: "xx" })("window_rows", { n: 3 }), "3 rows");
   assert.equal(en("no_such_key"), "no_such_key");
 });

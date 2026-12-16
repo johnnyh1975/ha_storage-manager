@@ -103,7 +103,7 @@
         "step": {
           "confirm": {
             "title": "Bezpieczne czyszczenie",
-            "description": "Wolne: {free} ({percent} % dysku).\n\nZostaną usunięte lokalne kopie zapasowe spoza rotacji ({backups}) oraz pliki tworzone ponownie, takie jak pamięć podręczna i stare logi ({files}).\n\nAby wyczyścić bazę danych, otwórz [panel Storage Manager]({panel})."
+            "description": "Wolne: {free} ({percent} % dysku).\n\nTo usuwa na zawsze, bez cofania:\n- starsze kopie zapasowe na tym dysku, których twoja reguła przechowywania (dni, tygodnie, miesiące) już nie zatrzymuje: {backup_count} ({backups}): {backup_names}. Kopie w innych lokalizacjach zostają; kopia bez innej kopii znika.\n- pliki, które Home Assistant sam tworzy od nowa, np. pamięć podręczna i stare logi ({files}).\n\nBaza danych nie jest tu ruszana: otwórz [panel Storage Manager]({panel})."
           }
         },
         "abort": {

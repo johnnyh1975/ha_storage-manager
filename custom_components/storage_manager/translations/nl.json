@@ -103,7 +103,7 @@
         "step": {
           "confirm": {
             "title": "Veilig opruimen",
-            "description": "{free} vrij ({percent} % van de schijf).\n\nDit verwijdert lokale back-upkopieën buiten je rotatie ({backups}) en bestanden die opnieuw worden aangemaakt, zoals caches en oude logboeken ({files}).\n\nOpen voor de database het [Storage Manager-paneel]({panel})."
+            "description": "{free} vrij ({percent} % van de schijf).\n\nDit verwijdert voorgoed, zonder ongedaan maken:\n- {backup_count} oudere back-ups op deze schijf die je bewaarregel (dagen, weken, maanden) niet meer houdt ({backups}): {backup_names}. Kopieën op andere back-uplocaties blijven; een back-up zonder andere kopie is weg.\n- bestanden die Home Assistant zelf opnieuw maakt, zoals caches en oude logs ({files}).\n\nDe database wordt hier niet aangeraakt: open het [Storage Manager-paneel]({panel})."
           }
         },
         "abort": {
