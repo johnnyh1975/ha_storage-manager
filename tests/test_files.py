@@ -179,3 +179,17 @@ def test_scan_skips_known_and_internal(tmp_path: Path) -> None:
         with target.open("wb") as fh:
             fh.truncate(files.LARGE_FILE_MIN + 1)
     assert files.scan(str(tmp_path))["large_files"] == []
+
+
+def test_undo_files_are_not_offered() -> None:
+    """Deleting them would take away Undo: they are pruned by age and size instead."""
+    assert all("undo" not in h.key for h in files.HOG_DEFINITIONS)
+
+
+def test_the_preview_says_how_many_matches_it_does_not_list(tmp_path) -> None:
+    """Twenty names are listed; the count of all matches goes along for "and N more"."""
+    for n in range(25):
+        (tmp_path / f"home-assistant.log.{n}").write_text("x")
+    hogs = {h["key"]: h for h in files.scan(str(tmp_path))["hogs"]}
+    assert len(hogs["rotated_logs"]["paths"]) == 20
+    assert hogs["rotated_logs"]["path_count"] == 25

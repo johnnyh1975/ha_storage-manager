@@ -17,11 +17,13 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.recorder import get_instance, session_scope
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
+from sqlalchemy import text
 
 from custom_components.storage_manager import (
     database,
@@ -31,7 +33,7 @@ from custom_components.storage_manager import (
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
-from .helpers import Q_STATES, _delete, _query, _restore, _seed_undo, _snapshot, _ws
+from .helpers import Q_STATES, Q_STATS, _delete, _query, _restore, _seed_undo, _snapshot, _ws
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -755,7 +757,7 @@ async def test_undo_after_a_rename_restores_under_the_new_id(hass: HomeAssistant
     reg.async_update_entity("sensor.before", new_entity_id="sensor.after")
     await hass.async_block_till_done()
     await async_wait_recording_done(hass)
-    assert coordinator.store.data.renamed == {"sensor.before": "sensor.after"}
+    assert [r[:2] for r in coordinator.store.data.renamed] == [["sensor.before", "sensor.after"]]
     assert coordinator.store.data.retention == {"sensor.after": "drop"}
 
     preview = await coordinator.async_undo_preview(result["undo"]["id"])
@@ -767,8 +769,115 @@ async def test_undo_after_a_rename_restores_under_the_new_id(hass: HomeAssistant
     assert coordinator.store.data.retention == {}
 
 
-def test_follow_handles_chains_and_loops() -> None:
-    """A renamed-again entity is followed to the end; a loop does not hang."""
-    assert undo.follow({"a": "b", "b": "c"}, "a") == "c"
-    assert undo.follow({"a": "b", "b": "a"}, "a") in {"a", "b"}
+def test_follow_takes_only_renames_after_the_file() -> None:
+    """Chains are followed in order, renamed back and forth too; older renames do not count."""
+    renames = [["a", "b", 10.0], ["b", "c", 20.0]]
+    assert undo.follow(renames, "a", 5.0) == "c"
+    assert undo.follow(renames, "a", 15.0) == "a"
+    assert undo.follow(renames, "b", 15.0) == "c"
+    # renamed back: rows of either time land where the entity is now
+    back = [["a", "b", 10.0], ["b", "a", 20.0]]
+    assert undo.follow(back, "a", 5.0) == "a"
+    assert undo.follow(back, "b", 15.0) == "a"
     assert undo.follow(None, "a") == "a"
+
+
+async def test_undo_after_a_rename_to_make_room_restores_the_right_entity(
+    hass: HomeAssistant,
+) -> None:
+    """An old sensor renamed out of the way, a new one given its id: Undo of the new one's
+    rows goes to the new one, not to the old sensor."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    reg = er.async_get(hass)
+    old = reg.async_get_or_create("sensor", "demo", "old", suggested_object_id="a")
+    new = reg.async_get_or_create("sensor", "demo", "new", suggested_object_id="x")
+    reg.async_update_entity(old.entity_id, new_entity_id="sensor.a_old")
+    await hass.async_block_till_done()
+    reg.async_update_entity(new.entity_id, new_entity_id="sensor.a")
+    await hass.async_block_till_done()
+    for value in ("1", "2", "3"):
+        hass.states.async_set("sensor.a", value)
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "drop"})
+    await async_wait_recording_done(hass)
+    assert await _states(hass, "sensor.a") == 0
+    await coordinator.async_undo(result["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert await _states(hass, "sensor.a") == 3
+    assert await _states(hass, "sensor.a_old") == 0
+    assert coordinator.store.data.retention == {}
+
+
+async def test_rows_that_share_a_time_all_come_back(hass: HomeAssistant) -> None:
+    """Two events of one type at the same moment are two rows, not a duplicate; only rows
+    that are already back are skipped."""
+    await setup_entry(hass)
+    await _seed_undo(hass)
+
+    def same_time() -> None:
+        with session_scope(hass=hass) as session:
+            session.execute(text("UPDATE events SET time_fired_ts = 1000.0"))
+
+    await get_instance(hass).async_add_executor_job(same_time)
+    spec = undo.Spec(event_types=["noisy_event"])
+    path = undo.path_for(hass.config.config_dir, undo.new_id())
+    await database.async_read(hass, lambda s: undo.export(s, path, spec))
+    await database.async_delete_events(hass, ["noisy_event"])
+    await async_wait_recording_done(hass)
+    result = await _restore(hass, path)
+    assert result["added"]["events"] == 3
+    again = await _restore(hass, path)
+    assert again["added"]["events"] == 0
+
+
+async def test_a_statistic_created_anew_since_is_not_mixed_with_old_rows(
+    hass: HomeAssistant,
+) -> None:
+    """Deleted, then created again from 0 by its integration: the old rows stay in the file
+    rather than running ahead of the new sum."""
+    await setup_entry(hass)
+    await _seed_undo(hass)
+    spec = undo.Spec(statistics=["demo:import"])
+    path = undo.path_for(hass.config.config_dir, undo.new_id())
+    await database.async_read(hass, lambda s: undo.export(s, path, spec))
+    await database.async_clear_statistics(hass, ["demo:import"])
+    await async_wait_recording_done(hass)
+    # the integration writes its statistic again, under a new metadata id, from 0
+    await _seed_undo(hass)
+    rows_before = await _query(hass, Q_STATS, "demo:import")
+    result = await _restore(hass, path)
+    assert result["added"]["statistics"] == 0
+    assert result["recreated"] == ["demo:import"]
+    assert await _query(hass, Q_STATS, "demo:import") == rows_before
+
+
+async def test_an_undo_file_too_large_for_the_limit_falls_back_to_the_full_backup(
+    hass: HomeAssistant,
+) -> None:
+    """A file larger than all Undo files may be is not kept for a deletion it cannot undo."""
+    entry = await setup_entry(hass, {"targeted_backup": True, "backup_before_delete": True})
+    coordinator = entry.runtime_data
+    await _seed_undo(hass)
+    spec = undo.Spec(states={"sensor.gone": None})
+    with (
+        patch.object(undo, "MAX_TOTAL_BYTES", 10),
+        patch.object(safety, "async_recent_backup", AsyncMock(return_value={"name": "Full"})),
+    ):
+        chain: dict = {}
+        info = await coordinator.undo.async_protect(spec, 0, False, chain)
+    assert info is None
+    assert chain["backup"] == {"name": "Full"}
+    assert not list(undo.undo_dir(hass.config.config_dir).glob(f"*{undo.SUFFIX}"))
+
+
+def test_prune_never_takes_the_file_just_written(tmp_path) -> None:
+    """The newest file stays even alone above the limit; older ones go first."""
+    folder = undo.undo_dir(str(tmp_path))
+    folder.mkdir(parents=True)
+    for name, size in (("old", 50), ("new", 80)):
+        (folder / f"{name}{undo.SUFFIX}").write_bytes(b"x" * size)
+    os.utime(folder / f"old{undo.SUFFIX}", (time.time() - 100, time.time() - 100))
+    assert undo.prune(str(tmp_path), max_bytes=60, keep="new") == ["old"]
+    assert (folder / f"new{undo.SUFFIX}").exists()

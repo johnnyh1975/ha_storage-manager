@@ -142,7 +142,12 @@ class UndoService:
         info: dict[str, Any] = await database.async_read_short(
             hass, lambda s: undo.export(s, path, spec)
         )
-        await hass.async_add_executor_job(undo.prune, config_dir)
+        if info["bytes"] > undo.MAX_TOTAL_BYTES:
+            # larger than all Undo files may be together: it would go at the next prune,
+            # and the deletion would have no way back; the full backup takes over
+            await hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
+            raise undo.UndoError("too_large", str(info["bytes"]))
+        await hass.async_add_executor_job(lambda: undo.prune(config_dir, keep=undo_id))
         self._c.invalidate("files")
         return {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]}
 
@@ -200,8 +205,10 @@ class UndoService:
 
         # only settings nobody changed since: a later choice of the user stays
         # entities renamed since the change: their settings live under the new id
+        since = float(info.get("created") or 0)
+
         def now_id(entity_id: str) -> str:
-            return undo.follow(data.renamed, entity_id)
+            return undo.follow(data.renamed, entity_id, since)
 
         info["retention"] = {
             now_id(e): old
@@ -248,7 +255,7 @@ class UndoService:
         result: dict[str, Any] = {}
 
         def job(instance: Any) -> None:
-            renames = dict(self._c.store.data.renamed)
+            renames = [list(r) for r in self._c.store.data.renamed]
             result.update(database.run_write(instance, lambda s: undo.restore(s, path, renames)))
             undo.reset_caches(instance)
 

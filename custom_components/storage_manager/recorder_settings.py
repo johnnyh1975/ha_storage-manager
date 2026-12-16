@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 from fnmatch import fnmatch
 import logging
 from typing import TYPE_CHECKING, Any
@@ -28,6 +29,7 @@ class RecorderSettings:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: data, store and hass come from it."""
         self._c = coordinator
+        self._package_lock = asyncio.Lock()
 
     def desired_block(self) -> dict[str, Any]:
         """The recorder block the package file should contain."""
@@ -72,7 +74,16 @@ class RecorderSettings:
         }
 
     async def async_sync_package(self) -> bool:
-        """Write the package file if it differs. False when packages are missing."""
+        """Write the package file if it differs. False when packages are missing.
+
+        One write at a time, each with the settings as they are when its turn
+        comes: several renames at once (a device renamed with its entities)
+        must not write over each other.
+        """
+        async with self._package_lock:
+            return await self._async_sync_package()
+
+    async def _async_sync_package(self) -> bool:
         data = self._c.store.data
         desired = self.desired_block()
         if (

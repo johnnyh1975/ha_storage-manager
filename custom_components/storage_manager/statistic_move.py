@@ -35,6 +35,7 @@ from __future__ import annotations
 from difflib import SequenceMatcher
 import importlib
 import logging
+import math
 from pathlib import Path
 import time
 from typing import TYPE_CHECKING, Any
@@ -216,11 +217,15 @@ def plan(
         result["blocked"] = "target"
     if result["blocked"] is None and old["written"] is not None and old["written"] > now - QUIET:
         result["blocked"] = "recent"
-    # a meter whose successor has no 5-minute row of its own: one carries the old total on
+    # a meter whose successor has no 5-minute row of its own: one carries the total on,
+    # the successor's newest (raised) sum when it has hours of its own, else the old one
+    carried = _newest_sum(session, int(old_meta["id"]))
+    if new_meta is not None and result["new"]["rows"]:
+        carried = _newest_sum(session, int(new_meta["id"])) + float(result["adjustment"])
     result["continuity"] = (
         {
             "start": now_split[SHORT] - CONTINUITY_BACK,
-            "sum": _newest_sum(session, int(old_meta["id"])),
+            "sum": carried,
             "state": (target or {}).get("reading"),
             "last_reset_ts": (target or {}).get("last_reset_ts"),
         }
@@ -249,12 +254,23 @@ def _insert_continuity(session: Session, metadata_id: int, row: dict[str, Any], 
 
 
 def move(
-    session: Session, old_id: str, new_id: str, now: float, target: dict[str, Any] | None
+    session: Session,
+    old_id: str,
+    new_id: str,
+    now: float,
+    target: dict[str, Any] | None,
+    expect: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Do the move (on the recorder thread); the plan it followed."""
+    """Do the move (on the recorder thread); the plan it followed.
+
+    The plan is made again here, in the same transaction as the writes: when
+    it no longer is what was confirmed (``expect``), nothing is written.
+    """
     done = plan(session, old_id, new_id, now, target)
     if done["blocked"]:
         raise HomeAssistantError(f"move_{done['blocked']}")
+    if expect is not None and not _as_expected(done, expect):
+        raise HomeAssistantError("move_changed")
     old_meta = _meta(session, old_id)
     assert old_meta is not None  # noqa: S101 - plan() found it in the same session
     done["meta"] = {k: v for k, v in old_meta.items() if k != "id"}
@@ -319,7 +335,11 @@ def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
     old_meta = _meta(session, moved["statistic_id"])
     assert old_meta is not None  # noqa: S101 - inserted just now
     back: dict[str, Any] = {}
+    # what the successor's sums carry of the old meter: the raise of a merge, or else
+    # the total the continuity row handed on (rows compiled since continue from it)
     adjustment = float(moved.get("adjustment") or 0.0)
+    if not adjustment and (row := moved.get("continuity")) is not None:
+        adjustment = float(row.get("sum") or 0.0)
     for table in TABLES:
         split = moved["split"][table]
         rows = session.execute(
@@ -367,6 +387,23 @@ def forget_latest_rows(hass: HomeAssistant, session: Session, metadata_ids: list
 
 def _similar(a: str, b: str) -> float:
     return SequenceMatcher(None, a.split(".", 1)[-1], b.split(".", 1)[-1]).ratio()
+
+
+def _as_expected(done: dict[str, Any], expect: dict[str, Any]) -> bool:
+    """Whether a plan still is the one confirmed: same mode, same raise of the sums."""
+    try:
+        wanted = float(expect.get("adjustment") or 0)
+    except TypeError, ValueError:
+        return False
+    return (
+        math.isfinite(wanted)
+        and expect.get("mode") == done["mode"]
+        and abs(wanted - float(done["adjustment"])) <= 1e-6
+    )
+
+
+# reasons a move does not run; raised as "move_<reason>" inside the recorder job
+BLOCK_REASONS = ("same", "missing", "unit", "kind", "overlap", "target", "recent", "changed")
 
 
 def _own_error(err: HomeAssistantError) -> HomeAssistantError:
@@ -442,10 +479,7 @@ class StatisticMove:
             preview["energy"] = False
         if dry_run or preview["blocked"]:
             return preview
-        if expect is not None and (
-            expect.get("mode") != preview["mode"]
-            or abs(float(expect.get("adjustment") or 0) - float(preview["adjustment"])) > 1e-6
-        ):
+        if expect is not None and not _as_expected(preview, expect):
             return {**preview, "blocked": "changed"}
         schema = await self._c.async_schema()
         if not schema["ok"]:
@@ -468,7 +502,7 @@ class StatisticMove:
 
                 def job(instance: Any) -> None:
                     def write(session: Session) -> dict[str, Any]:
-                        done = move(session, statistic_id, target, time.time(), facts)
+                        done = move(session, statistic_id, target, time.time(), facts, expect)
                         forget_latest_rows(
                             instance.hass,
                             session,
@@ -487,6 +521,10 @@ class StatisticMove:
                     if undo_info is not None:
                         path = undo.path_for(hass.config.config_dir, undo_info["id"])
                         await hass.async_add_executor_job(Path.unlink, path, True)
+                    own = str(_own_error(err))
+                    if own.startswith("move_") and own[5:] in BLOCK_REASONS:
+                        # changed while the backup ran: what was confirmed does not hold
+                        return {**preview, "blocked": own[5:]}
                     raise _own_error(err) from None
             finally:
                 self._c.set_busy(None)
@@ -509,7 +547,7 @@ class StatisticMove:
         if undo_info is not None:
             details["undo"] = undo_info
         elif safety_result.get("backup"):
-            details["backup"] = safety_result["backup"]
+            details["backup"] = safety_result["backup"]["name"]
         self._c.store.log(ACTION, 0, details)
         self._c.schedule_reanalysis()
         await self._c.async_refresh()

@@ -7,13 +7,15 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.storage_manager.const import DOMAIN, HISTORY_MAX, PACKAGE_FILE
-from custom_components.storage_manager.store import ManagerData
+from custom_components.storage_manager.store import ManagerData, ManagerStore
 
 from .conftest import setup_entry
 from .helpers import _ws
@@ -131,3 +133,16 @@ async def test_activity_keeps_entries_undo_can_still_revert(
     assert len(full["result"]["history"]) == HISTORY_MAX + 1
     assert full["result"]["undo_available"] == ["old-undo"]
     assert len(overview["result"]["history"]) == 21
+
+
+def test_the_activity_shows_an_entry_once_after_a_restart() -> None:
+    """After loading, history and undo_meta hold separate copies of one entry: shown once."""
+    entry = {
+        "time": dt_util.utcnow().isoformat(),
+        "action": "cleanup",
+        "freed_bytes": 1,
+        "details": {"undo": {"id": "u1"}},
+    }
+    data = ManagerData.from_dict({"history": [dict(entry)], "undo_meta": {"u1": dict(entry)}})
+    store = SimpleNamespace(data=data)
+    assert len(ManagerStore.recent(store, 20, ["u1"])) == 1  # type: ignore[arg-type]

@@ -23,14 +23,15 @@ pytestmark = pytest.mark.usefixtures("prepared_hass")
 
 MODULE = "homeassistant.components.recorder.database_usage"
 REPORT = {
+    "tables": [{"table": "states", "bytes": 4010}],
     "entities": [
         {"entity_id": "sensor.big", "states": 40, "states_bytes": 3000, "attributes_bytes": 1000},
         {"entity_id": None, "states": 2, "states_bytes": 10, "attributes_bytes": None},
-    ]
+    ],
 }
 
 
-def _module(cache: object) -> ModuleType:
+def _module(_cache: object) -> ModuleType:
     module = ModuleType(MODULE)
     module.DATA_DATABASE_USAGE = "recorder_database_usage"  # type: ignore[attr-defined]
     return module
@@ -49,7 +50,8 @@ async def test_sizes_from_the_report_before_the_first_analysis(hass: HomeAssista
     """Until the own analysis ran, the recorder's sizes fill the entity list."""
     coordinator = (await setup_entry(hass)).runtime_data
     coordinator.store.data.analysis = None
-    cache = SimpleNamespace(async_refresh=AsyncMock(return_value=REPORT))
+    # the report Home Assistant keeps; a page load never starts a scan of its own
+    cache = SimpleNamespace(usage=REPORT, async_refresh=AsyncMock(return_value=REPORT))
     hass.data["recorder_database_usage"] = cache
     hass.states.async_set("sensor.big", "1")
     with patch.dict(sys.modules, {MODULE: _module(cache)}):
@@ -59,14 +61,44 @@ async def test_sizes_from_the_report_before_the_first_analysis(hass: HomeAssista
     assert listing["size_source"] == "recorder"
     row = next(r for r in listing["rows"] if r["entity_id"] == "sensor.big")
     assert row["est_bytes"] == 4000
+    cache.async_refresh.assert_not_awaited()
+    # no report kept, or one without table sizes: no figures, and no scan
+    for usage in (None, {**REPORT, "tables": None}):
+        cache.usage = usage
+        with patch.dict(sys.modules, {MODULE: _module(cache)}):
+            assert await recorder_usage.async_entity_sizes(hass) is None
+    cache.async_refresh.assert_not_awaited()
 
 
 async def test_a_failing_report_is_no_error(hass: HomeAssistant) -> None:
-    """An internal API that fails leaves the sizes to the own analysis."""
-    cache = SimpleNamespace(async_refresh=AsyncMock(side_effect=RuntimeError("x")))
+    """An internal API that fails leaves the sizes to the own analysis, tried once an hour."""
+    cache = SimpleNamespace(usage=None, async_refresh=AsyncMock(side_effect=RuntimeError("x")))
     hass.data["recorder_database_usage"] = cache
     with patch.dict(sys.modules, {MODULE: _module(cache)}):
+        for _ in range(3):
+            assert await recorder_usage.async_adopt(hass, _own()) is False
+    assert cache.async_refresh.await_count == 1
+
+
+async def test_a_renamed_internal_breaks_no_analysis(hass: HomeAssistant) -> None:
+    """Home Assistant renaming its internals leaves the own analysis as it is."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    module = ModuleType(MODULE)  # no DATA_DATABASE_USAGE
+    with (
+        patch.dict(sys.modules, {MODULE: module}),
+        patch.object(database, "async_analyze", AsyncMock(return_value=_own())),
+        patch.object(database, "async_database_size", AsyncMock(return_value=None)),
+    ):
         assert await recorder_usage.async_entity_sizes(hass) is None
+        await coordinator.async_run_analysis()
+    assert coordinator.store.data.analysis["entities"]["sensor.own"]["est_bytes"] == 30
+    with (
+        patch.object(recorder_usage, "async_adopt", AsyncMock(side_effect=KeyError("x"))),
+        patch.object(database, "async_analyze", AsyncMock(return_value=_own())),
+        patch.object(database, "async_database_size", AsyncMock(return_value=None)),
+    ):
+        await coordinator.async_run_analysis()
+    assert coordinator.store.data.analysis["entities"]["sensor.big"]["est_bytes"] == 150
 
 
 FULL = {

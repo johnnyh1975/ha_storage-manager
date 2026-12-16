@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import logging
 from pathlib import Path
 import re
+import secrets
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -170,9 +171,13 @@ def write_package(info: PackagesInfo, block: dict[str, Any]) -> None:
             info.file.unlink()
         return
     info.directory.mkdir(parents=True, exist_ok=True)
-    tmp = info.file.with_suffix(".tmp")
-    tmp.write_text(render_package(block, info.mode), encoding="utf-8")
-    tmp.replace(info.file)
+    # a name of its own per write: a second writer never finds its file taken away
+    tmp = info.file.with_suffix(f".{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(render_package(block, info.mode), encoding="utf-8")
+        tmp.replace(info.file)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def read_package(info: PackagesInfo) -> dict[str, Any]:

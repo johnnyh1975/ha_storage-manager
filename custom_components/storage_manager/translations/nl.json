@@ -33,11 +33,11 @@
         "data_description": {
           "low_space_percent": "Maakt een reparatiemelding aan als de vrije ruimte onder dit aandeel zakt.",
           "forecast_warning_days": "Dagen tot de schijf vol is volgens de groeitrend.",
-          "backup_rotation": "Lokale back-upkopieën buiten het dag-/week-/maandschema verwijderen: elke nacht met het nachtelijke onderhoud (staat in de activiteit) en bij het opruimen. De enige kopie van een back-up blijft zolang een kopie buiten het apparaat vereist is.",
+          "backup_rotation": "Lokale back-upkopieën buiten het dag-/week-/maandschema verwijderen: elke nacht met het nachtelijke onderhoud (staat in de activiteit) en bij het opruimen. De enige kopie van een back-up blijft zolang een kopie buiten het apparaat vereist is. Heeft het nachtelijke onderhoud (of de actie) nodig; zonder wordt alleen bij het opruimen uitgedund.",
           "require_offsite": "Bewaart een lokale kopie tenzij dezelfde back-up op een andere locatie bestaat (NAS, cloud).",
           "backup_before_delete": "Voordat geschiedenis of statistieken worden verwijderd, wordt een back-up van Home Assistant met de database gemaakt en gecontroleerd. Een back-up met de database van de laatste zes uur wordt hergebruikt.",
-          "targeted_backup": "Voor de geschiedenis van verwijderde entiteiten, statistieken, dode entiteiten en gebeurtenissen worden alleen de verwijderde rijen bewaard, en de activiteit biedt Ongedaan maken. Als dat niet kan (te veel rijen, te weinig ruimte), wordt zoals voorheen de volledige back-up gemaakt. Alle geschiedenis ouder dan de bewaartermijn in één keer verwijderen gebruikt altijd de volledige back-up.",
-          "nightly_run": "Past elke nacht de bewaarniveaus en de limieten voor langetermijnstatistieken toe. Zet het uit om de actie storage_manager.run_nightly vanuit je eigen automatisering te starten.",
+          "targeted_backup": "Vóór een verwijdering in de database (geschiedenis van verwijderde entiteiten, statistieken, dode entiteiten, gebeurtenissen, gewijzigde bewaartermijn, regels per apparaat, integratie en gebeurtenistype, overgezette statistieken) worden alleen de rijen bewaard die gaan, en de activiteit biedt tot 14 dagen Ongedaan maken. Als dat niet kan (te veel rijen, te weinig ruimte), wordt zoals voorheen de volledige back-up gemaakt. Alle geschiedenis ouder dan de bewaartermijn in één keer verwijderen (de eigen opschoning van Home Assistant) bewaart niets en heeft geen Ongedaan maken; de nachtelijke runs die regels handhaven ook niet.",
+          "nightly_run": "Past elke nacht de bewaartermijn (per entiteit, apparaat, integratie en gebeurtenistype) en de grenzen van de langetermijnstatistieken toe, en dunt lokale back-ups uit als dat aan staat. Zet het uit om de actie storage_manager.run_nightly vanuit je eigen automatisering te starten; zonder een van beide werken ze alleen als je ze wijzigt.",
           "extra_folders": "Absolute paden van mappen die de mapverkenner ook mag scannen, bijvoorbeeld een gekoppelde schijf. Alleen-lezen: er wordt niets in gewijzigd of verwijderd. Systeemmappen zoals /proc zijn niet toegestaan."
         }
       }
@@ -86,13 +86,13 @@
     },
     "button": {
       "safe_cleanup": {
-        "name": "Veilige opruiming"
+        "name": "Veilig opruimen"
       },
       "analyze_database": {
         "name": "Database analyseren"
       },
       "repack_database": {
-        "name": "Database herverpakken"
+        "name": "Databasebestand verkleinen"
       }
     }
   },
@@ -102,7 +102,7 @@
       "fix_flow": {
         "step": {
           "confirm": {
-            "title": "Veilige opruiming",
+            "title": "Veilig opruimen",
             "description": "{free} vrij ({percent} % van de schijf).\n\nDit verwijdert lokale back-upkopieën buiten je rotatie ({backups}) en bestanden die opnieuw worden aangemaakt, zoals caches en oude logboeken ({files}).\n\nOpen voor de database het [Storage Manager-paneel]({panel})."
           }
         },
@@ -117,7 +117,7 @@
       "fix_flow": {
         "step": {
           "confirm": {
-            "title": "Veilige opruiming",
+            "title": "Veilig opruimen",
             "description": "{free} vrij ({percent} % van de schijf).\n\nDit verwijdert lokale back-upkopieën buiten je rotatie ({backups}) en bestanden die opnieuw worden aangemaakt ({files}).\n\nOpen voor de database het [Storage Manager-paneel]({panel})."
           }
         },
@@ -192,8 +192,10 @@
         "files": "Caches en oude logboeken",
         "orphans": "Geschiedenis van verwijderde entiteiten",
         "statistics": "Statistieken van verwijderde entiteiten",
-        "purge": "Oude geschiedenis nu opschonen",
-        "repack": "Database herverpakken",
+        "purge": "Geschiedenis ouder dan de bewaartermijn nu verwijderen",
+        "unused_statistics": "Statistieken die niemand nodig heeft",
+        "events": "Gebeurtenissen van uitgesloten typen",
+        "repack": "Databasebestand verkleinen",
         "docker": "Ongebruikte Docker-images (Supervisor)"
       }
     },
@@ -224,7 +226,7 @@
     },
     "run_nightly": {
       "name": "Nachtelijk onderhoud uitvoeren",
-      "description": "Past nu de bewaarniveaus en de limieten voor langetermijnstatistieken toe, zoals de nachtelijke run. Vuurt storage_manager_nightly_run af als het klaar is."
+      "description": "Past nu de bewaartermijn (per entiteit, apparaat, integratie en gebeurtenistype), de grenzen van de langetermijnstatistieken en, als dat aan staat, het uitdunnen van lokale back-ups toe, zoals de nachtelijke run. Vuurt daarna storage_manager_nightly_run af."
     },
     "analyze_database": {
       "name": "Database analyseren",
@@ -243,8 +245,8 @@
           "description": "Hoe lang de geschiedenis wordt bewaard."
         },
         "purge_now": {
-          "name": "Nu opschonen",
-          "description": "Oudere geschiedenis meteen verwijderen in plaats van bij de volgende geplande run."
+          "name": "Nu verwijderen",
+          "description": "Oudere geschiedenis meteen verwijderen, na de veiligheidsstappen en met Ongedaan maken, in plaats van bij de volgende geplande run."
         }
       }
     }

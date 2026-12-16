@@ -28,7 +28,7 @@ from custom_components.storage_manager import safety as safety_mod
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
-from .helpers import _ws
+from .helpers import Q_STATES, _query, _ws
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -174,7 +174,8 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
         result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "1"})
     assert result["blocked"] == {"reason": "backup_failed", "detail": "agent down"}
     purge.assert_not_awaited()
-    assert coordinator.store.data.retention == {"sensor.a": "1"}
+    # nothing changed: a saved tier would be purged later by the nightly run, without the backup
+    assert coordinator.store.data.retention == {}
     assert coordinator.store.data.history[-1]["details"]["blocked"] == "backup_failed"
 
     backup = {"name": "Safety", "backup_id": "s"}
@@ -313,3 +314,35 @@ async def test_apply_while_a_cleanup_runs_changes_nothing(hass: HomeAssistant) -
         with pytest.raises(HomeAssistantError, match="Another cleanup"):
             await coordinator.async_apply_recorder_changes(retention={"sensor.a": "1"})
     assert "sensor.a" not in coordinator.store.data.retention
+
+
+async def test_the_action_says_when_a_safety_step_stopped_it(hass: HomeAssistant) -> None:
+    """An automation must not take a stopped change for done: the action raises."""
+    entry = await setup_entry(hass, {"backup_before_delete": True, "targeted_backup": False})
+    coordinator = entry.runtime_data
+    with (
+        patch.object(
+            safety_mod, "async_run", AsyncMock(side_effect=safety.SafetyError("no_space", "1"))
+        ),
+        pytest.raises(HomeAssistantError, match="no_space"),
+    ):
+        await hass.services.async_call(
+            DOMAIN, "set_retention", {"entity_id": ["sensor.a"], "tier": "1"}, blocking=True
+        )
+    assert coordinator.store.data.retention == {}
+
+
+async def test_an_entity_both_excluded_and_tiered_is_saved_whole(hass: HomeAssistant) -> None:
+    """The shortest keep wins in the targeted backup: what goes is all saved."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    for value in ("1", "2", "3"):
+        hass.states.async_set("sensor.both", value)
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    res = await coordinator.async_apply_recorder_changes(
+        retention={"sensor.both": "7"}, excluded={"sensor.both": True}
+    )
+    await async_wait_recording_done(hass)
+    await coordinator.async_undo(res["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert len(await _query(hass, Q_STATES, "sensor.both")) == 3

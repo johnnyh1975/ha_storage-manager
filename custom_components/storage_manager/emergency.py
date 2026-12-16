@@ -130,13 +130,9 @@ class Emergency:
     def _backups_before_changes(self) -> frozenset[str]:
         """Backups the safety chain made before a change within the Undo window."""
         since = dt_util.utcnow().timestamp() - undo.KEEP_DAYS * 86400
-        names: set[str] = set()
-        for entry in self._c.store.data.history:
-            name = (entry.get("details") or {}).get("backup")
-            when = dt_util.parse_datetime(str(entry.get("time") or ""))
-            if isinstance(name, str) and when is not None and when.timestamp() >= since:
-                names.add(name)
-        return frozenset(names)
+        return frozenset(
+            name for name, when in self._c.store.data.change_backups.items() if when >= since
+        )
 
     def _database_damaged(self) -> bool:
         """The last integrity check found damage: older backups may be the healthy copy."""

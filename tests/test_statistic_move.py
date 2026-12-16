@@ -177,14 +177,38 @@ async def test_rename_runs_the_meter_on_and_undo_gives_it_back(hass: HomeAssista
     await async_wait_recording_done(hass)
     assert back["added"]["statistics"] == 4
     assert _sums(await _rows(hass, OLD)) == [10.0, 11.0, 12.0, 13.0]
-    # the added row is gone; what the successor compiled since stays its own
-    assert _sums(await _rows(hass, NEW, "statistics_short_term")) == [pytest.approx(15.0)]
+    # the added row is gone; what the successor compiled since stays its own, without the
+    # old total it carried on (else the energy dashboard shows the whole old total as use)
+    assert _sums(await _rows(hass, NEW, "statistics_short_term")) == [pytest.approx(2.0)]
     # the recorder's cache of newest rows was refreshed: the next run works for everyone
     _sensor(hass, "4")
     await async_wait_recording_done(hass)
     do_adhoc_statistics(hass, start=_period() + timedelta(minutes=5))
     await async_wait_recording_done(hass)
-    assert _sums(await _rows(hass, NEW, "statistics_short_term"))[-1] == pytest.approx(16.0)
+    assert _sums(await _rows(hass, NEW, "statistics_short_term"))[-1] == pytest.approx(3.0)
+
+
+async def test_merge_into_hours_without_5_minute_rows_carries_the_raised_total(
+    hass: HomeAssistant,
+) -> None:
+    """A successor with hours of its own but no 5-minute rows: the sum runs on, no drop."""
+    await async_setup_component(hass, "sensor", {})
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(0, 3), 500.0)
+    await _import(hass, NEW, range(5, 8), 50.0)
+    _sensor(hass, "1")
+    preview = await coordinator.async_move_statistic(OLD, NEW, dry_run=True)
+    assert preview["adjustment"] == 502.0
+    assert preview["continuity"]["sum"] == 554.0
+    await coordinator.async_move_statistic(OLD, NEW)
+    await async_wait_recording_done(hass)
+    assert _sums(await _rows(hass, NEW))[-1] == 554.0
+    _sensor(hass, "3")
+    await async_wait_recording_done(hass)
+    do_adhoc_statistics(hass, start=_period())
+    await async_wait_recording_done(hass)
+    assert _sums(await _rows(hass, NEW, "statistics_short_term"))[-1] == pytest.approx(556.0)
 
 
 async def test_merge_raises_the_new_sums_by_the_newest_old_total(hass: HomeAssistant) -> None:
@@ -382,11 +406,21 @@ async def test_a_failing_write_keeps_nothing(hass: HomeAssistant) -> None:
         real_move(session, *args)
         raise HomeAssistantError("move_overlap")
 
-    with patch.object(statistic_move, "move", failing), pytest.raises(HomeAssistantError) as err:
-        await coordinator.async_move_statistic(OLD, NEW)
-    assert str(err.value) == "move_overlap"
+    with patch.object(statistic_move, "move", failing):
+        res = await coordinator.async_move_statistic(OLD, NEW)
+    # a reason the move does not run comes back as blocked, as from the preview
+    assert res["blocked"] == "overlap"
     assert len(await _rows(hass, OLD)) == 2
     assert not list(undo.undo_dir(hass.config.config_dir).glob(f"*{undo.SUFFIX}"))
+
+    def broken(session, *args):
+        real_move(session, *args)
+        raise HomeAssistantError("move_unexpected")
+
+    with patch.object(statistic_move, "move", broken), pytest.raises(HomeAssistantError) as err:
+        await coordinator.async_move_statistic(OLD, NEW)
+    assert str(err.value) == "move_unexpected"
+    assert len(await _rows(hass, OLD)) == 2
 
 
 async def test_undo_refused_when_the_statistics_changed(hass: HomeAssistant) -> None:
@@ -456,3 +490,44 @@ async def test_websocket(hass: HomeAssistant, hass_ws_client) -> None:
         },
     )
     assert done["result"]["done"] is True
+
+
+async def test_what_was_confirmed_is_checked_again_in_the_write(hass: HomeAssistant) -> None:
+    """A successor compiled its first hour while the backup ran: the confirmed rename would
+    now be a merge, so nothing is written. Odd numbers do not pass the check either."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(2), 1.0)
+    _sensor(hass)
+    expect = {"mode": "rename", "adjustment": 0}
+    real = statistic_move.plan
+    original_move = statistic_move.move
+
+    def move(session, *args):  # noqa: ANN001, ANN202 - the plan inside the write differs
+        def merge(*a):  # noqa: ANN002, ANN202
+            return {**real(*a), "mode": "merge"}
+
+        with patch.object(statistic_move, "plan", merge):
+            return original_move(session, *args)
+
+    with patch.object(statistic_move, "move", move):
+        res = await coordinator.async_move_statistic(OLD, NEW, expect=expect)
+    assert res["blocked"] == "changed"
+    assert len(await _rows(hass, OLD)) == 2
+    nan = await coordinator.async_move_statistic(
+        OLD, NEW, expect={"mode": "rename", "adjustment": float("nan")}
+    )
+    assert nan["blocked"] == "changed"
+
+
+async def test_the_backup_before_a_move_is_held_by_the_rotation(hass: HomeAssistant) -> None:
+    """Without the targeted backup the full one is the way back: logged by name, held."""
+    entry = await setup_entry(hass, {"targeted_backup": False, "backup_before_delete": True})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(2), 1.0)
+    _sensor(hass)
+    backup = {"backup_id": "b1", "name": "Before move"}
+    with patch.object(safety, "async_run", AsyncMock(return_value={"backup": backup})):
+        await coordinator.async_move_statistic(OLD, NEW)
+    assert coordinator.store.data.history[-1]["details"]["backup"] == "Before move"
+    assert "Before move" in coordinator.store.data.change_backups

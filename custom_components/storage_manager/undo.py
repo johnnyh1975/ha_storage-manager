@@ -194,9 +194,16 @@ def new_id() -> str:
 
 
 def prune(
-    config_dir: str, *, keep_days: int = KEEP_DAYS, max_bytes: int = MAX_TOTAL_BYTES
+    config_dir: str,
+    *,
+    keep_days: int = KEEP_DAYS,
+    max_bytes: int = MAX_TOTAL_BYTES,
+    keep: str | None = None,
 ) -> list[str]:
-    """Delete files older than ``keep_days`` and the oldest beyond ``max_bytes`` (blocking)."""
+    """Delete files older than ``keep_days`` and the oldest beyond ``max_bytes`` (blocking).
+
+    ``keep`` names the file just written: it stays, and counts first.
+    """
     folder = undo_dir(config_dir)
     if not folder.is_dir():
         return []
@@ -208,12 +215,13 @@ def prune(
             continue
         if S_ISREG(info.st_mode):
             files.append((path, info.st_mtime, info.st_size))
-    files.sort(key=lambda item: item[1], reverse=True)
+    files.sort(key=lambda item: (item[0].name != f"{keep}{SUFFIX}", -item[1]))
     removed: list[str] = []
     limit = time.time() - keep_days * 86400
     total = 0
     for path, mtime, size in files:
-        if mtime < limit or total + size > max_bytes:
+        own = keep is not None and path.name == f"{keep}{SUFFIX}"
+        if not own and (mtime < limit or total + size > max_bytes):
             path.unlink(missing_ok=True)
             removed.append(path.name[: -len(SUFFIX)])
             continue
@@ -395,7 +403,8 @@ def export(session: Session, path: Path, spec: Spec) -> dict[str, Any]:
                 select(sm).where(sm.c.statistic_id.in_(spec.statistics[i : i + 500]))
             ).mappings():
                 meta_id = int(smeta["id"])
-                put(out, {"t": "smeta", "id": meta_id, "r": _row(smeta, ("id",))})
+                # "gone": the change deletes the statistic itself, with its metadata
+                put(out, {"t": "smeta", "id": meta_id, "gone": True, "r": _row(smeta, ("id",))})
                 for kind, table in (("stat", Statistics), ("stst", StatisticsShortTerm)):
                     t = table.__table__
                     for stat in _paged(session, t, t.c.id, t.c.metadata_id == meta_id):
@@ -617,6 +626,8 @@ class _Batch:
         self.added = 0
         self.skipped = 0
         self.chunks = 0
+        # stamps this restore inserted: rows of the file that share a time are no duplicate
+        self.ours: dict[int, set[float]] = {}
 
     def add(self, values: dict[str, Any]) -> None:
         self.pending.append(values)
@@ -638,13 +649,16 @@ class _Batch:
                 if stamps
                 else set()
             )
+            # only rows that were there before the restore count as already back
+            ours = self.ours.setdefault(key, set())
+            before = have - ours
             for r in rows:
                 stamp = r.get(self.ts)
-                if stamp is not None and float(stamp) in have:
+                if stamp is not None and float(stamp) in before:
                     self.skipped += 1
                     continue
                 if stamp is not None:
-                    have.add(float(stamp))
+                    ours.add(float(stamp))
                 fresh.append(r)
         if fresh:
             self.session.execute(self.table.__table__.insert(), fresh)
@@ -655,16 +669,20 @@ class _Batch:
             self.session.commit()
 
 
-def follow(renames: dict[str, str] | None, name: str) -> str:
-    """The id an entity (or its statistic) has now, after renames since the backup."""
-    seen: set[str] = set()
-    while renames and name in renames and name not in seen:
-        seen.add(name)
-        name = renames[name]
+def follow(renames: list[list[Any]] | None, name: str, since: float = 0.0) -> str:
+    """The id an entity (or its statistic) has now, after the renames since ``since``.
+
+    ``renames`` holds [old, new, time] in the order they happened. Only a
+    rename after the file was written moves its rows: an id that was given to
+    another entity before that still means the entity the file saved.
+    """
+    for old, new, when in renames or []:
+        if float(when) > since and old == name:
+            name = str(new)
     return name
 
 
-def restore(session: Session, path: Path, renames: dict[str, str] | None = None) -> dict[str, Any]:
+def restore(session: Session, path: Path, renames: list[list[Any]] | None = None) -> dict[str, Any]:
     """Bring the rows of ``path`` back (blocking, on the recorder thread).
 
     ``renames`` (old id -> new id) puts the rows of an entity renamed since
@@ -672,21 +690,23 @@ def restore(session: Session, path: Path, renames: dict[str, str] | None = None)
     """
     if not AVAILABLE:  # pragma: no cover - recorder internals changed
         raise UndoError("unavailable")
-    _header, _rows, columns = read_header(path)
+    header, _rows, columns = read_header(path)
+    since = float(header.get("created") or 0)
     missing = missing_columns(columns)
     if missing:
         raise UndoError("schema", ", ".join(missing))
 
     meta: dict[int, int] = {}
     attrs: dict[int, int] = {}
-    smeta: dict[int, int] = {}
+    smeta: dict[int, int | None] = {}
+    recreated: list[str] = []
     etypes: dict[int, int] = {}
     edata: dict[int, int] = {}
     # pass 1: lookup rows
     for line in _lines(path):
         kind = line.get("t")
         if kind == "meta":
-            entity_id = follow(renames, line["entity_id"])
+            entity_id = follow(renames, line["entity_id"], since)
             meta[int(line["id"])] = _lookup(
                 session, StatesMeta, StatesMeta.metadata_id, {"entity_id": entity_id}
             ) or _insert_one(session, StatesMeta, {"entity_id": entity_id})
@@ -702,10 +722,18 @@ def restore(session: Session, path: Path, renames: dict[str, str] | None = None)
             values = _columns(StatisticsMeta, line["r"], columns.get("smeta", set()))
             if values.get("source") == "recorder":
                 # Home Assistant renames an entity's statistic with the entity
-                values["statistic_id"] = follow(renames, str(values["statistic_id"]))
-            smeta[int(line["id"])] = _lookup(
+                values["statistic_id"] = follow(renames, str(values["statistic_id"]), since)
+            found = _lookup(
                 session, StatisticsMeta, StatisticsMeta.id, {"statistic_id": values["statistic_id"]}
-            ) or _insert_one(session, StatisticsMeta, values)
+            )
+            if found is not None and line.get("gone"):
+                # deleted with the change, so it exists again only because its
+                # integration created it anew: the old rows would run ahead of a
+                # new sum (or carry another unit); they stay in the file
+                smeta[int(line["id"])] = None
+                recreated.append(str(values["statistic_id"]))
+            else:
+                smeta[int(line["id"])] = found or _insert_one(session, StatisticsMeta, values)
         elif kind == "etype":
             event_type = line["event_type"]
             etypes[int(line["id"])] = _lookup(
@@ -726,6 +754,7 @@ def restore(session: Session, path: Path, renames: dict[str, str] | None = None)
     stats = _Batch(session, Statistics, "metadata_id", "start_ts")
     short = _Batch(session, StatisticsShortTerm, "metadata_id", "start_ts")
     events = _Batch(session, Events, "event_type_id", "time_fired_ts")
+    skipped_recreated = 0
     for line in _lines(path):
         kind = line.get("t")
         if kind == "state":
@@ -740,7 +769,11 @@ def restore(session: Session, path: Path, renames: dict[str, str] | None = None)
         elif kind in ("stat", "stst"):
             table = Statistics if kind == "stat" else StatisticsShortTerm
             values = _columns(table, line["r"], columns.get(kind, set()), ("id",))
-            values["metadata_id"] = smeta[int(line["m"])]
+            metadata_id = smeta[int(line["m"])]
+            if metadata_id is None:
+                skipped_recreated += 1
+                continue
+            values["metadata_id"] = metadata_id
             (stats if kind == "stat" else short).add(values)
         elif kind == "event":
             values = _columns(Events, line["r"], columns.get("event", set()), ("event_id",))
@@ -758,9 +791,11 @@ def restore(session: Session, path: Path, renames: dict[str, str] | None = None)
         },
         "skipped": {
             "states": states.skipped,
-            "statistics": stats.skipped + short.skipped,
+            "statistics": stats.skipped + short.skipped + skipped_recreated,
             "events": events.skipped,
         },
+        # statistics Home Assistant created anew since: their old rows stay in the file
+        "recreated": sorted(set(recreated)),
     }
 
 

@@ -15,6 +15,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -89,31 +90,26 @@ class EventRetention:
             return preview
         rules = self._c.store.data.event_retention
         previous = rules.get(event_type)
-        purge: dict[str, Any] = {"rows": 0, "undo": None, "backup": None}
-        if preview["rows"]:
-            purge = await self._async_delete_now(event_type, int(days or 0), preview["bytes"])
-            if purge.get("blocked"):
-                return {**preview, "blocked": purge["blocked"], "event_retention": self.rules()}
-        if days is None:
-            rules.pop(event_type, None)
-        else:
-            rules[event_type] = days
-        if previous != days:
-            details: dict[str, Any] = {
-                "event_type": event_type,
-                "days": days,
-                "previous": previous,
-                "rows": purge["rows"],
-            }
-            if purge.get("undo"):
-                details["undo"] = purge["undo"]
-                details["revert"] = {"event_retention": {event_type: [previous, days]}}
-            if purge.get("backup"):
-                details["backup"] = purge["backup"]["name"]
-            self._c.store.log("event_retention", preview["bytes"] if purge["rows"] else 0, details)
-        self._c.store.schedule_save()
-        if purge["rows"]:
-            self._c.schedule_reanalysis()
+
+        def save() -> None:
+            if days is None:
+                rules.pop(event_type, None)
+            else:
+                rules[event_type] = days
+            self._c.store.schedule_save()
+
+        details: dict[str, Any] = {"event_type": event_type, "days": days, "previous": previous}
+        if not preview["rows"]:
+            save()
+            if previous != days:
+                self._c.store.log("event_retention", 0, {**details, "rows": 0})
+            return {**preview, "blocked": None, "undo": None, "event_retention": self.rules()}
+        purge = await self._async_delete_now(
+            event_type, int(days or 0), preview["bytes"], save, details
+        )
+        if purge.get("blocked"):
+            return {**preview, "blocked": purge["blocked"], "event_retention": self.rules()}
+        self._c.schedule_reanalysis()
         return {
             **preview,
             "blocked": None,
@@ -121,12 +117,32 @@ class EventRetention:
             "event_retention": self.rules(),
         }
 
-    async def _async_delete_now(self, event_type: str, days: int, estimate: int) -> dict[str, Any]:
-        """Delete what a new rule no longer keeps, after the safety chain."""
+    async def _blocked(self) -> dict[str, str] | None:
+        """Why the own SQL must not run now: a damaged database or an unknown schema."""
+        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+            return {"reason": "corrupt", "detail": ""}
+        if not (await self._c.async_schema())["ok"]:
+            return {"reason": "schema_unknown", "detail": ""}
+        return None
+
+    async def _async_delete_now(
+        self,
+        event_type: str,
+        days: int,
+        estimate: int,
+        save: Callable[[], None],
+        details: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Delete what a new rule no longer keeps, after the safety chain.
+
+        One lock from the chain to the end; the rule is saved only once the
+        chain passed. The activity gets the entry also when the deletion fails,
+        and a restart in the middle keeps the Undo (it is in the running note).
+        """
         if self._c.lock.locked():
             raise HomeAssistantError("Another cleanup is running")
-        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
-            return {"blocked": {"reason": "corrupt", "detail": ""}}
+        if blocked := await self._blocked():
+            return {"blocked": blocked}
         result: dict[str, Any] = {"rows": 0, "undo": None, "backup": None}
         before = time.time() - days * 86400
         async with self._c.lock:
@@ -144,13 +160,30 @@ class EventRetention:
                 return {"blocked": {"reason": err.reason, "detail": err.detail}}
             finally:
                 self._c.set_busy(None)
-            await self._c.store.async_mark_running("event_retention", {"types": 1})
+            save()
+            info = dict(details)
+            if result["undo"]:
+                info["undo"] = result["undo"]
+                info["revert"] = {
+                    "event_retention": {event_type: [details["previous"], details["days"]]}
+                }
+            if result["backup"]:
+                info["backup"] = result["backup"]["name"]
+            await self._c.store.async_mark_running("event_retention", info)
+            failure: BaseException | None = None
             try:
                 result["rows"] = await database.async_delete_events(
                     self._c.hass, [event_type], max_id=max_id, before=before
                 )
+            except BaseException as err:
+                failure = err
+                raise
             finally:
                 await self._c.store.async_clear_running()
+                info["rows"] = result["rows"]
+                if failure is not None:
+                    info["failed"] = str(failure)[:200] or type(failure).__name__
+                self._c.store.log("event_retention", estimate, info)
         return result
 
     async def async_run(self) -> int:
@@ -158,8 +191,8 @@ class EventRetention:
         rules = self._c.store.data.event_retention
         if not rules:
             return 0
-        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
-            _LOGGER.warning("Event retention skipped: the database failed its integrity check")
+        if blocked := await self._blocked():
+            _LOGGER.warning("Event retention skipped: %s", blocked["reason"])
             return 0
         by_days: dict[int, list[str]] = {}
         for event_type, days in rules.items():

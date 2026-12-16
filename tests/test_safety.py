@@ -145,6 +145,16 @@ def test_integrity_check_results(tmp_path: Path) -> None:
     good = _make_db(tmp_path / "good.db", rows=3000)
     assert safety.integrity_check(good) == {"result": "ok", "details": []}
     assert safety.integrity_check(good, timeout=-1)["result"] == safety.RESULT_TIMEOUT
+    # too large for the full check in time: SQLite's quick check decides
+    real = safety._pragma
+
+    def slow_full(path: Path, pragma: str, timeout: float) -> dict[str, Any]:
+        if pragma == "integrity_check":
+            return {"result": safety.RESULT_TIMEOUT, "details": []}
+        return real(path, pragma, timeout)
+
+    with patch.object(safety, "_pragma", slow_full):
+        assert safety.integrity_check(good) == {"result": "ok", "details": [], "quick": True}
     assert safety.integrity_check(tmp_path / "missing.db")["result"] == safety.RESULT_ERROR
 
     bad = tmp_path / "bad.db"
@@ -576,6 +586,34 @@ async def test_integrity_error_blocks(hass: HomeAssistant, tmp_path: Path) -> No
         )
     assert err.value.reason == "integrity_error"
     assert err.value.detail == "locked"
+
+
+async def test_an_integrity_check_out_of_time_blocks_except_in_an_emergency(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    """Neither the full nor the quick check finished: no deletion on a guess, except the
+    emergency path (a full disk puts the database at risk anyway)."""
+    entry = await setup_entry(hass)
+    store = entry.runtime_data.store
+    store.data.integrity = None
+    db = tmp_path / "db.sqlite"
+    db.write_bytes(b"")
+    args = {
+        "path": db,
+        "store": store,
+        "db_size": 0,
+        "live_bytes": 0,
+        "delete_bytes": 0,
+        "disk_free": 1 << 40,
+        "backup": False,
+    }
+    with patch.object(safety, "integrity_check", return_value={"result": "timeout", "details": []}):
+        with pytest.raises(safety.SafetyError) as err:
+            await safety.async_run(hass, **args)
+        assert err.value.reason == "integrity_timeout"
+        store.data.integrity = None
+        result = await safety.async_run(hass, **args, emergency=True)
+    assert result["steps"][-1]["result"] == "timeout"
 
 
 async def test_server_space_is_not_checked_here(hass: HomeAssistant) -> None:

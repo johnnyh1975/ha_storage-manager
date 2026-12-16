@@ -305,13 +305,10 @@ async def test_plan_holds_backups_the_recent_activity_names(hass: HomeAssistant)
     items = [_backup(d) for d in range(0, 30)]
     listing = {"backups": items, "local_total": 0, "agent_errors": []}
     coordinator.store.log("cleanup", 1, {"backup": items[25]["name"]})
-    coordinator.store.data.history.append(
-        {
-            "time": "2020-01-01T00:00:00+00:00",
-            "action": "cleanup",
-            "details": {"backup": items[26]["name"]},
-        }
-    )
+    coordinator.store.data.change_backups[items[26]["name"]] = 1_000_000.0  # long ago
+    # the history rolls over (nightly runs log several entries a night): the hold stays
+    for _ in range(60):
+        coordinator.store.log("retention_run", 0, {"entities": 1})
     plan = {p["backup_id"]: p for p in coordinator.backup_plan(listing)}
     assert plan[items[25]["backup_id"]]["reason"] == "before_change"
     assert plan[items[26]["backup_id"]]["action"] == "delete_local"

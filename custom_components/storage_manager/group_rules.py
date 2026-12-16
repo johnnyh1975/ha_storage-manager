@@ -8,9 +8,11 @@ rule. Usage protection: an entity a dashboard, an automation or a history
 helper (statistics, history_stats, filter) reads for longer than the rule
 keeps stays at the standard; when its use cannot be read, it stays too.
 
-Setting a rule that keeps less than before deletes what it no longer keeps
-right away, after a preview and the safety chain (saved first, Undo in the
-activity); when the chain stops, the rule is not set. After that the
+Any change of a setting is judged by what it does to each entity's effective
+retention (``Settings`` before and after): whatever then keeps less than
+before, also because removing a device rule lets a shorter integration rule
+apply, is deleted right away, after a preview and the safety chain (saved
+first, Undo in the activity); when the chain stops, nothing is changed. After that the
 scheduled retention runs enforce it (nightly, and hourly for "only the last
 hour"), like the tiers per entity. A removed device takes its rule along.
 
@@ -20,6 +22,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -28,7 +31,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from . import undo
-from .const import CONF_TARGETED_BACKUP, RETENTION_TIERS
+from .const import CONF_TARGETED_BACKUP, RETENTION_TIERS, TIER_STANDARD
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -37,6 +40,44 @@ _LOGGER = logging.getLogger(__name__)
 
 DEVICE = "device"
 INTEGRATION = "integration"
+
+
+@dataclass(frozen=True)
+class Settings:
+    """The settings that decide an entity's retention, as stored or as a change would leave them."""
+
+    rules: dict[str, str]
+    retention: dict[str, str]
+    excluded: frozenset[str]
+    optout: frozenset[str]
+
+    def own(self) -> set[str]:
+        """Entities with a setting of their own: no rule reaches them."""
+        return {*self.retention, *self.excluded, *self.optout}
+
+    def with_rule(self, key: str, tier: str | None) -> Settings:
+        rules = dict(self.rules)
+        if tier is None:
+            rules.pop(key, None)
+        else:
+            rules[key] = tier
+        return replace(self, rules=rules)
+
+    def with_entities(self, tiers: dict[str, str], excluded: dict[str, bool]) -> Settings:
+        """As ``Retention.set_tier`` and the exclusions would leave them."""
+        retention = dict(self.retention)
+        optout = set(self.optout)
+        for entity_id, tier in tiers.items():
+            retention.pop(entity_id, None)
+            optout.discard(entity_id)
+            if tier == TIER_STANDARD:
+                optout.add(entity_id)
+            elif tier in RETENTION_TIERS:
+                retention[entity_id] = tier
+        out = set(self.excluded)
+        for entity_id, flag in excluded.items():
+            (out.add if flag else out.discard)(entity_id)
+        return replace(self, retention=retention, excluded=frozenset(out), optout=frozenset(optout))
 
 
 def _split(key: str) -> tuple[str, str]:
@@ -65,18 +106,30 @@ class GroupRules:
             return sorted(e.entity_id for e in er.async_entries_for_device(reg, ref, True))
         return sorted(e.entity_id for e in reg.entities.values() if e.platform == ref)
 
-    def resolve(self, *, own_too: bool = False) -> dict[str, dict[str, str]]:
+    def settings(self) -> Settings:
+        """The settings as stored now."""
+        data = self._c.store.data
+        return Settings(
+            rules=dict(data.group_rules),
+            retention=dict(data.retention),
+            excluded=frozenset(data.excluded),
+            optout=frozenset(data.group_optout),
+        )
+
+    def resolve(
+        self, *, own_too: bool = False, settings: Settings | None = None
+    ) -> dict[str, dict[str, str]]:
         """Entity -> {"tier", "rule"} for entities a rule reaches and nothing more exact does.
 
         An entity's own tier, its exclusion, or "standard" set on purpose
         (``group_optout``) is more exact than any rule. ``own_too`` lists
         those as well: the rule that would apply without their own setting.
         """
-        rules = self._c.store.data.group_rules
+        view = settings or self.settings()
+        rules = view.rules
         if not rules:
             return {}
-        data = self._c.store.data
-        own = set() if own_too else {*data.retention, *data.excluded, *data.group_optout}
+        own = set() if own_too else view.own()
         out: dict[str, dict[str, str]] = {}
         for entry in er.async_get(self._c.hass).entities.values():
             if entry.entity_id in own:
@@ -110,11 +163,40 @@ class GroupRules:
                 protected.add(entity_id)
         return protected
 
-    async def async_enforced(self) -> dict[str, str]:
+    async def async_enforced(self, settings: Settings | None = None) -> dict[str, str]:
         """Entity -> tier the retention runs enforce: protected entities left out."""
-        resolved = {e: r["tier"] for e, r in self.resolve().items()}
+        resolved = {e: r["tier"] for e, r in self.resolve(settings=settings).items()}
         protected = await self._protected(resolved)
         return {e: t for e, t in resolved.items() if e not in protected}
+
+    async def async_shortened(
+        self, after: Settings, entities: set[str] | None = None
+    ) -> dict[int, list[str]]:
+        """Days kept -> entities that keep less after a change than now.
+
+        Effective retention: excluded keeps nothing, then the own tier, then
+        an enforced rule (usage protection applied), else the standard. Only
+        a shortening deletes anything; ``entities`` limits the comparison to
+        those a change can touch (None: every entity a rule reaches).
+        """
+        before = self.settings()
+        before_rules = await self.async_enforced(before)
+        after_rules = await self.async_enforced(after)
+
+        def keep(view: Settings, rules: dict[str, str], entity_id: str) -> int | None:
+            if entity_id in view.excluded:
+                return 0
+            tier = view.retention.get(entity_id) or rules.get(entity_id)
+            return RETENTION_TIERS.get(tier) if tier else None
+
+        scope = entities if entities is not None else {*before_rules, *after_rules}
+        out: dict[int, list[str]] = {}
+        for entity_id in sorted(scope):
+            new = keep(after, after_rules, entity_id)
+            old = keep(before, before_rules, entity_id)
+            if new is not None and (old is None or new < old):
+                out.setdefault(new, []).append(entity_id)
+        return out
 
     def _reached(self, key: str, tier: str | None) -> tuple[list[str], list[str]]:
         """Members a rule would govern, and those with something more exact."""
@@ -148,12 +230,15 @@ class GroupRules:
         if tier is not None:
             protected = await self._protected(dict.fromkeys(governed, tier))
             cut = [e for e in governed if e not in protected]
-        keep = RETENTION_TIERS.get(tier or "", 0)
-        by_tier = {keep: cut} if cut and self._shorter(key, tier) else {}
+        # what keeps less afterwards: also members that fall back to a shorter rule
+        by_tier = await self.async_shortened(
+            self.settings().with_rule(key, tier), set(self.members(key))
+        )
         return {
             "key": key,
             "tier": tier,
             "entities": len(cut),
+            "deletes": sum(len(v) for v in by_tier.values()),
             "own": own,
             "protected": sorted(protected),
             "bytes": self._c.estimate_purge(by_tier) if by_tier else 0,
@@ -168,43 +253,38 @@ class GroupRules:
             ),
         }
 
-    def _shorter(self, key: str, tier: str | None) -> bool:
-        """Whether the rule keeps less than before: only then something is deleted now."""
-        if tier is None:
-            return False
-        previous = self._c.store.data.group_rules.get(key)
-        return previous is None or RETENTION_TIERS[tier] < RETENTION_TIERS[previous]
-
     async def async_set(self, key: str, tier: str | None) -> dict[str, Any]:
-        """Set or remove a rule. A shorter rule deletes what it no longer keeps right away,
-        after the safety chain (saved first, Undo in the activity); when the chain stops,
-        the rule is not set either."""
+        """Set or remove a rule. What keeps less afterwards is deleted right away, after
+        the safety chain (saved first, Undo in the activity); when the chain stops, the
+        rule stays as it was."""
         preview = await self.async_preview(key, tier)
         rules = self._c.store.data.group_rules
         previous = rules.get(key)
         by_tier = {int(k): v for k, v in preview.pop("by_tier").items()}
-        purge: dict[str, Any] = {"blocked": None, "backup": None, "undo": None, "estimate": 0}
-        if by_tier:
-            purge = await self._c.async_purge_now(by_tier)
-            if purge["blocked"]:
-                return {**preview, "blocked": purge["blocked"], "rules": self.rules()}
-        if tier is None:
-            rules.pop(key, None)
-        else:
-            rules[key] = tier
-        if previous != tier:
-            details: dict[str, Any] = {
-                "key": key,
-                "tier": tier,
-                "previous": previous,
-                "entities": preview["entities"],
-            }
-            if purge.get("undo"):
-                details["undo"] = purge["undo"]
-                details["revert"] = {"group_rules": {key: [previous, tier]}}
-            if purge.get("backup"):
-                details["backup"] = purge["backup"]["name"]
-            self._c.store.log("group_rule", int(purge.get("estimate") or 0), details)
+
+        def save() -> None:
+            if tier is None:
+                rules.pop(key, None)
+            else:
+                rules[key] = tier
+
+        details: dict[str, Any] = {
+            "key": key,
+            "tier": tier,
+            "previous": previous,
+            "reached": preview["entities"],
+        }
+        purge = await self._c.async_purge_now(
+            by_tier,
+            apply=save,
+            action="group_rule",
+            details=details,
+            revert={"group_rules": {key: [previous, tier]}},
+        )
+        if purge["blocked"]:
+            return {**preview, "blocked": purge["blocked"], "rules": self.rules()}
+        if previous != tier and not by_tier:
+            self._c.store.log("group_rule", 0, {**details, "entities": preview["entities"]})
         self._c.store.schedule_save()
         self._c.invalidate_usage()
         await self._c.async_refresh()

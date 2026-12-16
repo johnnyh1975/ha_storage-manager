@@ -33,11 +33,11 @@
         "data_description": {
           "low_space_percent": "Tworzy zgłoszenie naprawy, gdy wolne miejsce spadnie poniżej tego udziału.",
           "forecast_warning_days": "Liczba dni do zapełnienia dysku według trendu wzrostu.",
-          "backup_rotation": "Usuwaj lokalne kopie spoza schematu dziennego/tygodniowego/miesięcznego: co noc z nocną konserwacją (widoczne w aktywności) i przy sprzątaniu. Jedyna kopia kopii zapasowej zostaje, dopóki wymagana jest kopia poza urządzeniem.",
+          "backup_rotation": "Usuwaj lokalne kopie spoza schematu dziennego/tygodniowego/miesięcznego: co noc z nocną konserwacją (widoczne w aktywności) i przy sprzątaniu. Jedyna kopia kopii zapasowej zostaje, dopóki wymagana jest kopia poza urządzeniem. Wymaga nocnej konserwacji (lub akcji); bez niej przerzedzanie działa tylko przy sprzątaniu.",
           "require_offsite": "Zachowuje lokalną kopię, chyba że ta sama kopia zapasowa istnieje w innej lokalizacji (NAS, chmura).",
           "backup_before_delete": "Przed usunięciem historii lub statystyk tworzona i sprawdzana jest kopia zapasowa Home Assistant z bazą danych. Kopia z bazą danych z ostatnich sześciu godzin jest używana ponownie.",
-          "targeted_backup": "Dla historii usuniętych encji, statystyk, martwych encji i zdarzeń zapisywane są tylko usuwane wiersze, a aktywność oferuje Cofnij. Jeśli to niemożliwe (za dużo wierszy, za mało miejsca), jak dotąd tworzona jest pełna kopia. Jednorazowe usunięcie całej historii starszej niż okres przechowywania zawsze korzysta z pełnej kopii.",
-          "nightly_run": "Co noc stosuje poziomy przechowywania i limity statystyk długoterminowych. Wyłącz, aby uruchamiać akcję storage_manager.run_nightly z własnej automatyzacji.",
+          "targeted_backup": "Przed usunięciem w bazie danych (historia usuniętych encji, statystyki, martwe encje, zdarzenia, zmiany przechowywania, reguły dla urządzenia, integracji i typu zdarzenia, przeniesione statystyki) zapisywane są tylko usuwane wiersze, a aktywność oferuje Cofnij do 14 dni. Jeśli to niemożliwe (za dużo wierszy, za mało miejsca), jak dotąd tworzona jest pełna kopia. Jednorazowe usunięcie całej historii starszej niż okres przechowywania (własne czyszczenie Home Assistant) niczego nie zapisuje i nie ma Cofnij; nocne uruchomienia, które pilnują reguł, również nie.",
+          "nightly_run": "Co noc stosuje przechowywanie (dla encji, urządzenia, integracji i typu zdarzenia) i limity statystyk długoterminowych oraz przerzedza lokalne kopie, jeśli to włączone. Wyłącz, aby uruchamiać akcję storage_manager.run_nightly z własnej automatyzacji; bez żadnego z nich działają tylko wtedy, gdy je zmieniasz.",
           "extra_folders": "Ścieżki bezwzględne folderów, które przeglądarka folderów może też skanować, na przykład zamontowany dysk. Tylko odczyt: nic w nich nie jest zmieniane ani usuwane. Foldery systemowe, takie jak /proc, są niedozwolone."
         }
       }
@@ -92,7 +92,7 @@
         "name": "Analizuj bazę danych"
       },
       "repack_database": {
-        "name": "Przepakuj bazę danych"
+        "name": "Zmniejsz plik bazy danych"
       }
     }
   },
@@ -192,14 +192,16 @@
         "files": "Pamięć podręczna i stare logi",
         "orphans": "Historia usuniętych encji",
         "statistics": "Statystyki usuniętych encji",
-        "purge": "Wyczyść teraz starą historię",
-        "repack": "Przepakuj bazę danych",
+        "purge": "Usuń teraz historię starszą niż okres przechowywania",
+        "unused_statistics": "Statystyki, których nikt nie potrzebuje",
+        "events": "Zdarzenia wykluczonych typów",
+        "repack": "Zmniejsz plik bazy danych",
         "docker": "Nieużywane obrazy Dockera (Supervisor)"
       }
     },
     "retention_tier": {
       "options": {
-        "default": "Domyślne",
+        "default": "Standard",
         "7": "7 dni",
         "3": "3 dni",
         "1": "1 dzień",
@@ -224,7 +226,7 @@
     },
     "run_nightly": {
       "name": "Uruchom nocną konserwację",
-      "description": "Zastosuj teraz poziomy przechowywania i limity statystyk długoterminowych, tak jak robi to nocne uruchomienie. Po zakończeniu wywołuje storage_manager_nightly_run."
+      "description": "Stosuje teraz przechowywanie (dla encji, urządzenia, integracji i typu zdarzenia), limity statystyk długoterminowych oraz, jeśli włączone, przerzedzanie lokalnych kopii, tak jak nocne uruchomienie. Po zakończeniu wywołuje storage_manager_nightly_run."
     },
     "analyze_database": {
       "name": "Analizuj bazę danych",
@@ -243,8 +245,8 @@
           "description": "Jak długo przechowywana jest historia."
         },
         "purge_now": {
-          "name": "Wyczyść teraz",
-          "description": "Usuń starszą historię od razu zamiast przy następnym zaplanowanym uruchomieniu."
+          "name": "Usuń teraz",
+          "description": "Usuń starszą historię od razu, po krokach bezpieczeństwa i z Cofnij, zamiast przy następnym zaplanowanym uruchomieniu."
         }
       }
     }

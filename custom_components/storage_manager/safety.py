@@ -97,7 +97,23 @@ def space_needed(*, live_bytes: int, delete_bytes: int, backup_bytes: int) -> in
 
 
 def integrity_check(path: Path, timeout: float = INTEGRITY_TIMEOUT) -> dict[str, Any]:
-    """Full integrity check on a read-only connection (blocking)."""
+    """Full integrity check on a read-only connection (blocking).
+
+    A database too large for the full check in ``timeout`` gets SQLite's
+    quick check instead (it skips the index cross-checks, but finds damaged
+    pages and broken records); only when that runs out of time as well the
+    result is a timeout, and a deletion stops (outside the emergency path).
+    """
+    first = _pragma(path, "integrity_check", timeout)
+    if first["result"] != RESULT_TIMEOUT:
+        return first
+    quick = _pragma(path, "quick_check", timeout)
+    if quick["result"] == RESULT_OK:
+        return {"result": RESULT_OK, "details": [], "quick": True}
+    return quick
+
+
+def _pragma(path: Path, pragma: str, timeout: float) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     try:
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
@@ -105,7 +121,7 @@ def integrity_check(path: Path, timeout: float = INTEGRITY_TIMEOUT) -> dict[str,
         return {"result": RESULT_ERROR, "details": [str(err)]}
     conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
     try:
-        rows = conn.execute(f"PRAGMA integrity_check({INTEGRITY_MAX_ERRORS})").fetchall()
+        rows = conn.execute(f"PRAGMA {pragma}({INTEGRITY_MAX_ERRORS})").fetchall()
     except sqlite3.OperationalError as err:
         if "interrupt" in str(err):
             return {"result": RESULT_TIMEOUT, "details": []}
@@ -384,6 +400,10 @@ async def async_run(
     if integrity["result"] == RESULT_ERROR:
         # the file could not be checked (locked, unreadable): no deletion on a guess
         raise SafetyError("integrity_error", "; ".join(integrity.get("details") or []))
+    if integrity["result"] == RESULT_TIMEOUT and not emergency:
+        # not even the quick check finished: no deletion on a guess (the emergency
+        # path goes on: with the disk full, the database is at risk anyway)
+        raise SafetyError("integrity_timeout", "")
     steps.append({"step": "integrity", **integrity})
 
     backup_info: dict[str, Any] | None = None

@@ -35,6 +35,16 @@ SAVE_DELAY = 10
 DB_SAMPLE_MAX_AGE_DAYS = 90
 
 
+def _mapping(value: Any) -> dict[Any, Any]:
+    """A stored mapping, or empty when the stored value is something else (hand edits)."""
+    return value if isinstance(value, dict) else {}
+
+
+def _sequence(value: Any) -> list[Any]:
+    """A stored list, or empty when the stored value is something else."""
+    return value if isinstance(value, list) else []
+
+
 @dataclass
 class ManagerData:
     """Everything Storage Manager keeps between restarts."""
@@ -73,8 +83,10 @@ class ManagerData:
     event_retention: dict[str, int] = field(default_factory=dict)
     # entities kept at the standard although a device or integration rule reaches them
     group_optout: list[str] = field(default_factory=list)
-    # entity renames seen (old id -> new id): Undo puts rows under the id they have now
-    renamed: dict[str, str] = field(default_factory=dict)
+    # entity renames seen, [old id, new id, time] in order: Undo puts rows under the id they have now
+    renamed: list[list[Any]] = field(default_factory=list)
+    # backup name -> when a change was made right after it (backup rotation holds it)
+    change_backups: dict[str, float] = field(default_factory=dict)
     # "device:<id>" / "integration:<domain>" -> retention tier (see group_rules.py)
     group_rules: dict[str, str] = field(default_factory=dict)
     # kind of sensor -> ISO time from which new entities get its rule automatically
@@ -114,7 +126,7 @@ class ManagerData:
             return cls()
         retention = {
             str(k): str(v)
-            for k, v in (data.get("retention") or {}).items()
+            for k, v in _mapping(data.get("retention")).items()
             if str(v) in ALL_TIERS and str(v) != TIER_DEFAULT
         }
         return cls(
@@ -123,51 +135,60 @@ class ManagerData:
             excluded_written=sorted({str(e) for e in data.get("excluded_written") or []}),
             filters={
                 str(k): sorted({str(x) for x in v or []})
-                for k, v in (data.get("filters") or {}).items()
+                for k, v in _mapping(data.get("filters")).items()
             },
-            settings=dict(data.get("settings") or {}),
-            package_written=dict(data.get("package_written") or {}),
+            settings=dict(_mapping(data.get("settings"))),
+            package_written=dict(_mapping(data.get("package_written"))),
             samples=[list(s) for s in data.get("samples") or [] if len(s) == 3],
             history=list(data.get("history") or [])[-HISTORY_MAX:],
             freed_total=int(data.get("freed_total") or 0),
             analysis=data.get("analysis"),
             migrated_from=list(data.get("migrated_from") or []),
-            dismissed={str(k): str(v) for k, v in (data.get("dismissed") or {}).items()},
+            dismissed={str(k): str(v) for k, v in _mapping(data.get("dismissed")).items()},
             db_samples=[list(x) for x in data.get("db_samples") or [] if len(x) in (3, 4)],
             integrity=data.get("integrity"),
-            attestations={str(k): str(v) for k, v in (data.get("attestations") or {}).items()},
+            attestations={str(k): str(v) for k, v in _mapping(data.get("attestations")).items()},
             event_retention={
                 str(k): int(v)
-                for k, v in (data.get("event_retention") or {}).items()
+                for k, v in _mapping(data.get("event_retention")).items()
                 if isinstance(v, int) and v in (1, 3, 7)
             },
-            group_optout=sorted({str(e) for e in data.get("group_optout") or []}),
-            renamed={str(k): str(v) for k, v in (data.get("renamed") or {}).items()},
+            group_optout=sorted({str(e) for e in _sequence(data.get("group_optout"))}),
+            change_backups={
+                str(k): float(v)
+                for k, v in _mapping(data.get("change_backups")).items()
+                if isinstance(v, int | float)
+            },
+            renamed=[
+                [str(r[0]), str(r[1]), float(r[2])]
+                for r in _sequence(data.get("renamed"))
+                if isinstance(r, list) and len(r) == 3
+            ],
             group_rules={
                 str(k): str(v)
-                for k, v in (data.get("group_rules") or {}).items()
+                for k, v in _mapping(data.get("group_rules")).items()
                 if str(v) in RETENTION_TIERS
             },
             kind_rules={
                 str(k): str(v)
-                for k, v in (data.get("kind_rules") or {}).items()
+                for k, v in _mapping(data.get("kind_rules")).items()
                 if k in advisor.KINDS and v in advisor.POLICY_VALUES
             },
             kind_auto={
                 str(k): str(v)
-                for k, v in (data.get("kind_auto") or {}).items()
+                for k, v in _mapping(data.get("kind_auto")).items()
                 if k in advisor.KINDS and dt_util.parse_datetime(str(v)) is not None
             },
             auto_applied=sorted({str(e) for e in data.get("auto_applied") or []}),
             rate_baselines={
                 str(k): [float(x) for x in v]
-                for k, v in (data.get("rate_baselines") or {}).items()
+                for k, v in _mapping(data.get("rate_baselines")).items()
                 if isinstance(v, list) and len(v) == 3
             },
             baselines_at=float(data.get("baselines_at") or 0),
             heavy_writers=data.get("heavy_writers"),
             stats_off=sorted({str(e) for e in data.get("stats_off") or []}),
-            disabled_dead={str(k): str(v) for k, v in (data.get("disabled_dead") or {}).items()},
+            disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
             stats_keep_months=_months(data.get("stats_keep_months")),
             energy_stats_keep_months=_months(data.get("energy_stats_keep_months")),
             running=data.get("running") if isinstance(data.get("running"), dict) else None,
@@ -194,7 +215,7 @@ class ManagerData:
             ],
             seen_off={
                 str(k): float(v)
-                for k, v in (data.get("seen_off") or {}).items()
+                for k, v in _mapping(data.get("seen_off")).items()
                 if isinstance(v, int | float)
             },
             stats_limits_applied=(
@@ -227,6 +248,7 @@ class ManagerData:
             "group_rules": self.group_rules,
             "group_optout": self.group_optout,
             "renamed": self.renamed,
+            "change_backups": self.change_backups,
             "event_retention": self.event_retention,
             "kind_auto": self.kind_auto,
             "auto_applied": self.auto_applied,
@@ -391,12 +413,18 @@ class ManagerStore:
         """
         entries = self.data.history if limit is None else self.data.history[-limit:]
         out = list(entries)
-        seen = {id(e) for e in out}
+
+        def undo_of(entry: dict[str, Any]) -> str | None:
+            info = (entry.get("details") or {}).get("undo")
+            return str(info["id"]) if isinstance(info, dict) and info.get("id") else None
+
+        # by Undo id: after a restart history and undo_meta hold separate copies
+        seen = {u for e in out if (u := undo_of(e))}
         for undo_id in undo_ids:
             entry = self.data.undo_meta.get(undo_id)
-            if entry is not None and id(entry) not in seen:
+            if entry is not None and undo_id not in seen:
                 out.append(entry)
-                seen.add(id(entry))
+                seen.add(undo_id)
         out.sort(key=lambda e: str(e.get("time") or ""), reverse=True)
         return out
 
@@ -422,6 +450,15 @@ class ManagerStore:
         if isinstance(undo_info, dict) and undo_info.get("id"):
             # the same entry object: Undo still finds it after the history rolls over
             self.data.undo_meta[str(undo_info["id"])] = entry
+        backup = entry["details"].get("backup")
+        if isinstance(backup, str) and backup:
+            # the backup a change was made after: rotation keeps it for the Undo window,
+            # also when the history has rolled over in the meantime
+            now = dt_util.utcnow().timestamp()
+            self.data.change_backups = {
+                k: v for k, v in self.data.change_backups.items() if v >= now - 30 * 86400
+            }
+            self.data.change_backups[backup] = now
         self.data.history = self.data.history[-HISTORY_MAX:]
         self.data.freed_total += int(max(freed, 0))
         self.schedule_save()

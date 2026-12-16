@@ -33,11 +33,11 @@
         "data_description": {
           "low_space_percent": "Create a repair issue when free space drops below this share.",
           "forecast_warning_days": "Days until the disk is full according to the growth trend.",
-          "backup_rotation": "Delete local backup copies that fall outside the daily/weekly/monthly schedule: every night with the nightly maintenance (listed in the activity) and when you run a cleanup. The only copy of a backup stays while an off-device copy is required.",
+          "backup_rotation": "Delete local backup copies that fall outside the daily/weekly/monthly schedule: every night with the nightly maintenance (listed in the activity) and when you run a cleanup. The only copy of a backup stays while an off-device copy is required. Needs the nightly maintenance (or the action); without it the thinning only runs in a cleanup.",
           "require_offsite": "Keep a local copy unless the same backup exists on another location (NAS, cloud).",
           "backup_before_delete": "Before history or statistics are deleted, a backup of Home Assistant with the database is created and verified. A backup with the database from the last six hours is reused.",
-          "targeted_backup": "For the history of deleted entities, statistics, dead entities and events, only the rows that are deleted are saved, and the activity offers Undo. If that is not possible (too many rows, too little space), the full backup is created as before. Deleting all history older than the retention at once always uses the full backup.",
-          "nightly_run": "Applies the retention tiers and the long-term statistics limits every night. Turn it off to run the action storage_manager.run_nightly from your own automation instead.",
+          "targeted_backup": "Before a deletion in the database (history of deleted entities, statistics, dead entities, events, retention changes, rules per device, integration and event type, moved statistics) only the rows that go are saved, and the activity offers Undo for up to 14 days. If that is not possible (too many rows, too little space), the full backup is created as before. Deleting all history older than the retention at once (Home Assistant's own purge) saves nothing and has no Undo; the nightly runs that keep rules in force have none either.",
+          "nightly_run": "Applies every night the retention (per entity, device, integration and event type) and the long-term statistics limits, and thins out local backups when that is switched on. Turn it off to run the action storage_manager.run_nightly from your own automation instead; without either, these only act when you change them.",
           "extra_folders": "Absolute paths of folders the folder explorer may also scan, for example a mounted drive. Read-only: nothing in them is changed or deleted. System folders such as /proc are not allowed."
         }
       }
@@ -92,7 +92,7 @@
         "name": "Analyze database"
       },
       "repack_database": {
-        "name": "Repack database"
+        "name": "Make database file smaller"
       }
     }
   },
@@ -192,14 +192,16 @@
         "files": "Caches and old logs",
         "orphans": "History of deleted entities",
         "statistics": "Statistics of deleted entities",
-        "purge": "Purge old history now",
-        "repack": "Repack database",
+        "purge": "Delete history older than the retention now",
+        "unused_statistics": "Statistics nobody needs",
+        "events": "Events of excluded types",
+        "repack": "Make database file smaller",
         "docker": "Unused Docker images (Supervisor)"
       }
     },
     "retention_tier": {
       "options": {
-        "default": "Default",
+        "default": "Standard",
         "7": "7 days",
         "3": "3 days",
         "1": "1 day",
@@ -224,7 +226,7 @@
     },
     "run_nightly": {
       "name": "Run the nightly maintenance",
-      "description": "Apply the retention tiers and the long-term statistics limits now, as the nightly run does. Fires storage_manager_nightly_run when done."
+      "description": "Apply the retention (per entity, device, integration and event type), the long-term statistics limits and, when switched on, the thinning of local backups now, as the nightly run does. Fires storage_manager_nightly_run when done."
     },
     "analyze_database": {
       "name": "Analyze database",
@@ -243,8 +245,8 @@
           "description": "How long history is kept."
         },
         "purge_now": {
-          "name": "Purge now",
-          "description": "Delete older history immediately instead of at the next scheduled run."
+          "name": "Delete now",
+          "description": "Delete older history right away, after the safety steps and with Undo, instead of at the next scheduled run."
         }
       }
     }

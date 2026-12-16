@@ -152,3 +152,36 @@ async def test_damaged_database_holds_the_run(hass: HomeAssistant) -> None:
     ):
         summary = await coordinator.async_nightly("schedule")
     assert "events: e" in summary["errors"]
+
+
+async def test_an_unknown_schema_stops_event_retention(hass: HomeAssistant) -> None:
+    """Own SQL on a recorder layout it does not know: neither the rule nor the night deletes."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _fire(hass)
+    with patch.object(coordinator, "async_schema", AsyncMock(return_value={"ok": False})):
+        res = await coordinator.async_set_event_retention("noisy_event", 1)
+        assert res["blocked"]["reason"] == "schema_unknown"
+        assert coordinator.store.data.event_retention == {}
+        coordinator.store.data.event_retention = {"noisy_event": 1}
+        assert await coordinator.event_retention.async_run() == 0
+    count = await get_instance(hass).async_add_executor_job(_event_rows, hass, "noisy_event")
+    assert count == 4
+
+
+async def test_a_deletion_that_fails_keeps_its_undo(hass: HomeAssistant) -> None:
+    """The entry with its Undo is written also when the deletion fails half way."""
+    from custom_components.storage_manager import database as database_mod  # noqa: PLC0415
+
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    await _fire(hass)
+    with (
+        patch.object(
+            database_mod, "async_delete_events", AsyncMock(side_effect=HomeAssistantError("x"))
+        ),
+        pytest.raises(HomeAssistantError),
+    ):
+        await coordinator.async_set_event_retention("noisy_event", 3)
+    log = coordinator.store.data.history[-1]
+    assert log["action"] == "event_retention"
+    assert log["details"]["failed"] == "x"
+    assert log["details"]["undo"]["id"] in coordinator.store.data.undo_meta

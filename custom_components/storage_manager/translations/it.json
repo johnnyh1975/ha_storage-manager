@@ -33,11 +33,11 @@
         "data_description": {
           "low_space_percent": "Crea un problema di riparazione quando lo spazio libero scende sotto questa quota.",
           "forecast_warning_days": "Giorni prima che il disco sia pieno secondo l'andamento della crescita.",
-          "backup_rotation": "Eliminare le copie locali fuori dallo schema giornaliero/settimanale/mensile: ogni notte con la manutenzione notturna (compare nell'attività) e durante una pulizia. L'unica copia di un backup resta finché è richiesta una copia fuori dal dispositivo.",
+          "backup_rotation": "Eliminare le copie locali fuori dallo schema giornaliero/settimanale/mensile: ogni notte con la manutenzione notturna (compare nell'attività) e durante una pulizia. L'unica copia di un backup resta finché è richiesta una copia fuori dal dispositivo. Richiede la manutenzione notturna (o l'azione); senza, si sfoltisce solo durante una pulizia.",
           "require_offsite": "Mantiene una copia locale a meno che lo stesso backup esista in un'altra posizione (NAS, cloud).",
           "backup_before_delete": "Prima di eliminare cronologia o statistiche, viene creato e verificato un backup di Home Assistant con il database. Un backup con il database delle ultime sei ore viene riutilizzato.",
-          "targeted_backup": "Per la cronologia delle entità eliminate, statistiche, entità morte ed eventi vengono salvate solo le righe eliminate, e l'attività offre Annulla. Se non è possibile (troppe righe, poco spazio), viene creato il backup completo come prima. L'eliminazione in una volta di tutta la cronologia più vecchia della conservazione usa sempre il backup completo.",
-          "nightly_run": "Applica ogni notte i livelli di conservazione e i limiti delle statistiche a lungo termine. Disattivala per eseguire l'azione storage_manager.run_nightly dalla tua automazione.",
+          "targeted_backup": "Prima di un'eliminazione nel database (cronologia delle entità eliminate, statistiche, entità morte, eventi, modifiche della conservazione, regole per dispositivo, integrazione e tipo di evento, statistiche trasferite) vengono salvate solo le righe che vanno via, e l'attività offre Ripristina fino a 14 giorni. Se non è possibile (troppe righe, poco spazio), viene creato il backup completo come prima. Eliminare in una volta tutta la cronologia più vecchia della conservazione (la pulizia propria di Home Assistant) non salva nulla e non ha Ripristina; nemmeno le esecuzioni notturne che applicano le regole.",
+          "nightly_run": "Applica ogni notte la conservazione (per entità, dispositivo, integrazione e tipo di evento) e i limiti delle statistiche a lungo termine, e sfoltisce le copie locali se è attivo. Disattivala per avviare l'azione storage_manager.run_nightly da una tua automazione; senza nessuna delle due, agiscono solo quando le modifichi.",
           "extra_folders": "Percorsi assoluti di cartelle che l'esploratore può analizzare, ad esempio un disco montato. Sola lettura: nulla viene modificato o eliminato. Le cartelle di sistema come /proc non sono ammesse."
         }
       }
@@ -92,7 +92,7 @@
         "name": "Analizza il database"
       },
       "repack_database": {
-        "name": "Ricompatta il database"
+        "name": "Riduci il file del database"
       }
     }
   },
@@ -170,7 +170,7 @@
         "step": {
           "init": {
             "title": "Riattiva",
-            "description": "Dopo che Storage Manager ha disattivato {disabled} ({integration}), queste entità della stessa integrazione sono diventate non disponibili e da ore non hanno un valore: {failed}\n\nÈ un indizio, non una prova: forse condividono il dispositivo o la connessione. Riattiva le entità disattivate se vanno insieme; altrimenti ignora questo avviso. Termina 14 giorni dopo l'azione.\n\nConfermando vengono riattivate. La cronologia eliminata con loro non torna così; per quella c'è «Annulla» nel pannello di Storage Manager."
+            "description": "Dopo che Storage Manager ha disattivato {disabled} ({integration}), queste entità della stessa integrazione sono diventate non disponibili e da ore non hanno un valore: {failed}\n\nÈ un indizio, non una prova: forse condividono il dispositivo o la connessione. Riattiva le entità disattivate se vanno insieme; altrimenti ignora questo avviso. Termina 14 giorni dopo l'azione.\n\nConfermando vengono riattivate. La cronologia eliminata con loro non torna così; per quella c'è «Ripristina» nel pannello di Storage Manager."
           }
         },
         "abort": {
@@ -192,14 +192,16 @@
         "files": "Cache e vecchi log",
         "orphans": "Cronologia delle entità eliminate",
         "statistics": "Statistiche delle entità eliminate",
-        "purge": "Pulisci ora la vecchia cronologia",
-        "repack": "Ricompatta il database",
+        "purge": "Elimina ora la cronologia più vecchia della conservazione",
+        "unused_statistics": "Statistiche che nessuno usa",
+        "events": "Eventi dei tipi esclusi",
+        "repack": "Riduci il file del database",
         "docker": "Immagini Docker inutilizzate (Supervisor)"
       }
     },
     "retention_tier": {
       "options": {
-        "default": "Predefinita",
+        "default": "Standard",
         "7": "7 giorni",
         "3": "3 giorni",
         "1": "1 giorno",
@@ -224,7 +226,7 @@
     },
     "run_nightly": {
       "name": "Esegui la manutenzione notturna",
-      "description": "Applica ora i livelli di conservazione e i limiti delle statistiche a lungo termine, come fa l'esecuzione notturna. Al termine genera storage_manager_nightly_run."
+      "description": "Applica ora la conservazione (per entità, dispositivo, integrazione e tipo di evento), i limiti delle statistiche a lungo termine e, se attivo, lo sfoltimento delle copie locali, come l'esecuzione notturna. Al termine genera storage_manager_nightly_run."
     },
     "analyze_database": {
       "name": "Analizza il database",
@@ -243,8 +245,8 @@
           "description": "Per quanto tempo viene conservata la cronologia."
         },
         "purge_now": {
-          "name": "Pulisci ora",
-          "description": "Elimina subito la cronologia più vecchia invece che alla prossima esecuzione pianificata."
+          "name": "Elimina ora",
+          "description": "Elimina subito la cronologia più vecchia, dopo i passi di sicurezza e con Ripristina, invece che alla prossima esecuzione pianificata."
         }
       }
     }

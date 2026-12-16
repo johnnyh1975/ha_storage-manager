@@ -130,7 +130,7 @@ async def test_device_rule_reaches_its_entities_and_wins_over_the_integration(
     assert log["action"] == "group_rule"
     assert log["details"]["key"] == f"device:{home['device']}"
     assert log["details"]["previous"] is None
-    assert log["details"]["entities"] == 2
+    assert log["details"]["reached"] == 2
 
 
 async def test_a_shorter_rule_deletes_now_with_undo_and_undo_takes_the_rule_back(
@@ -321,11 +321,117 @@ def test_store_keeps_only_valid_rules() -> None:
         {
             "group_rules": {"device:a": "1", "integration:b": "forever"},
             "group_optout": ["sensor.b", "sensor.a"],
-            "renamed": {"sensor.old": "sensor.new"},
+            "renamed": [["sensor.old", "sensor.new", 5.0], ["bad"], "x"],
         }
     )
     assert data.group_rules == {"device:a": "1"}
     again = ManagerData.from_dict(data.as_dict())
     assert again.group_rules == {"device:a": "1"}
     assert again.group_optout == ["sensor.a", "sensor.b"]
-    assert again.renamed == {"sensor.old": "sensor.new"}
+    assert again.renamed == [["sensor.old", "sensor.new", 5.0]]
+    # hand-edited or broken stored values load as empty instead of stopping the setup
+    broken = ManagerData.from_dict(
+        {"group_rules": ["x"], "event_retention": "y", "renamed": {"a": "b"}, "retention": 3}
+    )
+    assert (broken.group_rules, broken.event_retention, broken.renamed) == ({}, {}, [])
+    assert broken.retention == {}
+
+
+async def test_removing_a_device_rule_that_falls_back_to_a_shorter_one_deletes_safely(
+    hass: HomeAssistant,
+) -> None:
+    """Without its device rule an entity falls back to the shorter integration rule: that is a
+    deletion, previewed, saved first and undoable, not left to the next run."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    key = f"device:{home['device']}"
+    coordinator.store.data.group_rules = {"integration:plug": "drop", key: "7"}
+    await _record(hass, home["power"], home["energy"])
+    await coordinator.async_run_analysis()
+    preview = await coordinator.async_group_rule(key, None, dry_run=True)
+    assert preview["deletes"] == 2
+    assert preview["safety"] is not None
+    res = await coordinator.async_group_rule(key, None)
+    await async_wait_recording_done(hass)
+    assert res["undo"]["id"]
+    assert await _rows(hass, home["power"]) == 0
+    assert coordinator.store.data.group_rules == {"integration:plug": "drop"}
+    await coordinator.async_undo(res["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert await _rows(hass, home["power"]) == 3
+    assert coordinator.store.data.group_rules == {"integration:plug": "drop", key: "7"}
+
+
+async def test_an_own_tier_back_to_default_under_a_shorter_rule_deletes_safely(
+    hass: HomeAssistant,
+) -> None:
+    """Own tier back to default (or the opt-out removed) while a rule reaches the entity."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    coordinator.store.data.group_rules = {"integration:plug": "drop"}
+    coordinator.set_tier(home["power"], "7")
+    coordinator.set_tier(home["energy"], TIER_STANDARD)
+    await _record(hass, home["power"], home["energy"])
+    await coordinator.async_run_analysis()
+    draft = {home["power"]: "default", home["energy"]: "default"}
+    preview = await coordinator.async_apply_preview(retention=draft, excluded={})
+    assert preview["entities"] == 2
+    res = await coordinator.async_apply_recorder_changes(retention=draft)
+    await async_wait_recording_done(hass)
+    assert res["undo"]["id"]
+    assert await _rows(hass, home["power"]) == 0
+    await coordinator.async_undo(res["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert await _rows(hass, home["power"]) == 3
+    assert coordinator.tier_of(home["power"]) == "7"
+    assert coordinator.tier_of(home["energy"]) == TIER_STANDARD
+    # the preview names the fallback again; an own tier longer than the rule deletes nothing
+    again = await coordinator.async_apply_preview(retention={home["power"]: "default"}, excluded={})
+    assert again["entities"] == 1
+    longer = await coordinator.async_apply_preview(retention={home["loose"]: "7"}, excluded={})
+    assert longer["entities"] == 0
+
+
+async def test_a_purge_that_fails_half_way_keeps_its_undo(hass: HomeAssistant) -> None:
+    """Rows already gone stay reachable: the entry with its Undo is written also on failure,
+    and a restart in the middle keeps it too (it is in the running note)."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    await _record(hass, home["power"], home["energy"])
+    await coordinator.async_run_analysis()
+    real = database_mod.async_purge_entities
+    notes: list[dict] = []
+    original = coordinator.store.async_mark_running
+
+    async def mark(action, details):  # noqa: ANN001, ANN202 - spy
+        notes.append(dict(details))
+        await original(action, details)
+
+    async def boom(hass_, ids, keep, **kw):  # noqa: ANN001, ANN202
+        await real(hass_, ids, keep, **kw)
+        raise HomeAssistantError("recorder hiccup")
+
+    with (
+        patch.object(database_mod, "async_purge_entities", boom),
+        patch.object(coordinator.store, "async_mark_running", mark),
+        pytest.raises(HomeAssistantError),
+    ):
+        await coordinator.async_group_rule(f"device:{home['device']}", "drop")
+    log = coordinator.store.data.history[-1]
+    assert log["details"]["failed"] == "recorder hiccup"
+    undo_id = log["details"]["undo"]["id"]
+    assert undo_id in coordinator.store.data.undo_meta
+    assert notes[-1]["undo"]["id"] == undo_id
+    await coordinator.async_undo(undo_id)
+    await async_wait_recording_done(hass)
+    assert await _rows(hass, home["power"]) == 3
+
+
+async def test_the_hourly_run_reads_no_usage_without_a_last_hour_rule(hass: HomeAssistant) -> None:
+    """Only "last hour only" runs hourly: without such a rule nothing is scanned each hour."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _home(hass)
+    coordinator.store.data.group_rules = {"integration:plug": "7"}
+    with patch.object(coordinator, "async_usage", AsyncMock(return_value={})) as usage:
+        await coordinator.async_run_retention(include_drop=True, include_daily=False)
+    usage.assert_not_awaited()

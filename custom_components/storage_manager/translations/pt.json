@@ -33,11 +33,11 @@
         "data_description": {
           "low_space_percent": "Cria um aviso de reparação quando o espaço livre desce abaixo desta proporção.",
           "forecast_warning_days": "Dias até o disco ficar cheio segundo a tendência de crescimento.",
-          "backup_rotation": "Apagar cópias locais fora do esquema diário/semanal/mensal: todas as noites com a manutenção noturna (aparece na atividade) e ao limpar. A única cópia de uma cópia de segurança fica enquanto for exigida uma cópia fora do dispositivo.",
+          "backup_rotation": "Apagar cópias locais fora do esquema diário/semanal/mensal: todas as noites com a manutenção noturna (aparece na atividade) e ao limpar. A única cópia de uma cópia de segurança fica enquanto for exigida uma cópia fora do dispositivo. Precisa da manutenção noturna (ou da ação); sem ela só se desbasta ao limpar.",
           "require_offsite": "Mantém uma cópia local a menos que a mesma cópia de segurança exista noutro local (NAS, nuvem).",
           "backup_before_delete": "Antes de eliminar histórico ou estatísticas, é criada e verificada uma cópia de segurança do Home Assistant com a base de dados. Uma cópia com a base de dados das últimas seis horas é reutilizada.",
-          "targeted_backup": "Para o histórico de entidades eliminadas, estatísticas, entidades mortas e eventos, só são guardadas as linhas eliminadas, e a atividade oferece Anular. Se não for possível (demasiadas linhas, pouco espaço), é criada a cópia completa como antes. Eliminar de uma vez todo o histórico mais antigo do que a retenção usa sempre a cópia completa.",
-          "nightly_run": "Aplica todas as noites os níveis de retenção e os limites das estatísticas de longo prazo. Desligue-a para executar a ação storage_manager.run_nightly a partir da sua própria automatização.",
+          "targeted_backup": "Antes de uma eliminação na base de dados (histórico de entidades eliminadas, estatísticas, entidades mortas, eventos, alterações de retenção, regras por dispositivo, integração e tipo de evento, estatísticas transferidas) só são guardadas as linhas que saem, e a atividade oferece Anular até 14 dias. Se não for possível (demasiadas linhas, pouco espaço), é criada a cópia completa como antes. Eliminar de uma vez todo o histórico mais antigo do que a retenção (a limpeza própria do Home Assistant) não guarda nada e não tem Anular; as execuções noturnas que mantêm as regras também não.",
+          "nightly_run": "Aplica todas as noites a retenção (por entidade, dispositivo, integração e tipo de evento) e os limites das estatísticas de longo prazo, e desbasta as cópias locais se isso estiver ativado. Desative para executar a ação storage_manager.run_nightly a partir da sua própria automatização; sem nenhuma das duas, só atuam quando as altera.",
           "extra_folders": "Caminhos absolutos de pastas que o explorador também pode analisar, por exemplo um disco montado. Só leitura: nada nelas é alterado ou eliminado. Pastas de sistema como /proc não são permitidas."
         }
       }
@@ -92,7 +92,7 @@
         "name": "Analisar a base de dados"
       },
       "repack_database": {
-        "name": "Compactar a base de dados"
+        "name": "Reduzir o ficheiro da base de dados"
       }
     }
   },
@@ -192,14 +192,16 @@
         "files": "Caches e registos antigos",
         "orphans": "Histórico de entidades eliminadas",
         "statistics": "Estatísticas de entidades eliminadas",
-        "purge": "Limpar agora o histórico antigo",
-        "repack": "Compactar a base de dados",
+        "purge": "Eliminar agora o histórico mais antigo do que a retenção",
+        "unused_statistics": "Estatísticas de que ninguém precisa",
+        "events": "Eventos dos tipos excluídos",
+        "repack": "Reduzir o ficheiro da base de dados",
         "docker": "Imagens Docker não usadas (Supervisor)"
       }
     },
     "retention_tier": {
       "options": {
-        "default": "Predefinida",
+        "default": "Padrão",
         "7": "7 dias",
         "3": "3 dias",
         "1": "1 dia",
@@ -224,7 +226,7 @@
     },
     "run_nightly": {
       "name": "Executar a manutenção noturna",
-      "description": "Aplica agora os níveis de retenção e os limites das estatísticas de longo prazo, como faz a execução noturna. Dispara storage_manager_nightly_run quando termina."
+      "description": "Aplica agora a retenção (por entidade, dispositivo, integração e tipo de evento), os limites das estatísticas de longo prazo e, se ativado, o desbaste das cópias locais, como a execução noturna. No fim dispara storage_manager_nightly_run."
     },
     "analyze_database": {
       "name": "Analisar a base de dados",
@@ -243,8 +245,8 @@
           "description": "Durante quanto tempo o histórico é mantido."
         },
         "purge_now": {
-          "name": "Limpar agora",
-          "description": "Elimina já o histórico mais antigo em vez de na próxima execução agendada."
+          "name": "Eliminar agora",
+          "description": "Elimina já o histórico mais antigo, após os passos de segurança e com Anular, em vez de na próxima execução agendada."
         }
       }
     }

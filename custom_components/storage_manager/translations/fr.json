@@ -33,11 +33,11 @@
         "data_description": {
           "low_space_percent": "Crée un problème de réparation quand l'espace libre passe sous cette part.",
           "forecast_warning_days": "Jours avant que le disque soit plein selon la tendance de croissance.",
-          "backup_rotation": "Supprimer les copies locales hors du schéma quotidien/hebdomadaire/mensuel : chaque nuit avec la maintenance nocturne (visible dans l'activité) et lors d'un nettoyage. La seule copie d'une sauvegarde reste tant qu'une copie hors de l'appareil est exigée.",
+          "backup_rotation": "Supprimer les copies locales hors du schéma quotidien/hebdomadaire/mensuel : chaque nuit avec la maintenance nocturne (visible dans l'activité) et lors d'un nettoyage. La seule copie d'une sauvegarde reste tant qu'une copie hors de l'appareil est exigée. Nécessite la maintenance nocturne (ou l'action) ; sans elle, l'éclaircissement n'a lieu que lors d'un nettoyage.",
           "require_offsite": "Garde une copie locale sauf si la même sauvegarde existe à un autre emplacement (NAS, cloud).",
           "backup_before_delete": "Avant de supprimer l'historique ou des statistiques, une sauvegarde de Home Assistant avec la base de données est créée et vérifiée. Une sauvegarde avec la base de données des six dernières heures est réutilisée.",
-          "targeted_backup": "Pour l'historique des entités supprimées, les statistiques, les entités mortes et les événements, seules les lignes supprimées sont enregistrées, et l'activité propose Annuler. Si ce n'est pas possible (trop de lignes, trop peu d'espace), la sauvegarde complète est créée comme avant. La suppression en une fois de tout l'historique plus ancien que la conservation utilise toujours la sauvegarde complète.",
-          "nightly_run": "Applique chaque nuit les niveaux de conservation et les limites des statistiques à long terme. Désactivez-la pour lancer l'action storage_manager.run_nightly depuis votre propre automatisation.",
+          "targeted_backup": "Avant une suppression dans la base (historique des entités supprimées, statistiques, entités mortes, événements, changements de conservation, règles par appareil, intégration et type d'événement, statistiques transférées), seules les lignes qui partent sont enregistrées, et l'activité propose Restaurer jusqu'à 14 jours. Si ce n'est pas possible (trop de lignes, trop peu d'espace), la sauvegarde complète est créée comme avant. Supprimer en une fois tout l'historique plus ancien que la conservation (le nettoyage propre à Home Assistant) n'enregistre rien et n'a pas de Restaurer ; les exécutions nocturnes qui appliquent les règles non plus.",
+          "nightly_run": "Applique chaque nuit la conservation (par entité, appareil, intégration et type d'événement) et les limites des statistiques à long terme, et éclaircit les copies locales si c'est activé. Désactivez-la pour lancer l'action storage_manager.run_nightly depuis votre propre automatisation ; sans l'une ni l'autre, elles n'agissent que lorsque vous les modifiez.",
           "extra_folders": "Chemins absolus de dossiers que l'explorateur peut aussi analyser, par exemple un disque monté. Lecture seule : rien n'y est modifié ni supprimé. Les dossiers système comme /proc ne sont pas autorisés."
         }
       }
@@ -92,7 +92,7 @@
         "name": "Analyser la base de données"
       },
       "repack_database": {
-        "name": "Recompacter la base de données"
+        "name": "Réduire le fichier de la base de données"
       }
     }
   },
@@ -170,7 +170,7 @@
         "step": {
           "init": {
             "title": "Réactiver",
-            "description": "Après que Storage Manager a désactivé {disabled} ({integration}), ces entités de la même intégration sont devenues indisponibles et n'ont plus de valeur depuis des heures : {failed}\n\nC'est un indice, pas une preuve : elles partagent peut-être l'appareil ou la connexion. Réactivez les entités désactivées si elles vont ensemble ; sinon, ignorez cet avis. Il prend fin 14 jours après l'action.\n\nEn confirmant, elles sont réactivées. L'historique supprimé avec elles ne revient pas ainsi ; pour cela, utilisez « Annuler » dans le panneau de Storage Manager."
+            "description": "Après que Storage Manager a désactivé {disabled} ({integration}), ces entités de la même intégration sont devenues indisponibles et n'ont plus de valeur depuis des heures : {failed}\n\nC'est un indice, pas une preuve : elles partagent peut-être l'appareil ou la connexion. Réactivez les entités désactivées si elles vont ensemble ; sinon, ignorez cet avis. Il prend fin 14 jours après l'action.\n\nEn confirmant, elles sont réactivées. L'historique supprimé avec elles ne revient pas ainsi ; pour cela, utilisez « Restaurer » dans le panneau de Storage Manager."
           }
         },
         "abort": {
@@ -192,14 +192,16 @@
         "files": "Caches et anciens journaux",
         "orphans": "Historique des entités supprimées",
         "statistics": "Statistiques des entités supprimées",
-        "purge": "Purger l'ancien historique maintenant",
-        "repack": "Recompacter la base de données",
+        "purge": "Supprimer maintenant l'historique plus ancien que la conservation",
+        "unused_statistics": "Statistiques dont personne n'a besoin",
+        "events": "Événements des types exclus",
+        "repack": "Réduire le fichier de la base de données",
         "docker": "Images Docker inutilisées (Supervisor)"
       }
     },
     "retention_tier": {
       "options": {
-        "default": "Par défaut",
+        "default": "Standard",
         "7": "7 jours",
         "3": "3 jours",
         "1": "1 jour",
@@ -224,7 +226,7 @@
     },
     "run_nightly": {
       "name": "Lancer la maintenance nocturne",
-      "description": "Applique maintenant les niveaux de conservation et les limites des statistiques à long terme, comme le fait l'exécution nocturne. Déclenche storage_manager_nightly_run une fois terminé."
+      "description": "Applique maintenant la conservation (par entité, appareil, intégration et type d'événement), les limites des statistiques à long terme et, si activé, l'éclaircissement des copies locales, comme l'exécution nocturne. Déclenche ensuite storage_manager_nightly_run."
     },
     "analyze_database": {
       "name": "Analyser la base de données",
@@ -243,8 +245,8 @@
           "description": "Durée de conservation de l'historique."
         },
         "purge_now": {
-          "name": "Purger maintenant",
-          "description": "Supprime l'historique plus ancien immédiatement au lieu de la prochaine exécution planifiée."
+          "name": "Supprimer maintenant",
+          "description": "Supprime l'historique plus ancien immédiatement, après les étapes de sécurité et avec Restaurer, au lieu de la prochaine exécution planifiée."
         }
       }
     }

@@ -37,18 +37,29 @@ REFRESH_EVERY = 3600
 
 
 async def _async_report(hass: HomeAssistant, *, fresh: bool) -> dict[str, Any] | None:
-    """The recorder's report; a recent one when not fresh. None when there is none."""
+    """The recorder's report; the one it keeps when not fresh. None when there is none.
+
+    Not fresh never starts a scan: a page load must not wait for the whole
+    database to be read.
+    """
     try:
         # only in newer Home Assistant versions; looked up by name so older ones load this module
         database_usage = importlib.import_module("homeassistant.components.recorder.database_usage")
     except ImportError:
         return None
-    cache = hass.data.get(database_usage.DATA_DATABASE_USAGE)
+    key = getattr(database_usage, "DATA_DATABASE_USAGE", None)
+    cache = hass.data.get(key) if key is not None else None
     if cache is None:
         return None
-    if not fresh and isinstance(getattr(cache, "usage", None), dict):
-        # the last report, kept for an hour: a page load does not scan the database again
-        return dict(cache.usage)
+    if not fresh:
+        # the last report, kept for an hour, or nothing
+        usage = getattr(cache, "usage", None)
+        return dict(usage) if isinstance(usage, dict) else None
+    instance = get_instance(hass)
+    if getattr(instance, "migration_in_progress", False):
+        return None
+    # also when the report fails or has no table sizes: at most one scan an hour
+    hass.data[LAST_REFRESH] = time.time()
     try:
         report = await cache.async_refresh(get_instance(hass))
     except Exception:  # noqa: BLE001 - an internal API: the own analysis follows anyway
@@ -73,7 +84,8 @@ def _statistic_bytes(report: dict[str, Any]) -> dict[str, int]:
 async def async_entity_sizes(hass: HomeAssistant) -> dict[str, dict[str, Any]] | None:
     """Entity -> {"rows", "est_bytes"} from the recorder's report; None when there is none."""
     report = await _async_report(hass, fresh=False)
-    if report is None:
+    if report is None or report.get("tables") is None:
+        # without table sizes the report has no bytes: no figures rather than zeros
         return None
     stats = _statistic_bytes(report)
     sizes: dict[str, dict[str, Any]] = {}
@@ -105,8 +117,6 @@ async def async_adopt(hass: HomeAssistant, result: dict[str, Any]) -> bool:
     report = await _async_report(hass, fresh=fresh)
     if report is None or report.get("tables") is None:
         return False
-    if fresh:
-        hass.data[LAST_REFRESH] = now
     started = float(result.get("generated_at") or now) - float(result.get("duration_s") or 0)
     generated = report.get("generated_at")
     stamp = generated.timestamp() if isinstance(generated, datetime) else None

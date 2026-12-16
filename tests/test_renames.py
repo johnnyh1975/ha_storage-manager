@@ -7,6 +7,7 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -43,7 +44,7 @@ async def test_rules_follow_a_rename(hass: HomeAssistant) -> None:
     entry, reg, old = await _setup(hass)
     coordinator = entry.runtime_data
     data = coordinator.store.data
-    data.retention[old] = "3d"
+    data.retention[old] = "3"
     data.excluded.append(old)
     data.stats_off.append(old)
     data.dismissed[old] = "tier"
@@ -56,7 +57,7 @@ async def test_rules_follow_a_rename(hass: HomeAssistant) -> None:
     new = "sensor.washing_machine_power"
     await _rename(hass, reg, old, new)
 
-    assert data.retention == {new: "3d"}
+    assert data.retention == {new: "3"}
     assert data.excluded == [new]
     assert data.stats_off == [new]
     assert data.dismissed == {new: "tier"}
@@ -88,12 +89,12 @@ async def test_rename_keeps_a_rule_the_new_id_already_has(hass: HomeAssistant) -
     entry, reg, old = await _setup(hass)
     data = entry.runtime_data.store.data
     new = "sensor.taken"
-    data.retention[old] = "1d"
-    data.retention[new] = "7d"
+    data.retention[old] = "1"
+    data.retention[new] = "7"
     # the new id must be free in the registry for the rename itself
     await _rename(hass, reg, old, new)
-    assert data.retention[new] == "7d"
-    assert data.retention[old] == "1d"
+    assert data.retention[new] == "7"
+    assert data.retention[old] == "1"
 
 
 async def test_lean_copy_follows_both_renames(hass: HomeAssistant) -> None:
@@ -133,7 +134,41 @@ async def test_other_registry_updates_are_ignored(hass: HomeAssistant) -> None:
     """Changing a name or icon is no rename."""
     entry, reg, old = await _setup(hass)
     data = entry.runtime_data.store.data
-    data.retention[old] = "3d"
+    data.retention[old] = "3"
     reg.async_update_entity(old, name="Washer")
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert data.retention == {old: "3d"}
+    assert data.retention == {old: "3"}
+
+
+async def test_a_rename_without_rules_is_kept_for_undo(hass: HomeAssistant) -> None:
+    """Undo needs every rename, also of entities without rules: it is saved."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    reg = er.async_get(hass)
+    reg.async_get_or_create("sensor", "demo", "plain", suggested_object_id="plain")
+    with patch.object(coordinator.store, "schedule_save") as save:
+        reg.async_update_entity("sensor.plain", new_entity_id="sensor.renamed")
+        await hass.async_block_till_done()
+    assert [r[:2] for r in coordinator.store.data.renamed] == [["sensor.plain", "sensor.renamed"]]
+    save.assert_called()
+
+
+async def test_many_renames_at_once_keep_every_exclusion(hass: HomeAssistant) -> None:
+    """A device renamed with its entities fires one event each: the package file ends up
+    with every excluded entity under its new id."""
+    entry, reg, _ = await _setup(hass)
+    coordinator = entry.runtime_data
+    ids = [f"sensor.many_{n}" for n in range(12)]
+    for n, entity_id in enumerate(ids):
+        reg.async_get_or_create("sensor", "demo", f"m{n}", suggested_object_id=entity_id[7:])
+    await coordinator.async_apply_recorder_changes(
+        excluded=dict.fromkeys(ids, True), purge_now=False
+    )
+    for entity_id in ids:
+        reg.async_update_entity(entity_id, new_entity_id=entity_id.replace("many", "moved"))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    written = coordinator.store.data.package_written
+    text = (Path(hass.config.config_dir) / "packages" / PACKAGE_FILE).read_text()
+    for entity_id in ids:
+        new = entity_id.replace("many", "moved")
+        assert new in text
+        assert new in str(written)

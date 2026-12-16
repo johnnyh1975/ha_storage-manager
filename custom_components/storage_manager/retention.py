@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -55,35 +56,33 @@ class Retention:
     ) -> dict[str, Any]:
         """Apply a draft from the panel or an action call.
 
-        Settings are always saved. The immediate purge runs only after the
-        safety chain; if that stops it, the nightly retention applies the
-        new tiers later.
+        What an entity keeps less of afterwards (its own tier, an exclusion,
+        or a rule it falls back to) is deleted right away, after the safety
+        chain; when the chain stops, nothing is changed and ``blocked`` says
+        why. With ``purge_now`` off the settings are saved as they are and the
+        scheduled runs delete later (the action's explicit choice).
         """
-        if purge_now and self._c.lock.locked():
-            # before anything is saved: an error after saving would hide that
-            # the tiers are set and the nightly run purges them anyway
-            raise HomeAssistantError("Another cleanup is running")
         data = self._c.store.data
         retention = retention or {}
         excluded = excluded or {}
+        for tier in retention.values():
+            if tier not in ALL_TIERS:
+                raise HomeAssistantError(f"Unknown tier {tier}")
+        if purge_now and self._c.lock.locked():
+            raise HomeAssistantError("Another cleanup is running")
         # what the entities had before: undo puts it back, or the next
         # retention run deletes the restored rows again
         previous_tiers = {e: self.tier_of(e) for e in retention}
         previous_excluded = {e: e in data.excluded for e in excluded}
-        for tier in retention.values():
-            if tier not in ALL_TIERS:
-                raise HomeAssistantError(f"Unknown tier {tier}")
-        for entity_id, tier in retention.items():
-            self.set_tier(entity_id, tier)
 
-        new_excluded = set(data.excluded)
-        for entity_id, flag in excluded.items():
-            if flag:
-                new_excluded.add(entity_id)
-            else:
-                new_excluded.discard(entity_id)
-        data.excluded = sorted(new_excluded)
-        self._c.store.schedule_save()
+        def save() -> None:
+            for entity_id, tier in retention.items():
+                self.set_tier(entity_id, tier)
+            new_excluded = set(data.excluded)
+            for entity_id, flag in excluded.items():
+                (new_excluded.add if flag else new_excluded.discard)(entity_id)
+            data.excluded = sorted(new_excluded)
+            self._c.store.schedule_save()
 
         result: dict[str, Any] = {
             "restart_required": False,
@@ -92,91 +91,39 @@ class Retention:
             "backup": None,
             "undo": None,
         }
+        by_tier: dict[int, list[str]] = {}
+        if purge_now:
+            by_tier = await self._shortened(retention, excluded)
+        purged = {e for ids in by_tier.values() for e in ids}
+        purge = await self.async_purge_now(
+            by_tier,
+            apply=save,
+            action="purge_entities",
+            details=dict(log_details or {}),
+            revert={
+                "retention": {
+                    e: [previous_tiers[e], tier]
+                    for e, tier in retention.items()
+                    if e in purged and previous_tiers[e] != tier
+                },
+                "excluded": {
+                    e: [previous_excluded[e], flag]
+                    for e, flag in excluded.items()
+                    if e in purged and previous_excluded[e] != flag
+                },
+            },
+            skip_backup=skip_backup,
+        )
+        result.update({k: purge[k] for k in ("blocked", "backup", "undo")})
+        changed = len(retention) + len(excluded)
+        if purge["blocked"]:
+            self._c.store.log(
+                "recorder_changes", 0, {"entities": changed, "blocked": purge["blocked"]["reason"]}
+            )
+            return result
         if not await self._c.async_sync_package():
             result["packages_missing"] = True
-
-        by_tier: dict[int, list[str]] = {}
-        undo_info: dict[str, Any] | None = None
-        if purge_now:
-            # as apply_preview counts them: entities excluded before are not purged again
-            newly_excluded = [e for e, f in excluded.items() if f and not previous_excluded[e]]
-            for entity_id, tier in retention.items():
-                if tier in RETENTION_TIERS:
-                    by_tier.setdefault(RETENTION_TIERS[tier], []).append(entity_id)
-            by_tier.setdefault(0, []).extend(newly_excluded)
-            by_tier = {k: v for k, v in by_tier.items() if v}
-            if by_tier:
-                try:
-                    if self._c.lock.locked():
-                        raise HomeAssistantError("Another cleanup is running")
-                    async with self._c.lock:
-                        planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
-                        estimate = self._estimate_purge(by_tier)
-                        chain = await self._c.async_safety(
-                            skip_backup=skip_backup or planned,
-                            delete_bytes=estimate,
-                        )
-                        if planned:
-                            spec = undo.Spec()
-                            cutoff = time.time() + UNDO_CUTOFF_MARGIN
-                            for keep_days, ids in by_tier.items():
-                                before = None if keep_days == 0 else cutoff - keep_days * 86400
-                                spec.states.update(dict.fromkeys(ids, before))
-                            undo_info = await self._c.undo.async_protect(
-                                spec, estimate, skip_backup, chain
-                            )
-                        self._c.set_busy(None)
-                    result["backup"] = chain.get("backup")
-                    result["undo"] = undo_info
-                except safety.SafetyError as err:
-                    result["blocked"] = {"reason": err.reason, "detail": err.detail}
-                    self._c.store.log(
-                        "recorder_changes",
-                        0,
-                        {"entities": len(retention) + len(excluded), "blocked": err.reason},
-                    )
-                    by_tier = {}
-            estimate = self._estimate_purge(by_tier)
-            if by_tier:
-                async with self._c.lock:
-                    await self._c.store.async_mark_running(
-                        "purge_entities", {"entities": sum(len(v) for v in by_tier.values())}
-                    )
-                    try:
-                        for keep_days, entity_ids in by_tier.items():
-                            await database.async_purge_entities(self._c.hass, entity_ids, keep_days)
-                    finally:
-                        await self._c.store.async_clear_running()
-            self._c.adjust_analysis(by_tier)
-            # also when the analysis expects nothing older to go: the change and its
-            # backup for Undo must reach the activity (found on a real instance)
-            if any(by_tier.values()):
-                details: dict[str, Any] = {
-                    "entities": sum(map(len, by_tier.values())),
-                    "deleted": {str(k): v[:LOG_IDS_MAX] for k, v in sorted(by_tier.items())},
-                }
-                if result["backup"]:
-                    details["backup"] = result["backup"]["name"]
-                if result.get("undo"):
-                    details["undo"] = result["undo"]
-                    purged = {e for ids in by_tier.values() for e in ids}
-                    details["revert"] = {
-                        "retention": {
-                            e: [previous_tiers[e], retention[e]]
-                            for e in retention
-                            if e in purged and previous_tiers[e] != retention[e]
-                        },
-                        "excluded": {
-                            e: [previous_excluded[e], flag]
-                            for e, flag in excluded.items()
-                            if e in purged and previous_excluded[e] != flag
-                        },
-                    }
-                self._c.store.log("purge_entities", estimate, details)
-            if any(by_tier.values()):
-                self._c.schedule_reanalysis()
-        changed = len(retention) + len(excluded)
-        if changed and not result["blocked"] and not (purge_now and any(by_tier.values())):
+        if changed and not by_tier:
             self._c.store.log(log_action, 0, {"entities": changed, **(log_details or {})})
         for entity_id in [*retention, *excluded]:
             self._c.store.data.dismissed.pop(entity_id, None)
@@ -188,6 +135,14 @@ class Retention:
         self._c.invalidate("files")
         await self._c.async_refresh()
         return result
+
+    async def _shortened(
+        self, retention: dict[str, str], excluded: dict[str, bool]
+    ) -> dict[int, list[str]]:
+        """Days kept -> entities that keep less after these changes than now."""
+        rules = self._c.group_rules
+        after = rules.settings().with_entities(retention, excluded)
+        return await rules.async_shortened(after, {*retention, *excluded})
 
     def tier_of(self, entity_id: str) -> str:
         """The entity's own setting: a tier, "standard" against a rule, or "default"."""
@@ -212,17 +167,28 @@ class Retention:
         """Rough bytes freed when purging entities down to keep_days."""
         return self._estimate_purge(by_tier)
 
-    async def async_purge_now(self, by_tier: dict[int, list[str]]) -> dict[str, Any]:
-        """Purge entities down to keep_days right away, after the safety chain.
+    async def async_purge_now(
+        self,
+        by_tier: dict[int, list[str]],
+        *,
+        apply: Callable[[], None],
+        action: str,
+        details: dict[str, Any],
+        revert: dict[str, Any] | None = None,
+        skip_backup: bool = False,
+    ) -> dict[str, Any]:
+        """Change settings and purge what they no longer keep, after the safety chain.
 
-        For rules that reach many entities at once (per device or integration):
-        what goes is saved first (targeted backup with Undo, else the full
-        backup), as for a draft applied from the panel. Nothing is deleted when
-        the chain stops; the caller then keeps nothing either.
+        One lock from the safety chain to the end of the purge: no other run
+        deletes in between. ``apply`` saves the settings only once the chain
+        passed; when it stops, nothing is changed. The activity gets the entry
+        also when the purge fails, and a restart in the middle keeps the Undo
+        (it is in the running note).
         """
         by_tier = {k: sorted(set(v)) for k, v in by_tier.items() if v}
         result: dict[str, Any] = {"blocked": None, "backup": None, "undo": None, "estimate": 0}
         if not by_tier:
+            apply()
             return result
         if self._c.lock.locked():
             raise HomeAssistantError("Another cleanup is running")
@@ -231,28 +197,52 @@ class Retention:
         async with self._c.lock:
             try:
                 planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
-                chain = await self._c.async_safety(skip_backup=planned, delete_bytes=estimate)
+                chain = await self._c.async_safety(
+                    skip_backup=skip_backup or planned, delete_bytes=estimate
+                )
                 if planned:
                     spec = undo.Spec()
                     cutoff = time.time() + UNDO_CUTOFF_MARGIN
-                    for keep_days, ids in by_tier.items():
+                    # the shortest keep wins when an entity is named twice
+                    for keep_days, ids in sorted(by_tier.items(), reverse=True):
                         before = None if keep_days == 0 else cutoff - keep_days * 86400
                         spec.states.update(dict.fromkeys(ids, before))
-                    result["undo"] = await self._c.undo.async_protect(spec, estimate, False, chain)
+                    result["undo"] = await self._c.undo.async_protect(
+                        spec, estimate, skip_backup, chain
+                    )
                 result["backup"] = chain.get("backup")
             except safety.SafetyError as err:
                 result["blocked"] = {"reason": err.reason, "detail": err.detail}
                 return result
             finally:
                 self._c.set_busy(None)
-            await self._c.store.async_mark_running(
-                "purge_entities", {"entities": sum(len(v) for v in by_tier.values())}
-            )
+            apply()
+            self._c.store.schedule_save()
+            info: dict[str, Any] = {
+                **details,
+                "entities": sum(len(v) for v in by_tier.values()),
+                "deleted": {str(k): v[:LOG_IDS_MAX] for k, v in sorted(by_tier.items())},
+            }
+            if result["backup"]:
+                info["backup"] = result["backup"]["name"]
+            if result["undo"]:
+                info["undo"] = result["undo"]
+                if revert:
+                    info["revert"] = revert
+            await self._c.store.async_mark_running(action, info)
+            failure: BaseException | None = None
             try:
                 for keep_days, entity_ids in by_tier.items():
                     await database.async_purge_entities(self._c.hass, entity_ids, keep_days)
+            except BaseException as err:
+                failure = err
+                raise
             finally:
                 await self._c.store.async_clear_running()
+                if failure is not None:
+                    info["failed"] = str(failure)[:200] or type(failure).__name__
+                # also a purge that failed half way: its Undo must stay reachable
+                self._c.store.log(action, estimate, info)
         self._c.adjust_analysis(by_tier)
         self._c.schedule_reanalysis()
         return result
@@ -261,15 +251,10 @@ class Retention:
         self, *, retention: dict[str, str], excluded: dict[str, bool]
     ) -> dict[str, Any]:
         """What applying a draft deletes right away, and the safety chain before it."""
-        by_tier: dict[int, list[str]] = {}
-        for entity_id, tier in retention.items():
+        for tier in retention.values():
             if tier not in ALL_TIERS:
                 raise HomeAssistantError(f"Unknown tier {tier}")
-            if tier in RETENTION_TIERS:
-                by_tier.setdefault(RETENTION_TIERS[tier], []).append(entity_id)
-        newly = [e for e, flag in excluded.items() if flag and e not in self._c.store.data.excluded]
-        if newly:
-            by_tier.setdefault(0, []).extend(newly)
+        by_tier = await self._shortened(retention, excluded)
         estimate = self._estimate_purge(by_tier)
         entities = sorted({e for ids in by_tier.values() for e in ids})
         planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
@@ -312,9 +297,15 @@ class Retention:
         # one deletion at a time: a cleanup that runs now finishes first; the
         # tiers are worked out once it is our turn (a rule removed meanwhile counts)
         async with self._c.lock:
+            rules = self._c.store.data.group_rules.values()
             try:
-                # rules per device and integration reach what has no rule of its own
-                enforced = await self._c.group_rules.async_enforced()
+                # rules per device and integration reach what has no rule of its own;
+                # the hourly run needs them only for "last hour only" (no usage scan else)
+                enforced = (
+                    await self._c.group_rules.async_enforced()
+                    if include_daily or TIER_DROP in rules
+                    else {}
+                )
             except Exception:  # noqa: BLE001 - the own tiers still apply
                 _LOGGER.warning(
                     "Rules per device and integration skipped: their usage could not be read",

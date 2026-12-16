@@ -180,14 +180,16 @@ async def test_running_marker_around_changes(hass: HomeAssistant) -> None:
     assert "purge_entities" in seen
     assert store.data.running is None
 
-    # a failing change still clears the marker
+    # a failing change still clears the marker, and lands in the activity as failed
     with (
         patch.object(store, "async_mark_running", _mark),
         patch.object(database_mod, "async_purge_entities", AsyncMock(side_effect=RuntimeError)),
         pytest.raises(RuntimeError),
     ):
-        await coordinator.async_apply_recorder_changes(retention={"sensor.tiered": "1"})
+        await coordinator.async_apply_recorder_changes(retention={"sensor.other": "1"})
     assert store.data.running is None
+    assert store.data.history[-1]["action"] == "purge_entities"
+    assert store.data.history[-1]["details"]["failed"] == "RuntimeError"
 
 
 async def test_interrupted_run_is_logged(hass: HomeAssistant, hass_storage, caplog) -> None:

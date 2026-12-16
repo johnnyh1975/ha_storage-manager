@@ -15,7 +15,7 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 import probatio as vol
@@ -94,10 +94,15 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def _set_retention(call: ServiceCall) -> None:
         coordinator = _coordinator(hass)
-        await coordinator.async_apply_recorder_changes(
+        result = await coordinator.async_apply_recorder_changes(
             retention={eid: call.data["tier"] for eid in call.data["entity_id"]},
             purge_now=call.data["purge_now"],
         )
+        if blocked := result.get("blocked"):
+            # nothing was changed: an automation must not take this for done
+            raise HomeAssistantError(
+                f"Retention not changed: a safety step stopped it ({blocked['reason']})"
+            )
 
     # every action deletes or rewrites data: administrators only
     async_register_admin_service(

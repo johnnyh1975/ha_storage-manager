@@ -515,7 +515,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             # bytes as Home Assistant measures them itself, where it offers its report
             self._set_progress("recorder", 0.0)
-            await recorder_usage.async_adopt(self.hass, result)
+            try:
+                if not control.stop.is_set():
+                    await recorder_usage.async_adopt(self.hass, result)
+            except Exception:  # noqa: BLE001 - an internal report: the own figures stay
+                _LOGGER.debug("Recorder's usage report not taken over", exc_info=True)
             self.store.data.analysis = result
             file_bytes = await database.async_database_size(self.hass, result)
             table_sizes = result.get("table_sizes") or {}
@@ -1031,9 +1035,19 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Store an entity's own retention setting (retention.py)."""
         self.retention.set_tier(entity_id, tier)
 
-    async def async_purge_now(self, by_tier: dict[int, list[str]]) -> dict[str, Any]:
-        """Purge entities to keep_days now, after the safety chain (retention.py)."""
-        return await self.retention.async_purge_now(by_tier)
+    async def async_purge_now(
+        self,
+        by_tier: dict[int, list[str]],
+        *,
+        apply: Callable[[], None],
+        action: str,
+        details: dict[str, Any],
+        revert: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Change settings and purge what they no longer keep, after the safety chain."""
+        return await self.retention.async_purge_now(
+            by_tier, apply=apply, action=action, details=details, revert=revert
+        )
 
     async def async_apply_recorder_changes(
         self,

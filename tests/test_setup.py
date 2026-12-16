@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from datetime import timedelta
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -23,11 +24,13 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
+import yaml
 
 from custom_components.storage_manager import (
     button,
 )
 from custom_components.storage_manager import database as database_mod
+from custom_components.storage_manager import services as services_mod
 from custom_components.storage_manager import store as store_mod
 from custom_components.storage_manager.const import DOMAIN, PACKAGE_FILE, STORAGE_KEY
 from custom_components.storage_manager.diagnostics import async_get_config_entry_diagnostics
@@ -555,3 +558,16 @@ async def test_panel_and_every_command_need_admin(
     msg = await client.receive_json()
     assert msg["success"] is False
     assert msg["error"]["code"] == "unauthorized"
+
+
+def test_action_offers_every_target_it_accepts() -> None:
+    """The cleanup action's selector lists every target it accepts, translated in every language."""
+    base = Path(__file__).parent.parent / "custom_components" / "storage_manager"
+    spec = yaml.safe_load((base / "services.yaml").read_text(encoding="utf-8"))
+    offered = spec["cleanup"]["fields"]["targets"]["selector"]["select"]["options"]
+    assert set(offered) == set(services_mod.SERVICE_TARGETS)
+    for path in [base / "strings.json", *sorted((base / "translations").glob("*.json"))]:
+        labels = json.loads(path.read_text(encoding="utf-8"))["selector"]["cleanup_targets"][
+            "options"
+        ]
+        assert set(labels) == set(offered), path.name

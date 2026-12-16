@@ -90,12 +90,8 @@ HOG_DEFINITIONS: tuple[HogDefinition, ...] = (
         patterns=("zigbee2mqtt/log",),
         safety="safe",
     ),
-    HogDefinition(
-        key="undo_files",
-        patterns=(".storage/storage_manager/undo/*.ndjson.gz",),
-        # deleting them takes away Undo for those cleanups
-        safety="review",
-    ),
+    # the Undo files are not offered: deleting them takes away Undo, and they go
+    # by themselves after 14 days or beyond 1 GB (undo.prune)
     HogDefinition(
         key="core_dumps",
         patterns=("core", "core.[0-9]*"),
@@ -183,6 +179,8 @@ def scan(config_dir: str) -> dict[str, Any]:
                 "count": sum(n for n, _t in counted),
                 "oldest": min(times) if times else None,
                 "paths": [str(p.relative_to(base)) for p in paths][:20],
+                # the preview names every match: the panel says how many are not listed
+                "path_count": len(paths),
             }
         )
     hogs.sort(key=lambda h: h["size_bytes"], reverse=True)

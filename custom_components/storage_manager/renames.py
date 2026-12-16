@@ -12,6 +12,7 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -56,10 +57,11 @@ class Renames:
         move_key(data.lean_templates, "lean_templates")
         move_item(data.excluded, "excluded")
         move_item(data.group_optout, "group_optout")
-        # Undo files name the old id: their rows come back under the new one
-        data.renamed[old] = new
-        while len(data.renamed) > RENAMES_KEPT:
-            data.renamed.pop(next(iter(data.renamed)))
+        # Undo files name the id at their time: rows of a file older than this
+        # rename come back under the new id (undo.follow)
+        data.renamed.append([old, new, time.time()])
+        del data.renamed[:-RENAMES_KEPT]
+        self._c.store.schedule_save()
         move_item(data.stats_off, "stats_off")
         move_item(data.auto_applied, "auto_applied")
         for copy in data.lean_templates.values():

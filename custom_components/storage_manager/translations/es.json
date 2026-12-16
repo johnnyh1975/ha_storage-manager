@@ -33,11 +33,11 @@
         "data_description": {
           "low_space_percent": "Crea un problema de reparación cuando el espacio libre baja de esta proporción.",
           "forecast_warning_days": "Días hasta que el disco se llene según la tendencia de crecimiento.",
-          "backup_rotation": "Borrar las copias locales que quedan fuera del esquema diario/semanal/mensual: cada noche con el mantenimiento nocturno (aparece en la actividad) y al limpiar. La única copia de una copia de seguridad se queda mientras se exija una copia fuera del dispositivo.",
+          "backup_rotation": "Borrar las copias locales que quedan fuera del esquema diario/semanal/mensual: cada noche con el mantenimiento nocturno (aparece en la actividad) y al limpiar. La única copia de una copia de seguridad se queda mientras se exija una copia fuera del dispositivo. Necesita el mantenimiento nocturno (o la acción); sin él solo se aclara al limpiar.",
           "require_offsite": "Conserva una copia local salvo que la misma copia exista en otra ubicación (NAS, nube).",
           "backup_before_delete": "Antes de borrar historial o estadísticas, se crea y se comprueba una copia de seguridad de Home Assistant con la base de datos. Se reutiliza una copia con la base de datos de las últimas seis horas.",
-          "targeted_backup": "Para el historial de entidades eliminadas, estadísticas, entidades muertas y eventos, solo se guardan las filas que se borran, y la actividad ofrece Deshacer. Si no es posible (demasiadas filas, poco espacio), se crea la copia completa como antes. Borrar de una vez todo el historial más antiguo que la conservación usa siempre la copia completa.",
-          "nightly_run": "Aplica cada noche los niveles de retención y los límites de las estadísticas a largo plazo. Desactívalo para ejecutar la acción storage_manager.run_nightly desde tu propia automatización.",
+          "targeted_backup": "Antes de borrar en la base de datos (historial de entidades eliminadas, estadísticas, entidades muertas, eventos, cambios de conservación, reglas por dispositivo, integración y tipo de evento, estadísticas trasladadas) solo se guardan las filas que se van, y la actividad ofrece Deshacer hasta 14 días. Si no es posible (demasiadas filas, poco espacio), se crea la copia completa como antes. Borrar de una vez todo el historial más antiguo que la conservación (la limpieza propia de Home Assistant) no guarda nada y no tiene Deshacer; las ejecuciones nocturnas que mantienen las reglas tampoco.",
+          "nightly_run": "Aplica cada noche la conservación (por entidad, dispositivo, integración y tipo de evento) y los límites de las estadísticas a largo plazo, y aclara las copias locales si está activado. Desactívelo para ejecutar la acción storage_manager.run_nightly desde su propia automatización; sin ninguna de las dos, solo actúan cuando los cambia.",
           "extra_folders": "Rutas absolutas de carpetas que el explorador también puede analizar, por ejemplo una unidad montada. Solo lectura: no se cambia ni se borra nada en ellas. No se permiten carpetas del sistema como /proc."
         }
       }
@@ -92,7 +92,7 @@
         "name": "Analizar la base de datos"
       },
       "repack_database": {
-        "name": "Compactar la base de datos"
+        "name": "Reducir el archivo de la base de datos"
       }
     }
   },
@@ -192,14 +192,16 @@
         "files": "Cachés y registros antiguos",
         "orphans": "Historial de entidades eliminadas",
         "statistics": "Estadísticas de entidades eliminadas",
-        "purge": "Purgar ahora el historial antiguo",
-        "repack": "Compactar la base de datos",
+        "purge": "Borrar ahora el historial más antiguo que la conservación",
+        "unused_statistics": "Estadísticas que nadie necesita",
+        "events": "Eventos de tipos excluidos",
+        "repack": "Reducir el archivo de la base de datos",
         "docker": "Imágenes Docker sin usar (Supervisor)"
       }
     },
     "retention_tier": {
       "options": {
-        "default": "Predeterminada",
+        "default": "Estándar",
         "7": "7 días",
         "3": "3 días",
         "1": "1 día",
@@ -224,7 +226,7 @@
     },
     "run_nightly": {
       "name": "Ejecutar el mantenimiento nocturno",
-      "description": "Aplica ahora los niveles de retención y los límites de las estadísticas a largo plazo, como hace la ejecución nocturna. Lanza storage_manager_nightly_run al terminar."
+      "description": "Aplica ahora la conservación (por entidad, dispositivo, integración y tipo de evento), los límites de las estadísticas a largo plazo y, si está activado, el aclarado de las copias locales, como la ejecución nocturna. Al terminar lanza storage_manager_nightly_run."
     },
     "analyze_database": {
       "name": "Analizar la base de datos",
@@ -243,8 +245,8 @@
           "description": "Cuánto tiempo se conserva el historial."
         },
         "purge_now": {
-          "name": "Purgar ahora",
-          "description": "Borra el historial más antiguo de inmediato en lugar de en la próxima ejecución programada."
+          "name": "Borrar ahora",
+          "description": "Borra el historial más antiguo en el acto, tras los pasos de seguridad y con Deshacer, en lugar de en la próxima ejecución programada."
         }
       }
     }
