@@ -127,6 +127,7 @@
     },
     "storage_manager/event_retention": {
       "days": "optional",
+      "dry_run": "optional",
       "event_type": "required",
       "request_id": "optional"
     },

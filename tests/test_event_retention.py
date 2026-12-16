@@ -18,6 +18,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 from sqlalchemy import text
 
+from custom_components.storage_manager import safety as safety_mod
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.store import ManagerData
 
@@ -34,14 +35,17 @@ async def test_rules_are_set_and_removed(hass: HomeAssistant, hass_ws_client) ->
     res = await _ws(
         client, {"type": f"{DOMAIN}/event_retention", "event_type": "call_service", "days": 3}
     )
-    assert res["result"] == {"event_retention": {"call_service": 3}}
+    assert res["result"]["event_retention"] == {"call_service": 3}
+    assert res["result"]["rows"] == 0
+    assert res["result"]["safety"] is None
     assert coordinator.store.data.history[-1]["details"] == {
         "event_type": "call_service",
         "days": 3,
         "previous": None,
+        "rows": 0,
     }
     res = await _ws(client, {"type": f"{DOMAIN}/event_retention", "event_type": "call_service"})
-    assert res["result"] == {"event_retention": {}}
+    assert res["result"]["event_retention"] == {}
     with pytest.raises(HomeAssistantError):
         await coordinator.async_set_event_retention("state_changed", 1)
     with pytest.raises(HomeAssistantError):
@@ -51,38 +55,89 @@ async def test_rules_are_set_and_removed(hass: HomeAssistant, hass_ws_client) ->
     assert ManagerData.from_dict(data.as_dict()).event_retention == {"a": 3}
 
 
-async def test_nightly_run_deletes_only_older_events(hass: HomeAssistant) -> None:
-    """Events of a type with a rule go when older than the rule; newer ones and other types stay."""
-    coordinator = (await setup_entry(hass)).runtime_data
+async def _fire(hass: HomeAssistant) -> None:
+    """Four noisy events and one other; two noisy ones and the other one five days old."""
     for n in range(4):
         hass.bus.async_fire("noisy_event", {"n": n})
     hass.bus.async_fire("other_event", {"n": 1})
     await async_wait_recording_done(hass)
     old = time.time() - 5 * 86400
 
-    def _age_two() -> None:
+    def _age() -> None:
         with session_scope(hass=hass) as session:
-            session.execute(
-                text(
-                    "UPDATE events SET time_fired_ts = :old WHERE event_id IN ("
-                    "SELECT e.event_id FROM events e JOIN event_types t "
-                    "ON t.event_type_id = e.event_type_id "
-                    "WHERE t.event_type IN ('noisy_event', 'other_event') "
-                    "ORDER BY e.event_id LIMIT 2)"
-                ),
-                {"old": old},
-            )
+            for event_type, count in (("noisy_event", 2), ("other_event", 1)):
+                # each a little older than the one before (Undo tells rows apart by time)
+                session.execute(
+                    text(
+                        "UPDATE events SET time_fired_ts = :old - event_id WHERE event_id IN ("
+                        "SELECT e.event_id FROM events e JOIN event_types t "
+                        "ON t.event_type_id = e.event_type_id "
+                        "WHERE t.event_type = :type ORDER BY e.event_id LIMIT :n)"
+                    ),
+                    {"old": old, "type": event_type, "n": count},
+                )
 
-    instance = get_instance(hass)
-    await instance.async_add_executor_job(_age_two)
+    await get_instance(hass).async_add_executor_job(_age)
+
+
+async def test_nightly_run_deletes_only_older_events(hass: HomeAssistant) -> None:
+    """Events of a type with a rule go when older than the rule; newer ones and other types stay."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    # the rule exists before the events age: the nightly run deletes them
     await coordinator.async_set_event_retention("noisy_event", 3)
+    await _fire(hass)
+    instance = get_instance(hass)
     with patch.object(coordinator, "schedule_reanalysis") as again:
         summary = await coordinator.async_nightly("schedule")
-    assert summary["event_rows"] >= 2
+    assert summary["event_rows"] == 2
     assert await instance.async_add_executor_job(_event_rows, hass, "noisy_event") == 2
+    # an old event of another type stays
     assert await instance.async_add_executor_job(_event_rows, hass, "other_event") == 1
     again.assert_called_once()
     assert coordinator.store.data.history[-1]["action"] == "event_retention_run"
+
+
+async def test_a_new_rule_deletes_now_with_undo(hass: HomeAssistant) -> None:
+    """Setting a rule previews, deletes the older events after the safety chain, and Undo
+    returns the events and the rule."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    await _fire(hass)
+    instance = get_instance(hass)
+    preview = await coordinator.async_set_event_retention("noisy_event", 3, dry_run=True)
+    assert preview["rows"] == 2
+    assert preview["safety"] is not None
+    assert coordinator.store.data.event_retention == {}
+    with patch.object(coordinator, "schedule_reanalysis"):
+        res = await coordinator.async_set_event_retention("noisy_event", 3)
+    assert res["blocked"] is None
+    assert await instance.async_add_executor_job(_event_rows, hass, "noisy_event") == 2
+    assert await instance.async_add_executor_job(_event_rows, hass, "other_event") == 1
+    log = coordinator.store.data.history[-1]
+    assert log["details"]["rows"] == 2
+    assert log["details"]["revert"] == {"event_retention": {"noisy_event": [None, 3]}}
+    undo_preview = await coordinator.async_undo_preview(res["undo"]["id"])
+    assert undo_preview["event_retention"] == {"noisy_event": None}
+    await coordinator.async_undo(res["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert await instance.async_add_executor_job(_event_rows, hass, "noisy_event") == 4
+    assert coordinator.store.data.event_retention == {}
+
+
+async def test_a_stopped_safety_chain_sets_no_rule(hass: HomeAssistant) -> None:
+    """When the chain stops or the database is damaged, nothing goes and no rule is set."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _fire(hass)
+    with patch.object(
+        safety_mod, "async_run", AsyncMock(side_effect=safety_mod.SafetyError("disk_low"))
+    ):
+        res = await coordinator.async_set_event_retention("noisy_event", 1)
+    assert res["blocked"]["reason"] == "disk_low"
+    coordinator.store.data.integrity = {"at": 0.0, "result": "corrupt", "details": []}
+    res = await coordinator.async_set_event_retention("noisy_event", 1)
+    assert res["blocked"]["reason"] == "corrupt"
+    assert coordinator.store.data.event_retention == {}
+    count = await get_instance(hass).async_add_executor_job(_event_rows, hass, "noisy_event")
+    assert count == 4
 
 
 async def test_damaged_database_holds_the_run(hass: HomeAssistant) -> None:

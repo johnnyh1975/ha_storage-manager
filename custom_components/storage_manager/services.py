@@ -20,7 +20,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 import probatio as vol
 
-from .const import ALL_TIERS, DOMAIN
+from .const import ACTION_TIERS, DOMAIN
 from .coordinator import StorageCoordinator
 from .targets import ALL_CLEAN_TARGETS
 
@@ -43,7 +43,7 @@ CLEANUP_SCHEMA = vol.Schema(
 RETENTION_SCHEMA = vol.Schema(
     {
         vol.Required("entity_id"): cv.entity_ids,
-        vol.Required("tier"): vol.In(ALL_TIERS),
+        vol.Required("tier"): vol.In(ACTION_TIERS),
         vol.Optional("purge_now", default=True): cv.boolean,
     }
 )

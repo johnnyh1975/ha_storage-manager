@@ -71,6 +71,10 @@ class ManagerData:
     kind_rules: dict[str, str] = field(default_factory=dict)
     # event_type -> days kept (see event_retention.py)
     event_retention: dict[str, int] = field(default_factory=dict)
+    # entities kept at the standard although a device or integration rule reaches them
+    group_optout: list[str] = field(default_factory=list)
+    # entity renames seen (old id -> new id): Undo puts rows under the id they have now
+    renamed: dict[str, str] = field(default_factory=dict)
     # "device:<id>" / "integration:<domain>" -> retention tier (see group_rules.py)
     group_rules: dict[str, str] = field(default_factory=dict)
     # kind of sensor -> ISO time from which new entities get its rule automatically
@@ -137,6 +141,8 @@ class ManagerData:
                 for k, v in (data.get("event_retention") or {}).items()
                 if isinstance(v, int) and v in (1, 3, 7)
             },
+            group_optout=sorted({str(e) for e in data.get("group_optout") or []}),
+            renamed={str(k): str(v) for k, v in (data.get("renamed") or {}).items()},
             group_rules={
                 str(k): str(v)
                 for k, v in (data.get("group_rules") or {}).items()
@@ -219,6 +225,8 @@ class ManagerData:
             "attestations": self.attestations,
             "kind_rules": self.kind_rules,
             "group_rules": self.group_rules,
+            "group_optout": self.group_optout,
+            "renamed": self.renamed,
             "event_retention": self.event_retention,
             "kind_auto": self.kind_auto,
             "auto_applied": self.auto_applied,

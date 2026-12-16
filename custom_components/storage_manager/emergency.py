@@ -8,10 +8,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.util import dt as dt_util
+
 from . import backups as backup_mod
 from . import (
     database,
     safety,
+    undo,
 )
 from .const import (
     CONF_BACKUP_ROTATION,
@@ -121,7 +124,19 @@ class Emergency:
             keep_monthly=int(self._c.options[CONF_KEEP_MONTHLY]),
             require_offsite=bool(self._c.options[CONF_REQUIRE_OFFSITE]),
             hold="db_damaged" if self._database_damaged() else None,
+            recent=self._backups_before_changes(),
         )
+
+    def _backups_before_changes(self) -> frozenset[str]:
+        """Backups the safety chain made before a change within the Undo window."""
+        since = dt_util.utcnow().timestamp() - undo.KEEP_DAYS * 86400
+        names: set[str] = set()
+        for entry in self._c.store.data.history:
+            name = (entry.get("details") or {}).get("backup")
+            when = dt_util.parse_datetime(str(entry.get("time") or ""))
+            if isinstance(name, str) and when is not None and when.timestamp() >= since:
+                names.add(name)
+        return frozenset(names)
 
     def _database_damaged(self) -> bool:
         """The last integrity check found damage: older backups may be the healthy copy."""

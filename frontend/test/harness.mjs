@@ -344,10 +344,14 @@ window.hass = {
     // retention per event type
     if (type === "event_retention") {
       const ent = fixtures.entities;
+      const shorter = msg.days && (!ent.event_retention?.[msg.event_type] || msg.days < ent.event_retention[msg.event_type]);
+      const preview = { event_type: msg.event_type, days: msg.days ?? null, rows: shorter ? 1200 : 0, bytes: shorter ? 480000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
+      if (msg.dry_run) return preview;
+      if (window.__blockRules) return { ...preview, blocked: { reason: "corrupt", detail: "" }, event_retention: ent.event_retention || {} };
       ent.event_retention = { ...(ent.event_retention || {}) };
       if (msg.days) ent.event_retention[msg.event_type] = msg.days;
       else delete ent.event_retention[msg.event_type];
-      return { event_retention: ent.event_retention };
+      return { ...preview, blocked: null, undo: shorter ? { id: "u-ev" } : null, event_retention: ent.event_retention };
     }
     // rules per device and integration: what they reach, and set
     if (type === "group_rule") {
@@ -356,16 +360,22 @@ window.hass = {
       const members = ent.rows.filter((r) => (kind === "device" ? r.device_id === ref : r.integration === ref));
       const own = members.filter((r) => r.tier !== "default" || r.excluded).map((r) => r.entity_id);
       const prot = members.filter((r) => !own.includes(r.entity_id) && (r.advice?.used?.min_days || 0) > ({ 7: 7, 3: 3, 1: 1, drop: 0 }[msg.tier] ?? 0)).map((r) => r.entity_id);
-      const preview = { key: msg.key, tier: msg.tier ?? null, entities: members.length - own.length - prot.length, own, protected: prot };
+      const days = { 7: 7, 3: 3, 1: 1, drop: 0 };
+      const before = ent.group_rules?.[msg.key];
+      const cut = members.length - own.length - prot.length;
+      const shorter = !!msg.tier && cut > 0 && (before === undefined || days[msg.tier] < days[before]);
+      const preview = { key: msg.key, tier: msg.tier ?? null, entities: cut, own, protected: prot, bytes: shorter ? 2500000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
       if (msg.dry_run) return preview;
+      if (window.__blockRules) return { ...preview, blocked: { reason: "corrupt", detail: "" }, rules: ent.group_rules };
       ent.group_rules = { ...(ent.group_rules || {}) };
       if (msg.tier) ent.group_rules[msg.key] = msg.tier;
       else delete ent.group_rules[msg.key];
       for (const r of members) {
+        r.rule = msg.tier ? msg.key : null;
         if (own.includes(r.entity_id)) continue;
         r.group = msg.tier ? { tier: msg.tier, rule: msg.key, protected: prot.includes(r.entity_id) } : null;
       }
-      return { ...preview, rules: ent.group_rules };
+      return { ...preview, blocked: null, undo: shorter ? { id: "u-gr" } : null, rules: ent.group_rules };
     }
     // a statistic to a successor: candidates, then a preview, then the move
     if (type === "statistic_successors") {

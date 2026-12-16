@@ -580,7 +580,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             errors.append(f"events: {err}")
         backups = 0
         try:
-            backups = await self.thinning.async_run()
+            backups = await self.thinning.async_run(errors)
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
             _LOGGER.warning("Nightly backup thinning failed: %s", err)
             errors.append(f"backups: {err}")
@@ -834,9 +834,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ---- retention per event type (event_retention.py) ------------------
 
-    async def async_set_event_retention(self, event_type: str, days: int | None) -> dict[str, int]:
-        """Keep one event type shorter than the standard, or back to it."""
-        return await self.event_retention.async_set(event_type, days)
+    async def async_set_event_retention(
+        self, event_type: str, days: int | None, *, dry_run: bool = False
+    ) -> dict[str, Any]:
+        """Keep one event type shorter than the standard, or back to it (or preview it)."""
+        return await self.event_retention.async_set(event_type, days, dry_run=dry_run)
 
     async def async_write_heatmap(self) -> dict[str, Any]:
         """New states per local hour over the last seven days (write_heatmap.py)."""
@@ -862,6 +864,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
     # ---- rules per device and integration (group_rules.py) -------------
+
+    def forget_device_rule(self, device_id: str) -> bool:
+        """Drop the rule of a device that was removed."""
+        return self.group_rules.forget_device(device_id)
 
     async def async_group_rule(
         self, key: str, tier: str | None, *, dry_run: bool = False
@@ -1012,6 +1018,22 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return self.safety.live_bytes()
 
     # ---- Retention (retention.py)
+
+    def estimate_purge(self, by_tier: dict[int, list[str]]) -> int:
+        """Rough bytes freed when purging entities down to keep_days (retention.py)."""
+        return self.retention.estimate_purge(by_tier)
+
+    def tier_of(self, entity_id: str) -> str:
+        """An entity's own retention setting (retention.py)."""
+        return self.retention.tier_of(entity_id)
+
+    def set_tier(self, entity_id: str, tier: str) -> None:
+        """Store an entity's own retention setting (retention.py)."""
+        self.retention.set_tier(entity_id, tier)
+
+    async def async_purge_now(self, by_tier: dict[int, list[str]]) -> dict[str, Any]:
+        """Purge entities to keep_days now, after the safety chain (retention.py)."""
+        return await self.retention.async_purge_now(by_tier)
 
     async def async_apply_recorder_changes(
         self,

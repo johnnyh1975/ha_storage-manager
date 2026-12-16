@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+RENAMES_KEPT = 500
+
 # stored data that ends up in the package file Storage Manager writes
 _IN_PACKAGE = frozenset({"excluded", "stats_off", "lean_templates"})
 
@@ -53,6 +55,11 @@ class Renames:
         move_key(data.seen_off, "seen_off")
         move_key(data.lean_templates, "lean_templates")
         move_item(data.excluded, "excluded")
+        move_item(data.group_optout, "group_optout")
+        # Undo files name the old id: their rows come back under the new one
+        data.renamed[old] = new
+        while len(data.renamed) > RENAMES_KEPT:
+            data.renamed.pop(next(iter(data.renamed)))
         move_item(data.stats_off, "stats_off")
         move_item(data.auto_applied, "auto_applied")
         for copy in data.lean_templates.values():

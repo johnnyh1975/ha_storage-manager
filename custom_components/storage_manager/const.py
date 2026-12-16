@@ -75,7 +75,11 @@ RETENTION_TIERS: Final[dict[str, int]] = {
     Tier.THREE_DAYS: 3,
     Tier.WEEK: 7,
 }
-ALL_TIERS: Final = (TIER_DEFAULT, *RETENTION_TIERS)
+# the standard although a rule per device or integration reaches the entity
+TIER_STANDARD: Final = "standard"
+ALL_TIERS: Final = (TIER_DEFAULT, TIER_STANDARD, *RETENTION_TIERS)
+# what the action set_retention offers (a rule opt-out is set in the panel)
+ACTION_TIERS: Final = (TIER_DEFAULT, *RETENTION_TIERS)
 
 # Samples for the growth forecast
 SAMPLE_INTERVAL_MIN: Final = 60

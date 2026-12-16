@@ -1157,7 +1157,8 @@ def delete_events_chunk(
         )
         if purged_data is not None:
             purged_data.update(loose)
-    return len(ids) + len(loose)
+    # the events alone: the data rows that went with them are not events
+    return len(ids)
 
 
 def evict_event_data(instance: Any, data_ids: set[int]) -> None:
@@ -1208,6 +1209,26 @@ async def async_delete_events(
         if done == 0:
             return total
         await asyncio.sleep(0)
+
+
+async def async_count_events(hass: HomeAssistant, event_type: str, before: float) -> int:
+    """Rows of one event type fired before a timestamp."""
+
+    def job(session: Session) -> int:
+        return int(
+            session.execute(
+                text(
+                    "SELECT COUNT(*) FROM events e JOIN event_types t "
+                    "ON t.event_type_id = e.event_type_id "
+                    "WHERE t.event_type = :type AND e.time_fired_ts < :before"
+                ),
+                {"type": event_type, "before": before},
+            ).scalar()
+            or 0
+        )
+
+    result: int = await async_read(hass, job)
+    return result
 
 
 async def async_max_event_id(hass: HomeAssistant) -> int:

@@ -17,7 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from . import database, safety, undo
-from .const import CONF_BACKUP_BEFORE_DELETE, CONF_TARGETED_BACKUP, TIER_DEFAULT
+from .const import CONF_BACKUP_BEFORE_DELETE, CONF_TARGETED_BACKUP
 from .recorder_tasks import async_run_on_recorder
 from .statistic_move import ACTION as ACTION_MOVED
 from .targets import UNDO_SPACE_MARGIN
@@ -197,16 +197,32 @@ class UndoService:
         info["undone"] = ((entry or {}).get("details") or {}).get("undone")
         revert = ((entry or {}).get("details") or {}).get("revert") or {}
         data = self._c.store.data
+
         # only settings nobody changed since: a later choice of the user stays
+        # entities renamed since the change: their settings live under the new id
+        def now_id(entity_id: str) -> str:
+            return undo.follow(data.renamed, entity_id)
+
         info["retention"] = {
-            e: old
+            now_id(e): old
             for e, (old, new) in (revert.get("retention") or {}).items()
-            if data.retention.get(e, TIER_DEFAULT) == new
+            if self._c.tier_of(now_id(e)) == new
+        }
+        # a rule per device or integration, or per event type, set by the change
+        info["group_rules"] = {
+            k: old
+            for k, (old, new) in (revert.get("group_rules") or {}).items()
+            if data.group_rules.get(k) == new
+        }
+        info["event_retention"] = {
+            k: old
+            for k, (old, new) in (revert.get("event_retention") or {}).items()
+            if data.event_retention.get(k) == new
         }
         info["include"] = [
-            e
+            now_id(e)
             for e, (old, new) in (revert.get("excluded") or {}).items()
-            if (e in data.excluded) == bool(new)
+            if (now_id(e) in data.excluded) == bool(new)
         ]
         info["statistics_limits"] = bool(
             "statistics_age" in deleted and data.stats_limits_applied is not None
@@ -232,7 +248,8 @@ class UndoService:
         result: dict[str, Any] = {}
 
         def job(instance: Any) -> None:
-            result.update(database.run_write(instance, lambda s: undo.restore(s, path)))
+            renames = dict(self._c.store.data.renamed)
+            result.update(database.run_write(instance, lambda s: undo.restore(s, path, renames)))
             undo.reset_caches(instance)
 
         async with self._c.lock:
@@ -253,6 +270,8 @@ class UndoService:
             await self._c.async_statistics_on(preview["statistics_on"])
         if preview["retention"] or preview["include"]:
             await self._async_revert_settings(preview["retention"], preview["include"])
+        if preview["group_rules"] or preview["event_retention"]:
+            self._revert_rules(preview["group_rules"], preview["event_retention"])
         if preview["statistics_limits"]:
             # the limits stay set but wait for the next confirmed run again
             self._c.store.data.stats_limits_applied = None
@@ -279,16 +298,31 @@ class UndoService:
             "retention": preview["retention"],
             "include": preview["include"],
             "statistics_limits": preview["statistics_limits"],
+            "group_rules": preview["group_rules"],
+            "event_retention": preview["event_retention"],
         }
+
+    def _revert_rules(self, group_rules: dict[str, Any], event_retention: dict[str, Any]) -> None:
+        """Put rules per device, integration and event type back (None: no rule)."""
+        data = self._c.store.data
+        for key, tier in group_rules.items():
+            if tier is None:
+                data.group_rules.pop(key, None)
+            else:
+                data.group_rules[key] = tier
+        for event_type, days in event_retention.items():
+            if days is None:
+                data.event_retention.pop(event_type, None)
+            else:
+                data.event_retention[event_type] = days
+        self._c.store.schedule_save()
+        self._c.invalidate_usage()
 
     async def _async_revert_settings(self, retention: dict[str, str], include: list[str]) -> None:
         """Put retention tiers and recorder exclusions back as they were."""
         data = self._c.store.data
         for entity_id, tier in retention.items():
-            if tier == TIER_DEFAULT:
-                data.retention.pop(entity_id, None)
-            else:
-                data.retention[entity_id] = tier
+            self._c.set_tier(entity_id, tier)
         data.excluded = sorted(set(data.excluded) - set(include))
         self._c.store.schedule_save()
         await self._c.async_sync_package()

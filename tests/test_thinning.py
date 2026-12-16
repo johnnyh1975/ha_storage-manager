@@ -96,3 +96,16 @@ async def test_nightly_run_reports_the_thinning(hass: HomeAssistant) -> None:
         summary = await coordinator.async_nightly("schedule")
     assert summary["errors"] == ["backups: z"]
     assert summary["backups_bytes"] == 0
+
+
+async def test_failed_copies_reach_the_nightly_errors(hass: HomeAssistant) -> None:
+    """A copy that could not be deleted, or a stopped chain, is reported in the nightly event."""
+    coordinator = (await setup_entry(hass, {"backup_rotation": True})).runtime_data
+    coordinator._cache["backups"] = LISTING
+    clean = AsyncMock(
+        return_value={"results": {"backups": 0}, "errors": ["b3: busy"], "blocked": {"reason": "x"}}
+    )
+    errors: list[str] = []
+    with patch.object(coordinator, "async_clean", clean):
+        assert await coordinator.thinning.async_run(errors) == 0
+    assert errors == ["backups: b3: busy", "backups: blocked (x)"]

@@ -16,10 +16,9 @@ import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
 import { connectionLost, notReady } from "./util.js";
-import { bytes, number, relativeTime, dateTime, setUnavailable } from "./format.js";
+import { TYPED_FROM, bytes, number, relativeTime, dateTime, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
-const TYPED_FROM = 25; // from this many entities the count must be typed
 // 2.0: five areas; the activity is a page of its own without a tab
 const TABS = ["overview", "cleanup", "database", "rules", "backups"];
 // links and bookmarks from 1.x keep working

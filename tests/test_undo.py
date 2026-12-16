@@ -737,3 +737,38 @@ def test_prune_reads_each_file_once(tmp_path, monkeypatch) -> None:
     assert undo.prune(str(tmp_path), keep_days=14) == ["1-a"]
     assert calls and max(calls.values()) == 1
     assert link.is_symlink() and (folder / f"2-b{undo.SUFFIX}").exists()
+
+
+async def test_undo_after_a_rename_restores_under_the_new_id(hass: HomeAssistant) -> None:
+    """Rows and settings come back under the id the entity has now, not the old one."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    reg = er.async_get(hass)
+    reg.async_get_or_create("sensor", "demo", "r1", suggested_object_id="before")
+    for value in ("1", "2", "3"):
+        hass.states.async_set("sensor.before", value)
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    result = await coordinator.async_apply_recorder_changes(retention={"sensor.before": "drop"})
+    await async_wait_recording_done(hass)
+    assert await _states(hass, "sensor.before") == 0
+    reg.async_update_entity("sensor.before", new_entity_id="sensor.after")
+    await hass.async_block_till_done()
+    await async_wait_recording_done(hass)
+    assert coordinator.store.data.renamed == {"sensor.before": "sensor.after"}
+    assert coordinator.store.data.retention == {"sensor.after": "drop"}
+
+    preview = await coordinator.async_undo_preview(result["undo"]["id"])
+    assert preview["retention"] == {"sensor.after": "default"}
+    await coordinator.async_undo(result["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert await _states(hass, "sensor.after") == 3
+    assert await _states(hass, "sensor.before") == 0
+    assert coordinator.store.data.retention == {}
+
+
+def test_follow_handles_chains_and_loops() -> None:
+    """A renamed-again entity is followed to the end; a loop does not hang."""
+    assert undo.follow({"a": "b", "b": "c"}, "a") == "c"
+    assert undo.follow({"a": "b", "b": "a"}, "a") in {"a", "b"}
+    assert undo.follow(None, "a") == "a"

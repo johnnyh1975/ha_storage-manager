@@ -96,6 +96,8 @@ class Spec:
     event_types: list[str] = field(default_factory=list)
     # events up to this id (None: all): newer ones are not deleted either
     events_max_id: int | None = None
+    # only events fired before this timestamp (retention per event type)
+    events_before: float | None = None
     # statistic_id -> long-term rows older than this timestamp (metadata stays)
     old_statistics: dict[str, float] = field(default_factory=dict)
 
@@ -314,6 +316,8 @@ def count(session: Session, spec: Spec) -> int:
                     et.c.event_type_id.in_(list(types.values())),
                     et.c.event_id
                     <= (spec.events_max_id if spec.events_max_id is not None else MAX_ID),
+                    et.c.time_fired_ts
+                    < (spec.events_before if spec.events_before is not None else MAX_ID),
                 )
             ).scalar()
             or 0
@@ -419,6 +423,8 @@ def export(session: Session, path: Path, spec: Spec) -> dict[str, Any]:
             where = ev.c.event_type_id == type_id
             if spec.events_max_id is not None:
                 where = where & (ev.c.event_id <= spec.events_max_id)
+            if spec.events_before is not None:
+                where = where & (ev.c.time_fired_ts < spec.events_before)
             for row in _paged(session, ev, ev.c.event_id, where):
                 if row.get("data_id") is not None:
                     data_ids.add(int(row["data_id"]))
@@ -649,8 +655,21 @@ class _Batch:
             self.session.commit()
 
 
-def restore(session: Session, path: Path) -> dict[str, Any]:
-    """Bring the rows of ``path`` back (blocking, on the recorder thread)."""
+def follow(renames: dict[str, str] | None, name: str) -> str:
+    """The id an entity (or its statistic) has now, after renames since the backup."""
+    seen: set[str] = set()
+    while renames and name in renames and name not in seen:
+        seen.add(name)
+        name = renames[name]
+    return name
+
+
+def restore(session: Session, path: Path, renames: dict[str, str] | None = None) -> dict[str, Any]:
+    """Bring the rows of ``path`` back (blocking, on the recorder thread).
+
+    ``renames`` (old id -> new id) puts the rows of an entity renamed since
+    under its new id, where Home Assistant has moved its history too.
+    """
     if not AVAILABLE:  # pragma: no cover - recorder internals changed
         raise UndoError("unavailable")
     _header, _rows, columns = read_header(path)
@@ -667,7 +686,7 @@ def restore(session: Session, path: Path) -> dict[str, Any]:
     for line in _lines(path):
         kind = line.get("t")
         if kind == "meta":
-            entity_id = line["entity_id"]
+            entity_id = follow(renames, line["entity_id"])
             meta[int(line["id"])] = _lookup(
                 session, StatesMeta, StatesMeta.metadata_id, {"entity_id": entity_id}
             ) or _insert_one(session, StatesMeta, {"entity_id": entity_id})
@@ -681,6 +700,9 @@ def restore(session: Session, path: Path) -> dict[str, Any]:
             ) or _insert_one(session, StateAttributes, values)
         elif kind == "smeta":
             values = _columns(StatisticsMeta, line["r"], columns.get("smeta", set()))
+            if values.get("source") == "recorder":
+                # Home Assistant renames an entity's statistic with the entity
+                values["statistic_id"] = follow(renames, str(values["statistic_id"]))
             smeta[int(line["id"])] = _lookup(
                 session, StatisticsMeta, StatisticsMeta.id, {"statistic_id": values["statistic_id"]}
             ) or _insert_one(session, StatisticsMeta, values)

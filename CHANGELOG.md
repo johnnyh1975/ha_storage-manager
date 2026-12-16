@@ -5,6 +5,15 @@
 ## Unreleased
 2.0: the panel ordered by the question you have, in five pages (Overview, Cleanup, Database, Rules, Backups), with maps, charts and plain words for people who are not database experts. Retention per device, integration and event type, backups that thin out on their own, a statistics check per statistic, statistics that move to their successor, and Home Assistant's own database report where it exists. Nothing from 1.x is lost; see *Upgrading from 1.x* in the README.
 
+- Rules per device and integration delete what a new or shorter rule no longer keeps right away, after a preview with the amount and the safety steps, and with Undo, which also takes the rule back. When a safety step stops, the rule is not set. Before, the first deletion came unannounced with the next nightly run, without a backup.
+- Retention per event type works the same way: a preview with the events and bytes, the safety steps, Undo. The nightly run is listed in the activity.
+- Usage protection for rules now also covers history helpers (statistics, history stats, filter) and entities the last analysis did not know; when the use cannot be read, a rule cuts nothing. A failing rule check no longer stops the entities' own tiers.
+- *Default, even against rules*: one entity can stay at the standard although a rule for its device or integration reaches it.
+- Undo after a rename puts rows and settings back under the entity's new id.
+- A removed device takes its rule along.
+- Backup thinning keeps a backup made before a change of the last 14 days (it may be the only way back) and reports copies it could not delete in the nightly event.
+- The nightly retention run and the event runs have labels in the activity; a test checks that every logged action has one in every language.
+- Event deletion counts events only, not their data rows.
 - A comparison with Home Assistant's own database view and seven other tools (`docs/comparison.md`): what each one does and does not do, which one fits which need, and where the others are ahead.
 - README and docs rewritten for 2.0: the five pages with new screenshots, *Safe by design*, a first-steps guide, *Upgrading from 1.x* (where each 1.x function is now), and the rules by kind of sensor next to the rules per device and integration.
 - Load test: a phase for the heatmap (one grouped count over a week of states; 0.3 s with two million rows).

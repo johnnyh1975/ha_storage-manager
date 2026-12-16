@@ -36,7 +36,6 @@ from . import usage as usage_mod
 from .advice import build_inbox
 from .const import (
     RETENTION_TIERS,
-    TIER_DEFAULT,
     USAGE_MAX_AGE,
 )
 from .targets import changes_database
@@ -59,12 +58,18 @@ def _integration_names(hass: HomeAssistant, domains: set[str]) -> dict[str, str]
     return names
 
 
-def _group(group: dict[str, str] | None, advice: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The rule an entity follows; protected when something reads longer than it keeps."""
+def _group(
+    group: dict[str, str] | None, usage: usage_mod.EntityUsage | None
+) -> dict[str, Any] | None:
+    """The rule an entity follows; protected as the retention runs judge it."""
     if group is None:
         return None
-    floor = int(((advice or {}).get("used") or {}).get("min_days") or 0)
-    return {**group, "protected": floor > RETENTION_TIERS[group["tier"]]}
+    protected = (
+        usage is None
+        or bool(usage.history_readers)
+        or usage.min_days > RETENTION_TIERS[group["tier"]]
+    )
+    return {**group, "protected": protected}
 
 
 def _used_flag(entity_usage: usage_mod.EntityUsage | None) -> str | None:
@@ -238,6 +243,8 @@ class EntityList:
             usage = {}
         ids |= {e for e in disabled if (u := usage.get(e)) is not None and u.used}
         groups = self._c.group_rules.resolve()
+        # rules that reach an entity with its own setting: the panel offers "standard"
+        reaching = self._c.group_rules.resolve(own_too=True)
         rows: list[dict[str, Any]] = []
         for entity_id in ids:
             entry = ent_reg.async_get(entity_id)
@@ -268,9 +275,10 @@ class EntityList:
                     "est_bytes": info.get("est_bytes", 0),
                     "est_state_bytes": info.get("est_state_bytes", info.get("est_bytes", 0)),
                     "oldest": info.get("oldest"),
-                    "tier": data.retention.get(entity_id, TIER_DEFAULT),
+                    "tier": self._c.tier_of(entity_id),
                     # the rule of its device or integration, when it has none of its own
-                    "group": _group(groups.get(entity_id), advice.get(entity_id)),
+                    "group": _group(groups.get(entity_id), usage.get(entity_id)),
+                    "rule": (reaching.get(entity_id) or {}).get("rule"),
                     "device_id": entry.device_id if entry else None,
                     "excluded": excluded_by_us,
                     "recorded": recorded,

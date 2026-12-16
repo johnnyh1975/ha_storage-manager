@@ -278,3 +278,40 @@ async def test_damaged_database_keeps_every_backup(hass: HomeAssistant) -> None:
     ):
         await coordinator.async_clean(["backups"])
     assert all(p["action"] == "keep" for p in apply.call_args.args[1])
+
+
+def test_rotation_keeps_a_backup_made_before_a_recent_change() -> None:
+    """A full backup made before a change may be the only way back: it stays."""
+    items = [_backup(d) for d in range(0, 30)]
+    plan = backups.plan_rotation(
+        items,
+        keep_daily=3,
+        keep_weekly=0,
+        keep_monthly=0,
+        require_offsite=False,
+        recent=frozenset({items[20]["name"]}),
+    )
+    held = next(p for p in plan if p["backup_id"] == items[20]["backup_id"])
+    assert held["action"] == "keep"
+    assert held["reason"] == "before_change"
+    assert any(p["action"] == "delete_local" for p in plan)
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_plan_holds_backups_the_recent_activity_names(hass: HomeAssistant) -> None:
+    """Backups named by a change within the Undo window stay; older entries do not hold."""
+    entry = await setup_entry(hass, {"backup_rotation": True})
+    coordinator = entry.runtime_data
+    items = [_backup(d) for d in range(0, 30)]
+    listing = {"backups": items, "local_total": 0, "agent_errors": []}
+    coordinator.store.log("cleanup", 1, {"backup": items[25]["name"]})
+    coordinator.store.data.history.append(
+        {
+            "time": "2020-01-01T00:00:00+00:00",
+            "action": "cleanup",
+            "details": {"backup": items[26]["name"]},
+        }
+    )
+    plan = {p["backup_id"]: p for p in coordinator.backup_plan(listing)}
+    assert plan[items[25]["backup_id"]]["reason"] == "before_change"
+    assert plan[items[26]["backup_id"]]["action"] == "delete_local"

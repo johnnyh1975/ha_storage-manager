@@ -80,3 +80,27 @@ def test_store_writer_fields() -> None:
     assert data.rate_baselines == {"sensor.a": [1.0, 2.0, 3.0]}
     assert data.baselines_at == 5.0
     assert data.as_dict()["heavy_writers"][0]["entity_id"] == "sensor.a"
+
+
+def test_every_logged_action_has_a_label_in_every_language() -> None:
+    """The activity names each entry: an action without a label shows its raw key."""
+    from pathlib import Path
+    import re
+
+    root = Path(__file__).parent.parent
+    source = "\n".join(
+        p.read_text() for p in (root / "custom_components/storage_manager").glob("*.py")
+    )
+    actions = set(re.findall(r'\.log\(\s*"([a-z_]+)"', source))
+    actions |= set(re.findall(r'log_action(?:: str)?\s*=\s*"([a-z_]+)"', source))
+    actions |= set(re.findall(r'^ACTION = "([a-z_]+)"', source, re.M))
+    assert {"cleanup", "event_retention", "retention_run", "statistic_moved"} <= actions
+    panel = root / "frontend/src"
+    texts = [(panel / "i18n.js").read_text()] + [
+        p.read_text() for p in sorted((panel / "lang").glob("*.js"))
+    ]
+    for action in sorted(actions):
+        for text in texts:
+            # i18n.js holds two dictionaries (de, en): both need the label
+            need = 2 if "export const en" in text or text is texts[0] else 1
+            assert len(re.findall(rf"^  action_{action}: ", text, re.M)) >= need, action

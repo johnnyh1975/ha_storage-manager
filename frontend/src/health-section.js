@@ -141,7 +141,8 @@ export const HealthSection = (Base) =>
 
     _handleBlocked(blocked, retry) {
       const t = this.t;
-      const backupProblem = BACKUP_REASONS.includes(blocked.reason);
+      // without a retry (rules), the dialog only explains why nothing happened
+      const backupProblem = !!retry && BACKUP_REASONS.includes(blocked.reason);
       this._dialog = {
         title: t("blocked_title"),
         body: html`<p>${t(`blocked_${blocked.reason}`, {

@@ -279,7 +279,8 @@ async def test_delete_events(hass: HomeAssistant, hass_ws_client) -> None:
     assert await database.async_delete_events(hass, ["state_changed"]) == 0
     assert await database.async_delete_events(hass, ["no_such_type"]) == 0
     deleted = await database.async_delete_events(hass, ["noisy_event"], chunk=3)
-    assert deleted >= 7
+    # the events alone: their data rows are not counted as events
+    assert deleted == 7
     assert await instance.async_add_executor_job(_event_rows, hass, "noisy_event") == 0
     assert await instance.async_add_executor_job(_event_rows, hass, "kept_event") == 1
 

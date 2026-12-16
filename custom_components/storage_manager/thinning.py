@@ -34,9 +34,17 @@ class BackupThinning:
             return 0
         return sum(1 for p in self._c.backup_plan() if p["action"] == "delete_local")
 
-    async def async_run(self) -> int:
-        """Delete the local copies the plan no longer keeps; the bytes freed."""
+    async def async_run(self, errors: list[str] | None = None) -> int:
+        """Delete the local copies the plan no longer keeps; the bytes freed.
+
+        A copy that could not be deleted, or a stop of the safety chain, goes
+        into ``errors`` (the nightly event reports them).
+        """
         if not self.due():
             return 0
         result = await self._c.async_clean(["backups"], automatic=True)
+        if errors is not None:
+            errors.extend(f"backups: {e}" for e in result.get("errors") or [])
+            if blocked := result.get("blocked"):
+                errors.append(f"backups: blocked ({blocked.get('reason')})")
         return int((result.get("results") or {}).get("backups") or 0)

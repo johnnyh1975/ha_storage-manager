@@ -14,6 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_STATE_CHANGED, Platform
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
@@ -112,6 +113,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
     # rules follow an entity that is renamed (renames.py)
     entry.async_on_unload(
         hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _renamed, event_filter=_is_rename)
+    )
+
+    @callback
+    def _is_device_removal(event_data: dr.EventDeviceRegistryUpdatedData) -> bool:
+        return event_data["action"] == "remove"
+
+    @callback
+    def _device_removed(event: Event[dr.EventDeviceRegistryUpdatedData]) -> None:
+        # a removed device takes its rule along; a re-paired one is a new device
+        if coordinator.forget_device_rule(event.data["device_id"]):
+            coordinator.async_update_listeners()
+
+    entry.async_on_unload(
+        hass.bus.async_listen(
+            dr.EVENT_DEVICE_REGISTRY_UPDATED, _device_removed, event_filter=_is_device_removal
+        )
     )
 
     async def _hourly(_now: datetime) -> None:

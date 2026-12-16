@@ -84,11 +84,14 @@ def plan_rotation(
     keep_monthly: int,
     require_offsite: bool,
     hold: str | None = None,
+    recent: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """Decide for each local copy whether it stays and why (pure function).
 
     ``hold`` keeps every copy the schedule would delete, with that reason
     (``db_damaged``: an older backup may hold the last healthy database).
+    ``recent`` names backups made before a change of the last days: such a
+    copy may be the only way back from it, so it stays (``before_change``).
     """
     local = [b for b in backups if b["local_agents"]]
     local.sort(key=lambda b: b["date"], reverse=True)
@@ -120,6 +123,8 @@ def plan_rotation(
     for item in local:
         reason = keep_reason.get(item["backup_id"])
         action = "keep"
+        if reason is None and item["name"] in recent:
+            reason = "before_change"
         if reason is None:
             if hold is not None:
                 reason = hold

@@ -1689,7 +1689,9 @@ describe("2.0: rules per device and integration", () => {
       const dialog = panel.locator(".dialog");
       await dialog.waitFor();
       assert.match(await dialog.textContent(), /Entities affected: \d+\. Their history is cut to “3 days”/);
-      assert.match(await dialog.textContent(), /next nightly maintenance/);
+      // it deletes right away: the amount and the safety steps are shown first
+      assert.match(await dialog.textContent(), /deleted right away: about 2\.38 MB/);
+      assert.ok((await dialog.locator("li").count()) >= 2, "safety steps listed");
       const preview = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/group_rule")).pop());
       assert.equal(preview.dry_run, true);
       await dialog.locator(".actions button.primary").click();
@@ -1705,6 +1707,46 @@ describe("2.0: rules per device and integration", () => {
       await row.waitFor();
       await row.locator("select").selectOption("");
       assert.match(await panel.locator(".dialog").textContent(), /Remove the rule/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a rule the safety chain stops is not saved, and the dialog says why", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(() => { window.__blockRules = true; });
+      await tab(page, panel, "database");
+      const fill = panel.locator("#sec-fill");
+      await fill.locator("g.tm[aria-label^='Storage Manager']").click();
+      await fill.locator("label.group-rule select").first().selectOption("1");
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      await dialog.locator(".actions button.primary").click();
+      await page.waitForTimeout(300);
+      assert.match(await panel.locator(".dialog").textContent(), /deletes nothing from it/);
+      // no retry without a backup is offered for a rule
+      assert.doesNotMatch(await panel.locator(".dialog").textContent(), /without a backup/i);
+      assert.deepEqual(await page.evaluate(() => window.__fixtures.entities.group_rules), {});
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("an entity a rule reaches can be kept at the standard on purpose", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const fill = panel.locator("#sec-fill");
+      await fill.locator("g.tm[aria-label^='Storage Manager']").click();
+      await fill.locator("label.group-rule select").first().selectOption("7");
+      await panel.locator(".dialog .actions button.primary").click();
+      await page.waitForTimeout(300);
+      const select = fill.locator(".fill-ents select").first();
+      const labels = await select.locator("option").allTextContents();
+      assert.equal(labels.some((l) => /even against rules/.test(l)), true, labels.join(" | "));
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -1758,7 +1800,11 @@ describe("2.0: retention per event type", () => {
       const type = (await row.locator("code").textContent()).trim();
       await row.locator("select").selectOption("3");
       const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
       assert.match(await dialog.textContent(), new RegExp(`Keep ${type} shorter`));
+      assert.match(await dialog.textContent(), /Older events are deleted right away: 1,200, about 469 KB/);
+      let dry = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/event_retention")).pop());
+      assert.equal(dry.dry_run, true);
       await dialog.locator(".actions button.primary").click();
       await page.waitForTimeout(300);
       let call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/event_retention")).pop());

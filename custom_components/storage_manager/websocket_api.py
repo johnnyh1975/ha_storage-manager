@@ -151,9 +151,9 @@ async def _kind_rules(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> M
 
 
 async def _event_retention(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return {
-        "event_retention": await c.async_set_event_retention(msg["event_type"], msg.get("days"))
-    }
+    return await c.async_set_event_retention(
+        msg["event_type"], msg.get("days"), dry_run=msg["dry_run"]
+    )
 
 
 async def _write_heatmap(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -463,6 +463,7 @@ def async_setup(hass: HomeAssistant) -> None:
             "type": f"{DOMAIN}/event_retention",
             vol.Required("event_type"): vol.All(str, vol.Length(min=1, max=64)),
             vol.Optional("days"): vol.Any(None, vol.In([1, 3, 7])),
+            vol.Optional("dry_run", default=False): bool,
         },
         _event_retention,
     )

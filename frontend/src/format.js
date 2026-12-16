@@ -68,3 +68,6 @@ export function dateTime(value, lang = "en", seconds = false) {
   const d = typeof value === "number" ? new Date(value * 1000) : new Date(value);
   return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: seconds ? "medium" : "short" }).format(d);
 }
+
+/** From this many entities a deletion asks to type the count. */
+export const TYPED_FROM = 25;

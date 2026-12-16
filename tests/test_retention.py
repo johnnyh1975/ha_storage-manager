@@ -126,7 +126,10 @@ async def test_retention_scheduler_and_estimate(hass: HomeAssistant) -> None:
         )
         await hass.async_block_till_done()
     history = coordinator.store.data.history
-    assert history and history[-1]["action"] == "purge_entities"
+    assert any(h["action"] == "purge_entities" for h in history)
+    # the nightly run (with the daily tiers) is in the activity too
+    assert history[-1]["action"] == "retention_run"
+    assert history[-1]["details"]["entities"] == 3
     # 'drop' removed b entirely, a kept 7 days of 10/day -> 70 of 100 rows
     assert coordinator.store.data.analysis["entities"]["sensor.b"]["rows"] == 0
     assert coordinator.store.data.analysis["entities"]["sensor.a"]["rows"] == 70

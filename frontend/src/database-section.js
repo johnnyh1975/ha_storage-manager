@@ -40,6 +40,7 @@ export const DatabaseSection = (Base) =>
       const t = this.t;
       const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days;
       if (tier === "default") return t("tier_default", { days: keep });
+      if (tier === "standard") return t("tier_standard", { days: keep });
       if (tier === "excluded")
         return this._entities?.packages_available === false ? t("tier_excluded_needs_packages") : t("tier_excluded");
       return t(`tier_${tier}`);
@@ -1454,7 +1455,7 @@ export const DatabaseSection = (Base) =>
       return html`<select aria-label=${t("col_retention")} ?disabled=${row?.excluded_by_yaml} .value=${live(value)}
         @change=${(e) => { onChange(e.target.value); if (!row) e.target.value = ""; }}>
         ${placeholder ? html`<option value="" selected disabled>${placeholder}</option>` : nothing}
-        ${TIER_ORDER.map((tier) => {
+        ${(row && (row.rule || value === "standard") ? [...TIER_ORDER.slice(0, 1), "standard", ...TIER_ORDER.slice(1)] : TIER_ORDER).map((tier) => {
           const locked = this._tierLocked(row, tier);
           const label = tier === "default" && row?.group ? this._groupLabel(row.group) : this._tierLabel(tier);
           return html`<option value=${tier} ?selected=${tier === value} ?disabled=${locked && tier !== value}>${label}${locked ? ` (${t("tier_locked")})` : ""}</option>`;
