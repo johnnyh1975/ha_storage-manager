@@ -52,6 +52,7 @@
 - Fix: an applied retention whose purge the analysis expected to free nothing was missing from the activity, with its backup for Undo.
 - Fix: two changes to the recorder settings at the same moment could write the package file over each other.
 - The action `storage_manager.cleanup` offers every target it accepts in its selector (*Statistics nobody needs*, *Events of excluded types* were missing).
+- The button *Repack database* is now called *Make database file smaller*. Existing installations keep its entity id; a new one gets `button.storage_manager_make_database_file_smaller`.
 - The automatic setup of new sensors skips entities that are kept at the standard on purpose.
 - Stored settings that are damaged no longer stop the integration from loading.
 - **HACS installs the release ZIP** (`zip_release`, `filename` in `hacs.json`): the file the release workflow builds, checks and attests, instead of the source of the tag. From this release on.

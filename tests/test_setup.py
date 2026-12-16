@@ -363,7 +363,7 @@ async def test_buttons_diagnostics_and_schedules(hass: HomeAssistant) -> None:
         await hass.services.async_call(
             "button",
             "press",
-            {"entity_id": "button.storage_manager_repack_database"},
+            {"entity_id": "button.storage_manager_make_database_file_smaller"},
             blocking=True,
         )
         clean.assert_awaited_once_with(["repack"])
@@ -429,7 +429,7 @@ async def test_actions_and_buttons_need_admin(
             await hass.services.async_call(
                 "button",
                 "press",
-                {"entity_id": "button.storage_manager_repack_database"},
+                {"entity_id": "button.storage_manager_make_database_file_smaller"},
                 blocking=True,
                 context=user,
             )
@@ -437,7 +437,7 @@ async def test_actions_and_buttons_need_admin(
         await hass.services.async_call(
             "button",
             "press",
-            {"entity_id": "button.storage_manager_repack_database"},
+            {"entity_id": "button.storage_manager_make_database_file_smaller"},
             blocking=True,
             context=Context(user_id=hass_admin_user.id),
         )
