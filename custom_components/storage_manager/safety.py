@@ -4,7 +4,7 @@
 2. A full SQLite ``PRAGMA integrity_check``; a clean result is reused
    for three days, a damaged database stops the deletion.
 3. A verified backup of Home Assistant including the database. A backup
-   with the database that is at most six hours old is reused.
+   with the database that is at most ten minutes old is reused.
 
 The chain follows ideas from HA Housekeeper (MIT licence).
 

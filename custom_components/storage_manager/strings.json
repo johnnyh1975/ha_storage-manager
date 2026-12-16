@@ -119,7 +119,7 @@
         "step": {
           "confirm": {
             "title": "Safe cleanup",
-            "description": "{free} free ({percent} % of the disk).\n\nThis removes local backup copies outside your rotation ({backups}) and regenerable files ({files}).\n\nFor database cleanup open the [Storage Manager panel]({panel})."
+            "description": "{free} free ({percent} % of the disk).\n\nThis deletes for good, without Undo:\n- {backup_count} older backups on this disk that your keep rule (days, weeks, months) no longer keeps ({backups}): {backup_names}. Copies at other backup locations stay; a backup with no other copy is gone.\n- files Home Assistant makes again by itself, such as caches and old logs ({files}).\n\nThe database is not touched here: open the [Storage Manager panel]({panel})."
           }
         },
         "abort": {

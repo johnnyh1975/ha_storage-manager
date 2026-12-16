@@ -46,6 +46,9 @@ if (params.get("fresh")) {
   for (const r of fixtures.entities?.rows || []) if (r.name === "Lux Mittel") r.name = "Lux average";
   for (const a of fixtures.entities?.inbox || []) if (a.name === "Lux Mittel") a.name = "Lux average";
   for (const w of fixtures.writers?.states || []) if (w.name === "Lux Mittel") w.name = "Lux average";
+  // the recorded detail counted attribute variants of rows already purged: no more than the rows that hold them
+  const blob = fixtures.entities?.rows?.find((r) => r.entity_id === fixtures.entity_detail?.entity_id);
+  if (blob && fixtures.entity_detail.attribute_variants > blob.rows) fixtures.entity_detail.attribute_variants = Math.round(blob.rows * 0.86);
   for (const entry of fixtures.overview.history || []) {
     entry.time = new Date(Date.parse(entry.time) + shift * 1000).toISOString();
   }
@@ -222,6 +225,23 @@ if (params.get("manybackups")) {
     only_local_count: plan.filter((b) => !b.remote_agents.length).length, rotation_enabled: false,
   };
   fixtures.backups.summary = summary;
+  // the folder explorer sees the same copies in /config/backups
+  const scan = fixtures.folder_scan;
+  const folder = scan?.children?.find((c) => c.name === "backups");
+  if (folder) {
+    scan.size += local - folder.size;
+    scan.files += plan.length - folder.files;
+    folder.size = local;
+    folder.files = plan.length;
+    scan.largest = [
+      ...plan.slice(0, 3).map((b) => ({ path: "backups/" + b.name.replace(/ /g, "_") + ".tar", size: b.local_size })),
+      ...scan.largest.filter((f) => !f.path.startsWith("backups/")),
+    ].sort((x, y) => y.size - x.size);
+    const root = fixtures.folder_roots?.roots?.find((r) => r.config);
+    if (root) root.size = scan.size;
+    // and the overview's config folder holds them too
+    if (fixtures.overview.data.files) fixtures.overview.data.files.config_dir_bytes = scan.size;
+  }
   fixtures.overview.data.backups = { ...summary };
   const now = new Date().toISOString();
   const checks = fixtures.health.backups.checks;
@@ -254,10 +274,15 @@ if (params.get("rotation")) {
     o.recommendations = (o.recommendations || []).filter((x) => x.id !== "backups" && x.id !== "backups_rotation_off");
     o.recommendations.unshift({ id: "backups", bytes: going, count: fixtures.backups.summary.deletable_count, action: "clean", targets: ["backups"] });
   }
-  o.history.unshift({
-    action: "cleanup", time: new Date(Date.now() + 60000).toISOString(), freed_bytes: 2 * 1024 ** 3,
-    details: { targets: ["backups"], results: { backups: 2 * 1024 ** 3 }, errors: [], automatic: true },
-  });
+  // "notyet": the rotation was just switched on and has not run, so copies are still due
+  // (the screenshots); otherwise the nightly run just thinned out 2 GB
+  if (!params.get("notyet")) {
+    o.history.unshift({
+      action: "cleanup", time: new Date(Date.now() + 60000).toISOString(), freed_bytes: 2 * 1024 ** 3,
+      details: { targets: ["backups"], results: { backups: 2 * 1024 ** 3 }, errors: [], automatic: true },
+    });
+    o.data.freed_total = (o.data.freed_total || 0) + 2 * 1024 ** 3;
+  }
 }
 // which kind of sensor made a recommendation (since 1.9)
 const KIND = { noise: "noise", noise_statistics: "noise", time: "time", time_statistics: "time", power_statistics: "power", energy_statistics: "energy", gps_tracker: "gps", fast_presence: "presence", attribute_updates: "attribute_updates", attributes: "attributes", statistics_kept: "frequent", frequent: "frequent" };
@@ -509,9 +534,12 @@ window.hass = {
       let share = Math.min(Math.max((msg.end - msg.start) / (w.end - w.start), 0), 1);
       // an hour of the heatmap: the list adds up to what its cell says
       const cell = fixtures.write_heatmap?.days.flatMap((d) => d.starts.map((st, i) => [st, d.hours[i]])).find(([st]) => st === msg.start);
+      // the storm in the busiest hour is one noisy sensor, the rest writes as usual
+      let storm = 0;
       if (cell && cell[1] && msg.end - msg.start === 3600) {
         const recorded = w.states.reduce((a, r) => a + r.rows, 0) || 1;
-        share = cell[1] / recorded;
+        storm = cell[1] > 5000 ? 5000 : 0;
+        share = (cell[1] - storm) / recorded;
       }
       const scale = (rows) => rows.map((r) => ({ ...r, rows: Math.max(Math.round(r.rows * share), 1), bytes: Math.max(Math.round(r.bytes * share), 1) }));
       const EN = {
@@ -527,7 +555,12 @@ window.hass = {
         const name = EN[object].replace("storage_manager_", "Storage Manager ").replace(/_/g, " ").replace(/^lux/, "Lux");
         return { ...r, entity_id: domain + "." + EN[object], name };
       };
-      return { ...w, start: msg.start, end: msg.end, states: scale(w.states).map(english), events: scale(w.events) };
+      let states = scale(w.states).map(english);
+      if (storm) {
+        states = states.map((r) => (r.entity_id === "sensor.noisy_power" ? { ...r, rows: r.rows + storm, bytes: r.bytes + Math.round((r.bytes / r.rows) * storm) } : r));
+        states.sort((x, y) => y.rows - x.rows);
+      }
+      return { ...w, start: msg.start, end: msg.end, states, events: scale(w.events) };
     }
     if (type in fixtures) return structuredClone(fixtures[type]);
     if (type in answers) return structuredClone(answers[type]);

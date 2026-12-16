@@ -64,7 +64,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: StorageConfigEntry) ->
 
     1.x thinned out local backups only when a cleanup ran. 2.0 also does it
     every night; with the rotation already on, that waits until the person
-    agrees in the repair issue (or saves the options, which say so).
+    agrees in the repair issue (or switches the rotation off and on again).
     """
     if entry.version == 1 and entry.minor_version < 2:
         options = dict(entry.options)

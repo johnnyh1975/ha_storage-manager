@@ -119,7 +119,7 @@
         "step": {
           "confirm": {
             "title": "Limpieza segura",
-            "description": "{free} libres ({percent} % del disco).\n\nEsto elimina las copias locales fuera de tu rotación ({backups}) y archivos que se regeneran ({files}).\n\nPara limpiar la base de datos abre el [panel de Storage Manager]({panel})."
+            "description": "{free} libres ({percent} % del disco).\n\nEsto borra para siempre, sin deshacer:\n- {backup_count} copias de seguridad antiguas en este disco que su regla de conservación (días, semanas, meses) ya no guarda ({backups}): {backup_names}. Las copias en otras ubicaciones se quedan; una copia de seguridad que no está en otro sitio desaparece.\n- archivos que Home Assistant vuelve a crear solo, como cachés y registros antiguos ({files}).\n\nLa base de datos no se toca aquí: abra el [panel de Storage Manager]({panel})."
           }
         },
         "abort": {
