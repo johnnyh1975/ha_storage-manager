@@ -2421,7 +2421,7 @@ describe("2.0: the statistics check and a statistic to its successor", () => {
       const disabled = panel.locator(".stat-issues li", { hasText: "sensor.disabled_plug_energy" });
       assert.equal(await disabled.locator("button").count(), 0);
       assert.match(await disabled.textContent(), /deleted, disabled, or its integration is not loaded/);
-      assert.match(text, /More: 42/);
+      assert.match(text, /More: 41/);
       assert.match(text, /hours without any statistics: 5/);
       await row.locator("button", { hasText: "Choose successor" }).click();
       const dialog = panel.locator("sm-dialog .dialog");

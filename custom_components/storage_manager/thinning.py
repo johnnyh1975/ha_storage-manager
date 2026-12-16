@@ -30,7 +30,7 @@ class BackupThinning:
 
     def paused(self) -> bool:
         """The rotation is on from 1.x, where it ran only in a cleanup: not every night
-        until the person agrees (repair issue, or saving the options)."""
+        until the person agrees (the repair issue, or switching the rotation off and on)."""
         return bool(self._c.options[CONF_BACKUP_ROTATION]) and not self._c.options.get(
             CONF_NIGHTLY_THINNING, True
         )

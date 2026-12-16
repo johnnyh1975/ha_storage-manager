@@ -36,7 +36,7 @@
 
 ### Backups
 - **Backups thin out on their own:** with the rotation on in the options (off by default), the nightly maintenance deletes the local copies the plan no longer keeps, manual ones included: never the only copy while an off-device copy is required, nothing while the database is damaged, and never a backup made before a change of the last 14 days. Full backups and partial ones (an add-on update) each keep their own schedule, and backups are ordered by their moment, also across a daylight saving change. The run is listed in the activity as automatic; the nightly event reports `backups_bytes`, and the copies it could not delete in `errors`.
-- **Updating from 1.x with the rotation on:** 1.x thinned out only in a cleanup, so the nightly thinning waits for your yes. A repair issue says how many local copies it would delete; confirming it, or saving the options, switches it on.
+- **Updating from 1.x with the rotation on:** 1.x thinned out only in a cleanup, so the nightly thinning waits for your yes. A repair issue says how many local copies it would delete; confirming it, or switching the rotation off and on again, starts it. Until then the rotation thins out only in a cleanup, as in 1.x.
 - **A damaged database holds every backup**, in the safe cleanup, the preview and the emergency path alike: an older backup may hold the last healthy database. The backup list says why a copy is held.
 
 ### Safety and Undo
@@ -63,6 +63,19 @@
 - A rule for a device or an integration deletes right away only the entities its preview listed; one that joined since follows with the nightly run. The fix flow of a repair issue cleans only what its form summed up.
 - When SQLite's full integrity check takes too long, the quicker `quick_check` runs instead; if that too runs out of time, nothing is deleted (except on the emergency path).
 - Texts no longer promise that deleted history comes back when the targeted backup is off in the options, and say which runs have no Undo.
+- Rules per device and integration delete nothing in the first ten minutes after Home Assistant starts (YAML helpers that read history may not be set up yet), and a dashboard that cannot be read protects every entity such a rule reaches.
+- A cleanup that thins out backups checks the database first: damage found then holds every backup before any is deleted.
+- Outdated rows kept because the nightly cleanup is off get a full backup before *Clean up now* deletes them.
+- Making the database file smaller through the recorder deletes no history any more (its purge before the repack keeps 100 years).
+- Saving the options no longer counts as the yes to the nightly thinning.
+- An entity counts as *no longer provided* only after a week without a real value.
+- A full backup is reused only when it is minutes old (was six hours).
+- A change waiting for a recorder thread that has ended stops with "the recorder has stopped" instead of holding the lock for good.
+- The emergency path also refuses a database on another disk; Undo on a database server checks only a margin here; a failed or partial Undo is named in the activity.
+- Removing the integration leaves a package file it cannot read as it is.
+- A cleanup of `backups` deletes nothing while the rotation is off in the options; an empty list of ids selects nothing; rows the recorder still has to delete after a purge are reported after applying rules and cleaning up dead entities.
+- A statistic move keeps its Undo when resetting Home Assistant's statistics cache fails after the move, and merging waits for the recorder's cache to be reachable.
+- The confirmations name what goes: every item of the emergency path, the entities applying rules shortens, and the backups the low-space repair deletes; the cleanup confirmation separates what goes for good from what can be brought back.
 
 ### Other changes
 - **An analysis asked for while one runs waits for it** and returns its result, instead of failing with "Analysis already running". The analysis is a task of its own: a closed panel does not stop it; *Stop* still does, for everyone waiting.
@@ -71,8 +84,9 @@
 - Fix: two changes to the recorder settings at the same moment could write the package file over each other.
 - Saving the options while a change of the database runs waits for it, instead of starting a second instance beside it (that one could start a second deletion, and the two wrote their history over each other).
 - Stop on an analysis holds: the scheduled one, the one at the chosen hour and the measurement after a change wait a day (after a failure an hour) instead of starting again. Home Assistant stopping stops a running analysis. After a cleanup the sizes are measured again, also when an analysis was already running.
-- Unloading (saving the options) waits for a running change; a change still waiting then stops instead of hanging. Repair dialogs end with the reason when the fix fails, instead of an error page. The diagnostics leave out backup names, file paths and own folders.
-- Removing the integration keeps the recorder settings made in the panel (how many days, the nightly cleanup) in the package file, with a notification: without them the recorder would fall back to 10 days.
+- Unloading (saving the options) waits for a running change; a change still waiting then stops instead of hanging. Repair dialogs end with the reason when the fix fails, instead of an error page. The diagnostics leave out backup names, file paths and own folders (every path field).
+- Removing the integration keeps the recorder settings made in the panel (how many days, the commit interval, the nightly cleanup and repack) in the package file, with a notification: without them the recorder would fall back to 10 days. Without such settings the file is deleted.
+- Saving the options applies them without reloading the integration; only a new hour for the analysis reloads it, so a running change is not interrupted.
 - The database growth check works on SQLite (it never had samples it could read there).
 - The actions `cleanup` and the buttons fail with the reason when a safety step stopped them, instead of looking done; known errors are translated. The panel answers in a sentence while the database cannot be reached.
 - Home Assistant 2026.10 and 2026.11: no warning about a blocking import (the database report is looked up once, outside the event loop). A backup upload no longer refreshes everything every ten seconds. A recorder that could not connect keeps the database functions off. A failing daily step no longer skips the nightly run.
@@ -85,7 +99,7 @@
 - Stored settings that are damaged no longer stop the integration from loading.
 - **HACS installs the release ZIP** (`zip_release`, `filename` in `hacs.json`): the file the release workflow builds, checks and attests, instead of the source of the tag. From this release on.
 - Docs: README rewritten for 2.0 with new screenshots, *Safe by design*, a first-steps guide, *Upgrading from 1.x* and what Undo covers; a comparison with Home Assistant's own tools and seven other integrations (`docs/comparison.md`), with where the others are ahead; the rules by kind of sensor next to the rules per device and integration.
-- Interface: new WebSocket commands `storage_manager/history`, `storage_manager/write_heatmap`, `storage_manager/statistic_successors`, `storage_manager/move_statistic`, `storage_manager/group_rule` (with `dry_run` and `expect`, the entities the preview listed) and `storage_manager/event_retention` (with `dry_run`); `storage_manager/move_statistic` also takes `dry_run` and `expect`; `storage_manager/clean` takes `seen_at`; the overview's backups have `thinning_paused`; the switched-off list has the kind `energy` and the field `left_over`; entity rows have `unavailable`; reclaimable files have `count`, `oldest` and `path_count`; the overview's database has `orphan_statistic_bytes`.
+- Interface: `storage_manager/apply_preview` returns `entity_ids`; new WebSocket commands `storage_manager/history`, `storage_manager/write_heatmap`, `storage_manager/statistic_successors`, `storage_manager/move_statistic`, `storage_manager/group_rule` (with `dry_run` and `expect`, the entities the preview listed) and `storage_manager/event_retention` (with `dry_run`); `storage_manager/move_statistic` also takes `dry_run` and `expect`; `storage_manager/clean` takes `seen_at`; the overview's backups have `thinning_paused`; the switched-off list has the kind `energy` and the field `left_over`; entity rows have `unavailable`; reclaimable files have `count`, `oldest` and `path_count`; the overview's database has `orphan_statistic_bytes`.
 
 ## 1.9.1 – 2026-12-08
 A running backup no longer counts as a failed one, and the check after disabling dead entities raises fewer false alarms.

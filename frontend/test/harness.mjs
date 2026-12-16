@@ -39,6 +39,13 @@ if (params.get("fresh")) {
   const db = fixtures.overview.data.database;
   const shift = Date.now() / 1000 - 3 * 3600 - db.analysis_at;
   db.analysis_at += shift;
+  // the detail sheet and the entity list come from the same analysis
+  if (fixtures.entity_detail?.analysis_at) fixtures.entity_detail.analysis_at += shift;
+  if (fixtures.entities?.analysis_at) fixtures.entities.analysis_at += shift;
+  // the example data is shown in English: one name for the lux sensor everywhere
+  for (const r of fixtures.entities?.rows || []) if (r.name === "Lux Mittel") r.name = "Lux average";
+  for (const a of fixtures.entities?.inbox || []) if (a.name === "Lux Mittel") a.name = "Lux average";
+  for (const w of fixtures.writers?.states || []) if (w.name === "Lux Mittel") w.name = "Lux average";
   for (const entry of fixtures.overview.history || []) {
     entry.time = new Date(Date.parse(entry.time) + shift * 1000).toISOString();
   }
@@ -237,6 +244,16 @@ if (params.get("rotation")) {
   o.options.backup_rotation = true;
   o.data.backups.rotation_enabled = true;
   if (fixtures.backups.summary) fixtures.backups.summary.rotation_enabled = true;
+  // with the rotation on, the copies it would delete count as reclaimable (as the backend counts them)
+  const going = fixtures.backups.summary?.deletable_bytes || 0;
+  if (going) {
+    const r = o.data.reclaimable;
+    r.total += going - (r.backups || 0);
+    r.backups = going;
+    // and offered in the cleanup, as advice.py does
+    o.recommendations = (o.recommendations || []).filter((x) => x.id !== "backups" && x.id !== "backups_rotation_off");
+    o.recommendations.unshift({ id: "backups", bytes: going, count: fixtures.backups.summary.deletable_count, action: "clean", targets: ["backups"] });
+  }
   o.history.unshift({
     action: "cleanup", time: new Date(Date.now() + 60000).toISOString(), freed_bytes: 2 * 1024 ** 3,
     details: { targets: ["backups"], results: { backups: 2 * 1024 ** 3 }, errors: [], automatic: true },
@@ -287,7 +304,8 @@ fixtures.entities.group_rules = fixtures.entities.group_rules || {};
       { statistic_id: "sensor.disabled_plug_energy", type: "no_state", data: { statistic_id: "sensor.disabled_plug_energy" }, orphan: false },
       { statistic_id: "sensor.boiler_power", type: "units_changed", data: { statistic_id: "sensor.boiler_power", metadata_unit: "W", state_unit: "kW" }, orphan: false },
     ];
-    check.values.more = 42;
+    // the rest of the 44 the count names
+    check.values.more = check.values.count - check.values.items.length;
     // a gap nine days ago, inside the 30 days the check looks at
     const gap = Math.floor(Date.now() / 3600000 - 9 * 24) * 3600;
     check.values.gaps = { hours: 5, days: 30, spans: [{ start: gap, end: gap + 5 * 3600, hours: 5 }] };
@@ -488,7 +506,13 @@ window.hass = {
     // Storage Manager's own entities under their English names
     if (type === "writers" && msg.start != null && msg.end != null) {
       const w = structuredClone(fixtures.writers);
-      const share = Math.min(Math.max((msg.end - msg.start) / (w.end - w.start), 0), 1);
+      let share = Math.min(Math.max((msg.end - msg.start) / (w.end - w.start), 0), 1);
+      // an hour of the heatmap: the list adds up to what its cell says
+      const cell = fixtures.write_heatmap?.days.flatMap((d) => d.starts.map((st, i) => [st, d.hours[i]])).find(([st]) => st === msg.start);
+      if (cell && cell[1] && msg.end - msg.start === 3600) {
+        const recorded = w.states.reduce((a, r) => a + r.rows, 0) || 1;
+        share = cell[1] / recorded;
+      }
       const scale = (rows) => rows.map((r) => ({ ...r, rows: Math.max(Math.round(r.rows * share), 1), bytes: Math.max(Math.round(r.bytes * share), 1) }));
       const EN = {
         storage_manager_freier_speicher: "storage_manager_free_disk_space", storage_manager_datenbankgrosse: "storage_manager_database_size",
@@ -496,7 +520,6 @@ window.hass = {
         storage_manager_speicher_belegt: "storage_manager_disk_used", storage_manager_datenbank_analysieren: "storage_manager_analyze_database",
         storage_manager_datenbank_neu_packen: "storage_manager_make_database_file_smaller", storage_manager_sicher_aufraumen: "storage_manager_safe_cleanup",
         storage_manager_lokale_backups: "storage_manager_local_backups", storage_manager_tage_bis_voll: "storage_manager_days_until_full",
-        lux_mittel: "lux_average",
       };
       const english = (r) => {
         const [domain, object] = r.entity_id.split(".");

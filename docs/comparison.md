@@ -75,7 +75,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Attributes kept shorter than the states | ◐ a lean copy without the costly attributes | – | – | ✓ | – | – |
 | Events: delete by type, retention per type | ✓ both | ◐ exclude types in YAML | – | ✓ retention per type, with wildcards | ◐ exclude types | – |
 | Long-term statistics by age | ✓ one age, the Energy dashboard separate | ◐ delete a time range of one statistic by hand, with a preview (2026.11) | ✓ the same, in 6-month steps, applied once a month | ✓ per rule | – | ◐ trim one statistic as a plan |
-| Don't record, without editing YAML | ✓ own package file (the packages line in `configuration.yaml` the first time, if missing) | – (YAML) | ◐ disables the entity | – | ✓ switch per entity and per device | ◐ YAML to copy |
+| Don't record, without editing YAML | ✓ own package file (you add the packages line to `configuration.yaml` once, if it is missing) | – (YAML) | ◐ disables the entity | – | ✓ switch per entity and per device | ◐ YAML to copy |
 | Dead entities (disable, delete history, check afterwards) | ✓ | – | ✓ | – | – | ✓ with a 14-day quarantine |
 | Statistic to its successor after a device swap | ✓ | – | – | – | – | ✓ (merging meters marked experimental) |
 | Repair meter outliers | – | ◐ adjust a sum, or delete the bad time range, in *Settings → Tools → Statistics* | – | – | – | ✓ |
@@ -86,8 +86,8 @@ Several tools help with a full disk or a large recorder database in Home Assista
 
 | | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper |
 |---|---|---|---|---|---|---|
-| Preview before deleting | ✓ the run deletes only what the preview showed | – | ✓ | ✓ plan and dry run, early warning before a rule first reaches data | – browser confirmation | ✓ plan with the end state |
-| Backup before deleting | ✓ only the rows that go, full backup as fallback | – | ✓ only the rows that go | ◐ waits while a backup runs, recommends one | – | ✓ full backup, checked in the backup list |
+| Preview before deleting | ◐ in the panel, and the run deletes only what the preview showed; the `cleanup` action and the *Safe cleanup* button select when they run | – | ✓ | ✓ plan and dry run, early warning before a rule first reaches data | – browser confirmation | ✓ plan with the end state |
+| Backup before deleting | ✓ only the rows that go, full backup as fallback (none for outdated rows the nightly purge deletes anyway) | – | ✓ only the rows that go | ◐ waits while a backup runs, recommends one | – | ✓ full backup, checked in the backup list |
 | Undo of deleted rows | ◐ up to 14 days, not for the nightly runs | – | ◐ not for the nightly runs or the statistics limit | – | – | – (undo for registry changes) |
 | Integrity check before writing (SQLite) | ✓ | ◐ at start after an unclean shutdown; a damaged file is moved aside | – | – | – | ✓ |
 | Typed confirmation for large deletions | ✓ from 25 entities | – | ✓ above 25 entities | ◐ limits per run, master switch | – | ✓ a typed word, protection levels |
@@ -99,7 +99,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Disk breakdown and "full in" | ✓ with a range | ◐ breakdown and a repair issue when space runs low (Supervisor) | ◐ with 7 days of history | ✓ per file system | – |
 | Add-on sizes | ✓ with stopped add-ons and leftover folders | ◐ by area | ✓ | ◐ listed; sizes can show N/A | – |
 | Backup checks | ✓ with a button per finding | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ list | – |
-| Thinning out local backups | ✓ nightly by a daily, weekly and monthly schedule, also manual backups, never the only copy | ◐ automatic backups only: keeps a number of them, or days (since 2025.1; per location in later versions) | ◐ its own backups only | – | – |
+| Thinning out local backups | ✓ nightly by a daily, weekly and monthly schedule, also manual backups; never the only copy while *Only delete if stored elsewhere* is on (the default) | ◐ automatic backups only: keeps a number of them, or days (since 2025.1; per location in later versions) | ◐ its own backups only | – | – |
 | Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | – | – |
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |
 | Emergency path for a full disk | ✓ | – | – | – | – |
@@ -120,7 +120,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 
 - One place for the database, backups, files, folders and add-ons, with a cleanup across all of them and one preview.
 - Undo together with an integrity check before deleting: DB Storage Manager has undo but no integrity check, HA Housekeeper an integrity check but no undo of deleted rows.
-- Thinning out all local backups by a daily, weekly and monthly schedule, manual ones included (HA Housekeeper thins only its own), without ever deleting the only copy, and holding every backup while the database is damaged or after a recent change.
+- Thinning out all local backups by a daily, weekly and monthly schedule, manual ones included (HA Housekeeper thins only its own), without deleting the only copy (with *Only delete if stored elsewhere*, on by default), and holding every backup while the database is damaged or after a recent change.
 - An emergency path for a nearly full disk.
 - Retention per entity, device, integration, kind of sensor and event type while Home Assistant's own nightly purge stays on.
 - An accessibility check of every page in the light and dark theme on every change (HA Housekeeper has an optional one; none was found in the tests of the others).

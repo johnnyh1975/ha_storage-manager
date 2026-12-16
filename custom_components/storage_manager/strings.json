@@ -35,7 +35,7 @@
           "forecast_warning_days": "Days until the disk is full according to the growth trend.",
           "backup_rotation": "Delete local backup copies that fall outside the daily/weekly/monthly schedule: every night with the nightly maintenance (listed in the activity) and when you run a cleanup. The only copy of a backup stays while an off-device copy is required. Needs the nightly maintenance (or the action); without it the thinning only runs in a cleanup.",
           "require_offsite": "Keep a local copy unless the same backup exists on another location (NAS, cloud).",
-          "backup_before_delete": "Before history or statistics are deleted, a backup of Home Assistant with the database is created and verified. A backup with the database from the last six hours is reused.",
+          "backup_before_delete": "Before history or statistics are deleted, a backup of Home Assistant with the database is created and verified. A backup with the database made in the last ten minutes is reused.",
           "targeted_backup": "Before a deletion in the database (history of deleted entities, statistics, dead entities, events, retention changes, rules per device, integration and event type, moved statistics) only the rows that go are saved, and the activity offers Undo for up to 14 days. If that is not possible (too many rows, too little space), the full backup is created as before. Deleting all history older than the retention at once (Home Assistant's own purge) saves nothing and has no Undo; the nightly runs that keep rules in force have none either.",
           "nightly_run": "Applies every night the retention (per entity, device, integration and event type) and the long-term statistics limits, and thins out local backups when that is switched on. Turn it off to run the action storage_manager.run_nightly from your own automation instead; without either, these only act when you change them.",
           "extra_folders": "Absolute paths of folders the folder explorer may also scan, for example a mounted drive. Read-only: nothing in them is changed or deleted. System folders such as /proc are not allowed."
@@ -194,7 +194,7 @@
         "step": {
           "init": {
             "title": "Thin out every night",
-            "description": "Since version 2.0 the rotation of local backups also runs every night, not only in a cleanup. Your rotation was already on, so the nightly thinning waits for your yes.\n\nIt would delete {count} local copies now: every local backup outside the daily, weekly and monthly schedule, also the ones you made by hand (with *Only delete if stored elsewhere* on, only those also kept off this device). Look at the timeline under Backups in [Storage Manager]({panel}) first.\n\nConfirm to thin out every night. To keep the old way, switch the rotation off in the options instead."
+            "description": "Since version 2.0 the rotation of local backups also runs every night, not only in a cleanup. Your rotation was already on, so the nightly thinning waits for your yes.\n\nIt would delete {count} local copies now: every local backup outside the daily, weekly and monthly schedule, also the ones you made by hand (with *Only delete if stored elsewhere* on, only those also kept off this device). Look at the timeline under Backups in [Storage Manager]({panel}) first.\n\nConfirm to thin out every night. Until you do, the rotation thins out only when a cleanup runs, as in 1.x; switching the rotation off in the options stops it in a cleanup too."
           }
         },
         "abort": {
