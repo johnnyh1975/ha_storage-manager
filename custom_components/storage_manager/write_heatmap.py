@@ -46,12 +46,16 @@ def grid(
     for offset in range(DAYS):
         date = first + timedelta(days=offset)
         starts: list[float | None] = []
+        spans: list[int] = []
         for hour in range(24):
             local = datetime(date.year, date.month, date.day, hour, tzinfo=tz)
             # an hour the clock skips (daylight saving) has no start of its own
             back = datetime.fromtimestamp(local.timestamp(), UTC).astimezone(tz)
             starts.append(local.timestamp() if back.hour == hour else None)
-        days.append({"date": date.isoformat(), "hours": [0] * 24, "starts": starts})
+            # the hour the clock shows twice lasts two hours
+            following = (local.replace(tzinfo=None) + timedelta(hours=1)).replace(tzinfo=tz)
+            spans.append(int(following.timestamp() - local.timestamp()))
+        days.append({"date": date.isoformat(), "hours": [0] * 24, "starts": starts, "spans": spans})
     for index, count in buckets.items():
         if count <= 0 or index < 0:
             continue
@@ -64,11 +68,12 @@ def grid(
     for day in days:
         for hour in range(24):
             begin = day["starts"][hour]
-            if begin is None or begin >= now or begin + 3600 <= kept_from:
+            rows = int(day["hours"][hour])
+            if begin is None or begin >= now or (begin + 3600 <= kept_from and not rows):
                 # to come, skipped by the clock, or older than the recorder keeps
+                # (rows the nightly purge has not reached yet still count)
                 day["hours"][hour] = None
                 continue
-            rows = int(day["hours"][hour])
             total += rows
             if rows and (peak is None or rows > peak["rows"]):
                 peak = {"date": day["date"], "hour": hour, "rows": rows, "start": begin}

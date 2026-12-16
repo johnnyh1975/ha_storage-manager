@@ -145,6 +145,11 @@ class Safety:
             STATISTICS_CHECK_MAX_AGE,
             lambda: statistics_check.async_report(hass),
         )
+        if stat_issues:
+            # which statistics belong to no entity Home Assistant knows: those can move
+            known = self._c.known_entities()
+            for item in stat_issues.get("items") or []:
+                item["orphan"] = item.get("statistic_id") not in known
         info = await self._c.cached(
             "backup_info", BACKUPS_MAX_AGE, lambda: health.async_backup_info(hass)
         )

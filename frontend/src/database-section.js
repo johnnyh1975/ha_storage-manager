@@ -902,8 +902,8 @@ export const DatabaseSection = (Base) =>
     }
 
     /** Who wrote in one hour: the writers of that hour below the chart. */
-    _heatPick(start) {
-      this._window.load(start, start + 3600);
+    _heatPick(start, span = 3600) {
+      this._window.load(start, start + span);
       return this._goTo("window");
     }
 
@@ -943,7 +943,7 @@ export const DatabaseSection = (Base) =>
               ? svg`<rect class="heat-none" x=${left + hour * cw + 1} y=${top + row * ch + 1} width=${cw - 2} height=${ch - 2} rx="2"></rect>`
               : svg`<rect class="heat-cell${peak && peak.start === day.starts[hour] ? " peak" : ""}" x=${left + hour * cw + 1} y=${top + row * ch + 1}
                   width=${cw - 2} height=${ch - 2} rx="2" style="fill-opacity:${shade(rows).toFixed(2)}"
-                  @click=${() => this._heatPick(day.starts[hour])}><title>${this._heatLabel(day.date, hour)}: ${t("heat_rows", { n: n(rows) })}</title></rect>`)}`)}
+                  @click=${() => this._heatPick(day.starts[hour], day.spans?.[hour] || 3600)}><title>${this._heatLabel(day.date, hour)}: ${t("heat_rows", { n: n(rows) })}</title></rect>`)}`)}
         </svg>
         <div class="row heat-foot">
           <span class="muted small">${t("heat_legend")}</span>

@@ -2002,8 +2002,12 @@ describe("2.0: the statistics check and a statistic to its successor", () => {
       const text = await row.textContent();
       assert.match(text, /Unit changed: W → kW/);
       assert.match(text, /The sensor no longer exists/);
+      // a statistic whose sensor is only disabled or not loaded is not offered for moving
+      const disabled = panel.locator(".stat-issues li", { hasText: "sensor.disabled_plug_energy" });
+      assert.equal(await disabled.locator("button").count(), 0);
+      assert.match(await disabled.textContent(), /deleted, disabled, or its integration is not loaded/);
       assert.match(text, /More: 42/);
-      assert.match(text, /statistics are missing for hours: 5/);
+      assert.match(text, /hours without any statistics: 5/);
       await row.locator("button", { hasText: "Choose successor" }).click();
       const dialog = panel.locator("sm-dialog .dialog");
       await dialog.waitFor();
@@ -2018,13 +2022,16 @@ describe("2.0: the statistics check and a statistic to its successor", () => {
       await page.waitForTimeout(200);
       const preview = await dialog.textContent();
       assert.match(preview, /go in front of those of sensor.energy_meter_new/);
-      assert.match(preview, /raised by 15,234(\.5)? kWh/);
+      assert.match(preview, /runs on from 15,234(\.5)? kWh/);
+      assert.match(preview, /The Energy dashboard still uses sensor.old_energy_meter/);
       assert.equal(await confirm.isDisabled(), false);
       await confirm.click();
       await page.waitForTimeout(300);
       const moves = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/move_statistic" && !c.dry_run));
       assert.equal(moves.length, 1);
       assert.equal(moves[0].target, "sensor.energy_meter_new");
+      // what the preview showed goes along: the backend refuses if the move changed meanwhile
+      assert.deepEqual(moves[0].expect, { mode: "merge", adjustment: 15234.5 });
       assert.match(await panel.locator(".toast").textContent(), /Statistic moved to sensor.energy_meter_new/);
       assert.deepEqual(errors, []);
     } finally {
@@ -2042,6 +2049,31 @@ describe("2.0: the cleanup summary's disk bar", () => {
       await used.waitFor();
       assert.notEqual(await used.evaluate((e) => getComputedStyle(e).backgroundColor), "rgba(0, 0, 0, 0)");
       assert.notEqual(await panel.locator(".cl-disk-legend .key.used").evaluate((e) => getComputedStyle(e).backgroundColor), "rgba(0, 0, 0, 0)");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: a slow preview does not overwrite the one picked last", () => {
+  test("the answer for an earlier pick is dropped", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const shown = await page.evaluate(async () => {
+        const el = document.querySelector("storage-manager-panel");
+        const ws = el._ws.bind(el);
+        el._ws = async (type, msg) => {
+          // the first pick answers late
+          if (type === "move_statistic" && msg.target === "sensor.heat_pump_energy") await new Promise((r) => setTimeout(r, 300));
+          return ws(type, msg);
+        };
+        const slow = el._pickMove("sensor.old_energy_meter", "sensor.heat_pump_energy");
+        await el._pickMove("sensor.old_energy_meter", "sensor.energy_meter_new");
+        await slow;
+        return el._movePreview.target;
+      });
+      assert.equal(shown, "sensor.energy_meter_new");
       assert.deepEqual(errors, []);
     } finally {
       await close();

@@ -165,7 +165,9 @@ async def _statistic_successors(hass: HomeAssistant, c: StorageCoordinator, msg:
 
 
 async def _move_statistic(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_move_statistic(msg["statistic_id"], msg["target"], dry_run=msg["dry_run"])
+    return await c.async_move_statistic(
+        msg["statistic_id"], msg["target"], dry_run=msg["dry_run"], expect=msg.get("expect")
+    )
 
 
 async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -477,6 +479,11 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Required("statistic_id"): ENTITY_ID,
             vol.Required("target"): ENTITY_ID,
             vol.Optional("dry_run", default=False): bool,
+            # what the panel showed: refused when the move would now do something else
+            vol.Optional("expect"): {
+                vol.Required("mode"): vol.In(["rename", "merge"]),
+                vol.Required("adjustment"): vol.Coerce(float),
+            },
         },
         _move_statistic,
     )

@@ -119,7 +119,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 ## What only Storage Manager does, of the tools above
 
 - One place for the database, backups, files, folders and add-ons, with a cleanup across all of them and one preview.
-- Undo for deleted history, statistics, events, dead entities and moved statistics, together with a backup of only the rows that go and an integrity check before deleting.
+- Undo together with an integrity check before deleting: DB Storage Manager has undo but no integrity check, HA Housekeeper an integrity check but no undo of deleted rows.
 - Thinning out local backups every night without ever deleting the only copy, and holding every backup while the database is damaged.
 - An emergency path for a nearly full disk.
 - Retention per entity, device, integration, kind of sensor and event type while Home Assistant's own nightly purge stays on.

@@ -63,6 +63,9 @@ def test_grid_without_rows_and_with_short_retention() -> None:
     assert result["peak"] is None and result["max"] == 0
     assert all(h is None for h in result["days"][0]["hours"])
     assert result["days"][5]["hours"][12] == 0
+    # rows older than the retention that the nightly purge has not reached yet still count
+    result = write_heatmap.grid({4: 2}, start, now, kept_from, BERLIN)
+    assert result["days"][0]["hours"][1] == 2 and result["days"][0]["hours"][0] is None
 
 
 def test_grid_daylight_saving_and_odd_zones() -> None:
@@ -71,6 +74,16 @@ def test_grid_daylight_saving_and_odd_zones() -> None:
     result = write_heatmap.grid({}, _start(BERLIN, now), now, 0.0, BERLIN)
     spring = next(d for d in result["days"] if d["date"] == "2026-03-29")
     assert spring["starts"][2] is None and spring["hours"][2] is None
+    # the hour the clock shows twice in autumn holds two hours of rows, and says so
+    now = datetime(2026, 10, 27, 12, 0, tzinfo=BERLIN).timestamp()
+    start = _start(BERLIN, now)
+    autumn_day = (datetime(2026, 10, 25, tzinfo=BERLIN).timestamp() - start) // 900
+    result = write_heatmap.grid(
+        {int(autumn_day) + 8: 3, int(autumn_day) + 12: 4}, start, now, 0.0, BERLIN
+    )
+    autumn = next(d for d in result["days"] if d["date"] == "2026-10-25")
+    assert autumn["spans"][2] == 7200 and autumn["spans"][3] == 3600
+    assert autumn["hours"][2] == 7
     now = datetime(2026, 12, 16, 9, 50, tzinfo=KATHMANDU).timestamp()
     start = _start(KATHMANDU, now)
     result = write_heatmap.grid({6 * 96 + 37: 2}, start, now, 0.0, KATHMANDU)

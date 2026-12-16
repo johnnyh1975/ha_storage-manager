@@ -6,7 +6,9 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import sys
+import time
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -68,6 +70,7 @@ async def test_a_failing_report_is_no_error(hass: HomeAssistant) -> None:
 
 
 FULL = {
+    "generated_at": datetime(2100, 1, 1, tzinfo=UTC),
     "tables": [{"table": "states", "bytes": 5000}],
     "entities": [
         {"entity_id": "sensor.big", "states": 40, "states_bytes": 3000, "attributes_bytes": 1000},
@@ -163,3 +166,22 @@ async def test_without_table_sizes_the_own_estimate_stays(hass: HomeAssistant) -
     assert result == _own()
     with patch.dict(sys.modules, {MODULE: None}):
         assert await recorder_usage.async_adopt(hass, result) is False
+
+
+async def test_one_fresh_report_an_hour_and_none_from_before_the_analysis(
+    hass: HomeAssistant,
+) -> None:
+    """The report reads the whole database: refreshed once an hour; an older one is not taken."""
+    cache = SimpleNamespace(usage=None, async_refresh=AsyncMock(return_value=FULL))
+    hass.data["recorder_database_usage"] = cache
+    with patch.dict(sys.modules, {MODULE: _module(cache)}):
+        assert await recorder_usage.async_adopt(hass, _own()) is True
+        cache.usage = FULL
+        assert await recorder_usage.async_adopt(hass, _own()) is True
+        assert cache.async_refresh.await_count == 1
+        # a report from before the analysis started (a cleanup may lie in between)
+        now = {**_own(), "generated_at": time.time(), "duration_s": 5}
+        cache.usage = {**FULL, "generated_at": datetime(2000, 1, 1, tzinfo=UTC)}
+        assert await recorder_usage.async_adopt(hass, now) is False
+        cache.usage = {**FULL, "generated_at": None}
+        assert await recorder_usage.async_adopt(hass, now) is False

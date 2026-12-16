@@ -211,16 +211,18 @@ fixtures.entities.group_rules = fixtures.entities.group_rules || {};
   for (let d = 0; d < 7; d++) {
     const hours = [];
     const starts = [];
+    const spans = [];
     for (let h = 0; h < 24; h++) {
       const start = base + d * 86400 + h * 3600;
       starts.push(start);
+      spans.push(3600);
       if (d === 6 && h > 10) { hours.push(null); continue; }
       const rows = (h >= 7 && h <= 22 ? 200 + ((h * 37) % 400) : 40) + (d === 2 && h === 14 ? 5000 : 0);
       hours.push(rows);
       total += rows;
       if (!peak || rows > peak.rows) peak = { date: "2026-12-" + String(10 + d), hour: h, rows, start };
     }
-    days.push({ date: "2026-12-" + String(10 + d), hours, starts });
+    days.push({ date: "2026-12-" + String(10 + d), hours, starts, spans });
   }
   fixtures.write_heatmap = { days, total, peak, max: peak.rows, keep_days: 10 };
 }
@@ -229,8 +231,9 @@ fixtures.entities.group_rules = fixtures.entities.group_rules || {};
   const check = fixtures.health.database.checks.find((c) => c.key === "statistics");
   if (check) {
     check.values.items = [
-      { statistic_id: "sensor.old_energy_meter", type: "no_state", data: { statistic_id: "sensor.old_energy_meter" } },
-      { statistic_id: "sensor.boiler_power", type: "units_changed", data: { statistic_id: "sensor.boiler_power", metadata_unit: "W", state_unit: "kW" } },
+      { statistic_id: "sensor.old_energy_meter", type: "no_state", data: { statistic_id: "sensor.old_energy_meter" }, orphan: true },
+      { statistic_id: "sensor.disabled_plug_energy", type: "no_state", data: { statistic_id: "sensor.disabled_plug_energy" }, orphan: false },
+      { statistic_id: "sensor.boiler_power", type: "units_changed", data: { statistic_id: "sensor.boiler_power", metadata_unit: "W", state_unit: "kW" }, orphan: false },
     ];
     check.values.more = 42;
     check.values.gaps = { hours: 5, days: 30, spans: [{ start: 1765800000, end: 1765818000, hours: 5 }] };
@@ -374,7 +377,7 @@ window.hass = {
     if (type === "move_statistic") {
       const merge = msg.target === "sensor.energy_meter_new";
       const preview = merge
-        ? { statistic_id: msg.statistic_id, target: msg.target, mode: "merge", blocked: null, old: { rows: 8760 }, new: { rows: 120 }, adjustment: 15234.5 }
+        ? { statistic_id: msg.statistic_id, target: msg.target, mode: "merge", blocked: null, old: { rows: 8760 }, new: { rows: 120 }, adjustment: 15234.5, continuity: null, energy: true }
         : { statistic_id: msg.statistic_id, target: msg.target, mode: "merge", blocked: "overlap", old: { rows: 8760 }, new: { rows: 900 }, adjustment: 0 };
       if (msg.dry_run) return preview;
       return { ...preview, done: true, undo: { id: "9-move" } };

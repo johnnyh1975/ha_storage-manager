@@ -849,10 +849,17 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return await self.statistic_move.async_successors(statistic_id)
 
     async def async_move_statistic(
-        self, statistic_id: str, target: str, *, dry_run: bool = False
+        self,
+        statistic_id: str,
+        target: str,
+        *,
+        dry_run: bool = False,
+        expect: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Move a statistic to its successor, or preview it."""
-        return await self.statistic_move.async_move(statistic_id, target, dry_run=dry_run)
+        return await self.statistic_move.async_move(
+            statistic_id, target, dry_run=dry_run, expect=expect
+        )
 
     # ---- rules per device and integration (group_rules.py) -------------
 

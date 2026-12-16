@@ -21,14 +21,19 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from datetime import datetime
 import importlib
 import logging
+import time
 from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.recorder import get_instance
 
 _LOGGER = logging.getLogger(__name__)
+
+LAST_REFRESH = "storage_manager_usage_refreshed"
+REFRESH_EVERY = 3600
 
 
 async def _async_report(hass: HomeAssistant, *, fresh: bool) -> dict[str, Any] | None:
@@ -93,8 +98,20 @@ async def async_adopt(hass: HomeAssistant, result: dict[str, Any]) -> bool:
     statistics the report does not name keep their own estimate. True when
     the figures were taken.
     """
-    report = await _async_report(hass, fresh=True)
+    # the report reads the whole database: at most one fresh report an hour,
+    # otherwise the one Home Assistant keeps, when it is newer than this analysis
+    now = time.time()
+    fresh = now - float(hass.data.get(LAST_REFRESH) or 0) >= REFRESH_EVERY
+    report = await _async_report(hass, fresh=fresh)
     if report is None or report.get("tables") is None:
+        return False
+    if fresh:
+        hass.data[LAST_REFRESH] = now
+    started = float(result.get("generated_at") or now) - float(result.get("duration_s") or 0)
+    generated = report.get("generated_at")
+    stamp = generated.timestamp() if isinstance(generated, datetime) else None
+    if stamp is None or stamp < started:
+        # from before this analysis (a cleanup may lie in between): rows and bytes would not match
         return False
     entities = {
         str(item["entity_id"]): item

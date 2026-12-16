@@ -179,6 +179,7 @@
     },
     "storage_manager/move_statistic": {
       "dry_run": "optional",
+      "expect": "optional",
       "request_id": "optional",
       "statistic_id": "required",
       "target": "required"

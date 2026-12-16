@@ -211,8 +211,8 @@ export const HealthSection = (Base) =>
       if (!items.length && !lines.length) return nothing;
       return html`${items.length
         ? html`<ul class="group-members stat-issues">${items.map((item) => html`<li><span>${this._rowById?.(item.statistic_id)?.name || item.statistic_id}
-              <span class="muted small">${this._statIssueText(item)}</span></span>
-              ${item.type === "no_state" && this._canMoveStatistic?.(item.statistic_id)
+              <span class="muted small">${this._statIssueText(item)}${item.type === "no_state" && item.orphan ? ` ${t("move_orphan")}` : ""}</span></span>
+              ${item.type === "no_state" && item.orphan
                 ? html`<button class="btn" @click=${() => this._askMoveStatistic(item.statistic_id)}>${t("stat_move")}</button>`
                 : nothing}</li>`)}
             ${values.more ? html`<li class="muted small">${t("stat_more", { count: number(values.more, this.lang) })}</li>` : nothing}</ul>`
@@ -220,10 +220,6 @@ export const HealthSection = (Base) =>
     }
 
     // ------------------------------------------------------------ statistic to a successor
-
-    _canMoveStatistic() {
-      return true;
-    }
 
     /** Pick the successor, see what happens, confirm: one dialog. */
     async _askMoveStatistic(statisticId) {
@@ -245,7 +241,7 @@ export const HealthSection = (Base) =>
         get disabled() {
           return !host._movePreview || !!host._movePreview.blocked || !!host._working;
         },
-        action: () => this._moveStatistic(statisticId, host._movePick),
+        action: () => this._moveStatistic(statisticId, host._movePick, host._movePreview),
       };
     }
 
@@ -268,11 +264,14 @@ export const HealthSection = (Base) =>
     async _pickMove(statisticId, target) {
       this._movePick = target;
       this._movePreview = null;
+      let preview;
       try {
-        this._movePreview = await this._ws("move_statistic", { statistic_id: statisticId, target, dry_run: true });
+        preview = await this._ws("move_statistic", { statistic_id: statisticId, target, dry_run: true });
       } catch (err) {
-        this._movePreview = { blocked: "error", detail: this._errorText(err) };
+        preview = { blocked: "error", detail: this._errorText(err) };
       }
+      // an answer for a sensor picked before the current one is dropped
+      if (this._movePick === target) this._movePreview = preview;
     }
 
     _moveText(unit) {
@@ -289,17 +288,21 @@ export const HealthSection = (Base) =>
       return html`<p class="move-result">${p.mode === "rename"
           ? t("move_rename", { hours: n(p.old.rows), target: p.target })
           : t("move_merge", { old: n(p.old.rows), new: n(p.new.rows), target: p.target })}</p>
-        ${p.adjustment ? html`<p class="small">${t("move_adjust", { adj: n(p.adjustment), unit })}</p>` : nothing}
+        ${p.adjustment || p.continuity ? html`<p class="small">${t("move_adjust", { adj: n(p.adjustment || p.continuity?.sum || 0), unit })}</p>` : nothing}
+        ${p.energy ? html`<p class="small warn-text">${t("move_energy", { old: p.statistic_id })}</p>` : nothing}
         <p class="muted small">${t("move_undo_note")}</p>`;
     }
 
-    async _moveStatistic(statisticId, target) {
+    async _moveStatistic(statisticId, target, shown) {
       const t = this.t;
       this._working = "move_statistic";
       try {
-        const res = await this._ws("move_statistic", { statistic_id: statisticId, target });
+        // what the preview showed: the backend refuses when the move would now do something else
+        const expect = shown ? { mode: shown.mode, adjustment: shown.adjustment || 0 } : undefined;
+        const res = await this._ws("move_statistic", { statistic_id: statisticId, target, expect });
         if (res.blocked) {
-          const key = `blocked_${res.blocked}`;
+          const own = `move_blocked_${res.blocked}`;
+          const key = t(own) !== own ? own : `blocked_${res.blocked}`;
           const vars = { need: bytes(Number(res.detail) || 0, this.lang), detail: res.detail || "" };
           this._showToast(t(key, vars) !== key ? t(key, vars) : t("move_blocked", { reason: res.blocked }));
         } else {
