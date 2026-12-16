@@ -25,6 +25,8 @@
 - **Retention per entity, device or integration**, without YAML and without a restart, on top of Home Assistant's own retention.
 - **One place for all storage**: database, backups, add-ons, caches, logs and folders, with a forecast and a warning before the disk runs full.
 
+How it compares with Home Assistant's own database view and the other tools, including where they are ahead: [Storage Manager compared](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/comparison.md).
+
 ---
 
 ## Contents
@@ -44,6 +46,7 @@
 - [Troubleshooting](#troubleshooting)
 - [Removal and recovery](#removal-and-recovery)
 - [Feature status](#feature-status)
+- [Compared with other tools](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/comparison.md)
 - [Translations](#translations)
 - [Security](#security)
 - [Contributing](#contributing)
@@ -146,7 +149,7 @@ Light and dark follow your Home Assistant theme:
 - The recorder with SQLite (the default), MariaDB, MySQL or PostgreSQL; see [Databases](https://github.com/johnnyh1975/ha_storage-manager#databases).
 - The disk breakdown by area, add-on sizes and the Docker cleanup need Home Assistant OS or Supervised. Everything else works on every installation type.
 - The panel is for administrators.
-- Where Home Assistant offers its own database report (in development for 2027.1), Storage Manager reads it, so its sizes match the ones Home Assistant shows. Versions without it work as before.
+- From Home Assistant 2026.12, Storage Manager also reads Home Assistant's own database report (the *Database* card under Settings → System → Storage), so its sizes match the ones Home Assistant shows. Older versions work without it.
 
 ---
 
@@ -320,7 +323,7 @@ entities:
 
 ## How it works
 
-**Data updates.** Disk usage is read every 15 minutes (configurable), backups and the add-on breakdown hourly (and at once when a backup finishes), the file scan every 6 hours. The database analysis runs nightly and on demand in the recorder's own database executor, in steps with progress and *Stop*, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`). Where Home Assistant offers its own database report (`recorder/database_usage`, in development for 2027.1), the bytes per entity and per statistic are taken from it after each analysis, so they match what Home Assistant shows; before the first own analysis that report fills the database map at once. The analysis keeps what the report does not have: rows per day, the newest row, attributes and recommendations.
+**Data updates.** Disk usage is read every 15 minutes (configurable), backups and the add-on breakdown hourly (and at once when a backup finishes), the file scan every 6 hours. The database analysis runs nightly and on demand in the recorder's own database executor, in steps with progress and *Stop*, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`). Where Home Assistant offers its own database report (`recorder/database_usage`, Home Assistant 2026.12 and newer), the bytes per entity and per statistic are taken from it after each analysis, so they match what Home Assistant shows; before the first own analysis that report fills the database map at once. The analysis keeps what the report does not have: rows per day, the newest row, attributes and recommendations.
 
 **Retention** is enforced with `recorder.purge_entities`: hourly for *last hour only*, nightly for the other tiers, right after Home Assistant's own nightly purge. It can only shorten the global retention. The most exact rule wins: an entity's own tier or exclusion, then its device, then its integration, then the standard; an entity a dashboard or an automation reads for longer stays at the standard. Long-term statistics (hourly mean, min, max and sum) are kept by Home Assistant regardless; Storage Manager can limit them by age.
 

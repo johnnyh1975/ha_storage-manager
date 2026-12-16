@@ -1,7 +1,8 @@
 """Home Assistant's own database usage report, when the recorder offers it.
 
-Newer Home Assistant versions measure which entities and statistics use
-space in the recorder database (``recorder/database_usage``). Where that
+Home Assistant 2026.12 and newer measure which entities and statistics use
+space in the recorder database (``recorder/database_usage``, the Database
+card on the Storage page). Where that
 report exists, Storage Manager uses it twice:
 
 - before its own analysis has run once, the report fills the sizes so the
