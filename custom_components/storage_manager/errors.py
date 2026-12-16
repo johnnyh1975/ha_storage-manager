@@ -7,8 +7,10 @@ a button press shows the error itself: there the keys become translated texts.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Literal
 
 from homeassistant.exceptions import HomeAssistantError
 
@@ -42,3 +44,23 @@ def blocked(reason: str, *, what: str) -> HomeAssistantError:
     return HomeAssistantError(
         translation_domain=DOMAIN, translation_key=what, translation_placeholders={"reason": reason}
     )
+
+
+class ClosingLock(asyncio.Lock):
+    """The lock every database change runs under; closed when the entry unloads.
+
+    Unloading takes the lock and closes it: a change still waiting for it
+    (the nightly run, a queued cleanup) wakes up, finds it closed and stops
+    instead of waiting for ever or changing the database beside the next
+    instance. A failed unload opens it again.
+    """
+
+    closed = False
+
+    async def acquire(self) -> Literal[True]:
+        """Take the lock, or stop when it was closed while waiting."""
+        await super().acquire()
+        if self.closed:
+            self.release()
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
+        return True

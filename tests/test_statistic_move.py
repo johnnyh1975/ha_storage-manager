@@ -452,6 +452,44 @@ async def test_a_move_cut_short_keeps_its_undo(hass: HomeAssistant) -> None:
     assert last["details"]["undo"]["id"] == undo_id
     assert coordinator.store.data.running is None
     assert coordinator.busy is None
+    # cut short before anything was written: Undo is not offered as a restore
+    with pytest.raises(HomeAssistantError, match="move_interrupted"):
+        await coordinator.async_undo(undo_id)
+
+
+async def test_a_move_written_after_its_caller_was_cut_short_is_undone_by_moving_back(
+    hass: HomeAssistant,
+) -> None:
+    """The recorder commits the queued write although the caller is gone: Undo moves it back.
+
+    Before, the entry had no "moved": Undo restored the file instead, the old
+    hours came back next to the moved ones and the successor kept them.
+    """
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(2), 1.0)
+    await _import(hass, NEW, range(5, 7), 1.0)
+    _sensor(hass)
+    before_new = await _rows(hass, NEW)
+    before_old = await _rows(hass, OLD)
+    real = statistic_move.async_run_on_recorder
+
+    async def written_then_cancelled(hass_, job):
+        await real(hass_, job)
+        raise asyncio.CancelledError
+
+    with (
+        patch.object(statistic_move, "async_run_on_recorder", written_then_cancelled),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await coordinator.async_move_statistic(OLD, NEW)
+    await hass.async_block_till_done()
+    last = coordinator.store.data.history[-1]
+    assert last["details"]["moved"]["target"] == NEW
+    await coordinator.async_undo(last["details"]["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert await _rows(hass, NEW) == before_new
+    assert await _rows(hass, OLD) == before_old
 
 
 async def test_undo_refused_when_the_statistics_changed(hass: HomeAssistant) -> None:

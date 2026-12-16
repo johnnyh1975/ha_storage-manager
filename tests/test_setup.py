@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Context, CoreState, HomeAssistant
@@ -28,6 +29,7 @@ import yaml
 
 from custom_components.storage_manager import (
     button,
+    recorder_config,
 )
 from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import services as services_mod
@@ -371,6 +373,17 @@ async def test_buttons_diagnostics_and_schedules(hass: HomeAssistant) -> None:
         clean.assert_awaited_once_with(["repack"])
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["options"]["low_space_percent"] == 15
+    # backup names, paths and own folders stay out of a file meant for an issue
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "extra_folders": ["/media/private"]}
+    )
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    coordinator.store.log("cleanup", 1, {"backup": "Before moving to Elm Street"})
+    coordinator.data["files"]["large"] = [{"path": "www/holiday.mp4", "size_bytes": 9}]
+    text = str(await async_get_config_entry_diagnostics(hass, entry))
+    for private in ("/media/private", "Elm Street", "holiday.mp4"):
+        assert private not in text
 
     with (
         patch.object(
@@ -408,6 +421,31 @@ async def test_reload_and_remove(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert not (config / "packages" / PACKAGE_FILE).exists()
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_removal_keeps_how_long_history_stays(hass: HomeAssistant) -> None:
+    """The recorder settings stay in the file, with a notification; the rest goes.
+
+    Before, the file went: the recorder fell back to 10 days, and the next
+    nightly purge deleted history the person had chosen to keep for a year.
+    """
+    config = Path(hass.config.config_dir)
+    (config / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    entry = await setup_entry(hass)
+    info = recorder_config.detect_packages(str(config))
+    recorder_config.write_package(
+        info, {"purge_keep_days": 365, "exclude": {"entities": ["sensor.x"]}}
+    )
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert recorder_config.read_package(info) == {"purge_keep_days": 365}
+    notes = persistent_notification._async_get_or_create_notifications(hass)
+    note = notes[f"{DOMAIN}_removed"]
+    assert "purge_keep_days: 365" in note["message"]
+    assert f"packages/{PACKAGE_FILE}" in note["message"]
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -607,7 +645,7 @@ async def test_reload_waits_for_a_running_change(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert order == ["change done"]
     assert entry.runtime_data is not old
-    assert old.lock.locked()  # the old instance starts no change any more
+    assert old.lock.closed  # the old instance starts no change any more
     assert not entry.runtime_data.lock.locked()
 
 
@@ -678,3 +716,30 @@ def test_every_action_has_an_icon() -> None:
     actions = yaml.safe_load((base / "services.yaml").read_text(encoding="utf-8"))
     icons = json.loads((base / "icons.json").read_text(encoding="utf-8"))["services"]
     assert set(actions) <= set(icons)
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_refused_selection_deletes_no_files_first(hass: HomeAssistant) -> None:
+    """Deleted entities are refused while Home Assistant starts: the files stay too.
+
+    Before, files and backups of the same call went first, then the call failed.
+    """
+    entry = await setup_entry(hass)
+    tts = Path(hass.config.config_dir) / "tts"
+    tts.mkdir(exist_ok=True)
+    (tts / "a.mp3").write_bytes(b"x" * 4096)
+    entry.runtime_data.invalidate("files")
+    hass.set_state(CoreState.starting)
+    try:
+        with pytest.raises(HomeAssistantError) as err:
+            await hass.services.async_call(
+                DOMAIN,
+                "cleanup",
+                {"targets": ["files", "orphans"]},
+                blocking=True,
+                return_response=True,
+            )
+    finally:
+        hass.set_state(CoreState.running)
+    assert err.value.translation_key == "orphans_not_ready"
+    assert (tts / "a.mp3").exists()

@@ -108,7 +108,8 @@
         },
         "abort": {
           "not_loaded": "O Storage Manager não está carregado.",
-          "nothing_to_clean": "De momento nada pode ser removido em segurança. Abra o [painel do Storage Manager]({panel}) para encurtar a retenção das maiores entidades da base de dados."
+          "nothing_to_clean": "De momento nada pode ser removido em segurança. Abra o [painel do Storage Manager]({panel}) para encurtar a retenção das maiores entidades da base de dados.",
+          "failed": "Não funcionou: {error}"
         }
       }
     },
@@ -123,7 +124,8 @@
         },
         "abort": {
           "not_loaded": "O Storage Manager não está carregado.",
-          "nothing_to_clean": "De momento nada pode ser removido em segurança. Abra o [painel do Storage Manager]({panel}) para encurtar a retenção das maiores entidades da base de dados."
+          "nothing_to_clean": "De momento nada pode ser removido em segurança. Abra o [painel do Storage Manager]({panel}) para encurtar a retenção das maiores entidades da base de dados.",
+          "failed": "Não funcionou: {error}"
         }
       }
     },
@@ -135,6 +137,9 @@
             "title": "Reiniciar o Home Assistant",
             "description": "O recorder só lê os seus filtros no arranque. {count} entidades alteradas têm efeito após um reinício."
           }
+        },
+        "abort": {
+          "failed": "Não funcionou: {error}"
         }
       }
     },
@@ -149,6 +154,9 @@
         },
         "error": {
           "not_found": "A linha packages ainda não está no configuration.yaml."
+        },
+        "abort": {
+          "failed": "Não funcionou: {error}"
         }
       }
     },
@@ -175,7 +183,8 @@
         },
         "abort": {
           "not_loaded": "O Storage Manager não está carregado.",
-          "watch_gone": "O aviso está desatualizado: as entidades voltaram a funcionar ou já foram ativadas."
+          "watch_gone": "O aviso está desatualizado: as entidades voltaram a funcionar ou já foram ativadas.",
+          "failed": "Não funcionou: {error}"
         }
       }
     },
@@ -187,6 +196,10 @@
             "title": "Reduzir todas as noites",
             "description": "Desde a versão 2.0, a rotação das cópias locais também corre todas as noites, não só numa limpeza. A sua rotação já estava ligada, por isso a redução noturna aguarda a sua confirmação.\n\nAgora eliminaria {count} cópias locais: cada cópia local fora do plano diário, semanal e mensal, também as feitas à mão (com «Só eliminar se guardada noutro local», só as que também existem fora deste dispositivo). Veja primeiro a linha temporal em Cópias de segurança no [Storage Manager]({panel}).\n\nConfirme para reduzir todas as noites. Para manter como antes, desligue antes a rotação nas opções."
           }
+        },
+        "abort": {
+          "failed": "Não funcionou: {error}",
+          "not_loaded": "O Storage Manager não está carregado."
         }
       }
     }
@@ -211,13 +224,16 @@
       "message": "Há espaço livre suficiente: use a limpeza normal."
     },
     "cleanup_blocked": {
-      "message": "Nada foi eliminado: um passo de segurança parou a limpeza ({reason})."
+      "message": "Nada foi eliminado da base de dados: um passo de segurança parou-o ({reason}). Os ficheiros e cópias de segurança da mesma chamada foram limpos como habitualmente."
     },
     "retention_blocked": {
       "message": "A retenção não foi alterada: um passo de segurança parou-a ({reason})."
     },
     "orphans_not_ready": {
       "message": "O Home Assistant ainda está a iniciar: as entidades das integrações a carregar pareceriam eliminadas. Tente novamente quando tiver iniciado."
+    },
+    "removed_settings_kept": {
+      "message": "O Storage Manager foi removido. As suas definições do recorder ({settings}) ficam em {file}: sem elas o recorder voltaria aos valores predefinidos e a próxima limpeza noturna poderia apagar histórico que quis manter. Apague o ficheiro e reinicie quando quiser os valores predefinidos."
     }
   },
   "selector": {

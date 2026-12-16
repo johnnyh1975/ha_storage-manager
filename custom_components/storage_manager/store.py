@@ -35,6 +35,20 @@ SAVE_DELAY = 10
 DB_SAMPLE_MAX_AGE_DAYS = 90
 
 
+def _change_backups_from(history: list[Any]) -> dict[str, float]:
+    """Backups named in history entries, with the time of their entry."""
+    found: dict[str, float] = {}
+    for entry in history:
+        details = entry.get("details") if isinstance(entry, dict) else None
+        if not isinstance(details, dict):
+            continue
+        backup = details.get("backup")
+        when = dt_util.parse_datetime(str(entry.get("time") or ""))
+        if isinstance(backup, str) and backup and when is not None:
+            found[backup] = when.timestamp()
+    return found
+
+
 def _mapping(value: Any) -> dict[Any, Any]:
     """A stored mapping, or empty when the stored value is something else (hand edits)."""
     return value if isinstance(value, dict) else {}
@@ -129,7 +143,7 @@ class ManagerData:
             for k, v in _mapping(data.get("retention")).items()
             if str(v) in ALL_TIERS and str(v) != TIER_DEFAULT
         }
-        return cls(
+        loaded = cls(
             retention=retention,
             excluded=sorted({str(e) for e in data.get("excluded") or []}),
             excluded_written=sorted({str(e) for e in data.get("excluded_written") or []}),
@@ -225,6 +239,11 @@ class ManagerData:
                 else None
             ),
         )
+        if "change_backups" not in data:
+            # stored by 1.x: the backups made before a change are only in the
+            # history; rotation must keep them for the Undo window all the same
+            loaded.change_backups = _change_backups_from(loaded.history)
+        return loaded
 
     def as_dict(self) -> dict[str, Any]:
         """Serialize."""

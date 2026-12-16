@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 import pytest
@@ -24,6 +25,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
+import custom_components.storage_manager as integration
 from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import disk as disk_mod
 from custom_components.storage_manager import files as files_mod
@@ -213,6 +215,43 @@ async def test_after_a_change_the_sizes_are_measured_again(hass: HomeAssistant) 
         await running
         await hass.async_block_till_done(wait_background_tasks=True)
     assert len(gate.forced) == 2
+
+
+async def test_a_stopped_analysis_is_not_started_again_by_a_change_or_the_hour(
+    hass: HomeAssistant,
+) -> None:
+    """Stop holds for the measurement after a change and the daily hour too.
+
+    Before, a cleanup while the analysis ran waited for the stopped run and
+    then started the same heavy analysis again; the hour ignored the pause.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    gate = _GatedAnalysis()
+    with (
+        patch.object(database_mod, "async_analyze", gate),
+        patch.object(database_mod, "async_wait_idle", AsyncMock()),
+    ):
+        running = asyncio.ensure_future(coordinator.async_run_analysis())
+        await gate.entered.wait()
+        coordinator.schedule_reanalysis()
+        await asyncio.sleep(0)
+        assert coordinator.stop_analysis()
+        gate.release.set()
+        with pytest.raises(database_mod.AnalysisCancelled):
+            await running
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(gate.forced) == 1
+    with patch.object(coordinator, "async_schedule_analysis") as schedule:
+        coordinator.schedule_daily_analysis()
+        schedule.assert_not_called()
+        coordinator._auto_analysis_after = 0.0
+        coordinator.database_ready = False
+        coordinator.schedule_daily_analysis()
+        schedule.assert_not_called()
+        coordinator.database_ready = True
+        coordinator.schedule_daily_analysis()
+        schedule.assert_called_once()
 
 
 async def test_stopping_home_assistant_stops_the_analysis(hass: HomeAssistant) -> None:
@@ -584,3 +623,37 @@ async def test_backup_manager_events_are_followed(hass: HomeAssistant) -> None:
     assert refresh.await_count == 2
     await hass.config_entries.async_unload(entry.entry_id)
     assert listeners == []
+
+
+async def test_a_change_waiting_at_the_unload_stops_instead_of_hanging(
+    hass: HomeAssistant,
+) -> None:
+    """The unload closes the lock: a queued change stops; a failed unload opens it again.
+
+    Before, the unload kept the lock for good: the nightly run or a queued
+    cleanup waited for ever, and after a failed unload nothing ran again.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    with patch.object(hass.config_entries, "async_unload_platforms", AsyncMock(return_value=False)):
+        assert await integration.async_unload_entry(hass, entry) is False
+    async with coordinator.lock:  # the failed unload opened it again
+        assert not coordinator.lock.closed
+
+    with (
+        patch.object(coordinator.statistics_age, "status", return_value={"active": True}),
+        patch.object(coordinator, "async_schema", AsyncMock(return_value={"ok": True})),
+    ):
+        await coordinator.lock.acquire()  # a change runs
+        unloading = asyncio.ensure_future(coordinator.async_finish_changes())
+        await asyncio.sleep(0)
+        waiting = asyncio.ensure_future(coordinator.async_run_statistics_age())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        coordinator.lock.release()
+        await unloading
+        with pytest.raises(HomeAssistantError) as err:
+            await waiting
+    assert err.value.translation_key == "not_loaded"
+    coordinator.reopen_changes()
+    assert await hass.config_entries.async_unload(entry.entry_id)

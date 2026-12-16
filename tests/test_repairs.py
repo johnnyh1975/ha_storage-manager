@@ -147,6 +147,64 @@ async def test_cleanup_fix_flow(hass: HomeAssistant) -> None:
     assert (tts / "late.mp3").exists()
 
 
+async def test_a_failing_fix_says_why_in_the_dialog(hass: HomeAssistant) -> None:
+    """Busy, blocked or not loaded: the dialog ends with the reason.
+
+    Before, the error went up to the repairs view as an HTTP 500.
+    """
+    assert await async_setup_component(hass, REPAIRS_DOMAIN, {})
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    flow = await repairs.async_create_fix_flow(hass, "low_space", None)
+    flow.hass = hass
+    busy = AsyncMock(side_effect=HomeAssistantError("Another cleanup is running"))
+    with patch.object(coordinator, "async_preview", busy):
+        result = await flow.async_step_init()
+    assert result["type"] == "abort" and result["reason"] == "failed"
+    # the short key became its text
+    assert "Try again when it is done" in result["description_placeholders"]["error"]
+
+    flow = await repairs.async_create_fix_flow(hass, "low_space", None)
+    flow.hass = hass
+    with patch.object(coordinator, "async_preview", AsyncMock(return_value={"total": 5})):
+        assert (await flow.async_step_init())["type"] == "form"
+    with patch.object(coordinator, "async_clean", AsyncMock(side_effect=HomeAssistantError("x"))):
+        result = await flow.async_step_confirm({})
+    assert result["reason"] == "failed"
+    assert result["description_placeholders"] == {"error": "x"}
+
+    coordinator.watch.watches.append(  # a watch with a failed neighbour
+        {
+            "id": "w1",
+            "at": 0,
+            "entry": "e",
+            "title": "Hub",
+            "disabled": ["sensor.a"],
+            "watched": {"sensor.b": 1.0},
+            "flagged": ["sensor.b"],
+        }
+    )
+    flow = await repairs.async_create_fix_flow(hass, "post_disable_w1", {"watch": "w1"})
+    flow.hass = hass
+    with patch.object(
+        coordinator, "async_watch_enable", AsyncMock(side_effect=HomeAssistantError("y"))
+    ):
+        assert (await flow.async_step_init({}))["reason"] == "failed"
+
+    flow = await repairs.async_create_fix_flow(hass, "packages_missing", None)
+    flow.hass = hass
+    with patch.object(
+        coordinator, "async_detect_packages", AsyncMock(side_effect=HomeAssistantError("z"))
+    ):
+        assert (await flow.async_step_init({}))["reason"] == "failed"
+
+    # no restart action (homeassistant not set up here): the dialog says so
+    assert not hass.services.has_service("homeassistant", "restart")
+    flow = await repairs.async_create_fix_flow(hass, "restart_required", None)
+    flow.hass = hass
+    assert (await flow.async_step_init({}))["reason"] == "failed"
+
+
 async def test_fix_flows_without_entry(hass: HomeAssistant) -> None:
     """Flows abort cleanly when the integration is not loaded."""
     flow = repairs.CleanupRepairFlow()

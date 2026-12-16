@@ -50,6 +50,33 @@ async def test_migrates_store_from_01(hass: HomeAssistant, hass_storage) -> None
     assert entry.runtime_data.recorder_status()["restart_required"] is False
 
 
+def test_backups_before_changes_in_a_1x_store_are_kept_by_rotation() -> None:
+    """1.x wrote the backup only into the history: it is read from there once.
+
+    Before, after the update the rotation could delete the backup an Undo of
+    a change from the days before needs.
+    """
+    loaded = ManagerData.from_dict(
+        {
+            "history": [
+                {
+                    "time": "2026-12-10T08:00:00+00:00",
+                    "action": "cleanup",
+                    "details": {"backup": "Storage Manager 1"},
+                },
+                {"time": "2026-12-11T08:00:00+00:00", "action": "cleanup", "details": "odd"},
+                "odd",
+            ]
+        }
+    )
+    assert loaded.change_backups == {"Storage Manager 1": 1796889600.0}
+    # a 2.0 store says itself: nothing is added from the history
+    assert (
+        ManagerData.from_dict({"history": loaded.history, "change_backups": {}}).change_backups
+        == {}
+    )
+
+
 def test_store_keeps_only_valid_rules() -> None:
     """Unknown kinds or values from an old or edited store are dropped."""
     data = ManagerData.from_dict(

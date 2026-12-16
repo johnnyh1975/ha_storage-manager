@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -189,3 +190,18 @@ async def test_emergency_refuses_a_database_server_and_recorded_events(hass: Hom
     ):
         await coordinator.async_clean(["events"], event_types=["noisy_event"], emergency=True)
     delete.assert_awaited_once()
+
+
+async def test_an_entity_recorded_lately_is_not_taken_for_deleted(hass: HomeAssistant) -> None:
+    """recorded_lately: no entity now, but it recorded within a day: not an orphan.
+
+    Before, an integration that retried its setup (a device offline at the
+    start, no entity) had its history offered for deletion as "deleted".
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _two_orphans(hass, coordinator)
+    assert coordinator.orphans()["entities"] == []
+    entities = coordinator.store.data.analysis["entities"]
+    entities["sensor.gone_small"]["newest"] = time.time() - 2 * 86400
+    assert coordinator.orphans()["entities"] == ["sensor.gone_small"]

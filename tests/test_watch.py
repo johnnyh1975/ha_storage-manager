@@ -10,7 +10,7 @@ import time
 from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 import pytest
@@ -187,6 +187,26 @@ async def test_disabling_watches_the_working_neighbours(
     assert coordinator.store.data.post_disable == []
     msg = await _ws(client, {"type": f"{DOMAIN}/watch_dismiss", "watch_id": again["id"]})
     assert msg["result"] == {"dismissed": False}
+
+
+async def test_a_neighbour_not_yet_set_up_at_the_start_stays_watched(
+    hass: HomeAssistant,
+) -> None:
+    """While Home Assistant starts, the watch is not looked at.
+
+    Before, a neighbour whose integration had not added its entity yet had no
+    state, counted as removed and was dropped from the watch for good.
+    """
+    coordinator, ids = await _neighbours(hass)
+    coordinator.disable_entities([ids["dead"]])
+    [started] = coordinator.store.data.post_disable
+    hass.states.async_remove(ids["works"])
+    hass.set_state(CoreState.starting)
+    try:
+        assert coordinator.watch.check() is False
+    finally:
+        hass.set_state(CoreState.running)
+    assert coordinator.store.data.post_disable[0]["watched"] == started["watched"]
 
 
 async def test_panel_enables_a_watch_again(hass: HomeAssistant, hass_ws_client) -> None:

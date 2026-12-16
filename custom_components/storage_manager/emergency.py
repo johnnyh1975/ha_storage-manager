@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
@@ -23,6 +24,7 @@ from .const import (
     CONF_KEEP_WEEKLY,
     CONF_REQUIRE_OFFSITE,
     LOGBOOK_EVENT_TYPES,
+    ORPHAN_QUIET_HOURS,
     SYSTEM_LOG_EVENT,
     SYSTEM_LOG_MIN_ROWS,
 )
@@ -96,11 +98,22 @@ class Emergency:
         """Recorded entities / statistics whose entity no longer exists."""
         analysis = self._c.store.data.analysis or {}
         known = self._c.known_entities()
+        # one that recorded lately is not taken for gone: an integration that
+        # retries its setup (a device offline at the start) has no entity now
+        lately = time.time() - ORPHAN_QUIET_HOURS * 3600
+
+        def quiet(last: Any) -> bool:
+            return not isinstance(last, int | float) or last < lately
+
         entities = analysis.get("entities") or {}
-        orphan_entities = sorted(e for e in entities if e not in known)
+        orphan_entities = sorted(
+            e for e, info in entities.items() if e not in known and quiet(info.get("newest"))
+        )
         stats = analysis.get("statistics") or {}
         orphan_stats = sorted(
-            s for s, info in stats.items() if info.get("source") == "recorder" and s not in known
+            s
+            for s, info in stats.items()
+            if info.get("source") == "recorder" and s not in known and quiet(info.get("last"))
         )
         return {
             "entities": orphan_entities,

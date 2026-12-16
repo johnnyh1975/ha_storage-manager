@@ -108,7 +108,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager is niet geladen.",
-          "nothing_to_clean": "Er kan nu niets veilig worden verwijderd. Open het [Storage Manager-paneel]({panel}) om de bewaartermijn van de grootste database-entiteiten in te korten."
+          "nothing_to_clean": "Er kan nu niets veilig worden verwijderd. Open het [Storage Manager-paneel]({panel}) om de bewaartermijn van de grootste database-entiteiten in te korten.",
+          "failed": "Dat is niet gelukt: {error}"
         }
       }
     },
@@ -123,7 +124,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager is niet geladen.",
-          "nothing_to_clean": "Er kan nu niets veilig worden verwijderd. Open het [Storage Manager-paneel]({panel}) om de bewaartermijn van de grootste database-entiteiten in te korten."
+          "nothing_to_clean": "Er kan nu niets veilig worden verwijderd. Open het [Storage Manager-paneel]({panel}) om de bewaartermijn van de grootste database-entiteiten in te korten.",
+          "failed": "Dat is niet gelukt: {error}"
         }
       }
     },
@@ -135,6 +137,9 @@
             "title": "Home Assistant herstarten",
             "description": "De recorder leest zijn filters alleen bij het opstarten. {count} gewijzigde entiteiten werken na een herstart."
           }
+        },
+        "abort": {
+          "failed": "Dat is niet gelukt: {error}"
         }
       }
     },
@@ -149,6 +154,9 @@
         },
         "error": {
           "not_found": "De regel packages staat nog niet in configuration.yaml."
+        },
+        "abort": {
+          "failed": "Dat is niet gelukt: {error}"
         }
       }
     },
@@ -175,7 +183,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager is niet geladen.",
-          "watch_gone": "De melding is achterhaald: de entiteiten werken weer of zijn al ingeschakeld."
+          "watch_gone": "De melding is achterhaald: de entiteiten werken weer of zijn al ingeschakeld.",
+          "failed": "Dat is niet gelukt: {error}"
         }
       }
     },
@@ -187,6 +196,10 @@
             "title": "Elke nacht uitdunnen",
             "description": "Sinds versie 2.0 loopt de rotatie van lokale back-ups ook elke nacht, niet alleen bij een opruiming. Je rotatie stond al aan, dus het nachtelijke uitdunnen wacht op je akkoord.\n\nHet zou nu {count} lokale kopieën verwijderen: elke lokale back-up buiten het dagelijkse, wekelijkse en maandelijkse schema, ook de handmatig gemaakte (met „Alleen verwijderen als elders opgeslagen” alleen die ook buiten dit apparaat staan). Bekijk eerst de tijdlijn onder Back-ups in [Storage Manager]({panel}).\n\nBevestig om elke nacht uit te dunnen. Wil je het zoals vroeger, zet dan de rotatie uit in de opties."
           }
+        },
+        "abort": {
+          "failed": "Dat is niet gelukt: {error}",
+          "not_loaded": "Storage Manager is niet geladen."
         }
       }
     }
@@ -211,13 +224,16 @@
       "message": "Er is genoeg vrije ruimte: gebruik de gewone opruiming."
     },
     "cleanup_blocked": {
-      "message": "Er is niets verwijderd: een veiligheidsstap heeft de opruiming gestopt ({reason})."
+      "message": "Er is niets uit de database verwijderd: een veiligheidsstap heeft het gestopt ({reason}). Bestanden en back-ups in dezelfde aanroep zijn zoals gewoonlijk opgeruimd."
     },
     "retention_blocked": {
       "message": "De bewaartermijn is niet gewijzigd: een veiligheidsstap heeft dat gestopt ({reason})."
     },
     "orphans_not_ready": {
       "message": "Home Assistant start nog: entiteiten van integraties die nog laden zouden verwijderd lijken. Probeer het opnieuw zodra het gestart is."
+    },
+    "removed_settings_kept": {
+      "message": "Storage Manager is verwijderd. De recorder-instellingen ({settings}) blijven in {file}: zonder ze valt de recorder terug op zijn standaardwaarden en kan de volgende nachtelijke opschoning geschiedenis verwijderen die je wilde bewaren. Verwijder het bestand zelf en herstart wanneer je de standaardwaarden wilt."
     }
   },
   "selector": {

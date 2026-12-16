@@ -335,6 +335,7 @@ class CleanupService:
         plan_id: str | None = None,
         emergency: bool = False,
         automatic: bool = False,
+        seen_at: float | None = None,
     ) -> dict[str, Any]:
         """Execute cleanup targets. Returns freed bytes per target.
 
@@ -376,15 +377,19 @@ class CleanupService:
             undo_info: dict[str, Any] | None = None
             failure: Exception | None = None
             try:
-                await self._clean_outside_database(targets, hog_keys, results, errors, plan)
                 db_targets: list[str] = [t for t in DB_DELETE_TARGETS if t in targets]
-                # chosen once: the backup and the deletion work on the same rows
+                # chosen once: the backup and the deletion work on the same rows.
+                # Chosen before anything goes: a selection that is refused (Home
+                # Assistant still starting) must not come after deleted files
                 sel = await self.async_select(
                     db_targets,
                     entity_ids=entity_ids,
                     statistic_ids=statistic_ids,
                     event_types=event_types,
                     plan=plan,
+                )
+                await self._clean_outside_database(
+                    targets, hog_keys, results, errors, plan, seen_at
                 )
                 if emergency:
                     # only event types that are no longer recorded
@@ -431,6 +436,9 @@ class CleanupService:
                         note["undo"] = undo_info
                     if backup_now := (safety_result or {}).get("backup"):
                         note["backup"] = backup_now["name"]
+                    # the same dict the steps fill: what was switched off or
+                    # disabled is saved with the note as it happens
+                    note["deleted"] = deleted
                     await self._c.store.async_mark_running("cleanup", note)
                 if blocked is None:
                     await self._clean_database(
@@ -546,6 +554,7 @@ class CleanupService:
         results: dict[str, Any],
         errors: list[str],
         plan: dict[str, Any] | None = None,
+        seen_at: float | None = None,
     ) -> None:
         if "backups" in targets:
             self._c.set_busy("backups")
@@ -575,14 +584,17 @@ class CleanupService:
             if plan is not None:
                 shown_keys = set(plan.get("files") or [])
                 keys = [k for k in keys if k in shown_keys]
+            # the scan the person saw (the panel sends its time): a file
+            # changed after it stays, also when a newer scan came meanwhile
+            seen = scan.get("scanned_at")
+            if seen_at is not None:
+                seen = min(seen_at, seen) if seen is not None else seen_at
             freed = 0
             for key in keys:
                 if key not in files.HOGS_BY_KEY:
                     errors.append(f"unknown file category {key}")
                     continue
-                freed += await files.async_clean_hog(
-                    self._c.hass, key, seen_at=scan.get("scanned_at")
-                )
+                freed += await files.async_clean_hog(self._c.hass, key, seen_at=seen)
             results["files"] = freed
             self._c.invalidate("files", "breakdown")
         if "docker" in targets:
@@ -678,6 +690,8 @@ class CleanupService:
         if switch_off:
             data = self._c.store.data
             data.stats_off = sorted({*data.stats_off, *switch_off})
+            # in the entry at once: Undo after a cut-short run switches them on again
+            deleted["statistics_off"] = switch_off[:LOG_IDS_MAX]
             self._c.store.schedule_save()
             if not await self._c.async_sync_package():  # pragma: no cover - checked above
                 errors.append("packages_missing")
@@ -703,6 +717,9 @@ class CleanupService:
         items = sel.dead
         ids = [i["entity_id"] for i in items]
         self._c.disable_entities(ids)
+        # in the entry at once: Undo after a cut-short run enables them again
+        deleted["dead"] = ids
+        self._c.store.schedule_save()
         await database.async_purge_entities(self._c.hass, ids, 0)
         await database.async_clear_statistics(self._c.hass, ids)
         await database.async_wait_idle(self._c.hass)

@@ -63,6 +63,7 @@ from .const import (
 from .dead import DeadEntities
 from .emergency import Emergency
 from .entity_list import EntityList
+from .errors import ClosingLock
 from .event_retention import EventRetention
 from .folder_explorer import FolderExplorer
 from .group_rules import GroupRules
@@ -120,7 +121,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(minutes=int(self.options[CONF_UPDATE_INTERVAL])),
         )
         self.store = store
-        self._lock = asyncio.Lock()
+        self._lock = ClosingLock()
         self._cache: dict[str, Any] = {}
         self._cache_at: dict[str, float] = {}
         self._last_sample = 0.0
@@ -263,12 +264,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         analysis = self.store.data.analysis
         db_size = await database.async_database_size(hass, analysis)
-        if (
-            self.database_ready
-            and now >= self._auto_analysis_after
-            and (
-                analysis is None or now - float(analysis.get("generated_at", 0)) > ANALYSIS_MAX_AGE
-            )
+        if not self.analysis_paused() and (
+            analysis is None or now - float(analysis.get("generated_at", 0)) > ANALYSIS_MAX_AGE
         ):
             self.async_schedule_analysis()
 
@@ -445,13 +442,21 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Unloading (a reload after the options were saved) waits here: the next
         instance has a lock of its own and would start a second change beside
         this one, and this one would write its history over the next one's.
-        The lock is held for good; this instance changes nothing any more.
+        Then the lock is closed: a change still waiting for it stops (see
+        ClosingLock); this instance changes nothing any more.
         """
         self.stop_analysis()
         await self.folders.async_close()
         if self._lock.locked():
             _LOGGER.info("Waiting for the running change to finish before unloading")
         await self._lock.acquire()
+        self._lock.closed = True
+        self._lock.release()
+
+    def reopen_changes(self) -> None:
+        """The unload failed: this instance stays and may change the database again."""
+        self._lock.closed = False
+        self.folders.reopen()
 
     async def async_shutdown(self) -> None:
         """Stop a running analysis when the entry unloads."""
@@ -602,9 +607,26 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # wait for it, then measure again (two changes share that run)
             if (running := self._analysis_task) is not None and not running.done():
                 await asyncio.wait({running})
+            if self.analysis_paused():
+                # stopped (or Home Assistant stopping): a Stop holds for this too
+                return
             await self._async_analysis_quietly()
 
         self.config_entry.async_create_background_task(self.hass, _run(), f"{DOMAIN}_reanalysis")
+
+    def analysis_paused(self) -> bool:
+        """No analysis on its own now: stopped or failed lately, the database
+        not ready, or Home Assistant stopping. A person can start one any time."""
+        return (
+            time.time() < self._auto_analysis_after
+            or not self.database_ready
+            or self.hass.is_stopping
+        )
+
+    def schedule_daily_analysis(self) -> None:
+        """The analysis at the chosen hour, unless paused."""
+        if not self.analysis_paused():
+            self.async_schedule_analysis()
 
     async def async_nightly(self, trigger: str) -> dict[str, Any]:
         """Retention tiers, statistics limits and backup thinning, then the event for own automations."""
@@ -891,7 +913,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ---- what CleanupService and UndoService use ---------------------------
 
     @property
-    def lock(self) -> asyncio.Lock:
+    def lock(self) -> ClosingLock:
         """The one lock every change of the database runs under."""
         return self._lock
 

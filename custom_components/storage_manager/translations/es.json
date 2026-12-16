@@ -108,7 +108,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager no está cargado.",
-          "nothing_to_clean": "Ahora no se puede eliminar nada de forma segura. Abre el [panel de Storage Manager]({panel}) para acortar la retención de las entidades más grandes de la base de datos."
+          "nothing_to_clean": "Ahora no se puede eliminar nada de forma segura. Abre el [panel de Storage Manager]({panel}) para acortar la retención de las entidades más grandes de la base de datos.",
+          "failed": "No ha funcionado: {error}"
         }
       }
     },
@@ -123,7 +124,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager no está cargado.",
-          "nothing_to_clean": "Ahora no se puede eliminar nada de forma segura. Abre el [panel de Storage Manager]({panel}) para acortar la retención de las entidades más grandes de la base de datos."
+          "nothing_to_clean": "Ahora no se puede eliminar nada de forma segura. Abre el [panel de Storage Manager]({panel}) para acortar la retención de las entidades más grandes de la base de datos.",
+          "failed": "No ha funcionado: {error}"
         }
       }
     },
@@ -135,6 +137,9 @@
             "title": "Reiniciar Home Assistant",
             "description": "El recorder solo lee sus filtros al arrancar. {count} entidades cambiadas surten efecto tras un reinicio."
           }
+        },
+        "abort": {
+          "failed": "No ha funcionado: {error}"
         }
       }
     },
@@ -149,6 +154,9 @@
         },
         "error": {
           "not_found": "La línea packages aún no está en configuration.yaml."
+        },
+        "abort": {
+          "failed": "No ha funcionado: {error}"
         }
       }
     },
@@ -175,7 +183,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager no está cargado.",
-          "watch_gone": "El aviso está desfasado: las entidades vuelven a funcionar o ya están activadas."
+          "watch_gone": "El aviso está desfasado: las entidades vuelven a funcionar o ya están activadas.",
+          "failed": "No ha funcionado: {error}"
         }
       }
     },
@@ -187,6 +196,10 @@
             "title": "Reducir cada noche",
             "description": "Desde la versión 2.0, la rotación de las copias locales también se ejecuta cada noche, no solo en una limpieza. Su rotación ya estaba activada, por eso la reducción nocturna espera su confirmación.\n\nAhora borraría {count} copias locales: cada copia local fuera del plan diario, semanal y mensual, también las hechas a mano (con «Borrar solo si está guardada en otro sitio», solo las que también existen fuera de este dispositivo). Mire antes la línea de tiempo en Copias de seguridad de [Storage Manager]({panel}).\n\nConfirme para reducir cada noche. Para dejarlo como antes, desactive la rotación en las opciones."
           }
+        },
+        "abort": {
+          "failed": "No ha funcionado: {error}",
+          "not_loaded": "Storage Manager no está cargado."
         }
       }
     }
@@ -211,13 +224,16 @@
       "message": "Hay espacio libre suficiente: use la limpieza normal."
     },
     "cleanup_blocked": {
-      "message": "No se ha borrado nada: un paso de seguridad detuvo la limpieza ({reason})."
+      "message": "No se ha borrado nada de la base de datos: un paso de seguridad lo detuvo ({reason}). Los archivos y copias de seguridad de la misma llamada se limpiaron como siempre."
     },
     "retention_blocked": {
       "message": "La retención no se ha cambiado: un paso de seguridad lo detuvo ({reason})."
     },
     "orphans_not_ready": {
       "message": "Home Assistant aún se está iniciando: las entidades de las integraciones que se están cargando parecerían borradas. Vuelva a intentarlo cuando haya arrancado."
+    },
+    "removed_settings_kept": {
+      "message": "Storage Manager se ha eliminado. Sus ajustes del recorder ({settings}) siguen en {file}: sin ellos el recorder volvería a sus valores predeterminados y la próxima purga nocturna podría borrar historial que quería conservar. Borre el archivo usted mismo y reinicie cuando quiera los valores predeterminados."
     }
   },
   "selector": {

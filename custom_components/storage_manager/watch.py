@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import uuid
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import CoreState
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -193,6 +194,10 @@ class PostDisableWatch:
         """Look at the neighbours again; True when something changed."""
         now = time.time() if now is None else now
         hass = self._c.hass
+        if hass.state is not CoreState.running:
+            # while starting, integrations still add their entities: a
+            # neighbour without a state yet would be dropped from the watch
+            return False
         before = self.watches
         after = []
         for watch in before:

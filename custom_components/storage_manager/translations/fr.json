@@ -108,7 +108,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager n'est pas chargé.",
-          "nothing_to_clean": "Rien ne peut être supprimé en toute sécurité pour le moment. Ouvrez le [panneau Storage Manager]({panel}) pour raccourcir la conservation des plus grosses entités de la base de données."
+          "nothing_to_clean": "Rien ne peut être supprimé en toute sécurité pour le moment. Ouvrez le [panneau Storage Manager]({panel}) pour raccourcir la conservation des plus grosses entités de la base de données.",
+          "failed": "Cela n'a pas fonctionné : {error}"
         }
       }
     },
@@ -123,7 +124,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager n'est pas chargé.",
-          "nothing_to_clean": "Rien ne peut être supprimé en toute sécurité pour le moment. Ouvrez le [panneau Storage Manager]({panel}) pour raccourcir la conservation des plus grosses entités de la base de données."
+          "nothing_to_clean": "Rien ne peut être supprimé en toute sécurité pour le moment. Ouvrez le [panneau Storage Manager]({panel}) pour raccourcir la conservation des plus grosses entités de la base de données.",
+          "failed": "Cela n'a pas fonctionné : {error}"
         }
       }
     },
@@ -135,6 +137,9 @@
             "title": "Redémarrer Home Assistant",
             "description": "Le recorder ne lit ses filtres qu'au démarrage. {count} entités modifiées prennent effet après un redémarrage."
           }
+        },
+        "abort": {
+          "failed": "Cela n'a pas fonctionné : {error}"
         }
       }
     },
@@ -149,6 +154,9 @@
         },
         "error": {
           "not_found": "La ligne packages n'est pas encore dans configuration.yaml."
+        },
+        "abort": {
+          "failed": "Cela n'a pas fonctionné : {error}"
         }
       }
     },
@@ -175,7 +183,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager n'est pas chargé.",
-          "watch_gone": "L'avis n'est plus d'actualité : les entités fonctionnent de nouveau ou sont déjà réactivées."
+          "watch_gone": "L'avis n'est plus d'actualité : les entités fonctionnent de nouveau ou sont déjà réactivées.",
+          "failed": "Cela n'a pas fonctionné : {error}"
         }
       }
     },
@@ -187,6 +196,10 @@
             "title": "Alléger chaque nuit",
             "description": "Depuis la version 2.0, la rotation des sauvegardes locales s'exécute aussi chaque nuit, pas seulement lors d'un nettoyage. Votre rotation était déjà activée : l'allègement nocturne attend donc votre accord.\n\nIl supprimerait maintenant {count} copies locales : chaque sauvegarde locale hors du plan quotidien, hebdomadaire et mensuel, y compris celles faites à la main (avec « Supprimer seulement si stockée ailleurs », seulement celles qui existent aussi hors de cet appareil). Regardez d'abord la frise sous Sauvegardes dans [Storage Manager]({panel}).\n\nConfirmez pour alléger chaque nuit. Pour garder l'ancien fonctionnement, désactivez plutôt la rotation dans les options."
           }
+        },
+        "abort": {
+          "failed": "Cela n'a pas fonctionné : {error}",
+          "not_loaded": "Storage Manager n'est pas chargé."
         }
       }
     }
@@ -211,13 +224,16 @@
       "message": "Il y a assez d'espace libre : utilisez le nettoyage normal."
     },
     "cleanup_blocked": {
-      "message": "Rien n'a été supprimé : une étape de sécurité a arrêté le nettoyage ({reason})."
+      "message": "Rien n'a été supprimé dans la base de données : une étape de sécurité l'a arrêté ({reason}). Les fichiers et sauvegardes du même appel ont été nettoyés comme d'habitude."
     },
     "retention_blocked": {
       "message": "La conservation n'a pas été modifiée : une étape de sécurité l'a arrêtée ({reason})."
     },
     "orphans_not_ready": {
       "message": "Home Assistant démarre encore : les entités des intégrations en cours de chargement sembleraient supprimées. Réessayez une fois le démarrage terminé."
+    },
+    "removed_settings_kept": {
+      "message": "Storage Manager a été supprimé. Ses réglages du recorder ({settings}) restent dans {file} : sans eux, le recorder reviendrait à ses valeurs par défaut et la prochaine purge nocturne pourrait supprimer un historique que vous vouliez garder. Supprimez le fichier vous-même, puis redémarrez, si vous voulez les valeurs par défaut."
     }
   },
   "selector": {

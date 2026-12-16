@@ -22,7 +22,7 @@ so restoring twice adds nothing.
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 import gzip
@@ -201,13 +201,18 @@ def prune(
     config_dir: str,
     *,
     keep_days: int = KEEP_DAYS,
-    max_bytes: int = MAX_TOTAL_BYTES,
+    max_bytes: int | None = None,
     keep: str | None = None,
+    spare: Collection[str] = (),
 ) -> list[str]:
     """Delete files older than ``keep_days`` and the oldest beyond ``max_bytes`` (blocking).
 
     ``keep`` names the file just written: it stays, and counts first.
+    ``spare``: files of changes already undone; they count last, so they go
+    first when room is needed.
     """
+    if max_bytes is None:  # the limit as it is now (read at the call)
+        max_bytes = MAX_TOTAL_BYTES
     folder = undo_dir(config_dir)
     if not folder.is_dir():
         return []
@@ -219,7 +224,10 @@ def prune(
             continue
         if S_ISREG(info.st_mode):
             files.append((path, info.st_mtime, info.st_size))
-    files.sort(key=lambda item: (item[0].name != f"{keep}{SUFFIX}", -item[1]))
+    spared = {f"{name}{SUFFIX}" for name in spare}
+    files.sort(
+        key=lambda item: (item[0].name != f"{keep}{SUFFIX}", item[0].name in spared, -item[1])
+    )
     removed: list[str] = []
     limit = time.time() - keep_days * 86400
     total = 0
@@ -236,15 +244,25 @@ def prune(
     return removed
 
 
-def kept_bytes(config_dir: str, *, keep_days: int = KEEP_DAYS, without: str | None = None) -> int:
-    """Bytes of the Undo files still inside their days, without ``without`` (blocking)."""
+def kept_bytes(
+    config_dir: str,
+    *,
+    keep_days: int = KEEP_DAYS,
+    without: str | None = None,
+    spare: Collection[str] = (),
+) -> int:
+    """Bytes of the Undo files still inside their days, without ``without`` (blocking).
+
+    ``spare`` (changes already undone) do not count: they may go for room.
+    """
     folder = undo_dir(config_dir)
     if not folder.is_dir():
         return 0
     limit = time.time() - keep_days * 86400
     total = 0
     for path in folder.glob(f"*{SUFFIX}"):
-        if without is not None and path.name == f"{without}{SUFFIX}":
+        name = path.name[: -len(SUFFIX)]
+        if name == without or name in spare:
             continue
         try:
             info = path.lstat()

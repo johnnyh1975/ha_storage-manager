@@ -108,7 +108,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager nie jest załadowany.",
-          "nothing_to_clean": "Teraz nie da się niczego bezpiecznie usunąć. Otwórz [panel Storage Manager]({panel}), aby skrócić przechowywanie największych encji w bazie danych."
+          "nothing_to_clean": "Teraz nie da się niczego bezpiecznie usunąć. Otwórz [panel Storage Manager]({panel}), aby skrócić przechowywanie największych encji w bazie danych.",
+          "failed": "Nie udało się: {error}"
         }
       }
     },
@@ -123,7 +124,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager nie jest załadowany.",
-          "nothing_to_clean": "Teraz nie da się niczego bezpiecznie usunąć. Otwórz [panel Storage Manager]({panel}), aby skrócić przechowywanie największych encji w bazie danych."
+          "nothing_to_clean": "Teraz nie da się niczego bezpiecznie usunąć. Otwórz [panel Storage Manager]({panel}), aby skrócić przechowywanie największych encji w bazie danych.",
+          "failed": "Nie udało się: {error}"
         }
       }
     },
@@ -135,6 +137,9 @@
             "title": "Uruchom ponownie Home Assistant",
             "description": "Recorder odczytuje swoje filtry tylko przy starcie. Zmienione encje ({count}) zadziałają po ponownym uruchomieniu."
           }
+        },
+        "abort": {
+          "failed": "Nie udało się: {error}"
         }
       }
     },
@@ -149,6 +154,9 @@
         },
         "error": {
           "not_found": "Wiersza packages nie ma jeszcze w configuration.yaml."
+        },
+        "abort": {
+          "failed": "Nie udało się: {error}"
         }
       }
     },
@@ -175,7 +183,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager nie jest załadowany.",
-          "watch_gone": "Wskazówka jest nieaktualna: encje znów działają lub zostały już włączone."
+          "watch_gone": "Wskazówka jest nieaktualna: encje znów działają lub zostały już włączone.",
+          "failed": "Nie udało się: {error}"
         }
       }
     },
@@ -187,6 +196,10 @@
             "title": "Przerzedzaj co noc",
             "description": "Od wersji 2.0 rotacja lokalnych kopii zapasowych działa też co noc, nie tylko podczas czyszczenia. Twoja rotacja była już włączona, więc nocne przerzedzanie czeka na Twoją zgodę.\n\nUsunęłoby teraz lokalne kopie (liczba: {count}): każdą lokalną kopię spoza planu dziennego, tygodniowego i miesięcznego, także utworzone ręcznie (przy włączonym „Usuwaj tylko, gdy zapisana gdzie indziej” tylko te, które są też poza tym urządzeniem). Najpierw obejrzyj oś czasu w Kopiach zapasowych w [Storage Manager]({panel}).\n\nPotwierdź, aby przerzedzać co noc. Aby zostało jak dotąd, wyłącz zamiast tego rotację w opcjach."
           }
+        },
+        "abort": {
+          "failed": "Nie udało się: {error}",
+          "not_loaded": "Storage Manager nie jest załadowany."
         }
       }
     }
@@ -211,13 +224,16 @@
       "message": "Jest wystarczająco dużo wolnego miejsca: użyj zwykłego czyszczenia."
     },
     "cleanup_blocked": {
-      "message": "Nic nie zostało usunięte: krok bezpieczeństwa zatrzymał czyszczenie ({reason})."
+      "message": "Z bazy danych nic nie zostało usunięte: zatrzymał to krok bezpieczeństwa ({reason}). Pliki i kopie zapasowe z tego samego wywołania zostały wyczyszczone jak zwykle."
     },
     "retention_blocked": {
       "message": "Okres przechowywania nie został zmieniony: zatrzymał to krok bezpieczeństwa ({reason})."
     },
     "orphans_not_ready": {
       "message": "Home Assistant wciąż się uruchamia: encje integracji, które się ładują, wyglądałyby na usunięte. Spróbuj ponownie po uruchomieniu."
+    },
+    "removed_settings_kept": {
+      "message": "Storage Manager został usunięty. Jego ustawienia recordera ({settings}) pozostają w {file}: bez nich recorder wróciłby do wartości domyślnych, a następne nocne czyszczenie mogłoby usunąć historię, którą chcesz zachować. Usuń plik samodzielnie i uruchom ponownie, gdy zechcesz wartości domyślne."
     }
   },
   "selector": {

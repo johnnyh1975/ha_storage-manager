@@ -8,11 +8,16 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import time
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
 
 from custom_components.storage_manager import files
+from custom_components.storage_manager.const import DOMAIN
+
+from .conftest import setup_entry
+from .helpers import _ws
 
 
 def test_folder_hogs_count_the_files_inside(tmp_path: Path) -> None:
@@ -224,3 +229,40 @@ def test_a_file_to_review_that_vanished_is_skipped(tmp_path: Path) -> None:
     hog = files.HOGS_BY_KEY["corrupt_databases"]
     with patch.object(Path, "lstat", side_effect=FileNotFoundError):
         assert files._delete_paths(str(tmp_path), hog, 10**12) == 0  # noqa: SLF001
+
+
+async def test_a_log_written_after_the_scan_the_person_saw_stays(
+    prepared_hass: HomeAssistant, hass_ws_client
+) -> None:
+    """The panel sends the time of the scan it showed; a newer scan does not widen it.
+
+    Before, the cleanup compared with the latest scan: a refresh between the
+    dialog and the click let a log written after the dialog go as well.
+    """
+    hass = prepared_hass
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    base = Path(hass.config.config_dir)
+    old = base / "home-assistant.log.1"
+    old.write_text("old")
+    seen = time.time() - 100
+    os.utime(old, (seen - 100, seen - 100))
+    new = base / "home-assistant.log.old"
+    new.write_text("written after the dialog")
+    os.utime(new, (seen + 50, seen + 50))
+    coordinator.invalidate("files")
+    await coordinator.async_refresh()  # the newer scan sees both
+    client = await hass_ws_client(hass)
+    msg = await _ws(
+        client,
+        {
+            "type": f"{DOMAIN}/clean",
+            "targets": ["files"],
+            "hog_keys": ["rotated_logs"],
+            "seen_at": seen,
+            "skip_backup": True,
+        },
+    )
+    assert msg["success"], msg
+    assert not old.exists()
+    assert new.exists()

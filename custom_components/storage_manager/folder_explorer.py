@@ -40,6 +40,7 @@ class FolderExplorer:
         self.scanning: str | None = None
         self._progress: dict[str, Any] | None = None
         self._cancel = threading.Event()
+        self._closed = False
 
     async def _async_load(self) -> None:
         async with self._load_lock:
@@ -123,7 +124,8 @@ class FolderExplorer:
         return explorer.browse(result, root)
 
     def _save(self) -> None:
-        if self._store is not None:  # set by the load before every change
+        # after the unload the file is the next instance's (or removed)
+        if self._store is not None and not self._closed:  # set by the load before every change
             self._store.async_delay_save(lambda: {"scans": self._kept}, SAVE_DELAY)
 
     async def async_close(self) -> None:
@@ -132,9 +134,14 @@ class FolderExplorer:
         The delayed save would otherwise come after the next instance loaded
         the file, or recreate it after the entry was removed.
         """
+        self._closed = True
         self.cancel()
         if self._store is not None:
             await self._store.async_save({"scans": self._kept})
+
+    def reopen(self) -> None:
+        """The unload failed: scans are kept again."""
+        self._closed = False
 
     def cancel(self) -> dict[str, Any]:
         """Stop the running scan; it returns what it has seen so far."""

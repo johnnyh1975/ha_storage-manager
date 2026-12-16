@@ -8,14 +8,17 @@ from __future__ import annotations
 
 from datetime import datetime
 import logging
+from pathlib import Path
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_STATE_CHANGED, Platform
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import translation
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
@@ -190,7 +193,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
     entry.async_on_unload(async_at_started(hass, _started))
 
     async def _analysis(_now: datetime) -> None:
-        coordinator.async_schedule_analysis()
+        coordinator.schedule_daily_analysis()
 
     # Hourly for "keep nothing", daily after HA's own nightly purge (04:12)
     entry.async_on_unload(async_track_time_change(hass, _hourly, minute=17, second=0))
@@ -227,6 +230,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
     if unloaded:
         await entry.runtime_data.store.async_flush()
         panel.async_unregister(hass)
+    else:
+        entry.runtime_data.reopen_changes()
     return unloaded
 
 
@@ -237,7 +242,36 @@ async def async_remove_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
         recorder_config.detect_packages, hass.config.config_dir
     )
     if info.file is not None:
-        await hass.async_add_executor_job(recorder_config.write_package, info, {})
+        block = await hass.async_add_executor_job(recorder_config.read_package, info)
+        # how long history is kept stays: without it the recorder falls back to
+        # its default, and the next nightly purge deletes what was meant to stay
+        kept = {k: block[k] for k in recorder_config.SETTING_KEYS if k in block}
+        await hass.async_add_executor_job(recorder_config.write_package, info, kept)
+        if kept:
+            await _async_tell_settings_kept(hass, info, kept)
     # both files: the settings and history, and the analysis
     await ManagerStore(hass).async_remove()
     await folder_explorer.async_remove_store(hass)
+
+
+async def _async_tell_settings_kept(
+    hass: HomeAssistant, info: recorder_config.PackagesInfo, kept: dict[str, Any]
+) -> None:
+    """A notification: the package file with the recorder settings stays."""
+    texts = await translation.async_get_translations(
+        hass, hass.config.language, "exceptions", {DOMAIN}
+    )
+    message = texts.get(f"component.{DOMAIN}.exceptions.removed_settings_kept.message") or (
+        "Storage Manager was removed. Its recorder settings ({settings}) stay in {file}."
+    )
+    try:
+        where = str(Path(str(info.file)).relative_to(hass.config.config_dir))
+    except ValueError:
+        where = str(info.file)
+    settings = ", ".join(f"{k}: {v}" for k, v in kept.items())
+    persistent_notification.async_create(
+        hass,
+        message.format(settings=settings, file=where),
+        title="Storage Manager",
+        notification_id=f"{DOMAIN}_removed",
+    )

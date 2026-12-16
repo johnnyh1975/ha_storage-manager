@@ -194,13 +194,18 @@ class EventRetention:
         if blocked := await self._blocked():
             _LOGGER.warning("Event retention skipped: %s", blocked["reason"])
             return 0
-        by_days: dict[int, list[str]] = {}
-        for event_type, days in rules.items():
-            by_days.setdefault(days, []).append(event_type)
-        now = time.time()
         rows = 0
         details: dict[str, Any] = {}
         async with self._c.lock:
+            # the rules as they are once it is this run's turn: one removed or
+            # made longer while it waited holds
+            rules = self._c.store.data.event_retention
+            if not rules:
+                return 0
+            by_days: dict[int, list[str]] = {}
+            for event_type, days in rules.items():
+                by_days.setdefault(days, []).append(event_type)
+            now = time.time()
             await self._c.store.async_mark_running("event_retention", {"types": len(rules)})
             try:
                 for days, types in sorted(by_days.items()):

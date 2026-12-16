@@ -48,6 +48,21 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture(autouse=True)
+def _orphans_without_a_quiet_day(request: pytest.FixtureRequest):
+    """The tests record an entity and remove it within seconds.
+
+    Outside these tests an entity that recorded within a day is not taken for
+    deleted (test_emergency's "recorded_lately" test checks that); the other
+    tests look at what happens to orphans themselves.
+    """
+    if "recorded_lately" in request.node.name:
+        yield
+        return
+    with patch("custom_components.storage_manager.emergency.ORPHAN_QUIET_HOURS", 0):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _server_database_in_backup(request: pytest.FixtureRequest):
     """On MariaDB or PostgreSQL the suite's server stands in for the MariaDB add-on.
 

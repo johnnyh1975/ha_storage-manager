@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
+from . import errors as errors_mod
 from .const import (
     CONF_FORECAST_DAYS,
     CONF_LOW_SPACE_PERCENT,
@@ -238,9 +239,20 @@ def async_clear_issues(hass: HomeAssistant) -> None:
         ISSUE_DATABASE_DAMAGED,
         ISSUE_HEAVY_WRITERS,
         ISSUE_SCHEMA,
+        ISSUE_THINNING,
         *_post_disable_ids(hass),
     ):
         ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+
+def _failed(flow: RepairsFlow, err: HomeAssistantError) -> RepairsFlowResult:
+    """The action did not work: say why in the dialog, not as an error page."""
+    try:
+        with errors_mod.for_people():  # a short key becomes its text
+            raise err
+    except HomeAssistantError as shown:
+        message = str(shown)
+    return flow.async_abort(reason="failed", description_placeholders={"error": message})
 
 
 def _coordinator(hass: HomeAssistant) -> StorageCoordinator | None:
@@ -262,7 +274,10 @@ class CleanupRepairFlow(RepairsFlow):
         if coordinator is None:
             return self.async_abort(reason="not_loaded")
         self._targets = coordinator.safe_targets()
-        self._preview = await coordinator.async_preview(self._targets)
+        try:
+            self._preview = await coordinator.async_preview(self._targets)
+        except HomeAssistantError as err:
+            return _failed(self, err)
         return await self.async_step_confirm()
 
     async def async_step_confirm(
@@ -284,7 +299,7 @@ class CleanupRepairFlow(RepairsFlow):
                 await coordinator.async_clean(self._targets, plan_id=self._preview.get("plan_id"))
             except HomeAssistantError as err:
                 if str(err) != "plan_expired":
-                    raise
+                    return _failed(self, err)
                 # left open too long: the numbers again, then the question again
                 return await self.async_step_init()
             return self.async_create_entry(data={})
@@ -306,7 +321,10 @@ class RestartRepairFlow(RepairsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         """Confirm restart."""
         if user_input is not None:
-            await self.hass.services.async_call("homeassistant", "restart", {}, blocking=False)
+            try:
+                await self.hass.services.async_call("homeassistant", "restart", {}, blocking=False)
+            except HomeAssistantError as err:
+                return _failed(self, err)
             return self.async_create_entry(data={})
         coordinator = _coordinator(self.hass)
         count = len(coordinator.recorder_status()["pending_restart"]) if coordinator else 0
@@ -348,10 +366,13 @@ class PackagesRepairFlow(RepairsFlow):
         if user_input is not None:
             coordinator = _coordinator(self.hass)
             if coordinator is not None:
-                await coordinator.async_detect_packages()
-                if coordinator.packages.available:
-                    await coordinator.async_apply_recorder_changes(purge_now=False)
-                    return self.async_create_entry(data={})
+                try:
+                    await coordinator.async_detect_packages()
+                    if coordinator.packages.available:
+                        await coordinator.async_apply_recorder_changes(purge_now=False)
+                        return self.async_create_entry(data={})
+                except HomeAssistantError as err:
+                    return _failed(self, err)
             errors["base"] = "not_found"
         return self.async_show_form(
             step_id="init",
@@ -376,7 +397,10 @@ class PostDisableRepairFlow(RepairsFlow):
         if watch is None:
             return self.async_abort(reason="watch_gone")
         if user_input is not None:
-            await coordinator.async_watch_enable(self._watch_id)
+            try:
+                await coordinator.async_watch_enable(self._watch_id)
+            except HomeAssistantError as err:
+                return _failed(self, err)
             return self.async_create_entry(data={})
         return self.async_show_form(
             step_id="init",

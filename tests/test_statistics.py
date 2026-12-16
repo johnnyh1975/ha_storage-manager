@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 import time
@@ -475,6 +476,30 @@ async def test_statistics_age_run_holds_the_lock(hass: HomeAssistant) -> None:
         assert await coordinator.async_run_statistics_age() == 2
     assert seen == [(True, "statistics_age")]
     assert coordinator.store.data.running is None
+
+
+async def test_statistics_age_plan_is_made_once_it_is_the_runs_turn(hass: HomeAssistant) -> None:
+    """The limits switched off while the nightly run waits for a cleanup hold.
+
+    Before, the plan was made before waiting: rows past the old limits went.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    plan = {"items": [{"statistic_id": "s", "metadata_id": 1, "rows": 2, "cutoff": 1.0}]}
+    active = {"active": True}
+    with (
+        patch.object(coordinator.statistics_age, "status", side_effect=lambda: dict(active)),
+        patch.object(coordinator.statistics_age, "async_current", AsyncMock(return_value=plan)),
+        patch.object(
+            coordinator.statistics_age, "async_delete", AsyncMock(return_value=2)
+        ) as delete,
+    ):
+        async with coordinator.lock:
+            run = asyncio.ensure_future(coordinator.async_run_statistics_age())
+            await asyncio.sleep(0)
+            active["active"] = False
+        assert await run == 0
+    delete.assert_not_called()
 
 
 async def test_unreadable_energy_counts_totals_as_used(hass: HomeAssistant) -> None:

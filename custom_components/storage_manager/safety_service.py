@@ -61,12 +61,18 @@ class Safety:
         plan = await self._safety_plan(
             delete_bytes=delete_bytes, backup_needed=backup_needed and not undo
         )
+        in_backup = database.in_backup(self._c.hass)
         if undo:
+            # what happens when the undo file is not possible: the full backup,
+            # or the deletion stops (no backup wanted, or none holds the database)
             plan["backup"] = {
                 "action": "undo",
-                "fallback": bool(self._c.options[CONF_BACKUP_BEFORE_DELETE]),
+                "fallback": bool(self._c.options[CONF_BACKUP_BEFORE_DELETE]) and in_backup,
             }
             plan["space"]["undo"] = delete_bytes // 2 + UNDO_SPACE_MARGIN
+        elif plan["backup"]["action"] in ("create", "reuse") and not in_backup:
+            # the run stops: the preview says so instead of promising a backup
+            plan["backup"] = {"action": "without_database"}
         return plan
 
     async def _safety_plan(

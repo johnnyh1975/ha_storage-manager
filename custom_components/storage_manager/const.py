@@ -144,3 +144,7 @@ LOGBOOK_EVENT_TYPES: Final = frozenset(
 )
 SYSTEM_LOG_EVENT: Final = "system_log_event"
 SYSTEM_LOG_MIN_ROWS: Final = 10000
+
+# an entity that recorded within this time is not offered as deleted (orphan):
+# an integration retrying its setup has no entity, but is not gone
+ORPHAN_QUIET_HOURS: Final = 24

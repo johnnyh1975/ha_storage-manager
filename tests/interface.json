@@ -95,6 +95,7 @@
       "plan_id": "optional",
       "repack_method": "optional",
       "request_id": "optional",
+      "seen_at": "optional",
       "skip_backup": "optional",
       "statistic_ids": "optional",
       "targets": "required"

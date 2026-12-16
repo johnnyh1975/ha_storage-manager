@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 import time
 from unittest.mock import AsyncMock, patch
 
@@ -95,6 +96,24 @@ async def test_nightly_run_deletes_only_older_events(hass: HomeAssistant) -> Non
     assert await instance.async_add_executor_job(_event_rows, hass, "other_event") == 1
     again.assert_called_once()
     assert coordinator.store.data.history[-1]["action"] == "event_retention_run"
+
+
+async def test_a_rule_removed_while_the_nightly_run_waits_holds(hass: HomeAssistant) -> None:
+    """The run reads the rules once it is its turn.
+
+    Before, it read them before waiting for the lock: a rule removed in the
+    meantime still deleted that night.
+    """
+    coordinator = (await setup_entry(hass)).runtime_data
+    await coordinator.async_set_event_retention("noisy_event", 3)
+    await _fire(hass)
+    instance = get_instance(hass)
+    async with coordinator.lock:
+        run = asyncio.ensure_future(coordinator.event_retention.async_run())
+        await asyncio.sleep(0)
+        coordinator.store.data.event_retention = {}
+    assert await run == 0
+    assert await instance.async_add_executor_job(_event_rows, hass, "noisy_event") == 4
 
 
 async def test_a_new_rule_deletes_now_with_undo(hass: HomeAssistant) -> None:

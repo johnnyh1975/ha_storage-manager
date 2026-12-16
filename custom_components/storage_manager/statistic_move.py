@@ -40,7 +40,7 @@ from pathlib import Path
 import time
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import CoreState, HomeAssistant, State
+from homeassistant.core import CoreState, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from sqlalchemy import text
@@ -308,6 +308,23 @@ def move(
     return done
 
 
+def _moved(result: dict[str, Any]) -> dict[str, Any]:
+    """What Undo needs to move a statistic back."""
+    return {
+        k: result[k]
+        for k in (
+            "statistic_id",
+            "target",
+            "mode",
+            "split",
+            "adjustment",
+            "meta",
+            "continuity",
+            "target_metadata_id",
+        )
+    }
+
+
 def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
     """Put the old hours back under the old name; take the raise off the new sums."""
     new_meta = _meta(session, moved["target"])
@@ -499,6 +516,18 @@ class StatisticMove:
                     spec = undo.Spec(statistics=sorted({statistic_id, target}))
                     undo_info = await self._c.undo.async_protect(spec, 0, False, safety_result)
                 result: dict[str, Any] = {}
+                # the entry written when the caller is cut short (Home Assistant
+                # stopping): the write may still commit afterwards
+                cut: list[dict[str, Any]] = []
+
+                @callback
+                def written(done: dict[str, Any]) -> None:
+                    # what Undo needs to move back, also when the caller is gone
+                    result.update(done)
+                    for entry in cut:
+                        entry["details"]["moved"] = _moved(done)
+                        entry["details"]["rows"] = int(done["old"]["rows"])
+                        self._c.store.schedule_save()
 
                 def job(instance: Any) -> None:
                     def write(session: Session) -> dict[str, Any]:
@@ -510,8 +539,10 @@ class StatisticMove:
                         )
                         return done
 
-                    result.update(database.run_write(instance, write))
+                    done = database.run_write(instance, write)
+                    result.update(done)
                     undo.reset_caches(instance)
+                    instance.hass.loop.call_soon_threadsafe(written, done)
 
                 # a restart in the write keeps the Undo reachable ("interrupted")
                 note: dict[str, Any] = {"statistic_id": statistic_id, "target": target}
@@ -541,27 +572,15 @@ class StatisticMove:
                     self._c.store.log(
                         ACTION, 0, {**note, "failed": str(err)[:200] or type(err).__name__}
                     )
+                    cut.append(self._c.store.data.history[-1])
+                    if result:
+                        written(dict(result))
                     self._c.store.schedule_save()
                     raise
                 await self._c.store.async_clear_running()
             finally:
                 self._c.set_busy(None)
-        details: dict[str, Any] = {
-            "moved": {
-                k: result[k]
-                for k in (
-                    "statistic_id",
-                    "target",
-                    "mode",
-                    "split",
-                    "adjustment",
-                    "meta",
-                    "continuity",
-                    "target_metadata_id",
-                )
-            },
-            "rows": int(result["old"]["rows"]),
-        }
+        details: dict[str, Any] = {"moved": _moved(result), "rows": int(result["old"]["rows"])}
         if undo_info is not None:
             details["undo"] = undo_info
         elif safety_result.get("backup"):

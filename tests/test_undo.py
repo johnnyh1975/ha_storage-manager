@@ -44,17 +44,17 @@ from .helpers import Q_STATES, Q_STATS, _delete, _query, _restore, _seed_undo, _
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
 
-async def _stat_count(hass: HomeAssistant, statistic_id: str) -> int:
-    """Long-term rows of one statistic."""
+async def _stat_count(hass: HomeAssistant, statistic_id: str, before: float | None = None) -> int:
+    """Long-term rows of one statistic (only those starting before ``before``)."""
 
     def job(session) -> int:
         return int(
             session.execute(
                 text(
                     "SELECT COUNT(*) FROM statistics s JOIN statistics_meta m "
-                    "ON m.id = s.metadata_id WHERE m.statistic_id = :e"
+                    "ON m.id = s.metadata_id WHERE m.statistic_id = :e AND s.start_ts < :b"
                 ),
-                {"e": statistic_id},
+                {"e": statistic_id, "b": before if before is not None else float("inf")},
             ).scalar()
         )
 
@@ -373,7 +373,8 @@ async def test_fallback_to_full_backup(hass: HomeAssistant) -> None:
     assert result["blocked"]["reason"] == "backup_failed"
     purge.assert_not_awaited()
 
-    # an unexpected error is logged and the backup is off: the cleanup goes on
+    # an unexpected error is logged and the backup is off: the preview promised
+    # Undo, so nothing is deleted without it (before, the cleanup went on)
     coordinator.config_entry.runtime_data  # noqa: B018
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, "backup_before_delete": False}
@@ -387,8 +388,31 @@ async def test_fallback_to_full_backup(hass: HomeAssistant) -> None:
         patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge,
     ):
         result = await coordinator.async_clean(["orphans"], entity_ids=["sensor.gone"])
-    assert result["undo"] is None
-    purge.assert_awaited()
+    assert result["blocked"]["reason"] == "undo_failed"
+    purge.assert_not_awaited()
+
+    # a database no backup holds (a server): the fallback would protect nothing
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "backup_before_delete": True}
+    )
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await coordinator.async_run_analysis()
+    create = AsyncMock()
+    with (
+        patch.object(undo, "export", side_effect=undo.UndoError("too_large", "1")),
+        patch.object(database, "in_backup", return_value=False),
+        patch.object(safety, "async_create_backup", create),
+        patch.object(safety, "async_recent_backup", AsyncMock(return_value={"name": "x"})),
+        patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge,
+    ):
+        plan = await coordinator.async_safety_plan(delete_bytes=10, undo=True)
+        result = await coordinator.async_clean(["orphans"], entity_ids=["sensor.gone"])
+    assert plan["backup"] == {"action": "undo", "fallback": False}
+    assert result["blocked"]["reason"] == "backup_without_database"
+    purge.assert_not_awaited()
+    create.assert_not_awaited()
 
 
 async def test_targeted_backup_off_and_unsupported(hass: HomeAssistant) -> None:
@@ -921,6 +945,26 @@ async def test_a_new_undo_file_never_pushes_out_one_inside_its_days(hass: HomeAs
     assert [p.name for p in folder.glob(f"*{undo.SUFFIX}")] == [earlier.name]
 
 
+async def test_a_file_of_a_change_already_undone_makes_room(hass: HomeAssistant) -> None:
+    """An undone change needs its file no more: it goes for the new one.
+
+    Before, it counted as kept: the new deletion fell back to the full backup.
+    """
+    entry = await setup_entry(hass, {"targeted_backup": True, "backup_before_delete": True})
+    coordinator = entry.runtime_data
+    await _seed_undo(hass)
+    folder = undo.undo_dir(hass.config.config_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    earlier = folder / f"1000-aa{undo.SUFFIX}"
+    earlier.write_bytes(b"x" * 10**6)
+    coordinator.store.data.undo_meta["1000-aa"] = {"details": {"undone": "2026-12-01T00:00:00"}}
+    spec = undo.Spec(states={"sensor.gone": None})
+    with patch.object(undo, "MAX_TOTAL_BYTES", 10**6 + 10):  # not both together
+        info = await coordinator.undo.async_protect(spec, 0, False, {})
+    assert info is not None and info["bytes"] > 10
+    assert not earlier.exists()
+
+
 def test_prune_never_takes_the_file_just_written(tmp_path) -> None:
     """The newest file stays even alone above the limit; older ones go first."""
     folder = undo.undo_dir(str(tmp_path))
@@ -1004,4 +1048,6 @@ async def test_undo_of_a_switched_off_statistic_that_is_compiled_again(
         undone = await coordinator.async_undo(undo_id)
     assert undone["recreated"] == []
     assert undone["added"]["statistics"] == 24
-    assert await _stat_count(hass, sid) == 24
+    # the old rows only: in the last minutes of an hour the compile above
+    # also writes the hour that ends (this made the test fail at :55-:59)
+    assert await _stat_count(hass, sid, before=dt_util.utcnow().timestamp() - 86400) == 24

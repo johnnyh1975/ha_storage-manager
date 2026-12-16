@@ -97,30 +97,38 @@ class UndoService:
             _LOGGER.warning("Targeted backup not possible (%s), using the full backup", err)
         except Exception:
             _LOGGER.exception("Targeted backup failed, using the full backup")
-        if self._c.options[CONF_BACKUP_BEFORE_DELETE] and not skip_backup:
-            self._c.set_busy("safety_backup")
-            addon = database.database_addon(self._c.hass)
-            backup = await safety.async_recent_backup(self._c.hass, addon=addon)
-            if backup is None:
-                # the safety chain checked the space without a backup: check
-                # again before the fallback fills the disk
-                size, _ = await safety.async_backup_size(
-                    self._c.hass, int(self._c.data["database"]["size"] or 0)
+        if skip_backup:
+            # a run nobody confirms (nightly): it goes ahead without Undo, as documented
+            return None
+        if not self._c.options[CONF_BACKUP_BEFORE_DELETE]:
+            # the preview promised Undo, and no backup is wanted instead: stop
+            raise safety.SafetyError("undo_failed", "")
+        if not database.in_backup(self._c.hass):
+            # a backup of Home Assistant would hold no copy of these rows
+            raise safety.SafetyError("backup_without_database", "")
+        self._c.set_busy("safety_backup")
+        addon = database.database_addon(self._c.hass)
+        backup = await safety.async_recent_backup(self._c.hass, addon=addon)
+        if backup is None:
+            # the safety chain checked the space without a backup: check
+            # again before the fallback fills the disk
+            size, _ = await safety.async_backup_size(
+                self._c.hass, int(self._c.data["database"]["size"] or 0)
+            )
+            need = (
+                size
+                if database.on_server(self._c.hass)
+                else safety.space_needed(
+                    live_bytes=self._c.live_bytes(),
+                    delete_bytes=delete_bytes,
+                    backup_bytes=size,
                 )
-                need = (
-                    size
-                    if database.on_server(self._c.hass)
-                    else safety.space_needed(
-                        live_bytes=self._c.live_bytes(),
-                        delete_bytes=delete_bytes,
-                        backup_bytes=size,
-                    )
-                )
-                free = int(self._c.data["disk"]["free"])
-                if free < need:
-                    raise safety.SafetyError("no_space", str(need))
-                backup = await safety.async_create_backup(self._c.hass, addon)
-            safety_result["backup"] = backup
+            )
+            free = int(self._c.data["disk"]["free"])
+            if free < need:
+                raise safety.SafetyError("no_space", str(need))
+            backup = await safety.async_create_backup(self._c.hass, addon)
+        safety_result["backup"] = backup
         return None
 
     async def _async_export(self, spec: undo.Spec, delete_bytes: int) -> dict[str, Any]:
@@ -150,17 +158,26 @@ class UndoService:
             # and the deletion would have no way back; the full backup takes over
             await hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
             raise undo.UndoError("too_large", str(info["bytes"]))
+        spare = self.undone_ids()
         kept = await hass.async_add_executor_job(
-            lambda: undo.kept_bytes(config_dir, without=undo_id)
+            lambda: undo.kept_bytes(config_dir, without=undo_id, spare=spare)
         )
         if kept + info["bytes"] > undo.MAX_TOTAL_BYTES:
             # room only by pruning an earlier change's file inside its 14 days:
             # that one keeps its way back, this deletion takes the full backup
             await hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
             raise undo.UndoError("no_room", str(kept + info["bytes"]))
-        await hass.async_add_executor_job(lambda: undo.prune(config_dir, keep=undo_id))
+        await hass.async_add_executor_job(lambda: undo.prune(config_dir, keep=undo_id, spare=spare))
         self._c.invalidate("files")
         return {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]}
+
+    def undone_ids(self) -> set[str]:
+        """Undo files of changes already undone: nothing needs them any more."""
+        return {
+            undo_id
+            for undo_id, entry in self._c.store.data.undo_meta.items()
+            if isinstance(entry, dict) and (entry.get("details") or {}).get("undone")
+        }
 
     async def async_prune(self) -> None:
         """Remove undo files past their age or the size limit (daily)."""
@@ -245,7 +262,15 @@ class UndoService:
         info["statistics_limits"] = bool(
             "statistics_age" in deleted and data.stats_limits_applied is not None
         )
-        moved = ((entry or {}).get("details") or {}).get("moved")
+        details = (entry or {}).get("details") or {}
+        moved = details.get("moved")
+        if not isinstance(moved, dict) and ACTION_MOVED in (
+            (entry or {}).get("action"),
+            details.get("interrupted_action"),
+        ):
+            # cut short before the write was known to be done: restoring the
+            # file would put the old hours back next to the moved ones
+            raise HomeAssistantError("move_interrupted")
         if (entry or {}).get("action") == ACTION_MOVED and isinstance(moved, dict):
             # a move is undone by moving back, not by restoring the file
             info["moved"] = {k: moved.get(k) for k in ("statistic_id", "target", "mode")}

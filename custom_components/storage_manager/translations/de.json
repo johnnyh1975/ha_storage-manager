@@ -108,7 +108,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager ist nicht geladen.",
-          "nothing_to_clean": "Gerade lässt sich nichts gefahrlos entfernen. Öffne das [Storage-Manager-Panel]({panel}), um die Aufbewahrung der größten Datenbank-Entitäten zu verkürzen."
+          "nothing_to_clean": "Gerade lässt sich nichts gefahrlos entfernen. Öffne das [Storage-Manager-Panel]({panel}), um die Aufbewahrung der größten Datenbank-Entitäten zu verkürzen.",
+          "failed": "Das hat nicht geklappt: {error}"
         }
       }
     },
@@ -123,7 +124,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager ist nicht geladen.",
-          "nothing_to_clean": "Gerade lässt sich nichts gefahrlos entfernen. Öffne das [Storage-Manager-Panel]({panel}), um die Aufbewahrung der größten Datenbank-Entitäten zu verkürzen."
+          "nothing_to_clean": "Gerade lässt sich nichts gefahrlos entfernen. Öffne das [Storage-Manager-Panel]({panel}), um die Aufbewahrung der größten Datenbank-Entitäten zu verkürzen.",
+          "failed": "Das hat nicht geklappt: {error}"
         }
       }
     },
@@ -135,6 +137,9 @@
             "title": "Home Assistant neu starten",
             "description": "Der Recorder liest seine Filter nur beim Start. {count} geänderte Entitäten wirken erst nach einem Neustart."
           }
+        },
+        "abort": {
+          "failed": "Das hat nicht geklappt: {error}"
         }
       }
     },
@@ -149,6 +154,9 @@
         },
         "error": {
           "not_found": "Die Zeile packages: steht noch nicht in der configuration.yaml."
+        },
+        "abort": {
+          "failed": "Das hat nicht geklappt: {error}"
         }
       }
     },
@@ -175,7 +183,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager ist nicht geladen.",
-          "watch_gone": "Der Hinweis ist überholt: Die Entitäten laufen wieder oder sind schon aktiviert."
+          "watch_gone": "Der Hinweis ist überholt: Die Entitäten laufen wieder oder sind schon aktiviert.",
+          "failed": "Das hat nicht geklappt: {error}"
         }
       }
     },
@@ -187,6 +196,10 @@
             "title": "Jede Nacht ausdünnen",
             "description": "Seit Version 2.0 läuft die Rotation lokaler Backups auch jede Nacht, nicht nur bei einer Bereinigung. Deine Rotation war schon eingeschaltet, darum wartet das nächtliche Ausdünnen auf dein Ja.\n\nEs würde jetzt {count} lokale Kopien löschen: jedes lokale Backup außerhalb des täglichen, wöchentlichen und monatlichen Plans, auch die von Hand erstellten (mit „Nur löschen, wenn extern vorhanden“ nur die, die auch außerhalb dieses Geräts liegen). Sieh dir vorher den Zeitstrahl unter Backups in [Storage Manager]({panel}) an.\n\nBestätige, um jede Nacht auszudünnen. Wenn es bleiben soll wie bisher, schalte stattdessen die Rotation in den Optionen aus."
           }
+        },
+        "abort": {
+          "failed": "Das hat nicht geklappt: {error}",
+          "not_loaded": "Storage Manager ist nicht geladen."
         }
       }
     }
@@ -211,13 +224,16 @@
       "message": "Es ist genug Platz frei: bitte die normale Bereinigung nutzen."
     },
     "cleanup_blocked": {
-      "message": "Nichts wurde gelöscht: Ein Sicherheitsschritt hat die Bereinigung gestoppt ({reason})."
+      "message": "In der Datenbank wurde nichts gelöscht: Ein Sicherheitsschritt hat das gestoppt ({reason}). Dateien und Backups im selben Aufruf wurden wie gewohnt bereinigt."
     },
     "retention_blocked": {
       "message": "Die Aufbewahrung wurde nicht geändert: Ein Sicherheitsschritt hat das gestoppt ({reason})."
     },
     "orphans_not_ready": {
       "message": "Home Assistant startet noch: Entitäten von Integrationen, die gerade laden, sähen gelöscht aus. Bitte nach dem Start noch einmal versuchen."
+    },
+    "removed_settings_kept": {
+      "message": "Storage Manager wurde entfernt. Seine Recorder-Einstellungen ({settings}) bleiben in {file}: ohne sie fiele der Recorder auf seine Standardwerte zurück, und die nächste nächtliche Bereinigung könnte Verlauf löschen, den du behalten wolltest. Lösche die Datei selbst und starte neu, wenn du die Standardwerte möchtest."
     }
   },
   "selector": {

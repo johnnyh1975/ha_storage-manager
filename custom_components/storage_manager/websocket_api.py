@@ -26,7 +26,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 import probatio as vol
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DisconnectionError, OperationalError
 
 from . import advisor, database, files, include_assistant
 from .const import ALL_TIERS, DOMAIN, RETENTION_TIERS, SIGNAL_UPDATED
@@ -64,9 +64,10 @@ def _wrap(
         except HomeAssistantError as err:
             connection.send_error(msg["id"], "storage_manager_error", str(err))
             return
-        except SQLAlchemyError:
+        except OperationalError, DisconnectionError:
             # the database is not reachable now (the recorder starting, a
-            # database server restarting): a short answer, not an error log
+            # database server restarting): a short answer, not an error log.
+            # Other database errors (a bad query) are a bug: logged as such
             _LOGGER.debug("Database not available for %s", msg["type"], exc_info=True)
             connection.send_error(msg["id"], "storage_manager_error", "database_unavailable")
             return
@@ -338,6 +339,7 @@ async def _clean(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
         convert=msg.get("convert", True),
         event_types=msg.get("event_types"),
         plan_id=msg.get("plan_id"),
+        seen_at=msg.get("seen_at"),
         emergency=msg.get("emergency", False),
     )
 
@@ -681,6 +683,7 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Optional("event_types"): [str],
             vol.Optional("plan_id"): vol.All(str, vol.Length(min=1, max=64)),
             vol.Optional("emergency", default=False): bool,
+            vol.Optional("seen_at"): vol.Coerce(float),
         },
         _clean,
     )

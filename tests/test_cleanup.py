@@ -743,6 +743,43 @@ async def test_a_cleanup_cut_short_keeps_its_undo(hass: HomeAssistant) -> None:
     assert coordinator.store.data.running is None
 
 
+async def test_what_was_disabled_or_switched_off_is_in_the_entry_at_once(
+    hass: HomeAssistant,
+) -> None:
+    """Cut short after disabling: the entry names them, so Undo enables them again.
+
+    Before, "dead" and "statistics_off" were written only after the step ended.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    service = coordinator.cleanup
+    sel = cleanup.Selection()
+    sel.dead = [{"entity_id": "sensor.dead_a", "bytes": 10}]
+    sel.unused = [{"statistic_id": "sensor.rssi", "kind": "noise", "bytes": 5}]
+    deleted: dict = {}
+
+    async def hang(*_args, **_kwargs) -> None:
+        await asyncio.Event().wait()
+
+    with (
+        patch.object(coordinator, "disable_entities"),
+        patch.object(database, "async_purge_entities", hang),
+        patch.object(database, "async_clear_statistics", hang),
+        patch.object(coordinator, "async_sync_package", AsyncMock(return_value=True)),
+    ):
+        for step in (
+            service._clean_dead(sel, {}, deleted),
+            service._clean_unused_statistics(sel, {}, deleted, []),
+        ):  # noqa: SLF001
+            task = asyncio.ensure_future(step)
+            await asyncio.sleep(0)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    assert deleted["dead"] == ["sensor.dead_a"]
+    assert deleted["statistics_off"] == ["sensor.rssi"]
+
+
 async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
     """A backup or a file category that turned up after the preview is left alone."""
     entry = await setup_entry(hass)

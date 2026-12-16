@@ -108,7 +108,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager is not loaded.",
-          "nothing_to_clean": "Nothing can be removed safely right now. Open the [Storage Manager panel]({panel}) to shorten the retention of the largest database entities."
+          "nothing_to_clean": "Nothing can be removed safely right now. Open the [Storage Manager panel]({panel}) to shorten the retention of the largest database entities.",
+          "failed": "That did not work: {error}"
         }
       }
     },
@@ -123,7 +124,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager is not loaded.",
-          "nothing_to_clean": "Nothing can be removed safely right now. Open the [Storage Manager panel]({panel}) to shorten the retention of the largest database entities."
+          "nothing_to_clean": "Nothing can be removed safely right now. Open the [Storage Manager panel]({panel}) to shorten the retention of the largest database entities.",
+          "failed": "That did not work: {error}"
         }
       }
     },
@@ -135,6 +137,9 @@
             "title": "Restart Home Assistant",
             "description": "The recorder reads its filters only at startup. {count} changed entities take effect after a restart."
           }
+        },
+        "abort": {
+          "failed": "That did not work: {error}"
         }
       }
     },
@@ -149,6 +154,9 @@
         },
         "error": {
           "not_found": "The packages line is not in configuration.yaml yet."
+        },
+        "abort": {
+          "failed": "That did not work: {error}"
         }
       }
     },
@@ -175,7 +183,8 @@
         },
         "abort": {
           "not_loaded": "Storage Manager is not loaded.",
-          "watch_gone": "The hint is out of date: the entities work again or are enabled already."
+          "watch_gone": "The hint is out of date: the entities work again or are enabled already.",
+          "failed": "That did not work: {error}"
         }
       }
     },
@@ -187,6 +196,10 @@
             "title": "Thin out every night",
             "description": "Since version 2.0 the rotation of local backups also runs every night, not only in a cleanup. Your rotation was already on, so the nightly thinning waits for your yes.\n\nIt would delete {count} local copies now: every local backup outside the daily, weekly and monthly schedule, also the ones you made by hand (with *Only delete if stored elsewhere* on, only those also kept off this device). Look at the timeline under Backups in [Storage Manager]({panel}) first.\n\nConfirm to thin out every night. To keep the old way, switch the rotation off in the options instead."
           }
+        },
+        "abort": {
+          "failed": "That did not work: {error}",
+          "not_loaded": "Storage Manager is not loaded."
         }
       }
     }
@@ -211,13 +224,16 @@
       "message": "There is enough free space: use the normal cleanup."
     },
     "cleanup_blocked": {
-      "message": "Nothing was deleted: a safety step stopped the cleanup ({reason})."
+      "message": "Nothing was deleted from the database: a safety step stopped it ({reason}). Files and backups in the same call were cleaned up as usual."
     },
     "retention_blocked": {
       "message": "The retention was not changed: a safety step stopped it ({reason})."
     },
     "orphans_not_ready": {
       "message": "Home Assistant is still starting: entities of integrations that are loading would look deleted. Try again once it has started."
+    },
+    "removed_settings_kept": {
+      "message": "Storage Manager was removed. Its recorder settings ({settings}) stay in {file}: without them the recorder would fall back to its defaults, and the next nightly purge could delete history you chose to keep. Delete the file yourself, then restart, when you want the defaults."
     }
   },
   "selector": {
