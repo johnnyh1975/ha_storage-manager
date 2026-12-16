@@ -239,6 +239,19 @@ async def test_clean_specific_orphans(hass: HomeAssistant) -> None:
     coordinator.adjust_analysis({0: ["x"]})
 
 
+async def test_a_purge_that_outlasts_the_wait_is_reported(hass: HomeAssistant) -> None:
+    """Rows still there after the wait: the result says so instead of looking done."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.store.data.analysis = _analysis({"sensor.gone": _info(5, 500)})
+    with (
+        patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=7)),
+    ):
+        result = await coordinator.async_clean(["orphans"], entity_ids=["sensor.gone"])
+    assert "purge still running: 7 rows left" in result["errors"]
+
+
 async def test_deleted_entities_wait_for_the_start_and_keep_what_energy_shows(
     hass: HomeAssistant,
 ) -> None:

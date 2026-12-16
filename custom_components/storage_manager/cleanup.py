@@ -640,9 +640,14 @@ class CleanupService:
                         if errors is not None:
                             errors.append("stopped: too little free space for the next step")
                         break
-                    await database.async_purge_entities(self._c.hass, [entity_id], 0)
+                    left = await database.async_purge_entities(self._c.hass, [entity_id], 0)
                     await database.async_wait_idle(self._c.hass)
                     done.append(entity_id)
+                    if left:
+                        # the recorder goes on by itself; the next step waits
+                        # for room it does not have yet
+                        self._note_purge_left(errors, left)
+                        break
                 results["orphans"] = sum(sel.orphan_sizes.get(e, 0) for e in done)
                 deleted["entities"] = done[:LOG_IDS_MAX]
                 self._c.drop_from_analysis(done)
@@ -650,7 +655,9 @@ class CleanupService:
                     # what is left must not be deleted by the event step either
                     sel.events = []
             else:
-                await database.async_purge_entities(self._c.hass, sel.orphans, 0)
+                left = await database.async_purge_entities(self._c.hass, sel.orphans, 0)
+                if left:
+                    self._note_purge_left(errors, left)
                 results["orphans"] = sel.orphan_bytes
                 deleted["entities"] = sel.orphans[:LOG_IDS_MAX]
                 self._c.drop_from_analysis(sel.orphans)
@@ -705,6 +712,12 @@ class CleanupService:
         stats = (self._c.store.data.analysis or {}).get("statistics") or {}
         for sid in ids:
             stats.pop(sid, None)
+
+    @staticmethod
+    def _note_purge_left(errors: list[str] | None, left: int) -> None:
+        """The purge outlasted the wait: say so instead of looking done."""
+        if errors is not None:
+            errors.append(f"purge still running: {left} rows left")
 
     async def _clean_dead(
         self,

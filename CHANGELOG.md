@@ -57,6 +57,7 @@
 - The nightly statistics limits and event retention use the rules as they are once it is their turn, not as they were before waiting for a running change.
 - Changing the global retention back to the standard (empty) and switching the nightly cleanup on ask first in the panel: Home Assistant deletes that history itself, without a backup or Undo.
 - An Undo that could not bring back everything says what and why. An undo file of a change already undone makes room for a new one.
+- A purge of deleted entities that Home Assistant has not finished within the wait is reported as still running, instead of looking done; step by step (the emergency path) the next step waits.
 - The panel sends the time of the file scan it showed: a file to review written after it stays, also when a newer scan came meanwhile.
 - History and statistics of deleted entities are offered only once Home Assistant has started, and a statistic the Energy dashboard or a statistics card shows is never offered as deleted (also not as unused, for a disabled meter or a former provider's import).
 - A rule for a device or an integration deletes right away only the entities its preview listed; one that joined since follows with the nightly run. The fix flow of a repair issue cleans only what its form summed up.

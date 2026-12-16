@@ -74,7 +74,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Retention by kind of sensor, new sensors automatically | ✓ | – | – | ✓ | – | – |
 | Attributes kept shorter than the states | ◐ a lean copy without the costly attributes | – | – | ✓ | – | – |
 | Events: delete by type, retention per type | ✓ both | ◐ exclude types in YAML | – | ✓ retention per type, with wildcards | ◐ exclude types | – |
-| Long-term statistics by age | ✓ one age, the Energy dashboard separate | ◐ delete a time range of one statistic by hand, with a preview (2026.11) | ✓ the same, monthly | ✓ per rule | – | ◐ trim one statistic as a plan |
+| Long-term statistics by age | ✓ one age, the Energy dashboard separate | ◐ delete a time range of one statistic by hand, with a preview (2026.11) | ✓ the same, in 6-month steps, applied once a month | ✓ per rule | – | ◐ trim one statistic as a plan |
 | Don't record, without editing YAML | ✓ own package file (the packages line in `configuration.yaml` the first time, if missing) | – (YAML) | ◐ disables the entity | – | ✓ switch per entity and per device | ◐ YAML to copy |
 | Dead entities (disable, delete history, check afterwards) | ✓ | – | ✓ | – | – | ✓ with a 14-day quarantine |
 | Statistic to its successor after a device swap | ✓ | – | – | – | – | ✓ (merging meters marked experimental) |
@@ -99,7 +99,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Disk breakdown and "full in" | ✓ with a range | ◐ breakdown and a repair issue when space runs low (Supervisor) | ◐ with 7 days of history | ✓ per file system | – |
 | Add-on sizes | ✓ with stopped add-ons and leftover folders | ◐ by area | ✓ | ◐ listed; sizes can show N/A | – |
 | Backup checks | ✓ with a button per finding | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ list | – |
-| Thinning out local backups | ✓ nightly by a daily, weekly and monthly schedule, also manual backups, never the only copy | ◐ automatic backups only: keeps a number of them, or days, per location (since 2025.1) | ◐ its own backups only | – | – |
+| Thinning out local backups | ✓ nightly by a daily, weekly and monthly schedule, also manual backups, never the only copy | ◐ automatic backups only: keeps a number of them, or days (since 2025.1; per location in later versions) | ◐ its own backups only | – | – |
 | Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | – | – |
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |
 | Emergency path for a full disk | ✓ | – | – | – | – |

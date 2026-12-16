@@ -83,7 +83,7 @@ async def test_emergency_deletes_in_steps_without_backup(
     with pytest.raises(HomeAssistantError, match="emergency_targets"):
         await coordinator.async_clean(["files"], emergency=True)
 
-    purge = AsyncMock()
+    purge = AsyncMock(return_value=0)  # rows left after the wait
     backup = AsyncMock(side_effect=AssertionError("no backup in an emergency"))
     with (
         patch.object(disk_mod, "local_disk_usage", return_value=_free(300)),
@@ -205,3 +205,18 @@ async def test_an_entity_recorded_lately_is_not_taken_for_deleted(hass: HomeAssi
     entities = coordinator.store.data.analysis["entities"]
     entities["sensor.gone_small"]["newest"] = time.time() - 2 * 86400
     assert coordinator.orphans()["entities"] == ["sensor.gone_small"]
+
+
+async def test_emergency_stops_when_a_purge_outlasts_the_wait(hass: HomeAssistant) -> None:
+    """Rows still there after a step: the next step waits for room it does not have yet."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _two_orphans(hass, coordinator)
+    ids = ["sensor.gone_big", "sensor.gone_small"]
+    with (
+        patch.object(disk_mod, "local_disk_usage", side_effect=lambda _p: _free(300)),
+        patch.object(database, "async_purge_entities", AsyncMock(return_value=7)) as purged,
+    ):
+        result = await coordinator.async_clean(["orphans"], entity_ids=ids, emergency=True)
+    assert purged.await_count == 1
+    assert result["errors"] == ["purge still running: 7 rows left"]
