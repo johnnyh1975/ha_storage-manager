@@ -1011,6 +1011,7 @@ export const pl = {
   keep_shorter_bytes: "Następne nocne czyszczenie Home Assistant usunie wtedy około {bytes} historii.",
   keep_shorter_no_undo: "Home Assistant usuwa to sam: Storage Manager nie tworzy kopii tych wierszy i nie ma dla nich Cofnij. Przywróci je tylko pełna kopia zapasowa.",
   purge_turns_on: "Nocne sprzątanie zostaje włączone: następnej nocy usuwa historię starszą niż {days} dni.",
+  purge_turns_on_one: "Nocne sprzątanie zostaje włączone: następnej nocy usuwa historię starszą niż 1 dzień.",
   keep_default_days: "Puste pole oznacza wartość domyślną Home Assistant: {days} dni.",
   whatif_more: "Przy dniach: {days} około {bytes} więcej",
   whatif_more_one: "Przy 1 dniu około {bytes} więcej",

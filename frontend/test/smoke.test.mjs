@@ -196,6 +196,26 @@ describe("the draft bar on a phone", () => {
   });
 });
 
+describe("when the rows cannot be saved first", () => {
+  test("going on without Undo is offered, and asked for once more", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&blockedundo=1");
+    try {
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._clean(["orphans"], { entity_ids: ["sensor.x"] }));
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      assert.equal(await dialog.locator(".actions button").count(), 2, "cancel or go on without");
+      await page.evaluate(() => { window.__answers.clean.blocked = null; });
+      await dialog.locator(".actions .btn.primary").click();
+      await page.waitForTimeout(200);
+      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/clean")).pop());
+      assert.equal(call.skip_backup, true);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("buttons and fields that repeat", () => {
   test("are named by what they act on", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
@@ -2316,8 +2336,8 @@ describe("2.0: when is data written", () => {
       assert.equal(await heat.locator("rect.heat-none").count(), 13);
       assert.equal(await heat.locator("rect.peak").count(), 1);
       const peak = await page.evaluate(() => window.__fixtures.write_heatmap.peak.start);
-      // named in the time zone of every other time in the panel (here the browser's)
-      const clock = await page.evaluate((ts) => new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(new Date(ts * 1000)), peak);
+      // named in Home Assistant's time zone (UTC here), like the grid, whatever the browser's
+      const clock = await page.evaluate((ts) => new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(ts * 1000)), peak);
       assert.ok((await heat.locator("svg").getAttribute("aria-label")).includes(`Most at Sat, Dec 12, ${clock}`), clock);
       await heat.locator("button", { hasText: "Who wrote in the busiest hour?" }).click();
       await page.waitForTimeout(200);

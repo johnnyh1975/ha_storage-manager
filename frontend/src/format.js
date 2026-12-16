@@ -33,10 +33,10 @@ export function hourClock(hour, lang = "en") {
   return new Intl.DateTimeFormat(lang, { hour: uses12h(lang) ? "numeric" : "2-digit", minute: "2-digit", hour12, timeZone: "UTC" }).format(at);
 }
 
-// a moment as weekday, day and hour, in the time zone of every other time shown
-export function dayHour(ts, lang = "en") {
+// a moment as weekday, day and hour (in the panel's time zone, or the one given)
+export function dayHour(ts, lang = "en", zone = timeZone) {
   return new Intl.DateTimeFormat(lang, {
-    weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12, timeZone,
+    weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12, timeZone: zone,
   }).format(new Date(ts * 1000));
 }
 
@@ -59,11 +59,15 @@ export function fromWallClock(text) {
   };
   const wanted = asUtc(String(text));
   if (Number.isNaN(wanted)) return NaN;
-  // start as if it were UTC, then correct by the zone's offset (twice: a
-  // daylight saving change between the guess and the answer)
-  let ts = wanted;
-  for (let i = 0; i < 2; i++) ts += wanted - asUtc(wallClock(ts));
-  return ts;
+  // the zone's offset a day before and a day after: one of them holds,
+  // or both (the hour that comes twice in autumn: the first one), or none
+  // (the hour skipped in spring: the time it becomes, one hour later)
+  const offset = (ts) => asUtc(wallClock(ts)) - ts;
+  const before = wanted - offset(wanted - 86400);
+  const after = wanted - offset(wanted + 86400);
+  if (asUtc(wallClock(before)) === wanted) return before;
+  if (asUtc(wallClock(after)) === wanted) return after;
+  return Math.max(before, after);
 }
 
 export function bytes(value, lang = "en") {

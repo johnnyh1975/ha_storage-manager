@@ -316,7 +316,9 @@ window.__listeners = listeners;
 const answers = {
   apply: { restart_required: false, packages_missing: false, blocked: null, backup: null, undo: null, status: fixtures.overview.data.recorder },
   clean: {
-    freed: 0, results: {}, blocked: null, backup: null, undo: null,
+    freed: 0, results: {}, backup: null, undo: null,
+    // the rows could not be saved first, and no full backup may stand in
+    blocked: params.get("blockedundo") ? { reason: "undo_failed", detail: "no_space" } : null,
     errors: params.get("cleanerrors")
       ? ["stopped: too little free space for the next step", "backup rotation skipped, not every backup location answered: hassio.nas", "purge still running: 7 rows left", "something odd"]
       : [],
@@ -337,6 +339,7 @@ const answers = {
   lean_template_setup: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, switch: [] },
   lean_template_remove: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, packages_missing: false },
 };
+window.__answers = answers;
 window.__answers = answers;
 // a folder scan that is running
 if (params.get("scanning")) {
@@ -372,6 +375,8 @@ for (const row of fixtures.entities.rows) states[row.entity_id] = { entity_id: r
 window.hass = {
   language: lang,
   locale: { language: lang },
+  // the heatmap fixture is built in UTC hours: the server's zone
+  config: { time_zone: "UTC" },
   states,
   localize: () => "",
   callService: async (domain, service, data) => {

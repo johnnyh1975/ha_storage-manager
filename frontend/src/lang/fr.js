@@ -1009,6 +1009,7 @@ export const fr = {
   keep_shorter_bytes: "Le prochain nettoyage nocturne de Home Assistant supprimera alors environ {bytes} d'historique.",
   keep_shorter_no_undo: "Home Assistant supprime cela lui-même : Storage Manager ne sauvegarde pas ces lignes et il n'y a pas d'annulation pour elles. Seule une sauvegarde complète les restaure.",
   purge_turns_on: "Le nettoyage nocturne s'active : la nuit prochaine, il supprime l'historique de plus de {days} jours.",
+  purge_turns_on_one: "Le nettoyage nocturne s'active : la nuit prochaine, il supprime l'historique de plus de 1 jour.",
   keep_default_days: "Laissé vide, la valeur par défaut de Home Assistant s'applique : {days} jours.",
   whatif_more: "Avec {days} jours, environ {bytes} de plus",
   whatif_more_one: "Avec 1 jour, environ {bytes} de plus",

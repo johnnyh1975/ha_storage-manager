@@ -1009,6 +1009,7 @@ export const it = {
   keep_shorter_bytes: "La prossima pulizia notturna di Home Assistant eliminerà quindi circa {bytes} di cronologia.",
   keep_shorter_no_undo: "Home Assistant lo elimina da sé: Storage Manager non salva queste righe e per loro non c'è Ripristina. Solo un backup completo le ripristina.",
   purge_turns_on: "La pulizia notturna si attiva: la prossima notte cancella la cronologia più vecchia di {days} giorni.",
+  purge_turns_on_one: "La pulizia notturna si attiva: la prossima notte cancella la cronologia più vecchia di 1 giorno.",
   keep_default_days: "Se lasciato vuoto, vale il predefinito di Home Assistant: {days} giorni.",
   whatif_more: "Con {days} giorni circa {bytes} in più",
   whatif_more_one: "Con 1 giorno circa {bytes} in più",

@@ -1009,6 +1009,7 @@ export const nl = {
   keep_shorter_bytes: "De volgende nachtelijke opschoning van Home Assistant verwijdert dan ongeveer {bytes} geschiedenis.",
   keep_shorter_no_undo: "Home Assistant verwijdert dit zelf: Storage Manager maakt van deze rijen geen back-up en er is geen Ongedaan maken voor. Alleen een volledige back-up brengt ze terug.",
   purge_turns_on: "Nachtelijke opruiming gaat aan: de volgende nacht verwijdert ze geschiedenis ouder dan {days} dagen.",
+  purge_turns_on_one: "Nachtelijke opruiming gaat aan: de volgende nacht verwijdert ze geschiedenis ouder dan 1 dag.",
   keep_default_days: "Leeg gelaten geldt de standaard van Home Assistant: {days} dagen.",
   whatif_more: "Met {days} dagen ongeveer {bytes} meer",
   whatif_more_one: "Met 1 dag ongeveer {bytes} meer",

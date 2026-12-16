@@ -11,7 +11,10 @@ const STATUS_ICONS = {
   info: "mdi:information-outline",
   unknown: "mdi:help-circle-outline",
 };
-const BACKUP_REASONS = ["backup_unavailable", "backup_no_location", "backup_failed", "backup_not_verified"];
+// a step that protects the rows failed: going ahead without it is the person's choice
+const BACKUP_REASONS = [
+  "backup_unavailable", "backup_no_location", "backup_failed", "backup_not_verified", "undo_failed", "backup_without_database",
+];
 // problems first: a warning between ten OK lines is easy to miss
 const STATUS_ORDER = { error: 0, warning: 1, info: 2, unknown: 3, ok: 4 };
 const NEEDS_LOOK = new Set(["error", "warning"]);

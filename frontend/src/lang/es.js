@@ -1009,6 +1009,7 @@ export const es = {
   keep_shorter_bytes: "La próxima limpieza nocturna de Home Assistant eliminará entonces unos {bytes} de historial.",
   keep_shorter_no_undo: "Home Assistant lo elimina por sí mismo: Storage Manager no guarda copia de estas filas y no hay Deshacer para ellas. Solo una copia de seguridad completa las recupera.",
   purge_turns_on: "La limpieza nocturna se activa: la próxima noche borra el historial de más de {days} días.",
+  purge_turns_on_one: "La limpieza nocturna se activa: la próxima noche borra el historial de más de 1 día.",
   keep_default_days: "Si se deja vacío, se aplica el valor predeterminado de Home Assistant: {days} días.",
   whatif_more: "Con {days} días, unos {bytes} más",
   whatif_more_one: "Con 1 día, unos {bytes} más",

@@ -145,6 +145,13 @@ test("the time window's fields use the time zone the panel shows times in", () =
     assert.equal(wallClock(summer), "2026-03-29T03:30");
     assert.equal(fromWallClock("2026-03-29T03:30"), summer);
     assert.ok(Number.isNaN(fromWallClock("")));
+    // a skipped hour goes forward in every zone, a doubled one is the first
+    assert.equal(wallClock(fromWallClock("2026-03-29T02:30")), "2026-03-29T03:30");
+    assert.equal(fromWallClock("2026-10-25T02:30"), Date.UTC(2026, 9, 25, 0, 30) / 1000);
+    setTimeSettings({ time_zone: "server" }, { time_zone: "America/New_York" });
+    assert.equal(wallClock(fromWallClock("2026-03-08T02:30")), "2026-03-08T03:30");
+    assert.equal(fromWallClock("2026-11-01T01:30"), Date.UTC(2026, 10, 1, 5, 30) / 1000);
+    assert.equal(fromWallClock("2026-07-01T12:00"), Date.UTC(2026, 6, 1, 16, 0) / 1000);
   } finally {
     setTimeSettings({}, {});
   }

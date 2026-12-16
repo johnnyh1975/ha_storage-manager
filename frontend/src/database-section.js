@@ -918,9 +918,9 @@ export const DatabaseSection = (Base) =>
     }
 
     _heatLabel(date, hour, start) {
-      // from the moment itself: the same time zone as the result of a
-      // window and every other time in the panel
-      if (start != null) return dayHour(start, this.lang);
+      // in Home Assistant's time zone, like the grid's days and hours
+      // (the server counts them), also when the browser is elsewhere
+      if (start != null) return dayHour(start, this.lang, this.hass?.config?.time_zone || undefined);
       const day = new Intl.DateTimeFormat(this.lang, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
         .format(new Date(`${date}T00:00:00Z`));
       // with AM/PM the language's "{hour} Uhr" pattern does not fit
