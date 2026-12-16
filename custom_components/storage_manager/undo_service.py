@@ -95,17 +95,19 @@ class UndoService:
             return await self._async_export(spec, delete_bytes)
         except undo.UndoError as err:
             _LOGGER.warning("Targeted backup not possible (%s), using the full backup", err)
-        except Exception:
+            cause = str(err)  # why, for the dialog: too_many, no_space, no_room ...
+        except Exception as err:
             _LOGGER.exception("Targeted backup failed, using the full backup")
+            cause = type(err).__name__
         if skip_backup:
             # a run nobody confirms (nightly): it goes ahead without Undo, as documented
             return None
         if not self._c.options[CONF_BACKUP_BEFORE_DELETE]:
             # the preview promised Undo, and no backup is wanted instead: stop
-            raise safety.SafetyError("undo_failed", "")
+            raise safety.SafetyError("undo_failed", cause)
         if not database.in_backup(self._c.hass):
             # a backup of Home Assistant would hold no copy of these rows
-            raise safety.SafetyError("backup_without_database", "")
+            raise safety.SafetyError("backup_without_database", cause)
         self._c.set_busy("safety_backup")
         addon = database.database_addon(self._c.hass)
         backup = await safety.async_recent_backup(self._c.hass, addon=addon)

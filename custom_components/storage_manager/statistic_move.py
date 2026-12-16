@@ -514,7 +514,11 @@ class StatisticMove:
                 undo_info = None
                 if planned:
                     spec = undo.Spec(statistics=sorted({statistic_id, target}))
-                    undo_info = await self._c.undo.async_protect(spec, 0, False, safety_result)
+                    try:
+                        undo_info = await self._c.undo.async_protect(spec, 0, False, safety_result)
+                    except safety.SafetyError as err:
+                        # like a failed safety step: explained, nothing moved
+                        return {**preview, "blocked": err.reason, "detail": err.detail}
                 result: dict[str, Any] = {}
                 # the entry written when the caller is cut short (Home Assistant
                 # stopping): the write may still commit afterwards
@@ -527,7 +531,12 @@ class StatisticMove:
                     for entry in cut:
                         entry["details"]["moved"] = _moved(done)
                         entry["details"]["rows"] = int(done["old"]["rows"])
-                        self._c.store.schedule_save()
+                    if cut:
+                        # saved now: when Home Assistant is stopping, a delayed
+                        # save could come after its final write
+                        self._c.hass.async_create_task(
+                            self._c.store.async_flush(), eager_start=True
+                        )
 
                 def job(instance: Any) -> None:
                     def write(session: Session) -> dict[str, Any]:

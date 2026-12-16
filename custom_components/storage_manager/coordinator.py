@@ -145,6 +145,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._analysis_forced = False
         # no scheduled analysis before this time (after a stop or a failure)
         self._auto_analysis_after = 0.0
+        # set by Stop alone: it holds for the measurement after a change too
+        self._stopped_until = 0.0
         self.busy: str | None = None
         self._analysis_control: database.AnalysisControl | None = None
         self.analysis_progress: dict[str, Any] | None = None
@@ -447,6 +449,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         self.stop_analysis()
         await self.folders.async_close()
+        if self._lock.closed:
+            return  # closed already (an unload tried before)
         if self._lock.locked():
             _LOGGER.info("Waiting for the running change to finish before unloading")
         await self._lock.acquire()
@@ -578,6 +582,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # stopped (too heavy now?): the scheduled start waits a day instead
             # of running again with the next update
             self._auto_analysis_after = time.time() + ANALYSIS_PAUSE_AFTER_STOP
+            self._stopped_until = self._auto_analysis_after
             raise
         except Exception:
             # failing again with every update would read the database each time
@@ -607,21 +612,22 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # wait for it, then measure again (two changes share that run)
             if (running := self._analysis_task) is not None and not running.done():
                 await asyncio.wait({running})
-            if self.analysis_paused():
+            if self.analysis_paused(after_change=True):
                 # stopped (or Home Assistant stopping): a Stop holds for this too
                 return
             await self._async_analysis_quietly()
 
         self.config_entry.async_create_background_task(self.hass, _run(), f"{DOMAIN}_reanalysis")
 
-    def analysis_paused(self) -> bool:
+    def analysis_paused(self, *, after_change: bool = False) -> bool:
         """No analysis on its own now: stopped or failed lately, the database
-        not ready, or Home Assistant stopping. A person can start one any time."""
-        return (
-            time.time() < self._auto_analysis_after
-            or not self.database_ready
-            or self.hass.is_stopping
-        )
+        not ready, or Home Assistant stopping. A person can start one any time.
+
+        After a change only a Stop holds, not a failure: the sizes shown
+        must follow what was deleted.
+        """
+        until = self._stopped_until if after_change else self._auto_analysis_after
+        return time.time() < until or not self.database_ready or self.hass.is_stopping
 
     def schedule_daily_analysis(self) -> None:
         """The analysis at the chosen hour, unless paused."""

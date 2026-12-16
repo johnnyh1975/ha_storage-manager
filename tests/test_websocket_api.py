@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 import pytest
-from sqlalchemy.exc import OperationalError, ProgrammingError
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError, ProgrammingError
 
 from custom_components.storage_manager import database
 from custom_components.storage_manager.const import DOMAIN
@@ -37,6 +37,21 @@ async def test_an_unreachable_database_is_a_short_answer(
     assert not msg["success"]
     assert msg["error"] == {"code": "storage_manager_error", "message": "database_unavailable"}
     debug.assert_called_once()
+
+    # a dropped connection on a server (psycopg, MariaDB) is "away" too
+    for n, away in enumerate(
+        (
+            InterfaceError("SELECT", {}, Exception("connection already closed")),
+            DBAPIError("SELECT", {}, Exception("gone"), connection_invalidated=True),
+        ),
+        start=10,
+    ):
+        with patch.object(database, "async_entity_detail", AsyncMock(side_effect=away)):
+            await client.send_json(
+                {"id": n, "type": f"{DOMAIN}/entity_detail", "entity_id": "sensor.a"}
+            )
+            msg = await client.receive_json()
+        assert msg["error"]["message"] == "database_unavailable", away
 
     # a bad query is a bug, not a database that is away: it is not hidden
     broken = AsyncMock(side_effect=ProgrammingError("SELECT", {}, Exception("no such column")))

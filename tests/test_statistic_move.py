@@ -343,6 +343,23 @@ async def test_blocked(hass: HomeAssistant, new: dict | None, sensor: tuple, rea
     assert len(await _rows(hass, OLD)) == 2
 
 
+async def test_a_move_whose_undo_file_fails_is_explained(hass: HomeAssistant) -> None:
+    """The Undo file cannot be written and no backup may stand in: blocked, nothing moved.
+
+    Before, the error went up as a raw "undo_failed".
+    """
+    entry = await setup_entry(hass, {"targeted_backup": True, "backup_before_delete": False})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(2), 1.0)
+    _sensor(hass)
+    before = await _rows(hass, OLD)
+    with patch.object(undo, "export", side_effect=undo.UndoError("no_space", "")):
+        result = await coordinator.async_move_statistic(OLD, NEW)
+    assert result["blocked"] == "undo_failed"
+    assert result["detail"] == "no_space"
+    assert await _rows(hass, OLD) == before
+
+
 async def test_a_statistic_written_in_the_last_day_waits(hass: HomeAssistant) -> None:
     """A sensor whose integration did not load yet is not taken for gone."""
     entry = await setup_entry(hass)
@@ -490,6 +507,39 @@ async def test_a_move_written_after_its_caller_was_cut_short_is_undone_by_moving
     await async_wait_recording_done(hass)
     assert await _rows(hass, NEW) == before_new
     assert await _rows(hass, OLD) == before_old
+
+
+async def test_a_move_still_running_when_its_caller_was_cut_short_is_noted_once_written(
+    hass: HomeAssistant,
+) -> None:
+    """Cut short before the recorder finished: the entry gets "moved" when it commits.
+
+    Only the recorder thread's call back can say so here; the caller is gone.
+    """
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(2), 1.0)
+    await _import(hass, NEW, range(5, 7), 1.0)
+    _sensor(hass)
+    real = statistic_move.async_run_on_recorder
+    running: list[asyncio.Task] = []
+
+    async def cut_while_running(hass_, job):
+        running.append(asyncio.ensure_future(real(hass_, job)))
+        raise asyncio.CancelledError  # before the recorder is done
+
+    with (
+        patch.object(statistic_move, "async_run_on_recorder", cut_while_running),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await coordinator.async_move_statistic(OLD, NEW)
+    last = coordinator.store.data.history[-1]
+    assert "moved" not in last["details"]
+    with patch.object(coordinator.store, "async_flush", AsyncMock()) as flush:
+        await running[0]
+        await hass.async_block_till_done()
+    assert last["details"]["moved"]["target"] == NEW
+    flush.assert_awaited()
 
 
 async def test_undo_refused_when_the_statistics_changed(hass: HomeAssistant) -> None:

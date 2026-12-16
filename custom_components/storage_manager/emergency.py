@@ -99,8 +99,12 @@ class Emergency:
         analysis = self._c.store.data.analysis or {}
         known = self._c.known_entities()
         # one that recorded lately is not taken for gone: an integration that
-        # retries its setup (a device offline at the start) has no entity now
-        lately = time.time() - ORPHAN_QUIET_HOURS * 3600
+        # retries its setup (a device offline at the start) has no entity now.
+        # Counted back from when the analysis looked, not from now: its
+        # "newest" is only as new as the analysis, which may be a day old
+        measured = analysis.get("generated_at")
+        measured = float(measured) if isinstance(measured, int | float) else time.time()
+        lately = min(measured, time.time()) - ORPHAN_QUIET_HOURS * 3600
 
         def quiet(last: Any) -> bool:
             return not isinstance(last, int | float) or last < lately

@@ -242,6 +242,13 @@ async def test_a_stopped_analysis_is_not_started_again_by_a_change_or_the_hour(
             await running
         await hass.async_block_till_done(wait_background_tasks=True)
     assert len(gate.forced) == 1
+    # after a failure (not a Stop) the measurement after a change still runs
+    coordinator._stopped_until = 0.0
+    coordinator._auto_analysis_after = time.time() + 3600
+    assert coordinator.analysis_paused()
+    assert not coordinator.analysis_paused(after_change=True)
+    coordinator._auto_analysis_after = time.time() + 86400
+    coordinator._stopped_until = coordinator._auto_analysis_after
     with patch.object(coordinator, "async_schedule_analysis") as schedule:
         coordinator.schedule_daily_analysis()
         schedule.assert_not_called()
@@ -639,6 +646,16 @@ async def test_a_change_waiting_at_the_unload_stops_instead_of_hanging(
         assert await integration.async_unload_entry(hass, entry) is False
     async with coordinator.lock:  # the failed unload opened it again
         assert not coordinator.lock.closed
+    failing = AsyncMock(side_effect=RuntimeError("platform"))
+    with (
+        patch.object(hass.config_entries, "async_unload_platforms", failing),
+        pytest.raises(RuntimeError),
+    ):
+        await integration.async_unload_entry(hass, entry)
+    assert not coordinator.lock.closed  # also when the unload raised
+    coordinator.lock.closed = True
+    await coordinator.async_finish_changes()  # closed already: returns at once
+    coordinator.lock.closed = False
 
     with (
         patch.object(coordinator.statistics_age, "status", return_value={"active": True}),

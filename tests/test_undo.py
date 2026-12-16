@@ -388,8 +388,18 @@ async def test_fallback_to_full_backup(hass: HomeAssistant) -> None:
         patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge,
     ):
         result = await coordinator.async_clean(["orphans"], entity_ids=["sensor.gone"])
-    assert result["blocked"]["reason"] == "undo_failed"
+    assert result["blocked"] == {"reason": "undo_failed", "detail": "RuntimeError"}
     purge.assert_not_awaited()
+    # going on without the copy is the person's choice: it deletes without Undo
+    with (
+        patch.object(undo, "export", side_effect=RuntimeError("boom")),
+        patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge,
+    ):
+        result = await coordinator.async_clean(
+            ["orphans"], entity_ids=["sensor.gone"], skip_backup=True
+        )
+    assert result["blocked"] is None
+    purge.assert_awaited()
 
     # a database no backup holds (a server): the fallback would protect nothing
     hass.config_entries.async_update_entry(
@@ -410,7 +420,7 @@ async def test_fallback_to_full_backup(hass: HomeAssistant) -> None:
         plan = await coordinator.async_safety_plan(delete_bytes=10, undo=True)
         result = await coordinator.async_clean(["orphans"], entity_ids=["sensor.gone"])
     assert plan["backup"] == {"action": "undo", "fallback": False}
-    assert result["blocked"]["reason"] == "backup_without_database"
+    assert result["blocked"] == {"reason": "backup_without_database", "detail": "too_large: 1"}
     purge.assert_not_awaited()
     create.assert_not_awaited()
 

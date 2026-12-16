@@ -49,11 +49,11 @@
 - A new undo file never pushes out an earlier change's file inside its 14 days; the full backup protects the new deletion instead.
 - Undo of *Statistics nobody needs* (diagnostic and time sensors) brings the rows back although the sensor compiled again until the restart.
 - **A database a backup does not hold** (MariaDB, MySQL or PostgreSQL outside the MariaDB add-on, also in another container, or a SQLite file outside the configuration folder): a deletion that would rely on the full backup stops and says so, instead of naming a backup that has no copy of the rows. The safety steps in the panel say so before.
-- With *Back up before deleting* off, a deletion whose rows cannot be saved for Undo stops instead of running without any copy.
+- With *Back up before deleting* off, a deletion whose rows cannot be saved for Undo stops instead of running without any copy; the dialog names why and offers to go on without Undo. The same in a statistic move.
 - A statistic move cut short after the recorder wrote it is undone by moving back; one cut short before that offers no Undo (it would put the old hours next to the moved ones).
 - A refused selection (deleted entities while Home Assistant starts) stops before any file is deleted.
 - Disabled dead entities and switched-off statistics are noted as they happen: Undo after a restart enables them again.
-- History of an entity that recorded within the last day is not offered as deleted: an integration that retries its setup has no entity, but is not gone.
+- History of an entity that recorded within the day before the analysis is not offered as deleted: an integration that retries its setup has no entity, but is not gone.
 - The nightly statistics limits and event retention use the rules as they are once it is their turn, not as they were before waiting for a running change.
 - Changing the global retention back to the standard (empty) and switching the nightly cleanup on ask first in the panel: Home Assistant deletes that history itself, without a backup or Undo.
 - An Undo that could not bring back everything says what and why. An undo file of a change already undone makes room for a new one.

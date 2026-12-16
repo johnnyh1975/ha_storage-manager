@@ -26,7 +26,15 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 import probatio as vol
-from sqlalchemy.exc import DisconnectionError, OperationalError
+from sqlalchemy.exc import (
+    DBAPIError,
+    DisconnectionError,
+    InterfaceError,
+    OperationalError,
+    PendingRollbackError,
+    SQLAlchemyError,
+)
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from . import advisor, database, files, include_assistant
 from .const import ALL_TIERS, DOMAIN, RETENTION_TIERS, SIGNAL_UPDATED
@@ -42,6 +50,21 @@ ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
 
 type Msg = dict[str, Any]
 type Command = Callable[[HomeAssistant, StorageCoordinator, Msg], Awaitable[Any]]
+
+
+def _unreachable(err: Exception) -> bool:
+    """Whether a database error means the database is away, not a bad query."""
+    if isinstance(
+        err,
+        OperationalError
+        | DisconnectionError
+        | InterfaceError
+        | PendingRollbackError
+        | PoolTimeoutError,
+    ):
+        return True
+    # a connection the driver found dropped (psycopg "connection already closed")
+    return isinstance(err, DBAPIError) and bool(err.connection_invalidated)
 
 
 def _coordinator(hass: HomeAssistant) -> StorageCoordinator:
@@ -64,10 +87,12 @@ def _wrap(
         except HomeAssistantError as err:
             connection.send_error(msg["id"], "storage_manager_error", str(err))
             return
-        except OperationalError, DisconnectionError:
+        except SQLAlchemyError as err:
             # the database is not reachable now (the recorder starting, a
             # database server restarting): a short answer, not an error log.
             # Other database errors (a bad query) are a bug: logged as such
+            if not _unreachable(err):
+                raise
             _LOGGER.debug("Database not available for %s", msg["type"], exc_info=True)
             connection.send_error(msg["id"], "storage_manager_error", "database_unavailable")
             return

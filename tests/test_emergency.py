@@ -202,9 +202,15 @@ async def test_an_entity_recorded_lately_is_not_taken_for_deleted(hass: HomeAssi
     coordinator = entry.runtime_data
     await _two_orphans(hass, coordinator)
     assert coordinator.orphans()["entities"] == []
-    entities = coordinator.store.data.analysis["entities"]
-    entities["sensor.gone_small"]["newest"] = time.time() - 2 * 86400
+    analysis = coordinator.store.data.analysis
+    analysis["entities"]["sensor.gone_small"]["newest"] = time.time() - 2 * 86400
+    analysis["generated_at"] = time.time()
     assert coordinator.orphans()["entities"] == ["sensor.gone_small"]
+    # an analysis of yesterday saw it write just before: still not gone,
+    # although that last row is now more than a day old
+    analysis["generated_at"] = time.time() - 30 * 3600
+    analysis["entities"]["sensor.gone_small"]["newest"] = time.time() - 31 * 3600
+    assert coordinator.orphans()["entities"] == []
 
 
 async def test_emergency_stops_when_a_purge_outlasts_the_wait(hass: HomeAssistant) -> None:

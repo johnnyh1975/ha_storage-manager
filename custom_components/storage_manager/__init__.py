@@ -226,7 +226,12 @@ async def _async_reload(hass: HomeAssistant, entry: StorageConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> bool:
     """Unload a config entry."""
     await entry.runtime_data.async_finish_changes()
-    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    try:
+        unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    except BaseException:
+        # this instance stays: it may change the database again
+        entry.runtime_data.reopen_changes()
+        raise
     if unloaded:
         await entry.runtime_data.store.async_flush()
         panel.async_unregister(hass)
