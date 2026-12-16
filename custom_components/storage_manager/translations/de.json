@@ -135,7 +135,7 @@
         "step": {
           "init": {
             "title": "Home Assistant neu starten",
-            "description": "Der Recorder liest seine Filter nur beim Start. {count} geänderte Entitäten wirken erst nach einem Neustart."
+            "description": "Der Recorder liest seine Filter nur beim Start. Geänderte Entitäten: {count}. Die Änderungen wirken nach einem Neustart."
           }
         },
         "abort": {

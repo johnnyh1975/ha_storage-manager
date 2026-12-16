@@ -363,3 +363,22 @@ async def test_an_entity_both_excluded_and_tiered_is_saved_whole(hass: HomeAssis
     await coordinator.async_undo(res["undo"]["id"])
     await async_wait_recording_done(hass)
     assert len(await _query(hass, Q_STATES, "sensor.both")) == 3
+
+
+async def test_apply_purges_only_what_the_preview_named(hass: HomeAssistant) -> None:
+    """An entity whose protection changed between preview and yes is not purged at
+    once; its tier is saved and the nightly run follows."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    for value in ("1", "2"):
+        hass.states.async_set("sensor.p", value)
+        hass.states.async_set("sensor.q", value)
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    with patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge:
+        await coordinator.async_apply_recorder_changes(
+            retention={"sensor.p": "drop", "sensor.q": "drop"}, expect=["sensor.p"]
+        )
+    purged = {e for call in purge.await_args_list for e in call.args[1]}
+    assert purged == {"sensor.p"}
+    assert coordinator.retention.tier_of("sensor.q") == "drop"

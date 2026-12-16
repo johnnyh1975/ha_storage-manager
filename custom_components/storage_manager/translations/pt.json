@@ -135,7 +135,7 @@
         "step": {
           "init": {
             "title": "Reiniciar o Home Assistant",
-            "description": "O recorder só lê os seus filtros no arranque. {count} entidades alteradas têm efeito após um reinício."
+            "description": "O recorder só lê os seus filtros no arranque. Entidades alteradas: {count}. As alterações têm efeito após um reinício."
           }
         },
         "abort": {

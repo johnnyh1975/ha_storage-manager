@@ -837,3 +837,35 @@ def test_known_errors_become_sentences() -> None:
     assert err.value.translation_key == "recorder_stopped"
     with pytest.raises(RuntimeError), errors.for_people():
         raise RuntimeError("something else")
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_start_sweep_waits_for_the_database(hass: HomeAssistant) -> None:
+    """Without a database connection the start skips the sweep."""
+    from custom_components.storage_manager.coordinator import StorageCoordinator
+
+    sweep = AsyncMock()
+    with (
+        patch.object(StorageCoordinator, "async_start_database", AsyncMock()),
+        patch.object(StorageCoordinator, "async_sweep_statistics_off", sweep),
+    ):
+        entry = await setup_entry(hass)
+        await hass.async_block_till_done()
+    sweep.assert_not_awaited()  # database_ready stayed False
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_failing_start_sweep_is_logged(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A failing sweep at the start is logged, not an unhandled error in a background task."""
+    from custom_components.storage_manager.coordinator import StorageCoordinator
+
+    failing = AsyncMock(side_effect=RuntimeError("sweep"))
+    with patch.object(StorageCoordinator, "async_sweep_statistics_off", failing):
+        entry = await setup_entry(hass)
+        await hass.async_block_till_done()
+    failing.assert_awaited()
+    assert "Clearing switched-off statistics failed" in caplog.text
+    assert await hass.config_entries.async_unload(entry.entry_id)

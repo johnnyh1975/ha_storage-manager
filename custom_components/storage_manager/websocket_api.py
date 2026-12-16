@@ -263,6 +263,7 @@ async def _apply(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
         excluded=msg.get("excluded") or {},
         purge_now=msg.get("purge_now", True),
         skip_backup=msg.get("skip_backup", False),
+        expect=msg.get("expect"),
     )
 
 
@@ -475,6 +476,8 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Optional("excluded"): {ENTITY_ID: bool},
             vol.Optional("purge_now", default=True): bool,
             vol.Optional("skip_backup", default=False): bool,
+            # the entities the confirmed preview named: no other is purged at once
+            vol.Optional("expect"): [ENTITY_ID],
         },
         _apply,
     )

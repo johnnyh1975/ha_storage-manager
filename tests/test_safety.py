@@ -240,6 +240,21 @@ async def test_recent_backup(hass: HomeAssistant) -> None:
     assert recent["created"] is False
 
 
+@pytest.mark.parametrize(
+    ("age", "reused"),
+    [(timedelta(minutes=9), True), (timedelta(minutes=11), False), (timedelta(hours=1), False)],
+)
+async def test_only_a_backup_of_minutes_ago_stands_in(
+    hass: HomeAssistant, age: timedelta, reused: bool
+) -> None:
+    """A backup older than ten minutes misses rows written since: a new one is made.
+    (Before: up to six hours old was reused.)"""
+    manager = _Manager([_backup("only", age=age)])
+    with patch.object(safety.backup_mod, "backup_manager", return_value=manager):
+        recent = await safety.async_recent_backup(hass)
+    assert (recent is not None) is reused
+
+
 async def test_create_backup(hass: HomeAssistant) -> None:
     """The backup includes HA and the database and is verified afterwards."""
     with (

@@ -205,6 +205,27 @@ async def test_emergency_refuses_a_database_server_and_recorded_events(hass: Hom
     ):
         await coordinator.async_clean(["events"], event_types=["noisy_event"], emergency=True)
     delete.assert_awaited_once()
+    # the free space is read before the events too: below the floor they wait
+    delete.reset_mock()
+    free = {"mb": 300}
+
+    async def purge(_hass, _ids, _keep):
+        free["mb"] = 10  # the entities used up the room
+
+    await _two_orphans(hass, coordinator)
+    with (
+        patch.object(disk_mod, "local_disk_usage", side_effect=lambda _p: _free(free["mb"])),
+        patch.object(database, "async_purge_entities", AsyncMock(side_effect=purge)),
+        patch.object(database, "async_delete_events", delete),
+    ):
+        result = await coordinator.async_clean(
+            ["orphans", "events"],
+            entity_ids=["sensor.gone_big"],
+            event_types=["noisy_event"],
+            emergency=True,
+        )
+    delete.assert_not_awaited()
+    assert "stopped: too little free space for the next step" in result["errors"]
 
 
 @pytest.mark.orphan_quiet_day

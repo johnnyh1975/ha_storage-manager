@@ -187,3 +187,59 @@ def test_the_activity_shows_an_entry_once_after_a_restart() -> None:
     data = ManagerData.from_dict({"history": [dict(entry)], "undo_meta": {"u1": dict(entry)}})
     store = SimpleNamespace(data=data)
     assert len(ManagerStore.recent(store, 20, ["u1"])) == 1  # type: ignore[arg-type]
+
+
+async def test_the_way_back_of_a_change_is_on_disk_at_once(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The entry with an Undo file is written without the ten-second delay: the
+    running note is already cleared, a crash then would hide the Undo."""
+    from homeassistant.util import dt as util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    store = ManagerStore(hass)
+    await store.async_load()
+    store.log("cleanup", 10, {"undo": {"id": "u1"}})
+    async_fire_time_changed(hass, util.utcnow())
+    await hass.async_block_till_done()
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert "u1" in saved["undo_meta"]
+
+
+async def test_a_closed_store_writes_nothing(hass: HomeAssistant, hass_storage) -> None:
+    """After the unload a late change of the old instance must not overwrite
+    what the instance after a reload saved."""
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    old = ManagerStore(hass)
+    await old.async_load()
+    await old.async_close()
+    new = ManagerStore(hass)
+    await new.async_load()
+    new.data.retention = {"sensor.a": "1"}
+    await new.async_save()
+    old.log("statistics_on", 0, {"undo": {"id": "late"}})
+    old.schedule_save()
+    await old.async_save()
+    await hass.async_block_till_done()
+    assert hass_storage[STORAGE_KEY]["data"]["retention"] == {"sensor.a": "1"}
+    old.reopen()  # a failed unload: it saves again
+    await old.async_save()
+    assert hass_storage[STORAGE_KEY]["data"]["retention"] == {}
+
+
+def test_a_hand_edited_store_with_wrong_list_items_loads() -> None:
+    """Samples or history entries of the wrong type are left out, not a failed setup."""
+    data = ManagerData.from_dict(
+        {
+            "samples": [[1, 2, 3], 5, "x"],
+            "history": [{"action": "cleanup"}, "text", 3],
+            "db_samples": [[1, 2, 3], None],
+        }
+    )
+    assert data.samples == [[1, 2, 3]]
+    assert data.history == [{"action": "cleanup"}]
+    assert data.db_samples == [[1, 2, 3]]
+    assert ManagerData.from_dict({"samples": 7, "history": "x"}).history == []

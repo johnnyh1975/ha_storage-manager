@@ -1111,3 +1111,43 @@ async def test_undo_of_a_switched_off_statistic_that_is_compiled_again(
     # the old rows only: in the last minutes of an hour the compile above
     # also writes the hour that ends (this made the test fail at :55-:59)
     assert await _stat_count(hass, sid, before=dt_util.utcnow().timestamp() - 86400) == 24
+
+
+async def test_undo_waits_for_a_purge_still_running(hass: HomeAssistant) -> None:
+    """A purge that outlasted its wait re-queues itself with the old cut-off: Undo
+    first lets it finish, so the rows it puts back stay (before, all were lost)."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    for i in range(600):
+        hass.states.async_set("sensor.noisy", str(i))
+    await async_wait_recording_done(hass)
+    before = len(await _query(hass, Q_STATES, "sensor.noisy"))
+    await coordinator.async_run_analysis()
+    # many small purge batches, as on a large database, and no wait for them
+    get_instance(hass).max_bind_vars = 20
+    with patch.object(database, "PURGE_WAIT_TIMEOUT", 0):
+        result = await coordinator.async_apply_recorder_changes(retention={"sensor.noisy": "drop"})
+    assert result.get("rows_left")
+    await coordinator.async_undo(result["undo"]["id"])
+    await database.async_wait_idle(hass)
+    await async_wait_recording_done(hass)
+    assert len(await _query(hass, Q_STATES, "sensor.noisy")) == before
+
+
+async def test_undo_refuses_while_the_recorder_stays_busy(hass: HomeAssistant) -> None:
+    """When the purge does not end in time, Undo changes nothing and says why."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    for i in range(5):
+        hass.states.async_set("sensor.noisy", str(i))
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    result = await coordinator.async_apply_recorder_changes(retention={"sensor.noisy": "drop"})
+    undo_id = result["undo"]["id"]
+    with (
+        patch.object(database, "async_wait_idle", AsyncMock(return_value=False)),
+        pytest.raises(HomeAssistantError, match="undo_purge_running"),
+    ):
+        await coordinator.async_undo(undo_id)
+    assert coordinator.store.data.running is None
+    assert not coordinator.undo.entry(undo_id)["details"].get("undone")

@@ -53,8 +53,13 @@ class Retention:
         skip_backup: bool = False,
         log_action: str = "recorder_changes",
         log_details: dict[str, Any] | None = None,
+        expect: list[str] | None = None,
     ) -> dict[str, Any]:
         """Apply a draft from the panel or an action call.
+
+        ``expect``: the entities the confirmed preview named. Only those are
+        purged at once; one whose protection changed since follows with the
+        nightly run, like a rule per device or integration.
 
         What an entity keeps less of afterwards (its own tier, an exclusion,
         or a rule it falls back to) is deleted right away, after the safety
@@ -94,6 +99,13 @@ class Retention:
         by_tier: dict[int, list[str]] = {}
         if purge_now:
             by_tier = await self._shortened(retention, excluded)
+            if expect is not None:
+                named = set(expect)
+                by_tier = {
+                    days: kept
+                    for days, ids in by_tier.items()
+                    if (kept := [e for e in ids if e in named])
+                }
         purged = {e for ids in by_tier.values() for e in ids}
         purge = await self.async_purge_now(
             by_tier,

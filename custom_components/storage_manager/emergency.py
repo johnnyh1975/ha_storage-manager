@@ -189,9 +189,10 @@ class Emergency:
         }
 
     def events_selection(self, event_types: list[str] | None) -> list[dict[str, Any]]:
-        """Event types to delete: the given ones, else every excluded type."""
+        """Event types to delete: every excluded type for None, the given ones otherwise
+        (an empty list names none)."""
         events = [e for e in self.events_overview() if e["deletable"]]
-        if event_types:
+        if event_types is not None:
             wanted = set(event_types)
             return [e for e in events if e["event_type"] in wanted]
         return [e for e in events if e["excluded"]]

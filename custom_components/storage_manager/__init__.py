@@ -182,13 +182,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
                 await step()
             except Exception:  # noqa: BLE001 - logged, the next step still runs
                 _LOGGER.warning("Daily step %s failed", step.__name__, exc_info=True)
-        if coordinator.options[CONF_NIGHTLY_RUN]:
+        # a reload meanwhile closed this instance: the new one runs tomorrow
+        if coordinator.options[CONF_NIGHTLY_RUN] and not coordinator.lock.closed:
             await coordinator.async_nightly("schedule")
 
     async def _database() -> None:
         await coordinator.async_start_database()
+        if not coordinator.database_ready:
+            return  # no connection: the daily step sweeps once there is one
         # statistics switched off before the restart: clear what was compiled since
-        await coordinator.async_sweep_statistics_off()
+        try:
+            await coordinator.async_sweep_statistics_off()
+        except Exception:  # noqa: BLE001 - logged; the daily step tries again
+            _LOGGER.warning("Clearing switched-off statistics failed", exc_info=True)
 
     async def _started(_hass: HomeAssistant) -> None:
         coordinator.mark_started()
@@ -248,7 +254,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
         entry.runtime_data.reopen_changes()
         raise
     if unloaded:
-        await entry.runtime_data.store.async_flush()
+        # written now, and no later write of this instance overwrites what
+        # the instance after a reload saves
+        await entry.runtime_data.store.async_close()
         panel.async_unregister(hass)
     else:
         entry.runtime_data.reopen_changes()

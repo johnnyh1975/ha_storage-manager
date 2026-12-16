@@ -157,7 +157,8 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
         assert ids["free"] in coordinator.store.data.disabled_dead
 
         with (
-            patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge,
+            # the recorder's purge outlasts the wait: five rows still to go
+            patch.object(database, "async_purge_entities", AsyncMock(return_value=5)) as purge,
             patch.object(database, "async_clear_statistics", AsyncMock()) as clear,
             patch.object(database, "async_wait_idle", AsyncMock(return_value=True)),
             # the purge is mocked, so the rows are still there: the analysis
@@ -169,6 +170,7 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
         reanalysis.assert_called_once()
         assert result["blocked"] is None
         assert result["results"]["dead"] == 5700
+        assert result["errors"] == ["purge still running: 5 rows left"]
         purge.assert_awaited_once_with(hass, [ids["old"]], 0)
         clear.assert_awaited_once_with(hass, [ids["old"]])
         assert reg.async_get(ids["old"]).disabled_by is er.RegistryEntryDisabler.USER

@@ -153,13 +153,24 @@ class ManagerData:
             },
             settings=dict(_mapping(data.get("settings"))),
             package_written=dict(_mapping(data.get("package_written"))),
-            samples=[list(s) for s in data.get("samples") or [] if len(s) == 3],
-            history=list(data.get("history") or [])[-HISTORY_MAX:],
+            # a hand-edited file: what is not a sample or an entry is left out
+            samples=[
+                list(s)
+                for s in _sequence(data.get("samples"))
+                if isinstance(s, (list, tuple)) and len(s) == 3
+            ],
+            history=[h for h in _sequence(data.get("history")) if isinstance(h, dict)][
+                -HISTORY_MAX:
+            ],
             freed_total=int(data.get("freed_total") or 0),
             analysis=data.get("analysis"),
             migrated_from=list(data.get("migrated_from") or []),
             dismissed={str(k): str(v) for k, v in _mapping(data.get("dismissed")).items()},
-            db_samples=[list(x) for x in data.get("db_samples") or [] if len(x) in (3, 4)],
+            db_samples=[
+                list(x)
+                for x in _sequence(data.get("db_samples"))
+                if isinstance(x, (list, tuple)) and len(x) in (3, 4)
+            ],
             integrity=data.get("integrity"),
             attestations={str(k): str(v) for k, v in _mapping(data.get("attestations")).items()},
             event_retention={
@@ -319,6 +330,9 @@ class ManagerStore:
             hass, STORAGE_VERSION, ANALYSIS_KEY, private=True
         )
         self._analysis_due: float | None = None
+        # set by the flush at unload: a late write of this instance would
+        # overwrite what the instance after a reload saved
+        self._closed = False
         self.data = ManagerData()
 
     async def async_load(self) -> ManagerData:
@@ -340,6 +354,8 @@ class ManagerStore:
 
     def schedule_save(self) -> None:
         """Save soon (coalesces bursts of changes)."""
+        if self._closed:
+            return
         self._store.async_delay_save(self._main, SAVE_DELAY)
         # a new call would push the delayed write back again and again
         now = time.monotonic()
@@ -349,6 +365,8 @@ class ManagerStore:
 
     async def async_save(self) -> None:
         """Save the small part now."""
+        if self._closed:
+            return
         await self._store.async_save(self._main())
 
     async def async_flush(self) -> None:
@@ -359,6 +377,15 @@ class ManagerStore:
         """
         await self._store.async_save(self._main())
         await self._analysis_store.async_save(self._analysis())
+
+    async def async_close(self) -> None:
+        """Write both files and take no more writes (unload)."""
+        await self.async_flush()
+        self._closed = True
+
+    def reopen(self) -> None:
+        """The unload failed: this instance goes on and saves again."""
+        self._closed = False
 
     async def async_remove(self) -> None:
         """Delete both files (the integration is removed)."""
@@ -484,4 +511,10 @@ class ManagerStore:
             self.data.change_backups[backup] = now
         self.data.history = self.data.history[-HISTORY_MAX:]
         self.data.freed_total += int(max(freed, 0))
-        self.schedule_save()
+        if (isinstance(undo_info, dict) and undo_info.get("id")) or backup:
+            # the way back of a change that just ended: on disk at once, not
+            # ten seconds later (its running note is already cleared)
+            if not self._closed:
+                self._store.async_delay_save(self._main, 0)
+        else:
+            self.schedule_save()

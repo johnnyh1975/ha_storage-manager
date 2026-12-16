@@ -170,9 +170,9 @@ class UnusedStatistics:
         return self._unused
 
     async def async_unused_selection(self, statistic_ids: list[str] | None) -> list[dict[str, Any]]:
-        """Unused statistics, limited to the given ids when there are any."""
+        """Unused statistics: all for None, the given ids otherwise (an empty list names none)."""
         items: list[dict[str, Any]] = (await self.async_unused_statistics())["items"]
-        if statistic_ids:
+        if statistic_ids is not None:
             wanted = set(statistic_ids)
             items = [i for i in items if i["statistic_id"] in wanted]
         if not self._c.packages.available:

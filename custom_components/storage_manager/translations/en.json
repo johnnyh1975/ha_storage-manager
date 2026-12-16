@@ -135,7 +135,7 @@
         "step": {
           "init": {
             "title": "Restart Home Assistant",
-            "description": "The recorder reads its filters only at startup. {count} changed entities take effect after a restart."
+            "description": "The recorder reads its filters only at startup. Changed entities: {count}. The changes take effect after a restart."
           }
         },
         "abort": {

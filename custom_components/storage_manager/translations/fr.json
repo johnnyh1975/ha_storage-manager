@@ -135,7 +135,7 @@
         "step": {
           "init": {
             "title": "Redémarrer Home Assistant",
-            "description": "Le recorder ne lit ses filtres qu'au démarrage. {count} entités modifiées prennent effet après un redémarrage."
+            "description": "Le recorder ne lit ses filtres qu'au démarrage. Entités modifiées : {count}. Les changements prennent effet après un redémarrage."
           }
         },
         "abort": {

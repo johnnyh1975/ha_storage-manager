@@ -59,6 +59,7 @@
     },
     "storage_manager/apply": {
       "excluded": "optional",
+      "expect": "optional",
       "purge_now": "optional",
       "request_id": "optional",
       "retention": "optional",

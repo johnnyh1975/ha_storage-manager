@@ -135,7 +135,7 @@
         "step": {
           "init": {
             "title": "Riavvia Home Assistant",
-            "description": "Il recorder legge i suoi filtri solo all'avvio. {count} entità modificate hanno effetto dopo un riavvio."
+            "description": "Il recorder legge i suoi filtri solo all'avvio. Entità modificate: {count}. Le modifiche valgono dopo un riavvio."
           }
         },
         "abort": {

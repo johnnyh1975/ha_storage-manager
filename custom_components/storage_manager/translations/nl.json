@@ -135,7 +135,7 @@
         "step": {
           "init": {
             "title": "Home Assistant herstarten",
-            "description": "De recorder leest zijn filters alleen bij het opstarten. {count} gewijzigde entiteiten werken na een herstart."
+            "description": "De recorder leest zijn filters alleen bij het opstarten. Gewijzigde entiteiten: {count}. De wijzigingen werken na een herstart."
           }
         },
         "abort": {

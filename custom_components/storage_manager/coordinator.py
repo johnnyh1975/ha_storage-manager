@@ -141,6 +141,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # database), and a setup that waits on it is cancelled by Home
         # Assistant's bootstrap after 300 seconds.
         self.database_ready = False
+        # a failing background analysis is logged as a warning once
+        self._analysis_warned = False
         self.analysis_running = False
         # the analysis runs as a task of its own; who asks meanwhile joins it
         self._analysis_task: asyncio.Task[dict[str, Any]] | None = None
@@ -433,7 +435,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except database.AnalysisCancelled:
             _LOGGER.debug("Background analysis stopped")
         except Exception as err:  # noqa: BLE001 - e.g. recorder shutting down
-            _LOGGER.debug("Background analysis failed: %s", err)
+            if self.hass.is_stopping or not self.database_ready:
+                _LOGGER.debug("Background analysis failed: %s", err)
+            elif not self._analysis_warned:
+                # a real fault (a query, not an away database) shows once in the log;
+                # the analysis tries again every hour, the panel keeps the last sizes
+                self._analysis_warned = True
+                _LOGGER.warning("Background analysis failed: %s", err, exc_info=True)
+            else:
+                _LOGGER.debug("Background analysis failed again: %s", err)
 
     def stop_analysis(self) -> bool:
         """Ask a running analysis to stop after the current chunk."""
@@ -457,13 +467,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return  # closed already (an unload tried before)
         if self._lock.locked():
             _LOGGER.info("Waiting for the running change to finish before unloading")
-        await self._lock.acquire()
-        self._lock.closed = True
-        self._lock.release()
+        await self._lock.async_close()
 
     def reopen_changes(self) -> None:
         """The unload failed: this instance stays and may change the database again."""
-        self._lock.closed = False
+        self._lock.reopen()
         self.folders.reopen()
 
     async def async_shutdown(self) -> None:
@@ -681,25 +689,29 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             entities = await self.async_run_retention(include_drop=False, include_daily=True)
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            _LOGGER.warning("Nightly retention run failed: %s", err)
-            errors.append(f"retention: {err}")
+            if not self._lock.closed:  # a reload meanwhile stopped it: no failure
+                _LOGGER.warning("Nightly retention run failed: %s", err)
+                errors.append(f"retention: {err}")
         try:
             statistics_rows = await self.async_run_statistics_age()
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            _LOGGER.warning("Nightly statistics run failed: %s", err)
-            errors.append(f"statistics: {err}")
+            if not self._lock.closed:  # a reload meanwhile stopped it: no failure
+                _LOGGER.warning("Nightly statistics run failed: %s", err)
+                errors.append(f"statistics: {err}")
         event_rows = 0
         try:
             event_rows = await self.event_retention.async_run()
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            _LOGGER.warning("Nightly event retention failed: %s", err)
-            errors.append(f"events: {err}")
+            if not self._lock.closed:  # a reload meanwhile stopped it: no failure
+                _LOGGER.warning("Nightly event retention failed: %s", err)
+                errors.append(f"events: {err}")
         backups = 0
         try:
             backups = await self.thinning.async_run(errors)
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            _LOGGER.warning("Nightly backup thinning failed: %s", err)
-            errors.append(f"backups: {err}")
+            if not self._lock.closed:  # a reload meanwhile stopped it: no failure
+                _LOGGER.warning("Nightly backup thinning failed: %s", err)
+                errors.append(f"backups: {err}")
         summary = {
             "trigger": trigger,
             "entities": entities,
@@ -709,6 +721,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "seconds": round(time.time() - started, 1),
             "errors": errors,
         }
+        if self._lock.closed:
+            # cut short by a reload: the next instance runs tomorrow
+            summary["interrupted"] = True
         self.hass.bus.async_fire(EVENT_NIGHTLY_RUN, summary)
         return summary
 
@@ -1201,6 +1216,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         skip_backup: bool = False,
         log_action: str = "recorder_changes",
         log_details: dict[str, Any] | None = None,
+        expect: list[str] | None = None,
     ) -> dict[str, Any]:
         """Apply a draft from the panel or an action call."""
         return await self.retention.async_apply_recorder_changes(
@@ -1210,6 +1226,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             skip_backup=skip_backup,
             log_action=log_action,
             log_details=log_details,
+            expect=expect,
         )
 
     async def async_apply_preview(

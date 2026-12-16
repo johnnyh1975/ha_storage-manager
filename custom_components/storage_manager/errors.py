@@ -64,11 +64,29 @@ class ClosingLock(asyncio.Lock):
     """
 
     closed = False
+    # the unload is waiting for the lock: changes queued before it stop too
+    # (an asyncio lock serves its waiters in order, so they would come first)
+    closing = False
 
     async def acquire(self) -> Literal[True]:
-        """Take the lock, or stop when it was closed while waiting."""
+        """Take the lock, or stop when it was closed (or is closing) while waiting."""
         await super().acquire()
-        if self.closed:
+        if self.closed or self.closing:
             self.release()
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
         return True
+
+    async def async_close(self) -> None:
+        """Wait for the running change, then close: no change starts any more."""
+        self.closing = True
+        try:
+            await super().acquire()
+            self.closed = True
+            self.release()
+        finally:
+            self.closing = False
+
+    def reopen(self) -> None:
+        """A failed unload: changes may run again."""
+        self.closed = False
+        self.closing = False

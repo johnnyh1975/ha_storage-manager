@@ -22,6 +22,9 @@ from .recorder_tasks import async_run_on_recorder
 from .statistic_move import ACTION as ACTION_MOVED
 from .targets import UNDO_SPACE_MARGIN
 
+# how long Undo waits for a purge of the recorder still running (seconds)
+UNDO_PURGE_WAIT = 300
+
 if TYPE_CHECKING:
     from .cleanup import Selection
     from .coordinator import StorageCoordinator
@@ -306,6 +309,12 @@ class UndoService:
             undo.reset_caches(instance)
 
         async with self._c.lock:
+            # a purge that outlasted its wait goes on in batches that re-queue
+            # themselves with the old cut-off: rows put back now would be
+            # deleted again (and rows not purged yet skipped as "already
+            # there"). Undo waits for it, or refuses and changes nothing.
+            if not await database.async_wait_idle(self._c.hass, UNDO_PURGE_WAIT):
+                raise HomeAssistantError("undo_purge_running")
             self._c.set_busy("undo")
             await self._c.store.async_mark_running("undo", {"undo_id": undo_id})
             try:

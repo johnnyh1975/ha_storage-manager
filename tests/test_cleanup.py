@@ -675,14 +675,18 @@ async def test_outdated_rows_kept_by_a_switched_off_purge_get_a_backup(
     """
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    with patch.object(database_mod, "purges_nightly", return_value=False):
-        plan = await coordinator.async_safety_plan(
-            delete_bytes=10,
-            backup_needed=needs_backup(["purge"], purges_nightly=database_mod.purges_nightly(hass)),
-        )
-        preview = await coordinator.async_preview(["purge"])
-    assert plan["backup"]["action"] != "not_needed"
-    assert preview["safety"]["backup"]["action"] != "not_needed"
+    # the run itself asks the safety chain for the backup, not only the preview
+    chain = AsyncMock(side_effect=safety.SafetyError("no_space"))
+    for nightly, needed in ((False, True), (True, False)):
+        with (
+            patch.object(database_mod, "purges_nightly", return_value=nightly),
+            patch.object(coordinator, "async_safety", chain),
+        ):
+            preview = await coordinator.async_preview(["purge"])
+            result = await coordinator.async_clean(["purge"])
+        assert (preview["safety"]["backup"]["action"] != "not_needed") is needed
+        assert result["blocked"]["reason"] == "no_space"
+        assert chain.await_args.kwargs["backup_needed"] is needed
 
 
 async def test_events_written_during_the_cleanup_stay(hass: HomeAssistant) -> None:
@@ -793,8 +797,10 @@ async def test_what_was_disabled_or_switched_off_is_in_the_entry_at_once(
     sel.dead = [{"entity_id": "sensor.dead_a", "bytes": 10}]
     sel.unused = [{"statistic_id": "sensor.rssi", "kind": "noise", "bytes": 5}]
     deleted: dict = {}
+    reached = asyncio.Event()
 
     async def hang(*_args, **_kwargs) -> None:
+        reached.set()  # the deletion itself began: cut short there, not in the flush before
         await asyncio.Event().wait()
 
     with (
@@ -807,11 +813,14 @@ async def test_what_was_disabled_or_switched_off_is_in_the_entry_at_once(
             service._clean_dead(sel, {}, deleted),
             service._clean_unused_statistics(sel, {}, deleted, []),
         ):  # noqa: SLF001
+            reached.clear()
             task = asyncio.ensure_future(step)
-            await asyncio.sleep(0)
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
+            try:
+                await asyncio.wait_for(reached.wait(), 10)
+            finally:
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
     assert deleted["dead"] == ["sensor.dead_a"]
     assert deleted["statistics_off"] == ["sensor.rssi"]
 
@@ -843,12 +852,15 @@ async def test_a_cleanup_cut_short_after_disabling_logs_what_it_disabled(
         patch.object(database, "async_purge_entities", hang),
     ):
         run = asyncio.ensure_future(coordinator.async_clean(["dead"], entity_ids=["sensor.dead_a"]))
-        await purging.wait()
-        assert coordinator.store.data.running["details"]["deleted"]["dead"] == ["sensor.dead_a"]
-        flush.assert_awaited()  # written before the purge began
-        run.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await run
+        try:
+            await purging.wait()
+            assert coordinator.store.data.running["details"]["deleted"]["dead"] == ["sensor.dead_a"]
+            flush.assert_awaited()  # written before the purge began
+        finally:
+            # a failed check must not leave the run waiting for ever (a hanging CI job)
+            run.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await run
     last = coordinator.store.data.history[-1]
     assert last["details"]["deleted"]["dead"] == ["sensor.dead_a"]
 
@@ -891,3 +903,20 @@ async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
         await coordinator.async_clean(["backups", "files"], plan_id=plan_id)
     assert [p["backup_id"] for p in rotation.await_args.args[1]] == ["a"]
     assert [c.args[1] for c in hog.await_args_list] == ["tts_cache"]
+
+
+async def test_an_empty_list_selects_no_statistics_and_no_events(hass: HomeAssistant) -> None:
+    """Like every other target: a raw call with [] names nothing (before: every
+    unused statistic, every excluded event type)."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    items = [{"statistic_id": "sensor.u", "kind": "stale", "bytes": 1}]
+    with patch.object(
+        coordinator.unused, "async_unused_statistics", AsyncMock(return_value={"items": items})
+    ):
+        assert await coordinator.async_unused_selection([]) == []
+        assert await coordinator.async_unused_selection(None) == items
+    events = [{"event_type": "e", "deletable": True, "excluded": True}]
+    with patch.object(coordinator.emergency, "events_overview", return_value=events):
+        assert coordinator.events_selection([]) == []
+        assert coordinator.events_selection(None) == events

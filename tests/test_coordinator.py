@@ -678,3 +678,63 @@ async def test_a_change_waiting_at_the_unload_stops_instead_of_hanging(
     assert err.value.translation_key == "not_loaded"
     coordinator.reopen_changes()
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_change_queued_before_the_unload_stops_too(hass: HomeAssistant) -> None:
+    """An asyncio lock serves its waiters in order: a change queued before the
+    unload would run in full first (a purge can wait 30 minutes). It stops."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    ran = []
+
+    async def change() -> None:
+        async with coordinator.lock:
+            ran.append(True)
+
+    await coordinator.lock.acquire()  # a change runs
+    queued = asyncio.ensure_future(change())  # queued before the unload
+    for _ in range(3):
+        await asyncio.sleep(0)
+    unloading = asyncio.ensure_future(coordinator.async_finish_changes())
+    for _ in range(3):
+        await asyncio.sleep(0)
+    coordinator.lock.release()
+    await unloading
+    with pytest.raises(HomeAssistantError):
+        await queued
+    assert ran == []
+    assert coordinator.lock.closed and not coordinator.lock.closing
+    coordinator.reopen_changes()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_nightly_run_cut_by_a_reload_reports_no_failures(hass: HomeAssistant) -> None:
+    """The steps after the unload closed the lock stop with "not loaded": that is
+    no failure, so the event says interrupted instead of listing errors."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    fired = []
+    hass.bus.async_listen("storage_manager_nightly_run", lambda e: fired.append(e.data))
+    await coordinator.async_finish_changes()  # the unload of a reload
+    summary = await coordinator.async_nightly("schedule")
+    await hass.async_block_till_done()
+    assert summary["errors"] == []
+    assert summary["interrupted"] is True
+    assert fired[0]["interrupted"] is True
+    coordinator.reopen_changes()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_failing_background_analysis_is_logged_once(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A real fault in the analysis shows in the log once (before: debug only)."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.database_ready = True
+    with patch.object(
+        coordinator, "async_run_analysis", AsyncMock(side_effect=ValueError("bad query"))
+    ):
+        await coordinator._async_analysis_quietly()
+        await coordinator._async_analysis_quietly()
+    assert caplog.text.count("Background analysis failed: bad query") == 1
