@@ -167,6 +167,10 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
     # after the restart the state has no state_class: leftovers are cleared
     hass.states.async_set("sensor.kitchen_rssi", "1", {})
     with patch.object(database, "async_clear_statistics", AsyncMock()) as clear:
+        # not while a change runs: an Undo may be putting such rows back
+        async with coordinator.lock:
+            assert await coordinator.async_sweep_statistics_off() == []
+        clear.assert_not_called()
         assert await coordinator.async_sweep_statistics_off() == ["sensor.kitchen_rssi"]
     clear.assert_called_once()
     hass.states.async_set("sensor.kitchen_rssi", "1", {"state_class": "measurement"})
@@ -215,6 +219,38 @@ def test_statistics_noise_is_strict() -> None:
     assert advisor.statistics_noise(signal) == "noise"
     clock = _facts("sensor.time", state_class="measurement", platform="time_date")
     assert advisor.statistics_noise(clock) == "time"
+
+
+async def test_statistics_the_energy_dashboard_shows_are_not_unused(hass: HomeAssistant) -> None:
+    """A disabled meter or a former provider's import still on the Energy dashboard stays.
+
+    Before, only excluded and noise statistics were checked for use: these
+    two were offered as unused, also to the cleanup action.
+    """
+    coordinator = (await setup_entry(hass)).runtime_data
+    reg = er.async_get(hass)
+    old = reg.async_get_or_create("sensor", "t", "m", suggested_object_id="old_meter")
+    reg.async_update_entity(old.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+    gone = reg.async_get_or_create("sensor", "t", "n", suggested_object_id="old_plug")
+    reg.async_update_entity(gone.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+    now = time.time()
+    stale = now - 400 * 86400
+    coordinator.store.data.analysis = {
+        "generated_at": now,
+        "entities": {},
+        "statistics": {
+            old.entity_id: {"source": "recorder", "rows": 9, "est_bytes": 1000, "last": stale},
+            gone.entity_id: {"source": "recorder", "rows": 9, "est_bytes": 1000, "last": stale},
+            "tibber:consumption": {"source": "tibber", "rows": 9, "est_bytes": 1000, "last": stale},
+        },
+    }
+    used = {
+        old.entity_id: EntityUsage(energy=True),
+        "tibber:consumption": EntityUsage(energy=True),
+    }
+    with patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=used)):
+        unused = await coordinator.async_unused_statistics()
+    assert [i["statistic_id"] for i in unused["items"]] == [gone.entity_id]
 
 
 async def test_unused_statistics_of_excluded(hass: HomeAssistant) -> None:

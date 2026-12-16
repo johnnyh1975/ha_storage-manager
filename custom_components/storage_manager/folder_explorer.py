@@ -126,6 +126,16 @@ class FolderExplorer:
         if self._store is not None:  # set by the load before every change
             self._store.async_delay_save(lambda: {"scans": self._kept}, SAVE_DELAY)
 
+    async def async_close(self) -> None:
+        """The entry unloads: stop a running scan and write the kept scans now.
+
+        The delayed save would otherwise come after the next instance loaded
+        the file, or recreate it after the entry was removed.
+        """
+        self.cancel()
+        if self._store is not None:
+            await self._store.async_save({"scans": self._kept})
+
     def cancel(self) -> dict[str, Any]:
         """Stop the running scan; it returns what it has seen so far."""
         running = self.scanning is not None

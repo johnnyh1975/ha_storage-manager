@@ -7,6 +7,7 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 import copy
+from datetime import timedelta
 import gzip
 import json
 import os
@@ -14,19 +15,24 @@ import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from homeassistant.components.recorder.models import StatisticMeanType
+from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance, session_scope
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
+    do_adhoc_statistics,
 )
 from sqlalchemy import text
 
 from custom_components.storage_manager import (
     database,
+    recorder_config,
     safety,
     undo,
 )
@@ -36,6 +42,23 @@ from .conftest import setup_entry
 from .helpers import Q_STATES, Q_STATS, _delete, _query, _restore, _seed_undo, _snapshot, _ws
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
+
+
+async def _stat_count(hass: HomeAssistant, statistic_id: str) -> int:
+    """Long-term rows of one statistic."""
+
+    def job(session) -> int:
+        return int(
+            session.execute(
+                text(
+                    "SELECT COUNT(*) FROM statistics s JOIN statistics_meta m "
+                    "ON m.id = s.metadata_id WHERE m.statistic_id = :e"
+                ),
+                {"e": statistic_id},
+            ).scalar()
+        )
+
+    return await database.async_read(hass, job)
 
 
 async def _states(hass: HomeAssistant, entity_id: str) -> int:
@@ -872,6 +895,32 @@ async def test_an_undo_file_too_large_for_the_limit_falls_back_to_the_full_backu
     assert not list(undo.undo_dir(hass.config.config_dir).glob(f"*{undo.SUFFIX}"))
 
 
+async def test_a_new_undo_file_never_pushes_out_one_inside_its_days(hass: HomeAssistant) -> None:
+    """Room for a new file only by pruning an earlier change's file: the full backup instead.
+
+    Before, the earlier change lost its only way back without a word.
+    """
+    entry = await setup_entry(hass, {"targeted_backup": True, "backup_before_delete": True})
+    coordinator = entry.runtime_data
+    await _seed_undo(hass)
+    folder = undo.undo_dir(hass.config.config_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    earlier = folder / f"1000-aa{undo.SUFFIX}"
+    earlier.write_bytes(b"x" * 10**6)
+    spec = undo.Spec(states={"sensor.gone": None})
+    with (
+        # the new file alone fits, both together do not
+        patch.object(undo, "MAX_TOTAL_BYTES", 10**6 + 100),
+        patch.object(safety, "async_recent_backup", AsyncMock(return_value={"name": "Full"})),
+    ):
+        chain: dict = {}
+        info = await coordinator.undo.async_protect(spec, 0, False, chain)
+    assert info is None
+    assert chain["backup"] == {"name": "Full"}
+    assert earlier.exists()
+    assert [p.name for p in folder.glob(f"*{undo.SUFFIX}")] == [earlier.name]
+
+
 def test_prune_never_takes_the_file_just_written(tmp_path) -> None:
     """The newest file stays even alone above the limit; older ones go first."""
     folder = undo.undo_dir(str(tmp_path))
@@ -881,3 +930,78 @@ def test_prune_never_takes_the_file_just_written(tmp_path) -> None:
     os.utime(folder / f"old{undo.SUFFIX}", (time.time() - 100, time.time() - 100))
     assert undo.prune(str(tmp_path), max_bytes=60, keep="new") == ["old"]
     assert (folder / f"new{undo.SUFFIX}").exists()
+
+
+async def test_undo_of_a_switched_off_statistic_that_is_compiled_again(
+    hass: HomeAssistant, tmp_path
+) -> None:
+    """Switched off (noise): the sensor compiles again until the restart; Undo adds the old rows.
+
+    Before, the statistic counted as "created anew by someone else": Undo
+    skipped every old row, and the entry still counted as undone.
+    """
+    await async_setup_component(hass, "sensor", {})
+    entry = await setup_entry(hass, {"targeted_backup": True, "backup_before_delete": True})
+    coordinator = entry.runtime_data
+    coordinator.packages = recorder_config.PackagesInfo(
+        mode="include_dir_named",
+        directory=tmp_path / "packages",
+        file=tmp_path / "packages" / "storage_manager.yaml",
+    )
+    sid = "sensor.kitchen_rssi"
+    attrs = {"state_class": "measurement", "unit_of_measurement": "dBm"}
+    hour = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(days=3)
+    async_import_statistics(
+        hass,
+        {
+            "has_mean": True,
+            "mean_type": StatisticMeanType.ARITHMETIC,
+            "has_sum": False,
+            "name": None,
+            "source": "recorder",
+            "statistic_id": sid,
+            "unit_of_measurement": "dBm",
+            "unit_class": None,
+        },
+        [
+            {"start": hour + timedelta(hours=h), "mean": -60.0, "min": -61.0, "max": -59.0}
+            for h in range(24)
+        ],
+    )
+    await async_wait_recording_done(hass)
+    hass.states.async_set(sid, "-60", attrs)
+    await async_wait_recording_done(hass)
+    assert await _stat_count(hass, sid) == 24
+
+    coordinator.store.data.analysis = {
+        "generated_at": time.time(),
+        "entities": {
+            sid: {"rows": 100, "rows_24h": 50, "est_bytes": 1000, "est_state_bytes": 1000}
+        },
+        "statistics": {
+            sid: {"source": "recorder", "rows": 24, "est_bytes": 4000, "last": time.time()}
+        },
+    }
+    with (
+        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value={})),
+        patch("custom_components.storage_manager.advisor.statistics_noise", return_value="noise"),
+        patch.object(safety, "async_create_backup", AsyncMock(side_effect=AssertionError)),
+    ):
+        preview = await coordinator.async_preview(["unused_statistics"], statistic_ids=[sid])
+        result = await coordinator.async_clean(["unused_statistics"], plan_id=preview["plan_id"])
+    undo_id = result["undo"]["id"]
+    await database.async_wait_idle(hass)
+    assert await _stat_count(hass, sid) == 0
+
+    # until the restart the sensor keeps its state_class and compiles again
+    hass.states.async_set(sid, "-70", attrs)
+    await async_wait_recording_done(hass)
+    start = dt_util.utcnow().replace(second=0, microsecond=0)
+    do_adhoc_statistics(hass, start=start - timedelta(minutes=start.minute % 5), period="5minute")
+    await async_wait_recording_done(hass)
+
+    with patch.object(coordinator, "async_sync_package", AsyncMock(return_value=True)):
+        undone = await coordinator.async_undo(undo_id)
+    assert undone["recreated"] == []
+    assert undone["added"]["statistics"] == 24
+    assert await _stat_count(hass, sid) == 24

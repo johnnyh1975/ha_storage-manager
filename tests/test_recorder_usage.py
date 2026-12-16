@@ -46,6 +46,24 @@ async def test_without_the_report_nothing_changes(hass: HomeAssistant) -> None:
         assert await recorder_usage.async_entity_sizes(hass) is None
 
 
+async def test_a_missing_report_is_looked_up_once_outside_the_event_loop(
+    hass: HomeAssistant,
+) -> None:
+    """A failed import searches the file system: in the executor, and only once.
+
+    In the event loop Home Assistant reports it as a blocking call of this
+    integration (Home Assistant 2026.10 and 2026.11 have no report).
+    """
+    real = hass.async_add_import_executor_job
+    with (
+        patch.dict(sys.modules, {MODULE: None}),
+        patch.object(hass, "async_add_import_executor_job", side_effect=real) as lookup,
+    ):
+        for _ in range(3):
+            assert await recorder_usage.async_entity_sizes(hass) is None
+    assert lookup.call_count == 1
+
+
 async def test_sizes_from_the_report_before_the_first_analysis(hass: HomeAssistant) -> None:
     """Until the own analysis ran, the recorder's sizes fill the entity list."""
     coordinator = (await setup_entry(hass)).runtime_data

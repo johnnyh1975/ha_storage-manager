@@ -11,7 +11,7 @@ from pathlib import Path
 import sqlite3
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -658,6 +658,50 @@ async def test_coordinator_passes_the_server_flag(hass: HomeAssistant) -> None:
                 skip_backup=True, delete_bytes=10**9, backup_needed=False
             )
         assert result["steps"][0]["server"] is True
+
+
+async def test_a_backup_without_the_database_stops_the_deletion(hass: HomeAssistant) -> None:
+    """A database server elsewhere is in no backup of Home Assistant.
+
+    Before, the chain reported a backup as protection although it held no
+    copy of the rows that were about to go.
+    """
+    await setup_entry(hass)
+    instance = SimpleNamespace(
+        dialect_name="postgresql", db_url="postgresql://u:p@db.example.org/ha"
+    )
+    with (
+        patch.object(database, "get_instance", return_value=instance),
+        patch.object(database, "is_hassio", return_value=True),
+    ):
+        assert database.in_backup(hass) is False
+        instance.db_url = "postgresql://u:p@localhost/ha"  # another container: not in the backup
+        assert database.in_backup(hass) is False
+        instance.dialect_name, instance.db_url = "mysql", "mysql://u:p@core-mariadb/ha"
+        assert database.in_backup(hass) is True
+        instance.dialect_name = "sqlite"
+        instance.db_url = f"sqlite:///{hass.config.config_dir}/home-assistant_v2.db"
+        assert database.in_backup(hass) is True
+        instance.db_url = "sqlite:////var/lib/ha/recorder.db"
+        assert database.in_backup(hass) is False
+    create = AsyncMock()
+    with (
+        patch.object(safety, "async_create_backup", create),
+        pytest.raises(safety.SafetyError) as err,
+    ):
+        await safety.async_run(
+            hass,
+            path=None,
+            store=MagicMock(),
+            db_size=0,
+            live_bytes=0,
+            delete_bytes=0,
+            disk_free=10**12,
+            backup=True,
+            in_backup=False,
+        )
+    assert err.value.reason == "backup_without_database"
+    create.assert_not_awaited()
 
 
 async def test_a_database_add_on_counts_as_this_disk(hass: HomeAssistant) -> None:

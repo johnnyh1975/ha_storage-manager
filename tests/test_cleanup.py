@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 import time
@@ -13,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance
@@ -236,6 +237,38 @@ async def test_clean_specific_orphans(hass: HomeAssistant) -> None:
     coordinator.store.data.analysis = None
     coordinator.drop_from_analysis(["x"])
     coordinator.adjust_analysis({0: ["x"]})
+
+
+async def test_deleted_entities_wait_for_the_start_and_keep_what_energy_shows(
+    hass: HomeAssistant,
+) -> None:
+    """While integrations load their entities look deleted; the Energy dashboard keeps its statistics.
+
+    Before, a sensor that had not loaded yet was offered as deleted, and its
+    statistic went although the Energy dashboard still showed it.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    stats = {
+        "sensor.meter": {"source": "recorder", "rows": 9, "est_bytes": 900},
+        "sensor.gone": {"source": "recorder", "rows": 9, "est_bytes": 100},
+    }
+    coordinator.store.data.analysis = {
+        **_analysis({"sensor.gone": _info(5, 500)}),
+        "statistics": stats,
+    }
+    hass.set_state(CoreState.starting)
+    try:
+        with pytest.raises(HomeAssistantError, match="orphans_not_ready"):
+            await coordinator.async_preview(["orphans"])
+        with pytest.raises(HomeAssistantError, match="orphans_not_ready"):
+            await coordinator.async_clean(["statistics"])
+    finally:
+        hass.set_state(CoreState.running)
+    used = {"sensor.meter": EntityUsage(energy=True)}
+    with patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=used)):
+        preview = await coordinator.async_preview(["statistics"])
+    assert preview["statistics"]["items"] == ["sensor.gone"]
 
 
 async def test_obsolete_and_purge(hass: HomeAssistant) -> None:
@@ -670,6 +703,44 @@ async def test_failed_cleanup_keeps_history_and_undo(hass: HomeAssistant) -> Non
     assert coordinator.store.data.undo_meta[undo_id] is last
     assert coordinator.store.data.running is None
     assert coordinator.busy is None
+
+
+async def test_a_cleanup_cut_short_keeps_its_undo(hass: HomeAssistant) -> None:
+    """Running note and history carry the Undo when a cleanup does not end normally.
+
+    Before, the running note had only the targets (an "interrupted" entry
+    after a crash had no Undo), and a cancellation (Home Assistant stopping)
+    cleared the note without writing any entry: the rows were gone and the
+    panel never offered the Undo file that held them.
+    """
+    entry = await setup_entry(hass, {"backup_before_delete": True})
+    coordinator = entry.runtime_data
+    await _noisy(hass, 3)
+    await coordinator.async_run_analysis()
+    coordinator.store.data.filters = {"event_types": ["noisy_event"]}
+    entered = asyncio.Event()
+    notes: list[dict] = []
+
+    async def hang(*_args, **_kwargs) -> None:
+        notes.append(dict(coordinator.store.data.running or {}))
+        entered.set()
+        await asyncio.Event().wait()  # until cancelled
+
+    with patch.object(cleanup.CleanupService, "_clean_events", hang):
+        task = asyncio.ensure_future(
+            coordinator.async_clean(["events"], event_types=["noisy_event"])
+        )
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    undo_id = notes[0]["details"]["undo"]["id"]
+    last = coordinator.store.data.history[-1]
+    assert last["action"] == "cleanup"
+    assert last["details"]["failed"] == "CancelledError"
+    assert last["details"]["undo"]["id"] == undo_id
+    assert coordinator.store.data.undo_meta[undo_id] is last
+    assert coordinator.store.data.running is None
 
 
 async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:

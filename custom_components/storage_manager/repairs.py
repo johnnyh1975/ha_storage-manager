@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
 from .const import (
     CONF_FORECAST_DAYS,
     CONF_LOW_SPACE_PERCENT,
+    CONF_NIGHTLY_THINNING,
     DOMAIN,
     ISSUE_DATABASE_DAMAGED,
     ISSUE_FORECAST,
@@ -24,6 +26,7 @@ from .const import (
     ISSUE_POST_DISABLE,
     ISSUE_RESTART,
     ISSUE_SCHEMA,
+    ISSUE_THINNING,
     PANEL_URL_PATH,
 )
 from .recorder_config import packages_snippet
@@ -152,6 +155,19 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_SCHEMA)
 
+    if coordinator.thinning_paused():
+        # from 1.x with the rotation on: nightly thinning waits for a yes
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_THINNING,
+            is_fixable=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_THINNING,
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_THINNING)
+
     writers = coordinator.store.data.heavy_writers or []
     if writers:
         ir.async_create_issue(
@@ -262,7 +278,15 @@ class CleanupRepairFlow(RepairsFlow):
                 description_placeholders={"panel": f"/{PANEL_URL_PATH}"},
             )
         if user_input is not None:
-            await coordinator.async_clean(self._targets)
+            try:
+                # only what this form summed up: a backup or a file that came
+                # since waits for the next time
+                await coordinator.async_clean(self._targets, plan_id=self._preview.get("plan_id"))
+            except HomeAssistantError as err:
+                if str(err) != "plan_expired":
+                    raise
+                # left open too long: the numbers again, then the question again
+                return await self.async_step_init()
             return self.async_create_entry(data={})
         return self.async_show_form(
             step_id="confirm",
@@ -287,6 +311,27 @@ class RestartRepairFlow(RepairsFlow):
         coordinator = _coordinator(self.hass)
         count = len(coordinator.recorder_status()["pending_restart"]) if coordinator else 0
         return self.async_show_form(step_id="init", description_placeholders={"count": str(count)})
+
+
+class ThinningRepairFlow(RepairsFlow):
+    """Agree that the rotation thins out local backups every night (from 1.x)."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+        """Say what goes every night; on confirm, switch it on."""
+        coordinator = _coordinator(self.hass)
+        if coordinator is None:
+            return self.async_abort(reason="not_loaded")
+        if user_input is not None:
+            entry = coordinator.config_entry
+            self.hass.config_entries.async_update_entry(
+                entry, options={**entry.options, CONF_NIGHTLY_THINNING: True}
+            )
+            return self.async_create_entry(data={})
+        due = coordinator.thinning_due_if_on()
+        return self.async_show_form(
+            step_id="init",
+            description_placeholders={"count": str(due), "panel": f"/{PANEL_URL_PATH}"},
+        )
 
 
 class PackagesRepairFlow(RepairsFlow):
@@ -351,6 +396,8 @@ async def async_create_fix_flow(
         return RestartRepairFlow()
     if issue_id == ISSUE_PACKAGES:
         return PackagesRepairFlow()
+    if issue_id == ISSUE_THINNING:
+        return ThinningRepairFlow()
     if issue_id.startswith(f"{ISSUE_POST_DISABLE}_"):
         return PostDisableRepairFlow(str((data or {}).get("watch") or ""))
     return CleanupRepairFlow()

@@ -513,10 +513,18 @@ class StatisticMove:
                     result.update(database.run_write(instance, write))
                     undo.reset_caches(instance)
 
+                # a restart in the write keeps the Undo reachable ("interrupted")
+                note: dict[str, Any] = {"statistic_id": statistic_id, "target": target}
+                if undo_info is not None:
+                    note["undo"] = undo_info
+                elif safety_result.get("backup"):
+                    note["backup"] = safety_result["backup"]["name"]
+                await self._c.store.async_mark_running(ACTION, note)
                 try:
                     if not await async_run_on_recorder(hass, job):  # pragma: no cover
                         raise HomeAssistantError("move_unavailable")
                 except HomeAssistantError as err:
+                    await self._c.store.async_clear_running()
                     # nothing was written: the undo file has nothing to undo
                     if undo_info is not None:
                         path = undo.path_for(hass.config.config_dir, undo_info["id"])
@@ -526,6 +534,16 @@ class StatisticMove:
                         # changed while the backup ran: what was confirmed does not hold
                         return {**preview, "blocked": own[5:]}
                     raise _own_error(err) from None
+                except BaseException as err:
+                    # the write may have run (cancelled while Home Assistant
+                    # stops, or failed in an unexpected way): logged with its Undo
+                    self._c.store.data.running = None
+                    self._c.store.log(
+                        ACTION, 0, {**note, "failed": str(err)[:200] or type(err).__name__}
+                    )
+                    self._c.store.schedule_save()
+                    raise
+                await self._c.store.async_clear_running()
             finally:
                 self._c.set_busy(None)
         details: dict[str, Any] = {

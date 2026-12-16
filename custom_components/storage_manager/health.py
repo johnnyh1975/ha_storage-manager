@@ -75,9 +75,14 @@ def _check(key: str, status: str, **values: Any) -> dict[str, Any]:
 def growth(samples: list[list[float]], now: float) -> dict[str, Any] | None:
     """Growth of the stored data in the last 7 days vs the 28 days before.
 
-    ``samples`` are ``[timestamp, file_bytes, data_bytes]`` after each analysis.
+    ``samples`` are ``[timestamp, file_bytes, data_bytes]`` after each analysis,
+    with a fourth element when ``data_bytes`` was measured fresh (SQLite). The
+    two kinds mean different things, so they are never mixed: the fresh ones
+    once they reach back a week, the older kind until then.
     """
-    points = sorted((s[0], s[2]) for s in samples if len(s) == 3)
+    fresh = sorted((s[0], s[2]) for s in samples if len(s) == 4)
+    older = sorted((s[0], s[2]) for s in samples if len(s) == 3)
+    points = fresh if fresh and fresh[0][0] <= now - 7 * DAY else older
     if len(points) < 2:
         return None
     last_ts, last = points[-1]

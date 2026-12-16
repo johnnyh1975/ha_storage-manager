@@ -148,6 +148,7 @@
     },
     "storage_manager/group_rule": {
       "dry_run": "optional",
+      "expect": "optional",
       "key": "required",
       "request_id": "optional",
       "tier": "optional"

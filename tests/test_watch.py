@@ -418,3 +418,20 @@ async def test_fix_flow_without_entry(hass: HomeAssistant) -> None:
     flow.hass = hass
     with patch.object(repairs, "_coordinator", return_value=None):
         assert (await flow.async_step_init())["reason"] == "not_loaded"
+
+
+def test_the_repair_text_names_how_long_the_hint_stays() -> None:
+    """A flagged hint stays until it is answered, at the latest FLAGGED_MAX_DAYS.
+
+    The text used to say it ends after the 14 days of watching.
+    """
+    import json  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    base = Path(__file__).parent.parent / "custom_components" / "storage_manager"
+    for path in [base / "strings.json", *sorted((base / "translations").glob("*.json"))]:
+        text = json.loads(path.read_text(encoding="utf-8"))["issues"]["post_disable"]["fix_flow"][
+            "step"
+        ]["init"]["description"]
+        assert f"{watch.FLAGGED_MAX_DAYS} " in text, path.name
+        assert f"{watch.WATCH_DAYS} " not in text, path.name

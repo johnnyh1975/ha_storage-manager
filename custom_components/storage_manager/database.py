@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 import json
 import logging
+import os
 from pathlib import Path
 import threading
 import time
@@ -254,6 +255,23 @@ def database_addon(hass: HomeAssistant) -> str | None:
     if host in LOCAL_HOSTS or "." in host or ":" in host:
         return None
     return host.replace("-", "_")
+
+
+def in_backup(hass: HomeAssistant) -> bool:
+    """Whether a backup of Home Assistant holds the recorder's data.
+
+    Home Assistant's backup holds an SQLite file inside the configuration
+    folder, and the MariaDB add-on when the backup includes it. A database
+    server elsewhere (also one in another container on this machine) and an
+    SQLite file outside the configuration folder are in no backup.
+    """
+    if _dialect(hass) == "sqlite":
+        path = sqlite_path(hass)
+        if path is None:
+            return True
+        config = Path(os.path.abspath(hass.config.config_dir))
+        return Path(os.path.abspath(path)).is_relative_to(config)
+    return database_addon(hass) is not None
 
 
 def on_server(hass: HomeAssistant) -> bool:

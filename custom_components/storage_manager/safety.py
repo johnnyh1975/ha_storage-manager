@@ -363,14 +363,20 @@ async def async_run(
     server: bool = False,
     emergency: bool = False,
     addon: str | None = None,
+    in_backup: bool = True,
 ) -> dict[str, Any]:
     """Run the chain. Raises SafetyError when the deletion must not run.
 
     ``server`` as in ``async_plan``: no work space on this disk.
+    ``in_backup``: a backup of Home Assistant holds the database. When it
+    does not (a database server elsewhere), a backup would protect nothing:
+    the deletion stops instead of reporting a backup that has no copy.
     ``emergency``: one small step of the emergency path; ``delete_bytes`` is
     the largest step and the floor is EMERGENCY_MIN_FREE instead of MIN_FREE.
     """
     steps: list[dict[str, Any]] = []
+    if backup and not in_backup:
+        raise SafetyError("backup_without_database", "")
 
     def step(key: str) -> None:
         if on_step is not None:

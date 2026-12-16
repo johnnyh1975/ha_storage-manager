@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .const import CONF_BACKUP_ROTATION
+from .const import CONF_BACKUP_ROTATION, CONF_NIGHTLY_THINNING
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -28,9 +28,20 @@ class BackupThinning:
         """Keep the coordinator: options, plan and cleanup come from it."""
         self._c = coordinator
 
+    def paused(self) -> bool:
+        """The rotation is on from 1.x, where it ran only in a cleanup: not every night
+        until the person agrees (repair issue, or saving the options)."""
+        return bool(self._c.options[CONF_BACKUP_ROTATION]) and not self._c.options.get(
+            CONF_NIGHTLY_THINNING, True
+        )
+
+    def due_if_on(self) -> int:
+        """How many local copies the nightly thinning would delete once agreed."""
+        return sum(1 for p in self._c.backup_plan() if p["action"] == "delete_local")
+
     def due(self) -> int:
         """How many local copies the plan would delete now (0 with the rotation off)."""
-        if not self._c.options[CONF_BACKUP_ROTATION]:
+        if not self._c.options[CONF_BACKUP_ROTATION] or self.paused():
             return 0
         return sum(1 for p in self._c.backup_plan() if p["action"] == "delete_local")
 

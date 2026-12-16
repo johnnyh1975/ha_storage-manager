@@ -45,6 +45,8 @@ from .cleanup import CleanupService
 from .const import (
     ADDONS_MAX_AGE,
     ANALYSIS_MAX_AGE,
+    ANALYSIS_PAUSE_AFTER_FAILURE,
+    ANALYSIS_PAUSE_AFTER_STOP,
     BACKUPS_MAX_AGE,
     BREAKDOWN_MAX_AGE,
     CONF_BACKUP_ROTATION,
@@ -140,6 +142,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # the analysis runs as a task of its own; who asks meanwhile joins it
         self._analysis_task: asyncio.Task[dict[str, Any]] | None = None
         self._analysis_forced = False
+        # no scheduled analysis before this time (after a stop or a failure)
+        self._auto_analysis_after = 0.0
         self.busy: str | None = None
         self._analysis_control: database.AnalysisControl | None = None
         self.analysis_progress: dict[str, Any] | None = None
@@ -184,7 +188,13 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_start_database(self) -> None:
         """The database parts, once the recorder is connected (after the start)."""
-        await get_instance(self.hass).async_db_ready
+        if not await get_instance(self.hass).async_db_ready:
+            # the recorder gave up connecting: every database read would fail
+            _LOGGER.warning(
+                "The recorder has no database connection; Storage Manager's "
+                "database functions stay off until Home Assistant restarts"
+            )
+            return
         self.database_ready = True
         await self.async_schema()
         # directly, not through the debouncer: in its cool-down the refresh
@@ -253,8 +263,12 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         analysis = self.store.data.analysis
         db_size = await database.async_database_size(hass, analysis)
-        if self.database_ready and (
-            analysis is None or now - float(analysis.get("generated_at", 0)) > ANALYSIS_MAX_AGE
+        if (
+            self.database_ready
+            and now >= self._auto_analysis_after
+            and (
+                analysis is None or now - float(analysis.get("generated_at", 0)) > ANALYSIS_MAX_AGE
+            )
         ):
             self.async_schedule_analysis()
 
@@ -333,6 +347,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 "local_total": (backup_list or {}).get("local_total", 0),
                 "rotation_enabled": bool(self.options[CONF_BACKUP_ROTATION]),
+                "thinning_paused": self.thinning.paused(),
                 "deletable_bytes": plan_deletable,
                 "deletable_count": sum(1 for p in plan if p["action"] == "delete_local"),
                 "only_local_count": sum(1 for p in plan if p["reason"] == "only_local"),
@@ -424,6 +439,20 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._analysis_control.stop.set()
         return True
 
+    async def async_finish_changes(self) -> None:
+        """Let a running change of the database finish and start no new one.
+
+        Unloading (a reload after the options were saved) waits here: the next
+        instance has a lock of its own and would start a second change beside
+        this one, and this one would write its history over the next one's.
+        The lock is held for good; this instance changes nothing any more.
+        """
+        self.stop_analysis()
+        await self.folders.async_close()
+        if self._lock.locked():
+            _LOGGER.info("Waiting for the running change to finish before unloading")
+        await self._lock.acquire()
+
     async def async_shutdown(self) -> None:
         """Stop a running analysis when the entry unloads."""
         self.stop_analysis()
@@ -457,12 +486,17 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             or not cached["ok"]
             or time.time() - float(cached.get("checked_at", 0)) > SCHEMA_MAX_AGE
         ):
+            previous = self.schema
             try:
                 cached = await database.async_check_schema(self.hass)
             except Exception as err:  # noqa: BLE001 - a check that fails must not break setup
-                _LOGGER.warning("Could not read the recorder schema: %s", err)
+                _LOGGER.debug("Could not read the recorder schema", exc_info=True)
                 cached = {"ok": False, "missing": [], "error": str(err), "version": None}
-            if not cached["ok"]:
+            # a failed check is repeated with every update: said once, not each time
+            same = previous is not None and all(
+                previous.get(key) == cached.get(key) for key in ("ok", "missing", "error")
+            )
+            if not cached["ok"] and not same:
                 _LOGGER.warning(
                     "The recorder schema lacks what Storage Manager needs (%s); "
                     "its database functions are off until an update",
@@ -535,6 +569,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.invalidate_usage()
             self.advice.update_writers(result)
             self.store.schedule_save()
+        except database.AnalysisCancelled:
+            # stopped (too heavy now?): the scheduled start waits a day instead
+            # of running again with the next update
+            self._auto_analysis_after = time.time() + ANALYSIS_PAUSE_AFTER_STOP
+            raise
+        except Exception:
+            # failing again with every update would read the database each time
+            self._auto_analysis_after = time.time() + ANALYSIS_PAUSE_AFTER_FAILURE
+            raise
         finally:
             self.analysis_running = False
             self.analysis_progress = None
@@ -555,8 +598,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         async def _run() -> None:
             await database.async_wait_idle(self.hass)
-            if not self.analysis_running:
-                await self._async_analysis_quietly()
+            # a run that started before the change measures the old sizes:
+            # wait for it, then measure again (two changes share that run)
+            if (running := self._analysis_task) is not None and not running.done():
+                await asyncio.wait({running})
+            await self._async_analysis_quietly()
 
         self.config_entry.async_create_background_task(self.hass, _run(), f"{DOMAIN}_reanalysis")
 
@@ -619,6 +665,28 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_folder_scan(self, root: str) -> dict[str, Any]:
         """Scan one of the allowed roots (read-only) and show its top level."""
         return await self.folders.async_scan(root)
+
+    def thinning_paused(self) -> bool:
+        """Nightly thinning waits for a yes (rotation on since 1.x)."""
+        return self.thinning.paused()
+
+    def thinning_due_if_on(self) -> int:
+        """Local copies the nightly thinning would delete once agreed."""
+        return self.thinning.due_if_on()
+
+    def cancel_folder_scan(self) -> dict[str, Any]:
+        """Stop the running folder scan; it returns what it has seen so far."""
+        return self.folders.cancel()
+
+    async def async_lean_template_setup(
+        self, entity_id: str, attributes: list[str], language: str | None = None
+    ) -> dict[str, Any]:
+        """Set up a lean copy of an entity without its costly attributes."""
+        return await self.lean_templates.async_setup(entity_id, attributes, language)
+
+    async def async_lean_template_remove(self, entity_id: str) -> dict[str, Any]:
+        """Take a lean copy out and record the original again."""
+        return await self.lean_templates.async_remove(entity_id)
 
     async def async_folder_browse(self, root: str, path: str) -> dict[str, Any]:
         """A folder of the last scan of ``root``; only folders the scan saw."""
@@ -874,12 +942,21 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return self.group_rules.forget_device(device_id)
 
     async def async_group_rule(
-        self, key: str, tier: str | None, *, dry_run: bool = False
+        self,
+        key: str,
+        tier: str | None,
+        *,
+        dry_run: bool = False,
+        expect: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Preview or set the retention rule of a device or an integration."""
+        """Preview or set the retention rule of a device or an integration.
+
+        ``expect``: the entities the preview showed as deleted now; no other
+        entity's history goes right away (a later one: the nightly run).
+        """
         if dry_run:
             return await self.group_rules.async_preview(key, tier)
-        return await self.group_rules.async_set(key, tier)
+        return await self.group_rules.async_set(key, tier, expect=expect)
 
     async def async_follow_rename(self, old: str, new: str) -> list[str]:
         """Move the rules of a renamed entity to its new id (renames.py)."""

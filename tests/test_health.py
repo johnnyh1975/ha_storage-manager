@@ -76,6 +76,18 @@ def _info(**kwargs: Any) -> dict[str, Any]:
     return base
 
 
+def test_growth_reads_fresh_samples() -> None:
+    """SQLite stores fresh samples with a fourth element: growth is measured from them."""
+    fresh = [[NOW - d * DAY, 1, 100 + (40 - d) * 50, 1.0] for d in range(40, -1, -1)]
+    trend = health.growth(fresh, NOW)
+    assert trend is not None
+    assert trend["recent_bytes"] == 350
+    # fresh samples of only two days next to older ones: the older kind until a week is covered
+    older = [[NOW - d * DAY, 1, 1000 + (40 - d) * 10] for d in range(40, 2, -1)]
+    mixed = [*older, [NOW - DAY, 1, 5, 1.0], [NOW, 1, 6, 1.0]]
+    assert health.growth(mixed, NOW)["recent_bytes"] == 40
+
+
 def test_growth_trend() -> None:
     """Recent growth is compared with the four weeks before."""
     assert health.growth([], NOW) is None

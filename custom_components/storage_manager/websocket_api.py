@@ -7,6 +7,7 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+import logging
 from typing import Any, cast
 
 from homeassistant.components.websocket_api import async_register_command
@@ -25,6 +26,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 import probatio as vol
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import advisor, database, files, include_assistant
 from .const import ALL_TIERS, DOMAIN, RETENTION_TIERS, SIGNAL_UPDATED
@@ -33,6 +35,8 @@ from .health import ATTESTATIONS
 from .repack import REPACK_METHODS
 from .store import REQUEST_ID
 from .targets import ALL_CLEAN_TARGETS
+
+_LOGGER = logging.getLogger(__name__)
 
 ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
 
@@ -59,6 +63,12 @@ def _wrap(
             result = await func(hass, _coordinator(hass), msg)
         except HomeAssistantError as err:
             connection.send_error(msg["id"], "storage_manager_error", str(err))
+            return
+        except SQLAlchemyError:
+            # the database is not reachable now (the recorder starting, a
+            # database server restarting): a short answer, not an error log
+            _LOGGER.debug("Database not available for %s", msg["type"], exc_info=True)
+            connection.send_error(msg["id"], "storage_manager_error", "database_unavailable")
             return
         finally:
             REQUEST_ID.reset(token)
@@ -113,13 +123,13 @@ async def _history(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
 
 
 async def _lean_template_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.lean_templates.async_setup(
+    return await c.async_lean_template_setup(
         msg["entity_id"], msg.get("attributes") or [], msg.get("language")
     )
 
 
 async def _lean_template_remove(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.lean_templates.async_remove(msg["entity_id"])
+    return await c.async_lean_template_remove(msg["entity_id"])
 
 
 async def _include_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -177,7 +187,9 @@ async def _move_statistic(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) 
 
 
 async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_group_rule(msg["key"], msg.get("tier"), dry_run=msg["dry_run"])
+    return await c.async_group_rule(
+        msg["key"], msg.get("tier"), dry_run=msg["dry_run"], expect=msg.get("expect")
+    )
 
 
 async def _whatif(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -251,7 +263,7 @@ async def _folder_browse(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -
 
 
 async def _folder_scan_cancel(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return c.folders.cancel()
+    return c.cancel_folder_scan()
 
 
 async def _statistics_retention(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -504,6 +516,7 @@ def async_setup(hass: HomeAssistant) -> None:
             ),
             vol.Optional("tier"): vol.Any(None, vol.In(list(RETENTION_TIERS))),
             vol.Optional("dry_run", default=False): bool,
+            vol.Optional("expect"): [str],
         },
         _group_rule,
     )

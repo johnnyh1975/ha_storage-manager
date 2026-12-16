@@ -112,6 +112,7 @@ class Safety:
                 server=database.on_server(self._c.hass),
                 emergency=emergency,
                 addon=database.database_addon(self._c.hass),
+                in_backup=database.in_backup(self._c.hass),
             )
         finally:
             self._c.set_busy(None)

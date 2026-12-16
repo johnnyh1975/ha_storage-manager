@@ -162,7 +162,7 @@
     },
     "schema_unknown": {
       "title": "Storage Manager kent dit recorder-schema niet",
-      "description": "De recorder-database (schema {version}) mist wat de eigen query's van Storage Manager nodig hebben: {missing}.\n\nDe analyse, de opruimingen in de database en de limiet voor langetermijnstatistieken zijn uitgeschakeld tot Storage Manager is bijgewerkt; er is niets gewijzigd. Back-ups, bestanden, bewaren per niveau, de recorder-instellingen en ongedaan maken blijven werken."
+      "description": "De recorder-database (schema {version}) mist wat de eigen query's van Storage Manager nodig hebben: {missing}.\n\nDe analyse, de opruimingen in de database, de bewaartermijn per gebeurtenistype en de limiet voor langetermijnstatistieken zijn uitgeschakeld tot Storage Manager is bijgewerkt; er is niets gewijzigd. Back-ups, bestanden, bewaren per niveau, de recorder-instellingen en ongedaan maken blijven werken."
     },
     "post_disable": {
       "title": "Er werkt iets niet meer na het uitschakelen van entiteiten",
@@ -170,7 +170,7 @@
         "step": {
           "init": {
             "title": "Weer inschakelen",
-            "description": "Nadat Storage Manager {disabled} ({integration}) heeft uitgeschakeld, zijn deze entiteiten van dezelfde integratie onbeschikbaar geworden en hebben ze al uren geen waarde: {failed}\n\nDit is een aanwijzing, geen bewijs: misschien delen ze het apparaat of de verbinding. Schakel de uitgeschakelde entiteiten weer in als ze bij elkaar horen; negeer deze melding anders. Ze vervalt 14 dagen na de actie.\n\nNa bevestigen worden ze weer ingeschakeld. De geschiedenis die met ze is verwijderd, komt zo niet terug; daarvoor is er ‘Ongedaan maken’ in het Storage Manager-paneel."
+            "description": "Nadat Storage Manager {disabled} ({integration}) heeft uitgeschakeld, zijn deze entiteiten van dezelfde integratie onbeschikbaar geworden en hebben ze al uren geen waarde: {failed}\n\nDit is een aanwijzing, geen bewijs: misschien delen ze het apparaat of de verbinding. Schakel de uitgeschakelde entiteiten weer in als ze bij elkaar horen; negeer deze melding anders. Ze verdwijnt zodra ze weer waarden tonen, uiterlijk 60 dagen na de actie.\n\nNa bevestigen worden ze weer ingeschakeld. De geschiedenis die met ze is verwijderd, komt zo niet terug; daarvoor is er ‘Ongedaan maken’ in het Storage Manager-paneel."
           }
         },
         "abort": {
@@ -178,11 +178,46 @@
           "watch_gone": "De melding is achterhaald: de entiteiten werken weer of zijn al ingeschakeld."
         }
       }
+    },
+    "nightly_thinning": {
+      "title": "Back-ups worden nu elke nacht uitgedund",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Elke nacht uitdunnen",
+            "description": "Sinds versie 2.0 loopt de rotatie van lokale back-ups ook elke nacht, niet alleen bij een opruiming. Je rotatie stond al aan, dus het nachtelijke uitdunnen wacht op je akkoord.\n\nHet zou nu {count} lokale kopieën verwijderen: elke lokale back-up buiten het dagelijkse, wekelijkse en maandelijkse schema, ook de handmatig gemaakte (met „Alleen verwijderen als elders opgeslagen” alleen die ook buiten dit apparaat staan). Bekijk eerst de tijdlijn onder Back-ups in [Storage Manager]({panel}).\n\nBevestig om elke nacht uit te dunnen. Wil je het zoals vroeger, zet dan de rotatie uit in de opties."
+          }
+        }
+      }
     }
   },
   "exceptions": {
     "not_loaded": {
       "message": "Storage Manager is niet geladen."
+    },
+    "busy": {
+      "message": "Er loopt al een andere opruiming. Probeer het opnieuw als die klaar is."
+    },
+    "schema_unknown": {
+      "message": "De recorder-database heeft een schema dat Storage Manager niet kent. De databasefuncties staan uit tot een update."
+    },
+    "emergency_targets": {
+      "message": "De noodroute ruimt alleen bestanden, caches en back-ups op."
+    },
+    "emergency_server": {
+      "message": "De noodroute is er niet voor MariaDB of PostgreSQL."
+    },
+    "emergency_not_needed": {
+      "message": "Er is genoeg vrije ruimte: gebruik de gewone opruiming."
+    },
+    "cleanup_blocked": {
+      "message": "Er is niets verwijderd: een veiligheidsstap heeft de opruiming gestopt ({reason})."
+    },
+    "retention_blocked": {
+      "message": "De bewaartermijn is niet gewijzigd: een veiligheidsstap heeft dat gestopt ({reason})."
+    },
+    "orphans_not_ready": {
+      "message": "Home Assistant start nog: entiteiten van integraties die nog laden zouden verwijderd lijken. Probeer het opnieuw zodra het gestart is."
     }
   },
   "selector": {

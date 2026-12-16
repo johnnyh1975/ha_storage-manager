@@ -162,7 +162,7 @@
     },
     "schema_unknown": {
       "title": "Storage Manager kennt dieses Recorder-Schema nicht",
-      "description": "Der Recorder-Datenbank (Schema {version}) fehlt, was die eigenen Abfragen von Storage Manager brauchen: {missing}.\n\nAnalyse, Aufräumen in der Datenbank und die Grenze für die Langzeitstatistik sind abgeschaltet, bis Storage Manager aktualisiert ist; geändert wurde nichts. Backups, Dateien, Aufbewahrung nach Stufen, die Recorder-Einstellungen und „Rückgängig“ laufen weiter."
+      "description": "Der Recorder-Datenbank (Schema {version}) fehlt, was die eigenen Abfragen von Storage Manager brauchen: {missing}.\n\nAnalyse, Aufräumen in der Datenbank, die Aufbewahrung pro Ereignistyp und die Grenze für die Langzeitstatistik sind abgeschaltet, bis Storage Manager aktualisiert ist; geändert wurde nichts. Backups, Dateien, Aufbewahrung nach Stufen, die Recorder-Einstellungen und „Rückgängig“ laufen weiter."
     },
     "post_disable": {
       "title": "Nach dem Deaktivieren ist etwas ausgefallen",
@@ -170,7 +170,7 @@
         "step": {
           "init": {
             "title": "Wieder aktivieren",
-            "description": "Nachdem Storage Manager {disabled} ({integration}) deaktiviert hat, sind diese Entitäten derselben Integration ausgefallen und liefern seit Stunden keinen Wert: {failed}\n\nDas ist ein Hinweis, kein Beweis: Sie hängen vielleicht am selben Gerät oder an derselben Verbindung. Aktiviere die deaktivierten Entitäten wieder, wenn sie zusammengehören; sonst ignoriere den Hinweis. Er endet 14 Tage nach der Aktion.\n\nMit der Bestätigung werden sie wieder aktiviert. Der Verlauf, der mit ihnen gelöscht wurde, kommt dadurch nicht zurück; dafür gibt es „Rückgängig“ im Storage-Manager-Panel."
+            "description": "Nachdem Storage Manager {disabled} ({integration}) deaktiviert hat, sind diese Entitäten derselben Integration ausgefallen und liefern seit Stunden keinen Wert: {failed}\n\nDas ist ein Hinweis, kein Beweis: Sie hängen vielleicht am selben Gerät oder an derselben Verbindung. Aktiviere die deaktivierten Entitäten wieder, wenn sie zusammengehören; sonst ignoriere den Hinweis. Er verschwindet, sobald sie wieder Werte zeigen, spätestens 60 Tage nach der Aktion.\n\nMit der Bestätigung werden sie wieder aktiviert. Der Verlauf, der mit ihnen gelöscht wurde, kommt dadurch nicht zurück; dafür gibt es „Rückgängig“ im Storage-Manager-Panel."
           }
         },
         "abort": {
@@ -178,11 +178,46 @@
           "watch_gone": "Der Hinweis ist überholt: Die Entitäten laufen wieder oder sind schon aktiviert."
         }
       }
+    },
+    "nightly_thinning": {
+      "title": "Backups werden jetzt jede Nacht ausgedünnt",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Jede Nacht ausdünnen",
+            "description": "Seit Version 2.0 läuft die Rotation lokaler Backups auch jede Nacht, nicht nur bei einer Bereinigung. Deine Rotation war schon eingeschaltet, darum wartet das nächtliche Ausdünnen auf dein Ja.\n\nEs würde jetzt {count} lokale Kopien löschen: jedes lokale Backup außerhalb des täglichen, wöchentlichen und monatlichen Plans, auch die von Hand erstellten (mit „Nur löschen, wenn extern vorhanden“ nur die, die auch außerhalb dieses Geräts liegen). Sieh dir vorher den Zeitstrahl unter Backups in [Storage Manager]({panel}) an.\n\nBestätige, um jede Nacht auszudünnen. Wenn es bleiben soll wie bisher, schalte stattdessen die Rotation in den Optionen aus."
+          }
+        }
+      }
     }
   },
   "exceptions": {
     "not_loaded": {
       "message": "Storage Manager ist nicht geladen."
+    },
+    "busy": {
+      "message": "Eine andere Bereinigung läuft. Bitte danach noch einmal versuchen."
+    },
+    "schema_unknown": {
+      "message": "Die Recorder-Datenbank hat ein Schema, das Storage Manager nicht kennt. Die Datenbankfunktionen sind bis zu einem Update abgeschaltet."
+    },
+    "emergency_targets": {
+      "message": "Der Notfallweg gibt nur Dateien, Caches und Backups frei."
+    },
+    "emergency_server": {
+      "message": "Den Notfallweg gibt es nicht für MariaDB oder PostgreSQL."
+    },
+    "emergency_not_needed": {
+      "message": "Es ist genug Platz frei: bitte die normale Bereinigung nutzen."
+    },
+    "cleanup_blocked": {
+      "message": "Nichts wurde gelöscht: Ein Sicherheitsschritt hat die Bereinigung gestoppt ({reason})."
+    },
+    "retention_blocked": {
+      "message": "Die Aufbewahrung wurde nicht geändert: Ein Sicherheitsschritt hat das gestoppt ({reason})."
+    },
+    "orphans_not_ready": {
+      "message": "Home Assistant startet noch: Entitäten von Integrationen, die gerade laden, sähen gelöscht aus. Bitte nach dem Start noch einmal versuchen."
     }
   },
   "selector": {

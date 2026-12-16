@@ -253,14 +253,26 @@ class GroupRules:
             ),
         }
 
-    async def async_set(self, key: str, tier: str | None) -> dict[str, Any]:
+    async def async_set(
+        self, key: str, tier: str | None, *, expect: list[str] | None = None
+    ) -> dict[str, Any]:
         """Set or remove a rule. What keeps less afterwards is deleted right away, after
         the safety chain (saved first, Undo in the activity); when the chain stops, the
-        rule stays as it was."""
+        rule stays as it was.
+
+        ``expect``: what the confirmed preview listed. An entity that joined the
+        device since, or lost its protection, is not purged at once: the
+        nightly run applies the rule to it as to any later entity.
+        """
         preview = await self.async_preview(key, tier)
         rules = self._c.store.data.group_rules
         previous = rules.get(key)
         by_tier = {int(k): v for k, v in preview.pop("by_tier").items()}
+        if expect is not None:
+            shown = set(expect)
+            by_tier = {
+                k: kept for k, v in by_tier.items() if (kept := [e for e in v if e in shown])
+            }
 
         def save() -> None:
             if tier is None:

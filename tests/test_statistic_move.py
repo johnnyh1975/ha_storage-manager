@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -421,6 +422,36 @@ async def test_a_failing_write_keeps_nothing(hass: HomeAssistant) -> None:
         await coordinator.async_move_statistic(OLD, NEW)
     assert str(err.value) == "move_unexpected"
     assert len(await _rows(hass, OLD)) == 2
+
+
+async def test_a_move_cut_short_keeps_its_undo(hass: HomeAssistant) -> None:
+    """Cancelled in the write (Home Assistant stops): the running note and the entry carry the Undo.
+
+    Before, nothing was written to the history: the "moved" entry the revert
+    needs was lost, and nothing pointed to the undo file.
+    """
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(2), 1.0)
+    _sensor(hass)
+    notes: list[dict] = []
+
+    async def cancelled(_hass, _job):
+        notes.append(dict(coordinator.store.data.running or {}))
+        raise asyncio.CancelledError
+
+    with (
+        patch.object(statistic_move, "async_run_on_recorder", cancelled),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await coordinator.async_move_statistic(OLD, NEW)
+    undo_id = notes[0]["details"]["undo"]["id"]
+    last = coordinator.store.data.history[-1]
+    assert last["action"] == statistic_move.ACTION
+    assert last["details"]["failed"] == "CancelledError"
+    assert last["details"]["undo"]["id"] == undo_id
+    assert coordinator.store.data.running is None
+    assert coordinator.busy is None
 
 
 async def test_undo_refused_when_the_statistics_changed(hass: HomeAssistant) -> None:

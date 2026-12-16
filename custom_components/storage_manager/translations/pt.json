@@ -162,7 +162,7 @@
     },
     "schema_unknown": {
       "title": "O Storage Manager não conhece este esquema do recorder",
-      "description": "Falta à base de dados do recorder (esquema {version}) o que as consultas próprias do Storage Manager precisam: {missing}.\n\nA análise, as limpezas na base de dados e o limite das estatísticas de longo prazo estão desligados até o Storage Manager ser atualizado; nada foi alterado. As cópias de segurança, os ficheiros, a retenção por níveis, as definições do recorder e o anular continuam a funcionar."
+      "description": "Falta à base de dados do recorder (esquema {version}) o que as consultas próprias do Storage Manager precisam: {missing}.\n\nA análise, as limpezas na base de dados, a retenção por tipo de evento e o limite das estatísticas de longo prazo estão desligados até o Storage Manager ser atualizado; nada foi alterado. As cópias de segurança, os ficheiros, a retenção por níveis, as definições do recorder e o anular continuam a funcionar."
     },
     "post_disable": {
       "title": "Algo deixou de funcionar depois de desativar entidades",
@@ -170,7 +170,7 @@
         "step": {
           "init": {
             "title": "Voltar a ativar",
-            "description": "Depois de o Storage Manager ter desativado {disabled} ({integration}), estas entidades da mesma integração ficaram indisponíveis e há horas que não têm valor: {failed}\n\nÉ um indício, não uma prova: talvez partilhem o dispositivo ou a ligação. Volte a ativar as entidades desativadas se pertencem ao mesmo conjunto; caso contrário, ignore este aviso. Termina 14 dias após a ação.\n\nAo confirmar, voltam a ser ativadas. O histórico apagado com elas não volta assim; para isso existe «Anular» no painel do Storage Manager."
+            "description": "Depois de o Storage Manager ter desativado {disabled} ({integration}), estas entidades da mesma integração ficaram indisponíveis e há horas que não têm valor: {failed}\n\nÉ um indício, não uma prova: talvez partilhem o dispositivo ou a ligação. Volte a ativar as entidades desativadas se pertencem ao mesmo conjunto; caso contrário, ignore este aviso. Desaparece quando voltarem a mostrar valores, o mais tardar 60 dias após a ação.\n\nAo confirmar, voltam a ser ativadas. O histórico apagado com elas não volta assim; para isso existe «Anular» no painel do Storage Manager."
           }
         },
         "abort": {
@@ -178,11 +178,46 @@
           "watch_gone": "O aviso está desatualizado: as entidades voltaram a funcionar ou já foram ativadas."
         }
       }
+    },
+    "nightly_thinning": {
+      "title": "As cópias de segurança passam a ser reduzidas todas as noites",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Reduzir todas as noites",
+            "description": "Desde a versão 2.0, a rotação das cópias locais também corre todas as noites, não só numa limpeza. A sua rotação já estava ligada, por isso a redução noturna aguarda a sua confirmação.\n\nAgora eliminaria {count} cópias locais: cada cópia local fora do plano diário, semanal e mensal, também as feitas à mão (com «Só eliminar se guardada noutro local», só as que também existem fora deste dispositivo). Veja primeiro a linha temporal em Cópias de segurança no [Storage Manager]({panel}).\n\nConfirme para reduzir todas as noites. Para manter como antes, desligue antes a rotação nas opções."
+          }
+        }
+      }
     }
   },
   "exceptions": {
     "not_loaded": {
       "message": "O Storage Manager não está carregado."
+    },
+    "busy": {
+      "message": "Está a decorrer outra limpeza. Tente novamente quando terminar."
+    },
+    "schema_unknown": {
+      "message": "A base de dados do recorder tem um esquema que o Storage Manager não conhece. As suas funções de base de dados estão desligadas até uma atualização."
+    },
+    "emergency_targets": {
+      "message": "A via de emergência só liberta ficheiros, caches e cópias de segurança."
+    },
+    "emergency_server": {
+      "message": "A via de emergência não está disponível para MariaDB nem PostgreSQL."
+    },
+    "emergency_not_needed": {
+      "message": "Há espaço livre suficiente: use a limpeza normal."
+    },
+    "cleanup_blocked": {
+      "message": "Nada foi eliminado: um passo de segurança parou a limpeza ({reason})."
+    },
+    "retention_blocked": {
+      "message": "A retenção não foi alterada: um passo de segurança parou-a ({reason})."
+    },
+    "orphans_not_ready": {
+      "message": "O Home Assistant ainda está a iniciar: as entidades das integrações a carregar pareceriam eliminadas. Tente novamente quando tiver iniciado."
     }
   },
   "selector": {

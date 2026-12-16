@@ -1,0 +1,39 @@
+"""The panel's WebSocket commands."""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, patch
+
+from homeassistant.core import HomeAssistant
+import pytest
+from sqlalchemy.exc import OperationalError
+
+from custom_components.storage_manager import database
+from custom_components.storage_manager.const import DOMAIN
+
+from .conftest import setup_entry
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_an_unreachable_database_is_a_short_answer(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """The database not reachable now (the recorder starting) answers with a code.
+
+    Before, the error went to Home Assistant's handler and was logged at
+    ERROR level with a stack trace for a passing state.
+    """
+    await setup_entry(hass)
+    client = await hass_ws_client(hass)
+    failing = AsyncMock(side_effect=OperationalError("SELECT", {}, Exception("starting")))
+    with (
+        patch.object(database, "async_entity_detail", failing),
+        patch("custom_components.storage_manager.websocket_api._LOGGER.debug") as debug,
+    ):
+        await client.send_json(
+            {"id": 1, "type": f"{DOMAIN}/entity_detail", "entity_id": "sensor.a"}
+        )
+        msg = await client.receive_json()
+    assert not msg["success"]
+    assert msg["error"] == {"code": "storage_manager_error", "message": "database_unavailable"}
+    debug.assert_called_once()

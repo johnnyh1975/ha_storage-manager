@@ -35,6 +35,9 @@ CONF_ANALYSIS_HOUR: Final = "analysis_hour"
 CONF_BACKUP_BEFORE_DELETE: Final = "backup_before_delete"
 CONF_TARGETED_BACKUP: Final = "targeted_backup"
 CONF_NIGHTLY_RUN: Final = "nightly_run"
+# the rotation also thins out every night (2.0); off for an update from 1.x
+# with the rotation on, until the person agrees (repair issue)
+CONF_NIGHTLY_THINNING: Final = "nightly_thinning"
 CONF_EXTRA_FOLDERS: Final = "extra_folders"
 EVENT_NIGHTLY_RUN: Final = "storage_manager_nightly_run"
 
@@ -100,6 +103,7 @@ ISSUE_PACKAGES: Final = "packages_missing"
 ISSUE_HEAVY_WRITERS: Final = "heavy_writers"
 ISSUE_DATABASE_DAMAGED: Final = "database_damaged"
 ISSUE_SCHEMA: Final = "schema_unknown"
+ISSUE_THINNING: Final = "nightly_thinning"
 # one issue per watch: f"{ISSUE_POST_DISABLE}_{watch id}"
 ISSUE_POST_DISABLE: Final = "post_disable"
 
@@ -119,6 +123,10 @@ ADDONS_MAX_AGE: Final = (
 FILES_MAX_AGE: Final = 6 * 3600
 BACKUPS_MAX_AGE: Final = 3600
 ANALYSIS_MAX_AGE: Final = 26 * 3600
+# after a stopped or failed analysis the scheduled start waits this long
+# (a person can start one any time)
+ANALYSIS_PAUSE_AFTER_STOP: Final = 24 * 3600
+ANALYSIS_PAUSE_AFTER_FAILURE: Final = 3600
 HEALTH_MAX_AGE: Final = 600
 # a good schema check is reused this long; a failed one is repeated every time
 SCHEMA_MAX_AGE: Final = 3600

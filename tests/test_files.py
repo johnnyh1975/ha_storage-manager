@@ -193,3 +193,24 @@ def test_the_preview_says_how_many_matches_it_does_not_list(tmp_path) -> None:
     hogs = {h["key"]: h for h in files.scan(str(tmp_path))["hogs"]}
     assert len(hogs["rotated_logs"]["paths"]) == 20
     assert hogs["rotated_logs"]["path_count"] == 25
+
+
+def test_a_file_to_review_written_after_the_scan_stays(tmp_path: Path) -> None:
+    """The confirmation showed the scan: a damaged database copy that came later was not shown.
+
+    Before, the deletion matched the pattern again and took it too.
+    """
+    import os  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    seen = tmp_path / "home-assistant_v2.db.corrupt.2026-01-01"
+    seen.write_bytes(b"c" * 50)
+    os.utime(seen, (time.time() - 3600, time.time() - 3600))
+    scan = files.scan(str(tmp_path))
+    later = tmp_path / "home-assistant_v2.db.corrupt.2026-01-02"
+    later.write_bytes(b"c" * 70)
+    os.utime(later, (scan["scanned_at"] + 5, scan["scanned_at"] + 5))
+    hog = files.HOGS_BY_KEY["corrupt_databases"]
+    assert files._delete_paths(str(tmp_path), hog, scan["scanned_at"]) == 50  # noqa: SLF001
+    assert not seen.exists()
+    assert later.exists()

@@ -30,6 +30,7 @@ from .const import (
     CONF_KEEP_WEEKLY,
     CONF_LOW_SPACE_PERCENT,
     CONF_NIGHTLY_RUN,
+    CONF_NIGHTLY_THINNING,
     CONF_REQUIRE_OFFSITE,
     CONF_TARGETED_BACKUP,
     CONF_UPDATE_INTERVAL,
@@ -94,6 +95,8 @@ class StorageManagerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Single-instance config flow."""
 
     VERSION = 1
+    # 2: the rotation also thins out every night (see async_migrate_entry)
+    MINOR_VERSION = 2
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Confirm setup."""
@@ -132,7 +135,14 @@ class StorageManagerOptionsFlow(OptionsFlow):
                     await self.hass.async_add_executor_job(explorer.resolve, f) for f in folders
                 ]
                 return self.async_create_entry(
-                    data=_clean({**user_input, CONF_EXTRA_FOLDERS: sorted(set(resolved))})
+                    data=_clean(
+                        {
+                            **user_input,
+                            CONF_EXTRA_FOLDERS: sorted(set(resolved)),
+                            # saved with the options that say it thins out every night
+                            CONF_NIGHTLY_THINNING: True,
+                        }
+                    )
                 )
         return self.async_show_form(
             step_id="init",

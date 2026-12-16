@@ -51,6 +51,9 @@ class UndoService:
         statistics: set[str] = set(sel.statistics)
         spec.states.update(dict.fromkeys(sel.orphans))
         statistics.update(i["statistic_id"] for i in sel.unused)
+        spec.compiled_again = sorted(
+            i["statistic_id"] for i in sel.unused if i["kind"] in ("noise", "time")
+        )
         dead = [i["entity_id"] for i in sel.dead]
         spec.states.update(dict.fromkeys(dead))
         statistics.update(dead)
@@ -147,6 +150,14 @@ class UndoService:
             # and the deletion would have no way back; the full backup takes over
             await hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
             raise undo.UndoError("too_large", str(info["bytes"]))
+        kept = await hass.async_add_executor_job(
+            lambda: undo.kept_bytes(config_dir, without=undo_id)
+        )
+        if kept + info["bytes"] > undo.MAX_TOTAL_BYTES:
+            # room only by pruning an earlier change's file inside its 14 days:
+            # that one keeps its way back, this deletion takes the full backup
+            await hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
+            raise undo.UndoError("no_room", str(kept + info["bytes"]))
         await hass.async_add_executor_job(lambda: undo.prune(config_dir, keep=undo_id))
         self._c.invalidate("files")
         return {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]}

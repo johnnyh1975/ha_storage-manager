@@ -15,6 +15,7 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import time
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -211,6 +212,7 @@ def scan(config_dir: str) -> dict[str, Any]:
     large.sort(key=lambda f: f["size_bytes"], reverse=True)
 
     return {
+        "scanned_at": time.time(),
         "hogs": hogs,
         "large_files": large[:LARGE_FILE_LIMIT],
         "reclaimable_safe": sum(h["size_bytes"] for h in hogs if h["safety"] == "safe"),
@@ -218,11 +220,21 @@ def scan(config_dir: str) -> dict[str, Any]:
     }
 
 
-def _delete_paths(config_dir: str, hog: HogDefinition) -> int:
-    """Delete matched paths of a hog (blocking). Returns freed bytes."""
+def _delete_paths(config_dir: str, hog: HogDefinition, seen_at: float | None = None) -> int:
+    """Delete matched paths of a hog (blocking). Returns freed bytes.
+
+    ``seen_at``: the scan the person confirmed. A file to review (an old log,
+    a damaged database copy) written after it was not shown, so it stays.
+    """
     base = Path(config_dir)
     freed = 0
     for path in _matches(base, hog):
+        if seen_at is not None and hog.safety != "safe":
+            try:
+                if path.lstat().st_mtime > seen_at:
+                    continue
+            except OSError:
+                continue
         size = _size(path)
         try:
             if path.is_dir():
@@ -242,7 +254,7 @@ def _delete_paths(config_dir: str, hog: HogDefinition) -> int:
     return freed
 
 
-async def async_clean_hog(hass: HomeAssistant, key: str) -> int:
+async def async_clean_hog(hass: HomeAssistant, key: str, seen_at: float | None = None) -> int:
     """Clean one hog category. Returns freed bytes (best effort)."""
     hog = HOGS_BY_KEY[key]
     config_dir = hass.config.config_dir
@@ -255,4 +267,4 @@ async def async_clean_hog(hass: HomeAssistant, key: str) -> int:
             lambda: sum(_size(p) for p in _matches(Path(config_dir), hog))
         )
         return max(before - after, 0)
-    return await hass.async_add_executor_job(_delete_paths, config_dir, hog)
+    return await hass.async_add_executor_job(_delete_paths, config_dir, hog, seen_at)

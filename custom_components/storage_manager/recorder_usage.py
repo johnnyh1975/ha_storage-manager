@@ -24,6 +24,7 @@ from __future__ import annotations
 from datetime import datetime
 import importlib
 import logging
+import sys
 import time
 from typing import Any
 
@@ -34,6 +35,26 @@ _LOGGER = logging.getLogger(__name__)
 
 LAST_REFRESH = "storage_manager_usage_refreshed"
 REFRESH_EVERY = 3600
+MODULE = "homeassistant.components.recorder.database_usage"
+MISSING_KEY = "storage_manager_usage_module_missing"
+
+
+async def _async_module(hass: HomeAssistant) -> Any:
+    """The recorder's report module, or None in versions without it; looked up once.
+
+    Only in newer Home Assistant versions, so it is looked up by name. A failed
+    import searches the file system: in the executor, never in the event loop,
+    and not again with every analysis.
+    """
+    if (module := sys.modules.get(MODULE)) is not None:
+        return module
+    if hass.data.get(MISSING_KEY):
+        return None
+    try:
+        return await hass.async_add_import_executor_job(importlib.import_module, MODULE)
+    except ImportError:
+        hass.data[MISSING_KEY] = True
+        return None
 
 
 async def _async_report(hass: HomeAssistant, *, fresh: bool) -> dict[str, Any] | None:
@@ -42,10 +63,8 @@ async def _async_report(hass: HomeAssistant, *, fresh: bool) -> dict[str, Any] |
     Not fresh never starts a scan: a page load must not wait for the whole
     database to be read.
     """
-    try:
-        # only in newer Home Assistant versions; looked up by name so older ones load this module
-        database_usage = importlib.import_module("homeassistant.components.recorder.database_usage")
-    except ImportError:
+    database_usage = await _async_module(hass)
+    if database_usage is None:
         return None
     key = getattr(database_usage, "DATA_DATABASE_USAGE", None)
     cache = hass.data.get(key) if key is not None else None

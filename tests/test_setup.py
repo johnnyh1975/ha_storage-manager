@@ -197,6 +197,8 @@ async def test_options_flow(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert entry.options["keep_daily"] == 5
     assert isinstance(entry.options["keep_daily"], int)
+    # saved with the 2.0 options, which say the rotation thins out every night: agreed
+    assert entry.options["nightly_thinning"] is True
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -571,3 +573,108 @@ def test_action_offers_every_target_it_accepts() -> None:
             "options"
         ]
         assert set(labels) == set(offered), path.name
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_reload_waits_for_a_running_change(hass: HomeAssistant) -> None:
+    """A reload (options saved) waits until the running change is done.
+
+    The next instance has a lock of its own: it would start a second change
+    beside the running one, and the old one would write its history over the
+    new instance's.
+    """
+    entry = await setup_entry(hass)
+    old = entry.runtime_data
+    gate = asyncio.Event()
+    order: list[str] = []
+
+    async def change() -> None:
+        async with old.lock:
+            await gate.wait()
+            order.append("change done")
+
+    running = asyncio.ensure_future(change())
+    await asyncio.sleep(0)
+    reload = asyncio.ensure_future(hass.config_entries.async_reload(entry.entry_id))
+    for _ in range(3):
+        await hass.async_block_till_done()
+    assert not reload.done()
+    assert entry.runtime_data is old
+
+    gate.set()
+    await running
+    assert await reload
+    await hass.async_block_till_done()
+    assert order == ["change done"]
+    assert entry.runtime_data is not old
+    assert old.lock.locked()  # the old instance starts no change any more
+    assert not entry.runtime_data.lock.locked()
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_actions_and_buttons_fail_when_nothing_was_deleted(hass: HomeAssistant) -> None:
+    """A stopped or refused cleanup raises a translated error instead of looking done.
+
+    Before, the cleanup action and the buttons returned the stop in their
+    result, and an automation that ignores it took the cleanup for done.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    stopped = {"blocked": {"reason": "no_space", "detail": "1"}}
+    with patch.object(coordinator, "async_clean", AsyncMock(return_value=stopped)):
+        with pytest.raises(HomeAssistantError) as err:
+            await hass.services.async_call(
+                DOMAIN, "cleanup", {"targets": ["orphans"]}, blocking=True, return_response=True
+            )
+        assert err.value.translation_key == "cleanup_blocked"
+        assert err.value.translation_placeholders == {"reason": "no_space"}
+        with pytest.raises(HomeAssistantError) as err:
+            await hass.services.async_call(
+                "button",
+                "press",
+                {"entity_id": "button.storage_manager_make_database_file_smaller"},
+                blocking=True,
+            )
+        assert err.value.translation_key == "cleanup_blocked"
+    busy = AsyncMock(side_effect=HomeAssistantError("Another cleanup is running"))
+    with patch.object(coordinator, "async_clean", busy), pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            DOMAIN, "cleanup", {"targets": ["orphans"]}, blocking=True, return_response=True
+        )
+    assert err.value.translation_key == "busy"
+    unknown = AsyncMock(side_effect=HomeAssistantError("something else"))
+    with (
+        patch.object(coordinator, "async_clean", unknown),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await hass.services.async_call(
+            DOMAIN, "cleanup", {"targets": ["orphans"]}, blocking=True, return_response=True
+        )
+    assert err.value.translation_key is None
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_failing_daily_step_does_not_skip_the_nightly_run(hass: HomeAssistant) -> None:
+    """Pruning undo files that fails (a file that cannot be removed) is logged, the rest runs."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    with (
+        patch.object(coordinator, "async_sweep_statistics_off", AsyncMock()) as sweep,
+        patch.object(coordinator, "async_prune_undo", AsyncMock(side_effect=OSError("busy"))),
+        patch.object(coordinator, "async_nightly", AsyncMock()) as nightly,
+    ):
+        now = dt_util.now()
+        async_fire_time_changed(
+            hass, now.replace(hour=4, minute=37, second=0, microsecond=0) + timedelta(days=1)
+        )
+        await hass.async_block_till_done()
+    sweep.assert_awaited_once()
+    nightly.assert_awaited_once_with("schedule")
+
+
+def test_every_action_has_an_icon() -> None:
+    """Every action in services.yaml has its icon (run_nightly had none)."""
+    base = Path(__file__).parent.parent / "custom_components" / "storage_manager"
+    actions = yaml.safe_load((base / "services.yaml").read_text(encoding="utf-8"))
+    icons = json.loads((base / "icons.json").read_text(encoding="utf-8"))["services"]
+    assert set(actions) <= set(icons)

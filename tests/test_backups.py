@@ -207,6 +207,50 @@ def test_rotation_keeps_schedule() -> None:
     assert all(p["remote_agents"] for p in deleted)
 
 
+def test_partial_backups_never_take_the_day_of_a_full_one() -> None:
+    """A full backup at night and an add-on update backup later each day: the full ones stay.
+
+    Before, the newest backup of the day (the partial one) took the daily
+    slot, and every full local backup was rotated out.
+    """
+    items = []
+    for day in range(9):
+        night = datetime(2026, 11, 13, 4, 45, tzinfo=UTC) - timedelta(days=day)
+        for name, when, full in (
+            ("full", night, True),
+            ("part", night + timedelta(hours=5), False),
+        ):
+            items.append(
+                {
+                    "backup_id": f"{name}{day}",
+                    "name": f"{name} {day}",
+                    "date": when.isoformat(),
+                    "local_agents": ["hassio.local"],
+                    "remote_agents": ["hassio.nas"],
+                    "local_size": 100,
+                    "full": full,
+                }
+            )
+    plan = backups.plan_rotation(
+        items, keep_daily=7, keep_weekly=0, keep_monthly=0, require_offsite=False
+    )
+    action = {p["backup_id"]: p["action"] for p in plan}
+    assert [action[f"full{d}"] for d in range(7)] == ["keep"] * 7
+    assert [action[f"part{d}"] for d in range(7)] == ["keep"] * 7
+    assert action["full8"] == action["part8"] == "delete_local"
+
+
+def test_backups_sort_by_the_moment_not_the_text() -> None:
+    """Across a daylight saving change the offsets differ: 02:20+01:00 is newer than 02:45+02:00."""
+    older = {**_backup(0), "backup_id": "older", "date": "2026-10-25T02:45:00+02:00"}
+    newer = {**_backup(0), "backup_id": "newer", "date": "2026-10-25T02:20:00+01:00"}
+    plan = backups.plan_rotation(
+        [older, newer], keep_daily=0, keep_weekly=0, keep_monthly=0, require_offsite=False
+    )
+    reasons = {p["backup_id"]: p["reason"] for p in plan}
+    assert reasons == {"newer": "newest", "older": "rotated"}
+
+
 def test_rotation_requires_offsite() -> None:
     """Without a remote copy nothing is deleted."""
     items = [_backup(d, remote=False) for d in range(0, 30)]

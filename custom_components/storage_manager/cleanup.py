@@ -12,6 +12,7 @@ import secrets
 import time
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.core import CoreState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.hassio import is_hassio
 from homeassistant.helpers.recorder import get_instance
@@ -139,6 +140,9 @@ class CleanupService:
         c = self._c
         sel = Selection()
         analysis = c.store.data.analysis or {}
+        if {"orphans", "statistics"} & set(targets) and c.hass.state is not CoreState.running:
+            # integrations still loading: their entities look deleted
+            raise HomeAssistantError("orphans_not_ready")
         if "orphans" in targets:
             valid = c.orphans()["entities"]
             if plan is not None:
@@ -159,6 +163,13 @@ class CleanupService:
                 if plan is not None
                 else _chosen(statistic_ids, valid)
             )
+            if sel.statistics:
+                # the Energy dashboard or a statistics card still shows it (a
+                # sensor that did not load, or one to move to its successor)
+                usage = await c.async_usage(set(sel.statistics))
+                sel.statistics = [
+                    s for s in sel.statistics if not (usage.get(s) and usage[s].needs_statistics)
+                ]
             known = analysis.get("statistics") or {}
             sel.statistics_sizes = {
                 i: int((known.get(i) or {}).get("est_bytes") or 0) for i in sel.statistics
@@ -414,7 +425,13 @@ class CleanupService:
                     except safety.SafetyError as err:
                         blocked = {"reason": err.reason, "detail": err.detail}
                 if blocked is None and db_targets:
-                    await self._c.store.async_mark_running("cleanup", {"targets": db_targets})
+                    # with what a restart needs to keep Undo reachable
+                    note: dict[str, Any] = {"targets": db_targets}
+                    if undo_info:
+                        note["undo"] = undo_info
+                    if backup_now := (safety_result or {}).get("backup"):
+                        note["backup"] = backup_now["name"]
+                    await self._c.store.async_mark_running("cleanup", note)
                 if blocked is None:
                     await self._clean_database(
                         db_targets, sel, results, deleted, steps=emergency, errors=errors
@@ -439,6 +456,21 @@ class CleanupService:
                 # what was deleted until here, and the backup for undo, must
                 # stay in the history
                 failure = err
+            except BaseException as err:
+                # cancelled (Home Assistant stops): no more awaiting, but the
+                # entry with its Undo is written before the running note goes
+                cut: dict[str, Any] = {"targets": targets, "results": results, "errors": errors}
+                cut["failed"] = type(err).__name__
+                if deleted:
+                    cut["deleted"] = deleted
+                if backup_cut := (safety_result or {}).get("backup"):
+                    cut["backup"] = backup_cut["name"]
+                if undo_info and blocked is None:
+                    cut["undo"] = undo_info
+                self._c.store.data.running = None
+                self._c.store.log("cleanup", sum(int(v or 0) for v in results.values()), cut)
+                self._c.store.schedule_save()
+                raise
             finally:
                 self._c.set_busy(None)
                 if self._c.store.data.running is not None:
@@ -548,7 +580,9 @@ class CleanupService:
                 if key not in files.HOGS_BY_KEY:
                     errors.append(f"unknown file category {key}")
                     continue
-                freed += await files.async_clean_hog(self._c.hass, key)
+                freed += await files.async_clean_hog(
+                    self._c.hass, key, seen_at=scan.get("scanned_at")
+                )
             results["files"] = freed
             self._c.invalidate("files", "breakdown")
         if "docker" in targets:

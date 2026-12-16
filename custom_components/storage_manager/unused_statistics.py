@@ -71,13 +71,13 @@ class UnusedStatistics:
             if info.get("source") != "recorder":
                 last = info.get("last")
                 if last is not None and now - float(last) > STALE_IMPORT_DAYS * 86400:
-                    found.append({**item, "kind": "stale_import", "source": info.get("source")})
+                    candidates[sid] = {**item, "kind": "stale_import", "source": info.get("source")}
                 continue
             if sid in off:
                 continue
             entry = ent_reg.async_get(sid)
             if entry is not None and entry.disabled_by is not None:
-                found.append({**item, "kind": "disabled"})
+                candidates[sid] = {**item, "kind": "disabled"}
                 continue
             exists = entry is not None or self._c.hass.states.get(sid) is not None
             if exists and recorded is not None and not recorded(sid):
@@ -89,6 +89,8 @@ class UnusedStatistics:
             if kind is not None:
                 candidates[sid] = {**item, "kind": kind}
         if candidates:
+            # an Energy dashboard or a statistics card still shows old hours,
+            # also of a disabled meter or a former provider's import
             usage = await self._c.async_usage(set(candidates))
             found.extend(
                 item
@@ -113,15 +115,19 @@ class UnusedStatistics:
         compiling hourly rows. Once its state has no state_class any more,
         whatever is left is cleared.
         """
-        ids = [
-            entity_id
-            for entity_id in self._c.store.data.stats_off
-            if (state := self._c.hass.states.get(entity_id)) is not None
-            and state.attributes.get("state_class") is None
-        ]
-        if ids:
-            await database.async_clear_statistics(self._c.hass, ids)
-        return ids
+        if self._c.lock.locked():
+            # a change runs (an Undo may be putting such rows back): next time
+            return []
+        async with self._c.lock:
+            ids = [
+                entity_id
+                for entity_id in self._c.store.data.stats_off
+                if (state := self._c.hass.states.get(entity_id)) is not None
+                and state.attributes.get("state_class") is None
+            ]
+            if ids:
+                await database.async_clear_statistics(self._c.hass, ids)
+            return ids
 
     async def async_statistics_on(self, entity_ids: list[str]) -> dict[str, Any]:
         """Undo switching statistics off (takes effect after a restart)."""

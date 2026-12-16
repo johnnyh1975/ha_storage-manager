@@ -11,7 +11,7 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_STATE_CHANGED, Platform
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_STATE_CHANGED, Platform
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -31,7 +31,13 @@ from . import (
     services,
     websocket_api,
 )
-from .const import CONF_ANALYSIS_HOUR, CONF_NIGHTLY_RUN, DOMAIN
+from .const import (
+    CONF_ANALYSIS_HOUR,
+    CONF_BACKUP_ROTATION,
+    CONF_NIGHTLY_RUN,
+    CONF_NIGHTLY_THINNING,
+    DOMAIN,
+)
 from .coordinator import StorageCoordinator
 from .store import ManagerStore
 
@@ -47,6 +53,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up actions and the websocket API once."""
     services.async_setup_services(hass)
     websocket_api.async_setup(hass)
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> bool:
+    """From 1.x: a rotation that ran only in a cleanup does not start deleting every night.
+
+    1.x thinned out local backups only when a cleanup ran. 2.0 also does it
+    every night; with the rotation already on, that waits until the person
+    agrees in the repair issue (or saves the options, which say so).
+    """
+    if entry.version == 1 and entry.minor_version < 2:
+        options = dict(entry.options)
+        if options.get(CONF_BACKUP_ROTATION):
+            options[CONF_NIGHTLY_THINNING] = False
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
     return True
 
 
@@ -83,10 +104,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
         found = er.async_get(hass).async_get(event_data["entity_id"])
         return found is not None and found.platform == "backup"
 
+    last_step: list[tuple[Any, ...]] = []
+
     @callback
-    def _backup_changed(_event: Any) -> None:
+    def _backup_changed(event: Any) -> None:
         # a backup started, finished or failed: the backup list, its checks
-        # and the problem sensor are read again instead of waiting for the cache
+        # and the problem sensor are read again instead of waiting for the cache.
+        # The manager also reports the progress of an upload about once a
+        # second: only a new step counts, not the same step again.
+        if not isinstance(event, Event):
+            step = tuple(
+                str(getattr(event, name, "")) for name in ("manager_state", "stage", "state")
+            )
+            step = (type(event).__name__, *step)
+            if last_step and last_step[0] == step:
+                return
+            last_step[:] = [step]
         coordinator.invalidate("backups", "backup_info", "health")
         entry.async_create_background_task(
             hass, coordinator.async_request_refresh(), "storage_manager_backup_changed"
@@ -135,8 +168,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
         await coordinator.async_run_retention(include_drop=True, include_daily=False)
 
     async def _daily(_now: datetime) -> None:
-        await coordinator.async_sweep_statistics_off()
-        await coordinator.async_prune_undo()
+        # one failing step must not keep the others (the nightly run) from running
+        for step in (coordinator.async_sweep_statistics_off, coordinator.async_prune_undo):
+            try:
+                await step()
+            except Exception:  # noqa: BLE001 - logged, the next step still runs
+                _LOGGER.warning("Daily step %s failed", step.__name__, exc_info=True)
         if coordinator.options[CONF_NIGHTLY_RUN]:
             await coordinator.async_nightly("schedule")
 
@@ -167,6 +204,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
             second=0,
         )
     )
+
+    @callback
+    def _stopping(_event: Event) -> None:
+        # the entry is not unloaded when Home Assistant stops: a running
+        # analysis would keep reading in the recorder's thread until it closes
+        coordinator.stop_analysis()
+
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stopping))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
@@ -177,6 +222,7 @@ async def _async_reload(hass: HomeAssistant, entry: StorageConfigEntry) -> None:
 
 async def async_unload_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> bool:
     """Unload a config entry."""
+    await entry.runtime_data.async_finish_changes()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.store.async_flush()

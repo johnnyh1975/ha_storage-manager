@@ -100,6 +100,10 @@ class Spec:
     events_before: float | None = None
     # statistic_id -> long-term rows older than this timestamp (metadata stays)
     old_statistics: dict[str, float] = field(default_factory=dict)
+    # statistics the same sensor compiles again until a restart (switched off
+    # by removing state_class): Undo adds the old rows to them, it does not
+    # take them for a statistic someone else created anew
+    compiled_again: list[str] = field(default_factory=list)
 
     def empty(self) -> bool:
         return not (self.states or self.statistics or self.event_types or self.old_statistics)
@@ -230,6 +234,25 @@ def prune(
         if tmp.stat().st_mtime < time.time() - 86400:
             tmp.unlink(missing_ok=True)
     return removed
+
+
+def kept_bytes(config_dir: str, *, keep_days: int = KEEP_DAYS, without: str | None = None) -> int:
+    """Bytes of the Undo files still inside their days, without ``without`` (blocking)."""
+    folder = undo_dir(config_dir)
+    if not folder.is_dir():
+        return 0
+    limit = time.time() - keep_days * 86400
+    total = 0
+    for path in folder.glob(f"*{SUFFIX}"):
+        if without is not None and path.name == f"{without}{SUFFIX}":
+            continue
+        try:
+            info = path.lstat()
+        except OSError:
+            continue
+        if S_ISREG(info.st_mode) and info.st_mtime >= limit:
+            total += info.st_size
+    return total
 
 
 def existing(config_dir: str) -> set[str]:
@@ -404,7 +427,8 @@ def export(session: Session, path: Path, spec: Spec) -> dict[str, Any]:
             ).mappings():
                 meta_id = int(smeta["id"])
                 # "gone": the change deletes the statistic itself, with its metadata
-                put(out, {"t": "smeta", "id": meta_id, "gone": True, "r": _row(smeta, ("id",))})
+                gone = smeta["statistic_id"] not in spec.compiled_again
+                put(out, {"t": "smeta", "id": meta_id, "gone": gone, "r": _row(smeta, ("id",))})
                 for kind, table in (("stat", Statistics), ("stst", StatisticsShortTerm)):
                     t = table.__table__
                     for stat in _paged(session, t, t.c.id, t.c.metadata_id == meta_id):

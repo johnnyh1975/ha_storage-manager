@@ -162,7 +162,7 @@
     },
     "schema_unknown": {
       "title": "Storage Manager non conosce questo schema del recorder",
-      "description": "Al database del recorder (schema {version}) manca ciò che serve alle query di Storage Manager: {missing}.\n\nL'analisi, le pulizie nel database e il limite delle statistiche a lungo termine sono disattivati finché Storage Manager non viene aggiornato; nulla è stato modificato. Backup, file, conservazione per livelli, impostazioni del recorder e annullamento continuano a funzionare."
+      "description": "Al database del recorder (schema {version}) manca ciò che serve alle query di Storage Manager: {missing}.\n\nL'analisi, le pulizie nel database, la conservazione per tipo di evento e il limite delle statistiche a lungo termine sono disattivati finché Storage Manager non viene aggiornato; nulla è stato modificato. Backup, file, conservazione per livelli, impostazioni del recorder e annullamento continuano a funzionare."
     },
     "post_disable": {
       "title": "Qualcosa ha smesso di funzionare dopo aver disattivato delle entità",
@@ -170,7 +170,7 @@
         "step": {
           "init": {
             "title": "Riattiva",
-            "description": "Dopo che Storage Manager ha disattivato {disabled} ({integration}), queste entità della stessa integrazione sono diventate non disponibili e da ore non hanno un valore: {failed}\n\nÈ un indizio, non una prova: forse condividono il dispositivo o la connessione. Riattiva le entità disattivate se vanno insieme; altrimenti ignora questo avviso. Termina 14 giorni dopo l'azione.\n\nConfermando vengono riattivate. La cronologia eliminata con loro non torna così; per quella c'è «Ripristina» nel pannello di Storage Manager."
+            "description": "Dopo che Storage Manager ha disattivato {disabled} ({integration}), queste entità della stessa integrazione sono diventate non disponibili e da ore non hanno un valore: {failed}\n\nÈ un indizio, non una prova: forse condividono il dispositivo o la connessione. Riattiva le entità disattivate se vanno insieme; altrimenti ignora questo avviso. Scompare appena tornano a mostrare valori, al più tardi 60 giorni dopo l'azione.\n\nConfermando vengono riattivate. La cronologia eliminata con loro non torna così; per quella c'è «Ripristina» nel pannello di Storage Manager."
           }
         },
         "abort": {
@@ -178,11 +178,46 @@
           "watch_gone": "L'avviso non è più attuale: le entità funzionano di nuovo o sono già state riattivate."
         }
       }
+    },
+    "nightly_thinning": {
+      "title": "I backup ora vengono sfoltiti ogni notte",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Sfoltisci ogni notte",
+            "description": "Dalla versione 2.0 la rotazione dei backup locali viene eseguita anche ogni notte, non solo durante una pulizia. La tua rotazione era già attiva, quindi lo sfoltimento notturno attende il tuo consenso.\n\nOra eliminerebbe {count} copie locali: ogni backup locale fuori dal piano giornaliero, settimanale e mensile, anche quelli fatti a mano (con «Elimina solo se salvato altrove», solo quelli presenti anche fuori da questo dispositivo). Guarda prima la linea temporale in Backup di [Storage Manager]({panel}).\n\nConferma per sfoltire ogni notte. Per lasciare tutto come prima, disattiva invece la rotazione nelle opzioni."
+          }
+        }
+      }
     }
   },
   "exceptions": {
     "not_loaded": {
       "message": "Storage Manager non è caricato."
+    },
+    "busy": {
+      "message": "È in corso un'altra pulizia. Riprova quando sarà finita."
+    },
+    "schema_unknown": {
+      "message": "Il database del recorder ha uno schema che Storage Manager non conosce. Le sue funzioni di database sono disattivate fino a un aggiornamento."
+    },
+    "emergency_targets": {
+      "message": "La via d'emergenza libera solo file, cache e backup."
+    },
+    "emergency_server": {
+      "message": "La via d'emergenza non è disponibile per MariaDB o PostgreSQL."
+    },
+    "emergency_not_needed": {
+      "message": "C'è abbastanza spazio libero: usa la pulizia normale."
+    },
+    "cleanup_blocked": {
+      "message": "Non è stato eliminato nulla: un passaggio di sicurezza ha fermato la pulizia ({reason})."
+    },
+    "retention_blocked": {
+      "message": "La conservazione non è stata modificata: un passaggio di sicurezza l'ha fermata ({reason})."
+    },
+    "orphans_not_ready": {
+      "message": "Home Assistant si sta ancora avviando: le entità delle integrazioni in caricamento sembrerebbero eliminate. Riprova ad avvio completato."
     }
   },
   "selector": {

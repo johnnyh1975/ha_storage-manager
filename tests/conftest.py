@@ -48,6 +48,23 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture(autouse=True)
+def _server_database_in_backup(request: pytest.FixtureRequest):
+    """On MariaDB or PostgreSQL the suite's server stands in for the MariaDB add-on.
+
+    A real server elsewhere is in no backup, and the safety chain stops a
+    deletion that would rely on one (test_safety checks that); the tests of
+    the deletions themselves run as with a database a backup holds.
+    """
+    if str(request.config.getoption("dburl", "sqlite://")).startswith("sqlite") or (
+        "backup_without_the_database" in request.node.name
+    ):
+        yield
+        return
+    with patch("custom_components.storage_manager.database.in_backup", return_value=True):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _no_chunk_pause(request: pytest.FixtureRequest):
     """Chunked analysis without the pause between chunks (unless --analysis-pause)."""
     pause = request.config.getoption("analysis_pause")
@@ -108,6 +125,8 @@ async def setup_entry(
         title="Storage Manager",
         data={},
         options={"backup_before_delete": False, **(options or {})},
+        # set up with 2.0; an update from 1.x is tested on its own (test_thinning)
+        minor_version=2,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

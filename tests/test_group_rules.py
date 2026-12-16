@@ -162,6 +162,25 @@ async def test_a_shorter_rule_deletes_now_with_undo_and_undo_takes_the_rule_back
     assert coordinator.store.data.group_rules == {}
 
 
+async def test_only_what_the_preview_listed_goes_right_away(hass: HomeAssistant) -> None:
+    """An entity the confirmed preview did not list keeps its history until the nightly run.
+
+    Before, the confirmation computed the entities again: one that joined
+    the device (or lost its protection) since was purged at once, unseen.
+    """
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    await _record(hass, home["power"], home["energy"])
+    await coordinator.async_run_analysis()
+    key = f"device:{home['device']}"
+    res = await coordinator.async_group_rule(key, "drop", expect=[home["power"]])
+    await async_wait_recording_done(hass)
+    assert res["undo"]["id"]
+    assert await _rows(hass, home["power"]) == 0
+    assert await _rows(hass, home["energy"]) == 3
+    assert coordinator.store.data.group_rules == {key: "drop"}
+
+
 async def test_a_stopped_safety_chain_sets_no_rule(hass: HomeAssistant) -> None:
     """When the chain stops, nothing is deleted and the rule is not saved."""
     coordinator = (await setup_entry(hass)).runtime_data

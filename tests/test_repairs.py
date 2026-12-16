@@ -7,9 +7,11 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.components.repairs import DOMAIN as REPAIRS_DOMAIN
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 import pytest
@@ -123,9 +125,26 @@ async def test_cleanup_fix_flow(hass: HomeAssistant) -> None:
     result = await flow.async_step_init()
     assert result["type"] == "form"
     assert result["description_placeholders"]["files"] == "4.0 KB"
+    # a category that turned up after the form was shown is not in what it summed up
+    tts = Path(hass.config.config_dir) / "tts"
+    tts.mkdir()
+    (tts / "late.mp3").write_bytes(b"x" * 4096)
+    entry.runtime_data.invalidate("files")
+    await entry.runtime_data.async_refresh()
     result = await flow.async_step_confirm({})
     assert result["type"] == "create_entry"
     assert not build.exists()
+    assert (tts / "late.mp3").exists()
+
+    # left open longer than a preview lives: the numbers again, nothing deleted
+    flow = await repairs.async_create_fix_flow(hass, "disk_full_forecast", None)
+    flow.hass = hass
+    assert (await flow.async_step_init())["type"] == "form"
+    expired = AsyncMock(side_effect=HomeAssistantError("plan_expired"))
+    with patch.object(entry.runtime_data, "async_clean", expired):
+        again = await flow.async_step_confirm({})
+    assert again["type"] == "form"
+    assert (tts / "late.mp3").exists()
 
 
 async def test_fix_flows_without_entry(hass: HomeAssistant) -> None:

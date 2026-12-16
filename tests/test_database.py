@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -168,6 +169,24 @@ async def test_unknown_schema_switches_functions_off(hass: HomeAssistant) -> Non
 
 
 @pytest.mark.usefixtures("prepared_hass")
+async def test_a_recorder_without_connection_keeps_the_database_off(hass: HomeAssistant) -> None:
+    """The recorder gave up connecting: its readiness says False, not ready."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.database_ready = False
+    future: asyncio.Future[bool] = hass.loop.create_future()
+    future.set_result(False)
+    instance = SimpleNamespace(async_db_ready=future)
+    with (
+        patch("custom_components.storage_manager.coordinator.get_instance", return_value=instance),
+        patch.object(coordinator, "async_schema", AsyncMock()) as schema,
+    ):
+        await coordinator.async_start_database()
+    assert not coordinator.database_ready
+    schema.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("prepared_hass")
 async def test_schema_check_that_fails_does_not_break_setup(hass: HomeAssistant) -> None:
     """An error while reading the schema counts as unknown, with the reason."""
     entry = await setup_entry(hass)
@@ -176,6 +195,14 @@ async def test_schema_check_that_fails_does_not_break_setup(hass: HomeAssistant)
         schema = await coordinator.async_schema(force=True)
     assert schema == {"ok": False, "missing": [], "error": "gone", "version": None}
     coordinator.schema = schema
+    # retried with every update, but the warning is said once, not each time
+    with (
+        patch.object(database, "async_check_schema", AsyncMock(side_effect=RuntimeError("gone"))),
+        patch("custom_components.storage_manager.coordinator._LOGGER.warning") as warning,
+    ):
+        for _ in range(3):
+            await coordinator.async_schema()
+    warning.assert_not_called()
     # no repair for a check that could not run; it is retried with every update
     repairs.async_update_issues(hass, coordinator)
     assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_SCHEMA) is None

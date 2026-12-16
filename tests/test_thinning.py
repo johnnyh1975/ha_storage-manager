@@ -9,10 +9,16 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
+from homeassistant.components.repairs import DOMAIN as REPAIRS_DOMAIN
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.storage_manager import backups as backup_mod
+from custom_components.storage_manager import repairs
+from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
 
@@ -109,3 +115,58 @@ async def test_failed_copies_reach_the_nightly_errors(hass: HomeAssistant) -> No
     with patch.object(coordinator, "async_clean", clean):
         assert await coordinator.thinning.async_run(errors) == 0
     assert errors == ["backups: b3: busy", "backups: blocked (x)"]
+
+
+async def test_an_update_from_1x_with_the_rotation_on_waits_for_a_yes(hass: HomeAssistant) -> None:
+    """1.x thinned only in a cleanup: after the update nothing goes at night until agreed.
+
+    Before, the first night after the update deleted local copies, manual
+    ones included, without anyone having agreed to a nightly deletion.
+    """
+    assert await async_setup_component(hass, REPAIRS_DOMAIN, {})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Storage Manager",
+        data={},
+        options={"backup_before_delete": False, "backup_rotation": True},
+        minor_version=1,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.minor_version == 2
+    assert entry.options["nightly_thinning"] is False
+    coordinator = entry.runtime_data
+    coordinator._cache["backups"] = LISTING
+    clean = AsyncMock()
+    with patch.object(coordinator, "async_clean", clean):
+        assert coordinator.thinning.due() == 0
+        assert await coordinator.thinning.async_run() == 0
+    clean.assert_not_awaited()
+    repairs.async_update_issues(hass, coordinator)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "nightly_thinning") is not None
+    assert coordinator.data["backups"]["thinning_paused"] is True
+
+    flow = await repairs.async_create_fix_flow(hass, "nightly_thinning", None)
+    flow.hass = hass
+    form = await flow.async_step_init()
+    assert form["type"] == "form"
+    assert int(form["description_placeholders"]["count"]) > 0
+    assert (await flow.async_step_init({}))["type"] == "create_entry"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.options["nightly_thinning"] is True
+    coordinator = entry.runtime_data
+    repairs.async_update_issues(hass, coordinator)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "nightly_thinning") is None
+
+
+async def test_an_update_from_1x_with_the_rotation_off_changes_nothing(hass: HomeAssistant) -> None:
+    """Off stays off; switching it on in the 2.0 options is the yes."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Storage Manager", data={}, options={}, minor_version=1
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert "nightly_thinning" not in entry.options
+    assert not entry.runtime_data.thinning.paused()
