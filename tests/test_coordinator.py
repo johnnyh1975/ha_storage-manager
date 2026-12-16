@@ -247,6 +247,10 @@ async def test_a_stopped_analysis_is_not_started_again_by_a_change_or_the_hour(
     coordinator._auto_analysis_after = time.time() + 3600
     assert coordinator.analysis_paused()
     assert not coordinator.analysis_paused(after_change=True)
+    # a manual analysis that runs through lifts a Stop
+    coordinator._stopped_until = coordinator._auto_analysis_after = time.time() + 86400
+    await coordinator.async_run_analysis()
+    assert not coordinator.analysis_paused(after_change=True)
     coordinator._auto_analysis_after = time.time() + 86400
     coordinator._stopped_until = coordinator._auto_analysis_after
     with patch.object(coordinator, "async_schedule_analysis") as schedule:

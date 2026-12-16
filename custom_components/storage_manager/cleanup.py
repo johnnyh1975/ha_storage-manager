@@ -19,6 +19,7 @@ from homeassistant.helpers.recorder import get_instance
 
 from . import backups as backup_mod
 from . import database, disk, files, repack, safety
+from .const import CONF_BACKUP_ROTATION
 from .recorder_tasks import tasks_available
 from .targets import (
     ALL_CLEAN_TARGETS,
@@ -315,7 +316,9 @@ class CleanupService:
         if db_targets:
             preview["safety"] = await self._c.async_safety_plan(
                 delete_bytes=sum(int((preview.get(t) or {}).get("bytes") or 0) for t in db_targets),
-                backup_needed=_needs_backup(db_targets),
+                backup_needed=_needs_backup(
+                    db_targets, purges_nightly=database.purges_nightly(self._c.hass)
+                ),
                 undo=self._c.undo.planned(db_targets),
             )
         preview["plan_id"] = self._keep_plan(targets, sel, extra)
@@ -357,8 +360,8 @@ class CleanupService:
         if emergency:
             if not set(targets) <= EMERGENCY_TARGETS:
                 raise HomeAssistantError("emergency_targets")
-            if database.on_server(self._c.hass):
-                # deleting on another machine frees nothing here
+            if not await database.async_frees_here(self._c.hass):
+                # deleting on another machine (or disk) frees nothing here
                 raise HomeAssistantError("emergency_server")
         plan = self._take_plan(plan_id, targets) if plan_id is not None else None
         if self._c.lock.locked():
@@ -388,6 +391,14 @@ class CleanupService:
                     event_types=event_types,
                     plan=plan,
                 )
+                if "backups" in targets:
+                    # an older backup may hold the last healthy database: know
+                    # whether it is damaged before thinning (the hold reads the
+                    # stored result; a fresh one is reused, see integrity_fresh)
+                    self._c.set_busy("safety_integrity")
+                    await safety.async_integrity(
+                        self._c.hass, database.sqlite_path(self._c.hass), self._c.store
+                    )
                 await self._clean_outside_database(
                     targets, hog_keys, results, errors, plan, seen_at
                 )
@@ -417,7 +428,9 @@ class CleanupService:
                                     if emergency
                                     else estimate
                                 ),
-                                backup_needed=_needs_backup(db_targets),
+                                backup_needed=_needs_backup(
+                                    db_targets, purges_nightly=database.purges_nightly(self._c.hass)
+                                ),
                                 emergency=emergency,
                             )
                             if planned:
@@ -452,7 +465,7 @@ class CleanupService:
                             sel.events = []
                         await self._clean_events(sel, results, deleted)
                     if "dead" in db_targets:
-                        await self._clean_dead(sel, results, deleted)
+                        await self._clean_dead(sel, results, deleted, errors)
                     if "statistics_age" in db_targets:
                         await self._clean_statistics_age(results, deleted, sel.age)
                     if db_targets:
@@ -556,7 +569,12 @@ class CleanupService:
         plan: dict[str, Any] | None = None,
         seen_at: float | None = None,
     ) -> None:
-        if "backups" in targets:
+        if "backups" in targets and not self._c.options.get(CONF_BACKUP_ROTATION):
+            # thinning is switched off in the options: also an action asking
+            # for it directly deletes no backup
+            errors.append("backup rotation is off")
+            results["backups"] = 0
+        elif "backups" in targets:
             self._c.set_busy("backups")
             # a fresh list: a copy elsewhere may have gone since the last poll
             fresh = await backup_mod.async_list(self._c.hass)
@@ -699,7 +717,8 @@ class CleanupService:
             data.stats_off = sorted({*data.stats_off, *switch_off})
             # in the entry at once: Undo after a cut-short run switches them on again
             deleted["statistics_off"] = switch_off[:LOG_IDS_MAX]
-            self._c.store.schedule_save()
+            # on disk now, not in ten seconds: a crash meanwhile would lose it
+            await self._c.store.async_flush()
             if not await self._c.async_sync_package():  # pragma: no cover - checked above
                 errors.append("packages_missing")
         ids = [i["statistic_id"] for i in items]
@@ -724,6 +743,7 @@ class CleanupService:
         sel: Selection,
         results: dict[str, Any],
         deleted: dict[str, Any],
+        errors: list[str] | None = None,
     ) -> None:
         """Disable dead entities, then delete their history and statistics."""
         self._c.set_busy("dead")
@@ -732,8 +752,9 @@ class CleanupService:
         self._c.disable_entities(ids)
         # in the entry at once: Undo after a cut-short run enables them again
         deleted["dead"] = ids
-        self._c.store.schedule_save()
-        await database.async_purge_entities(self._c.hass, ids, 0)
+        await self._c.store.async_flush()  # on disk before anything is deleted
+        if left := await database.async_purge_entities(self._c.hass, ids, 0):
+            self._note_purge_left(errors, left)
         await database.async_clear_statistics(self._c.hass, ids)
         await database.async_wait_idle(self._c.hass)
         results["dead"] = sum(i["bytes"] for i in items)

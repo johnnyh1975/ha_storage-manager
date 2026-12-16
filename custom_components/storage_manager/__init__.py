@@ -168,7 +168,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
     )
 
     async def _hourly(_now: datetime) -> None:
-        await coordinator.async_run_retention(include_drop=True, include_daily=False)
+        if not coordinator.database_ready:
+            return  # nothing to purge in a database that is not there
+        try:
+            await coordinator.async_run_retention(include_drop=True, include_daily=False)
+        except Exception:  # noqa: BLE001 - logged once an hour, the next hour tries again
+            _LOGGER.warning("Hourly retention run failed", exc_info=True)
 
     async def _daily(_now: datetime) -> None:
         # one failing step must not keep the others (the nightly run) from running
@@ -186,6 +191,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
         await coordinator.async_sweep_statistics_off()
 
     async def _started(_hass: HomeAssistant) -> None:
+        coordinator.mark_started()
         # not during setup: Home Assistant cancels a setup that waits on a
         # busy recorder; in the background it does not hold up the start
         entry.async_create_background_task(hass, _database(), f"{DOMAIN}_database_start")
@@ -213,6 +219,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
         # the entry is not unloaded when Home Assistant stops: a running
         # analysis would keep reading in the recorder's thread until it closes
         coordinator.stop_analysis()
+        # a folder scan (of /media, say) would keep a thread busy in the shutdown
+        coordinator.cancel_folder_scan()
 
     entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stopping))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
@@ -220,6 +228,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
 
 
 async def _async_reload(hass: HomeAssistant, entry: StorageConfigEntry) -> None:
+    coordinator = entry.runtime_data
+    if coordinator.options_in_place(entry.options):
+        # thresholds, keep counts, switches: read where they are used, so no
+        # reload (which would wait for a running change and say "not loaded"
+        # meanwhile); only the hour of the analysis needs its timer anew
+        await coordinator.async_refresh()
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -246,7 +261,13 @@ async def async_remove_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
     info = await hass.async_add_executor_job(
         recorder_config.detect_packages, hass.config.config_dir
     )
-    if info.file is not None:
+    if info.file is not None and not await hass.async_add_executor_job(
+        recorder_config.package_readable, info
+    ):
+        # edited by hand and not readable: what it keeps is unknown, so it stays
+        _LOGGER.warning("%s is not valid YAML and was left as it is", info.file)
+        await _async_tell_settings_kept(hass, info, None)
+    elif info.file is not None:
         block = await hass.async_add_executor_job(recorder_config.read_package, info)
         # how long history is kept stays: without it the recorder falls back to
         # its default, and the next nightly purge deletes what was meant to stay
@@ -260,15 +281,20 @@ async def async_remove_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
 
 
 async def _async_tell_settings_kept(
-    hass: HomeAssistant, info: recorder_config.PackagesInfo, kept: dict[str, Any]
+    hass: HomeAssistant, info: recorder_config.PackagesInfo, kept: dict[str, Any] | None
 ) -> None:
-    """A notification: the package file with the recorder settings stays."""
+    """A notification: the package file with the recorder settings stays.
+
+    ``kept`` None: the file could not be read and stays whole.
+    """
     texts = await translation.async_get_translations(
         hass, hass.config.language, "exceptions", {DOMAIN}
     )
-    message = texts.get(f"component.{DOMAIN}.exceptions.removed_settings_kept.message") or (
+    key = "removed_package_unreadable" if kept is None else "removed_settings_kept"
+    message = texts.get(f"component.{DOMAIN}.exceptions.{key}.message") or (
         "Storage Manager was removed. Its recorder settings ({settings}) stay in {file}."
     )
+    kept = kept or {}
     try:
         where = str(Path(str(info.file)).relative_to(hass.config.config_dir))
     except ValueError:

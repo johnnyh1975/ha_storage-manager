@@ -11,11 +11,12 @@ import contextlib
 from datetime import timedelta
 import json
 from pathlib import Path
+import time
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, CoreState, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.setup import async_setup_component
@@ -380,10 +381,19 @@ async def test_buttons_diagnostics_and_schedules(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     coordinator = entry.runtime_data
     coordinator.store.log("cleanup", 1, {"backup": "Before moving to Elm Street"})
-    coordinator.data["files"]["large"] = [{"path": "www/holiday.mp4", "size_bytes": 9}]
+    # a real scan, with a cache file and a large file of its own
+    config = Path(hass.config.config_dir)
+    (config / "home-assistant_v2.db.corrupt.secret_name").write_bytes(b"x" * 10)
+    (config / "www").mkdir(exist_ok=True)
+    (config / "www" / "holiday.mp4").write_bytes(b"x" * 60 * 1024 * 1024)
+    coordinator.invalidate("files")
+    await coordinator.async_refresh()
+    scanned = json.dumps(coordinator.data["files"])
+    assert "holiday.mp4" in scanned, scanned
+    assert "secret_name" in scanned, scanned
     text = str(await async_get_config_entry_diagnostics(hass, entry))
-    for private in ("/media/private", "Elm Street", "holiday.mp4"):
-        assert private not in text
+    for private in ("/media/private", "Elm Street", "holiday.mp4", "secret_name", str(config)):
+        assert private not in text, private
 
     with (
         patch.object(
@@ -402,6 +412,47 @@ async def test_buttons_diagnostics_and_schedules(hass: HomeAssistant) -> None:
     assert retention.await_count >= 2
     assert analysis.called
 
+    # the hour of the analysis goes through the pause rule (Stop holds for it)
+    coordinator._auto_analysis_after = time.time() + 86400  # noqa: SLF001
+    with patch.object(coordinator, "async_schedule_analysis") as analysis:
+        async_fire_time_changed(
+            hass, now.replace(hour=3, minute=5, second=0, microsecond=0) + timedelta(days=3)
+        )
+        await hass.async_block_till_done()
+    analysis.assert_not_called()
+    coordinator._auto_analysis_after = 0.0  # noqa: SLF001
+
+    # the hourly run: not without a database, and a failure is logged, not raised
+    coordinator.database_ready = False
+    with (
+        patch.object(
+            coordinator.retention, "async_run_retention", AsyncMock(return_value=0)
+        ) as retention,
+        patch.object(coordinator, "async_nightly", AsyncMock(return_value={})),  # 04:37 passes
+    ):
+        async_fire_time_changed(
+            hass, now.replace(minute=17, second=0, microsecond=0) + timedelta(days=4)
+        )
+        await hass.async_block_till_done()
+    retention.assert_not_awaited()
+    coordinator.database_ready = True
+    failing = AsyncMock(side_effect=RuntimeError("x"))
+    with (
+        patch.object(coordinator.retention, "async_run_retention", failing),
+        patch.object(coordinator, "async_nightly", AsyncMock(return_value={})),
+    ):
+        async_fire_time_changed(
+            hass, now.replace(minute=17, second=0, microsecond=0) + timedelta(days=5)
+        )
+        await hass.async_block_till_done()
+    failing.assert_awaited()
+
+    # Home Assistant stopping: a running folder scan is cancelled too
+    with patch.object(coordinator, "cancel_folder_scan") as cancel:
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+        await hass.async_block_till_done()
+    cancel.assert_called_once()
+
 
 @pytest.mark.usefixtures("prepared_hass")
 async def test_reload_and_remove(hass: HomeAssistant) -> None:
@@ -415,9 +466,16 @@ async def test_reload_and_remove(hass: HomeAssistant) -> None:
         excluded={"sensor.x": True}, purge_now=False
     )
     assert (config / "packages" / PACKAGE_FILE).exists()
+    coordinator = entry.runtime_data
     hass.config_entries.async_update_entry(entry, options={**entry.options, "keep_daily": 3})
     await hass.async_block_till_done()
+    # taken in place: no reload that waits for a running change meanwhile
+    assert entry.runtime_data is coordinator
     assert entry.runtime_data.options["keep_daily"] == 3
+    # a new hour for the analysis needs its timer anew: reloaded
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "analysis_hour": 1})
+    await hass.async_block_till_done()
+    assert entry.runtime_data is not coordinator
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert not (config / "packages" / PACKAGE_FILE).exists()
@@ -446,6 +504,28 @@ async def test_removal_keeps_how_long_history_stays(hass: HomeAssistant) -> None
     note = notes[f"{DOMAIN}_removed"]
     assert "purge_keep_days: 365" in note["message"]
     assert f"packages/{PACKAGE_FILE}" in note["message"]
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_removal_leaves_a_package_file_it_cannot_read(hass: HomeAssistant) -> None:
+    """Changed by hand into something not readable: it stays, with a notification.
+
+    Before, it read as empty and was deleted, retention days and all.
+    """
+    config = Path(hass.config.config_dir)
+    (config / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    entry = await setup_entry(hass)
+    info = recorder_config.detect_packages(str(config))
+    recorder_config.write_package(info, {"purge_keep_days": 365})
+    broken = info.file.read_text() + "  db_url: !secret recorder_db\n"
+    info.file.write_text(broken)
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert info.file.read_text() == broken
+    notes = persistent_notification._async_get_or_create_notifications(hass)
+    assert "could not be read" in notes[f"{DOMAIN}_removed"]["message"]
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -743,3 +823,17 @@ async def test_a_refused_selection_deletes_no_files_first(hass: HomeAssistant) -
         hass.set_state(CoreState.running)
     assert err.value.translation_key == "orphans_not_ready"
     assert (tts / "a.mp3").exists()
+
+
+def test_known_errors_become_sentences() -> None:
+    """Short keys and the recorder before its first connection read as sentences."""
+    from custom_components.storage_manager import errors  # noqa: PLC0415
+
+    with pytest.raises(HomeAssistantError) as err, errors.for_people():
+        raise RuntimeError("The database connection has not been established")
+    assert err.value.translation_key == "database_unavailable"
+    with pytest.raises(HomeAssistantError) as err, errors.for_people():
+        raise HomeAssistantError("recorder_stopped")
+    assert err.value.translation_key == "recorder_stopped"
+    with pytest.raises(RuntimeError), errors.for_people():
+        raise RuntimeError("something else")

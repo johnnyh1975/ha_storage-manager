@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from pathlib import Path
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -171,6 +172,20 @@ async def test_emergency_refuses_a_database_server_and_recorded_events(hass: Hom
         pytest.raises(HomeAssistantError, match="emergency_server"),
     ):
         await coordinator.async_clean(["orphans"], emergency=True)
+    # an SQLite file on another disk: deleting there frees nothing here either
+    other_disk = Path(hass.config.config_dir).parent / "elsewhere.db"
+    with (
+        patch.object(database, "sqlite_path", return_value=other_disk),
+        patch.object(database, "_same_device", return_value=False),
+        pytest.raises(HomeAssistantError, match="emergency_server"),
+    ):
+        await coordinator.async_clean(["orphans"], emergency=True)
+    with (
+        patch.object(database, "sqlite_path", return_value=other_disk),
+        patch.object(database, "_same_device", return_value=False),
+    ):
+        assert (await coordinator.async_emergency_plan())["server"] is True
+    assert database._same_device(other_disk, hass.config.config_dir)  # missing: unknown
 
     for n in range(3):
         hass.bus.async_fire("noisy_event", {"n": n})
@@ -192,6 +207,7 @@ async def test_emergency_refuses_a_database_server_and_recorded_events(hass: Hom
     delete.assert_awaited_once()
 
 
+@pytest.mark.orphan_quiet_day
 async def test_an_entity_recorded_lately_is_not_taken_for_deleted(hass: HomeAssistant) -> None:
     """recorded_lately: no entity now, but it recorded within a day: not an orphan.
 
@@ -211,6 +227,18 @@ async def test_an_entity_recorded_lately_is_not_taken_for_deleted(hass: HomeAssi
     analysis["generated_at"] = time.time() - 30 * 3600
     analysis["entities"]["sensor.gone_small"]["newest"] = time.time() - 31 * 3600
     assert coordinator.orphans()["entities"] == []
+    # the same for a statistic: compiled lately, its sensor may only be late
+    analysis["generated_at"] = time.time()
+    analysis["statistics"] = {
+        "sensor.meter_late": {"source": "recorder", "last": time.time() - 3600},
+        "sensor.meter_gone": {"source": "recorder", "last": time.time() - 3 * 86400},
+    }
+    assert coordinator.orphans()["statistics"] == ["sensor.meter_gone"]
+    # a long analysis read "newest" at its start: counted from then
+    analysis["generated_at"] = time.time()
+    analysis["duration_s"] = 2 * 3600
+    analysis["entities"]["sensor.gone_small"]["newest"] = time.time() - 25 * 3600
+    assert "sensor.gone_small" not in coordinator.orphans()["entities"]
 
 
 async def test_emergency_stops_when_a_purge_outlasts_the_wait(hass: HomeAssistant) -> None:

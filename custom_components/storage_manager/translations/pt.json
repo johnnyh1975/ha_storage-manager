@@ -234,6 +234,15 @@
     },
     "removed_settings_kept": {
       "message": "O Storage Manager foi removido. As suas definições do recorder ({settings}) ficam em {file}: sem elas o recorder voltaria aos valores predefinidos e a próxima limpeza noturna poderia apagar histórico que quis manter. Apague o ficheiro e reinicie quando quiser os valores predefinidos."
+    },
+    "recorder_stopped": {
+      "message": "O recorder do Home Assistant parou. Nada mais é alterado na base de dados; reinicie o Home Assistant."
+    },
+    "removed_package_unreadable": {
+      "message": "O Storage Manager foi removido. Não foi possível ler {file} (alterado à mão?), por isso ficou como está{settings}. Verifique-o, depois apague-o e reinicie quando já não precisar dele."
+    },
+    "database_unavailable": {
+      "message": "A base de dados não está acessível neste momento (o Home Assistant está a iniciar ou o servidor da base de dados a reiniciar). Nada foi alterado; tente de novo dentro de momentos."
     }
   },
   "selector": {

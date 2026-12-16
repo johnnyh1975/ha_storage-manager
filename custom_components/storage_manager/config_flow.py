@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -91,6 +92,14 @@ def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _thinning_after_save(before: Mapping[str, Any], chosen: Mapping[str, Any]) -> bool:
+    """The nightly thinning after the options were saved."""
+    was_on = bool(before.get(CONF_BACKUP_ROTATION))
+    if chosen.get(CONF_BACKUP_ROTATION) and not was_on:
+        return True  # switched on now, with the text that says what it does
+    return bool(before.get(CONF_NIGHTLY_THINNING, True))
+
+
 class StorageManagerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Single-instance config flow."""
 
@@ -139,8 +148,13 @@ class StorageManagerOptionsFlow(OptionsFlow):
                         {
                             **user_input,
                             CONF_EXTRA_FOLDERS: sorted(set(resolved)),
-                            # saved with the options that say it thins out every night
-                            CONF_NIGHTLY_THINNING: True,
+                            # switching the rotation on here, where the options say it
+                            # thins out every night, is the yes; any other save keeps
+                            # what was (after an update from 1.x: waiting for the yes
+                            # in the repair issue)
+                            CONF_NIGHTLY_THINNING: _thinning_after_save(
+                                self.config_entry.options, user_input
+                            ),
                         }
                     )
                 )

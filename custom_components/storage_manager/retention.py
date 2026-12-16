@@ -115,6 +115,8 @@ class Retention:
             skip_backup=skip_backup,
         )
         result.update({k: purge[k] for k in ("blocked", "backup", "undo")})
+        if purge.get("rows_left"):
+            result["rows_left"] = purge["rows_left"]
         changed = len(retention) + len(excluded)
         if purge["blocked"]:
             self._c.store.log(
@@ -232,8 +234,13 @@ class Retention:
             await self._c.store.async_mark_running(action, info)
             failure: BaseException | None = None
             try:
+                left = 0
                 for keep_days, entity_ids in by_tier.items():
-                    await database.async_purge_entities(self._c.hass, entity_ids, keep_days)
+                    left += await database.async_purge_entities(self._c.hass, entity_ids, keep_days)
+                if left:
+                    # Home Assistant goes on by itself: noted, not shown as done
+                    info["rows_left"] = left
+                    result["rows_left"] = left
             except BaseException as err:
                 failure = err
                 raise
@@ -303,7 +310,7 @@ class Retention:
                 # the hourly run needs them only for "last hour only" (no usage scan else)
                 enforced = (
                     await self._c.group_rules.async_enforced()
-                    if include_daily or TIER_DROP in rules
+                    if (include_daily or TIER_DROP in rules) and self._c.rules_ready()
                     else {}
                 )
             except Exception:  # noqa: BLE001 - the own tiers still apply
@@ -326,12 +333,16 @@ class Retention:
             if not count:
                 return 0
             await self._c.store.async_mark_running("retention", {"entities": count})
+            left = 0
             try:
                 for keep_days, entity_ids in groups.items():
-                    await database.async_purge_entities(self._c.hass, entity_ids, keep_days)
+                    left += await database.async_purge_entities(self._c.hass, entity_ids, keep_days)
             finally:
                 await self._c.store.async_clear_running()
         if include_daily:
             # the nightly run is in the activity; the hourly "last hour only" is not
-            self._c.store.log("retention_run", 0, {"entities": count, "by_rule": len(enforced)})
+            details: dict[str, Any] = {"entities": count, "by_rule": len(enforced)}
+            if left:
+                details["rows_left"] = left
+            self._c.store.log("retention_run", 0, details)
         return count

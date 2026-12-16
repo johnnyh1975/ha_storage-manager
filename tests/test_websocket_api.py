@@ -25,7 +25,9 @@ async def test_an_unreachable_database_is_a_short_answer(
     """
     await setup_entry(hass)
     client = await hass_ws_client(hass)
-    failing = AsyncMock(side_effect=OperationalError("SELECT", {}, Exception("starting")))
+    failing = AsyncMock(
+        side_effect=OperationalError("SELECT", {}, Exception("unable to open database file"))
+    )
     with (
         patch.object(database, "async_entity_detail", failing),
         patch("custom_components.storage_manager.websocket_api._LOGGER.debug") as debug,
@@ -52,6 +54,37 @@ async def test_an_unreachable_database_is_a_short_answer(
             )
             msg = await client.receive_json()
         assert msg["error"]["message"] == "database_unavailable", away
+
+    # MySQL's "server has gone away" by its code, PostgreSQL's connection class
+    # 08, and the recorder before its first connection
+    gone = Exception(2006, "x")
+    pg = Exception("y")
+    pg.pgcode = "08006"
+    for n, away in enumerate(
+        (
+            OperationalError("SELECT", {}, gone),
+            OperationalError("SELECT", {}, pg),
+            RuntimeError("The database connection has not been established"),
+        ),
+        start=20,
+    ):
+        with patch.object(database, "async_entity_detail", AsyncMock(side_effect=away)):
+            await client.send_json(
+                {"id": n, "type": f"{DOMAIN}/entity_detail", "entity_id": "sensor.a"}
+            )
+            msg = await client.receive_json()
+        assert msg["error"]["message"] == "database_unavailable", away
+
+    # SQLite reports a wrong column as "operational" too: a bug, not "away"
+    wrong = AsyncMock(
+        side_effect=OperationalError("SELECT", {}, Exception("no such column: states.x"))
+    )
+    with patch.object(database, "async_entity_detail", wrong):
+        await client.send_json(
+            {"id": 30, "type": f"{DOMAIN}/entity_detail", "entity_id": "sensor.a"}
+        )
+        msg = await client.receive_json()
+    assert msg["error"]["message"] != "database_unavailable"
 
     # a bad query is a bug, not a database that is away: it is not hidden
     broken = AsyncMock(side_effect=ProgrammingError("SELECT", {}, Exception("no such column")))

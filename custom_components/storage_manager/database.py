@@ -274,6 +274,28 @@ def in_backup(hass: HomeAssistant) -> bool:
     return database_addon(hass) is not None
 
 
+def _same_device(path: Path, config_dir: str) -> bool:
+    try:
+        return os.stat(path).st_dev == os.stat(config_dir).st_dev
+    except OSError:
+        return True  # not found yet: nothing to tell, the space check stays
+
+
+async def async_frees_here(hass: HomeAssistant) -> bool:
+    """Whether deleting rows frees room on the disk of the configuration folder.
+
+    Not for a database on another machine, nor for an SQLite file on another
+    disk of this one: the emergency path deletes without a backup only to
+    make room here.
+    """
+    if on_server(hass):
+        return False
+    path = sqlite_path(hass)
+    if path is None:
+        return True
+    return bool(await hass.async_add_executor_job(_same_device, path, hass.config.config_dir))
+
+
 def on_server(hass: HomeAssistant) -> bool:
     """A database on another machine: deletions need room there, not on this disk.
 
@@ -283,6 +305,11 @@ def on_server(hass: HomeAssistant) -> bool:
     if _dialect(hass) == "sqlite":
         return False
     return _db_host(hass) not in LOCAL_HOSTS and database_addon(hass) is None
+
+
+def purges_nightly(hass: HomeAssistant) -> bool:
+    """Whether the recorder deletes history beyond its retention every night."""
+    return bool(getattr(get_instance(hass), "auto_purge", True))
 
 
 def sqlite_path(hass: HomeAssistant) -> Path | None:
@@ -1086,12 +1113,21 @@ async def async_purge(hass: HomeAssistant) -> None:
     )
 
 
+# the recorder repacks only through its purge: with this many days to keep,
+# the purge before the repack finds nothing to delete
+REPACK_KEEP_DAYS = 36500
+
+
 async def async_repack(hass: HomeAssistant) -> None:
-    """Repack (VACUUM / OPTIMIZE) without deleting anything extra."""
+    """Repack (VACUUM / OPTIMIZE) without deleting anything.
+
+    Not with the recorder's own retention: with the nightly cleanup off,
+    history older than it would go with the repack, without a backup.
+    """
     await hass.services.async_call(
         "recorder",
         "purge",
-        {"keep_days": get_instance(hass).keep_days, "repack": True},
+        {"keep_days": REPACK_KEEP_DAYS, "repack": True},
         blocking=True,
     )
 

@@ -103,6 +103,7 @@ async def test_retention_scheduler_and_estimate(hass: HomeAssistant) -> None:
 
     async def _purge(hass, entity_ids, keep_days):
         calls.append((sorted(entity_ids), keep_days))
+        return 0  # no rows left
 
     # no re-analysis: it would replace the hand-made analysis checked below
     with (
@@ -169,7 +170,7 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
             "async_run",
             AsyncMock(side_effect=safety.SafetyError("backup_failed", "agent down")),
         ),
-        patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge,
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
     ):
         result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "1"})
     assert result["blocked"] == {"reason": "backup_failed", "detail": "agent down"}
@@ -186,7 +187,7 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
     }
     with (
         patch.object(safety_mod, "async_run", AsyncMock(return_value={"backup": backup})),
-        patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge,
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
         patch.object(coordinator, "schedule_reanalysis"),
     ):
         result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "drop"})
@@ -196,6 +197,20 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
     assert log["action"] == "purge_entities"
     assert log["details"]["backup"] == "Safety"
     assert log["details"]["deleted"] == {"0": ["sensor.a"]}
+    assert "rows_left" not in result
+
+    # Home Assistant not done within the wait: said, not shown as done
+    coordinator.store.data.retention = {}
+    with (
+        patch.object(safety_mod, "async_run", AsyncMock(return_value={"backup": backup})),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=5)),
+        patch.object(coordinator, "schedule_reanalysis"),
+    ):
+        result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "drop"})
+        assert result["rows_left"] == 5
+        assert coordinator.store.data.history[-1]["details"]["rows_left"] == 5
+        await coordinator.async_run_retention(include_drop=True, include_daily=True)
+    assert coordinator.store.data.history[-1]["details"]["rows_left"] == 5
 
 
 async def test_apply_is_logged_when_nothing_older_is_expected(hass: HomeAssistant) -> None:
@@ -208,7 +223,7 @@ async def test_apply_is_logged_when_nothing_older_is_expected(hass: HomeAssistan
         patch.object(safety_mod, "async_run", AsyncMock(return_value={})),
         patch.object(coordinator.undo, "planned", return_value=True),
         patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=undo_info)),
-        patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge,
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
         patch.object(coordinator, "schedule_reanalysis"),
     ):
         result = await coordinator.async_apply_recorder_changes(retention={"sensor.new": "1"})
@@ -227,7 +242,7 @@ async def test_retention_skipped_on_damaged_database(hass: HomeAssistant) -> Non
     coordinator = entry.runtime_data
     coordinator.store.data.retention = {"sensor.a": "1"}
     coordinator.store.data.integrity = {"result": "corrupt", "at": 0}
-    with patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge:
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge:
         await coordinator.async_run_retention(include_drop=True, include_daily=True)
     purge.assert_not_awaited()
 
@@ -292,7 +307,7 @@ async def test_apply_does_not_purge_entities_excluded_before(hass: HomeAssistant
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     coordinator.store.data.excluded = ["sensor.old"]
-    purge = AsyncMock()
+    purge = AsyncMock(return_value=0)
     with (
         patch.object(coordinator, "async_sync_package", AsyncMock(return_value=True)),
         patch.object(coordinator.safety, "async_safety", AsyncMock(return_value={})),

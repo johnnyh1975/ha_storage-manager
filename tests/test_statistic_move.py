@@ -360,6 +360,43 @@ async def test_a_move_whose_undo_file_fails_is_explained(hass: HomeAssistant) ->
     assert await _rows(hass, OLD) == before
 
 
+async def test_a_failing_cache_reset_after_the_write_keeps_the_move(hass: HomeAssistant) -> None:
+    """Written and committed, then a cache reset fails: the move is logged with its Undo.
+
+    Before, the error counted as "nothing written": the Undo file was deleted
+    and no entry written, while the move was in the database.
+    """
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(2), 1.0)
+    _sensor(hass)
+    with patch.object(undo, "reset_caches", side_effect=RuntimeError("cache")):
+        result = await coordinator.async_move_statistic(OLD, NEW)
+    assert result["done"]
+    last = coordinator.store.data.history[-1]
+    assert last["details"]["moved"]["target"] == NEW
+    assert last["details"]["undo"]["id"] == result["undo"]["id"]
+
+
+async def test_hours_go_to_another_statistic_only_with_the_recorder_cache_reachable(
+    hass: HomeAssistant,
+) -> None:
+    """Home Assistant changed its internal cache: no merge, a rename still works.
+
+    Before, the merge was written and only a debug line said the cache was
+    stale, so the next 5-minute run could fail for every sensor.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(2), 1.0)
+    await _import(hass, NEW, range(5, 7), 1.0)
+    _sensor(hass)
+    with patch.object(statistic_move, "cache_api_available", return_value=False):
+        result = await coordinator.async_move_statistic(OLD, NEW)
+    assert result["blocked"] == "unavailable"
+    assert statistic_move.cache_api_available()
+
+
 async def test_a_statistic_written_in_the_last_day_waits(hass: HomeAssistant) -> None:
     """A sensor whose integration did not load yet is not taken for gone."""
     entry = await setup_entry(hass)

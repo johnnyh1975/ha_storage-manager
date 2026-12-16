@@ -31,7 +31,6 @@ from sqlalchemy.exc import (
     DisconnectionError,
     InterfaceError,
     OperationalError,
-    PendingRollbackError,
     SQLAlchemyError,
 )
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
@@ -52,19 +51,42 @@ type Msg = dict[str, Any]
 type Command = Callable[[HomeAssistant, StorageCoordinator, Msg], Awaitable[Any]]
 
 
+# what a database says when it is away, not when a query is wrong
+_AWAY_CODES = {2002, 2003, 2006, 2013}  # MySQL/MariaDB: cannot connect, gone, lost
+_AWAY_TEXT = (
+    "unable to open",
+    "database is locked",
+    "disk i/o",
+    "can't connect",
+    "could not connect",
+    "connection refused",
+    "server has gone away",
+    "lost connection",
+    "connection already closed",
+    "server closed the connection",
+    "terminating connection",
+    "timeout",
+)
+
+
 def _unreachable(err: Exception) -> bool:
     """Whether a database error means the database is away, not a bad query."""
-    if isinstance(
-        err,
-        OperationalError
-        | DisconnectionError
-        | InterfaceError
-        | PendingRollbackError
-        | PoolTimeoutError,
-    ):
+    if isinstance(err, DisconnectionError | InterfaceError | PoolTimeoutError):
         return True
-    # a connection the driver found dropped (psycopg "connection already closed")
-    return isinstance(err, DBAPIError) and bool(err.connection_invalidated)
+    if isinstance(err, DBAPIError) and err.connection_invalidated:
+        return True  # the driver found the connection dropped
+    if isinstance(err, OperationalError):
+        # SQLite and MySQL also report "no such column" as operational: only
+        # what names a lost or missing connection counts
+        orig = err.orig
+        args = getattr(orig, "args", ()) or ()
+        if args and isinstance(args[0], int) and args[0] in _AWAY_CODES:
+            return True
+        if str(getattr(orig, "pgcode", "") or "").startswith("08"):
+            return True  # PostgreSQL: connection exception
+        text = str(orig).lower()
+        return any(part in text for part in _AWAY_TEXT)
+    return False
 
 
 def _coordinator(hass: HomeAssistant) -> StorageCoordinator:
@@ -86,6 +108,13 @@ def _wrap(
             result = await func(hass, _coordinator(hass), msg)
         except HomeAssistantError as err:
             connection.send_error(msg["id"], "storage_manager_error", str(err))
+            return
+        except RuntimeError as err:
+            # the recorder before its first connection (a database server
+            # not up yet): the same short answer, nothing logged as an error
+            if "connection has not been established" not in str(err):
+                raise
+            connection.send_error(msg["id"], "storage_manager_error", "database_unavailable")
             return
         except SQLAlchemyError as err:
             # the database is not reachable now (the recorder starting, a

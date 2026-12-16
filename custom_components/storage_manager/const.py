@@ -148,3 +148,7 @@ SYSTEM_LOG_MIN_ROWS: Final = 10000
 # an entity that recorded within this time is not offered as deleted (orphan):
 # an integration retrying its setup has no entity, but is not gone
 ORPHAN_QUIET_HOURS: Final = 24
+
+# after Home Assistant has started, rules per device and integration wait
+# this long: YAML helpers that read history may still be setting up
+RULES_START_GRACE: Final = 600

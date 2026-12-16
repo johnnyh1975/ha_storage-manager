@@ -103,7 +103,10 @@ class DeadEntities:
                 # no real value as far back as the database goes
                 since = min(item["changed"], recorded["oldest"] or item["changed"])
                 item["no_value_recorded"] = True
-            if item["kind"] != "gone" and since > cutoff:
+            # also for "gone" (the integration has no such entity now): one
+            # that is only late (a broker offline, a device asleep) had a
+            # real value lately and is not offered
+            if since > cutoff:
                 continue
             item["since"] = since
             found[entity_id] = item

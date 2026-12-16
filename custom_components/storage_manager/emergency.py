@@ -91,7 +91,7 @@ class Emergency:
             "event_bytes": sum(i["bytes"] for i in events),
             "repack": data["database"].get("repack"),
             "repack_possible": self._c.repack_possible(),
-            "server": database.on_server(self._c.hass),
+            "server": not await database.async_frees_here(self._c.hass),
         }
 
     def orphans(self) -> dict[str, Any]:
@@ -104,6 +104,9 @@ class Emergency:
         # "newest" is only as new as the analysis, which may be a day old
         measured = analysis.get("generated_at")
         measured = float(measured) if isinstance(measured, int | float) else time.time()
+        # its "newest" values were read from the start of the analysis on
+        took = analysis.get("duration_s")
+        measured -= float(took) if isinstance(took, int | float) else 0.0
         lately = min(measured, time.time()) - ORPHAN_QUIET_HOURS * 3600
 
         def quiet(last: Any) -> bool:

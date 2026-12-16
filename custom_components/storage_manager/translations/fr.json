@@ -234,6 +234,15 @@
     },
     "removed_settings_kept": {
       "message": "Storage Manager a été supprimé. Ses réglages du recorder ({settings}) restent dans {file} : sans eux, le recorder reviendrait à ses valeurs par défaut et la prochaine purge nocturne pourrait supprimer un historique que vous vouliez garder. Supprimez le fichier vous-même, puis redémarrez, si vous voulez les valeurs par défaut."
+    },
+    "recorder_stopped": {
+      "message": "Le recorder de Home Assistant s'est arrêté. Plus rien n'est modifié dans la base de données ; redémarrez Home Assistant."
+    },
+    "removed_package_unreadable": {
+      "message": "Storage Manager a été supprimé. {file} n'a pas pu être lu (modifié à la main ?), il reste donc tel quel{settings}. Vérifiez-le, puis supprimez-le vous-même et redémarrez quand vous n'en avez plus besoin."
+    },
+    "database_unavailable": {
+      "message": "La base de données n'est pas joignable pour le moment (Home Assistant démarre ou le serveur de base de données redémarre). Rien n'a été modifié ; réessayez dans un instant."
     }
   },
   "selector": {

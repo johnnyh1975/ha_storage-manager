@@ -159,7 +159,12 @@ class GroupRules:
         protected: set[str] = set()
         for entity_id, tier in tiers.items():
             used = usage.get(entity_id)
-            if used is None or used.history_readers or used.min_days > RETENTION_TIERS[tier]:
+            if (
+                used is None
+                or used.unreadable
+                or used.history_readers
+                or used.min_days > RETENTION_TIERS[tier]
+            ):
                 protected.add(entity_id)
         return protected
 

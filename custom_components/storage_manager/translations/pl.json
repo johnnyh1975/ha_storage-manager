@@ -234,6 +234,15 @@
     },
     "removed_settings_kept": {
       "message": "Storage Manager został usunięty. Jego ustawienia recordera ({settings}) pozostają w {file}: bez nich recorder wróciłby do wartości domyślnych, a następne nocne czyszczenie mogłoby usunąć historię, którą chcesz zachować. Usuń plik samodzielnie i uruchom ponownie, gdy zechcesz wartości domyślne."
+    },
+    "recorder_stopped": {
+      "message": "Recorder Home Assistant zatrzymał się. W bazie danych nic więcej nie jest zmieniane; uruchom ponownie Home Assistant."
+    },
+    "removed_package_unreadable": {
+      "message": "Storage Manager został usunięty. Nie udało się odczytać {file} (zmieniony ręcznie?), więc pozostaje bez zmian{settings}. Sprawdź go, a potem usuń samodzielnie i uruchom ponownie, gdy nie będzie potrzebny."
+    },
+    "database_unavailable": {
+      "message": "Baza danych jest teraz niedostępna (Home Assistant się uruchamia lub serwer bazy danych się restartuje). Nic nie zostało zmienione; spróbuj za chwilę."
     }
   },
   "selector": {

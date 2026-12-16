@@ -15,6 +15,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+import voluptuous as vol
 
 from custom_components.storage_manager import backups as backup_mod
 from custom_components.storage_manager import repairs
@@ -158,6 +159,42 @@ async def test_an_update_from_1x_with_the_rotation_on_waits_for_a_yes(hass: Home
     coordinator = entry.runtime_data
     repairs.async_update_issues(hass, coordinator)
     assert ir.async_get(hass).async_get_issue(DOMAIN, "nightly_thinning") is None
+
+
+async def test_saving_the_options_for_something_else_is_no_yes_to_thinning(
+    hass: HomeAssistant,
+) -> None:
+    """After an update from 1.x only the repair issue (or switching it on) agrees.
+
+    Before, any save of the options switched the nightly thinning on.
+    """
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Storage Manager",
+        data={},
+        options={"backup_rotation": True},
+        minor_version=1,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.options["nightly_thinning"] is False
+
+    async def save(**changes) -> None:
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        values = {
+            key.schema: entry.options.get(key.schema, key.default())
+            for key in result["data_schema"].schema
+            if key.default is not vol.UNDEFINED
+        }
+        await hass.config_entries.options.async_configure(result["flow_id"], {**values, **changes})
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    await save(update_interval=30)
+    assert entry.options["nightly_thinning"] is False  # still waiting for the yes
+    await save(backup_rotation=False)
+    await save(backup_rotation=True)  # switched on with the 2.0 text: the yes
+    assert entry.options["nightly_thinning"] is True
 
 
 async def test_an_update_from_1x_with_the_rotation_off_changes_nothing(hass: HomeAssistant) -> None:

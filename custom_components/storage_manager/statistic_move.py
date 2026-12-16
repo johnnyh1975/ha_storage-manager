@@ -379,6 +379,21 @@ def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
     return back
 
 
+def cache_api_available() -> bool:
+    """Whether the recorder's cache of the newest 5-minute rows can be reached."""
+    try:
+        statistics = importlib.import_module("homeassistant.components.recorder.statistics")
+    except ImportError:  # pragma: no cover - the recorder is a dependency
+        return False
+    return all(
+        callable(getattr(statistics, name, None))
+        for name in (
+            "get_short_term_statistics_run_cache",
+            "cache_latest_short_term_statistic_id_for_metadata_id",
+        )
+    )
+
+
 def forget_latest_rows(hass: HomeAssistant, session: Session, metadata_ids: list[int]) -> None:
     """Drop the recorder's cached newest 5-minute row of these statistics, then look it up again.
 
@@ -420,7 +435,17 @@ def _as_expected(done: dict[str, Any], expect: dict[str, Any]) -> bool:
 
 
 # reasons a move does not run; raised as "move_<reason>" inside the recorder job
-BLOCK_REASONS = ("same", "missing", "unit", "kind", "overlap", "target", "recent", "changed")
+BLOCK_REASONS = (
+    "same",
+    "missing",
+    "unit",
+    "kind",
+    "overlap",
+    "target",
+    "recent",
+    "changed",
+    "unavailable",
+)
 
 
 def _own_error(err: HomeAssistantError) -> HomeAssistantError:
@@ -489,6 +514,10 @@ class StatisticMove:
         preview: dict[str, Any] = await database.async_read(
             hass, lambda s: plan(s, statistic_id, target, now, facts)
         )
+        if not preview["blocked"] and preview.get("mode") != RENAME and not cache_api_available():
+            # the hours go to another statistic: without Home Assistant's cache
+            # of the newest 5-minute row, its next 5-minute run could fail
+            preview["blocked"] = "unavailable"
         try:
             preview["energy"] = statistic_id in await usage_mod.async_energy_statistics(hass)
         except Exception:  # noqa: BLE001 - only a hint in the preview
@@ -550,7 +579,12 @@ class StatisticMove:
 
                     done = database.run_write(instance, write)
                     result.update(done)
-                    undo.reset_caches(instance)
+                    try:
+                        undo.reset_caches(instance)
+                    except Exception:
+                        # written and committed: the move stands, with its
+                        # Undo; only the recorder's caches may be stale
+                        _LOGGER.warning("Caches not reset after the move", exc_info=True)
                     instance.hass.loop.call_soon_threadsafe(written, done)
 
                 # a restart in the write keeps the Undo reachable ("interrupted")

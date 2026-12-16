@@ -241,8 +241,12 @@ class ManagerData:
         )
         if "change_backups" not in data:
             # stored by 1.x: the backups made before a change are only in the
-            # history; rotation must keep them for the Undo window all the same
-            loaded.change_backups = _change_backups_from(loaded.history)
+            # history; rotation must keep them for the Undo window all the same.
+            # The history keeps 50 entries: an older one with a living Undo
+            # file is still in undo_meta
+            loaded.change_backups = _change_backups_from(
+                [*loaded.history, *loaded.undo_meta.values()]
+            )
         return loaded
 
     def as_dict(self) -> dict[str, Any]:

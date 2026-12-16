@@ -35,6 +35,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     """Register the marker for tests of SQLite-only behaviour."""
     config.addinivalue_line("markers", "sqlite_only: the behaviour exists only on SQLite")
+    config.addinivalue_line(
+        "markers", "orphan_quiet_day: keep the real quiet day before an entity counts as deleted"
+    )
+    config.addinivalue_line(
+        "markers", "database_not_in_backup: a server database stays outside every backup"
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -52,13 +58,14 @@ def _orphans_without_a_quiet_day(request: pytest.FixtureRequest):
     """The tests record an entity and remove it within seconds.
 
     Outside these tests an entity that recorded within a day is not taken for
-    deleted (test_emergency's "recorded_lately" test checks that); the other
-    tests look at what happens to orphans themselves.
+    deleted (tests marked orphan_quiet_day check that); the other tests look
+    at what happens to orphans themselves.
     """
-    if "recorded_lately" in request.node.name:
+    if request.node.get_closest_marker("orphan_quiet_day"):
         yield
         return
-    with patch("custom_components.storage_manager.emergency.ORPHAN_QUIET_HOURS", 0):
+    # below zero: also a row from the analysis' own seconds counts as old
+    with patch("custom_components.storage_manager.emergency.ORPHAN_QUIET_HOURS", -1):
         yield
 
 
@@ -70,9 +77,9 @@ def _server_database_in_backup(request: pytest.FixtureRequest):
     deletion that would rely on one (test_safety checks that); the tests of
     the deletions themselves run as with a database a backup holds.
     """
-    if str(request.config.getoption("dburl", "sqlite://")).startswith("sqlite") or (
-        "backup_without_the_database" in request.node.name
-    ):
+    if str(request.config.getoption("dburl", "sqlite://")).startswith(
+        "sqlite"
+    ) or request.node.get_closest_marker("database_not_in_backup"):
         yield
         return
     with patch("custom_components.storage_manager.database.in_backup", return_value=True):

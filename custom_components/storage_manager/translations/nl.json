@@ -234,6 +234,15 @@
     },
     "removed_settings_kept": {
       "message": "Storage Manager is verwijderd. De recorder-instellingen ({settings}) blijven in {file}: zonder ze valt de recorder terug op zijn standaardwaarden en kan de volgende nachtelijke opschoning geschiedenis verwijderen die je wilde bewaren. Verwijder het bestand zelf en herstart wanneer je de standaardwaarden wilt."
+    },
+    "recorder_stopped": {
+      "message": "De recorder van Home Assistant is gestopt. Er wordt niets meer in de database veranderd; herstart Home Assistant."
+    },
+    "removed_package_unreadable": {
+      "message": "Storage Manager is verwijderd. {file} kon niet worden gelezen (met de hand gewijzigd?) en blijft daarom zoals het is{settings}. Controleer het en verwijder het zelf en herstart wanneer je het niet meer nodig hebt."
+    },
+    "database_unavailable": {
+      "message": "De database is nu niet bereikbaar (Home Assistant start of de databaseserver herstart). Er is niets veranderd; probeer het zo opnieuw."
     }
   },
   "selector": {

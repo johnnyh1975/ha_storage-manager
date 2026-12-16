@@ -143,7 +143,12 @@ class Safety:
         """Health checks for the database and the backups (cached)."""
         if force:
             self._c.invalidate("health", "statistics_issues", "backup_info")
-        return dict(await self._c.cached("health", HEALTH_MAX_AGE, self._async_build_health))
+        health = await self._c.cached("health", HEALTH_MAX_AGE, self._async_build_health)
+        if health is None:
+            # failed (logged): tried again with the next look, not in ten minutes
+            self._c.invalidate("health")
+            raise HomeAssistantError("health_unavailable")
+        return dict(health)
 
     async def _async_build_health(self) -> dict[str, Any]:
         hass = self._c.hass

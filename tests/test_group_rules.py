@@ -108,7 +108,7 @@ async def test_device_rule_reaches_its_entities_and_wins_over_the_integration(
     """The most exact rule wins: own tier, then device, then integration."""
     coordinator = (await setup_entry(hass)).runtime_data
     home = await _home(hass)
-    with patch.object(database_mod, "async_purge_entities", AsyncMock()):
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         await coordinator.async_group_rule("integration:plug", "7")
         res = await coordinator.async_group_rule(f"device:{home['device']}", "1")
     assert res["entities"] == 2
@@ -221,12 +221,55 @@ async def test_retention_run_spares_what_a_dashboard_or_a_helper_reads(
     await _dashboard(hass, home["power"], 168)
     _helper(hass, home["loose"])
     coordinator.store.data.group_rules = {"integration:plug": "1"}
-    with patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge:
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge:
         count = await coordinator.async_run_retention(include_drop=False, include_daily=True)
     assert count == 1
     purge.assert_awaited_once()
     assert purge.await_args.args[1:] == ([home["energy"]], 1)
     assert coordinator.store.data.history[-1]["action"] == "retention_run"
+
+
+async def test_a_dashboard_that_cannot_be_read_protects_what_a_rule_reaches(
+    hass: HomeAssistant,
+) -> None:
+    """A broken dashboard may show any history: the rule waits.
+
+    Before, it was skipped with a debug line, and its graphs protected nothing.
+    """
+    coordinator = (await setup_entry(hass)).runtime_data
+    home = await _home(hass)
+    await _dashboard(hass, home["power"], 1)
+    from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+
+    dashboard = hass.data[LOVELACE_DATA].dashboards[None]
+    coordinator.store.data.group_rules = {"integration:plug": "1"}
+    with patch.object(dashboard, "async_load", AsyncMock(side_effect=ValueError("bad yaml"))):
+        assert await coordinator.group_rules.async_enforced() == {}
+    coordinator.invalidate_usage()  # read again: readable now, the rule applies
+    assert set(await coordinator.group_rules.async_enforced()) >= {home["power"], home["energy"]}
+
+
+async def test_rules_wait_while_home_assistant_starts_and_a_while_after(
+    hass: HomeAssistant,
+) -> None:
+    """A YAML helper that reads history may not be set up yet: no rule cuts then.
+
+    Before, the hourly or nightly run at the start took such an entity for unused.
+    """
+    coordinator = (await setup_entry(hass)).runtime_data
+    home = await _home(hass)
+    coordinator.store.data.group_rules = {"integration:plug": "1"}
+    coordinator._running_since = None  # noqa: SLF001 - not started yet
+    purge = AsyncMock(return_value=0)
+    with patch.object(database_mod, "async_purge_entities", purge):
+        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+        purge.assert_not_awaited()
+        coordinator.mark_started()  # just now: the grace time runs
+        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+        purge.assert_not_awaited()
+        coordinator._running_since -= 3600  # noqa: SLF001
+        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+    assert home["energy"] in purge.await_args.args[1]
 
 
 async def test_unreadable_usage_protects_everything(hass: HomeAssistant) -> None:
@@ -247,7 +290,7 @@ async def test_a_failing_rule_check_keeps_the_own_tiers_running(hass: HomeAssist
         patch.object(
             coordinator.group_rules, "async_enforced", AsyncMock(side_effect=RuntimeError("x"))
         ),
-        patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge,
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
     ):
         count = await coordinator.async_run_retention(include_drop=False, include_daily=True)
     assert count == 1

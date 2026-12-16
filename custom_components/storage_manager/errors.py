@@ -24,6 +24,7 @@ KNOWN = {
     "emergency_server": "emergency_server",
     "emergency_not_needed": "emergency_not_needed",
     "orphans_not_ready": "orphans_not_ready",
+    "recorder_stopped": "recorder_stopped",
 }
 
 
@@ -37,6 +38,13 @@ def for_people() -> Iterator[None]:
         if key is None:
             raise
         raise HomeAssistantError(translation_domain=DOMAIN, translation_key=key) from err
+    except RuntimeError as err:
+        # the recorder before its first connection: said, not a stack trace
+        if "connection has not been established" not in str(err):
+            raise
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="database_unavailable"
+        ) from err
 
 
 def blocked(reason: str, *, what: str) -> HomeAssistantError:

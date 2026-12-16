@@ -45,7 +45,9 @@ EMERGENCY_STEP_BYTES = 16 * MIB
 INTEGRITY_MAX_AGE = 3 * 86400
 INTEGRITY_TIMEOUT = 15 * 60
 INTEGRITY_MAX_ERRORS = 10
-BACKUP_REUSE_AGE = timedelta(hours=6)
+# a backup this fresh stands in for a new one (two cleanups in a row); an
+# older one would miss the rows written since, which may be among those deleted
+BACKUP_REUSE_AGE = timedelta(minutes=10)
 BACKUP_META_KEY = "storage_manager"
 BACKUP_META_VALUE = "before_cleanup"
 

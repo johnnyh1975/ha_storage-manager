@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
@@ -20,6 +21,8 @@ from custom_components.storage_manager import (
 from custom_components.storage_manager import (
     backups as backup_mod,
 )
+from custom_components.storage_manager import database as database_mod
+from custom_components.storage_manager import safety as safety_mod
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
@@ -317,6 +320,30 @@ async def test_damaged_database_keeps_every_backup(hass: HomeAssistant) -> None:
     coordinator.store.data.integrity = {"at": 0.0, "result": "corrupt", "details": ["page 3"]}
     assert not any(p["action"] == "delete_local" for p in coordinator.backup_plan(listing))
     with (
+        patch.object(backup_mod, "async_list", AsyncMock(return_value=listing)),
+        patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(0, []))) as apply,
+    ):
+        await coordinator.async_clean(["backups"])
+    assert all(p["action"] == "keep" for p in apply.call_args.args[1])
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_damage_found_in_the_same_cleanup_keeps_every_backup(
+    hass: HomeAssistant,
+) -> None:
+    """The integrity check runs before the backups are thinned, not after.
+
+    Before, a cleanup of backups and history thinned first and found the
+    damage only in the safety chain: the older copies were already gone.
+    """
+    entry = await setup_entry(hass, {"backup_rotation": True})
+    coordinator = entry.runtime_data
+    listing = {"backups": [_backup(d) for d in range(0, 30)], "local_total": 0, "agent_errors": []}
+    coordinator.store.data.integrity = None  # never checked
+    damaged = {"result": "corrupt", "details": ["page 3"]}
+    with (
+        patch.object(database_mod, "sqlite_path", return_value=Path(hass.config.path("db"))),
+        patch.object(safety_mod, "integrity_check", return_value=damaged),
         patch.object(backup_mod, "async_list", AsyncMock(return_value=listing)),
         patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(0, []))) as apply,
     ):

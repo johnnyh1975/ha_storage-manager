@@ -70,6 +70,20 @@ def test_backups_before_changes_in_a_1x_store_are_kept_by_rotation() -> None:
         }
     )
     assert loaded.change_backups == {"Storage Manager 1": 1796889600.0}
+    # an entry pushed out of the history, but with its Undo file still kept
+    older = ManagerData.from_dict(
+        {
+            "history": [],
+            "undo_meta": {
+                "1-a": {
+                    "time": "2026-12-09T08:00:00+00:00",
+                    "action": "cleanup",
+                    "details": {"backup": "Storage Manager 0"},
+                }
+            },
+        }
+    )
+    assert "Storage Manager 0" in older.change_backups
     # a 2.0 store says itself: nothing is added from the history
     assert (
         ManagerData.from_dict({"history": loaded.history, "change_backups": {}}).change_backups

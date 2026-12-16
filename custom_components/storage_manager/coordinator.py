@@ -7,14 +7,14 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import timedelta
 import logging
 import time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
     entity_registry as er,
@@ -49,6 +49,7 @@ from .const import (
     ANALYSIS_PAUSE_AFTER_STOP,
     BACKUPS_MAX_AGE,
     BREAKDOWN_MAX_AGE,
+    CONF_ANALYSIS_HOUR,
     CONF_BACKUP_ROTATION,
     CONF_LOW_SPACE_PERCENT,
     CONF_UPDATE_INTERVAL,
@@ -56,6 +57,7 @@ from .const import (
     DOMAIN,
     EVENT_NIGHTLY_RUN,
     FILES_MAX_AGE,
+    RULES_START_GRACE,
     SAMPLE_INTERVAL_MIN,
     SCHEMA_MAX_AGE,
     SIGNAL_UPDATED,
@@ -147,6 +149,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._auto_analysis_after = 0.0
         # set by Stop alone: it holds for the measurement after a change too
         self._stopped_until = 0.0
+        # when Home Assistant had started (0: before this instance; a reload)
+        self._running_since: float | None = 0.0 if hass.state is CoreState.running else None
         self.busy: str | None = None
         self._analysis_control: database.AnalysisControl | None = None
         self.analysis_progress: dict[str, Any] | None = None
@@ -578,6 +582,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.invalidate_usage()
             self.advice.update_writers(result)
             self.store.schedule_save()
+            # it ran through: a Stop or failure before is over
+            self._auto_analysis_after = self._stopped_until = 0.0
         except database.AnalysisCancelled:
             # stopped (too heavy now?): the scheduled start waits a day instead
             # of running again with the next update
@@ -628,6 +634,38 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         until = self._stopped_until if after_change else self._auto_analysis_after
         return time.time() < until or not self.database_ready or self.hass.is_stopping
+
+    def options_in_place(self, new: Mapping[str, Any]) -> bool:
+        """Take changed options without a reload when that is enough.
+
+        False when the hour of the analysis changed: its timer is set at setup.
+        """
+        merged = {**DEFAULT_OPTIONS, **new}
+        if merged.get(CONF_ANALYSIS_HOUR) != self.options.get(CONF_ANALYSIS_HOUR):
+            return False
+        self.options = merged
+        self.update_interval = timedelta(minutes=int(merged[CONF_UPDATE_INTERVAL]))
+        # every cached part may depend on an option (thresholds, rotation)
+        self.invalidate()
+        return True
+
+    def mark_started(self) -> None:
+        """Home Assistant has started (called once by setup)."""
+        if self._running_since is None:
+            self._running_since = time.time()
+
+    def rules_ready(self) -> bool:
+        """Whether rules per device and integration may cut history now.
+
+        Not while Home Assistant starts, and not in the minutes after: YAML
+        helpers that read history (statistics, history_stats, filter) may
+        not be set up yet, and an entity they read would look unused.
+        """
+        return (
+            self.hass.state is CoreState.running
+            and self._running_since is not None
+            and time.time() - self._running_since >= RULES_START_GRACE
+        )
 
     def schedule_daily_analysis(self) -> None:
         """The analysis at the chosen hour, unless paused."""

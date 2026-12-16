@@ -180,6 +180,17 @@ def write_package(info: PackagesInfo, block: dict[str, Any]) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def package_readable(info: PackagesInfo) -> bool:
+    """Whether the managed package file is missing or valid YAML (blocking)."""
+    if info.file is None or not info.file.exists():
+        return True
+    try:
+        yaml.safe_load(info.file.read_text(encoding="utf-8"))
+    except OSError, yaml.YAMLError:
+        return False
+    return True
+
+
 def read_package(info: PackagesInfo) -> dict[str, Any]:
     """The recorder block currently in the managed package file (blocking)."""
     if info.file is None or not info.file.exists():

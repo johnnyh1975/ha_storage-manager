@@ -56,7 +56,7 @@ def _make_db(path: Path, *, rows: int = 4000, incremental: bool = False) -> Path
 def _backup(
     backup_id: str,
     *,
-    age: timedelta = timedelta(hours=1),
+    age: timedelta = timedelta(minutes=5),
     database: bool = True,
     agents: tuple[str, ...] = ("backup.local",),
     failed: tuple[str, ...] = (),
@@ -223,11 +223,12 @@ async def test_recent_backup(hass: HomeAssistant) -> None:
         assert await safety.async_recent_backup(hass) is None
     manager = _Manager(
         [
-            _backup("old", age=timedelta(hours=10)),
+            # an hour old misses the rows written since: no longer reused
+            _backup("old", age=timedelta(hours=1)),
             _backup("nodb", database=False),
             _backup("failed", failed=("backup.local",)),
-            _backup("ok1", age=timedelta(hours=3)),
-            _backup("ok2", age=timedelta(hours=1)),
+            _backup("ok1", age=timedelta(minutes=8)),
+            _backup("ok2", age=timedelta(minutes=2)),
             SimpleNamespace(**{**vars(_backup("bad")), "date": "not a date"}),
         ]
     )
@@ -451,7 +452,7 @@ async def test_clean_runs_chain_and_logs(hass: HomeAssistant) -> None:
                 "entity_bytes": 5,
             },
         ),
-        patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge,
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
         patch.object(database_mod, "async_clear_statistics", AsyncMock()) as clear,
         patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):
@@ -660,6 +661,7 @@ async def test_coordinator_passes_the_server_flag(hass: HomeAssistant) -> None:
         assert result["steps"][0]["server"] is True
 
 
+@pytest.mark.database_not_in_backup
 async def test_a_backup_without_the_database_stops_the_deletion(hass: HomeAssistant) -> None:
     """A database server elsewhere is in no backup of Home Assistant.
 
@@ -702,6 +704,16 @@ async def test_a_backup_without_the_database_stops_the_deletion(hass: HomeAssist
         )
     assert err.value.reason == "backup_without_database"
     create.assert_not_awaited()
+    # the plan the preview shows says so before
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    with (
+        patch.object(database, "in_backup", return_value=False),
+        patch.object(
+            safety, "async_plan", AsyncMock(return_value={"backup": {"action": "create"}})
+        ),
+    ):
+        plan = await coordinator.async_safety_plan(delete_bytes=10, undo=False)
+    assert plan["backup"] == {"action": "without_database"}
 
 
 async def test_a_database_add_on_counts_as_this_disk(hass: HomeAssistant) -> None:

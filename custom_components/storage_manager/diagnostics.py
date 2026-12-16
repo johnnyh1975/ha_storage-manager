@@ -15,7 +15,16 @@ from . import StorageConfigEntry
 
 # names people give their backups, file paths and own folders can be private:
 # a diagnostics file is meant to be posted in an issue
-TO_REDACT = {"extra_folders", "name", "path", "backup", "filename"}
+TO_REDACT = {
+    "extra_folders",
+    "name",
+    "path",
+    "paths",
+    "backup",
+    "filename",
+    "directory",
+    "file",
+}
 
 
 async def async_get_config_entry_diagnostics(

@@ -9,6 +9,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -53,6 +54,15 @@ def _make_task(job: Callable[[Any], None], done: Callable[[BaseException | None]
     return _StorageManagerTask()
 
 
+RECORDER_ALIVE_CHECK = 30  # seconds between looks at the recorder thread
+
+
+def _alive(instance: Any) -> bool:
+    """Whether the recorder thread still runs (unknown counts as running)."""
+    is_alive = getattr(instance, "is_alive", None)
+    return bool(is_alive()) if callable(is_alive) else True
+
+
 async def async_run_on_recorder(hass: HomeAssistant, job: Callable[[Any], None]) -> bool:
     """Run ``job`` on the recorder thread. False if that is not possible."""
     loop = hass.loop
@@ -68,8 +78,19 @@ async def async_run_on_recorder(hass: HomeAssistant, job: Callable[[Any], None])
     task = _make_task(job, done)
     if task is None:  # pragma: no cover - recorder internals changed
         return False
-    get_instance(hass).queue_task(task)
-    error = await future
+    instance = get_instance(hass)
+    if not _alive(instance):
+        raise HomeAssistantError("recorder_stopped")
+    instance.queue_task(task)
+    # a long job is fine; a recorder thread that ended never answers, and
+    # the lock the caller holds would stay taken for good
+    while True:
+        try:
+            error = await asyncio.wait_for(asyncio.shield(future), RECORDER_ALIVE_CHECK)
+            break
+        except TimeoutError:
+            if not _alive(instance):
+                raise HomeAssistantError("recorder_stopped") from None
     if error is not None:
         raise HomeAssistantError(f"Recorder task failed: {error}") from error
     return True

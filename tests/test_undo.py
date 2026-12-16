@@ -474,6 +474,43 @@ async def test_daily_prune(hass: HomeAssistant) -> None:
     await coordinator.async_prune_undo()
 
 
+async def test_an_undo_that_left_rows_in_its_file_keeps_the_file(hass: HomeAssistant) -> None:
+    """A statistic created anew kept its old rows out: the file stays no spare."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    for value in ("1", "2", "3"):
+        hass.states.async_set("sensor.noisy", value)
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    result = await coordinator.async_apply_recorder_changes(retention={"sensor.noisy": "drop"})
+    await async_wait_recording_done(hass)
+    undo_id = result["undo"]["id"]
+    partial = {"added": {"states": 3}, "skipped": {}, "recreated": ["sensor.noisy"]}
+    with patch.object(undo, "restore", return_value=partial):
+        await coordinator.async_undo(undo_id)
+    assert coordinator.undo.entry(undo_id)["details"]["partly"] is True
+    assert undo_id not in coordinator.undo.undone_ids()
+
+
+async def test_an_undo_that_fails_half_way_is_in_the_activity(hass: HomeAssistant) -> None:
+    """Rows committed before the failure stay; the activity says it failed."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    hass.states.async_set("sensor.noisy", "1")
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    result = await coordinator.async_apply_recorder_changes(retention={"sensor.noisy": "drop"})
+    await async_wait_recording_done(hass)
+    with (
+        patch.object(undo, "restore", side_effect=RuntimeError("disk")),
+        pytest.raises(HomeAssistantError),
+    ):
+        await coordinator.async_undo(result["undo"]["id"])
+    last = coordinator.store.data.history[-1]
+    assert last["action"] == "undo"
+    assert "disk" in last["details"]["failed"]
+
+
 async def test_undo_reverts_retention_tier(hass: HomeAssistant) -> None:
     """After undo the tier is back, so the next run keeps the restored rows."""
     entry = await setup_entry(hass, {"targeted_backup": True})
@@ -488,6 +525,10 @@ async def test_undo_reverts_retention_tier(hass: HomeAssistant) -> None:
 
     preview = await coordinator.async_undo_preview(result["undo"]["id"])
     assert preview["retention"] == {"sensor.noisy": "default"}
+    # on a database server the rows grow there: here only the margin is needed
+    with patch.object(database, "on_server", return_value=True):
+        on_server = await coordinator.async_undo_preview(result["undo"]["id"])
+    assert on_server["need"] < preview["need"]
     restored = await coordinator.async_undo(result["undo"]["id"])
     await async_wait_recording_done(hass)
     assert restored["retention"] == {"sensor.noisy": "default"}
@@ -968,11 +1009,20 @@ async def test_a_file_of_a_change_already_undone_makes_room(hass: HomeAssistant)
     earlier = folder / f"1000-aa{undo.SUFFIX}"
     earlier.write_bytes(b"x" * 10**6)
     coordinator.store.data.undo_meta["1000-aa"] = {"details": {"undone": "2026-12-01T00:00:00"}}
+    # an older file of a change still inside its days: it must stay
+    live = folder / f"900-bb{undo.SUFFIX}"
+    live.write_bytes(b"y" * 1000)
+    os.utime(live, (time.time() - 3600, time.time() - 3600))
     spec = undo.Spec(states={"sensor.gone": None})
-    with patch.object(undo, "MAX_TOTAL_BYTES", 10**6 + 10):  # not both together
+    with patch.object(undo, "MAX_TOTAL_BYTES", 10**6 + 1100):  # not all three
         info = await coordinator.undo.async_protect(spec, 0, False, {})
     assert info is not None and info["bytes"] > 10
     assert not earlier.exists()
+    assert live.exists()
+    # undone only in part (a statistic created anew kept its old rows out):
+    # its file keeps its days
+    coordinator.store.data.undo_meta["1000-aa"]["details"]["partly"] = True
+    assert "1000-aa" not in coordinator.undo.undone_ids()
 
 
 def test_prune_never_takes_the_file_just_written(tmp_path) -> None:

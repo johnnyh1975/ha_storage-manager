@@ -427,3 +427,18 @@ async def test_health_ws_and_attestations(
 
     assert safety_service._wal_size(None) is None
     assert safety_service._wal_size(tmp_path / "missing.db") == 0
+
+
+async def test_a_failed_health_check_is_tried_again_at_once(hass: HomeAssistant) -> None:
+    """One failure no longer breaks the health view for ten minutes."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    with (
+        patch.object(
+            coordinator.safety, "_async_build_health", AsyncMock(side_effect=RuntimeError("x"))
+        ),
+        pytest.raises(HomeAssistantError, match="health_unavailable"),
+    ):
+        await coordinator.async_health()
+    healthy = {"database": {}, "backups": {}}
+    with patch.object(coordinator.safety, "_async_build_health", AsyncMock(return_value=healthy)):
+        assert await coordinator.async_health() == healthy

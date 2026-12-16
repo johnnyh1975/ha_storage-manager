@@ -178,7 +178,9 @@ class UndoService:
         return {
             undo_id
             for undo_id, entry in self._c.store.data.undo_meta.items()
-            if isinstance(entry, dict) and (entry.get("details") or {}).get("undone")
+            if isinstance(entry, dict)
+            and (entry.get("details") or {}).get("undone")
+            and not (entry.get("details") or {}).get("partly")
         }
 
     async def async_prune(self) -> None:
@@ -276,7 +278,13 @@ class UndoService:
         if (entry or {}).get("action") == ACTION_MOVED and isinstance(moved, dict):
             # a move is undone by moving back, not by restoring the file
             info["moved"] = {k: moved.get(k) for k in ("statistic_id", "target", "mode")}
-        info["need"] = info["bytes"] * 10 + UNDO_SPACE_MARGIN
+        # the rows grow back in the database: on a server that is its disk,
+        # not this one (here only the file is read)
+        info["need"] = (
+            UNDO_SPACE_MARGIN
+            if database.on_server(self._c.hass)
+            else info["bytes"] * 10 + UNDO_SPACE_MARGIN
+        )
         info["free"] = int(self._c.data["disk"]["free"])
         return info
 
@@ -306,6 +314,15 @@ class UndoService:
                     result["added"] = await self._c.statistic_move.async_revert(entry_moved)
                 elif not await async_run_on_recorder(self._c.hass, job):  # pragma: no cover
                     raise HomeAssistantError("undo_unavailable")
+            except Exception as err:
+                # rows committed before the failure stay: said in the activity
+                # (doing it again is safe, rows already back are skipped)
+                self._c.store.log(
+                    "undo",
+                    0,
+                    {"undo_id": undo_id, "failed": str(err)[:200] or type(err).__name__},
+                )
+                raise
             finally:
                 self._c.set_busy(None)
                 await self._c.store.async_clear_running()
@@ -324,6 +341,10 @@ class UndoService:
         entry = self.entry(undo_id)
         if entry is not None and not entry["details"].get("undone"):
             entry["details"]["undone"] = dt_util.utcnow().isoformat()
+            if result.get("recreated"):
+                # rows that stayed in the file (a statistic created anew): it is
+                # no spare, it keeps its days like any other
+                entry["details"]["partly"] = True
             # after a restart the history holds its own copy of the entry
             for logged in self._c.store.data.history:
                 info = (logged.get("details") or {}).get("undo")
