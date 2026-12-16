@@ -248,7 +248,8 @@ export const RulesSection = (Base) =>
         confirm: t(tier ? "group_rule_set" : "group_rule_remove"),
         danger: deletes,
         disabled: deletes && !p.safety.space.ok,
-        action: () => this._saveRule("group_rule", { key, tier }, tier),
+        // only what this preview listed goes right away
+        action: () => this._saveRule("group_rule", { key, tier, expect: Object.values(p.by_tier || {}).flat() }, tier),
       };
     }
 

@@ -5,8 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost } from "../src/util.js";
-import { translator } from "../src/i18n.js";
-import { bytes, number, percent, dateTime, setUnavailable } from "../src/format.js";
+import { loadLanguage, translator } from "../src/i18n.js";
+import { bytes, number, percent, dateTime, setUnavailable, setTimeSettings } from "../src/format.js";
 
 test("squarify fills the rectangle in proportion and without overlap", () => {
   const items = [60, 25, 10, 5].map((v, i) => ({ v, i }));
@@ -39,7 +39,7 @@ test("rate reads like a person would say it", () => {
   assert.equal(rate(undefined, t, "en"), "n/a"); // not measured
   assert.equal(rate(null, translator({ language: "de" }), "de"), "k. A.");
   assert.match(rate(86400 / 2, t, "en"), /2/);
-  assert.match(rate(24 * 60, t, "en"), /1/);
+  assert.equal(rate(24 * 60, t, "en"), "every minute"); // not "every 1 min"
   assert.match(rate(6, t, "en"), /6/);
 });
 
@@ -53,6 +53,31 @@ test("translator: language, fallback, placeholders and one of something", () => 
   assert.match(de("stats_ret_frees", { rows: "5", n: 1, bytes: "1 KB", date: "x" }), /5 Zeilen/);
   assert.equal(translator({ language: "xx" })("window_rows", { n: 3 }), "3 rows");
   assert.equal(en("no_such_key"), "no_such_key");
+});
+
+test("translator: one of something also for {count}, never in English inside a language", async () => {
+  const de = translator({ language: "de" });
+  assert.equal(de("rec_retention", { count: 1 }), "Kürzere Aufbewahrung für 1 Entität");
+  assert.equal(de("rec_retention", { count: 2 }), "Kürzere Aufbewahrung für 2 Entitäten");
+  assert.equal(de("days", { n: 1 }), "1 Tag");
+  // every language has its own singular, never the English one
+  await loadLanguage({ language: "pl" });
+  const pl = translator({ language: "pl" });
+  assert.equal(pl("rec_retention", { count: 1 }), "Krótsze przechowywanie dla 1 encji");
+  assert.equal(pl("rec_retention", { count: 5 }), "Krótsze przechowywanie dla encji (5)");
+});
+
+test("formatting follows the profile: 24 hours, the server's time zone, French octets", () => {
+  setTimeSettings({ time_format: "24", time_zone: "server" }, { time_zone: "Asia/Tokyo" });
+  try {
+    // 2026-01-01 00:00 UTC is 09:00 in Tokyo, written with 24 hours also in English
+    assert.match(dateTime(Date.UTC(2026, 0, 1, 0, 0) / 1000, "en"), /\b09:00\b/);
+    assert.doesNotMatch(dateTime(Date.UTC(2026, 0, 1, 15, 0) / 1000, "en"), /PM/);
+  } finally {
+    setTimeSettings(undefined, undefined);
+  }
+  assert.match(bytes(1536, "fr"), /Ko$/);
+  assert.match(bytes(1536, "de"), /KB$/);
 });
 
 test("formatting", () => {

@@ -313,11 +313,11 @@ export const DatabaseSection = (Base) =>
             </div>
             ${db.obsolete?.states || db.obsolete?.events
               ? html`<div class="row obsolete">
-                  <span class="small">${t("obsolete", {
+                  <span class="small">${t(rec.effective_settings?.auto_purge === false ? "obsolete_no_purge" : "obsolete", {
                     n: number((db.obsolete.states || 0) + (db.obsolete.events || 0), this.lang),
                     bytes: bytes(db.obsolete.bytes, this.lang),
                     days: db.obsolete.keep_days,
-                  })}</span>
+                  })}${db.analysis_at ? ` ${t("obsolete_as_of", { date: dateTime(db.analysis_at, this.lang) })}` : ""}</span>
                   <span class="spacer"></span>
                   <button class="btn" ?disabled=${!!this._working} @click=${() => this._previewAndClean(["purge"])}>${t("obsolete_purge")}</button>
                 </div>`
@@ -555,7 +555,7 @@ export const DatabaseSection = (Base) =>
             <div>
               <button class="linklike group-toggle" aria-expanded=${open ? "true" : "false"}
                 @click=${() => (this._unusedOpen = open ? null : g.kind)}>
-                <span class="chev">${open ? "▾" : "▸"}</span>${t(`unused_${g.kind}`, { n: g.items.length })}</button>
+                <span class="chev" aria-hidden="true">${open ? "▾" : "▸"}</span>${t(`unused_${g.kind}`, { n: g.items.length })}</button>
               <div class="muted small">${t(blocked ? "unused_needs_packages" : `unused_${g.kind}_hint`)}</div>
               ${open
                 ? html`<ul class="group-members">${g.items.slice(0, 30).map(
@@ -809,7 +809,7 @@ export const DatabaseSection = (Base) =>
           <div class="muted small">${k.entities
             ? t(k.saving ? "kind_stats" : "kind_stats_nosave", { n: number(k.entities, this.lang), bytes: bytes(k.bytes, this.lang), saving: bytes(k.saving, this.lang) })
             : t("kind_none")}${this._kindRecs(k.kind)
-            ? html` <button class="linklike small" @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) })} ›</button>`
+            ? html` <button class="linklike small" @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) })} <span aria-hidden="true">›</span></button>`
             : nothing}</div>
           <label class="small kind-auto">
             <input type="checkbox" .checked=${!!k.auto && k.value !== "off"}
@@ -1181,7 +1181,7 @@ export const DatabaseSection = (Base) =>
               isOpen ? s.delete(g.key) : s.add(g.key);
               this._openGroups = s;
             }}>
-              <span class="chev">${isOpen ? "▾" : "▸"}</span>
+              <span class="chev" aria-hidden="true">${isOpen ? "▾" : "▸"}</span>
               <span><b>${this._integrationName(g.key)}</b> <span class="muted small">${t("group_count", { n: g.rows.length })}</span></span>
             </button>
             <span class="spacer"></span>
@@ -1640,20 +1640,27 @@ export const DatabaseSection = (Base) =>
       const listField = (key, suggestions) => {
         const values = st.filters[key] || [];
         const listId = `sm-${key}`;
+        // Enter or the button: the typed value joins the list
+        const add = (input) => {
+          const value = input.value.trim();
+          if (!value) return;
+          st.filters = { ...st.filters, [key]: [...new Set([...values, value])] };
+          input.value = "";
+          update();
+        };
         return html`<div class="field">
           <span>${t(`filter_${key}`)}</span>
           <div class="chips">
             ${values.map((v) => html`<span class="tag">${v}
-              <button class="tagx" aria-label=${t("remove")} @click=${() => { st.filters = { ...st.filters, [key]: values.filter((x) => x !== v) }; update(); }}>✕</button></span>`)}
+              <button class="tagx" aria-label=${t("remove_value", { value: v })} @click=${() => { st.filters = { ...st.filters, [key]: values.filter((x) => x !== v) }; update(); }}><span aria-hidden="true">✕</span></button></span>`)}
           </div>
           <span class="row">
-            <input type="text" list=${listId} placeholder=${t(`filter_${key}_placeholder`)}
+            <input type="text" list=${listId} placeholder=${t(`filter_${key}_placeholder`)} aria-label=${t(`filter_${key}`)}
               @keydown=${(e) => {
-                if (e.key !== "Enter" || !e.target.value.trim()) return;
-                st.filters = { ...st.filters, [key]: [...new Set([...values, e.target.value.trim()])] };
-                e.target.value = "";
-                update();
+                if (e.key !== "Enter") return;
+                add(e.target);
               }} />
+            <button class="btn" @click=${(e) => add(e.target.closest(".row").querySelector("input"))}>${t("add")}</button>
             <datalist id=${listId}>${suggestions.map((sug) => html`<option value=${sug}></option>`)}</datalist>
           </span>
           <span class="muted small">${t(`filter_${key}_hint`)}</span>

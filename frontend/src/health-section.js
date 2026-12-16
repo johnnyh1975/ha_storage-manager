@@ -217,8 +217,8 @@ export const HealthSection = (Base) =>
               <span class="muted small">${this._statIssueText(item)}${item.type === "no_state" && item.orphan ? ` ${t("move_orphan")}` : ""}</span></span>
               ${item.type === "no_state" && item.orphan
                 ? html`<button class="btn" @click=${() => this._askMoveStatistic(item.statistic_id)}>${t("stat_move")}</button>`
-                : nothing}</li>`)}
-            ${values.more ? html`<li class="muted small">${t("stat_more", { count: number(values.more, this.lang) })}</li>` : nothing}</ul>`
+                : nothing}</li>`)}</ul>
+            ${values.more ? html`<p class="muted small">${t("stat_more", { count: number(values.more, this.lang) })}</p>` : nothing}`
         : nothing}${lines}`;
     }
 
@@ -337,7 +337,7 @@ export const HealthSection = (Base) =>
       return html`${look.map((c) => this._checkRow(c, this._checkAction(c)))}
         <button class="linklike small checks-more" aria-expanded=${open ? "true" : "false"}
           @click=${() => (this._okOpen = open ? null : kind)}>
-          <span class="chev">${open ? "▾" : "▸"}</span>${this.t("checks_more", { n: rest.length })}</button>
+          <span class="chev" aria-hidden="true">${open ? "▾" : "▸"}</span>${this.t("checks_more", { n: rest.length })}</button>
         ${open ? rest.map((c) => this._checkRow(c, this._checkAction(c))) : nothing}`;
     }
 
@@ -352,6 +352,13 @@ export const HealthSection = (Base) =>
             await this.hass.callService("backup", "create_automatic", {});
             this._showToast(t("backup_now_started"));
           } catch (err) {
+            // Home Assistant's automatic backups have no location yet: its
+            // English message would leave a beginner stuck; its settings help
+            if (/backup agent/i.test(String(err?.message || ""))) {
+              this._showToast(t("backup_now_no_location"));
+              this._navigate("/config/backup/settings");
+              return;
+            }
             this._showToast(this._errorText(err));
           }
         },

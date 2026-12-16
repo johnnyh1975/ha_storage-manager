@@ -250,7 +250,7 @@ export const OverviewSection = (Base) =>
             <p class="muted small" style="margin:0">${growing
               ? t("growth_ok", { growth: bytes(growth, this.lang) })
               : t("growth_none")}${text.after ? ` ${t("fc_after_note")}` : ""}${growing && this._dbExplainsGrowth(growth)
-              ? html` <button class="linklike small" @click=${() => this._showWriters()}>${t("growth_causes")} ›</button>`
+              ? html` <button class="linklike small" @click=${() => this._showWriters()}>${t("growth_causes")} <span aria-hidden="true">›</span></button>`
               : nothing}</p>`}
       </section>`;
     }
@@ -344,7 +344,7 @@ export const OverviewSection = (Base) =>
           ? html`<p class="muted">${t(unknownParts.length ? "reclaim_pending" : "reclaim_none")}</p>`
           : recommendations.slice(0, NEXT_STEPS).map((r) => this._renderRec(r))}
         ${recommendations.length > NEXT_STEPS
-          ? html`<button class="linklike" @click=${() => this._setTab("cleanup")}>${t("reclaim_more", { n: recommendations.length })} ›</button>`
+          ? html`<button class="linklike" @click=${() => this._setTab("cleanup")}>${t("reclaim_more", { n: recommendations.length })} <span aria-hidden="true">›</span></button>`
           : nothing}
         ${unknownParts.length
           ? html`<p class="muted small">${t("reclaim_unknown", { parts: unknownParts.map((p) => t(`part_${p}`)).join(", ") })}</p>`
@@ -365,7 +365,7 @@ export const OverviewSection = (Base) =>
         <h2 id="ov-db" class="label">${t("seg_database")}</h2>
         <button class="linklike big-link" @click=${() => this._setTab("database")}>${growth
           ? t("dbc_growing", { size: bytes(db.size, this.lang), growth: bytes(growth, this.lang) })
-          : t("dbc_keeps", { size: bytes(db.size, this.lang), days: db.keep_days })} ›</button>
+          : t("dbc_keeps", { size: bytes(db.size, this.lang), days: db.keep_days })} <span aria-hidden="true">›</span></button>
         ${top
           ? html`<button class="linklike small" @click=${() => this._setTab("database")}>${t("dbc_top", { name: top.name, bytes: bytes(top.bytes, this.lang), n: top.n })}</button>`
           : nothing}
@@ -397,7 +397,7 @@ export const OverviewSection = (Base) =>
       return html`<section class="card latest" aria-labelledby="ov-latest">
         <div class="row"><h2 id="ov-latest" style="margin:0">${t("history_title")}</h2><span class="spacer"></span>
           ${history.length
-            ? html`<button class="linklike small" @click=${() => this._setTab("activity")}>${t("activity_all")} ›</button>`
+            ? html`<button class="linklike small" @click=${() => this._setTab("activity")}>${t("activity_all")} <span aria-hidden="true">›</span></button>`
             : nothing}</div>
         ${data.freed_total ? html`<p class="muted small">${t("history_total", { bytes: bytes(data.freed_total, this.lang) })}</p>` : nothing}
         ${history.length === 0

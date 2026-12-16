@@ -14,7 +14,7 @@
 
 [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=johnnyh1975&repository=ha_storage-manager&category=integration)
 
-**See what fills the disk of your Home Assistant, and free space without guesswork.** Storage Manager shows where the space goes, what can be freed and what it costs, and does it for you: old history, backups, caches and leftovers. Every step has a preview, and what goes from the database can be brought back.
+**See what fills the disk of your Home Assistant, and free space without guesswork.** Storage Manager shows where the space goes, what can be freed and what it costs, and does it for you: old history, backups, caches and leftovers. Every step has a preview, and most of what goes from the database can be brought back for up to 14 days ([what Undo covers](#removal-and-recovery)).
 
 ![Storage Manager overview: free space, a forecast of when the disk is full, what can be freed and the next steps (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/overview.png)
 
@@ -116,7 +116,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 ![Backups: a verdict with every check, the space the local copies take and the automatic thinning (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/backups.png)
 
 - **A verdict** whether the backups protect: schedule, newest backup, failed attempts, a copy off this device, encryption, size, room for the next one, and whether you tested a restore. Each check that needs a look has its button (*Set up a schedule*, *Add a location*, *Back up now*).
-- **Thin out automatically**: keep 7 daily, 4 weekly and 6 monthly local copies (adjustable), every night. A local copy only goes when the same backup is also kept off this device, and nothing goes while the database is damaged.
+- **Thin out automatically**, once you switch on *Rotate local backups* in the options: every night keep 7 daily, 4 weekly and 6 monthly local copies (adjustable), manual ones included. Full backups and partial ones (an add-on update) each keep their own schedule. With *Only delete if stored elsewhere* (on by default) a local copy only goes when the same backup is also kept off this device, and nothing goes while the database is damaged.
 - **A timeline** of every backup: what stays and why, what goes, and which ones exist only here.
 
 ![Backups on a timeline: daily, weekly and monthly copies that stay, those that go, filled when also kept off this device (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/timeline.png)
@@ -131,14 +131,15 @@ Light and dark follow your Home Assistant theme:
 
 | Before deleting | Undo |
 |---|---|
-| ![The preview lists every item and the checks before anything is deleted; from 25 entities the number is typed to confirm (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/safety.png) | ![Undo brings the deleted rows back (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/undo.png) |
+| ![The preview names what goes (the first ten, then how many more) and the checks before anything is deleted; from 25 entities the number is typed to confirm (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/safety.png) | ![Undo brings the deleted rows back (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/undo.png) |
 
 - **Preview first.** Every cleanup shows exactly what goes. What you confirm is what is deleted: an entity that became an orphan after the preview, or a backup that arrived since, is left alone. The `cleanup` action and the fix flow of a repair issue have no preview: they select when they run, with the same safety chain.
-- **Safety chain before deleting from the database**: the free space, an integrity check (SQLite) and a backup. By default only the rows that go are saved (the *targeted backup*), and *Undo* in the activity brings them back for up to 14 days; where that is not possible (old history beyond the retention, more than 5 million rows, too little space), a full backup of Home Assistant with the database is made and verified first, and there is no Undo.
+- **Safety chain before deleting from the database**: the free space, an integrity check (SQLite) and a backup. By default only the rows that go are saved (the *targeted backup*), and *Undo* in the activity brings them back for up to 14 days; where that is not possible (old history beyond the retention, more than 5 million rows, too little space), a full backup of Home Assistant with the database is made and verified first, and there is no Undo. With *Back up before deleting from the database* switched off, such a deletion runs without any copy. A database on a server (MariaDB or PostgreSQL outside the MariaDB add-on) is in no backup of Home Assistant: then a deletion that would rely on the full backup stops and says so.
 - **Usage protection.** History that a dashboard, an automation, a helper or the Energy dashboard reads is protected: a shorter retention is offered locked, and statistics the Energy dashboard needs are never excluded.
 - **A damaged database stops every deletion** in the database and holds every backup, because an older backup may hold the last healthy database. Files and caches can still go.
 - **Your configuration stays yours.** Storage Manager never changes `configuration.yaml`; recorder settings go into a package file of its own. It deletes no automations, helpers or devices: for those it links to where Home Assistant deletes them.
-- **Only catalogued paths** are deleted from the disk, inside the config folder, never through symbolic links. Unknown large files are listed, never deleted.
+- **Only catalogued paths** are deleted from the disk, inside the config folder, never through symbolic links; a file to review (an old log, a damaged database copy) written after the scan you confirmed stays. Backups are deleted through Home Assistant's backup manager, unused Docker images through the Supervisor. Unknown large files are listed, never deleted.
+- **Not while Home Assistant starts.** History and statistics of deleted entities are offered only once Home Assistant has started (entities of integrations still loading look deleted), and a statistic the Energy dashboard or a statistics card shows is never offered as deleted.
 - **Nothing leaves your installation.** No cloud, no telemetry.
 
 ---
@@ -183,7 +184,7 @@ Copy `custom_components/storage_manager` from the [latest release](https://githu
 1. **Add the integration**: click the button, or **Settings → Devices & services → Add integration → Storage Manager**. There is nothing to fill in.
 2. **Open Storage Manager** in the sidebar. The overview shows the disk and the backups at once; the first database analysis starts by itself and takes a few minutes on a large database. It only reads.
 3. **Free space**: on **Cleanup**, leave the steps ticked that you agree with and choose *Preview and free up*. Read the preview, confirm.
-4. **Keep it small**: on **Rules**, accept the recommendations you agree with and choose *Apply*. Shorter retention is enforced every night.
+4. **Keep it small**: on **Rules**, accept the recommendations you agree with and choose *Apply*. It shows what goes, then deletes it right away (with Undo); after that the retention is kept every night.
 5. **Check your backups** on **Backups**: a red or yellow verdict says what to set up.
 
 Storage Manager then runs by itself: the analysis every night, the retention and the backup thinning (when you switch it on) in the nightly maintenance, and a repair issue before the disk runs full.
@@ -208,7 +209,7 @@ If you choose *Don't record* for an entity and your configuration does not use p
 | Backups: checks and list | **Backups**, with a verdict, the thinning and a timeline |
 | Overview: history with Undo | **Activity**, from the last action in the status line on every page (and *All activity* in the overview) |
 
-The backup rotation in the options now also thins out local copies every night on its own. The option stays off unless you turn it on. Before you do, look at the timeline on **Backups**: the rotation counts every local backup, also the ones you made by hand, and deletes those outside the daily, weekly and monthly schedule (with *Only delete if stored elsewhere* on, only those also kept off this device). See the [changelog](https://github.com/johnnyh1975/ha_storage-manager/blob/main/CHANGELOG.md) for every change.
+The backup rotation in the options now also thins out local copies every night (at 04:37), not only in a cleanup. It counts every local backup, also the ones you made by hand, and deletes those outside the daily, weekly and monthly schedule (with *Only delete if stored elsewhere* on, only those also kept off this device). If the rotation was already on in 1.x, the nightly thinning waits: a repair issue says how many copies it would delete and asks for your yes (saving the options counts too). Look at the timeline on **Backups** first. New installations have the rotation off until you switch it on. See the [changelog](https://github.com/johnnyh1975/ha_storage-manager/blob/main/CHANGELOG.md) for every change.
 
 ---
 
@@ -224,10 +225,10 @@ The backup rotation in the options now also thins out local copies every night o
 | Keep daily / weekly / monthly | 7 / 4 / 6 | Rotation schedule for local copies |
 | Only delete if stored elsewhere | on | Never deletes the only copy of a backup |
 | Back up before deleting from the database | on | Creates and verifies a backup with the database first when the targeted backup is not possible; one from the last 6 hours is reused |
-| Nightly maintenance at 04:37 | on | Applies the retention (per entity, device, integration and event type), the limits for long-term statistics and the backup thinning every night and fires `storage_manager_nightly_run`. Switch it off to start `storage_manager.run_nightly` from your own automation instead. With neither, retention tiers, rules, statistics limits and the backup thinning act only once, when you set them; *last hour only* still runs hourly |
+| Nightly maintenance at 04:37 | on | Applies the retention (per entity, device, integration and event type), the limits for long-term statistics and the backup thinning every night and fires `storage_manager_nightly_run`. Switch it off to start `storage_manager.run_nightly` from your own automation instead. With neither, retention tiers, rules and statistics limits act only once, when you set them, and the backups are thinned out only by a cleanup; *last hour only* still runs hourly |
 | Targeted backup with undo instead of a full backup | on | For deleted history, statistics, dead entities, events, retention changes applied at once and moved statistics, only the rows concerned are saved and can be brought back. Falls back to the full backup when that is not possible |
-| Update interval | 15 min | Disk and backup polling |
-| Daily database analysis at | 03:05 | The analysis also runs on demand |
+| Update interval | 15 min | How often the disk is read; backups are read hourly and when one finishes |
+| Daily database analysis at | 3 | The hour of the analysis (always at :05); it also runs on demand |
 | More folders for the folder explorer | none | Absolute paths the folder explorer may also scan, for example a mounted drive. Read-only. `/`, `/proc`, `/sys`, `/dev`, `/run` and symbolic links are refused |
 
 ### Recorder exclusions and packages
@@ -245,11 +246,11 @@ If your `configuration.yaml` already has a `homeassistant:` section, add only th
 
 ## Sensors, actions and automations
 
-**Sensors**: free space, % used, days until full, growth per day, database size, local backups, reclaimable, open recommendations (with their ids as an attribute) and freed in total. **Buttons**: safe cleanup, analyse the database, make the database file smaller.
+**Sensors**: free space, % used, days until full, growth per day, database size, local backups, reclaimable, open recommendations (with their ids as an attribute) and freed in total. **Buttons**: safe cleanup, analyze the database, make the database file smaller.
 
-**Problem sensor** `binary_sensor.storage_manager_problem` is on while the disk is below the warning threshold, the backup protection is red or the database is damaged; the attribute `problems` says which (`low_space`, `backups`, `database_damaged`). Storage Manager never deletes from an automation: the sensors are there to notify you.
+**Problem sensor** `binary_sensor.storage_manager_problem` is on while the disk is below the warning threshold, the backup protection is red or the database is damaged; the attribute `problems` says which (`low_space`, `backups`, `database_damaged`). A sensor changing never starts a deletion: the sensors are there to notify you. Only the actions below delete, also when an automation calls them.
 
-**Repair issues** for low space and a disk that will be full soon (each with a fix flow that runs the safe cleanup), a damaged database, sudden heavy writers, a needed restart, missing packages, a recorder schema Storage Manager does not know, and entities that went down after dead entities were disabled.
+**Repair issues** for low space and a disk that will be full soon (each with a fix flow that runs the safe cleanup), a damaged database, sudden heavy writers, a needed restart, missing packages, a recorder schema Storage Manager does not know, entities that went down after dead entities were disabled, and, after an update from 1.x with the rotation on, the nightly thinning waiting for your yes.
 
 **Actions** are for administrators; automations may call them.
 
@@ -257,8 +258,13 @@ If your `configuration.yaml` already has a `homeassistant:` section, add only th
 |---|---|---|
 | `storage_manager.cleanup` | `targets`, `dry_run` | Cleans `backups`, `files`, `orphans`, `statistics`, `purge`, `unused_statistics`, `events`, `repack`, `docker` (dead entities, moved statistics and long-term statistics by age only in the panel, with a selection and a preview). Returns what was or would be freed |
 | `storage_manager.analyze_database` | – | Runs the analysis and returns the 20 largest entities; while one runs, waits for it and returns its result |
-| `storage_manager.set_retention` | `entity_id`, `tier`, `purge_now` | Sets `default`, `7`, `3`, `1` or `drop` for entities |
+| `storage_manager.set_retention` | `entity_id`, `tier`, `purge_now` | Sets `default`, `7`, `3`, `1` or `drop` (*last hour only*) for entities |
 | `storage_manager.run_nightly` | – | Runs the nightly maintenance now and returns what it did |
+
+What to know before an automation calls them:
+
+- `cleanup` without `targets` runs the safe targets: caches and logs, and the backups when the rotation is on. `dry_run` is off by default. `orphans`, `statistics`, `unused_statistics` and `events` take everything that qualifies, also statistics the panel leaves unticked because they could move to a successor. There is no preview: it selects when it runs, with the safety chain. When a safety step stops it, the action fails with the reason and nothing is deleted.
+- `set_retention` deletes older history at once (`purge_now` is on by default), with the safety chain and Undo. It does not apply the usage protection the panel shows: a history a dashboard reads is shortened too. When a safety step stops it, the action fails and nothing is changed.
 
 When the nightly maintenance is done (scheduled or by the action), Storage Manager fires the event `storage_manager_nightly_run` with `trigger` (`schedule` or `action`), `entities` (entities purged to their retention), `statistics_rows` (long-term statistics rows deleted by age), `event_rows` (events deleted by the retention per event type), `backups_bytes` (local backup copies thinned out, when the rotation is on), `seconds` and `errors` (empty when every step worked).
 
@@ -324,7 +330,7 @@ entities:
 
 ## How it works
 
-**Data updates.** Disk usage is read every 15 minutes (configurable), backups and the add-on breakdown hourly (and at once when a backup finishes), the file scan every 6 hours. The database analysis runs nightly and on demand in the recorder's own database executor, in steps with progress and *Stop*, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`). Where Home Assistant offers its own database report (`recorder/database_usage`, Home Assistant 2026.12 and newer), the bytes per entity and per statistic are taken from it after each analysis, so they match what Home Assistant shows; before the first own analysis that report fills the database map at once. The analysis keeps what the report does not have: rows per day, the newest row, attributes and recommendations.
+**Data updates.** Disk usage is read every 15 minutes (configurable), backups and the add-on breakdown hourly (and at once when a backup finishes), the file scan every 6 hours. The database analysis runs nightly and on demand in the recorder's own database executor, in steps with progress and *Stop*, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`). Where Home Assistant offers its own database report (`recorder/database_usage`, Home Assistant 2026.12 and newer), the bytes per entity and per statistic are taken from it after each analysis, so they match what Home Assistant shows: Storage Manager asks Home Assistant to measure again at most once an hour (that measurement reads the database); opening a page never starts one. If Home Assistant already holds a report (after *Calculate* on its Database card), the map shows its sizes before the first own analysis. The analysis keeps what the report does not have: rows per day, the newest row, attributes and recommendations.
 
 **Retention** is enforced with `recorder.purge_entities`: hourly for *last hour only*, nightly for the other tiers, right after Home Assistant's own nightly purge. It can only shorten the global retention. The most exact rule wins: an entity's own tier or exclusion (or *Standard, even against rules*), then its device, then its integration, then the standard. An entity a dashboard, an automation or a history helper (statistics, history stats, filter) reads for longer stays at the standard, and so does every entity whose use cannot be read. A new or shorter rule for a device or an integration deletes what it no longer keeps right away, after a preview and the safety steps, with Undo; when a safety step stops, the rule is not set. A removed device takes its rule along. Long-term statistics (hourly mean, min, max and sum) are kept by Home Assistant regardless; Storage Manager can limit them by age.
 
@@ -338,13 +344,13 @@ entities:
 
 **A statistic to its successor.** Only a statistic whose sensor Home Assistant no longer knows, that has not been written for a day (a YAML sensor whose integration did not load is not taken for gone) and only once Home Assistant has started. The successor must be a sensor with a state class of the same kind (meter or average) and the same unit. When it has no statistic yet, the old one is renamed to it. When it has one, the old hours are put in front of the new ones, which needs the same unit, the same kind and no hour both have. A meter runs on without a drop: Home Assistant continues a sum from the newest 5-minute row, so the successor's sums are raised by the old total, or, without 5-minute rows of its own, one row carrying the old total and the current reading is added. The Energy dashboard is named in the preview when it still uses the old statistic. Both statistics are saved first; *Undo* puts the old hours back under the old name, removes the added row and takes the raise off the new sums, also those compiled since. Undo is refused once the successor's statistic was deleted or created anew, or a statistic of the old name exists again.
 
-**The statistics check** uses Home Assistant's own validation (the same as *Developer tools → Statistics*), lists the problems per statistic and links there to fix them. Hours without any statistics in the last 30 days are rare: after a restart Home Assistant compiles missed hours itself. A gap stays when it was off longer than the history reaches back, the compile failed or the clock jumped; nothing can fill it, but it explains a gap or a jump in an energy graph. Duplicate hours are counted only where the database lacks the unique index that prevents them.
+**The statistics check** uses Home Assistant's own validation (the same as *Settings → Tools → Statistics*), lists the problems per statistic and links there to fix them. Hours without any statistics in the last 30 days are rare: after a restart Home Assistant compiles missed hours itself. A gap stays when it was off longer than the history reaches back, the compile failed or the clock jumped; nothing can fill it, but it explains a gap or a jump in an energy graph. Duplicate hours are counted only where the database lacks the unique index that prevents them.
 
 **Long-term statistics by age.** Home Assistant has no purge for long-term statistics. Storage Manager deletes rows of the hourly `statistics` table older than the limit, in chunks on the recorder thread, separately for the statistics the Energy dashboard reads and for all others. The first run goes through the preview, the safety chain and a targeted backup; after that the nightly run keeps the limit.
 
-**Making the database file smaller (repack).** Purging frees space inside the database file; the file shrinks only after a repack. An ordinary repack needs about twice the data that remains as free space, not twice the file. Storage Manager reads the file's free pages and picks what fits: small steps (almost no extra space), an ordinary repack, or one with the temporary copy in RAM.
+**Making the database file smaller (repack).** Purging frees space inside the database file; the file shrinks only after a repack. An ordinary repack needs about twice the data that remains as free space, not twice the file. Storage Manager reads the file's free pages and picks what fits: small steps (almost no extra space), an ordinary repack, or one with the temporary copy in RAM. Small steps need a one-time ordinary repack first, which converts the file.
 
-**Emergency path.** Below 1 GB free the normal chain usually cannot run: it needs room for a backup. The emergency path then deletes the history of deleted entities and excluded event types one entity at a time, needing only 64 MB per step, without a backup or undo and only after you type the number to confirm. It reads the free space before every step and stops when the next step would go below that.
+**Emergency path.** Below 1 GB free the normal chain usually cannot run: it needs room for a backup. The emergency path then deletes the history of deleted entities and excluded event types in small steps (an entity, or a chunk of events, at a time), needing only 64 MB per step, without a backup or undo and only after you type the number to confirm. It reads the free space before every step and stops when the next step would go below that. It is not offered for a database on another machine: deleting there frees nothing here.
 
 **Usage detection** covers automations and scripts (switched-off ones listed separately), UI and YAML helpers, every card on storage-mode dashboards with its time span, the Energy dashboard and literal mentions in YAML files.
 
@@ -376,8 +382,8 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
 
 - *Last hour only* still writes the data and removes it hourly. Use *Don't record* to avoid the writes.
 - Some SQLite builds (for example on Home Assistant OS) have no `dbstat`. Sizes are then scaled to the bytes in use in the file; the split between tables stays an estimate. Home Assistant's own report has no sizes then either.
-- The integrity check and the repack options exist for SQLite. MariaDB and PostgreSQL use Home Assistant's own repack, and MariaDB reports table sizes only as estimates. With MariaDB or PostgreSQL, Storage Manager cannot see the free space on the database server.
-- A statistic can only go to a successor with the same unit and kind, only when no hour is in both, and only a day after it was last written; for anything else use *Developer tools → Statistics*.
+- The integrity check and the repack options exist for SQLite. MariaDB, MySQL and PostgreSQL use Home Assistant's own repack, and MariaDB and MySQL report table sizes only as estimates. With a database server, Storage Manager cannot see its free space, and Home Assistant's backups do not contain it: back it up yourself.
+- A statistic can only go to a successor with the same unit and kind, only when no hour is in both, and only a day after it was last written; for anything else use *Settings → Tools → Statistics*.
 - *When is data written?* and *who wrote when* count the rows still in the database: hours older than the recorder's retention are shown as gone, and entities with a shorter retention have fewer rows there.
 - The emergency kit and the restore test can't be detected; you confirm them yourself in the panel.
 - Deleting long-term statistics by age removes the older periods from statistics cards and the Energy dashboard for good. Undo covers only the first run; what the nightly run deletes afterwards does not come back.
@@ -394,8 +400,8 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
 - **No breakdown by area:** it comes from the Supervisor and is not available on Container or Core installations; Storage Manager then measures the database, the local backups and the config folder itself.
 - **"Don't record" has no effect:** check for the restart repair issue, and that `packages/storage_manager.yaml` exists in a folder included as packages. With an `include:` list in your recorder, an exclude only matters for entities the include matches.
 - **The analysis takes long:** on large databases it reads every table once, in steps. The panel shows the progress and can stop it; the previous result stays. Home Assistant keeps running meanwhile.
-- **"Nothing deleted from the database":** one of the safety steps failed; the dialog says which. Free space first, or continue without a backup if you accept that deleted history can't be restored.
-- **Coming from GUI Recorder:** the Database page offers to import its exclusions. Afterwards remove `recorder: !include gui_recorder.yaml` and uninstall GUI Recorder.
+- **"Nothing deleted from the database":** one of the safety steps failed; the dialog says which. Free space first, or continue without a backup if you accept that deleted history can't be restored. With a database server, back it up yourself before switching off *Back up before deleting from the database*.
+- **Coming from GUI Recorder:** the Database page offers to import its exclusions. The import takes only the excluded entities: GUI Recorder's file also holds `purge_keep_days`, `commit_interval` and its other filters. Move those to `configuration.yaml` (or set them under **Rules → Recorder settings**) before you remove `recorder: !include gui_recorder.yaml` and uninstall GUI Recorder; otherwise the retention falls back to 10 days and Home Assistant's next nightly purge deletes everything older, without a backup.
 - **Debug logging:**
   ```yaml
   logger:
@@ -409,10 +415,10 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
 ## Removal and recovery
 
 - To undo exclusions, set the entities back to *Standard* in the panel and restart, or delete `packages/storage_manager.yaml` and restart.
-- Removing the integration (Settings → Devices & services → Storage Manager → ⋮ → Delete) deletes the package file and the stored settings. Restart so the recorder records the excluded entities again. Lean copies set up from the panel are in that file too: they go with it, so first switch dashboards, helpers or the Energy dashboard that use a copy back to the original, and remove the copies' leftover entries under Settings → Entities. Then remove it in the Marketplace or HACS.
-- **What Undo covers.** Deleted history of orphaned entities, dead entities, statistics, events, long-term statistics by age (the first run), retention changes applied at once and moved statistics can be undone from the activity, as long as their file is kept: up to 14 days, and 1 GB for all files together (the oldest go first). There is no Undo for:
+- Removing the integration (Settings → Devices & services → Storage Manager → ⋮ → Delete) deletes the package file and the stored settings. Restart so the recorder records the excluded entities again. Lean copies set up from the panel are in that file too: they go with it, so first switch dashboards, helpers or the Energy dashboard that use a copy back to the original, and remove the copies' leftover entries under Settings → Entities. Statistics switched off as *Statistics nobody needs* (their `state_class` removed in that file) are compiled again after the restart. Undo files stay under `.storage/storage_manager/undo/`; delete that folder by hand. Then remove it in the Marketplace or HACS.
+- **What Undo covers.** Deleted history of orphaned entities, dead entities, statistics, events, long-term statistics by age (the first run), retention changes applied at once and moved statistics can be undone from the activity, as long as their file is kept: up to 14 days, and 1 GB for all files together (a file older than 14 days goes first; one inside its days is never pushed out by a new one). There is no Undo for:
   - a cleanup that also deletes old history beyond the retention (it runs with the full backup instead),
-  - a deletion too large for the targeted backup, or with the targeted backup switched off in the options (also the full backup),
+  - a deletion too large for the targeted backup, or one whose file would push out an earlier change's file inside its 14 days, or with the targeted backup switched off in the options (also the full backup),
   - the nightly runs (retention, statistics limits and event retention after the first time),
   - the emergency path,
   - deleted backups and files.

@@ -2,12 +2,23 @@
 // https://github.com/tonylofgren/aurora-smart-home
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
+const UNITS_FR = ["o", "Ko", "Mo", "Go", "To"];
 
 // What a value that is not known reads as: the panel sets it to the
 // language's "n/a" (value_unavailable). Never 0, never empty.
 let unavailable = "–";
 export function setUnavailable(text) {
   unavailable = text || "–";
+}
+
+// Home Assistant's own profile settings: 12 or 24 hours, its time zone
+let hour12;
+let timeZone;
+export function setTimeSettings(locale, config) {
+  const format = locale?.time_format;
+  hour12 = format === "12" ? true : format === "24" ? false : undefined;
+  // "server": the time zone of Home Assistant, else the browser's
+  timeZone = locale?.time_zone === "server" && config?.time_zone ? config.time_zone : undefined;
 }
 const missing = (value) => value === null || value === undefined || Number.isNaN(value);
 
@@ -21,7 +32,9 @@ export function bytes(value, lang = "en") {
   }
   const digits = v >= 100 || i === 0 ? 0 : v >= 10 ? 1 : 2;
   const num = new Intl.NumberFormat(lang, { maximumFractionDigits: digits }).format(v);
-  return `${value < 0 ? "−" : ""}${num} ${UNITS[i]}`;
+  // French writes octets: o, Ko, Mo, Go
+  const units = String(lang).toLowerCase().startsWith("fr") ? UNITS_FR : UNITS;
+  return `${value < 0 ? "−" : ""}${num} ${units[i]}`;
 }
 
 export function number(value, lang = "en") {
@@ -60,13 +73,13 @@ export function relativeTime(ts, t, lang = "en") {
 export function dateOnly(value, lang = "en") {
   if (!value) return unavailable;
   const d = typeof value === "number" ? new Date(value * 1000) : new Date(value);
-  return new Intl.DateTimeFormat(lang, { dateStyle: "short" }).format(d);
+  return new Intl.DateTimeFormat(lang, { dateStyle: "short", timeZone }).format(d);
 }
 
 export function dateTime(value, lang = "en", seconds = false) {
   if (!value) return unavailable;
   const d = typeof value === "number" ? new Date(value * 1000) : new Date(value);
-  return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: seconds ? "medium" : "short" }).format(d);
+  return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: seconds ? "medium" : "short", hour12, timeZone }).format(d);
 }
 
 /** From this many entities a deletion asks to type the count. */

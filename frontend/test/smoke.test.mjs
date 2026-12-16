@@ -162,6 +162,91 @@ describe("live updates", () => {
   });
 });
 
+describe("the draft bar on a phone", () => {
+  test("covers nothing at the end of the page", async () => {
+    const { page, panel, errors, close } = await open("de", "phone");
+    try {
+      await tab(page, panel, "database");
+      await panel.locator("#sec-entities .segmented button").nth(2).click();
+      await panel.locator("table select, .table select, .list-row select").first().selectOption("drop");
+      const bar = panel.locator(".draftbar");
+      await bar.waitFor();
+      await page.waitForTimeout(100);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(200);
+      // the last control of the page ends above the bar
+      const last = await panel.evaluate((el) => {
+        const all = [...el.shadowRoot.querySelectorAll("main button, main select")].filter((b) => b.offsetParent && !b.closest(".draftbar"));
+        return all.at(-1).getBoundingClientRect().bottom;
+      });
+      const top = (await bar.boundingBox()).y;
+      assert.ok(last <= top, `last control ends at ${last}, the bar starts at ${top}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("the number to type", () => {
+  test("counts the items the list names, not steps that were not chosen", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "cleanup");
+      await panel.locator("button", { hasText: "Preview and free up" }).first().click();
+      await panel.locator(".dialog").waitFor();
+      const text = await panel.locator(".dialog").textContent();
+      const named = Number(/History of deleted entities: (\d+)/.exec(text)[1]);
+      const typed = await page.evaluate(() => document.querySelector("storage-manager-panel")._dialog.typed);
+      assert.equal(typed, named, "the preview also has statistics, but that step was not chosen");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("a long dialog on a phone", () => {
+  test("keeps its buttons in view", async () => {
+    const { page, panel, errors, close } = await open("de", "phone");
+    try {
+      await tab(page, panel, "cleanup");
+      await panel.locator("button.primary", { hasText: /Vorschau/ }).first().click();
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      const box = await dialog.boundingBox();
+      const actions = await dialog.locator(".actions").boundingBox();
+      assert.ok(actions.y + actions.height <= box.y + box.height + 1, "the buttons are inside the visible dialog");
+      assert.ok(actions.y >= box.y, "and not above it");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("an overview that cannot load", () => {
+  test("says so with a way to try again, instead of loading forever", async () => {
+    const { panel, errors, close } = await open("en", "phone", "&failoverview=2");
+    try {
+      const card = panel.locator(".load-failed");
+      await card.waitFor();
+      assert.equal(await card.getAttribute("role"), "alert");
+      assert.match(await card.textContent(), /could not load its data/);
+      assert.match(await card.textContent(), /cannot be reached right now/);
+      assert.equal(await panel.locator(".spinner").count(), 0);
+      await card.locator("button", { hasText: "Try again" }).click(); // fails once more
+      await card.waitFor();
+      await card.locator("button", { hasText: "Try again" }).click();
+      await panel.locator(".load-failed").waitFor({ state: "detached" });
+      await panel.locator(".card").first().waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("languages loaded on demand", () => {
   for (const [lang, dict] of Object.entries(LAZY_LANGS)) {
     test(`${lang}: the panel switches to it, every tab fits on a phone`, async () => {
@@ -864,7 +949,7 @@ describe("statistics lead to actions (1.9)", () => {
       await panel.locator("#sec-window").waitFor();
       const [call] = await sent(page, "storage_manager/writers");
       assert.ok(Math.abs(call.end - call.start - 7 * 86400) < 5, "seven days");
-      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Database");
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Database");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -896,6 +981,13 @@ describe("statistics lead to actions (1.9)", () => {
       await panel.locator(".dialog .actions button.primary").click();
       await page.waitForTimeout(100);
       assert.equal((await sent(page, "service/backup.create_automatic")).length, 1);
+      // no location for automatic backups yet: a sentence and the place to choose one
+      await page.evaluate(() => (window.__noBackupAgents = true));
+      await card.locator(".check.error .btn", { hasText: "Back up now" }).click();
+      await panel.locator(".dialog .actions button.primary").click();
+      await panel.locator(".toast", { hasText: "Automatic backups have no location yet" }).waitFor();
+      assert.match(page.url(), /\/config\/backup\/settings$/);
+      await page.evaluate(() => (window.__noBackupAgents = false));
       // rotation is off: the button turns it on instead of a locked red one
       assert.equal(await panel.locator(".bk-thin .btn", { hasText: "Thin out now" }).count(), 0);
       await panel.locator(".bk-thin .btn", { hasText: "Turn on in the options" }).click();
@@ -1036,7 +1128,7 @@ describe("statistics lead to actions (1.9)", () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&supervisor=1");
     try {
       await panel.locator(".card.disk ul.disk-legend button.linklike", { hasText: "Home Assistant" }).click();
-      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Database");
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Database");
       await tab(page, panel, "overview");
       await panel.locator(".card.disk button.btn", { hasText: /add-ons/i }).click();
       await panel.locator("#addons").waitFor();
@@ -1215,10 +1307,10 @@ describe("2.0: five areas, the status line and the activity", () => {
     try {
       await page.evaluate(() => { window.location.hash = "files"; });
       await page.waitForTimeout(250);
-      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Cleanup");
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
       await page.evaluate(() => { window.location.hash = "settings"; });
       await page.waitForTimeout(250);
-      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Rules");
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Rules");
       await panel.locator("header .icon-btn[aria-label='Integration options (Home Assistant dialog)']").click();
       assert.match(page.url(), /\/config\/integrations\/integration\/storage_manager$/);
       assert.deepEqual(errors, []);
@@ -1238,16 +1330,16 @@ describe("2.0: five areas, the status line and the activity", () => {
         await noOverflow(page, "status line");
         await tab(page, panel, "database");
         await line.locator(".status", { hasText: "Backups" }).click();
-        assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Backups");
+        assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Backups");
         await line.locator(".status.muted").click();
-        assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').count(), 0, "the activity is no tab");
+        assert.equal(await panel.locator('nav.tabs [aria-current="page"]').count(), 0, "the activity is no tab");
         assert.match(await panel.locator("h1.page-title").textContent(), /Activity/);
         const overviewRows = await page.evaluate(() => window.__fixtures?.overview?.history?.length ?? null);
         const rows = await panel.locator("main .list-row").count();
         if (overviewRows !== null) assert.equal(rows, overviewRows, "every history entry");
         assert.ok(rows > 3, "more than the overview shows");
         await line.locator(".status", { hasText: "free" }).click();
-        assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Overview");
+        assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Overview");
         assert.deepEqual(errors, []);
       } finally {
         await close();
@@ -1263,7 +1355,7 @@ describe("2.0: five areas, the status line and the activity", () => {
       const more = reclaim.locator("button.linklike", { hasText: "in Cleanup" });
       if (await more.count()) {
         await more.click();
-        assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Cleanup");
+        assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
         assert.ok((await panel.locator(".rec").count()) > 3, "Cleanup lists every step");
         await tab(page, panel, "overview");
       }
@@ -1394,7 +1486,7 @@ describe("2.0: the overview", () => {
       }
       assert.match(await panel.locator(".card.disk").textContent(), /Without the Supervisor/);
       await panel.locator(".card.disk ul.disk-legend button.linklike", { hasText: "Database" }).click();
-      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Database");
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Database");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -1446,7 +1538,7 @@ describe("2.0: the overview", () => {
       assert.match(await band.textContent(), /120 MB in the database: deleted history can be brought back/);
       assert.doesNotMatch(await band.textContent(), /files and backups/);
       await band.locator("button.primary").click();
-      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Cleanup");
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -1460,7 +1552,7 @@ describe("2.0: the overview", () => {
       await card.locator("button", { hasText: "Biggest consumer" }).waitFor();
       assert.match(await card.textContent(), /Biggest consumer: Template/);
       await card.locator("button.warn").click();
-      assert.equal(await panel.locator('nav.tabs [aria-selected="true"]').textContent(), "Database");
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Database");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -1982,7 +2074,7 @@ describe("2.0: for a first visit", () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&unknown=1");
     try {
       const card = panel.locator(".card.first-run");
-      assert.match(await card.locator("h2").textContent(), /The database has not been analysed yet/);
+      assert.match(await card.locator("h2").textContent(), /The database has not been analyzed yet/);
       assert.match(await card.textContent(), /only reads and deletes nothing/);
       // framed like the other cards, also where the theme sets no primary colour
       assert.equal(await card.evaluate((e) => getComputedStyle(e).borderTopStyle), "solid");

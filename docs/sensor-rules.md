@@ -6,7 +6,7 @@ Storage Manager recommends a shorter history per entity. Since 0.4 it also recog
 
 ## Principles
 
-- **Shorten, don't exclude, when there are statistics.** Sensors with a `state_class` keep hourly long-term statistics forever; the energy dashboard and statistics cards use those. A shorter history keeps them, excluding an entity from the recorder removes them. ([History docs](https://home-assistant.io/components/history/), [community guide](https://community.home-assistant.io/t/how-to-keep-your-recorder-database-size-under-control/295795?page=9))
+- **Shorten, don't exclude, when there are statistics.** Sensors with a `state_class` keep hourly long-term statistics forever; the energy dashboard and statistics cards use those. A shorter history keeps them, excluding an entity from the recorder removes them. ([History docs](https://www.home-assistant.io/integrations/history/), [community guide](https://community.home-assistant.io/t/how-to-keep-your-recorder-database-size-under-control/295795?page=9))
 - **Rows times changing attributes is what costs space.** Unchanged attributes are stored once; a value and attributes that both change often grow the database fast. ([Sensor entity docs](https://developers.home-assistant.io/docs/core/entity/sensor))
 - **Throttling at the source beats any retention.** ESPHome can send an average every minute (`throttle_average`) or periodic values plus large changes (`or: throttle + delta`); the recorder itself cannot filter values. ([example 1](https://community.home-assistant.io/t/esp-sensor-data-update/997508), [example 2](https://community.home-assistant.io/t/how-to-esphome-time-of-flight-sensor-reporting-every-5s-and-i-want-to-eliminate-small-variations-in-the-reported-value-yet-respond-to-a-large-change-on-next-update/598987), [recorder](https://community.home-assistant.io/t/reduce-recorded-amount-of-data-of-shelly-devices/994711))
 - **Home Assistant already leaves out some attributes**: sun position, release notes of updates, the play position of media players, access tokens of cameras and images (checked in the 2026.10 source). Weather entities no longer carry the forecast in their state. No rule is needed for these.
@@ -36,8 +36,8 @@ Every kind can be set to another tier or switched off under *Rules → Rules by 
 Since 0.6 each kind has a switch *Set up new sensors of this kind automatically*. It applies only to entities created in the entity registry after the switch was turned on:
 
 - The rule is applied after the first analysis that recognises the sensor (the analysis runs daily). Some kinds depend on how often a sensor reports, which is only known after it has reported for a while.
-- No minimum size applies, and nothing is purged right away; the nightly retention does that.
-- The user's own settings and dismissals, use in history-reading helpers, dashboards and the energy dashboard come first, exactly as for recommendations.
+- No minimum size applies, and nothing is purged right away; the nightly maintenance does that (with it switched off, only your own call of `storage_manager.run_nightly`).
+- The user's own settings and dismissals, rules for a device or an integration, use in history-reading helpers, dashboards and the energy dashboard come first, exactly as for recommendations.
 - Each entity is set up automatically only once and can be changed freely afterwards. "Don't record" needs the package file and takes effect after a restart.
 - Entities without a registry entry (YAML entities without `unique_id`) have no creation date and are never set up automatically.
 

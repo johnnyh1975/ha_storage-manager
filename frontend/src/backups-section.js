@@ -165,6 +165,7 @@ export const BackupsSection = (Base) =>
           ? html`<p class="muted small">${t("bk_thin_note")}${o.require_offsite ? ` ${t("bk_thin_offsite")}` : ""}</p>
               ${o.nightly_run === false ? html`<p class="small warn-text">${t("bk_thin_no_nightly")}</p>` : nothing}
               ${damaged ? html`<p class="small warn-text">${t("bk_thin_held")}</p>` : nothing}
+              ${summary.thinning_paused ? html`<p class="small warn-text">${t("bk_thin_paused")}</p>` : nothing}
               ${last
                 ? html`<p class="small">${t("bk_thin_last", { date: dateTime(last.time, this.lang), bytes: bytes(last.freed_bytes, this.lang) })}</p>`
                 : nothing}`

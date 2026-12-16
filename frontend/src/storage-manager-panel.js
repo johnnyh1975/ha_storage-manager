@@ -16,7 +16,7 @@ import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
 import { connectionLost, notReady } from "./util.js";
-import { TYPED_FROM, bytes, number, relativeTime, dateTime, setUnavailable } from "./format.js";
+import { TYPED_FROM, bytes, number, relativeTime, dateTime, setTimeSettings, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
 // 2.0: five areas; the activity is a page of its own without a tab
@@ -159,6 +159,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const t = translator(this.hass);
     // a value nobody knows reads as the language's "n/a" everywhere
     setUnavailable(t("value_unavailable"));
+    // times as the person set them in their profile (12/24 hours, time zone)
+    setTimeSettings(this.hass?.locale, this.hass?.config);
     return t;
   }
 
@@ -415,6 +417,12 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     else this._emergency = undefined;
     // the activity page shows the whole history: it follows each change too
     if (this._tab === "activity") await this._loadHistory();
+  }
+
+  async _retryLoad() {
+    // the spinner while it tries again, then the page or the error once more
+    this._error = undefined;
+    await this._loadOverview();
   }
 
   async _loadEmergency() {
@@ -698,10 +706,12 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const canConvert = !!plan?.can_convert;
     this._repackConvert = true;
     const blockedSpace = preview.safety && !preview.safety.space.ok;
+    // the number to type counts what the list above names: the chosen steps only
+    const chosen = (target) => (targets.includes(target) ? preview[target] : undefined);
     const entities =
-      (preview.orphans?.items?.length || 0) + (preview.dead?.items?.length || 0) +
-      (preview.unused_statistics?.items?.length || 0) + (preview.statistics?.items?.length || 0) +
-      Object.values(preview.statistics_age?.groups || {}).reduce((a, g) => a + (g.statistics || 0), 0);
+      (chosen("orphans")?.items?.length || 0) + (chosen("dead")?.items?.length || 0) +
+      (chosen("unused_statistics")?.items?.length || 0) + (chosen("statistics")?.items?.length || 0) +
+      Object.values(chosen("statistics_age")?.groups || {}).reduce((a, g) => a + (g.statistics || 0), 0);
     this._dialog = {
       title: this.t("confirm_title"),
       typed: entities >= TYPED_FROM ? entities : 0,
@@ -901,20 +911,27 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
           <button class="icon-btn" title=${t("options")} aria-label=${t("options_label")}
             @click=${() => this._navigate("/config/integrations/integration/storage_manager")}>${svgIcon(COG)}</button>
         </div>
-        <nav class="tabs" role="tablist" @scroll=${this._tabsEdge}>
+        <nav class="tabs" aria-label=${t("pages")} @scroll=${this._tabsEdge}>
           ${TABS.map(
-            (tab) => html`<button role="tab" aria-selected=${tab === this._tab ? "true" : "false"}
+            // pages, not tabs of one widget: a navigation with the current page marked
+            (tab) => html`<button aria-current=${tab === this._tab ? "page" : "false"}
               @click=${() => this._setTab(tab)}>${t(`tab_${tab}`)}</button>`
           )}
         </nav>
       </header>
       ${this._overview ? this._renderStatusLine() : nothing}
       <main>
-        ${this._error ? html`<div class="banner"><div class="txt">${t("error", { msg: this._error })}</div></div>` : nothing}
+        ${this._error && this._overview ? html`<div class="banner"><div class="txt">${this._errorText({ message: this._error })}</div></div>` : nothing}
         ${this._busyBanner()}
-        ${!this._overview
-          ? html`<div class="center"><span class="spinner"></span><p class="muted">${t("loading")}</p></div>`
-          : this._renderTab()}
+        ${!this._overview && this._error
+          ? html`<div class="center load-failed" role="alert">
+              <p>${t("load_failed")}</p>
+              <p class="muted">${this._errorText({ message: this._error })}</p>
+              <button class="btn primary" @click=${() => this._retryLoad()}>${t("try_again")}</button>
+            </div>`
+          : !this._overview
+            ? html`<div class="center"><span class="spinner"></span><p class="muted">${t("loading")}</p></div>`
+            : this._renderTab()}
       </main>
       ${this._renderDraftBar()}
       <div class="live" role="status" aria-live="polite">${this._toast ? html`<div class="toast ${this._draft?.size ? "over-draft" : ""}">${this._toast}</div>` : nothing}</div>
@@ -972,7 +989,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       <button class="status muted activity-link" aria-current=${this._tab === "activity" ? "page" : "false"}
         title=${t("activity_title")} @click=${() => this._setTab("activity")}><ha-icon icon="mdi:history"></ha-icon>${last
         ? t("status_last", { what: this._historyLabel(last), when: relativeTime(Date.parse(last.time) / 1000, t, this.lang) })
-        : t("status_last_none")} ›</button>
+        : t("status_last_none")} <span aria-hidden="true">›</span></button>
     </div>`;
   }
 
@@ -1124,7 +1141,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
             <li>
               <div class="t">${t("emergency_step3")}</div>
               <div class="muted small">${this._repackPlanText(e.repack)}</div>
-              <button class="btn" ?disabled=${busy || !e.repack_possible} aria-label=${t("emergency_step3_preview")}
+              <button class="btn" ?disabled=${busy || !e.repack_possible || (e.repack && !e.repack.free_pages_bytes)} aria-label=${t("emergency_step3_preview")}
                 @click=${() => this._previewAndClean(["repack"])}>${t("preview")}</button>
             </li>`}
       </ol>

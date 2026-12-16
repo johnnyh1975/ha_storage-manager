@@ -33,6 +33,19 @@ const lang = params.get("lang") || "en";
 const LOST = { type: "result", success: false, error: { code: 3, message: "Connection lost" } };
 const fixtures = await (await fetch("/fixtures.json")).json();
 // the recorded instance sets some recorder keys in YAML; a test can lift that
+// the recorded example data moved to today (for screenshots): the last
+// analysis three hours ago, the activity of the same morning
+if (params.get("fresh")) {
+  const db = fixtures.overview.data.database;
+  const shift = Date.now() / 1000 - 3 * 3600 - db.analysis_at;
+  db.analysis_at += shift;
+  for (const entry of fixtures.overview.history || []) {
+    entry.time = new Date(Date.parse(entry.time) + shift * 1000).toISOString();
+  }
+  if (fixtures.undo_preview?.created) fixtures.undo_preview.created += shift;
+  if (fixtures.folder_scan?.scanned_at) fixtures.folder_scan.scanned_at += shift;
+  for (const root of fixtures.folder_roots?.roots || []) if (root.scanned_at) root.scanned_at += shift;
+}
 if (params.get("unlocked")) fixtures.overview.data.recorder.locked_settings = {};
 // a disabled entity an automation that is on still names; another entity only
 // named by an automation that is off
@@ -309,6 +322,7 @@ if (params.get("scanning")) {
   fixtures.folder_roots.progress = { root, items: 48000, started: 0 };
 }
 // a lean copy set up earlier for the entity of the detail sheet
+if (params.get("failoverview")) window.__failOverview = Number(params.get("failoverview"));
 if (params.get("lean")) {
   fixtures.overview.data.lean_templates = {
     "sensor.weather_forecast_blob": { entity_ids: ["sensor.weather_forecast_blob_history"], attributes: [], created: "2026-11-28T10:00:00+00:00", excluded_by_us: true },
@@ -339,6 +353,10 @@ window.hass = {
   localize: () => "",
   callService: async (domain, service, data) => {
     calls.push({ type: "service/" + domain + "." + service, data });
+    // Home Assistant's own message when automatic backups have no location yet
+    if (window.__noBackupAgents && domain === "backup") {
+      throw { code: "home_assistant_error", message: "At least one available backup agent must be selected, got []" };
+    }
   },
   callWS: async (msg) => {
     const type = msg.type.replace("storage_manager/", "");
@@ -347,6 +365,11 @@ window.hass = {
     if (window.__drop > 0) {
       window.__drop -= 1;
       throw LOST;
+    }
+    // the overview fails (the database unreachable) the next __failOverview times
+    if (type === "overview" && window.__failOverview > 0) {
+      window.__failOverview -= 1;
+      throw { code: "storage_manager_error", message: "database_unavailable" };
     }
     // Home Assistant is back, Storage Manager still starting
     if (window.__notReady > 0) {

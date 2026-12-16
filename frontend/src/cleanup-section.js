@@ -298,7 +298,7 @@ export const CleanupSection = (Base) =>
           ? html`<div class="cl-safety ${(safety && !targeted && !o.backup_before_delete) || backups === "warning" || backups === "error" ? "warn" : ""}">
               ${safety ? html`<div>${safety}</div>` : nothing}
               ${backups === "warning" || backups === "error"
-                ? html`<button class="linklike small" @click=${() => this._setTab("backups")}>${t("cl_backups_look")} ›</button>`
+                ? html`<button class="linklike small" @click=${() => this._setTab("backups")}>${t("cl_backups_look")} <span aria-hidden="true">›</span></button>`
                 : nothing}
             </div>`
           : nothing}

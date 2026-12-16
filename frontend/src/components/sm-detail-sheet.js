@@ -222,7 +222,7 @@ export class SmDetailSheet extends LightElement {
                       : nothing}
                   </div>`
                 )}</div>`
-              : html`<div class="table-scroll"><table class="raw-table"><thead><tr><th>${t("raw_start")}</th><th class="num">mean</th><th class="num">min</th><th class="num">max</th><th class="num">state</th><th class="num">sum</th></tr></thead>
+              : html`<div class="table-scroll"><table class="raw-table"><thead><tr><th>${t("raw_start")}</th><th class="num">${t("raw_mean")}</th><th class="num">${t("raw_min")}</th><th class="num">${t("raw_max")}</th><th class="num">${t("raw_state")}</th><th class="num">${t("raw_sum")}</th></tr></thead>
                   <tbody>${r.rows.map((x) => html`<tr><td>${dateTime(x.ts, this.lang)}</td><td class="num">${val(x.mean)}</td><td class="num">${val(x.min)}</td><td class="num">${val(x.max)}</td><td class="num">${val(x.state)}</td><td class="num">${val(x.sum)}</td></tr>`)}</tbody></table></div>`}
             ${r.loading ? html`<div class="center"><span class="spinner"></span></div>` : nothing}
             ${r.next && !r.loading ? html`<button class="btn" @click=${() => this._loadRaw(entityId, r.kind, true)}>${t("raw_more")}</button>` : nothing}`

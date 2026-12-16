@@ -94,7 +94,7 @@ export const styles = css`
     cursor: pointer;
     white-space: nowrap;
   }
-  nav.tabs button[aria-selected="true"] {
+  nav.tabs button[aria-current="page"] {
     opacity: 1;
     border-bottom-color: currentColor;
   }
@@ -144,7 +144,8 @@ export const styles = css`
     max-width: 1400px;
     margin: 0;
     padding: var(--sm-gap);
-    padding-bottom: 96px;
+    /* the last button stays above the draft bar, however tall it wraps on a phone */
+    padding-bottom: max(96px, calc(var(--sm-draftbar-h, 0px) + 40px));
     display: grid;
     gap: var(--sm-gap);
   }
@@ -406,6 +407,9 @@ export const styles = css`
     .linklike::after { content: ""; position: absolute; inset: -14px -6px; }
     input[type="checkbox"] { width: 22px; height: 22px; }
     .check-line { min-height: 44px; align-items: center; }
+    /* clickable tags (suggestions, what-if chips): a finger-sized area around the small label */
+    .tagbtn { position: relative; }
+    .tagbtn::after { content: ""; position: absolute; inset: -14px -4px; }
   }
   .kpi .l { font-size: 12px; color: var(--secondary-text-color); }
   .banner {
@@ -724,7 +728,12 @@ export const styles = css`
   .dialog #dialog-title { margin: 0 0 12px; font-size: 20px; font-weight: 400; }
   .dialog ul { padding-left: 18px; margin: 8px 0; }
   .dialog li { margin: 4px 0; overflow-wrap: anywhere; }
-  .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  /* the buttons stay in view while a long body scrolls (a phone, many items) */
+  .dialog .actions {
+    display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px;
+    position: sticky; bottom: -24px; margin-bottom: -24px; padding: 12px 0 24px;
+    background: var(--card-background-color, #fff);
+  }
   .list-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -922,7 +931,12 @@ export const styles = css`
   .field input[type="checkbox"] { width: 18px; height: 18px; margin-top: 2px; }
   .field input:disabled { opacity: 0.55; }
   .group-head .spacer { flex: 1; }
-  .tagx { border: none; background: none; cursor: pointer; padding: 0 0 0 4px; font-size: 10px; color: inherit; }
+  .tagx {
+    border: none; background: none; cursor: pointer; color: inherit; font-size: 12px;
+    /* a finger-sized target around a small cross */
+    min-width: 24px; min-height: 24px; padding: 0 0 0 4px; margin: -4px -6px -4px 0;
+  }
+  @media (pointer: coarse) { .tagx { min-width: 44px; min-height: 44px; margin: -14px -16px -14px -6px; } }
   .check { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--divider-color); }
   .check:last-child { border-bottom: none; }
   .check .txt { flex: 1; min-width: 0; }
@@ -1006,6 +1020,8 @@ export const styles = css`
   label.typed input { display: block; margin-top: 6px; padding: 8px; font-size: 16px; width: 8em;
     border: 1px solid var(--divider-color, #ccc); border-radius: 6px; background: var(--card-background-color); color: var(--primary-text-color); }
   ul.group-members { margin: 6px 0 0; padding-left: 18px; max-height: 220px; overflow: auto; font-size: 13px; }
+  /* the statistics problems are few (at most a handful, then "More"): never cut off */
+  ul.group-members.stat-issues { max-height: none; overflow: visible; }
   svg.heatmap { width: 100%; height: auto; display: block; margin: 8px 0; }
   svg.heatmap .heat-cell { fill: var(--primary-color, #03a9f4); cursor: pointer; }
   svg.heatmap .heat-cell:hover { stroke: var(--primary-text-color); stroke-width: 1; }
