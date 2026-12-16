@@ -29,7 +29,7 @@ export class SmDialog extends LightElement {
     const t = this.t;
     return html`<div class="scrim" @click=${(e) => e.target === e.currentTarget && this._close()}>
       <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
-        <h3 id="dialog-title">${d.title}</h3>
+        <h2 id="dialog-title">${d.title}</h2>
         ${typeof d.body === "function" ? d.body() : d.body}
         ${d.typed
           ? html`<label class="typed">${t("typed_confirm", { n: d.typed })}

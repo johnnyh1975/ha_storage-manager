@@ -4151,13 +4151,9 @@
       "size_bytes": 5000000
      },
      {
-      "key": "undo_files",
+      "key": "corrupt_databases",
       "paths": [
-       ".storage/storage_manager/undo/1795845093-53aadb44.ndjson.gz",
-       ".storage/storage_manager/undo/1795844975-b900afdd.ndjson.gz",
-       ".storage/storage_manager/undo/1795845151-0865100d.ndjson.gz",
-       ".storage/storage_manager/undo/1795845027-ef6bb218.ndjson.gz",
-       ".storage/storage_manager/undo/1795846808-294b859d.ndjson.gz"
+       "home-assistant_v2.db.corrupt.2026-10-01T03:00:00.000000+00:00"
       ],
       "safety": "review",
       "size_bytes": 4262226

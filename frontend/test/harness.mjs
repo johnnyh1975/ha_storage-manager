@@ -149,8 +149,8 @@ if (params.get("checks")) {
   const live = fixtures.entities.rows.filter((r) => !r.orphan && !r.disabled);
   for (const r of fixtures.entities.rows) r.unavailable = false;
   live.slice(0, 3).forEach((r) => (r.unavailable = true));
-  const undo = fixtures.overview.data.files?.hogs.find((h) => h.key === "undo_files");
-  if (undo) Object.assign(undo, { count: 12, oldest: Date.now() / 1000 - 9 * 86400 });
+  const corrupt = fixtures.overview.data.files?.hogs.find((h) => h.key === "corrupt_databases");
+  if (corrupt) Object.assign(corrupt, { count: 12, oldest: Date.now() / 1000 - 9 * 86400, path_count: 12 });
   if (params.get("checks")) {
     Object.assign(fixtures.health.database.checks.find((c) => c.key === "wal"), { status: "warning", values: { bytes: 600 * 1024 ** 2, share: 0.4 } });
   }
@@ -179,12 +179,37 @@ if (params.get("manybackups")) {
   add(19, "daily", "delete_local", true);
   for (let m = 1; m < 6; m++) add(30 * m + 2, "monthly", "keep", true);
   fixtures.backups.plan = plan.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  // the summary, the disk card and the checks agree with that list: a daily
+  // schedule, the newest backup today, a copy on the NAS
+  const local = plan.reduce((sum, b) => sum + b.local_size, 0);
+  const going = plan.filter((b) => b.action === "delete_local");
+  const summary = {
+    available: true, count: plan.length, local_count: plan.length, local_total: local,
+    deletable_count: going.length, deletable_bytes: going.reduce((sum, b) => sum + b.local_size, 0),
+    only_local_count: plan.filter((b) => !b.remote_agents.length).length, rotation_enabled: false,
+  };
+  fixtures.backups.summary = summary;
+  fixtures.overview.data.backups = { ...summary };
+  const now = new Date().toISOString();
+  const checks = fixtures.health.backups.checks;
+  const set = (key, status, values) => Object.assign(checks.find((c) => c.key === key), { status, values });
+  set("schedule", "ok", { recurrence: "daily" });
+  set("newest", "ok", { date: now, hours: 0 });
+  set("last_attempt", "ok", { attempted: now, completed: now });
+  set("offsite", "ok", { date: now, days: 0 });
+  set("size", "ok", { bytes: 2 * 1024 ** 3, typical: 2 * 1024 ** 3, ratio: 1 });
+  set("encryption", "ok", { agents: [] });
+  set("database_included", "ok", {});
+  set("space", "ok", { free: checks.find((c) => c.key === "space").values.free, need: 3 * 1024 ** 3 });
+  set("agents", "ok", { agents: ["hassio.local", "hassio.nas"] });
+  fixtures.health.backups.status = "ok";
 }
 // the backup rotation is on and the nightly run thinned the backups out
 if (params.get("rotation")) {
   const o = fixtures.overview;
   o.options.backup_rotation = true;
   o.data.backups.rotation_enabled = true;
+  if (fixtures.backups.summary) fixtures.backups.summary.rotation_enabled = true;
   o.history.unshift({
     action: "cleanup", time: new Date(Date.now() + 60000).toISOString(), freed_bytes: 2 * 1024 ** 3,
     details: { targets: ["backups"], results: { backups: 2 * 1024 ** 3 }, errors: [], automatic: true },
@@ -236,9 +261,17 @@ fixtures.entities.group_rules = fixtures.entities.group_rules || {};
       { statistic_id: "sensor.boiler_power", type: "units_changed", data: { statistic_id: "sensor.boiler_power", metadata_unit: "W", state_unit: "kW" }, orphan: false },
     ];
     check.values.more = 42;
-    check.values.gaps = { hours: 5, days: 30, spans: [{ start: 1765800000, end: 1765818000, hours: 5 }] };
+    // a gap nine days ago, inside the 30 days the check looks at
+    const gap = Math.floor(Date.now() / 3600000 - 9 * 24) * 3600;
+    check.values.gaps = { hours: 5, days: 30, spans: [{ start: gap, end: gap + 5 * 3600, hours: 5 }] };
     check.values.duplicates = 0;
   }
+  // the database grows a little, as the history of the forecast says (not with &checks=1, which sets its own)
+  // the last error check a day ago: the preview reuses it, as it says
+  const integrity = fixtures.health.database.checks.find((c) => c.key === "integrity");
+  if (integrity?.values) integrity.values.at = Date.now() / 1000 - 86400;
+  const growth = fixtures.health.database.checks.find((c) => c.key === "growth");
+  if (growth && !params.get("checks")) Object.assign(growth, { values: { bytes: 14 * 1024 ** 2, per_day: 2 * 1024 ** 2, before_per_day: 2 * 1024 ** 2 } });
 }
 // the socket's subscriptions; __reconnect drops them all and fires "ready"
 // as home-assistant-js-websocket does after it connected again
@@ -364,7 +397,7 @@ window.hass = {
       const before = ent.group_rules?.[msg.key];
       const cut = members.length - own.length - prot.length;
       const shorter = !!msg.tier && cut > 0 && (before === undefined || days[msg.tier] < days[before]);
-      const preview = { key: msg.key, tier: msg.tier ?? null, entities: cut, own, protected: prot, bytes: shorter ? 2500000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
+      const preview = { key: msg.key, tier: msg.tier ?? null, entities: cut, deletes: shorter ? cut : 0, own, protected: prot, bytes: shorter ? 2500000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
       if (msg.dry_run) return preview;
       if (window.__blockRules) return { ...preview, blocked: { reason: "corrupt", detail: "" }, rules: ent.group_rules };
       ent.group_rules = { ...(ent.group_rules || {}) };
@@ -399,6 +432,28 @@ window.hass = {
     // a cleanup that runs until the test lets it finish
     if (type === "clean" && window.__holdClean) {
       await new Promise((resolve) => (window.__releaseClean = resolve));
+    }
+    // who wrote in the asked period: the recorded day, scaled to its length;
+    // Storage Manager's own entities under their English names
+    if (type === "writers" && msg.start != null && msg.end != null) {
+      const w = structuredClone(fixtures.writers);
+      const share = Math.min(Math.max((msg.end - msg.start) / (w.end - w.start), 0), 1);
+      const scale = (rows) => rows.map((r) => ({ ...r, rows: Math.max(Math.round(r.rows * share), 1), bytes: Math.max(Math.round(r.bytes * share), 1) }));
+      const EN = {
+        storage_manager_freier_speicher: "storage_manager_free_disk_space", storage_manager_datenbankgrosse: "storage_manager_database_size",
+        storage_manager_freigebbar: "storage_manager_reclaimable", storage_manager_insgesamt_freigegeben: "storage_manager_freed_in_total",
+        storage_manager_speicher_belegt: "storage_manager_disk_used", storage_manager_datenbank_analysieren: "storage_manager_analyze_database",
+        storage_manager_datenbank_neu_packen: "storage_manager_make_database_file_smaller", storage_manager_sicher_aufraumen: "storage_manager_safe_cleanup",
+        storage_manager_lokale_backups: "storage_manager_local_backups", storage_manager_tage_bis_voll: "storage_manager_days_until_full",
+        lux_mittel: "lux_average",
+      };
+      const english = (r) => {
+        const [domain, object] = r.entity_id.split(".");
+        if (!EN[object]) return r;
+        const name = EN[object].replace("storage_manager_", "Storage Manager ").replace(/_/g, " ").replace(/^lux/, "Lux");
+        return { ...r, entity_id: domain + "." + EN[object], name };
+      };
+      return { ...w, start: msg.start, end: msg.end, states: scale(w.states).map(english), events: scale(w.events) };
     }
     if (type in fixtures) return structuredClone(fixtures[type]);
     if (type in answers) return structuredClone(answers[type]);

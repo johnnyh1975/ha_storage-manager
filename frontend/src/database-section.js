@@ -407,7 +407,7 @@ export const DatabaseSection = (Base) =>
             )}</ul>`
           : nothing}
         ${others.length
-          ? html`<h4>${t("dead_blocked_title", { n: others.length })}</h4>
+          ? html`<h3 class="sub">${t("dead_blocked_title", { n: others.length })}</h3>
               <p class="muted small" style="margin-top:0">${t("dead_blocked_hint")}</p>
               <ul class="group-members">${others.map(
                 (i) => html`<li><button class="linklike" @click=${() => this._openDetail(i.entity_id)}>${i.name}</button><br />${line(i)}
@@ -415,7 +415,7 @@ export const DatabaseSection = (Base) =>
               )}</ul>`
           : nothing}
         ${d.disabled.length
-          ? html`<h4>${t("dead_disabled_title", { n: d.disabled.length })}</h4>
+          ? html`<h3 class="sub">${t("dead_disabled_title", { n: d.disabled.length })}</h3>
               <ul class="group-members">${d.disabled.map(
                 (e) => html`<li>${e.name} <span class="muted small">${e.entity_id} · ${dateTime(e.at, this.lang)}</span>
                   <button class="linklike" ?disabled=${busy} @click=${() => this._enableDead([e.entity_id])}>${t("dead_enable")}</button></li>`
@@ -570,7 +570,7 @@ export const DatabaseSection = (Base) =>
           </div>`;
         })}
         ${u.off.length
-          ? html`<h4>${t("unused_off_title", { n: u.off.length })}</h4>
+          ? html`<h3 class="sub">${t("unused_off_title", { n: u.off.length })}</h3>
               <p class="muted small" style="margin-top:0">${t("unused_off_hint")}</p>
               <ul class="group-members">${u.off.map(
                 (e) => html`<li>${this.hass.states[e]?.attributes?.friendly_name || e}
@@ -727,7 +727,7 @@ export const DatabaseSection = (Base) =>
               ? t("include_dropped", { n: n(p.dropped), rows: n(p.dropped_rows_24h), share: percent(p.dropped_share, this.lang), bytes: bytes(p.dropped_bytes, this.lang) })
               : t("include_nothing")}</p>
             ${p.biggest.length
-              ? html`<h4>${t("include_biggest")}</h4>
+              ? html`<h3 class="sub">${t("include_biggest")}</h3>
                   <div class="include-list">${p.biggest.map((b) => html`<div class="include-row">
                     <button class="linklike" @click=${() => this._openDetail(b.entity_id)}>${b.name}</button>
                     <code class="muted small">${b.entity_id}</code>
@@ -736,7 +736,7 @@ export const DatabaseSection = (Base) =>
                   ${p.dropped > p.biggest.length ? html`<p class="muted small">${t("include_more", { n: n(p.dropped - p.biggest.length) })}</p>` : nothing}`
               : nothing}
             ${p.include && !(p.conflicts && Object.keys(p.conflicts).length)
-              ? html`<h4>${t("include_before")}</h4>
+              ? html`<h3 class="sub">${t("include_before")}</h3>
                   <ul class="small include-notes">
                     <li>${t("include_note_new")}</li>
                     <li>${t("include_note_history")}</li>
@@ -1073,20 +1073,20 @@ export const DatabaseSection = (Base) =>
       const sel = rawSel ? rawSel.map(clamp) : null;
       // the legend is text below the chart, readable at any width; on a phone
       // the axis shows the days alone, larger
-      return html`<svg class="chart window" viewBox="0 0 ${w} ${h + 18}" role="img" aria-label=${this.t("effect_title")}
+      return html`<svg class="chart window" viewBox="0 0 ${w} ${h + 20}" role="img" aria-label=${this.t("effect_title")}
         @pointerdown=${drag.down} @pointermove=${drag.move} @pointerup=${drag.up}>
         ${sel ? svg`<rect x=${sx(Math.min(...sel))} y="0" width=${Math.max(Math.abs(sx(sel[1]) - sx(sel[0])), 1)} height=${h} fill="var(--primary-color)" opacity="0.15"></rect>` : nothing}
         ${svg`<line x1=${left} x2=${w} y1="0" y2="0" stroke="var(--divider-color)"></line>
           <line x1=${left} x2=${w} y1=${h} y2=${h} stroke="var(--divider-color)"></line>
-          <text class="ax" x=${left - 4} y="11" font-size="9" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y1, this.lang)}</text>
-          <text class="ax" x=${left - 4} y=${h} font-size="9" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y0, this.lang)}</text>
+          <text class="ax" x=${left - 4} y="12" font-size="12" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y1, this.lang)}</text>
+          <text class="ax" x=${left - 4} y=${h} font-size="12" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y0, this.lang)}</text>
           ${changes.filter((c) => c >= x0 && c <= x1).map((c) => svg`<line x1=${sx(c)} x2=${sx(c)} y1="0" y2=${h} stroke="var(--warning-color, #ffa600)" stroke-dasharray="3 3"></line>`)}
           ${files.length >= 2 ? svg`<path d=${path(files)} fill="none" stroke="var(--secondary-text-color)" stroke-width="1.25" stroke-dasharray="4 3"></path>` : nothing}
           ${data.length >= 2 ? svg`<path d=${path(data)} fill="none" stroke="var(--sm-c1)" stroke-width="2"></path>` : nothing}
-          <text class="ax long" x=${left} y=${h + 13} font-size="10" fill="var(--secondary-text-color)">${dateTime(x0, this.lang)}</text>
-          <text class="ax long" x=${w} y=${h + 13} font-size="10" text-anchor="end" fill="var(--secondary-text-color)">${dateTime(x1, this.lang)}</text>
-          <text class="ax short" x=${left} y=${h + 15} font-size="10" fill="var(--secondary-text-color)">${dateOnly(x0, this.lang)}</text>
-          <text class="ax short" x=${w} y=${h + 15} font-size="10" text-anchor="end" fill="var(--secondary-text-color)">${dateOnly(x1, this.lang)}</text>`}
+          <text class="ax long" x=${left} y=${h + 16} font-size="12" fill="var(--secondary-text-color)">${dateTime(x0, this.lang)}</text>
+          <text class="ax long" x=${w} y=${h + 16} font-size="12" text-anchor="end" fill="var(--secondary-text-color)">${dateTime(x1, this.lang)}</text>
+          <text class="ax short" x=${left} y=${h + 17} font-size="12" fill="var(--secondary-text-color)">${dateOnly(x0, this.lang)}</text>
+          <text class="ax short" x=${w} y=${h + 17} font-size="12" text-anchor="end" fill="var(--secondary-text-color)">${dateOnly(x1, this.lang)}</text>`}
       </svg>
       <div class="legend chart-legend">
         ${data.length >= 2 ? html`<span><i class="key" style="border-top:2px solid var(--sm-c1)"></i>${this.t("effect_legend_data")}</span>` : nothing}
@@ -1661,7 +1661,7 @@ export const DatabaseSection = (Base) =>
       };
       return html`
         <p class="muted small" style="margin-top:0">${t("settings_restart_hint")}</p>
-        <h4 class="sub">${t("settings_global")}</h4>
+        <h3 class="sub">${t("settings_global")}</h3>
         <div class="fields">
           ${numberField("purge_keep_days", 1, 3650, t("unit_days"))}
           ${this._renderWhatif(st, locked, eff)}
@@ -1669,7 +1669,7 @@ export const DatabaseSection = (Base) =>
           ${toggleField("auto_purge")}
           ${toggleField("auto_repack")}
         </div>
-        <h4 class="sub">${t("settings_filters")}</h4>
+        <h3 class="sub">${t("settings_filters")}</h3>
         <div class="fields">
           ${listField("domains", domains)}
           ${listField("entity_globs", [])}
@@ -1679,7 +1679,7 @@ export const DatabaseSection = (Base) =>
           ? html`<div class="banner" style="margin-top:12px">
               <div class="txt">${t("orphans_text", { n: orphanCount })}
                 <div class="muted small">${[...orphans.entities, ...orphans.domains, ...orphans.entity_globs].slice(0, 8).join(", ")}</div></div>
-              <button class="btn" @click=${this._removeExclusionOrphans}>${t("orphans_remove")}</button>
+              <button class="btn" @click=${() => this._askExclusionOrphans(orphans)}>${t("orphans_remove")}</button>
             </div>`
           : nothing}
         <div class="row" style="margin-top:16px">
@@ -1774,11 +1774,33 @@ export const DatabaseSection = (Base) =>
       }
     }
 
-    async _removeExclusionOrphans() {
+    _askExclusionOrphans(orphans) {
+      const t = this.t;
+      const items = [...orphans.entities, ...orphans.domains, ...orphans.entity_globs];
+      this._dialog = {
+        title: t("orphans_confirm_title"),
+        body: html`<p>${t("orphans_confirm_body")}</p>
+          <ul>${items.slice(0, 20).map((i) => html`<li><code>${i}</code></li>`)}${items.length > 20
+            ? html`<li>${t("apply_more", { n: items.length - 20 })}</li>`
+            : nothing}</ul>`,
+        confirm: t("orphans_remove"),
+        action: () => this._removeExclusionOrphans(orphans),
+      };
+    }
+
+    async _removeExclusionOrphans(orphans) {
       try {
         const res = await this._ws("remove_exclusion_orphans");
-        this._showToast(this.t("orphans_removed", { n: res.removed }));
-        this._settingsDraft = undefined;
+        this._showToast(this.t(res.packages_missing ? "orphans_removed_no_packages" : "orphans_removed", { n: res.removed }));
+        // edits not yet saved in this form stay; only the removed items leave it
+        const draft = this._settingsDraft;
+        if (draft?.filters) {
+          for (const key of ["domains", "entity_globs"]) {
+            const gone = new Set(orphans?.[key] || []);
+            draft.filters[key] = (draft.filters[key] || []).filter((v) => !gone.has(v));
+          }
+          this._settingsDraft = { ...draft };
+        }
         await Promise.all([this._loadOverview(), this._loadEntities()]);
       } catch (err) {
         this._showToast(this._errorText(err));

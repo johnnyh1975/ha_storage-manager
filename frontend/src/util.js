@@ -90,8 +90,9 @@ export function notReady(err) {
 /** Name a reference from something switched off (usage "inactive"). */
 export function inactiveName(t, hass, ref) {
   if (ref.type === "helper") return t("inactive_helper", { title: ref.title, domain: ref.domain });
-  const name = hass?.states?.[ref.id]?.attributes?.friendly_name || ref.id;
-  return t(`inactive_${ref.type}`, { name });
+  const name = hass?.states?.[ref.id]?.attributes?.friendly_name;
+  // without a name the id says what it is: "automation automation.x" would say it twice
+  return name ? t(`inactive_${ref.type}`, { name }) : ref.id;
 }
 
 /** The sentences of a text (the whole text where the browser cannot split it). */

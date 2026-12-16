@@ -233,14 +233,17 @@ export const RulesSection = (Base) =>
       const deletes = !!p.safety;
       this._dialog = {
         title: t(tier ? "group_rule_confirm_title" : "group_rule_remove_title", { name }),
-        typed: deletes && p.entities >= TYPED_FROM ? p.entities : 0,
+        typed: deletes && p.deletes >= TYPED_FROM ? p.deletes : 0,
         body: html`${tier
             ? html`<p>${t("group_rule_reaches", { n: n(p.entities), tier: this._tierLabel(tier) })}</p>`
             : html`<p>${t("group_rule_remove_body")}</p>`}
           ${p.own.length ? html`<p class="small">${t("group_rule_own", { n: n(p.own.length) })}</p>` : nothing}
           ${p.protected.length ? html`<p class="small">${t("group_rule_protected", { n: n(p.protected.length) })}</p>` : nothing}
+          ${tier ? html`<p class="small muted">${t("group_rule_later")}</p>` : nothing}
           ${deletes
-            ? html`<p><b>${t("rule_deletes_now", { bytes: bytes(p.bytes, this.lang) })}</b></p>${this._safetyItems(p.safety)}`
+            ? html`<p><b>${tier
+                ? t("rule_deletes_now", { bytes: bytes(p.bytes, this.lang) })
+                : t("rule_fallback_deletes", { bytes: bytes(p.bytes, this.lang), n: n(p.deletes) })}</b></p>${this._safetyItems(p.safety)}`
             : tier ? html`<p class="small">${t("rule_deletes_nothing_now")}</p>` : nothing}`,
         confirm: t(tier ? "group_rule_set" : "group_rule_remove"),
         danger: deletes,

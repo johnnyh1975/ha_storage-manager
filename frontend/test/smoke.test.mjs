@@ -849,7 +849,16 @@ describe("statistics lead to actions (1.9)", () => {
   const text = (panel) => panel.evaluate((el) => el.shadowRoot.textContent);
 
   test("growth opens the writers of the last seven days", async () => {
-    const { page, panel, errors, close } = await open("en", "desktop");
+    // the database stands still: its writers do not explain the disk growth, no link
+    const still = await open("en", "desktop");
+    try {
+      await still.panel.locator(".card.forecast").waitFor();
+      await still.page.waitForTimeout(100);
+      assert.equal(await still.panel.locator(".card.forecast button.linklike", { hasText: "Who writes so much?" }).count(), 0);
+    } finally {
+      await still.close();
+    }
+    const { page, panel, errors, close } = await open("en", "desktop", "&checks=1");
     try {
       await panel.locator(".card.forecast button.linklike", { hasText: "Who writes so much?" }).click();
       await panel.locator("#sec-window").waitFor();
@@ -889,7 +898,7 @@ describe("statistics lead to actions (1.9)", () => {
       assert.equal((await sent(page, "service/backup.create_automatic")).length, 1);
       // rotation is off: the button turns it on instead of a locked red one
       assert.equal(await panel.locator(".bk-thin .btn", { hasText: "Thin out now" }).count(), 0);
-      await panel.locator(".bk-thin .btn", { hasText: "Turn on rotation" }).click();
+      await panel.locator(".bk-thin .btn", { hasText: "Turn on in the options" }).click();
       assert.match(page.url(), /\/config\/integrations\/integration\/storage_manager$/);
       assert.deepEqual(errors, []);
     } finally {
@@ -1152,14 +1161,14 @@ describe("the last gaps and the smaller points (1.10)", () => {
     try {
       await tab(page, panel, "cleanup");
       await panel.locator("#sec-files .fold-toggle").click();
-      const row = panel.locator(".list-row", { hasText: "Backups for Undo" });
+      const row = panel.locator(".list-row", { hasText: "Corrupt database copies" });
       await row.waitFor();
       assert.match(await row.textContent(), /12 files · oldest 9 days ago|12 files · oldest last week/);
       const names = row.locator("details.hog-names");
       assert.equal(await names.evaluate((el) => el.open), false);
       assert.equal(await row.locator("details.hog-names div").isVisible(), false, "no file names before the click");
       await names.locator("summary").click();
-      assert.match(await names.textContent(), /\.ndjson\.gz/);
+      assert.match(await names.textContent(), /\.db\.corrupt\./);
       assert.deepEqual(errors, []);
     } finally {
       await close();

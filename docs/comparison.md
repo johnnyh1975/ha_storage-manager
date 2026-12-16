@@ -20,7 +20,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 
 ## Which one for what
 
-- **You only want to see what fills the database:** Home Assistant 2026.12 does this itself (*Settings → System → Storage → Database*): size, tables, unused space and the entities by size. Nothing to install. It does not change or delete anything; a click opens the entity's settings.
+- **You only want to see what fills the database:** Home Assistant 2026.12 does this itself (*Settings → System → Storage → Database*): size, tables, unused space and the entities by size. Nothing to install. The card does not change or delete anything; a click opens the entity's settings. Home Assistant itself purges history older than its retention every night and repacks the file once a month.
 - **You want to switch recording on and off, also for a whole device, on one page:** GUI Recorder. It writes the recorder configuration for you; it has no retention per entity and deletes without a preview or a backup.
 - **You only want to manage includes and excludes (also for the logbook) in a UI:** Recorder Expert, an app (add-on) that writes YAML files; it has not changed since March 2026.
 - **You want a rule engine for the database and like to work with tables:** RS DB Hygiene Manager. The most detailed retention rules and a forecast of the database size over years; SQLite and Home Assistant OS or Supervised only, and it asks you to switch off Home Assistant's nightly purge.
@@ -35,11 +35,11 @@ Several tools help with a full disk or a large recorder database in Home Assista
 |---|---|---|---|---|---|---|---|---|---|
 | Kind | integration with a panel | built in | integration with a panel | app (add-on) plus integration | integration with a panel | integration with a panel | app (add-on) | dashboard card, optional integration | integration with a card |
 | Scope | database, backups, files, folders, add-ons | database size, disk | recorder database | recorder database | recorder settings and exclusions | maintenance of the whole installation | recorder and logbook includes/excludes | disk, add-ons, backups | folder sizes |
-| Changes data | yes | no (global settings in YAML) | yes | yes | yes | yes | writes YAML | no | no |
+| Changes data | yes | yes: its nightly purge, a monthly repack, the actions `recorder.purge` and `recorder.purge_entities` (settings in YAML) | yes | yes | yes | yes | writes YAML | no | no |
 | Installation types | all (disk breakdown, add-ons and Docker need the Supervisor) | all | no restriction found | Home Assistant OS and Supervised, 64-bit | no restriction found | no restriction found | Home Assistant OS and Supervised | card: Supervisor | no restriction found |
-| Databases | SQLite, MariaDB, MySQL, PostgreSQL, each tested in CI | all the recorder supports | SQLite, MariaDB, MySQL, PostgreSQL, each tested in CI | SQLite | SQLite, MariaDB, PostgreSQL (CI: SQLite) | size on all three (no database CI matrix) | – | – | – |
-| Home Assistant from | 2026.10 | – | 2026.11 | not stated | 2024.1 | 2026.8 | not stated | 2025.2 | not stated |
-| Languages | 8 | all of Home Assistant's | English | German, English | English | German, English, 7 from the community | English, Dutch, Polish | Polish, English | English, French |
+| Databases | SQLite, MariaDB, MySQL, PostgreSQL, each tested in CI | all the recorder supports | SQLite, MariaDB, MySQL, PostgreSQL, each tested in CI | SQLite | SQLite, MariaDB, MySQL, PostgreSQL (CI: SQLite) | size on all three (no database CI matrix) | – | – | – |
+| Home Assistant from | 2026.10 | – | 2026.11 | 2026.10 | 2024.1 | 2026.8 | not stated | 2025.2 | 2025.1 |
+| Languages | 8 | all of Home Assistant's | English | German, English | English | 8 | English, Dutch, Polish | Polish, English | English, French |
 
 ## The database
 
@@ -54,7 +54,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Over time | ✓ write heatmap (7 days × 24 h), size chart with your changes, who wrote in a period | – | ✓ stacked size history, who wrote in a period | ✓ rows per day over 24 months with zoom | – | ✓ rows per day, busiest hour |
 | Attributes that cost space | ✓ per attribute, how often it changes | – | ◐ attribute JSON in the inspector | ◐ attribute analysis | – | ✓ per attribute key |
 | Forecast | ◐ disk full (range), not the database size per rule | – | ◐ what-if for the global retention | ✓ database size per table and rule over years, with and without rules | – | ◐ growth per week |
-| Statistics check (unit, state class, missing and duplicate hours) | ✓ | ◐ *Developer tools → Statistics* (unit, state class) | – | – | – | ✓ also gaps in the states |
+| Statistics check (unit, state class, missing and duplicate hours) | ✓ | ◐ *Developer tools → Statistics* (unit, state class, a sensor that is gone or no longer recorded; no missing or duplicate hours) | – | – | – | ✓ also gaps in the states |
 | Sudden heavy writers | ✓ health check and repair issue | – | – | ◐ rule type "heavy writers" | – | ✓ "storms" |
 
 ### Deciding
@@ -67,39 +67,39 @@ Several tools help with a full disk or a large recorder database in Home Assista
 
 ### Acting
 
-| | Storage Manager | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper |
-|---|---|---|---|---|---|
-| Retention per entity | ✓ 7, 3, 1 day, last hour | ✓ 1, 3, 5, 7 days | ✓ any period | – (by design) | ◐ shorten once, as a plan |
-| Retention per device or integration | ✓ also for entities added later | – | ✓ also by pattern, kind of sensor, heavy writers, orphaned | – | – |
-| Retention by kind of sensor, new sensors automatically | ✓ | – | ✓ | – | – |
-| Attributes kept shorter than the states | ◐ a lean copy without the costly attributes | – | ✓ | – | – |
-| Events: delete by type, retention per type | ✓ both | – | ✓ retention per type, with wildcards | ◐ exclude types | – |
-| Long-term statistics by age | ✓ one age, the Energy dashboard separate | ✓ the same, monthly | ✓ per rule | – | ◐ trim one statistic as a plan |
-| Don't record, without editing YAML | ✓ own package file | ◐ disables the entity | – | ✓ switch per entity and per device | ◐ YAML to copy |
-| Dead entities (disable, delete history, check afterwards) | ✓ | ✓ | – | – | ✓ with a 14-day quarantine |
-| Statistic to its successor after a device swap | ✓ | – | – | – | ✓ (merging meters marked experimental) |
-| Repair meter outliers | – | – | – | – | ✓ |
-| Make the database file smaller (repack) | ✓ on demand, also in small steps with little space | ✓ after every nightly run | ◐ a sensor for the potential, repack by your own automation | ✓ optional after a purge | – |
-| Keeps Home Assistant's nightly purge on | ✓ | ✓ | – asks to switch it off and to keep everything 10 years | ✓ | ✓ |
+| | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper |
+|---|---|---|---|---|---|---|
+| Retention per entity | ✓ 7, 3, 1 day, last hour | ◐ `recorder.purge_entities` from your own automation | ✓ 1, 3, 5, 7 days | ✓ any period | – (by design) | ◐ shorten once, as a plan |
+| Retention per device or integration | ✓ also for entities added later | ◐ `recorder.purge_entities` by domain or pattern, from your own automation | – | ✓ also by pattern, kind of sensor, heavy writers, orphaned | – | – |
+| Retention by kind of sensor, new sensors automatically | ✓ | – | – | ✓ | – | – |
+| Attributes kept shorter than the states | ◐ a lean copy without the costly attributes | – | – | ✓ | – | – |
+| Events: delete by type, retention per type | ✓ both | ◐ exclude types in YAML | – | ✓ retention per type, with wildcards | ◐ exclude types | – |
+| Long-term statistics by age | ✓ one age, the Energy dashboard separate | – | ✓ the same, monthly | ✓ per rule | – | ◐ trim one statistic as a plan |
+| Don't record, without editing YAML | ✓ own package file | – (YAML) | ◐ disables the entity | – | ✓ switch per entity and per device | ◐ YAML to copy |
+| Dead entities (disable, delete history, check afterwards) | ✓ | – | ✓ | – | – | ✓ with a 14-day quarantine |
+| Statistic to its successor after a device swap | ✓ | – | – | – | – | ✓ (merging meters marked experimental) |
+| Repair meter outliers | – | ◐ adjust a sum in *Developer tools → Statistics* | – | – | – | ✓ |
+| Make the database file smaller (repack) | ✓ on demand, also in small steps with little space | ✓ monthly, and with `recorder.purge` | ✓ after every nightly run | ◐ a sensor for the potential, repack by your own automation | ✓ optional after a purge | – |
+| Keeps Home Assistant's nightly purge on | ✓ | ✓ | ✓ | – asks to switch it off and to keep everything 10 years | ✓ | ✓ |
 
 ### Safety
 
-| | Storage Manager | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper |
-|---|---|---|---|---|---|
-| Preview before deleting | ✓ the run deletes only what the preview showed | ✓ | ✓ plan and dry run, early warning before a rule first reaches data | – browser confirmation | ✓ plan with the end state |
-| Backup before deleting | ✓ only the rows that go, full backup as fallback | ✓ only the rows that go | ◐ waits while a backup runs, recommends one | – | ✓ full backup, checked in the backup list |
-| Undo of deleted rows | ✓ 14 days | ✓ | – | – | – (undo for registry changes) |
-| Integrity check before writing (SQLite) | ✓ | – | – | – | ✓ |
-| Typed confirmation for large deletions | ✓ from 25 entities | ✓ from 25 entities | ◐ limits per run, master switch | – | ✓ a typed word, protection levels |
+| | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper |
+|---|---|---|---|---|---|---|
+| Preview before deleting | ✓ the run deletes only what the preview showed | – | ✓ | ✓ plan and dry run, early warning before a rule first reaches data | – browser confirmation | ✓ plan with the end state |
+| Backup before deleting | ✓ only the rows that go, full backup as fallback | – | ✓ only the rows that go | ◐ waits while a backup runs, recommends one | – | ✓ full backup, checked in the backup list |
+| Undo of deleted rows | ◐ up to 14 days, not for the nightly runs | – | ✓ | – | – | – (undo for registry changes) |
+| Integrity check before writing (SQLite) | ✓ | ◐ at start after an unclean shutdown; a damaged file is moved aside | – | – | – | ✓ |
+| Typed confirmation for large deletions | ✓ from 25 entities | – | ✓ above 25 entities | ◐ limits per run, master switch | – | ✓ a typed word, protection levels |
 
 ## Beyond the database
 
 | | Storage Manager | Home Assistant | HA Housekeeper | Storage Monitor | Disk Usage Explorer |
 |---|---|---|---|---|---|
-| Disk breakdown and "full in" | ✓ with a range | ◐ breakdown (Supervisor) | ◐ with 7 days of history | ✓ per file system | – |
-| Add-on sizes | ✓ with stopped add-ons and leftover folders | ◐ by area | ✓ | ✓ | – |
+| Disk breakdown and "full in" | ✓ with a range | ◐ breakdown and a repair issue when space runs low (Supervisor) | ◐ with 7 days of history | ✓ per file system | – |
+| Add-on sizes | ✓ with stopped add-ons and leftover folders | ◐ by area | ✓ | ◐ listed; sizes can show N/A | – |
 | Backup checks | ✓ with a button per finding | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ list | – |
-| Thinning out local backups | ✓ nightly by a daily, weekly and monthly schedule, also manual backups, never the only copy | ◐ automatic backups only: keeps a number of them, or days (since 2025.1) | – | – | – |
+| Thinning out local backups | ✓ nightly by a daily, weekly and monthly schedule, also manual backups, never the only copy | ◐ automatic backups only: keeps a number of them, or days (since 2025.1) | ◐ its own backups only | – | – |
 | Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | – | – |
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |
 | Emergency path for a full disk | ✓ | – | – | – | – |
@@ -114,13 +114,13 @@ Several tools help with a full disk or a large recorder database in Home Assista
 - **DB Storage Manager** shows the size history stacked, including the space its undo files take, and watches the whole integration after dead entities are disabled.
 - **Storage Monitor** has dashboard cards in several sizes and a view for users who are not administrators.
 - **Recorder Expert** manages the logbook filters as well.
-- **Home Assistant** shows the database size built in, without installing anything. Since 2025.1 it also keeps a set number of automatic backups (or days of them) and raises a repair issue when one fails, and its action `recorder.purge_entities` lets your own automation keep single entities shorter.
+- **Home Assistant** shows the database size built in, without installing anything. Since 2025.1 it also keeps a set number of automatic backups (or days of them) and raises a repair issue when one fails, its action `recorder.purge_entities` lets your own automation keep single entities shorter, and it repacks the database file by itself once a month.
 
 ## What only Storage Manager does, of the tools above
 
 - One place for the database, backups, files, folders and add-ons, with a cleanup across all of them and one preview.
 - Undo together with an integrity check before deleting: DB Storage Manager has undo but no integrity check, HA Housekeeper an integrity check but no undo of deleted rows.
-- Thinning out local backups by a daily, weekly and monthly schedule, manual ones included, without ever deleting the only copy, and holding every backup while the database is damaged or after a recent change.
+- Thinning out all local backups by a daily, weekly and monthly schedule, manual ones included (HA Housekeeper thins only its own), without ever deleting the only copy, and holding every backup while the database is damaged or after a recent change.
 - An emergency path for a nearly full disk.
 - Retention per entity, device, integration, kind of sensor and event type while Home Assistant's own nightly purge stays on.
-- An automated accessibility check of every page in the light and dark theme (no such check was found in the tests of the others).
+- An accessibility check of every page in the light and dark theme on every change (HA Housekeeper has an optional one; none was found in the tests of the others).

@@ -124,9 +124,9 @@ export class TimeWindow {
         : html`
           ${w.complete_from && w.start < w.complete_from ? html`<p class="muted small">${t("window_partial", { date: dateTime(w.complete_from, lang) })}</p>` : nothing}
           ${w.states.length === 0 && w.events.length === 0 ? html`<p class="muted">${t("window_none")}</p>` : nothing}
-          ${w.states.length ? html`<h4>${t("window_entities")}</h4>` : nothing}
+          ${w.states.length ? html`<h3 class="sub">${t("window_entities")}</h3>` : nothing}
           ${w.states.map((x) => row(html`<button class="linklike" @click=${() => this.host._openDetail(x.entity_id)}>${x.name}</button>`, x.entity_id, x.rows, x.bytes))}
-          ${w.events.length ? html`<h4>${t("window_events")}</h4>` : nothing}
+          ${w.events.length ? html`<h3 class="sub">${t("window_events")}</h3>` : nothing}
           ${w.events.map((x) => row(html`<code>${x.event_type}</code>`, null, x.rows, x.bytes))}`}
     </div>`;
   }

@@ -156,7 +156,7 @@ export class SmFolderExplorer extends LightElement {
         </div>
       </div>
       ${f.largest.length
-        ? html`<h4>${t("explorer_largest")}</h4>${f.largest.map(
+        ? html`<h3 class="sub">${t("explorer_largest")}</h3>${f.largest.map(
             (x) => html`<div class="list-row"><div style="overflow-wrap:anywhere"><code>${x.path}</code></div><div></div><div class="num">${bytes(x.size, this.lang)}</div></div>`
           )}`
         : nothing}`;

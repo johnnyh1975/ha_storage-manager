@@ -233,6 +233,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       this._tabsEdge();
     }
     this._edge(this.renderRoot?.querySelector("nav.jumpbar"));
+    if (changed.has("_toast") || changed.has("_draft")) {
+      // a message never covers the draft bar: it sits above it, however tall the bar wraps
+      const bar = this.renderRoot?.querySelector(".draftbar");
+      this.style.setProperty("--sm-draftbar-h", `${bar ? bar.offsetHeight : 0}px`);
+    }
     if (changed.has("hass") && this.hass && !this._started) {
       this._started = true;
       this._loadOverview();
@@ -912,7 +917,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
           : this._renderTab()}
       </main>
       ${this._renderDraftBar()}
-      <div class="live" role="status" aria-live="polite">${this._toast ? html`<div class="toast">${this._toast}</div>` : nothing}</div>
+      <div class="live" role="status" aria-live="polite">${this._toast ? html`<div class="toast ${this._draft?.size ? "over-draft" : ""}">${this._toast}</div>` : nothing}</div>
       <sm-dialog .host=${this} .dialog=${this._dialog} @close=${() => (this._dialog = undefined)}></sm-dialog>
     `;
   }
@@ -964,9 +969,10 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
             <button class="btn" @click=${this._confirmRestart}>${t("restart")}</button></span>`
         : nothing}
       <span class="spacer"></span>
-      <button class="status muted" @click=${() => this._setTab("activity")}>${last
+      <button class="status muted activity-link" aria-current=${this._tab === "activity" ? "page" : "false"}
+        title=${t("activity_title")} @click=${() => this._setTab("activity")}><ha-icon icon="mdi:history"></ha-icon>${last
         ? t("status_last", { what: this._historyLabel(last), when: relativeTime(Date.parse(last.time) / 1000, t, this.lang) })
-        : t("status_last_none")}</button>
+        : t("status_last_none")} ›</button>
     </div>`;
   }
 
@@ -991,6 +997,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const { data } = this._overview;
     const history = this._history?.history || this._overview.history;
     return html`<div class="card">
+      <button class="linklike small" @click=${() => this._setTab("overview")}>‹ ${t("tab_overview")}</button>
       <h1 class="page-title">${t("activity_title")}</h1>
       <p class="muted">${t("history_total", { bytes: bytes(data.freed_total, this.lang) })}</p>
       ${history.length === 0 ? html`<p class="muted">${t("history_empty")}</p>` : history.map((h) => this._historyRow(h))}
@@ -1132,7 +1139,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       title: t("emergency_confirm_title"),
       body: html`<p>${t("emergency_confirm_body", { n, bytes: bytes(e.orphan_bytes + e.event_bytes, this.lang) })}</p>
         <p><b>${t("emergency_confirm_no_backup")}</b></p>`,
-      confirm: t("emergency_step2_button"),
+      confirm: t("emergency_step2_confirm"),
       danger: true,
       typed: n,
       action: () =>
@@ -1304,7 +1311,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ? html` <span class="tag">${t(x.state === "stopped" ? "addons_state_stopped" : "addons_state_other", { state: x.state })}</span>`
         : nothing))}
       ${a.leftovers.length
-        ? html`<h4>${t("addons_leftovers")}</h4>
+        ? html`<h3 class="sub">${t("addons_leftovers")}</h3>
           <p class="muted small" style="margin-top:0">${t("addons_leftovers_hint")}</p>
           ${a.leftovers.map((x) => row(x, html`<code>${x.slug}</code>`, nothing))}`
         : nothing}
@@ -1320,7 +1327,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const t = this.t;
     this._dialog = {
       title: t(`hog_${h.key}`),
-      body: html`<p>${t("confirm_cleanup")}</p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}</ul>
+      body: html`<p>${t("confirm_cleanup")}</p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}${(h.path_count || 0) > h.paths.length
+          ? html`<li>${t("apply_more", { n: number(h.path_count - h.paths.length, this.lang) })}</li>`
+          : nothing}</ul>
         <p><b>${t("confirm_total", { bytes: bytes(h.size_bytes, this.lang) })}</b></p>`,
       confirm: t("delete"),
       danger: true,

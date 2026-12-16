@@ -44,6 +44,10 @@ export const OverviewSection = (Base) =>
           safe: bytes(safe, this.lang),
         });
       else bannerText = t(data.database?.analysis_at ? "low_space_banner_db" : "low_space_banner_unknown", { free: bytes(d.free, this.lang) });
+      // below the threshold, but the disk lasts long at today's growth: say so, not only "only X free"
+      const farOff = lowSpace && !soonFull && fc.growth_per_day !== null
+        && (fc.days_until_full === null || fc.days_until_full > 365);
+      if (farOff) bannerText = `${bannerText} ${this._forecastText(data).today}`;
       return html`
         <h1 class="sr-only">${t("tab_overview")}</h1>
         ${this._renderEmergency()}
@@ -53,8 +57,10 @@ export const OverviewSection = (Base) =>
               ${lowSpace && safe > 0
                 ? html`<button class="btn primary" ?disabled=${!!this._working}
                     @click=${() => this._previewAndClean(this._safeTargets())}>${t("safe_cleanup")}</button>`
-                : !lowSpace
+                : !lowSpace && this._dbExplainsGrowth(data.forecast?.growth_per_day || 0)
                 ? html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`
+                : !lowSpace
+                ? nothing
                 : data.database?.analysis_at
                 ? html`<button class="btn" @click=${() => this._setTab("rules")}>${t("tab_rules")}</button>`
                 : html`<button class="btn" ?disabled=${!!this._working || !!data.database?.analysis_running} @click=${() => this._analyze()}>${t("first_run_start")}</button>`}
@@ -243,10 +249,16 @@ export const OverviewSection = (Base) =>
             </ul>
             <p class="muted small" style="margin:0">${growing
               ? t("growth_ok", { growth: bytes(growth, this.lang) })
-              : t("growth_none")}${text.after ? ` ${t("fc_after_note")}` : ""}${growing
+              : t("growth_none")}${text.after ? ` ${t("fc_after_note")}` : ""}${growing && this._dbExplainsGrowth(growth)
               ? html` <button class="linklike small" @click=${() => this._showWriters()}>${t("growth_causes")} ›</button>`
               : nothing}</p>`}
       </section>`;
+    }
+
+    /** Whether the database grows enough to be worth naming as a cause of the disk growth. */
+    _dbExplainsGrowth(diskGrowth) {
+      const db = (this._health?.database?.checks || []).find((c) => c.key === "growth")?.values?.per_day;
+      return db == null || db >= diskGrowth * 0.25;
     }
 
     _forecastChart(data, text) {

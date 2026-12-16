@@ -15,7 +15,7 @@ Storage Manager recommends a shorter history per entity. Since 0.4 it also recog
 
 Since 2.0 there are four ways to give history a shorter life, and the most exact one wins for each entity:
 
-1. the entity's own retention or *Don't record* (from a recommendation, the entity list, the database map or the detail sheet), or *Default, even against rules*, which keeps one entity out of every device and integration rule,
+1. the entity's own retention or *Don't record* (from a recommendation, the entity list, the database map or the detail sheet), or *Standard, even against rules*, which keeps one entity out of every device and integration rule,
 2. a rule for its **device**,
 3. a rule for its **integration** (both on the database map or under *Rules → Exceptions*; they also reach entities added later),
 4. the global standard of the recorder.
@@ -27,7 +27,7 @@ Usage protection is not the same on every level:
 - Recommendations and the automatic setup never go below what a dashboard, an automation, a history helper (statistics, history stats, filter) or the Energy dashboard needs.
 - An entity's own retention: in the panel a tier shorter than what a dashboard shows is offered locked. The action `storage_manager.set_retention` does what you tell it.
 - A device or integration rule leaves an entity that something reads for longer at the standard, and also every entity whose use cannot be read. The panel names them.
-- The global standard is Home Assistant's own setting and applies to everything. *Rules → How long what stays* shows the standard and every exception on one ladder, and *Why does this retention apply?* explains one entity.
+- The global standard is Home Assistant's own setting and applies to everything. *Rules → How long things stay* shows the standard and every exception on one ladder, and *Why does this retention apply?* explains one entity.
 
 ## Rules
 
@@ -44,13 +44,13 @@ Since 0.6 each kind has a switch *Set up new sensors of this kind automatically*
 
 | Kind | Recognised by | Recommendation | Why |
 |---|---|---|---|
-| Diagnostic values | entity category *diagnostic*, signal strength, RSSI, SSID, IP, uptime, firmware … | don't record; 1 day with statistics | history practically never used |
+| Diagnostic values | entity category *diagnostic*, device class *signal strength* or *timestamp*, RSSI, SSID, IP, uptime, firmware … | don't record; 1 day with statistics | history practically never used |
 | Time and date | `time_date`, `worldclock`, template sensors named `time`, `date` … | don't record; 1 day with statistics | change every minute, no value in history |
 | Power | device class *power*, state class *measurement*, more often than every 15 min | 3 days | statistics stay; often hundreds of sensors (Powercalc, plugs, inverters) |
 | Energy meters | device class *energy*, state class *total*/*total_increasing*, more often than every 15 min | 7 days | the energy dashboard uses only long-term statistics |
-| GPS trackers | `device_tracker` with `source_type: gps`, more than 48 rows/day | 7 days | every position stores coordinates; a map card with `hours_to_show` protects more |
+| GPS trackers | `device_tracker` with `source_type: gps`, 48 rows a day or more | 7 days | every position stores coordinates; a map card with `hours_to_show` protects more |
 | Presence and distance | device class *distance* or names like `moving_target`, more than once a minute | 1 day | mmWave sensors can report many times a second |
-| Attribute-only updates | ≥ 80 % of rows change only attributes | 1 day; 3 days with statistics | see the detail sheet for the attribute that keeps changing |
+| Attribute-only updates | ≥ 80 % of rows change only attributes, at least 48 rows a day | 1 day; 3 days with statistics | see the detail sheet for the attribute that keeps changing |
 | Large attributes | ≥ 60 % of the space is attributes | 1 day; 3 days with statistics | |
 | Very frequent values | more often than every 5 minutes | 3 days | |
 
