@@ -545,6 +545,8 @@ export const pl = {
   clean_err_repack_space: "Nie zmniejszono: za mało wolnego miejsca na kopię bazy danych.",
   clean_err_backup_integration: "Kopie nie zostały przerzedzone: integracja kopii zapasowych jest niedostępna.",
   clean_err_other: "Nie wszystko się udało: {detail}",
+  clean_err_purge_running: "Home Assistant wciąż usuwa: pozostałe wiersze: {n}. Działa to dalej samo; rozmiary będą prawidłowe po następnej analizie.",
+  clean_err_purge_running_one: "Home Assistant wciąż usuwa: pozostałe wiersze: 1. Działa to dalej samo; rozmiary będą prawidłowe po następnej analizie.",
   undo_skipped: "Wiersze, które już znów były i zostały bez zmian: {n}",
   undo_skipped_one: "Wiersze, które już znów były i zostały bez zmian: 1",
   undo_recreated: "Te statystyki Home Assistant utworzył od tego czasu na nowo; ich stare wiersze nie zostały dodane, żeby nic nie było podwójnie:",

@@ -544,6 +544,8 @@ export const pt = {
   clean_err_repack_space: "Não reduzida: pouco espaço livre para a cópia da base de dados.",
   clean_err_backup_integration: "Cópias não reduzidas: a integração de cópias não está disponível.",
   clean_err_other: "Nem tudo funcionou: {detail}",
+  clean_err_purge_running: "O Home Assistant ainda está a apagar: faltam {n} linhas. Continua sozinho; os tamanhos ficam certos após a próxima análise.",
+  clean_err_purge_running_one: "O Home Assistant ainda está a apagar: falta 1 linha. Continua sozinho; os tamanhos ficam certos após a próxima análise.",
   undo_skipped: "{n} linhas já lá estavam de novo e ficaram como estão.",
   undo_skipped_one: "1 linha já lá estava de novo e ficou como está.",
   undo_recreated: "O Home Assistant criou estas estatísticas de novo desde então; as suas linhas antigas não foram adicionadas, para que nada fique duplicado:",

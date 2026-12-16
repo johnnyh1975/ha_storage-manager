@@ -543,6 +543,8 @@ export const es = {
   clean_err_repack_space: "No se ha reducido: muy poco espacio libre para la copia de la base de datos.",
   clean_err_backup_integration: "Copias no reducidas: la integración de copias no está disponible.",
   clean_err_other: "No todo funcionó: {detail}",
+  clean_err_purge_running: "Home Assistant aún está borrando: quedan {n} filas. Sigue solo; los tamaños son correctos tras el próximo análisis.",
+  clean_err_purge_running_one: "Home Assistant aún está borrando: queda 1 fila. Sigue solo; los tamaños son correctos tras el próximo análisis.",
   undo_skipped: "{n} filas ya estaban de nuevo y se quedaron como están.",
   undo_skipped_one: "1 fila ya estaba de nuevo y se quedó como está.",
   undo_recreated: "Home Assistant creó de nuevo estas estadísticas desde entonces; sus filas antiguas no se añadieron, para que nada esté dos veces:",

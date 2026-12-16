@@ -318,7 +318,7 @@ const answers = {
   clean: {
     freed: 0, results: {}, blocked: null, backup: null, undo: null,
     errors: params.get("cleanerrors")
-      ? ["stopped: too little free space for the next step", "backup rotation skipped, not every backup location answered: hassio.nas", "something odd"]
+      ? ["stopped: too little free space for the next step", "backup rotation skipped, not every backup location answered: hassio.nas", "purge still running: 7 rows left", "something odd"]
       : [],
   },
   folder_browse: fixtures.folder_scan,

@@ -248,6 +248,7 @@ describe("what a cleanup could not do", () => {
       assert.match(toast, /Angehalten: zu wenig freier Platz/);
       assert.match(toast, /hassio\.nas/);
       assert.match(toast, /Nicht alles ging: something odd/);
+      assert.match(toast, /Home Assistant löscht noch: 7 Zeilen übrig/);
       assert.doesNotMatch(toast, /backup rotation skipped/);
       assert.deepEqual(errors, []);
     } finally {

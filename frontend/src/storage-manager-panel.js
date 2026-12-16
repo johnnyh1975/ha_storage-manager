@@ -79,6 +79,7 @@ const CLEAN_ERRORS = [
   ["packages_missing", "packages_banner"],
   ["not enough free space for repack", "clean_err_repack_space"],
   ["backup integration not available", "clean_err_backup_integration"],
+  ["purge still running", "clean_err_purge_running"],
 ];
 const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const REFRESH = "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z";
@@ -658,7 +659,10 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     // log): the known ones get the panel's text
     const text = String(error);
     const detail = text.includes(": ") ? text.slice(text.indexOf(": ") + 2) : text;
-    for (const [start, key] of CLEAN_ERRORS) if (text.startsWith(start)) return this.t(key, { detail });
+    // a count in it ("7 rows left") goes in as a number, in the panel's words
+    const count = /(\d+) rows/.exec(text);
+    const n = count ? number(Number(count[1]), this.lang) : undefined;
+    for (const [start, key] of CLEAN_ERRORS) if (text.startsWith(start)) return this.t(key, n === undefined ? { detail } : { detail, n });
     return this.t("clean_err_other", { detail: text });
   }
 

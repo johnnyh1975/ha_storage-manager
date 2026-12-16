@@ -543,6 +543,8 @@ export const nl = {
   clean_err_repack_space: "Niet verkleind: te weinig vrije ruimte voor de kopie van de database.",
   clean_err_backup_integration: "Back-ups niet uitgedund: de back-upintegratie is niet beschikbaar.",
   clean_err_other: "Niet alles lukte: {detail}",
+  clean_err_purge_running: "Home Assistant is nog aan het verwijderen: {n} rijen over. Het gaat vanzelf door; de groottes kloppen na de volgende analyse.",
+  clean_err_purge_running_one: "Home Assistant is nog aan het verwijderen: 1 rij over. Het gaat vanzelf door; de groottes kloppen na de volgende analyse.",
   undo_skipped: "{n} rijen waren er al weer en bleven zoals ze zijn.",
   undo_skipped_one: "1 rij was er al weer en bleef zoals ze is.",
   undo_recreated: "Home Assistant heeft deze statistieken sindsdien opnieuw aangemaakt; hun oude rijen zijn niet toegevoegd, zodat niets dubbel is:",

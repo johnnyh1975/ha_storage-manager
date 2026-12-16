@@ -543,6 +543,8 @@ export const it = {
   clean_err_repack_space: "Non ridotto: troppo poco spazio libero per la copia del database.",
   clean_err_backup_integration: "Backup non sfoltiti: l'integrazione dei backup non è disponibile.",
   clean_err_other: "Non tutto ha funzionato: {detail}",
+  clean_err_purge_running: "Home Assistant sta ancora cancellando: {n} righe rimaste. Prosegue da solo; le dimensioni sono corrette dopo la prossima analisi.",
+  clean_err_purge_running_one: "Home Assistant sta ancora cancellando: 1 riga rimasta. Prosegue da solo; le dimensioni sono corrette dopo la prossima analisi.",
   undo_skipped: "{n} righe c'erano già di nuovo e sono rimaste come sono.",
   undo_skipped_one: "1 riga c'era già di nuovo ed è rimasta com'è.",
   undo_recreated: "Home Assistant ha ricreato queste statistiche da allora; le loro vecchie righe non sono state aggiunte, così niente è doppio:",
