@@ -7,14 +7,16 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 import pytest
 
-from custom_components.storage_manager.const import PACKAGE_FILE
+from custom_components.storage_manager.const import DOMAIN, HISTORY_MAX, PACKAGE_FILE
 from custom_components.storage_manager.store import ManagerData
 
 from .conftest import setup_entry
+from .helpers import _ws
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -104,3 +106,28 @@ def test_every_logged_action_has_a_label_in_every_language() -> None:
             # i18n.js holds two dictionaries (de, en): both need the label
             need = 2 if "export const en" in text or text is texts[0] else 1
             assert len(re.findall(rf"^  action_{action}: ", text, re.M)) >= need, action
+
+
+async def test_activity_keeps_entries_undo_can_still_revert(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """An entry with a living Undo file stays listed after newer ones pushed it out."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    store = coordinator.store
+    store.log("cleanup", 1, {"undo": {"id": "old-undo"}})
+    for n in range(HISTORY_MAX + 5):
+        store.log("statistics_on", 0, {"n": n})
+    assert all(e["action"] == "statistics_on" for e in store.data.history)
+    assert len(store.recent(20, [])) == 20
+    kept = store.recent(20, ["old-undo", "gone"])
+    assert len(kept) == 21
+    assert kept[-1]["details"]["undo"]["id"] == "old-undo"
+    assert len(store.recent(None, ["old-undo"])) == HISTORY_MAX + 1
+
+    client = await hass_ws_client(hass)
+    with patch.object(coordinator, "async_undo_available", AsyncMock(return_value=["old-undo"])):
+        full = await _ws(client, {"type": f"{DOMAIN}/history"})
+        overview = await _ws(client, {"type": f"{DOMAIN}/overview"})
+    assert len(full["result"]["history"]) == HISTORY_MAX + 1
+    assert full["result"]["undo_available"] == ["old-undo"]
+    assert len(overview["result"]["history"]) == 21

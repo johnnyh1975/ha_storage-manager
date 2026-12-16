@@ -208,7 +208,9 @@ def plan(
         new_short = new["short_rows"]
         # successor rows of their own continue from 0: they rise by the old total
         result["adjustment"] = (
-            _newest_sum(session, int(old_meta["id"])) if old["has_sum"] and new["rows"] else 0.0
+            _newest_sum(session, int(old_meta["id"]))
+            if old["has_sum"] and (new["rows"] or new_short)
+            else 0.0
         )
     if result["blocked"] is None and not _target_fits(old, target):
         result["blocked"] = "target"

@@ -178,6 +178,8 @@ export const HealthSection = (Base) =>
           <div class="muted small">${check.key === "statistics" && check.status === "warning" && !check.values?.count
             ? t("stat_duplicates", { count: number(check.values?.duplicates || 0, this.lang) })
             : t(`check_${check.key}_${check.status}`, v)}</div>
+          ${/* the statistics list can be long: its action stays at the top, by its summary */ ""}
+          ${check.key === "statistics" && extra !== nothing ? html`<div class="check-act">${extra}</div>` : nothing}
           ${check.key === "statistics" ? this._statisticsDetail(check.values || {}) : nothing}
           ${check.key === "writers" && Array.isArray(check.values?.writers)
             ? html`<ul class="group-members writers">${check.values.writers.map(
@@ -189,7 +191,7 @@ export const HealthSection = (Base) =>
               )}</ul>`
             : nothing}
         </div>
-        ${extra}
+        ${check.key === "statistics" ? nothing : extra}
       </div>`;
     }
 

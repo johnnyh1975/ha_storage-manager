@@ -1470,7 +1470,12 @@ describe("2.0: Cleanup", () => {
       assert.match(await panel.locator(".cl-group.good h2").textContent(), /From the disk · for good/);
       const boxes = panel.locator(".cl-group input[type=checkbox]");
       assert.equal(await boxes.count(), 3);
-      for (let i = 0; i < 3; i++) assert.equal(await boxes.nth(i).isChecked(), true, "everything that can go is ticked");
+      // everything that can go is ticked, except the statistics of deleted entities: moving may keep them
+      const ticked = await boxes.evaluateAll((els) => els.map((e) => e.checked));
+      assert.deepEqual(ticked, [true, false, true]);
+      const stats = panel.locator(".cl-group li", { hasText: "Statistics of deleted entities" });
+      assert.equal(await stats.locator("button", { hasText: "List" }).count(), 1, "they lead to the statistics check");
+      await stats.locator("label").click();
       const total = panel.locator(".cl-summary .total dd");
       const all = await total.textContent();
       await panel.locator("label", { hasText: "Caches and old logs" }).click();
@@ -1623,7 +1628,7 @@ describe("2.0: Backups", () => {
       await tab(page, panel, "backups");
       const card = panel.locator(".bk-thin");
       assert.equal(await card.locator(".tag").textContent(), "on");
-      assert.match(await card.textContent(), /Keeps 7 daily, 4 weekly and 6 monthly local copies/);
+      assert.match(await card.textContent(), /Keeps local copies: 7 daily, 4 weekly, 6 monthly/);
       assert.match(await card.textContent(), /Runs every night/);
       assert.match(await card.textContent(), /Last automatic run: .+ · [\d.,]+ GB/);
       assert.deepEqual(errors, []);
@@ -1789,6 +1794,32 @@ describe("2.0: rules per device and integration", () => {
   });
 });
 
+describe("2.0: the whole activity", () => {
+  test("the activity page lists more than the overview, with Undo for an older entry", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(() => {
+        window.__olderHistory = [{
+          time: "2026-01-02T03:04:05+00:00", action: "cleanup", freed_bytes: 1024,
+          details: { targets: ["orphans"], undo: { id: window.__fixtures.overview.undo_available[0] } },
+        }];
+      });
+      await panel.locator(".statusline button.status.muted").click();
+      await page.waitForTimeout(300);
+      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/history")).pop());
+      assert.ok(call, "the page asks for the whole history");
+      const rows = panel.locator(".card .list-row");
+      const shown = await rows.count();
+      const latest = await page.evaluate(() => window.__fixtures.overview.history.length);
+      assert.equal(shown, latest + 1);
+      assert.equal(await rows.last().locator("button", { hasText: "Undo" }).count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("2.0: retention per event type", () => {
   test("an event type is kept shorter after a confirmation, and back to the standard at once", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
@@ -1851,7 +1882,9 @@ describe("2.0: backups on a timeline", () => {
       await tab(page, panel, "backups");
       const svgEl = panel.locator(".bk-timeline svg");
       await svgEl.waitFor();
-      assert.match(await svgEl.getAttribute("aria-label"), /Backups: 19\. Staying: 16, going locally: 3\./);
+      // the rotation is off in these options: the plan shows what it would do
+      assert.match(await svgEl.getAttribute("aria-label"), /Backups: 19\. The rotation is off: all stay\. With it, going locally: 3\./);
+      assert.match(await svgEl.locator("text.lane").nth(1).textContent(), /would go locally/);
       assert.equal(await svgEl.locator("circle.dot").count(), 19);
       // a box as wide as the screen: the labels keep their size on a desktop
       assert.match(await svgEl.getAttribute("viewBox"), /^0 0 960 /);

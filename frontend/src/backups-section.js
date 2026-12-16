@@ -7,6 +7,7 @@ import { bytes, number, dateTime } from "./format.js";
 
 const DOMAIN = "storage_manager";
 const SHOWN = 8; // backups listed before "show all"
+const HELD = ["only_local", "db_damaged", "before_change"]; // reasons a copy is held against the schedule
 
 export const BackupsSection = (Base) =>
   class extends Base {
@@ -46,43 +47,55 @@ export const BackupsSection = (Base) =>
       const R = 16;
       const x = (age) => W - R - Math.sqrt(age / span) * (W - L - R);
       const lanes = { keep: 34, go: 84 };
+      // with the rotation off nothing goes: the lane shows what it would do
+      const off = !this._overview?.data?.backups?.rotation_enabled;
+      const goKey = off ? "bk_reason_rotated_off" : "bk_reason_rotated";
       const maxSize = Math.max(...plan.map((b) => b.local_size || 0), 1);
       const color = (b) => {
         if (b.action === "delete_local") return "var(--error-color, #db4437)";
         if (b.reason === "weekly") return "var(--sm-c3)";
         if (b.reason === "monthly") return "var(--sm-c5)";
-        if (b.reason === "only_local" || b.reason === "db_damaged") return "var(--warning-color, #ffa600)";
+        if (HELD.includes(b.reason)) return "var(--warning-color, #ffa600)";
         return "var(--sm-c1)";
       };
-      const ticks = [[0, t("bk_tl_now")], [7, t("bk_tl_week")], [30, t("bk_tl_month")], [91, t("bk_tl_quarter")], [182, t("bk_tl_half")], [365, t("bk_tl_year")]]
-        .filter(([d]) => d <= span);
+      // a label only where it has room: on the square-root axis the first weeks lie close together
+      const room = this.narrow ? 56 : 64;
+      const ticks = [];
+      for (const tick of [[0, t("bk_tl_now")], [7, t("bk_tl_week")], [30, t("bk_tl_month")], [91, t("bk_tl_quarter")], [182, t("bk_tl_half")], [365, t("bk_tl_year")]]) {
+        if (tick[0] > span) break;
+        if (!ticks.length || x(ticks[ticks.length - 1][0]) - x(tick[0]) >= room) ticks.push(tick);
+      }
       const goes = plan.filter((b) => b.action === "delete_local").length;
-      const label = t("bk_tl_label", { n: plan.length, keep: plan.length - goes, go: goes });
+      const label = t(off ? "bk_tl_label_off" : "bk_tl_label", { n: plan.length, keep: plan.length - goes, go: goes });
       return html`<section class="card bk-timeline" aria-labelledby="bk-tl">
         <h2 id="bk-tl">${t("bk_tl_title")}</h2>
-        <svg viewBox="0 0 ${W} 132" role="img" aria-label=${label}>
+        <svg viewBox="0 0 ${W} 132" role="group" aria-label=${label}>
           <text class="lane" x="0" y=${lanes.keep + 4}>${t("bk_tl_keep")}</text>
-          <text class="lane" x="0" y=${lanes.go + 4}>${t("bk_tl_go")}</text>
+          <text class="lane" x="0" y=${lanes.go + 4}>${t(off ? "bk_tl_go_off" : "bk_tl_go")}</text>
           <line class="axis" x1=${L} x2=${W - R} y1="108" y2="108"></line>
           ${ticks.map(([d, name], i) => svg`<line class="tick" x1=${x(d)} x2=${x(d)} y1="16" y2="112"></line>
             <text class="ax" x=${x(d)} y="128" text-anchor=${i === 0 ? "end" : "middle"}>${name}</text>`)}
-          ${plan.map((b, i) => {
+          ${/* copies only here are drawn last: their ring stays visible where dots overlap */ ""}
+          ${plan.map((b, i) => [b, i]).sort(([a], [b]) => ((b.remote_agents || []).length > 0) - ((a.remote_agents || []).length > 0)).map(([b, i]) => {
             const r = 4 + 5 * Math.sqrt((b.local_size || 0) / maxSize);
             const offsite = (b.remote_agents || []).length > 0;
             const c = color(b);
             const y = b.action === "delete_local" ? lanes.go : lanes.keep;
+            const text = `${b.name} · ${b.action === "delete_local" ? t(goKey) : t(`bk_reason_${b.reason}`)} · ${offsite ? t("bk_tl_offsite") : t("bk_tl_local_only")}`;
+            const open = () => this._showBackupRow(b.backup_id);
             return svg`<circle class="dot" cx=${x(ages[i])} cy=${y} r=${r} fill=${offsite ? c : "var(--card-background-color, #fff)"}
-              stroke=${c} stroke-width="2" @click=${() => this._showBackupRow(b.backup_id)}><title>${b.name} · ${b.action === "delete_local" ? t("bk_reason_rotated") : t(`bk_reason_${b.reason}`)} · ${offsite ? t("bk_tl_offsite") : t("bk_tl_local_only")}</title></circle>`;
+              stroke=${c} stroke-width="2" tabindex="0" role="button" aria-label=${text} @click=${open}
+              @keydown=${(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } }}><title>${text}</title></circle>`;
           })}
         </svg>
         <ul class="bk-legend small">
-          <li><span class="key" style="background:var(--sm-c1)"></span>${t("bk_reason_daily")}</li>
-          <li><span class="key" style="background:var(--sm-c3)"></span>${t("bk_reason_weekly")}</li>
-          <li><span class="key" style="background:var(--sm-c5)"></span>${t("bk_reason_monthly")}</li>
-          <li><span class="key" style="background:var(--warning-color, #ffa600)"></span>${t("bk_tl_held")}</li>
-          <li><span class="key" style="background:var(--error-color, #db4437)"></span>${t("bk_reason_rotated")}</li>
-          <li><span class="key filled"></span>${t("bk_tl_offsite")}</li>
-          <li><span class="key hollow"></span>${t("bk_tl_local_only")}</li>
+          <li><span class="key" style="background:var(--sm-c1)"></span>${t("bk_tl_leg_daily")}</li>
+          <li><span class="key" style="background:var(--sm-c3)"></span>${t("bk_tl_leg_weekly")}</li>
+          <li><span class="key" style="background:var(--sm-c5)"></span>${t("bk_tl_leg_monthly")}</li>
+          <li><span class="key" style="background:var(--warning-color, #ffa600)"></span>${t("bk_tl_leg_held")}</li>
+          <li><span class="key" style="background:var(--error-color, #db4437)"></span>${t(off ? "bk_tl_go_off" : "bk_tl_go")}</li>
+          <li><span class="key filled"></span>${t("bk_tl_leg_filled")}</li>
+          <li><span class="key hollow"></span>${t("bk_tl_leg_hollow")}</li>
         </ul>
       </section>`;
     }
@@ -168,6 +181,7 @@ export const BackupsSection = (Base) =>
     _renderBackupList() {
       const t = this.t;
       const plan = this._backups?.plan;
+      const rotation = !!this._overview?.data?.backups?.rotation_enabled;
       const all = this._foldOpen("backups:all", false);
       const shown = plan ? (all ? plan : plan.slice(0, SHOWN)) : [];
       return html`<section class="card bk-list" aria-labelledby="bk-list">
@@ -181,8 +195,8 @@ export const BackupsSection = (Base) =>
                 <span class="num">${bytes(b.local_size, this.lang)}</span>
                 <span class="where">${b.local_agents.map((a) => html`<span class="tag" title=${a}>${this._agentName(a)}</span>`)}${b.remote_agents.map((a) => html`<span class="tag ok" title=${a}>${this._agentName(a)}</span>`)}</span>
                 <span class="plan">${b.action === "delete_local"
-                  ? html`<span class="tag bad">${t("bk_reason_rotated")}</span>`
-                  : html`<span class=${b.reason === "only_local" || b.reason === "db_damaged" ? "tag warn" : "tag"}>${t(`bk_reason_${b.reason}`)}</span>`}</span>
+                  ? html`<span class=${rotation ? "tag bad" : "tag"}>${t(rotation ? "bk_reason_rotated" : "bk_reason_rotated_off")}</span>`
+                  : html`<span class=${HELD.includes(b.reason) ? "tag warn" : "tag"}>${t(`bk_reason_${b.reason}`)}</span>`}</span>
               </li>`)}</ul>
               ${plan.length > SHOWN
                 ? html`<button class="linklike" @click=${() => this._setFold("backups:all", !all)}>${all ? t("exc_fewer") : t("exc_all", { n: plan.length })}</button>`

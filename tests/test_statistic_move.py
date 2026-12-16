@@ -246,6 +246,30 @@ async def test_merge_into_a_statistic_without_rows(hass: HomeAssistant) -> None:
     assert await _rows(hass, NEW, "statistics_short_term") == []
 
 
+async def test_merge_into_a_successor_with_5_minute_rows_only(hass: HomeAssistant) -> None:
+    """A successor younger than an hour has 5-minute rows only: they still rise by the old total."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(0, 3), 40.0)
+    await _import(hass, NEW, range(0, 1), 0.0)
+    await _sql(
+        hass,
+        "DELETE FROM statistics WHERE metadata_id = "
+        "(SELECT id FROM statistics_meta WHERE statistic_id = :n)",
+        {"n": NEW},
+    )
+    base = _hour0().timestamp()
+    await _short(hass, NEW, [(base + 5 * 3600 + 300 * i, float(i)) for i in range(3)])
+    _sensor(hass)
+    preview = await coordinator.async_move_statistic(OLD, NEW, dry_run=True)
+    assert preview["blocked"] is None
+    assert preview["adjustment"] == 42.0
+    assert preview["continuity"] is None
+    await coordinator.async_move_statistic(OLD, NEW)
+    await async_wait_recording_done(hass)
+    assert _sums(await _rows(hass, NEW, "statistics_short_term")) == [42.0, 43.0, 44.0]
+
+
 async def test_merge_of_averages_keeps_the_values(hass: HomeAssistant) -> None:
     """Averages have no sum: the hours are only put together, no row is added."""
     entry = await setup_entry(hass, {"targeted_backup": False})

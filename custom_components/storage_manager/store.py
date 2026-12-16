@@ -382,6 +382,24 @@ class ManagerStore:
         self.data.db_samples.append(sample)
         self.schedule_save()
 
+    def recent(self, limit: int | None, undo_ids: list[str]) -> list[dict[str, Any]]:
+        """History entries, newest first: the last ``limit`` and every one Undo can still revert.
+
+        An entry with a living Undo file stays listed after newer ones pushed
+        it out of the last ``limit`` (or out of the stored history): Undo is
+        only reachable from its entry.
+        """
+        entries = self.data.history if limit is None else self.data.history[-limit:]
+        out = list(entries)
+        seen = {id(e) for e in out}
+        for undo_id in undo_ids:
+            entry = self.data.undo_meta.get(undo_id)
+            if entry is not None and id(entry) not in seen:
+                out.append(entry)
+                seen.add(id(entry))
+        out.sort(key=lambda e: str(e.get("time") or ""), reverse=True)
+        return out
+
     def log(
         self,
         action: str,

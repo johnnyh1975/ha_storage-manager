@@ -15,7 +15,12 @@ export const REC_JUMPS = {
   switched_off: { key: "switched_off" },
   system_log_events: { key: "events" },
   system_log_rows: { key: "events" },
+  // statistics of deleted entities: the statistics check lists them, each with "move to its successor"
+  statistics: { key: "health" },
 };
+
+// steps not ticked until the person ticks them: deleting may lose what moving would keep
+const OFF_BY_DEFAULT = new Set(["statistics"]);
 
 // targets whose rows the targeted backup exports, so the activity can bring them back
 const COMES_BACK = new Set(["orphans", "statistics", "unused_statistics", "events", "dead", "statistics_age"]);
@@ -140,13 +145,24 @@ export const CleanupSection = (Base) =>
     _cleanChosen() {
       const { back, good, repack } = this._cleanGroups();
       const off = this._cleanOff || new Set();
-      return [...back, ...good, ...repack].filter((r) => !this._cleanLock(r) && !off.has(r.id));
+      const on = this._cleanOn || new Set();
+      return [...back, ...good, ...repack].filter(
+        (r) => !this._cleanLock(r) && !off.has(r.id) && (!OFF_BY_DEFAULT.has(r.id) || on.has(r.id))
+      );
     }
 
-    _toggleClean(r, on) {
+    _toggleClean(r, checked) {
       const off = new Set(this._cleanOff || []);
-      on ? off.delete(r.id) : off.add(r.id);
+      const on = new Set(this._cleanOn || []);
+      if (checked) {
+        off.delete(r.id);
+        on.add(r.id);
+      } else {
+        off.add(r.id);
+        on.delete(r.id);
+      }
       this._cleanOff = off;
+      this._cleanOn = on;
     }
 
     _renderCleanup() {

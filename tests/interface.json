@@ -156,6 +156,9 @@
       "force": "optional",
       "request_id": "optional"
     },
+    "storage_manager/history": {
+      "request_id": "optional"
+    },
     "storage_manager/import_gui_recorder": {
       "request_id": "optional"
     },

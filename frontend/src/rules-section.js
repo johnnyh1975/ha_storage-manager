@@ -364,6 +364,9 @@ export const RulesSection = (Base) =>
       const q = (this._whyQuery || "").trim();
       const rows = ent.rows.filter((r) => !r.orphan);
       const row = q ? rows.find((r) => r.entity_id === q || r.name === q) : null;
+      // while a name is still being typed it is no mistake: only a query nothing starts with is
+      const lower = q.toLowerCase();
+      const typing = !!q && rows.some((r) => r.entity_id.toLowerCase().includes(lower) || (r.name || "").toLowerCase().includes(lower));
       return this._section("why", { title: t("why_title") }, () => html`
         <label class="why-pick"><span class="muted small">${t("why_label")}</span>
           <input type="search" list="why-names" .value=${q} placeholder=${t("why_placeholder")}
@@ -372,7 +375,7 @@ export const RulesSection = (Base) =>
         <datalist id="why-names">${rows.map((r) => html`<option value=${r.entity_id}>${r.name}</option>`)}</datalist>
         ${row
           ? html`<ol class="why-lines">${this._whyLines(row).map((l) => html`<li>${l.strong ? html`<b>${l.text}</b>` : l.text}</li>`)}</ol>`
-          : q
+          : q && !typing
           ? html`<p class="muted small">${t("why_unknown")}</p>`
           : nothing}`);
     }

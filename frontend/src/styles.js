@@ -345,6 +345,8 @@ export const styles = css`
     scrollbar-width: thin;
   }
   .jumpbar .chip { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+  .jumpbar .chip .to { color: var(--secondary-text-color, #727272); font-size: 12px; }
+  .jumpbar .jump-divider { flex: none; width: 1px; align-self: stretch; background: var(--divider-color, rgba(127, 127, 127, 0.3)); margin: 2px 4px; }
   .jumpbar .count {
     font-size: 12px;
     padding: 0 6px;
@@ -461,6 +463,8 @@ export const styles = css`
   .bk-timeline .ax { fill: var(--secondary-text-color, #727272); font-size: 11px; }
   .bk-timeline .axis, .bk-timeline .tick { stroke: currentColor; opacity: 0.15; }
   .bk-timeline .dot { cursor: pointer; }
+  .bk-timeline .dot:focus-visible { outline: none; stroke: var(--primary-text-color); stroke-width: 3; }
+  .bk-timeline .dot:focus-visible { outline: none; stroke: var(--primary-text-color); stroke-width: 3; }
   ul.bk-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; gap: 6px 16px; flex-wrap: wrap; color: var(--secondary-text-color, #727272); }
   ul.bk-legend li { display: inline-flex; align-items: center; gap: 6px; }
   ul.bk-legend .key { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
@@ -797,6 +801,8 @@ export const styles = css`
   svg.treemap.big g.tm.more rect { fill: var(--sm-free); }
   svg.treemap.big g.tm-text { pointer-events: none; color: var(--secondary-text-color); }
   svg.treemap.big g.tm.on rect { stroke: var(--primary-text-color); stroke-width: 3; }
+  svg.treemap.big g.tm:focus-visible { outline: none; }
+  svg.treemap.big g.tm:focus-visible rect { stroke: var(--primary-color, #03a9f4); stroke-width: 3; }
   .fill-sheet { border-radius: var(--sm-radius); background: var(--secondary-background-color, rgba(127, 127, 127, 0.06)); padding: 16px; min-width: 0; }
   .fill-sheet h3 { margin: 0 0 10px; font-size: 16px; font-weight: 500; }
   .fill-sheet .sheet-title { margin: 2px 0 12px; font-size: 20px; font-weight: 400; overflow-wrap: anywhere; }
@@ -990,14 +996,21 @@ export const styles = css`
   svg.heatmap .heat-cell { fill: var(--primary-color, #03a9f4); cursor: pointer; }
   svg.heatmap .heat-cell:hover { stroke: var(--primary-text-color); stroke-width: 1; }
   svg.heatmap .heat-cell.peak { stroke: var(--primary-text-color); stroke-width: 2; }
-  svg.heatmap .heat-none { fill: var(--divider-color, #e0e0e0); opacity: 0.35; }
+  /* no data: an outline only, so it never reads as "little" in either theme */
+  svg.heatmap .heat-none { fill: none; stroke: var(--secondary-text-color, #727272); stroke-width: 1; stroke-dasharray: 2 2; opacity: 0.6; }
+  svg.heatmap .heat-cursor { fill: none; stroke: var(--primary-text-color); stroke-width: 2; pointer-events: none; }
+  svg.heatmap:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; }
+  .heat-scale { display: inline-flex; align-items: center; gap: 4px; color: var(--secondary-text-color, #727272); flex-wrap: wrap; }
+  .heat-scale .sw { display: inline-block; width: 14px; height: 14px; border-radius: 2px; background: var(--primary-color, #03a9f4); }
+  .heat-scale .sw.none { background: none; border: 1px dashed var(--secondary-text-color, #727272); opacity: 0.8; margin-left: 10px; }
   svg.heatmap text { font-size: 11px; fill: var(--secondary-text-color); }
   .heat-foot { margin-top: 4px; gap: 8px; flex-wrap: wrap; }
   fieldset.move-pick { border: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow: auto; }
   fieldset.move-pick legend { padding: 0; margin-bottom: 4px; }
   fieldset.move-pick label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
   fieldset.move-pick input { margin-top: 3px; }
-  ul.stat-issues li { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 4px 0; }
+  ul.stat-issues li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: space-between; margin: 4px 0; }
+  .check .check-act { margin: 6px 0 2px; }
   ul.stat-issues li > span { display: flex; flex-direction: column; }
   /* on a phone the actions go below the text: three columns leave the text a word wide */
   @media (max-width: 600px) {

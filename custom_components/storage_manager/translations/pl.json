@@ -36,7 +36,7 @@
           "backup_rotation": "Usuwaj lokalne kopie spoza schematu dziennego/tygodniowego/miesięcznego: co noc z nocną konserwacją (widoczne w aktywności) i przy sprzątaniu. Jedyna kopia kopii zapasowej zostaje, dopóki wymagana jest kopia poza urządzeniem.",
           "require_offsite": "Zachowuje lokalną kopię, chyba że ta sama kopia zapasowa istnieje w innej lokalizacji (NAS, chmura).",
           "backup_before_delete": "Przed usunięciem historii lub statystyk tworzona i sprawdzana jest kopia zapasowa Home Assistant z bazą danych. Kopia z bazą danych z ostatnich sześciu godzin jest używana ponownie.",
-          "targeted_backup": "Dla osieroconej historii, statystyk, martwych encji i zdarzeń zapisywane są tylko usuwane wiersze, a historia oferuje Cofnij. Jeśli to niemożliwe (za dużo wierszy, za mało miejsca), jak dotąd tworzona jest pełna kopia. Globalne czyszczenie zawsze używa pełnej kopii.",
+          "targeted_backup": "Dla historii usuniętych encji, statystyk, martwych encji i zdarzeń zapisywane są tylko usuwane wiersze, a aktywność oferuje Cofnij. Jeśli to niemożliwe (za dużo wierszy, za mało miejsca), jak dotąd tworzona jest pełna kopia. Jednorazowe usunięcie całej historii starszej niż okres przechowywania zawsze korzysta z pełnej kopii.",
           "nightly_run": "Co noc stosuje poziomy przechowywania i limity statystyk długoterminowych. Wyłącz, aby uruchamiać akcję storage_manager.run_nightly z własnej automatyzacji.",
           "extra_folders": "Ścieżki bezwzględne folderów, które przeglądarka folderów może też skanować, na przykład zamontowany dysk. Tylko odczyt: nic w nich nie jest zmieniane ani usuwane. Foldery systemowe, takie jak /proc, są niedozwolone."
         }

@@ -95,15 +95,21 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
         "analysis_progress": c.analysis_progress,
     }
     data["busy"] = c.busy
+    undo_available = await c.async_undo_available()
     return {
         "data": data,
         "recommendations": c.recommendations(),
-        "history": list(reversed(c.store.data.history[-20:])),
-        "undo_available": await c.async_undo_available(),
+        "history": c.store.recent(20, undo_available),
+        "undo_available": undo_available,
         "options": c.options,
         "gui_recorder": bool(hass.config_entries.async_entries("gui_recorder")),
         "gui_recorder_imported": "gui_recorder" in c.store.data.migrated_from,
     }
+
+
+async def _history(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    undo_available = await c.async_undo_available()
+    return {"history": c.store.recent(None, undo_available), "undo_available": undo_available}
 
 
 async def _lean_template_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -391,6 +397,7 @@ def _subscribe(hass: HomeAssistant, connection: ActiveConnection, msg: Msg) -> N
 def async_setup(hass: HomeAssistant) -> None:
     """Register commands."""
     _register(hass, {"type": f"{DOMAIN}/overview"}, _overview)
+    _register(hass, {"type": f"{DOMAIN}/history"}, _history)
     _register(hass, {"type": f"{DOMAIN}/entities"}, _entities)
     _register(
         hass,

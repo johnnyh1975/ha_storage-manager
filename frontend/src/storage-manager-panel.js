@@ -38,7 +38,8 @@ const READS = new Set([
   "apply_preview", "attribute_template", "backups", "dead_entities", "emergency_plan",
   "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
-  "switched_off", "undo_preview", "unused_statistics", "writers",
+  "switched_off", "undo_preview", "unused_statistics", "writers", "write_heatmap",
+  "statistic_successors", "history",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
 // after a lost answer: up to ten minutes to get back (a slow start), half
@@ -119,12 +120,14 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     _openGroups: { state: true },
     _tmLevel: { state: true },
     _cleanOff: { state: true },
+    _cleanOn: { state: true },
     _whyQuery: { state: true },
     _run: { state: true },
     _newRule: { state: true },
     _bkPick: { state: true },
     _movePick: { state: true },
     _heat: { state: true },
+    _history: { state: true },
     _movePreview: { state: true },
     _tmPick: { state: true },
     _measure: { state: true },
@@ -405,6 +408,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     }
     if (this._overview?.data?.emergency) await this._loadEmergency();
     else this._emergency = undefined;
+    // the activity page shows the whole history: it follows each change too
+    if (this._tab === "activity") await this._loadHistory();
   }
 
   async _loadEmergency() {
@@ -435,7 +440,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const u = h.details?.undo;
     if (!u || typeof u !== "object") return nothing;
     if (h.details.undone) return html`<span class="muted small" title=${dateTime(h.details.undone, this.lang)}>${this.t("undo_done_at")}</span>`;
-    if (!(this._overview?.undo_available || []).includes(u.id)) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
+    if (!(this._history?.undo_available || this._overview?.undo_available || []).includes(u.id)) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
     return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._previewUndo(u.id)}>${this.t("undo_button")}</button>`;
   }
 
@@ -528,8 +533,18 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       this._loadSwitchedOff();
     }
     if (tab === "rules") this._loadStatsRetention();
+    if (tab === "activity") this._loadHistory();
     // the explorer asks for the roots on every visit, also when the overview is chosen again
     if (tab === "overview") this.updateComplete.then(() => this.renderRoot.querySelector("sm-folder-explorer")?.reload());
+  }
+
+  /** The whole activity (the overview carries the latest only). */
+  async _loadHistory() {
+    try {
+      this._history = await this._ws("history");
+    } catch (err) {
+      this._history = null;
+    }
   }
 
   async _loadStatsRetention() {
@@ -973,7 +988,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
   /** Everything Storage Manager did, with Undo where it still can. */
   _renderActivity() {
     const t = this.t;
-    const { data, history } = this._overview;
+    const { data } = this._overview;
+    const history = this._history?.history || this._overview.history;
     return html`<div class="card">
       <h1 class="page-title">${t("activity_title")}</h1>
       <p class="muted">${t("history_total", { bytes: bytes(data.freed_total, this.lang) })}</p>

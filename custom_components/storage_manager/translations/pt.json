@@ -36,7 +36,7 @@
           "backup_rotation": "Apagar cópias locais fora do esquema diário/semanal/mensal: todas as noites com a manutenção noturna (aparece na atividade) e ao limpar. A única cópia de uma cópia de segurança fica enquanto for exigida uma cópia fora do dispositivo.",
           "require_offsite": "Mantém uma cópia local a menos que a mesma cópia de segurança exista noutro local (NAS, nuvem).",
           "backup_before_delete": "Antes de eliminar histórico ou estatísticas, é criada e verificada uma cópia de segurança do Home Assistant com a base de dados. Uma cópia com a base de dados das últimas seis horas é reutilizada.",
-          "targeted_backup": "Para histórico órfão, estatísticas, entidades mortas e eventos, só são guardadas as linhas eliminadas, e o histórico oferece Anular. Se não for possível (demasiadas linhas, pouco espaço), é criada a cópia completa como antes. A limpeza global usa sempre a cópia completa.",
+          "targeted_backup": "Para o histórico de entidades eliminadas, estatísticas, entidades mortas e eventos, só são guardadas as linhas eliminadas, e a atividade oferece Anular. Se não for possível (demasiadas linhas, pouco espaço), é criada a cópia completa como antes. Eliminar de uma vez todo o histórico mais antigo do que a retenção usa sempre a cópia completa.",
           "nightly_run": "Aplica todas as noites os níveis de retenção e os limites das estatísticas de longo prazo. Desligue-a para executar a ação storage_manager.run_nightly a partir da sua própria automatização.",
           "extra_folders": "Caminhos absolutos de pastas que o explorador também pode analisar, por exemplo um disco montado. Só leitura: nada nelas é alterado ou eliminado. Pastas de sistema como /proc não são permitidas."
         }

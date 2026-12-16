@@ -392,6 +392,10 @@ window.hass = {
       if (msg.dry_run) return preview;
       return { ...preview, done: true, undo: { id: "9-move" } };
     }
+    // the whole activity: the overview's latest and what came before
+    if (type === "history") {
+      return structuredClone({ history: [...fixtures.overview.history, ...(window.__olderHistory || [])], undo_available: fixtures.overview.undo_available });
+    }
     // a cleanup that runs until the test lets it finish
     if (type === "clean" && window.__holdClean) {
       await new Promise((resolve) => (window.__releaseClean = resolve));

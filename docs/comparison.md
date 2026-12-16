@@ -12,7 +12,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Home Assistant | 2026.12 (Database card on the Storage page) | [release notes](https://www.home-assistant.io/blog/2026/12/02/release-202612/) |
 | DB Storage Manager | 1.1.0 (11 Dec 2026) | [giuliodali/ha-db-storage-manager](https://github.com/giuliodali/ha-db-storage-manager) |
 | RS DB Hygiene Manager | 0.7.3 (11 Dec 2026) | [Raketenschnecke/rs-db-hygiene-manager](https://github.com/Raketenschnecke/rs-db-hygiene-manager) |
-| GUI Recorder | 0.8.43 (14 Dec 2026) | [martinandersen84/gui-recorder](https://github.com/martinandersen84/gui-recorder) |
+| GUI Recorder | 0.8.43 (14 Dec 2026) | [martinandersen84/gui-recorder](https://github.com/martinandersen84/gui-recorder) (moved from ideaalab/gui-recorder) |
 | HA Housekeeper | 2.5.0 (12 Dec 2026) | [bertel2020/HA-Housekeeper](https://github.com/bertel2020/HA-Housekeeper) |
 | Recorder Expert | 1.1.0 (20 Mar 2026, no change since) | [doniuuu/ha_recorder_expert](https://github.com/doniuuu/ha_recorder_expert) |
 | Storage Monitor | 5.4.5 (7 Dec 2026) | [MacSiem/ha-storage-monitor](https://github.com/MacSiem/ha-storage-monitor) |
@@ -98,8 +98,8 @@ Several tools help with a full disk or a large recorder database in Home Assista
 |---|---|---|---|---|---|
 | Disk breakdown and "full in" | ✓ with a range | ◐ breakdown (Supervisor) | ◐ with 7 days of history | ✓ per file system | – |
 | Add-on sizes | ✓ with stopped add-ons and leftover folders | ◐ by area | ✓ | ✓ | – |
-| Backup checks | ✓ with a button per finding | – | ✓ the most detailed | ◐ list | – |
-| Thinning out local backups | ✓ nightly, never the only copy | – | – | – | – |
+| Backup checks | ✓ with a button per finding | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ list | – |
+| Thinning out local backups | ✓ nightly by a daily, weekly and monthly schedule, also manual backups, never the only copy | ◐ automatic backups only: keeps a number of them, or days (since 2025.1) | – | – | – |
 | Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | – | – |
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |
 | Emergency path for a full disk | ✓ | – | – | – | – |
@@ -114,13 +114,13 @@ Several tools help with a full disk or a large recorder database in Home Assista
 - **DB Storage Manager** shows the size history stacked, including the space its undo files take, and watches the whole integration after dead entities are disabled.
 - **Storage Monitor** has dashboard cards in several sizes and a view for users who are not administrators.
 - **Recorder Expert** manages the logbook filters as well.
-- **Home Assistant** shows the database size built in, without installing anything.
+- **Home Assistant** shows the database size built in, without installing anything. Since 2025.1 it also keeps a set number of automatic backups (or days of them) and raises a repair issue when one fails, and its action `recorder.purge_entities` lets your own automation keep single entities shorter.
 
 ## What only Storage Manager does, of the tools above
 
 - One place for the database, backups, files, folders and add-ons, with a cleanup across all of them and one preview.
 - Undo together with an integrity check before deleting: DB Storage Manager has undo but no integrity check, HA Housekeeper an integrity check but no undo of deleted rows.
-- Thinning out local backups every night without ever deleting the only copy, and holding every backup while the database is damaged.
+- Thinning out local backups by a daily, weekly and monthly schedule, manual ones included, without ever deleting the only copy, and holding every backup while the database is damaged or after a recent change.
 - An emergency path for a nearly full disk.
 - Retention per entity, device, integration, kind of sensor and event type while Home Assistant's own nightly purge stays on.
-- Eight languages, and an automated accessibility check of every page in the light and dark theme.
+- An automated accessibility check of every page in the light and dark theme (no such check was found in the tests of the others).

@@ -170,7 +170,9 @@ export const DatabaseSection = (Base) =>
 
     _healthNotes() {
       const h = this._health?.database;
-      return (h?.checks || []).filter((c) => c.status === "warning" || c.status === "error");
+      // the worst first: the overview names the first one
+      const rank = { error: 0, warning: 1 };
+      return (h?.checks || []).filter((c) => c.status in rank).sort((a, b) => rank[a.status] - rank[b.status]);
     }
 
     _jumpItems(ent) {
@@ -196,12 +198,16 @@ export const DatabaseSection = (Base) =>
     _renderJumpBar(ent) {
       const items = this._jumpItems(ent);
       if (items.length < 2) return nothing;
+      // chips on this page first; those that open another page say which, after a divider
+      const here = items.filter((i) => !SECTION_TAB[i.key]);
+      const away = items.filter((i) => SECTION_TAB[i.key]);
+      const chip = (i) => html`<button class="chip ${SECTION_TAB[i.key] ? "away" : ""}" @click=${() => this._goTo(i.key)}>${i.label}${i.n != null
+        ? html` <span class="count">${number(i.n, this.lang)}</span>`
+        : i.note ? html` <span class="count ${i.bad ? "bad" : "warn"}">${i.note}</span>` : nothing}${SECTION_TAB[i.key]
+        ? html` <span class="to">${this.t(`tab_${SECTION_TAB[i.key]}`)} ›</span>`
+        : nothing}</button>`;
       return html`<nav class="jumpbar" aria-label=${this.t("jump_label")} @scroll=${(e) => this._edge(e.currentTarget)}>
-        ${items.map(
-          (i) => html`<button class="chip" @click=${() => this._goTo(i.key)}>${i.label}${i.n != null
-            ? html` <span class="count">${number(i.n, this.lang)}</span>`
-            : i.note ? html` <span class="count ${i.bad ? "bad" : "warn"}">${i.note}</span>` : nothing}</button>`
-        )}
+        ${here.map(chip)}${here.length && away.length ? html`<span class="jump-divider" aria-hidden="true"></span>` : nothing}${away.map(chip)}
       </nav>`;
     }
 
@@ -266,6 +272,7 @@ export const DatabaseSection = (Base) =>
       const ent = this._entities;
       const running = db.analysis_running || this._working === "analyze";
       return html`
+        <h1 class="page-title">${t("tab_database")}</h1>
         ${db.schema && !db.schema.ok
           ? html`<div class="banner"><ha-icon icon="mdi:database-alert"></ha-icon>
               <div class="txt">${db.schema.error
@@ -936,7 +943,8 @@ export const DatabaseSection = (Base) =>
         meta: peak ? html`<span class="muted small">${t("heat_meta", { when: this._heatLabel(peak.date, peak.hour) })}</span>` : nothing,
       }, () => html`
         <p class="small">${t("heat_intro")}</p>
-        <svg class="heatmap" viewBox="0 0 ${w} ${height}" role="img" aria-label=${summary}>
+        <svg class="heatmap" viewBox="0 0 ${w} ${height}" role="group" tabindex="0" aria-label=${`${summary} ${t("heat_keys")}`}
+          @keydown=${(ev) => this._heatKey(ev, h)} @focus=${() => this._heatFocus(h)} @blur=${() => { this._heatCur = null; this.requestUpdate(); }}>
           ${[0, 3, 6, 9, 12, 15, 18, 21].map((hour) => svg`<text class="heat-hour" x=${left + hour * cw + 2} y="11">${String(hour).padStart(2, "0")}</text>`)}
           ${h.days.map((day, row) => svg`
             <text class="heat-day" x="0" y=${top + row * ch + ch * 0.7}>${weekday(day.date)}</text>
@@ -945,14 +953,56 @@ export const DatabaseSection = (Base) =>
               : svg`<rect class="heat-cell${peak && peak.start === day.starts[hour] ? " peak" : ""}" x=${left + hour * cw + 1} y=${top + row * ch + 1}
                   width=${cw - 2} height=${ch - 2} rx="2" style="fill-opacity:${shade(rows).toFixed(2)}"
                   @click=${() => this._heatPick(day.starts[hour], day.spans?.[hour] || 3600)}><title>${this._heatLabel(day.date, hour)}: ${t("heat_rows", { n: n(rows) })}</title></rect>`)}`)}
+          ${this._heatCur
+            ? svg`<rect class="heat-cursor" x=${left + this._heatCur.hour * cw} y=${top + this._heatCur.row * ch} width=${cw} height=${ch} rx="3"></rect>`
+            : nothing}
         </svg>
+        <p class="sr-only" aria-live="polite">${this._heatCur ? this._heatCellText(h, this._heatCur) : ""}</p>
         <div class="row heat-foot">
-          <span class="muted small">${t("heat_legend")}</span>
+          <span class="heat-scale small" aria-hidden="true">${t("heat_few")}
+            ${[0.12, 0.4, 0.7, 1].map((o) => html`<span class="sw" style="opacity:${o}"></span>`)}${t("heat_many")}
+            <span class="sw none"></span>${t("heat_none")}</span>
           <span class="spacer"></span>
           ${peak ? html`<button class="btn" @click=${() => this._heatPick(peak.start)}>${t("heat_peak_who")}</button>` : nothing}
         </div>
         ${h.keep_days < 7 ? html`<p class="muted small">${t("heat_kept", { days: n(h.keep_days) })}</p>` : nothing}
         <p class="muted small">${summary}</p>`);
+    }
+
+    /** The heatmap by keyboard: arrows move over the hours, Enter shows who wrote then. */
+    _heatFocus(h) {
+      if (!this._heatCur) {
+        const peak = h.peak;
+        const row = peak ? Math.max(h.days.findIndex((d) => d.date === peak.date), 0) : h.days.length - 1;
+        this._heatCur = { row, hour: peak ? peak.hour : 0 };
+        this.requestUpdate();
+      }
+    }
+
+    _heatCellText(h, cur) {
+      const day = h.days[cur.row];
+      const rows = day?.hours[cur.hour];
+      if (!day) return "";
+      const what = rows === null || rows === undefined ? this.t("heat_none") : this.t("heat_rows", { n: number(rows, this.lang) });
+      return `${this._heatLabel(day.date, cur.hour)}: ${what}`;
+    }
+
+    _heatKey(ev, h) {
+      const cur = this._heatCur || { row: 0, hour: 0 };
+      const moves = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], Home: [0, -24], End: [0, 24] };
+      if (moves[ev.key]) {
+        ev.preventDefault();
+        const [dr, dh] = moves[ev.key];
+        this._heatCur = {
+          row: Math.min(Math.max(cur.row + dr, 0), h.days.length - 1),
+          hour: Math.min(Math.max(cur.hour + dh, 0), 23),
+        };
+        this.requestUpdate();
+      } else if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        const day = h.days[cur.row];
+        if (day && day.hours[cur.hour] !== null) this._heatPick(day.starts[cur.hour], day.spans?.[cur.hour] || 3600);
+      }
     }
 
     _renderEffect(ent) {
@@ -1163,10 +1213,38 @@ export const DatabaseSection = (Base) =>
         g.value += measure(r);
         g.bytes += r.est_bytes || 0;
       }
-      return [...groups.values()].filter((g) => g.value > 0).sort((a, b) => b.value - a.value);
+      const tiles = [...groups.values()].filter((g) => g.value > 0).sort((a, b) => b.value - a.value);
+      if (level || this._measure === "rows") return tiles;
+      // the parts that are no entity's history, so the map adds up to the database
+      const orphans = ent.rows.filter((r) => r.orphan);
+      const orphanBytes = orphans.reduce((a, r) => a + (r.est_bytes || 0), 0);
+      const eventBytes = (ent.events || []).reduce((a, e) => a + (e.est_bytes || 0), 0);
+      const entityBytes = ent.rows.reduce((a, r) => a + (r.est_bytes || 0), 0);
+      const tableBytes = Object.values(ent.table_sizes || {}).reduce((a, v) => a + (v || 0), 0);
+      const restBytes = tableBytes - entityBytes - eventBytes;
+      const extra = [
+        { key: "__orphans", special: "orphans", value: orphanBytes, bytes: orphanBytes, rows: orphans },
+        { key: "__events", special: "events", value: eventBytes, bytes: eventBytes, rows: [] },
+        { key: "__rest", special: "rest", value: restBytes, bytes: restBytes, rows: [] },
+      ].filter((g) => g.value > 0);
+      return [...tiles, ...extra].sort((a, b) => b.value - a.value);
+    }
+
+    /** Open what a tile that is no integration stands for. */
+    _openSpecial(g) {
+      if (g.special === "orphans") this._goTo("entities", { view: "all", orphans: true });
+      else if (g.special === "events") this._openSection("rules", "evret");
+    }
+
+    async _openSection(tab, id) {
+      this._setTab(tab);
+      this._setFold(id, true);
+      await this.updateComplete;
+      this.renderRoot.getElementById?.(`sec-${id}`)?.scrollIntoView({ block: "start" });
     }
 
     _tileName(g) {
+      if (g.special) return this.t(`fill_${g.special}`);
       if (!this._tmLevel) return this._integrationName(g.key);
       return g.device || g.rows[0]?.name || g.key.slice(2);
     }
@@ -1175,7 +1253,7 @@ export const DatabaseSection = (Base) =>
     _renderFill(ent) {
       const t = this.t;
       const tiles = this._fillTiles(ent);
-      if (!tiles.length) return nothing;
+      if (!tiles.length && !this._tmLevel) return nothing;
       const total = tiles.reduce((a, g) => a + g.value, 0) || 1;
       // Tiles under one percent become one quiet "more" tile, so the map has no unreadable slivers.
       const big = tiles.filter((g, i) => i < 14 && g.value / total >= 0.01);
@@ -1187,10 +1265,13 @@ export const DatabaseSection = (Base) =>
       const W = this.narrow ? 360 : 640;
       const H = this.narrow ? 400 : 360;
       const rects = squarify(shown.map((g) => ({ g, v: g.value })), 0, 0, W, H);
-      const selected = this._tmLevel ? tiles.find((g) => g.key === this._tmPick) || tiles[0] : null;
+      const showRest = this._tmPick === "__more";
+      const selected = this._tmLevel && !showRest ? tiles.find((g) => g.key === this._tmPick) || tiles[0] : null;
       const value = (g) => (this._measure === "rows" ? t("fill_rows", { n: number(g.value, this.lang) }) : bytes(g.value, this.lang));
       const pick = (g) => {
-        if (!this._tmLevel) {
+        if (g.more) this._tmPick = "__more";
+        else if (g.special) this._openSpecial(g);
+        else if (!this._tmLevel) {
           this._tmLevel = g.key;
           this._tmPick = undefined;
         } else this._tmPick = g.key;
@@ -1223,10 +1304,16 @@ export const DatabaseSection = (Base) =>
             <svg class="treemap big" viewBox="0 0 ${W} ${H}" role="group" aria-label=${t("treemap_label")}>
               ${rects.map((r, i) => {
                 const box = { x: r.x + 2, y: r.y + 2, w: Math.max(r.w - 4, 0), h: Math.max(r.h - 4, 0) };
-                if (r.g.more) {
-                  const label = `${t("fill_more", { n: r.g.more })}: ${value(r.g)}`;
-                  return svg`<g class="tm more" role="img" aria-label=${label}>
-                    <rect x=${box.x} y=${box.y} width=${box.w} height=${box.h} rx="8"><title>${label}</title></rect></g>`;
+                if (r.g.more || r.g.special) {
+                  // quiet tiles: the small rest (a list beside the map), deleted entities, events, the rest of the file
+                  const label = `${r.g.more ? t("fill_more", { n: r.g.more }) : this._tileName(r.g)}: ${value(r.g)}`;
+                  const action = r.g.more || r.g.special !== "rest";
+                  return action
+                    ? svg`<g class="tm more ${showRest && r.g.more ? "on" : ""}" tabindex="0" role="button" aria-label=${label}
+                        @click=${() => pick(r.g)} @keydown=${(ev) => key(ev, r.g)}>
+                        <rect x=${box.x} y=${box.y} width=${box.w} height=${box.h} rx="8"><title>${label}</title></rect></g>`
+                    : svg`<g class="tm more rest" role="img" aria-label=${label}>
+                        <rect x=${box.x} y=${box.y} width=${box.w} height=${box.h} rx="8"><title>${label}</title></rect></g>`;
                 }
                 const on = selected && r.g.key === selected.key;
                 const label = `${this._tileName(r.g)}: ${value(r.g)} (${percent(r.g.value / total, this.lang)})`;
@@ -1238,17 +1325,26 @@ export const DatabaseSection = (Base) =>
               <g class="tm-text" aria-hidden="true">
                 ${rects.map((r, i) => {
                   if (r.w <= 70 || r.h <= 34) return nothing;
-                  const color = r.g.more ? null : TM_COLORS[i % TM_COLORS.length];
+                  const quiet = r.g.more || r.g.special;
+                  const color = quiet ? null : TM_COLORS[i % TM_COLORS.length];
                   const name = r.g.more ? t("fill_more", { n: r.g.more }) : this._tileName(r.g);
                   return svg`<text x=${r.x + 12} y=${r.y + 24} class="tm-label" fill=${color ? readableOn(color) : "currentColor"}>${this._clip(name, r.w)}</text>
-                    ${r.g.more ? nothing : svg`<text x=${r.x + 12} y=${r.y + r.h - 12} class="tm-sub" fill=${readableOn(color)}>${value(r.g)}</text>`}`;
+                    ${r.g.more ? nothing : svg`<text x=${r.x + 12} y=${r.y + r.h - 12} class="tm-sub" fill=${color ? readableOn(color) : "currentColor"}>${value(r.g)}</text>`}`;
                 })}
               </g>
             </svg>
-            <p class="muted small">${t(this._tmLevel ? "fill_hint_devices" : "fill_hint_integrations", { n: tiles.length })}</p>
+            ${tiles.length
+              ? html`<p class="muted small">${t(this._tmLevel ? "fill_hint_devices" : "fill_hint_integrations", { n: tiles.filter((g) => !g.special).length })}</p>`
+              : html`<p class="muted">${t("fill_level_empty")}</p>`}
           </div>
           <aside class="fill-sheet" aria-live="polite">
-            ${selected ? this._renderDeviceSheet(selected, total) : this._renderFillTop(tiles, total, pick, value)}
+            ${selected
+              ? this._renderDeviceSheet(selected, total)
+              : showRest
+              ? this._renderFillTop(rest.filter((g) => g.special !== "rest"), total, pick, value, t("fill_more_title", { n: rest.length }), rest.length)
+              : tiles.length
+              ? this._renderFillTop(tiles.filter((g) => !g.special), total, pick, value, t(this._tmLevel ? "fill_biggest_devices" : "fill_biggest"))
+              : nothing}
           </aside>
         </div>
       </section>`;
@@ -1260,11 +1356,11 @@ export const DatabaseSection = (Base) =>
     }
 
     /** Before a pick: the biggest integrations as a list, one click to their devices. */
-    _renderFillTop(tiles, total, pick, value) {
+    _renderFillTop(tiles, total, pick, value, title, limit = 6) {
       const t = this.t;
-      return html`<h3>${t("fill_biggest")}</h3>
-        <ol class="fill-top">${tiles.slice(0, 6).map((g) => html`<li>
-          <button class="linklike" @click=${() => pick(g)}>${this._integrationName(g.key)}</button>
+      return html`<h3>${title}</h3>
+        <ol class="fill-top">${tiles.slice(0, limit).map((g) => html`<li>
+          <button class="linklike" @click=${() => pick(g)}>${this._tileName(g)}</button>
           <span class="muted small">${t("group_count", { n: g.rows.length })}</span>
           <span class="spacer"></span><b>${value(g)}</b>
           <div class="bar"><div style="width:${Math.max((g.value / total) * 100, 1)}%"></div></div>

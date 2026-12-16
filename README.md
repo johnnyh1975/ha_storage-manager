@@ -56,7 +56,7 @@ How it compares with Home Assistant's own database view and the other tools, inc
 
 ## Five pages
 
-Storage Manager is a panel in the sidebar with five pages. A status line on every page shows the free space, whether the backups protect, and the last action.
+Storage Manager is a panel in the sidebar with five pages. A status line on every page shows the free space, whether the backups protect, and the last action; a click on the last action opens the **activity**: everything Storage Manager did, with *Undo* wherever it still can (an entry with a living Undo file stays listed however much happened since).
 
 ### Overview: how full is it, and what can go?
 
@@ -206,6 +206,7 @@ If you choose *Don't record* for an entity and your configuration does not use p
 | Files: add-ons, folder explorer | **Overview** |
 | Settings: recorder settings, kinds of sensor, include assistant, statistics by age | **Rules**, folded below the exceptions |
 | Backups: checks and list | **Backups**, with a verdict, the thinning and a timeline |
+| Overview: history with Undo | **Activity**, from the last action in the status line on every page (and *All activity* in the overview) |
 
 The backup rotation in the options now also thins out local copies every night on its own (only with the option on). See the [changelog](https://github.com/johnnyh1975/ha_storage-manager/blob/main/CHANGELOG.md) for every change.
 
@@ -467,7 +468,7 @@ The panel lives in `frontend/src` (Lit, bundled with esbuild): `storage-manager-
 ## Credits
 
 - [HA Housekeeper](https://github.com/bertel2020/HA-Housekeeper) (MIT) inspired the safety chain, the attribute insights, the analysis in steps, several backup checks and the statistics check. The code is written for Storage Manager.
-- [GUI Recorder](https://github.com/ideaalab/gui-recorder) showed that recorder exclusions belong in a UI; Storage Manager can import its settings.
+- [GUI Recorder](https://github.com/martinandersen84/gui-recorder) (first published as ideaalab/gui-recorder) showed that recorder exclusions belong in a UI; Storage Manager can import its settings.
 - Built with the [Home Assistant developer documentation](https://developers.home-assistant.io/).
 
 ## License

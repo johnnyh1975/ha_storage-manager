@@ -43,8 +43,9 @@ export const OverviewSection = (Base) =>
           reclaim: bytes(data.reclaimable.total, this.lang),
           safe: bytes(safe, this.lang),
         });
-      else bannerText = t("low_space_banner_db", { free: bytes(d.free, this.lang) });
+      else bannerText = t(data.database?.analysis_at ? "low_space_banner_db" : "low_space_banner_unknown", { free: bytes(d.free, this.lang) });
       return html`
+        <h1 class="sr-only">${t("tab_overview")}</h1>
         ${this._renderEmergency()}
         ${lowSpace || soonFull
           ? html`<div class="banner"><ha-icon icon="mdi:harddisk-remove"></ha-icon>
@@ -54,7 +55,9 @@ export const OverviewSection = (Base) =>
                     @click=${() => this._previewAndClean(this._safeTargets())}>${t("safe_cleanup")}</button>`
                 : !lowSpace
                 ? html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`
-                : html`<button class="btn" @click=${() => this._setTab("rules")}>${t("tab_rules")}</button>`}
+                : data.database?.analysis_at
+                ? html`<button class="btn" @click=${() => this._setTab("rules")}>${t("tab_rules")}</button>`
+                : html`<button class="btn" ?disabled=${!!this._working || !!data.database?.analysis_running} @click=${() => this._analyze()}>${t("first_run_start")}</button>`}
             </div>`
           : nothing}
         ${this._renderPostDisable()}
@@ -121,7 +124,8 @@ export const OverviewSection = (Base) =>
         add("backups", t("seg_backups"), local, () => this._setTab("backups"));
         // the database file and the local backups live in the config folder
         if (config) add("config", t("seg_config"), Math.max(config - db - local, 0));
-        add("other", t("seg_other"), Math.max(d.used - Math.max(config, db + local), 0));
+        // before the first file scan the config folder is unknown: the rest is not "outside" yet
+        add("other", t(config ? "seg_other" : "seg_unmeasured"), Math.max(d.used - Math.max(config, db + local), 0));
       }
       if (!out.length) add("other", t("used_cap"), d.used);
       out.sort((a, b) => b.bytes - a.bytes);
@@ -256,8 +260,9 @@ export const OverviewSection = (Base) =>
       // the horizon: a little past the latest day the disk is full, at least a month, at most three years
       const ends = [g, gl, gh].filter((x) => x > MIB).map((x) => (free + gain) / x);
       const span = Math.min(Math.max(ends.length ? Math.max(...ends) * 1.1 : 365, 30), 1095);
-      const W = 560;
-      const H = 200;
+      // a phone gets a narrower box, so the labels keep their size instead of shrinking with it
+      const W = this.narrow ? 360 : 560;
+      const H = this.narrow ? 220 : 200;
       const L = 56;
       const T = 10;
       const PW = W - L - 12;
@@ -274,12 +279,13 @@ export const OverviewSection = (Base) =>
       const eHigh = end(free, gh);
       const eLow = end(free, gl);
       const band = [[0, free], eHigh, ...(eHigh[1] === 0 && eLow[1] > 0 ? [[span, 0]] : []), eLow];
-      const ticks = [0, 1, 2, 3].map((i) => (span * i) / 3);
+      const parts = this.narrow ? 2 : 3;
+      const ticks = Array.from({ length: parts + 1 }, (_, i) => (span * i) / parts);
       return html`<svg class="fc-chart" viewBox="0 0 ${W} ${H}" role="img"
         aria-label=${[text.today, text.after].filter(Boolean).join(" ")}>
         ${[0, 0.5, 1].map((f) => svg`<line class="grid" x1=${L} x2=${W - 12} y1=${y(top * f)} y2=${y(top * f)}></line>
           <text class="ax" x=${L - 6} y=${y(top * f) + 4} text-anchor="end">${bytes(top * f, this.lang)}</text>`)}
-        ${ticks.map((day, i) => svg`<text class="ax" x=${x(day)} y=${H - 6} text-anchor=${i === 0 ? "start" : i === 3 ? "end" : "middle"}>${i === 0
+        ${ticks.map((day, i) => svg`<text class="ax" x=${x(day)} y=${H - 6} text-anchor=${i === 0 ? "start" : i === parts ? "end" : "middle"}>${i === 0
           ? t("fc_now")
           : new Date(Date.now() + day * DAY_MS).toLocaleDateString(this.lang, span > 400 ? { year: "numeric" } : { month: "short", year: "numeric" })}</text>`)}
         ${gh !== gl ? svg`<polygon class="band" points=${band.map(pt).join(" ")}></polygon>` : nothing}

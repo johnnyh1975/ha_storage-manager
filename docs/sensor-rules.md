@@ -15,12 +15,19 @@ Storage Manager recommends a shorter history per entity. Since 0.4 it also recog
 
 Since 2.0 there are four ways to give history a shorter life, and the most exact one wins for each entity:
 
-1. the entity's own retention or *Don't record* (from a recommendation, the entity list, the database map or the detail sheet),
+1. the entity's own retention or *Don't record* (from a recommendation, the entity list, the database map or the detail sheet), or *Default, even against rules*, which keeps one entity out of every device and integration rule,
 2. a rule for its **device**,
 3. a rule for its **integration** (both on the database map or under *Rules → Exceptions*; they also reach entities added later),
 4. the global standard of the recorder.
 
-The kinds of sensor below feed the first: they produce recommendations per entity and, if you switch it on, set up new sensors of a kind automatically. Usage protection applies to all four: an entity a dashboard or an automation reads for longer keeps that much. *Rules → How long what stays* shows the standard and every exception on one ladder, and *Why does this retention apply?* explains one entity.
+The kinds of sensor below feed the first: they produce recommendations per entity and, if you switch it on, set up new sensors of a kind automatically.
+
+Usage protection is not the same on every level:
+
+- Recommendations and the automatic setup never go below what a dashboard, an automation, a history helper (statistics, history stats, filter) or the Energy dashboard needs.
+- An entity's own retention: in the panel a tier shorter than what a dashboard shows is offered locked. The action `storage_manager.set_retention` does what you tell it.
+- A device or integration rule leaves an entity that something reads for longer at the standard, and also every entity whose use cannot be read. The panel names them.
+- The global standard is Home Assistant's own setting and applies to everything. *Rules → How long what stays* shows the standard and every exception on one ladder, and *Why does this retention apply?* explains one entity.
 
 ## Rules
 
