@@ -214,3 +214,13 @@ def test_a_file_to_review_written_after_the_scan_stays(tmp_path: Path) -> None:
     assert files._delete_paths(str(tmp_path), hog, scan["scanned_at"]) == 50  # noqa: SLF001
     assert not seen.exists()
     assert later.exists()
+
+
+def test_a_file_to_review_that_vanished_is_skipped(tmp_path: Path) -> None:
+    """Gone between the match and the check: nothing to delete, no error."""
+    from unittest.mock import patch  # noqa: PLC0415
+
+    (tmp_path / "home-assistant_v2.db.corrupt.2026").write_bytes(b"c" * 50)
+    hog = files.HOGS_BY_KEY["corrupt_databases"]
+    with patch.object(Path, "lstat", side_effect=FileNotFoundError):
+        assert files._delete_paths(str(tmp_path), hog, 10**12) == 0  # noqa: SLF001
