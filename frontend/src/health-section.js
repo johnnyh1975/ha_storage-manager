@@ -152,7 +152,9 @@ export const HealthSection = (Base) =>
             detail: blocked.detail || "",
             need: bytes(Number(blocked.detail) || 0, this.lang),
           })}</p>
-          ${blocked.detail && blocked.reason !== "no_space" ? html`<p class="muted small"><code>${blocked.detail}</code></p>` : nothing}
+          ${blocked.detail && blocked.reason !== "no_space"
+            ? html`<details class="muted small"><summary>${t("tech_detail")}</summary><code>${blocked.detail}</code></details>`
+            : nothing}
           ${backupProblem ? html`<p class="muted small">${t("blocked_without_backup_hint")}</p>` : nothing}`,
         confirm: t("continue_without_backup"),
         danger: true,
@@ -192,7 +194,8 @@ export const HealthSection = (Base) =>
                   <span class="muted small">${w.before === null || w.before === undefined
                     ? t("writer_new", { now: number(w.per_day, this.lang) })
                     : t("writer_rate", { before: number(w.before, this.lang), now: number(w.per_day, this.lang) })}</span></span>
-                  <button class="btn" @click=${() => this._openDetail?.(w.entity_id)}>${t("writer_handle")}</button></li>`
+                  <button class="btn" aria-label=${t("action_for", { action: t("writer_handle"), what: this._rowById?.(w.entity_id)?.name || w.entity_id })}
+                    @click=${() => this._openDetail?.(w.entity_id)}>${t("writer_handle")}</button></li>`
               )}</ul>`
             : nothing}
         </div>
@@ -221,7 +224,8 @@ export const HealthSection = (Base) =>
         ? html`<ul class="group-members stat-issues">${items.map((item) => html`<li><span>${this._rowById?.(item.statistic_id)?.name || item.statistic_id}
               <span class="muted small">${this._statIssueText(item)}${item.type === "no_state" && item.orphan ? ` ${t("move_orphan")}` : ""}</span></span>
               ${item.type === "no_state" && item.orphan
-                ? html`<button class="btn" @click=${() => this._askMoveStatistic(item.statistic_id)}>${t("stat_move")}</button>`
+                ? html`<button class="btn" aria-label=${t("action_for", { action: t("stat_move"), what: item.statistic_id })}
+                    @click=${() => this._askMoveStatistic(item.statistic_id)}>${t("stat_move")}</button>`
                 : nothing}</li>`)}</ul>
             ${values.more ? html`<p class="muted small">${t("stat_more", { count: number(values.more, this.lang) })}</p>` : nothing}`
         : nothing}${lines}`;

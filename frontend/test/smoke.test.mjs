@@ -270,6 +270,55 @@ describe("what a cleanup could not do", () => {
       assert.match(toast, /Nicht alles ging: something odd/);
       assert.match(toast, /Home Assistant löscht noch: 7 Einträge übrig/);
       assert.doesNotMatch(toast, /backup rotation skipped/);
+      // the card that stays after the toast: stopped early, the reasons in the panel's words,
+      // and no backup claimed that was never made
+      await tab(page, panel, "cleanup");
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._clean(["files", "orphans"]));
+      const card = panel.locator("section.card.run");
+      await card.waitFor();
+      assert.match(await card.locator("h2").textContent(), /Vorzeitig angehalten/);
+      assert.ok(await card.evaluate((el) => el.classList.contains("blocked")), "not shown as done");
+      const text = await card.textContent();
+      assert.match(text, /Angehalten: zu wenig freier Platz/);
+      assert.doesNotMatch(text, /stopped: too little/);
+      assert.match(text, /Prüfungen, ohne Backup/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("a confirmation on a phone", () => {
+  test("opens at its top, with the list of what goes in view", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "cleanup");
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._previewAndClean(["files", "orphans", "statistics"]));
+      await panel.locator(".dialog label.typed input").waitFor();
+      await page.waitForTimeout(200);
+      const top = await page.evaluate(() => document.querySelector("storage-manager-panel").shadowRoot.querySelector(".dialog").scrollTop);
+      assert.equal(top, 0, "not scrolled down to the number field");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("backups that may be the only copy", () => {
+  test("are not called copies that exist elsewhere when that option is off", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&manybackups=1&rotation=1");
+    try {
+      await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        p._overview = { ...p._overview, options: { ...p._overview.options, require_offsite: false } };
+      });
+      await tab(page, panel, "cleanup");
+      const item = panel.locator("li.cl-item", { hasText: "Older local backups" });
+      const text = await item.textContent();
+      assert.match(text, /may be the only copy/);
+      assert.doesNotMatch(text, /also exist elsewhere/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -1184,7 +1233,7 @@ describe("statistics lead to actions (1.9)", () => {
       await page.evaluate(() => (window.__noBackupAgents = false));
       // rotation is off: the button turns it on instead of a locked red one
       assert.equal(await panel.locator(".bk-thin .btn", { hasText: "Thin out now" }).count(), 0);
-      await panel.locator(".bk-thin .btn", { hasText: "Turn on in the options" }).click();
+      await panel.locator(".bk-thin .btn", { hasText: "Rotate local backups" }).click();
       assert.match(page.url(), /\/config\/integrations\/integration\/storage_manager$/);
       assert.deepEqual(errors, []);
     } finally {

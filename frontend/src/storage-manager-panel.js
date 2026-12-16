@@ -353,9 +353,13 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       if (!was) this._returnFocus = this._returnFocus || this.renderRoot.activeElement;
       // a component renders after the panel: wait for it before moving the focus
       const parts = [...this.renderRoot.querySelectorAll("sm-dialog, sm-detail-sheet")];
-      Promise.all(parts.map((p) => p.updateComplete)).then(() =>
-        this.renderRoot.querySelector(selector)?.focus()
-      );
+      Promise.all(parts.map((p) => p.updateComplete)).then(() => {
+        // on a phone the field to type in sits at the bottom: focusing it must not
+        // scroll the title and the list of what goes out of view
+        this.renderRoot.querySelector(selector)?.focus({ preventScroll: true });
+        const box = this.renderRoot.querySelector(".dialog, .sheet");
+        if (box) box.scrollTop = 0;
+      });
     } else if (!now && was) {
       const back = this._returnFocus;
       this._returnFocus = undefined;
@@ -958,7 +962,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       typed: count >= TYPED_FROM ? count : undefined,
       confirm: t("apply"),
       danger: !!preview.entities,
-      action: () => this._sendApply({ retention, excluded, purge_now: true }),
+      // only what this dialog named is purged at once
+      action: () => this._sendApply({ retention, excluded, purge_now: true, expect: preview.entity_ids || [] }),
     };
   }
   async _sendApply(payload) {

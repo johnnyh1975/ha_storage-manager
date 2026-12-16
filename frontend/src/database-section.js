@@ -567,6 +567,7 @@ export const DatabaseSection = (Base) =>
             </div>
             <div class="num">${bytes(sum, this.lang)}</div>
             <div><button class="btn" ?disabled=${busy || blocked}
+              aria-label=${t("action_for", { action: t(g.kind === "noise" || g.kind === "time" ? "unused_switch_off" : "unused_delete"), what: t(`unused_${g.kind}`, { n: g.items.length }) })}
               @click=${() => this._previewAndClean(["unused_statistics"], { statistic_ids: g.items.map((i) => i.statistic_id) })}>
               ${t(g.kind === "noise" || g.kind === "time" ? "unused_switch_off" : "unused_delete")}</button></div>
           </div>`;
@@ -628,7 +629,8 @@ export const DatabaseSection = (Base) =>
               ${e.logbook ? html` <span class="tag">${t("events_logbook")}</span>` : nothing}</div>
             <div class="num">${number(e.rows, this.lang)}${e.est_bytes ? html`<br /><span class="muted small">${bytes(e.est_bytes, this.lang)}</span>` : nothing}</div>
             <div>${e.deletable
-              ? html`<button class="btn" ?disabled=${busy} @click=${() => this._previewAndClean(["events"], { event_types: [e.event_type] })}>${t("events_delete")}</button>`
+              ? html`<button class="btn" ?disabled=${busy} aria-label=${t("action_for", { action: t("events_delete"), what: e.event_type })}
+                  @click=${() => this._previewAndClean(["events"], { event_types: [e.event_type] })}>${t("events_delete")}</button>`
               : nothing}</div>
           </div>`
         )}

@@ -77,14 +77,20 @@ export const CleanupSection = (Base) =>
         return i < at ? "done" : i === at ? "stopped" : "not";
       };
       const r = run.result;
+      // "done" with a step that stopped (too little space on the emergency path): not all done
+      const cut = run.state === "done" && (r?.errors || []).some((e) => String(e).startsWith("stopped"));
+      // nothing saved first (the emergency path, "continue without a backup", the options off)
+      const unsaved = run.state !== "running" && r && !r.undo && !r.backup;
       const title = run.state === "running"
         ? t("run_title")
+        : cut
+        ? t("run_cut", { bytes: bytes(r?.freed || 0, this.lang) })
         : run.state === "done"
         ? (r?.freed > 0 ? t("done_freed", { bytes: bytes(r.freed, this.lang) }) : t("done"))
         : run.state === "blocked"
         ? t("run_blocked")
         : t("run_failed");
-      return html`<section class="card run ${run.state}" aria-labelledby="run-title">
+      return html`<section class="card run ${cut ? "blocked" : run.state}" aria-labelledby="run-title">
         <div class="row">
           ${run.state === "running" ? html`<span class="spinner"></span>` : nothing}
           <h2 id="run-title" style="margin:0">${title}</h2>
@@ -98,12 +104,14 @@ export const CleanupSection = (Base) =>
           ${steps.map((s) => {
             const st = state(s);
             return html`<li class=${st}><span class="mark" aria-hidden="true">${st === "done" ? "✓" : st === "now" ? "●" : st === "stopped" ? "✕" : "○"}</span>
-              <span>${t(`run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}
+              <span>${t(s.key === "safety" && unsaved ? "run_step_checks" : `run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}
               <span class="sr-only">${t(`run_state_${st}`)}</span></span></li>`;
           })}
         </ol>
         ${run.state === "failed" ? html`<p class="small warn-text" style="margin:0">${run.error}</p>` : nothing}
-        ${run.state === "done" && r?.errors?.length ? html`<p class="small warn-text" style="margin:0">${r.errors.join("; ")}</p>` : nothing}
+        ${run.state === "done" && r?.errors?.length
+          ? html`<p class="small warn-text" style="margin:0">${r.errors.map((e) => this._cleanErrorText(e)).join(" ")}</p>`
+          : nothing}
       </section>`;
     }
 
@@ -115,7 +123,9 @@ export const CleanupSection = (Base) =>
         share: r.share ? percent(r.share, this.lang) : "",
         sources: (r.sources || []).map((s) => (s === "default" ? t("debug_default") : this._integrationName(s))).join(", "),
       };
-      return { title: t(`rec_${r.id}`, vars), desc: t(`rec_${r.id}_desc`, vars) };
+      // with "only delete if stored elsewhere" off, some may be the only copy
+      const key = r.id === "backups" && this._overview?.options?.require_offsite === false ? "rec_backups_any_desc" : `rec_${r.id}_desc`;
+      return { title: t(`rec_${r.id}`, vars), desc: t(key, vars) };
     }
 
     /** Whether the database's last integrity check found errors: then nothing goes from it, and no backup. */

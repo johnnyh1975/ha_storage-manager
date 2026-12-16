@@ -175,7 +175,7 @@ export const BackupsSection = (Base) =>
                 : nothing}`
           : nothing}
         <div class="row">
-          <button class="btn" @click=${() => this._navigate(`/config/integrations/integration/${DOMAIN}`)}>${t(on ? "bk_thin_change" : "bk_rotation_enable")}</button>
+          <button class="btn wrap" @click=${() => this._navigate(`/config/integrations/integration/${DOMAIN}`)}>${t(on ? "bk_thin_change" : "bk_rotation_enable")}</button>
           ${on && summary.deletable_count
             ? html`<button class="btn" ?disabled=${!!this._working || damaged} @click=${() => this._previewAndClean(["backups"])}>${t("bk_apply")}</button>`
             : nothing}

@@ -668,6 +668,8 @@ export const styles = css`
     table.responsive.noselect td.c-size { grid-column: 1 / 3; }
   }
   /* centred without a transform: a shrink-to-fit box with left 50% gets only half the screen */
+  /* a button that names an option: its label wraps on a phone */
+  .btn.wrap { white-space: normal; text-align: start; max-width: 100%; height: auto; }
   .scroll-list { max-height: 40vh; overflow: auto; padding-left: 20px; }
   .draftbar {
     position: fixed;
