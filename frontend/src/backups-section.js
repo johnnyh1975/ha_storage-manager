@@ -40,8 +40,9 @@ export const BackupsSection = (Base) =>
       const now = Date.now();
       const ages = plan.map((b) => Math.max(now - Date.parse(b.date), 0) / 86400000);
       const span = Math.max(7, ...ages);
-      const W = 640;
-      const L = 96;
+      // a wider box on a wide screen keeps the labels at their size instead of scaling them up
+      const W = this.narrow ? 360 : 960;
+      const L = this.narrow ? 84 : 110;
       const R = 16;
       const x = (age) => W - R - Math.sqrt(age / span) * (W - L - R);
       const lanes = { keep: 34, go: 84 };

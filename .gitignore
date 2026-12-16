@@ -16,3 +16,6 @@ coverage.xml
 # operating system files
 .DS_Store
 Thumbs.db
+
+# temporary scripts (screenshots, debugging)
+*.tmp.mjs

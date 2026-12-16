@@ -457,15 +457,15 @@ export const styles = css`
   .card.bk-list .plan { flex: 0 1 200px; }
   .card.bk-timeline h2 { margin: 0 0 8px; }
   .bk-timeline svg { width: 100%; height: auto; display: block; color: var(--primary-text-color); }
-  .bk-timeline .lane { fill: var(--secondary-text-color); font-size: 12px; }
-  .bk-timeline .ax { fill: var(--secondary-text-color); font-size: 11px; }
+  .bk-timeline .lane { fill: var(--secondary-text-color, #727272); font-size: 12px; }
+  .bk-timeline .ax { fill: var(--secondary-text-color, #727272); font-size: 11px; }
   .bk-timeline .axis, .bk-timeline .tick { stroke: currentColor; opacity: 0.15; }
   .bk-timeline .dot { cursor: pointer; }
-  ul.bk-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; gap: 6px 16px; flex-wrap: wrap; color: var(--secondary-text-color); }
+  ul.bk-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; gap: 6px 16px; flex-wrap: wrap; color: var(--secondary-text-color, #727272); }
   ul.bk-legend li { display: inline-flex; align-items: center; gap: 6px; }
   ul.bk-legend .key { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-  ul.bk-legend .key.filled { background: var(--secondary-text-color); }
-  ul.bk-legend .key.hollow { border: 2px solid var(--secondary-text-color); box-sizing: border-box; }
+  ul.bk-legend .key.filled { background: var(--secondary-text-color, #727272); }
+  ul.bk-legend .key.hollow { border: 2px solid var(--secondary-text-color, #727272); box-sizing: border-box; }
   .card.bk-list li.picked { box-shadow: inset 3px 0 0 var(--primary-color); padding-left: 8px; }
   svg.folder-map { width: 100%; height: auto; display: block; margin: 8px 0 12px; color: var(--secondary-text-color); }
   svg.folder-map .tm[role="button"] { cursor: pointer; }
@@ -516,15 +516,15 @@ export const styles = css`
   .cl-summary dl > .total dt { color: var(--primary-text-color); }
   .cl-disk { display: flex; flex-direction: column; gap: 6px; }
   .cl-diskbar { display: flex; height: 18px; border-radius: 4px; overflow: hidden; gap: 1px; }
-  .cl-diskbar .used { background: var(--secondary-text-color); opacity: 0.55; }
+  .cl-diskbar .used { background: var(--secondary-text-color, #727272); opacity: 0.55; }
   .cl-diskbar .gain { background: var(--success-color, #43a047); }
-  .cl-diskbar .free { border: 1px dashed var(--secondary-text-color); box-sizing: border-box; border-radius: 0 4px 4px 0; flex: 1 1 auto; }
-  .cl-disk-legend { display: flex; flex-direction: column; gap: 2px; color: var(--secondary-text-color); }
+  .cl-diskbar .free { border: 1px dashed var(--secondary-text-color, #727272); box-sizing: border-box; border-radius: 0 4px 4px 0; flex: 1 1 auto; }
+  .cl-disk-legend { display: flex; flex-direction: column; gap: 2px; color: var(--secondary-text-color, #727272); }
   .cl-disk-legend span { display: inline-flex; align-items: center; gap: 6px; }
   .cl-disk-legend .key { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-  .cl-disk-legend .key.used { background: var(--secondary-text-color); opacity: 0.55; }
+  .cl-disk-legend .key.used { background: var(--secondary-text-color, #727272); opacity: 0.55; }
   .cl-disk-legend .key.gain { background: var(--success-color, #43a047); }
-  .cl-disk-legend .key.free { border: 1px dashed var(--secondary-text-color); box-sizing: border-box; }
+  .cl-disk-legend .key.free { border: 1px dashed var(--secondary-text-color, #727272); box-sizing: border-box; }
   .cl-bar-fixed { position: sticky; bottom: 12px; z-index: 6; display: flex; align-items: center; gap: 12px; margin-top: 16px;
     padding: 10px 12px 10px 20px; border-radius: 28px; background: var(--card-background-color, #fff); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); }
   .cl-bar-fixed .txt { flex: 1; }

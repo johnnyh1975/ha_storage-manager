@@ -11,9 +11,20 @@ Storage Manager recommends a shorter history per entity. Since 0.4 it also recog
 - **Throttling at the source beats any retention.** ESPHome can send an average every minute (`throttle_average`) or periodic values plus large changes (`or: throttle + delta`); the recorder itself cannot filter values. ([example 1](https://community.home-assistant.io/t/esp-sensor-data-update/997508), [example 2](https://community.home-assistant.io/t/how-to-esphome-time-of-flight-sensor-reporting-every-5s-and-i-want-to-eliminate-small-variations-in-the-reported-value-yet-respond-to-a-large-change-on-next-update/598987), [recorder](https://community.home-assistant.io/t/reduce-recorded-amount-of-data-of-shelly-devices/994711))
 - **Home Assistant already leaves out some attributes**: sun position, release notes of updates, the play position of media players, access tokens of cameras and images (checked in the 2026.10 source). Weather entities no longer carry the forecast in their state. No rule is needed for these.
 
+## How the kinds relate to the other rules
+
+Since 2.0 there are four ways to give history a shorter life, and the most exact one wins for each entity:
+
+1. the entity's own retention or *Don't record* (from a recommendation, the entity list, the database map or the detail sheet),
+2. a rule for its **device**,
+3. a rule for its **integration** (both on the database map or under *Rules → Exceptions*; they also reach entities added later),
+4. the global standard of the recorder.
+
+The kinds of sensor below feed the first: they produce recommendations per entity and, if you switch it on, set up new sensors of a kind automatically. Usage protection applies to all four: an entity a dashboard or an automation reads for longer keeps that much. *Rules → How long what stays* shows the standard and every exception on one ladder, and *Why does this retention apply?* explains one entity.
+
 ## Rules
 
-Since 0.5 every kind can be set to another tier or switched off under *Settings → Rules by kind of sensor* (in 0.5 and 0.6 it was in the database view). The rules only change the recommendations; nothing is applied until it is accepted and applied. Power and energy meters cannot be set to "don't record" because that would drop their statistics; for other kinds, entities with statistics keep 1 day instead.
+Every kind can be set to another tier or switched off under *Rules → Rules by kind of sensor* (folded at the bottom of the Rules page; before 2.0 it was in the Settings tab). The rules only change the recommendations; nothing is applied until it is accepted under *Rules → Recommendations* and applied. Power and energy meters cannot be set to "don't record" because that would drop their statistics; for other kinds, entities with statistics keep 1 day instead.
 
 Since 0.6 each kind has a switch *Set up new sensors of this kind automatically*. It applies only to entities created in the entity registry after the switch was turned on:
 

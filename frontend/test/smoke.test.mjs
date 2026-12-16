@@ -1807,6 +1807,10 @@ describe("2.0: backups on a timeline", () => {
       await svgEl.waitFor();
       assert.match(await svgEl.getAttribute("aria-label"), /Backups: 19\. Staying: 16, going locally: 3\./);
       assert.equal(await svgEl.locator("circle.dot").count(), 19);
+      // a box as wide as the screen: the labels keep their size on a desktop
+      assert.match(await svgEl.getAttribute("viewBox"), /^0 0 960 /);
+      const keys = await panel.locator("ul.bk-legend .key").evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor + getComputedStyle(e).borderTopColor));
+      assert.ok(keys.every((k) => k !== "rgba(0, 0, 0, 0)rgb(0, 0, 0)"), "every legend key is drawn");
       // hollow = only here
       const hollow = await svgEl.locator("circle.dot").evaluateAll((els) => els.filter((e) => e.getAttribute("fill").startsWith("var(--card")).length);
       assert.equal(hollow, 2);
@@ -2022,6 +2026,22 @@ describe("2.0: the statistics check and a statistic to its successor", () => {
       assert.equal(moves.length, 1);
       assert.equal(moves[0].target, "sensor.energy_meter_new");
       assert.match(await panel.locator(".toast").textContent(), /Statistic moved to sensor.energy_meter_new/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: the cleanup summary's disk bar", () => {
+  test("used, freed and free are drawn, also where the theme sets no secondary colour", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "cleanup");
+      const used = panel.locator(".cl-diskbar .used");
+      await used.waitFor();
+      assert.notEqual(await used.evaluate((e) => getComputedStyle(e).backgroundColor), "rgba(0, 0, 0, 0)");
+      assert.notEqual(await panel.locator(".cl-disk-legend .key.used").evaluate((e) => getComputedStyle(e).backgroundColor), "rgba(0, 0, 0, 0)");
       assert.deepEqual(errors, []);
     } finally {
       await close();
