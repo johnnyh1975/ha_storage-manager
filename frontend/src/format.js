@@ -22,6 +22,24 @@ export function setTimeSettings(locale, config) {
 }
 const missing = (value) => value === null || value === undefined || Number.isNaN(value);
 
+// whether times are written with AM/PM (the profile's choice, else the language's)
+export function uses12h(lang = "en") {
+  return !!new Intl.DateTimeFormat(lang, { hour: "numeric", hour12 }).resolvedOptions().hour12;
+}
+
+// an hour of the day as the person reads times: "07:00" or "7:00 AM"
+export function hourClock(hour, lang = "en") {
+  const at = new Date(Date.UTC(2000, 0, 1, hour));
+  return new Intl.DateTimeFormat(lang, { hour: uses12h(lang) ? "numeric" : "2-digit", minute: "2-digit", hour12, timeZone: "UTC" }).format(at);
+}
+
+// a moment as weekday, day and hour, in the time zone of every other time shown
+export function dayHour(ts, lang = "en") {
+  return new Intl.DateTimeFormat(lang, {
+    weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12, timeZone,
+  }).format(new Date(ts * 1000));
+}
+
 // "YYYY-MM-DDTHH:MM" of a moment, in the time zone the panel shows times in
 // (a datetime-local field has no zone of its own)
 export function wallClock(ts) {

@@ -157,9 +157,11 @@ export const BackupsSection = (Base) =>
       const on = !!summary.rotation_enabled;
       const last = on ? this._lastThinning() : null;
       const damaged = this._dbDamaged?.();
+      // one state: what actually happens tonight
+      const state = !on ? "off" : summary.thinning_paused ? "paused" : damaged ? "held" : o.nightly_run === false ? "cleanup" : "on";
       return html`<section class="card bk-thin" aria-labelledby="bk-thin">
         <div class="row"><h2 id="bk-thin" style="margin:0">${t("bk_thin_title")}</h2><span class="spacer"></span>
-          <span class="tag ${on ? "ok" : ""}">${t(on ? "bk_thin_state_on" : "bk_thin_state_off")}</span></div>
+          <span class="tag ${state === "on" ? "ok" : state === "off" ? "" : "warn"}">${t(`bk_thin_state_${state}`)}</span></div>
         <p>${on ? t("bk_thin_on", { d: o.keep_daily, w: o.keep_weekly, m: o.keep_monthly }) : t("bk_thin_off")}</p>
         ${on
           ? html`<p class="muted small">${t("bk_thin_note")}${o.require_offsite ? ` ${t("bk_thin_offsite")}` : ""}</p>

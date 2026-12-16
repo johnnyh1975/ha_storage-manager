@@ -196,6 +196,49 @@ describe("the draft bar on a phone", () => {
   });
 });
 
+describe("buttons and fields that repeat", () => {
+  test("are named by what they act on", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const names = await panel.locator(".rec button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim()));
+      assert.ok(names.length > 1);
+      assert.equal(new Set(names).size, names.length, `every next step has its own button names: ${names}`);
+      await tab(page, panel, "database");
+      const selects = await panel.locator("table select").evaluateAll((els) => els.slice(0, 5).map((el) => el.getAttribute("aria-label")));
+      assert.ok(selects.length > 1);
+      assert.equal(new Set(selects).size, selects.length, `each row's retention has its own name: ${selects}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("making the database file smaller", () => {
+  test("says nothing is deleted and asks in plain words", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&repack=1");
+    try {
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._previewAndClean(["repack"]));
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      const text = await dialog.textContent();
+      assert.match(text, /Nothing is deleted/);
+      assert.doesNotMatch(text, /will be removed/);
+      const confirm = dialog.locator(".actions .btn.primary");
+      assert.doesNotMatch(await confirm.getAttribute("class"), /danger/);
+      assert.match(await confirm.textContent(), /smaller/i);
+      await dialog.locator("input[type=checkbox]").uncheck();
+      await confirm.click();
+      await page.waitForTimeout(200);
+      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/clean")).pop());
+      assert.equal(call.convert, false, "the choice is sent");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("what a cleanup could not do", () => {
   test("is said in the panel's words", async () => {
     const { page, panel, errors, close } = await open("de", "desktop", "&cleanerrors=1");
@@ -359,7 +402,8 @@ for (const lang of ["en", "de"]) {
           const hours = panel.locator(".sheet .spark.hours");
           assert.equal(await hours.locator("div").count(), 24, "rows by time of day: 24 bars");
           assert.equal(await hours.locator("div.today").count(), 1, "the busiest hour stands out");
-          assert.ok((await hours.getAttribute("aria-label")).includes("07:00"), "the busiest hour is named");
+          // 24 or 12 hours, as the language (or the profile) writes times
+          assert.match(await hours.getAttribute("aria-label"), /07:00|7:00\sAM/, "the busiest hour is named");
           await noOverflow(page, "detail");
           await panel.locator("details.inspector > summary").click();
           await panel.locator(".raw-row").first().waitFor();
@@ -1285,7 +1329,7 @@ describe("the last gaps and the smaller points (1.10)", () => {
       await panel.locator('.facets select[aria-label="Retention"]').selectOption("drop");
       assert.equal(await rows.count(), 1, "the one kept for the last hour");
       // a changed retention in the draft does not make the row disappear
-      await rows.first().locator('select[aria-label="Retention"]').selectOption("3");
+      await rows.first().locator('select[aria-label^="Retention for"]').selectOption("3");
       await page.waitForTimeout(100);
       assert.equal(await rows.count(), 1);
       assert.deepEqual(errors, []);
@@ -1817,6 +1861,45 @@ describe("2.0: Backups", () => {
   });
 });
 
+describe("cleanup with almost no space left", () => {
+  test("waits only with the database steps: files and caches can go", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&emergency=1");
+    try {
+      await tab(page, panel, "cleanup");
+      await panel.locator(".banner.error").waitFor();
+      const state = await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        return (p._overview.recommendations || [])
+          .filter((r) => r.action === "clean" && r.targets?.length)
+          .map((r) => ({ targets: r.targets, lock: p._cleanLock(r) }));
+      });
+      const files = state.find((r) => r.targets.every((x) => x === "files"));
+      const orphans = state.find((r) => r.targets.includes("orphans"));
+      assert.ok(files && orphans, JSON.stringify(state));
+      assert.equal(files.lock, null, "files need no backup first");
+      assert.equal(orphans.lock, "emergency");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("the nightly thinning after an update from 1.x", () => {
+  test("shows one state: waiting for the yes, not on", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&rotation=1&paused=1");
+    try {
+      await tab(page, panel, "backups");
+      const card = panel.locator(".bk-thin");
+      assert.equal(await card.locator(".tag").textContent(), "waits for your yes");
+      assert.match(await card.textContent(), /Settings → Repairs/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("2.0: a cleanup run, step by step", () => {
   // the backend reports its step; the subscription tells the panel to reload
   const step = (page, busy) => page.evaluate((b) => {
@@ -2231,8 +2314,10 @@ describe("2.0: when is data written", () => {
       assert.equal(await heat.locator("rect").count(), 7 * 24);
       assert.equal(await heat.locator("rect.heat-none").count(), 13);
       assert.equal(await heat.locator("rect.peak").count(), 1);
-      assert.match(await heat.locator("svg").getAttribute("aria-label"), /Most at .*14:00/);
       const peak = await page.evaluate(() => window.__fixtures.write_heatmap.peak.start);
+      // named in the time zone of every other time in the panel (here the browser's)
+      const clock = await page.evaluate((ts) => new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(new Date(ts * 1000)), peak);
+      assert.ok((await heat.locator("svg").getAttribute("aria-label")).includes(`Most at Sat, Dec 12, ${clock}`), clock);
       await heat.locator("button", { hasText: "Who wrote in the busiest hour?" }).click();
       await page.waitForTimeout(200);
       let asked = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/writers").pop());

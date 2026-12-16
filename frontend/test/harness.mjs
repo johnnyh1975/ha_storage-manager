@@ -47,6 +47,14 @@ if (params.get("fresh")) {
   for (const root of fixtures.folder_roots?.roots || []) if (root.scanned_at) root.scanned_at += shift;
 }
 if (params.get("unlocked")) fixtures.overview.data.recorder.locked_settings = {};
+if (params.get("repack")) {
+  // only making the file smaller: nothing is deleted
+  fixtures.preview = {
+    repack: { bytes: 5000000, plan: { ...fixtures.overview.data.database.repack, can_convert: true, method: "vacuum" } },
+    safety: fixtures.preview.safety,
+    total: 5000000,
+  };
+}
 if (params.get("keep365")) {
   // a year kept, purge switched off: emptying or switching on deletes
   fixtures.overview.data.recorder.effective_settings.purge_keep_days = 365;
@@ -223,6 +231,7 @@ if (params.get("manybackups")) {
   fixtures.health.backups.status = "ok";
 }
 // the backup rotation is on and the nightly run thinned the backups out
+if (params.get("paused")) fixtures.overview.data.backups.thinning_paused = true;
 if (params.get("rotation")) {
   const o = fixtures.overview;
   o.options.backup_rotation = true;

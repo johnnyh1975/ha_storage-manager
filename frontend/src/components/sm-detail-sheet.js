@@ -12,7 +12,7 @@
 // go through the panel's methods.
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
-import { bytes, number, percent, relativeTime, dateTime } from "../format.js";
+import { bytes, number, percent, relativeTime, dateTime, hourClock } from "../format.js";
 import { rate, inactiveName } from "../util.js";
 import { TIER_DAYS } from "../database-section.js";
 import { LightElement } from "./light-element.js";
@@ -63,7 +63,7 @@ export class SmDetailSheet extends LightElement {
     const total = hourly.reduce((a, v) => a + v, 0);
     if (!total) return nothing;
     const max = Math.max(...hourly, 1);
-    const label = (h) => `${String(h).padStart(2, "0")}:00`;
+    const label = (h) => hourClock(h, this.lang);
     const busiest = d.busiest_hour;
     const summary = busiest != null
       ? t("detail_busiest", { from: label(busiest), to: label((busiest + 1) % 24), share: percent(d.busiest_share, this.lang) })

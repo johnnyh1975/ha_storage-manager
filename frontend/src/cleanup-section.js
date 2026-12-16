@@ -125,7 +125,9 @@ export const CleanupSection = (Base) =>
 
     /** Why a step cannot be chosen now, or null. */
     _cleanLock(r) {
-      if (this._emergency?.active) return "emergency";
+      // without space for the backup first only the database steps wait:
+      // files, caches and backups need no backup and free space at once
+      if (this._emergency?.active && r.targets.some((x) => !FOR_GOOD.has(x))) return "emergency";
       if (this._dbDamaged() && r.targets.some((x) => COMES_BACK.has(x) || x === "backups" || x === "repack")) return "damaged";
       return null;
     }

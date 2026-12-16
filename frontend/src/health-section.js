@@ -81,7 +81,7 @@ export const HealthSection = (Base) =>
       const t = this.t;
       const share = Math.round((p.share || 0) * 100);
       return html`<div class="progress-row">
-        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${share}>
+        <div class="progress" role="progressbar" aria-label=${t("db_analysis_running")} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${share}>
           <div style="width:${share}%"></div>
         </div>
         <span class="muted small">${t(`phase_${p.phase}`)} · ${share} %</span>
@@ -426,7 +426,8 @@ export const HealthSection = (Base) =>
       if (check.key === "writers" && check.status === "warning")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${this._ackWriters}>${t("writers_ack")}</button>`;
       if (check.key === "statistics" && check.status === "warning")
-        return html`<button class="btn" @click=${() => this._navigate("/developer-tools/statistics")}>${t("open")}</button>`;
+        return html`<button class="btn" aria-label=${t("action_for", { action: t("open"), what: t(`check_${check.key}`) })}
+          @click=${() => this._navigate("/developer-tools/statistics")}>${t("open")}</button>`;
       if (check.key === "growth" && check.status === "warning")
         return html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`;
       // the hint names a restart as the remedy

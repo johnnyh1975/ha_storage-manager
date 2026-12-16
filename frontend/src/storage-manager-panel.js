@@ -739,6 +739,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         if (p.items.some((e) => e.logbook)) items.push(this.t("events_logbook_note"));
       }
     }
+    const repackOnly = targets.length === 1 && targets[0] === "repack";
     const plan = preview.repack?.plan;
     const canConvert = !!plan?.can_convert;
     this._repackConvert = true;
@@ -752,7 +753,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     this._dialog = {
       title: this.t("confirm_title"),
       typed: entities >= TYPED_FROM ? entities : 0,
-      body: () => html`<p>${this.t("confirm_cleanup")}</p>
+      body: () => html`<p>${this.t(repackOnly ? "confirm_repack_only" : "confirm_cleanup")}</p>
         <ul>${items.map((i) => html`<li>${i}</li>`)}</ul>
         ${preview.total ? html`<p><b>${this.t("confirm_total", { bytes: bytes(preview.total, this.lang) })}</b></p>` : nothing}
         ${this._safetyItems(preview.safety)}
@@ -761,8 +762,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
               @change=${(e) => (this._repackConvert = e.target.checked)} />
               <span>${this.t("repack_convert")}<br /><span class="muted small">${this.t("repack_convert_hint")}</span></span></label>`
           : nothing}`,
-      confirm: this.t("free_now"),
-      danger: true,
+      // only making the file smaller deletes nothing: not the red button
+      confirm: this.t(repackOnly ? "rec_repack" : "free_now"),
+      danger: !repackOnly,
       disabled: blockedSpace,
       action: () =>
         this._clean(targets, {
@@ -1201,7 +1203,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         <p><b>${t("emergency_confirm_no_backup")}</b></p>`,
       confirm: t("emergency_step2_confirm"),
       danger: true,
-      typed: n,
+      // typing "1" adds nothing to a single item
+      typed: n > 1 ? n : 0,
       action: () =>
         this._clean([...(e.orphans.length ? ["orphans"] : []), ...(e.events.length ? ["events"] : [])], {
           emergency: true,
@@ -1229,10 +1232,14 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       </div>
       <div class="act row">
         ${r.bytes ? html`<span class="amount">${bytes(r.bytes, this.lang)}</span>` : nothing}
-        ${r.action === "clean" && go ? html`<button class="btn" @click=${go}>${t("rec_show_list")}</button>` : nothing}
+        ${r.action === "clean" && go
+          ? html`<button class="btn" aria-label=${t("action_for", { action: t("rec_show_list"), what: title })} @click=${go}>${t("rec_show_list")}</button>`
+          : nothing}
         ${r.action === "clean"
-          ? html`<button class="btn" ?disabled=${busy} @click=${() => this._previewAndClean(r.targets)}>${t("preview")}</button>`
-          : html`<button class="btn" @click=${() => (r.url ? this._navigate(r.url) : go ? go() : this._setTab(r.view))}>${t("open")}</button>`}
+          ? html`<button class="btn" aria-label=${t("action_for", { action: t("preview"), what: title })} ?disabled=${busy}
+              @click=${() => this._previewAndClean(r.targets)}>${t("preview")}</button>`
+          : html`<button class="btn" aria-label=${t("action_for", { action: t("open"), what: title })}
+              @click=${() => (r.url ? this._navigate(r.url) : go ? go() : this._setTab(r.view))}>${t("open")}</button>`}
       </div>
     </div>`;
   }

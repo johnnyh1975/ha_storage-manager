@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost } from "../src/util.js";
 import { loadLanguage, translator } from "../src/i18n.js";
-import { bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock } from "../src/format.js";
+import { bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock, hourClock, uses12h } from "../src/format.js";
 
 test("squarify fills the rectangle in proportion and without overlap", () => {
   const items = [60, 25, 10, 5].map((v, i) => ({ v, i }));
@@ -145,6 +145,20 @@ test("the time window's fields use the time zone the panel shows times in", () =
     assert.equal(wallClock(summer), "2026-03-29T03:30");
     assert.equal(fromWallClock("2026-03-29T03:30"), summer);
     assert.ok(Number.isNaN(fromWallClock("")));
+  } finally {
+    setTimeSettings({}, {});
+  }
+});
+
+
+test("hours follow the profile's 12 or 24 hours", () => {
+  try {
+    setTimeSettings({ time_format: "12" }, {});
+    assert.ok(uses12h("de"));
+    assert.match(hourClock(19, "en"), /^7:00\sPM$/);
+    setTimeSettings({ time_format: "24" }, {});
+    assert.ok(!uses12h("en"));
+    assert.equal(hourClock(7, "en"), "07:00");
   } finally {
     setTimeSettings({}, {});
   }

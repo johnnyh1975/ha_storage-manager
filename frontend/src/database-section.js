@@ -3,7 +3,7 @@
 // https://github.com/tonylofgren/aurora-smart-home
 import { html, nothing, svg } from "lit";
 import { live } from "lit/directives/live.js";
-import { bytes, number, percent, relativeTime, dateTime, dateOnly } from "./format.js";
+import { bytes, number, percent, relativeTime, dateTime, dateOnly, uses12h, hourClock, dayHour } from "./format.js";
 import { TM_COLORS, rate, readableOn, squarify, inactiveName, sentences } from "./util.js";
 
 export { rate };
@@ -917,10 +917,14 @@ export const DatabaseSection = (Base) =>
       return this._goTo("window");
     }
 
-    _heatLabel(date, hour) {
+    _heatLabel(date, hour, start) {
+      // from the moment itself: the same time zone as the result of a
+      // window and every other time in the panel
+      if (start != null) return dayHour(start, this.lang);
       const day = new Intl.DateTimeFormat(this.lang, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
         .format(new Date(`${date}T00:00:00Z`));
-      return this.t("heat_cell", { day, hour: String(hour).padStart(2, "0") });
+      // with AM/PM the language's "{hour} Uhr" pattern does not fit
+      return uses12h(this.lang) ? `${day}, ${hourClock(hour, this.lang)}` : this.t("heat_cell", { day, hour: String(hour).padStart(2, "0") });
     }
 
     _renderHeatmap() {
@@ -938,23 +942,23 @@ export const DatabaseSection = (Base) =>
       const shade = (rows) => (rows === null ? 0 : h.max ? 0.12 + 0.88 * Math.sqrt(rows / h.max) : 0.12);
       const weekday = (date) => new Intl.DateTimeFormat(this.lang, { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
       const summary = peak
-        ? t("heat_summary", { rows: n(h.total), peak: this._heatLabel(peak.date, peak.hour), peak_rows: n(peak.rows) })
+        ? t("heat_summary", { rows: n(h.total), peak: this._heatLabel(peak.date, peak.hour, peak.start), peak_rows: n(peak.rows) })
         : t("heat_empty");
       return this._section("heat", {
         title: t("heat_title"),
-        meta: peak ? html`<span class="muted small">${t("heat_meta", { when: this._heatLabel(peak.date, peak.hour) })}</span>` : nothing,
+        meta: peak ? html`<span class="muted small">${t("heat_meta", { when: this._heatLabel(peak.date, peak.hour, peak.start) })}</span>` : nothing,
       }, () => html`
         <p class="small">${t("heat_intro")}</p>
         <svg class="heatmap" viewBox="0 0 ${w} ${height}" role="group" tabindex="0" aria-label=${`${summary} ${t("heat_keys")}`}
           @keydown=${(ev) => this._heatKey(ev, h)} @focus=${() => this._heatFocus(h)} @blur=${() => { this._heatCur = null; this.requestUpdate(); }}>
-          ${[0, 3, 6, 9, 12, 15, 18, 21].map((hour) => svg`<text class="heat-hour" x=${left + hour * cw + 2} y="11">${String(hour).padStart(2, "0")}</text>`)}
+          ${[0, 3, 6, 9, 12, 15, 18, 21].map((hour) => svg`<text class="heat-hour" x=${left + hour * cw + 2} y="11">${uses12h(this.lang) ? hourClock(hour, this.lang).replace(":00", "") : String(hour).padStart(2, "0")}</text>`)}
           ${h.days.map((day, row) => svg`
             <text class="heat-day" x="0" y=${top + row * ch + ch * 0.7}>${weekday(day.date)}</text>
             ${day.hours.map((rows, hour) => rows === null
               ? svg`<rect class="heat-none" x=${left + hour * cw + 1} y=${top + row * ch + 1} width=${cw - 2} height=${ch - 2} rx="2"></rect>`
               : svg`<rect class="heat-cell${peak && peak.start === day.starts[hour] ? " peak" : ""}" x=${left + hour * cw + 1} y=${top + row * ch + 1}
                   width=${cw - 2} height=${ch - 2} rx="2" style="fill-opacity:${shade(rows).toFixed(2)}"
-                  @click=${() => this._heatPick(day.starts[hour], day.spans?.[hour] || 3600)}><title>${this._heatLabel(day.date, hour)}: ${t("heat_rows", { n: n(rows) })}</title></rect>`)}`)}
+                  @click=${() => this._heatPick(day.starts[hour], day.spans?.[hour] || 3600)}><title>${this._heatLabel(day.date, hour, day.starts?.[hour])}: ${t("heat_rows", { n: n(rows) })}</title></rect>`)}`)}
           ${this._heatCur
             ? svg`<rect class="heat-cursor" x=${left + this._heatCur.hour * cw} y=${top + this._heatCur.row * ch} width=${cw} height=${ch} rx="3"></rect>`
             : nothing}
@@ -986,7 +990,7 @@ export const DatabaseSection = (Base) =>
       const rows = day?.hours[cur.hour];
       if (!day) return "";
       const what = rows === null || rows === undefined ? this.t("heat_none") : this.t("heat_rows", { n: number(rows, this.lang) });
-      return `${this._heatLabel(day.date, cur.hour)}: ${what}`;
+      return `${this._heatLabel(day.date, cur.hour, day.starts?.[cur.hour])}: ${what}`;
     }
 
     _heatKey(ev, h) {
@@ -1128,9 +1132,15 @@ export const DatabaseSection = (Base) =>
       // the history only: what the orphans cleanup frees (statistics are their own target)
       const orphanBytes = orphans.reduce((a, r) => a + (r.est_state_bytes ?? r.est_bytes ?? 0), 0);
       const max = rows.reduce((m, r) => Math.max(m, r.est_bytes), 1);
-      const share = ent.total_bytes ? 1 - ent.rest_bytes / ent.total_bytes : 0;
+      // counted from what this view shows: the rows, the orphan line, the
+      // rest; each entity in exactly one of them
+      const size = (list) => list.reduce((a, r) => a + (r.est_bytes || 0), 0);
+      const shown = new Set(rows.map((r) => r.entity_id));
+      const rest = ent.rows.filter((r) => !r.orphan && !shown.has(r.entity_id));
+      const restBytes = size(rest);
+      const share = ent.total_bytes ? size(rows) / ent.total_bytes : 0;
       return html`
-        <p class="muted small" style="margin-top:0">${t("top_hint", { n: top.length, share: percent(share, this.lang) })}</p>
+        <p class="muted small" style="margin-top:0">${t("top_hint", { n: rows.length, share: percent(share, this.lang) })}</p>
         ${orphans.length
           ? html`<div class="list-row orphan-line">
               <div>${t("top_orphans", { n: number(orphans.length, this.lang) })}
@@ -1144,9 +1154,9 @@ export const DatabaseSection = (Base) =>
             </div>`
           : nothing}
         ${this._table(rows, max)}
-        ${ent.rest_count
+        ${rest.length
           ? html`<div class="restline">
-              <span>${t("top_rest", { n: number(ent.rest_count, this.lang), bytes: bytes(ent.rest_bytes, this.lang), share: percent(ent.total_bytes ? ent.rest_bytes / ent.total_bytes : 0, this.lang) })}</span>
+              <span>${t("top_rest", { n: number(rest.length, this.lang), bytes: bytes(restBytes, this.lang), share: percent(ent.total_bytes ? restBytes / ent.total_bytes : 0, this.lang) })}</span>
               <button class="btn" @click=${() => (this._view = "all")}>${t("top_show_all")}</button>
             </div>`
           : nothing}`;
@@ -1550,7 +1560,9 @@ export const DatabaseSection = (Base) =>
     _tierSelect(row, onChange, placeholder) {
       const t = this.t;
       const value = row ? this._effective(row) : "";
-      return html`<select aria-label=${t("col_retention")} ?disabled=${row?.excluded_by_yaml} .value=${live(value)}
+      // named per row: a screen reader hears whose retention it is
+      const name = row ? row.name || row.entity_id : "";
+      return html`<select aria-label=${row ? t("retention_for", { name }) : placeholder || t("col_retention")} ?disabled=${row?.excluded_by_yaml} .value=${live(value)}
         @change=${(e) => { onChange(e.target.value); if (!row) e.target.value = ""; }}>
         ${placeholder ? html`<option value="" selected disabled>${placeholder}</option>` : nothing}
         ${(row && (row.rule || value === "standard") ? [...TIER_ORDER.slice(0, 1), "standard", ...TIER_ORDER.slice(1)] : TIER_ORDER).map((tier) => {
