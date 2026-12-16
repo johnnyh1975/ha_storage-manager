@@ -3,7 +3,7 @@
 // https://github.com/tonylofgren/aurora-smart-home
 //
 // `dialog` is { title, body (template or function), confirm, action,
-// danger?, disabled?, typed? }. Closing sends a `close` event; the panel
+// danger?, disabled?, typed?, info? }. `info`: only explains, one OK button. Closing sends a `close` event; the panel
 // keeps the dialog object, so Escape and the focus handling stay with it.
 import { html, nothing } from "lit";
 import { LightElement } from "./light-element.js";
@@ -37,10 +37,12 @@ export class SmDialog extends LightElement {
                 @input=${(e) => (this._typed = e.target.value.trim())} /></label>`
           : nothing}
         <div class="actions">
-          <button class="btn" @click=${() => this._close()}>${t("cancel")}</button>
+          ${d.info
+            ? html`<button class="btn primary" @click=${() => this._close()}>${t("ok")}</button>`
+            : html`<button class="btn" @click=${() => this._close()}>${t("cancel")}</button>
           <button class=${d.danger ? "btn primary danger" : "btn primary"}
             ?disabled=${!!d.disabled || (d.typed && this._typed !== String(d.typed))}
-            @click=${() => { this._close(); d.action(); }}>${d.confirm}</button>
+            @click=${() => { this._close(); d.action(); }}>${d.confirm}</button>`}
         </div>
       </div>
     </div>`;

@@ -47,6 +47,11 @@ if (params.get("fresh")) {
   for (const root of fixtures.folder_roots?.roots || []) if (root.scanned_at) root.scanned_at += shift;
 }
 if (params.get("unlocked")) fixtures.overview.data.recorder.locked_settings = {};
+if (params.get("keep365")) {
+  // a year kept, purge switched off: emptying or switching on deletes
+  fixtures.overview.data.recorder.effective_settings.purge_keep_days = 365;
+  fixtures.overview.data.recorder.effective_settings.auto_purge = false;
+}
 // a disabled entity an automation that is on still names; another entity only
 // named by an automation that is off
 if (params.get("disabled")) {
@@ -301,8 +306,17 @@ window.__listeners = listeners;
 // what the panel's changes answer: enough for the flows, nothing is changed
 const answers = {
   apply: { restart_required: false, packages_missing: false, blocked: null, backup: null, undo: null, status: fixtures.overview.data.recorder },
-  clean: { freed: 0, results: {}, errors: [], blocked: null, backup: null, undo: null },
+  clean: {
+    freed: 0, results: {}, blocked: null, backup: null, undo: null,
+    errors: params.get("cleanerrors")
+      ? ["stopped: too little free space for the next step", "backup rotation skipped, not every backup location answered: hassio.nas", "something odd"]
+      : [],
+  },
   folder_browse: fixtures.folder_scan,
+  // statistics created anew since the change: their old rows stay out
+  undo: params.get("partialundo")
+    ? { added: { states: 3, statistics: 0, events: 0 }, skipped: { states: 2, statistics: 0, events: 0 }, recreated: ["sensor.energy_meter"] }
+    : { added: { states: 5, statistics: 0, events: 0 }, skipped: { states: 0, statistics: 0, events: 0 }, recreated: [] },
   subscribe: null,
   attribute_template: {
     yaml: ["template:", "  - sensor:", "      - name: Weather forecast blob (history)", "        unique_id: storage_manager_weather_forecast_blob_state", "        state: '{{ states(sensor.weather_forecast_blob) }}'"].join(String.fromCharCode(10)),

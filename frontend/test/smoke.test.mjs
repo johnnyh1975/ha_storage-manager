@@ -181,6 +181,31 @@ describe("the draft bar on a phone", () => {
       });
       const top = (await bar.boundingBox()).y;
       assert.ok(last <= top, `last control ends at ${last}, the bar starts at ${top}`);
+      // the bar and a long message stay inside the screen
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._showToast("x".repeat(400)));
+      await panel.locator(".toast").waitFor();
+      const width = page.viewportSize().width;
+      for (const sel of [".draftbar", ".toast"]) {
+        const box = await panel.locator(sel).boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= width, `${sel} from ${box.x} to ${box.x + box.width} of ${width}`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("what a cleanup could not do", () => {
+  test("is said in the panel's words", async () => {
+    const { page, panel, errors, close } = await open("de", "desktop", "&cleanerrors=1");
+    try {
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._clean(["files"], { hog_keys: ["tts_cache"] }));
+      const toast = await panel.locator(".toast").textContent();
+      assert.match(toast, /Angehalten: zu wenig freier Platz/);
+      assert.match(toast, /hassio\.nas/);
+      assert.match(toast, /Nicht alles ging: something odd/);
+      assert.doesNotMatch(toast, /backup rotation skipped/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -397,6 +422,37 @@ for (const lang of ["en", "de"]) {
           await field.dispatchEvent("change");
           await panel.locator("button.settings-save").click();
           await panel.locator(".dialog").waitFor();
+          const sent = await page.evaluate(() => window.__calls.map((c) => c.type));
+          assert.ok(!sent.includes("storage_manager/settings"), "not saved before the confirmation");
+          await page.keyboard.press("Escape");
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      });
+
+      test("emptying the retention or switching the purge on asks first", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport, "&unlocked=1&keep365=1");
+        try {
+          await tab(page, panel, "rules");
+          if (!(await panel.locator("#sec-settings-body").count())) await panel.locator("#sec-settings .fold-toggle").click();
+          const field = panel.locator('input[name="purge_keep_days"]');
+          await field.fill("400");
+          await field.dispatchEvent("change");
+          await field.fill("");
+          await field.dispatchEvent("change");
+          await panel.locator("button.settings-save").click();
+          const dialog = panel.locator(".dialog");
+          await dialog.waitFor();
+          assert.match(await dialog.textContent(), /365.*10/s, "the default the recorder falls back to");
+          await page.keyboard.press("Escape");
+          await field.fill("365");
+          await field.dispatchEvent("change");
+          const purge = panel.locator("label.field.toggle", { hasText: lang === "de" ? "Nächtliches Aufräumen" : "Nightly cleanup" }).first().locator("input");
+          await purge.check();
+          await panel.locator("button.settings-save").click();
+          await dialog.waitFor();
+          assert.match(await dialog.textContent(), /365/);
           const sent = await page.evaluate(() => window.__calls.map((c) => c.type));
           assert.ok(!sent.includes("storage_manager/settings"), "not saved before the confirmation");
           await page.keyboard.press("Escape");
@@ -920,6 +976,28 @@ for (const lang of ["en", "de"]) {
           await panel.locator(".dialog").waitFor();
           assert.ok(await panel.locator(".dialog li").count(), "rows that come back are listed");
           await page.keyboard.press("Escape");
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      });
+
+      test("an Undo that could not bring back everything says what and why", async () => {
+        const { page, panel, errors, close } = await open(lang, viewport, "&partialundo=1");
+        try {
+          await panel.locator(".statusline .status.muted").click();
+          const undo = panel.locator(".history button.btn, .list-row button.btn").filter({
+            hasText: lang === "de" ? "Rückgängig" : "Undo",
+          });
+          await undo.first().click();
+          await panel.locator(".dialog").waitFor();
+          await panel.locator(".dialog .actions .btn.primary").click();
+          const dialog = panel.locator(".dialog");
+          await dialog.waitFor();
+          assert.match(await dialog.textContent(), /sensor\.energy_meter/);
+          assert.equal(await dialog.locator(".actions button").count(), 1, "only OK: nothing to choose");
+          await dialog.locator(".actions button").click();
+          assert.equal(await panel.locator(".dialog").count(), 0);
           assert.deepEqual(errors, []);
         } finally {
           await close();

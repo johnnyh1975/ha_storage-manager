@@ -22,6 +22,32 @@ export function setTimeSettings(locale, config) {
 }
 const missing = (value) => value === null || value === undefined || Number.isNaN(value);
 
+// "YYYY-MM-DDTHH:MM" of a moment, in the time zone the panel shows times in
+// (a datetime-local field has no zone of its own)
+export function wallClock(ts) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).formatToParts(new Date(ts * 1000)).map((p) => [p.type, p.value])
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+// the moment a "YYYY-MM-DDTHH:MM" means in that time zone
+export function fromWallClock(text) {
+  const asUtc = (value) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value);
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 1000 : NaN;
+  };
+  const wanted = asUtc(String(text));
+  if (Number.isNaN(wanted)) return NaN;
+  // start as if it were UTC, then correct by the zone's offset (twice: a
+  // daylight saving change between the guess and the answer)
+  let ts = wanted;
+  for (let i = 0; i < 2; i++) ts += wanted - asUtc(wallClock(ts));
+  return ts;
+}
+
 export function bytes(value, lang = "en") {
   if (missing(value)) return unavailable;
   let v = Math.abs(value);

@@ -71,6 +71,15 @@ const REC_ICONS = {
 
 const svgIcon = (path) => html`<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
   <path fill="currentColor" d=${path}></path></svg>`;
+// the start of a problem the cleanup reports -> the panel's text for it
+const CLEAN_ERRORS = [
+  ["stopped: too little free space", "clean_err_stopped"],
+  ["backup rotation skipped", "clean_err_agents"],
+  ["docker cleanup needs the Supervisor", "clean_err_docker"],
+  ["packages_missing", "packages_banner"],
+  ["not enough free space for repack", "clean_err_repack_space"],
+  ["backup integration not available", "clean_err_backup_integration"],
+];
 const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const REFRESH = "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z";
 const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
@@ -464,7 +473,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       p = await this._ws("undo_preview", { undo_id: undoId });
     } catch (err) {
       const key = `undo_error_${(err.message || "").replace("undo_", "")}`;
-      this._showToast(t(key) !== key ? t(key) : this._errorText(err));
+      const text = t(key) !== key ? t(key) : this._errorText(err);
+      // why there is no Undo is worth a message that stays
+      this._dialog = { title: t("undo_title"), body: html`<p>${text}</p>`, info: true };
       return;
     }
     const rows = Object.entries(p.rows).filter(([, n]) => n);
@@ -495,8 +506,23 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     this._working = "undo";
     try {
       const res = await this._ws("undo", { undo_id: undoId });
-      const added = Object.values(res.added).reduce((a, b) => a + b, 0);
-      this._showToast(t("undo_success", { n: number(added, this.lang) }));
+      const added = Object.values(res.added || {}).reduce((a, b) => a + b, 0);
+      const skipped = Object.values(res.skipped || {}).reduce((a, b) => a + b, 0);
+      const recreated = res.recreated || [];
+      if (skipped || recreated.length) {
+        // not everything came back: say what and why, in a message that stays
+        this._dialog = {
+          title: t("undo_partial_title"),
+          body: html`<p>${t("undo_success", { n: number(added, this.lang) })}</p>
+            ${skipped ? html`<p>${t("undo_skipped", { n: number(skipped, this.lang) })}</p>` : nothing}
+            ${recreated.length
+              ? html`<p>${t("undo_recreated")}</p><ul>${recreated.slice(0, 20).map((s) => html`<li><code>${s}</code></li>`)}</ul>`
+              : nothing}`,
+          info: true,
+        };
+      } else {
+        this._showToast(t("undo_success", { n: number(added, this.lang) }));
+      }
       await this._loadOverview();
       if (this._unused) await this._loadUnused();
       if (this._dead) await this._loadDead();
@@ -627,6 +653,15 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     }
   }
 
+  _cleanErrorText(error) {
+    // the cleanup reports what did not go in English (for automations and the
+    // log): the known ones get the panel's text
+    const text = String(error);
+    const detail = text.includes(": ") ? text.slice(text.indexOf(": ") + 2) : text;
+    for (const [start, key] of CLEAN_ERRORS) if (text.startsWith(start)) return this.t(key, { detail });
+    return this.t("clean_err_other", { detail: text });
+  }
+
   _errorText(err) {
     // known error codes from the backend have a text of their own
     const key = `err_${err?.message}`;
@@ -638,7 +673,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
   _showToast(text) {
     this._toast = text;
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => (this._toast = undefined), 5000);
+    // time to read it: five seconds for a short line, more for a longer one
+    const ms = Math.min(20000, 5000 + Math.max(0, String(text).length - 80) * 60);
+    this._toastTimer = setTimeout(() => (this._toast = undefined), ms);
   }
 
   _navigate(path) {
@@ -749,7 +786,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         const backup = result.undo
           ? ` ${this.t("undo_saved")}`
           : result.backup ? ` ${this.t("backup_used", { name: result.backup.name })}` : "";
-        this._showToast(result.errors?.length ? `${msg}${backup} ${result.errors.join("; ")}` : `${msg}${backup}`);
+        const problems = (result.errors || []).map((e) => this._cleanErrorText(e));
+        this._showToast(problems.length ? `${msg}${backup} ${problems.join(" ")}` : `${msg}${backup}`);
       }
       await this._loadOverview();
       if (this._entities) await this._loadEntities();
@@ -790,7 +828,12 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
   async _importGuiRecorder() {
     try {
       const res = await this._ws("import_gui_recorder");
-      this._showToast(this.t("gui_recorder_done", { n: res.imported }));
+      // what is left to do keeps the history safe: a message that stays
+      this._dialog = {
+        title: this.t("gui_recorder_title"),
+        body: html`<p>${this.t("gui_recorder_done", { n: res.imported })}</p>`,
+        info: true,
+      };
       await Promise.all([this._loadOverview(), this._loadEntities()]);
     } catch (err) {
       this._showToast(this._errorText(err));
@@ -1342,6 +1385,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
 
   _confirmHog(h) {
     const t = this.t;
+    // the scan this dialog shows: a file changed after it is not deleted
+    const seenAt = this._overview?.data?.files?.scanned_at;
     this._dialog = {
       title: t(`hog_${h.key}`),
       body: html`<p>${t("confirm_cleanup")}</p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}${(h.path_count || 0) > h.paths.length
@@ -1350,7 +1395,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         <p><b>${t("confirm_total", { bytes: bytes(h.size_bytes, this.lang) })}</b></p>`,
       confirm: t("delete"),
       danger: true,
-      action: () => this._clean(["files"], { hog_keys: [h.key] }),
+      action: () => this._clean(["files"], seenAt ? { hog_keys: [h.key], seen_at: seenAt } : { hog_keys: [h.key] }),
     };
   }
 

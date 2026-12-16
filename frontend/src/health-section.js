@@ -130,12 +130,12 @@ export const HealthSection = (Base) =>
       }
       if (safety.integrity !== "unsupported") items.push(html`<li>${t(`safety_integrity_${safety.integrity}`)}</li>`);
       const b = safety.backup;
-      items.push(html`<li class=${b.action === "unavailable" ? "bad" : ""}>${t(`safety_backup_${b.action}`, {
+      items.push(html`<li class=${b.action === "unavailable" || b.action === "without_database" ? "bad" : ""}>${t(`safety_backup_${b.action}`, {
         name: b.name || "",
         date: b.date ? dateTime(b.date, this.lang) : "",
         agents: (b.agents || []).map((a) => this._agentName(a)).join(", "),
         undo: bytes(space.undo || 0, this.lang),
-      })}${b.action === "undo" && b.fallback ? t("safety_backup_undo_fallback") : ""}</li>`);
+      })}${b.action === "undo" ? t(b.fallback ? "safety_backup_undo_fallback" : "safety_backup_undo_stop") : ""}</li>`);
       return html`<h3 class="sub">${t("safety_title")}</h3><ul class="safety">${items}</ul>`;
     }
 
@@ -151,9 +151,11 @@ export const HealthSection = (Base) =>
           })}</p>
           ${blocked.detail && blocked.reason !== "no_space" ? html`<p class="muted small"><code>${blocked.detail}</code></p>` : nothing}
           ${backupProblem ? html`<p class="muted small">${t("blocked_without_backup_hint")}</p>` : nothing}`,
-        confirm: backupProblem ? t("continue_without_backup") : t("ok"),
-        danger: backupProblem,
-        action: backupProblem ? () => retry() : () => undefined,
+        confirm: t("continue_without_backup"),
+        danger: true,
+        // nothing to choose: only OK
+        info: !backupProblem,
+        action: () => retry(),
       };
     }
 

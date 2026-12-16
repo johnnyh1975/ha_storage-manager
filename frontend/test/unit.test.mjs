@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost } from "../src/util.js";
 import { loadLanguage, translator } from "../src/i18n.js";
-import { bytes, number, percent, dateTime, setUnavailable, setTimeSettings } from "../src/format.js";
+import { bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock } from "../src/format.js";
 
 test("squarify fills the rectangle in proportion and without overlap", () => {
   const items = [60, 25, 10, 5].map((v, i) => ({ v, i }));
@@ -129,4 +129,23 @@ test("a dropped connection is recognised in every shape the socket library uses"
   assert.ok(!connectionLost({ code: "unknown_command" }));
   assert.ok(!connectionLost(new Error("no fixture")));
   assert.ok(!connectionLost(undefined));
+});
+
+
+test("the time window's fields use the time zone the panel shows times in", () => {
+  // the server in Tokyo, the profile says "server": 09:00 there is 00:00 UTC
+  setTimeSettings({ time_zone: "server" }, { time_zone: "Asia/Tokyo" });
+  try {
+    const ts = Date.UTC(2026, 11, 16, 0, 0) / 1000;
+    assert.equal(wallClock(ts), "2026-12-16T09:00");
+    assert.equal(fromWallClock("2026-12-16T09:00"), ts);
+    // across a daylight saving change
+    setTimeSettings({ time_zone: "server" }, { time_zone: "Europe/Berlin" });
+    const summer = Date.UTC(2026, 2, 29, 1, 30) / 1000; // 03:30 summer time
+    assert.equal(wallClock(summer), "2026-03-29T03:30");
+    assert.equal(fromWallClock("2026-03-29T03:30"), summer);
+    assert.ok(Number.isNaN(fromWallClock("")));
+  } finally {
+    setTimeSettings({}, {});
+  }
 });

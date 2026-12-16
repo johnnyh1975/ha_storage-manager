@@ -12,6 +12,8 @@ export const TIER_ORDER = ["default", "7", "3", "1", "drop", "excluded"];
 export const TIER_DAYS = { "7": 7, "3": 3, "1": 1, drop: 0, excluded: 0 };
 const ENGINES = { sqlite: "SQLite", mysql: "MariaDB/MySQL", postgresql: "PostgreSQL" };
 const PAGE = 150;
+// the recorder's own default when purge_keep_days is not set
+const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
@@ -1743,8 +1745,23 @@ export const DatabaseSection = (Base) =>
       const t = this.t;
       const locked = this._overview.data.recorder.locked_settings || {};
       const settings = Object.fromEntries(Object.entries(st.settings).filter(([k, v]) => !(k in locked) && v !== "" && v !== undefined));
-      const current = Number((this._overview.data.recorder.effective_settings || {}).purge_keep_days);
-      const chosen = Number(settings.purge_keep_days);
+      const eff = this._overview.data.recorder.effective_settings || {};
+      const current = Number(eff.purge_keep_days);
+      // emptied: the line goes from the file and Home Assistant's default applies
+      const emptied = settings.purge_keep_days === null;
+      const chosen = emptied ? HA_DEFAULT_KEEP_DAYS : Number(settings.purge_keep_days);
+      // switched on: tonight's purge deletes what the setting was holding back
+      const purgeOn = settings.auto_purge === true && eff.auto_purge === false;
+      if (confirmed !== true && purgeOn && !(chosen && current && chosen < current)) {
+        this._dialog = {
+          title: t("confirm_title"),
+          body: html`<p>${t("purge_turns_on", { days: chosen || current })}</p><p>${t("keep_shorter_no_undo")}</p>`,
+          confirm: t("settings_save"),
+          danger: true,
+          action: () => this._saveSettings(true),
+        };
+        return;
+      }
       if (confirmed !== true && chosen && current && chosen < current) {
         // a shorter global retention is deleted by the next nightly purge,
         // without Storage Manager's backup or undo
@@ -1759,6 +1776,8 @@ export const DatabaseSection = (Base) =>
         this._dialog = {
           title: t("confirm_title"),
           body: html`<p>${t("keep_shorter", { from: current, to: chosen })}</p>
+            ${emptied ? html`<p>${t("keep_default_days", { days: HA_DEFAULT_KEEP_DAYS })}</p>` : nothing}
+            ${purgeOn ? html`<p>${t("purge_turns_on", { days: chosen })}</p>` : nothing}
             ${freed && freed.bytes < 0 ? html`<p><b>${t("keep_shorter_bytes", { bytes: bytes(-freed.bytes, this.lang) })}</b></p>` : nothing}
             <p>${t("keep_shorter_no_undo")}</p>`,
           confirm: t("settings_save"),

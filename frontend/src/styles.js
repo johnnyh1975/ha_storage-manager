@@ -685,6 +685,8 @@ export const styles = css`
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
     border: 1px solid var(--divider-color);
     max-width: calc(100vw - 32px);
+    /* padding and border inside the width: no overflow on a phone */
+    box-sizing: border-box;
     flex-wrap: wrap;
   }
   .draftbar .txt { font-weight: 500; }
@@ -704,6 +706,7 @@ export const styles = css`
     border-radius: 8px;
     font-size: 14px;
     max-width: calc(100vw - 48px);
+    box-sizing: border-box;
   }
   .scrim {
     position: fixed;
