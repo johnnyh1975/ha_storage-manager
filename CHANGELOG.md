@@ -19,6 +19,7 @@
 - **Sensors the Energy dashboard no longer makes** are listed under *Switched off and unused* at once, with their size and a link to where Home Assistant deletes them; they are no longer also listed as dead entities.
 - Reclaimable files say how many and how old the oldest is, with the file names behind a click. A large write-ahead log offers *Restart* after a confirmation.
 - Plain words in all eight languages: "make the database file smaller" instead of repack, "nightly cleanup" instead of purge, "deleted entities" instead of orphans, "write buffer" and "error check" for the database checks, "Standard" for the recorder's own retention; one name per action in each language; French, Spanish and Portuguese address the reader consistently.
+- Times follow the profile's 12 or 24 hours and its time zone (also the fields of the time window); French sizes are written in octets (Ko, Mo, Go). A page that cannot load says so with *Try again*. Messages that need reading stay longer, and those that only explain have one OK button.
 - Accessibility: one heading order on every page and in every dialog, keyboard access to the map, the heatmap and the timeline, a focus ring that shows on every tile, chart labels large enough on a phone, links in the accent colour; axe checks every page in the light and dark theme.
 
 ### Retention and rules
@@ -31,7 +32,7 @@
 ### Statistics
 - **Statistics check with details:** the problems Home Assistant reports, per statistic and in plain words; hours without any statistics in the last 30 days; hours a statistic has twice, where the database lacks the index against it.
 - **A statistic to its successor:** the statistic of a sensor that is gone moves to its successor instead of being deleted: renamed when the successor has none, otherwise put in front of the new hours. A meter runs on without a drop (the successor's sums raised by the old total, or a 5-minute row carrying it). Only for a statistic not written for a day, once Home Assistant has started, onto a sensor of the same kind and unit; the plan is checked again inside the write. Preview, safety chain, undo file and Undo in the activity; Undo is refused when either statistic changed since.
-- **Home Assistant's own database report** (`recorder/database_usage`, Home Assistant 2026.12 and newer): after each analysis the sizes per entity and per statistic are taken from it, so they match what Home Assistant shows. Before the first own analysis the database map shows these sizes at once, marked as preliminary. The report is read once an hour at most and never scans the database itself. Older versions work as before.
+- **Home Assistant's own database report** (`recorder/database_usage`, Home Assistant 2026.12 and newer): after each analysis the sizes per entity and per statistic are taken from it, so they match what Home Assistant shows. Before the first own analysis the database map shows these sizes at once, marked as preliminary. Storage Manager asks for it once an hour at most. Older versions work as before.
 
 ### Backups
 - **Backups thin out on their own:** with the rotation on in the options (off by default), the nightly maintenance deletes the local copies the plan no longer keeps, manual ones included: never the only copy while an off-device copy is required, nothing while the database is damaged, and never a backup made before a change of the last 14 days. Full backups and partial ones (an add-on update) each keep their own schedule, and backups are ordered by their moment, also across a daylight saving change. The run is listed in the activity as automatic; the nightly event reports `backups_bytes`, and the copies it could not delete in `errors`.
@@ -47,9 +48,17 @@
 - A cleanup or a statistic move cut short (Home Assistant stopping, a restart) keeps its Undo: the running note and the activity name the undo file.
 - A new undo file never pushes out an earlier change's file inside its 14 days; the full backup protects the new deletion instead.
 - Undo of *Statistics nobody needs* (diagnostic and time sensors) brings the rows back although the sensor compiled again until the restart.
-- **A database a backup does not hold** (MariaDB or PostgreSQL on a server, also in another container): a deletion that would rely on the full backup stops and says so, instead of naming a backup that has no copy of the rows.
+- **A database a backup does not hold** (MariaDB, MySQL or PostgreSQL outside the MariaDB add-on, also in another container, or a SQLite file outside the configuration folder): a deletion that would rely on the full backup stops and says so, instead of naming a backup that has no copy of the rows. The safety steps in the panel say so before.
+- With *Back up before deleting* off, a deletion whose rows cannot be saved for Undo stops instead of running without any copy.
+- A statistic move cut short after the recorder wrote it is undone by moving back; one cut short before that offers no Undo (it would put the old hours next to the moved ones).
+- A refused selection (deleted entities while Home Assistant starts) stops before any file is deleted.
+- Disabled dead entities and switched-off statistics are noted as they happen: Undo after a restart enables them again.
+- History of an entity that recorded within the last day is not offered as deleted: an integration that retries its setup has no entity, but is not gone.
+- The nightly statistics limits and event retention use the rules as they are once it is their turn, not as they were before waiting for a running change.
+- Changing the global retention back to the standard (empty) and switching the nightly cleanup on ask first in the panel: Home Assistant deletes that history itself, without a backup or Undo.
+- An Undo that could not bring back everything says what and why. An undo file of a change already undone makes room for a new one.
+- The panel sends the time of the file scan it showed: a file to review written after it stays, also when a newer scan came meanwhile.
 - History and statistics of deleted entities are offered only once Home Assistant has started, and a statistic the Energy dashboard or a statistics card shows is never offered as deleted (also not as unused, for a disabled meter or a former provider's import).
-- A file to review (an old log, a damaged database copy) written after the scan you confirmed stays.
 - A rule for a device or an integration deletes right away only the entities its preview listed; one that joined since follows with the nightly run. The fix flow of a repair issue cleans only what its form summed up.
 - When SQLite's full integrity check takes too long, the quicker `quick_check` runs instead; if that too runs out of time, nothing is deleted (except on the emergency path).
 - Texts no longer promise that deleted history comes back when the targeted backup is off in the options, and say which runs have no Undo.
@@ -60,7 +69,9 @@
 - Fix: an applied retention whose purge the analysis expected to free nothing was missing from the activity, with its backup for Undo.
 - Fix: two changes to the recorder settings at the same moment could write the package file over each other.
 - Saving the options while a change of the database runs waits for it, instead of starting a second instance beside it (that one could start a second deletion, and the two wrote their history over each other).
-- Stop on an analysis holds: the scheduled one waits a day (a failed one an hour) instead of starting again with the next update. Home Assistant stopping stops a running analysis. After a cleanup the sizes are measured again, also when an analysis was already running.
+- Stop on an analysis holds: the scheduled one, the one at the chosen hour and the measurement after a change wait a day (after a failure an hour) instead of starting again. Home Assistant stopping stops a running analysis. After a cleanup the sizes are measured again, also when an analysis was already running.
+- Unloading (saving the options) waits for a running change; a change still waiting then stops instead of hanging. Repair dialogs end with the reason when the fix fails, instead of an error page. The diagnostics leave out backup names, file paths and own folders.
+- Removing the integration keeps the recorder settings made in the panel (how many days, the nightly cleanup) in the package file, with a notification: without them the recorder would fall back to 10 days.
 - The database growth check works on SQLite (it never had samples it could read there).
 - The actions `cleanup` and the buttons fail with the reason when a safety step stopped them, instead of looking done; known errors are translated. The panel answers in a sentence while the database cannot be reached.
 - Home Assistant 2026.10 and 2026.11: no warning about a blocking import (the database report is looked up once, outside the event loop). A backup upload no longer refreshes everything every ten seconds. A recorder that could not connect keeps the database functions off. A failing daily step no longer skips the nightly run.
@@ -73,8 +84,7 @@
 - Stored settings that are damaged no longer stop the integration from loading.
 - **HACS installs the release ZIP** (`zip_release`, `filename` in `hacs.json`): the file the release workflow builds, checks and attests, instead of the source of the tag. From this release on.
 - Docs: README rewritten for 2.0 with new screenshots, *Safe by design*, a first-steps guide, *Upgrading from 1.x* and what Undo covers; a comparison with Home Assistant's own tools and seven other integrations (`docs/comparison.md`), with where the others are ahead; the rules by kind of sensor next to the rules per device and integration.
-- Load test: a phase for the heatmap (one grouped count over a week of states; 0.3 s with two million rows).
-- Interface: new WebSocket commands `storage_manager/history`, `storage_manager/write_heatmap`, `storage_manager/statistic_successors`, `storage_manager/move_statistic`, `storage_manager/group_rule` (with `dry_run` and `expect`, the entities the preview listed) and `storage_manager/event_retention` (with `dry_run`); `storage_manager/move_statistic` also takes `dry_run`; the switched-off list has the kind `energy` and the field `left_over`; entity rows have `unavailable`; reclaimable files have `count`, `oldest` and `path_count`; the overview's database has `orphan_statistic_bytes`.
+- Interface: new WebSocket commands `storage_manager/history`, `storage_manager/write_heatmap`, `storage_manager/statistic_successors`, `storage_manager/move_statistic`, `storage_manager/group_rule` (with `dry_run` and `expect`, the entities the preview listed) and `storage_manager/event_retention` (with `dry_run`); `storage_manager/move_statistic` also takes `dry_run` and `expect`; `storage_manager/clean` takes `seen_at`; the overview's backups have `thinning_paused`; the switched-off list has the kind `energy` and the field `left_over`; entity rows have `unavailable`; reclaimable files have `count`, `oldest` and `path_count`; the overview's database has `orphan_statistic_bytes`.
 
 ## 1.9.1 – 2026-12-08
 A running backup no longer counts as a failed one, and the check after disabling dead entities raises fewer false alarms.
