@@ -202,6 +202,14 @@
           "not_loaded": "Storage Manager is niet geladen."
         }
       }
+    },
+    "usage_dropped": {
+      "title": "Regels wachten: veel minder entiteiten in gebruik dan eerder",
+      "description": "Entiteiten die dashboards, helpers en het energiedashboard noemen: nu {now}, eerder {before}. Vaak kon een dashboard nog niet worden geladen, bijvoorbeeld vlak na een start, of een dashboardbestand ontbreekt of bevat een fout.\n\nZolang deze melding staat, korten de regels per apparaat, integratie en soort sensor niets in. Stijgt het aantal weer, dan verdwijnt de melding vanzelf. Is het na een dag nog steeds zo laag, dan geldt het als echt: deze melding verdwijnt en een tweede melding noemt de entiteiten waarvan de regels de oudere geschiedenis een dag later inkorten. Herstel een ontbrekend of kapot dashboard dus binnen een dag. Heb je bewust dashboards verwijderd, dan hoef je niets te doen."
+    },
+    "rule_notice": {
+      "title": "Een regel gaat geschiedenis inkorten die hij eerder niet bereikte",
+      "description": "Regels voor een apparaat of een integratie bereiken nu entiteiten waarvan ze de oudere geschiedenis nog niet hebben ingekort (entiteiten: {count}): {entities}\n\nDit gebeurt wanneer een entiteit naar een apparaat met een regel verhuist, of wanneer een dashboard of helper haar niet meer langer leest. Zodat niets ongemerkt verdwijnt, wachten deze regels minstens een dag voordat ze inkorten. Wil je de geschiedenis van een entiteit houden, open dan Storage Manager → Regels, zoek haar op onder *Waarom geldt deze termijn?*, kies eronder *Standaard (…), ook tegen regels in* en tik op *Toepassen*. Anders hoef je niets te doen: de melding verdwijnt zodra de regels hebben gedraaid."
     }
   },
   "exceptions": {

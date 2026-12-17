@@ -464,9 +464,11 @@ class Advice:
         retention: dict[str, str] = {}
         excluded: dict[str, bool] = {}
         for entity_id, facts in found.items():
+            if (entity_usage := usage.get(entity_id)) is None or entity_usage.unknown:
+                continue  # what reads it is unknown now: it is found again later
             advice = advisor.recommend(
                 facts,
-                usage.get(entity_id),
+                entity_usage,
                 keep_days=keep_days,
                 total_bytes=0,
                 policy=policy,

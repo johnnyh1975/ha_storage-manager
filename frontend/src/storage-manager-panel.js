@@ -919,6 +919,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     return row.excluded ? "excluded" : row.tier;
   }
 
+  /** What an entity keeps now: "default" that follows a rule says the rule's tier. */
+  _beforeLabel(row, value) {
+    return value === "default" && row?.group ? this._groupLabel(row.group) : this._tierLabel(value);
+  }
+
   _original(row) {
     return row.excluded ? "excluded" : row.tier;
   }
@@ -958,7 +963,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         if (wasExcluded) excluded[entityId] = false;
         if (value !== row.tier) retention[entityId] = value;
       }
-      if (value !== before) changes.push({ name: row.name || entityId, before, after: value });
+      if (value !== before) changes.push({ name: row.name || entityId, before, after: value, row });
     }
     const count = new Set([...Object.keys(retention), ...Object.keys(excluded)]).size;
     if (!count) return;
@@ -974,7 +979,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       title: t("confirm_title"),
       body: html`<p>${t("apply_summary", { n: count })}</p>
         <ul class="changes">${shown.map(
-          (c) => html`<li>${c.name}: ${this._tierLabel(c.before)} → <b>${this._tierLabel(c.after)}</b></li>`
+          (c) => html`<li>${c.name}: ${this._beforeLabel(c.row, c.before)} → <b>${this._tierLabel(c.after)}</b></li>`
         )}${changes.length > shown.length ? html`<li class="muted">${t("apply_more", { n: changes.length - shown.length })}</li>` : nothing}</ul>
         ${preview.entities
           ? html`<p><b>${t("apply_deletes", { n: preview.entities, bytes: bytes(preview.bytes, this.lang) })}</b></p>

@@ -188,7 +188,8 @@ export const RulesSection = (Base) =>
           ${choices.map(([k, v]) => html`<option value=${k} ?selected=${f.ref === k}>${v}</option>`)}
         </select>
         <select aria-label=${t("col_retention")} @change=${(e) => set({ tier: e.target.value })}>
-          ${["7", "3", "1", "drop"].map((tier) => html`<option value=${tier} ?selected=${f.tier === tier}>${this._tierLabel(tier)}</option>`)}
+          ${["7", "3", "1", "drop", ...(this._entities?.packages_available === false ? [] : ["excluded"])]
+            .map((tier) => html`<option value=${tier} ?selected=${f.tier === tier}>${this._tierLabel(tier)}</option>`)}
         </select>
         <button class="btn" ?disabled=${!f.ref || !!this._working}
           @click=${() => this._askGroupRule(`${f.kind}:${f.ref}`, name, f.tier)}>${t("new_rule_go")}</button>
@@ -214,7 +215,8 @@ export const RulesSection = (Base) =>
         <select aria-label=${t(`group_rule_${kind}_for`, { name })} .value=${current} ?disabled=${!!this._working}
           @change=${(e) => { const v = e.target.value; e.target.value = current; this._askGroupRule(key, name, v || null); }}>
           <option value="" ?selected=${!current}>${t("group_rule_none")}</option>
-          ${["7", "3", "1", "drop"].map((tier) => html`<option value=${tier} ?selected=${current === tier}>${this._tierLabel(tier)}</option>`)}
+          ${["7", "3", "1", "drop", ...(this._entities?.packages_available === false && current !== "excluded" ? [] : ["excluded"])]
+            .map((tier) => html`<option value=${tier} ?selected=${current === tier}>${this._tierLabel(tier)}</option>`)}
         </select>
       </label>`;
     }
@@ -235,11 +237,15 @@ export const RulesSection = (Base) =>
         title: t(tier ? "group_rule_confirm_title" : "group_rule_remove_title", { name }),
         typed: deletes && p.deletes >= TYPED_FROM ? p.deletes : 0,
         body: html`${tier
-            ? html`<p>${t("group_rule_reaches", { n: n(p.entities), tier: this._tierLabel(tier) })}</p>`
+            ? html`<p>${tier === "excluded"
+                ? t("group_rule_reaches_excluded", { n: n(p.entities) })
+                : t("group_rule_reaches", { n: n(p.entities), tier: this._tierLabel(tier) })}</p>`
             : html`<p>${t("group_rule_remove_body")}</p>`}
+          ${this._ruleForecast(p.forecast)}
           ${p.own.length ? html`<p class="small">${t("group_rule_own", { n: n(p.own.length) })}</p>` : nothing}
           ${p.protected.length ? html`<p class="small">${t("group_rule_protected", { n: n(p.protected.length) })}</p>` : nothing}
-          ${tier ? html`<p class="small muted">${t("group_rule_later")}</p>` : nothing}
+          ${p.waiting?.length ? html`<p class="small">${t("group_rule_waiting", { n: n(p.waiting.length) })}</p>` : nothing}
+          ${tier ? html`<p class="small muted">${t(tier === "excluded" ? "group_rule_later_excluded" : "group_rule_later")}</p>` : nothing}
           ${deletes
             ? html`<p><b>${tier
                 ? t("rule_deletes_now", { bytes: bytes(p.bytes, this.lang) })
@@ -251,6 +257,24 @@ export const RulesSection = (Base) =>
         // only what this preview listed goes right away
         action: () => this._saveRule("group_rule", { key, tier, expect: Object.values(p.by_tier || {}).flat() }, tier),
       };
+    }
+
+    /** What the rule's members hold for good, before and after: two bars. */
+    _ruleForecast(fc) {
+      if (!fc || fc.before === fc.after) return nothing;
+      const t = this.t;
+      const max = Math.max(fc.before, fc.after, 1);
+      const b = (v) => bytes(v, this.lang);
+      const row = (label, value, cls) => html`<span>${label}</span>
+        <div class="bar"><div class=${cls} style="width:${Math.max((value / max) * 100, value ? 1 : 0)}%"></div></div>
+        <span class="num">${b(value)}</span>`;
+      return html`<div class="rule-fc">
+        <div class="small">${t("rule_fc_title")}</div>
+        <div class="rule-fc-bars" role="img" aria-label=${t("rule_fc_label", { before: b(fc.before), after: b(fc.after) })}>
+          ${row(t("rule_fc_before"), fc.before, "was")}${row(t("rule_fc_after"), fc.after, "will")}
+        </div>
+        <div class="small muted">${t("rule_fc_hint")}</div>
+      </div>`;
     }
 
     /** Save a rule; a stopped safety chain leaves it unset and says why. */
@@ -341,14 +365,19 @@ export const RulesSection = (Base) =>
       const value = this._effective(row);
       const shown = value === "default" && row.group && !row.group.protected ? row.group.tier : value;
       lines.push({ strong: true, text: t("why_applies", { tier: this._tierLabel(shown) }) });
-      if (this._draft.has(row.entity_id)) lines.push({ text: t("why_draft", { tier: this._tierLabel(this._original(row)) }) });
+      if (this._draft.has(row.entity_id)) lines.push({ text: t("why_draft", { tier: this._beforeLabel(row, this._original(row)) }) });
       if (row.excluded_by_yaml) lines.push({ text: t("why_yaml") });
       else if (row.excluded || row.tier !== "default") lines.push({ text: t("why_own") });
       else if (row.group) {
         lines.push({ text: t(`why_group_${row.group.rule.split(":")[0]}`, { tier: this._tierLabel(row.group.tier) }) });
-        if (row.group.protected) lines.push({ text: t("why_group_protected") });
+        if (row.group.unknown) lines.push({ text: t("why_group_unknown") });
+        else if (row.group.protected) lines.push({ text: t("why_group_protected") });
       }
       else lines.push({ text: t("why_none") });
+      if (row.auto && !row.excluded_by_yaml && (row.excluded || row.tier !== "default")) lines.push({ text: t("why_auto") });
+      for (const r of row.overridden || []) {
+        lines.push({ text: t(`why_over_${r.rule.split(":")[0]}`, { tier: this._tierLabel(r.tier) }) });
+      }
       const a = row.advice || {};
       if (a.action && a.action !== value) lines.push({ text: t("why_suggestion", { tier: this._tierLabel(a.action) }) });
       const used = a.used || {};
@@ -378,7 +407,10 @@ export const RulesSection = (Base) =>
         </label>
         <datalist id="why-names">${rows.map((r) => html`<option value=${r.entity_id}>${r.name}</option>`)}</datalist>
         ${row
-          ? html`<ol class="why-lines">${this._whyLines(row).map((l) => html`<li>${l.strong ? html`<b>${l.text}</b>` : l.text}</li>`)}</ol>`
+          ? html`<ol class="why-lines">${this._whyLines(row).map((l) => html`<li>${l.strong ? html`<b>${l.text}</b>` : l.text}</li>`)}</ol>
+            ${row.excluded_by_yaml
+              ? nothing
+              : html`<div class="row why-change"><span class="muted small">${t("why_change")}</span>${this._tierSelect(row, (v) => this._setValue([row], v))}</div>`}`
           : q && !typing
           ? html`<p class="muted small">${t("why_unknown")}</p>`
           : nothing}`);

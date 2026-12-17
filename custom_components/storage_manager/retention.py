@@ -253,6 +253,8 @@ class Retention:
                     # Home Assistant goes on by itself: noted, not shown as done
                     info["rows_left"] = left
                     result["rows_left"] = left
+                # previewed and cut: a rule that keeps them so needs no notice later
+                self._c.group_rules.mark_cut(by_tier)
             except BaseException as err:
                 failure = err
                 raise
@@ -313,7 +315,22 @@ class Retention:
         return total
 
     async def async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
-        """Enforce retention tiers (called by the scheduler); returns the entities purged."""
+        """Enforce retention tiers (called by the scheduler); returns the entities purged.
+
+        The nightly run also brings the exclusions of "don't record" rules up
+        to date (a device's new entity), for the recorder's next restart.
+        """
+        data = self._c.store.data
+        if include_daily and (data.group_rules or data.rule_excluded):
+            try:
+                await self._c.async_sync_package()
+            except Exception:  # noqa: BLE001 - the retention still runs
+                _LOGGER.warning("The package file could not be brought up to date", exc_info=True)
+        return await self._async_run_retention(
+            include_drop=include_drop, include_daily=include_daily
+        )
+
+    async def _async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
         if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
             _LOGGER.warning("Retention skipped: the database failed its integrity check")
             return 0
@@ -325,7 +342,7 @@ class Retention:
                 # rules per device and integration reach what has no rule of its own;
                 # the hourly run needs them only for "last hour only" (no usage scan else)
                 enforced = (
-                    await self._c.group_rules.async_enforced()
+                    await self._c.group_rules.async_due()
                     if (include_daily or TIER_DROP in rules) and self._c.rules_ready()
                     else {}
                 )

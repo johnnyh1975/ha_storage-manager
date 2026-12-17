@@ -53,7 +53,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | By integration and device | ✓ map, integration → device | – | ✓ treemap | ✓ sunburst, integration → device → entity | ◐ devices with their rows | ◐ share per integration |
 | Over time | ✓ write heatmap (7 days × 24 h), size chart with your changes, who wrote in a period | – | ✓ stacked size history, who wrote in a period | ✓ rows per day over 24 months with zoom | – | ✓ rows per day, busiest hour |
 | Attributes that cost space | ✓ per attribute, how often it changes | – | ◐ attribute JSON in the inspector | ◐ attribute analysis | – | ✓ per attribute key |
-| Forecast | ◐ disk full (range), not the database size per rule | – | ◐ what-if for the global retention | ✓ database size per table and rule over years, with and without rules | – | ◐ growth per week |
+| Forecast | ◐ disk full (range); per rule, the history its entities hold for good before and after (not over years) | – | ◐ what-if for the global retention | ✓ database size per table and rule over years, with and without rules | – | ◐ growth per week |
 | Statistics check (unit, state class, missing and duplicate hours) | ✓ | ◐ *Settings → Tools → Statistics* (unit, state class, a sensor that is gone or no longer recorded; no missing or duplicate hours) | – | – | – | ✓ also gaps in the states |
 | Sudden heavy writers | ✓ health check and repair issue | – | – | ◐ rule type "heavy writers" | – | ✓ "storms" |
 
@@ -63,7 +63,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 |---|---|---|---|---|---|
 | Recommendations with a reason and the saving | ✓ | ✓ remove, disable, review, keep | ✓ by kind, integration and pattern | – | ◐ exclusion suggestions as YAML |
 | Usage protection (dashboards, automations, helpers, Energy dashboard) | ✓ | ✓ | ✓ also areas, floors, labels, blueprints | – | ✓ |
-| Explain why a retention applies to one entity | ✓ | – | ✓ with the rules it overrides | – | – |
+| Explain why a retention applies to one entity | ✓ with the rules it overrides | – | ✓ with the rules it overrides | – | – |
 
 ### Acting
 
@@ -75,7 +75,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Attributes kept shorter than the states | ◐ a lean copy without the costly attributes | – | – | ✓ | – | – |
 | Events: delete by type, retention per type | ✓ both | ◐ exclude types in YAML | – | ✓ retention per type, with wildcards | ◐ exclude types | – |
 | Long-term statistics by age | ✓ one age, the Energy dashboard separate | ◐ delete a time range of one statistic by hand, with a preview (2026.11) | ✓ the same, in 6-month steps, applied once a month | ✓ per rule | – | ◐ trim one statistic as a plan |
-| Don't record, without editing YAML | ✓ own package file (you add the packages line to `configuration.yaml` once, if it is missing) | – (YAML) | ◐ disables the entity | – | ✓ switch per entity and per device | ◐ YAML to copy |
+| Don't record, without editing YAML | ✓ per entity, and per device or integration as a rule, with *partly* shown per device; own package file (you add the packages line to `configuration.yaml` once, if it is missing) | – (YAML) | ◐ disables the entity | – | ✓ switch per entity and per device | ◐ YAML to copy |
 | Dead entities (disable, delete history, check afterwards) | ✓ | – | ✓ | – | – | ✓ with a 14-day quarantine |
 | Statistic to its successor after a device swap | ✓ | – | – | – | – | ✓ (merging meters marked experimental) |
 | Repair meter outliers | – | ◐ adjust a sum, or delete the bad time range, in *Settings → Tools → Statistics* | – | – | – | ✓ |
@@ -86,7 +86,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 
 | | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper |
 |---|---|---|---|---|---|---|
-| Preview before deleting | ◐ in the panel, and the run deletes only what the preview showed; the `cleanup` action and the *Safe cleanup* button select when they run | – | ✓ | ✓ plan and dry run, early warning before a rule first reaches data | – browser confirmation | ✓ plan with the end state |
+| Preview before deleting | ◐ in the panel, and the run deletes only what the preview showed; a rule that reaches older history without a preview waits at least a day with a repair issue; the `cleanup` action and the *Safe cleanup* button select when they run | – | ✓ | ✓ plan and dry run, early warning before a rule first reaches data | – browser confirmation | ✓ plan with the end state |
 | Backup before deleting | ✓ only the rows that go, full backup as fallback (none for outdated rows the nightly purge deletes anyway, none for the nightly runs or the emergency path) | – | ✓ only the rows that go | ◐ waits while a backup runs, recommends one | – | ✓ full backup, checked in the backup list |
 | Undo of deleted rows | ◐ up to 14 days, not for the nightly runs or the emergency path | – | ◐ not for the nightly runs or the statistics limit | – | – | – (undo for registry changes) |
 | Integrity check before writing (SQLite) | ✓ | ◐ at start after an unclean shutdown; a damaged file is moved aside | – | – | – | ✓ |
@@ -103,14 +103,14 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | – | – |
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |
 | Emergency path for a full disk | ✓ | – | – | – | – |
-| Dashboard card | – (sensors for your own dashboard) | – | ✓ ten cards | ✓ | ✓ |
+| Dashboard card | ◐ none of its own: its sensors, with a [ready example](../README.md#sensors-actions-and-automations) of Home Assistant's own cards | – | ✓ ten cards | ✓ | ✓ |
 | View for users who are not administrators | ◐ its sensors on your own dashboards | – | ◐ the numbers on its cards | ◐ a sensor pair an administrator picks | – |
 
 ## Where others are ahead of Storage Manager
 
-- **RS DB Hygiene Manager** has the richer rule model: patterns, heavy writers and orphaned entities as rule types, attributes kept shorter than the states, statistics per rule, a view of which rule wins and which it overrides, a rule check that also catches renamed entities, an early warning before a rule first reaches data, a forecast of the database size over years, and a weekly report as a ready mail.
+- **RS DB Hygiene Manager** has the richer rule model: patterns, heavy writers and orphaned entities as rule types, attributes kept shorter than the states, statistics per rule, a rule check that also catches renamed entities, a forecast of the database size over years, and a weekly report as a ready mail.
 - **HA Housekeeper** covers far more than storage, shows its numbers on ten dashboard cards also to users who are not administrators, repairs meter outliers, renames entities with all their references, finds gaps in the states, starts every new installation read-only, and offers saved table views with CSV export.
-- **GUI Recorder** switches recording off for a whole device with one switch (showing "partly" when only some entities are off) and keeps everything on one page.
+- **GUI Recorder** keeps the recording switches of every entity and device on one page.
 - **DB Storage Manager** shows the size history stacked, including the space its undo files take, and watches the whole integration after dead entities are disabled.
 - **Storage Monitor** has dashboard cards in several sizes.
 - **Recorder Expert** manages the logbook filters as well.

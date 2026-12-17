@@ -2084,6 +2084,14 @@
     "rows": 178,
     "rows_24h": 178,
     "stat_rows": 4510,
+    "rule": "integration:template",
+    "auto": true,
+    "overridden": [
+     {
+      "rule": "integration:template",
+      "tier": "3"
+     }
+    ],
     "tier": "drop",
     "top": false,
     "used": "yes"

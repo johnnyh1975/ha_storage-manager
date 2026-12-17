@@ -29,17 +29,29 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.recorder import get_instance
+from homeassistant.util import dt as dt_util
 
 from . import undo
-from .const import CONF_TARGETED_BACKUP, RETENTION_TIERS, TIER_STANDARD
+from .const import (
+    CONF_TARGETED_BACKUP,
+    RETENTION_TIERS,
+    RULE_TIERS,
+    TIER_EXCLUDED,
+    TIER_STANDARD,
+)
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .usage import EntityUsage
 
 _LOGGER = logging.getLogger(__name__)
 
 DEVICE = "device"
 INTEGRATION = "integration"
+# a rule that reaches an entity with older history for the first time (or
+# keeps it shorter than before) waits this long, with a repair issue, first
+NOTICE_SECONDS = 24 * 3600
 
 
 @dataclass(frozen=True)
@@ -85,6 +97,26 @@ def _split(key: str) -> tuple[str, str]:
     if kind not in (DEVICE, INTEGRATION) or not ref:
         raise HomeAssistantError(f"Unknown rule key {key}")
     return kind, ref
+
+
+def rule_days(tier: str) -> int | None:
+    """Days of history a tier keeps ("don't record" keeps none); None for no tier at all."""
+    return 0 if tier == TIER_EXCLUDED else RETENTION_TIERS.get(tier)
+
+
+def protects(used: EntityUsage, tier: str) -> bool:
+    """Whether this use keeps a rule of ``tier`` away from the entity (use known).
+
+    History read for longer than the rule keeps, or by a history helper;
+    for "don't record" also any history a dashboard shows, the long-term
+    statistics the Energy dashboard or a statistics card needs, and an
+    entity a custom card of an unknown kind names (it may draw history).
+    """
+    if used.history_readers or used.min_days > (rule_days(tier) or 0):
+        return True
+    return tier == TIER_EXCLUDED and (
+        used.min_days > 0 or used.needs_statistics or bool(used.custom_cards)
+    )
 
 
 class GroupRules:
@@ -140,6 +172,26 @@ class GroupRules:
                     break
         return out
 
+    def reaching(self) -> dict[str, list[dict[str, str]]]:
+        """Entity -> every rule that names it, most exact first (device, then integration).
+
+        The first one applies unless the entity has a setting of its own;
+        the others are overridden. Explains "why" in the panel.
+        """
+        rules = self.settings().rules
+        if not rules:
+            return {}
+        out: dict[str, list[dict[str, str]]] = {}
+        for entry in er.async_get(self._c.hass).entities.values():
+            found = [
+                {"tier": rules[key], "rule": key}
+                for key in (f"{DEVICE}:{entry.device_id}", f"{INTEGRATION}:{entry.platform}")
+                if key in rules
+            ]
+            if found:
+                out[entry.entity_id] = found
+        return out
+
     async def _protected(self, tiers: dict[str, str], *, strict: bool = False) -> set[str]:
         """Entities a rule must not cut: read for longer, or read by a history helper.
 
@@ -147,8 +199,15 @@ class GroupRules:
         know yet). When their use cannot be read, every one counts as
         protected: a rule never cuts what it cannot check.
         """
+        protected, _waiting = await self._judge(tiers, strict=strict)
+        return protected
+
+    async def _judge(
+        self, tiers: dict[str, str], *, strict: bool = False
+    ) -> tuple[set[str], set[str]]:
+        """The protected entities, and those of them protected only because their use is unknown."""
         if not tiers:
-            return set()
+            return set(), set()
         try:
             usage = await self._c.async_usage(set(tiers))
         except Exception:  # noqa: BLE001 - unknown use: nothing is cut
@@ -156,19 +215,22 @@ class GroupRules:
                 "Usage not readable: rules per device and integration wait", exc_info=True
             )
             # strict: unknown use protects nothing (it may be readable tomorrow)
-            return set() if strict else set(tiers)
+            return (set(), set()) if strict else (set(tiers), set(tiers))
         protected: set[str] = set()
+        waiting: set[str] = set()
         for entity_id, tier in tiers.items():
             used = usage.get(entity_id)
-            if used is None or used.unreadable:
-                # unknown use protects for now; strict asks what applies once
-                # it can be read, and then the rule may apply
+            if used is None or used.unknown:
+                # unknown use (a dashboard not readable, far fewer entities
+                # used than before) protects for now; strict asks what
+                # applies once it can be read, and then the rule may apply
                 if not strict:
                     protected.add(entity_id)
+                    waiting.add(entity_id)
                 continue
-            if used.history_readers or used.min_days > RETENTION_TIERS[tier]:
+            if protects(used, tier):
                 protected.add(entity_id)
-        return protected
+        return protected, waiting
 
     async def async_enforced(
         self, settings: Settings | None = None, *, strict: bool = False
@@ -181,6 +243,93 @@ class GroupRules:
         resolved = {e: r["tier"] for e, r in self.resolve(settings=settings).items()}
         protected = await self._protected(resolved, strict=strict)
         return {e: t for e, t in resolved.items() if e not in protected}
+
+    async def async_due(self) -> dict[str, str]:
+        """What the scheduled runs enforce now: ``async_enforced`` less what waits for its notice.
+
+        A rule that reaches an entity for the first time, or keeps it shorter
+        than the last run did, would cut history nobody previewed: a new
+        device under an integration rule, a dashboard card that no longer
+        protects it, an entity moved to another device. When that entity has
+        history older than the rule keeps, the cut waits NOTICE_SECONDS and a
+        repair issue names it; the user can keep it at the standard meanwhile.
+        Young history (a new entity) is simply let through. The first run after
+        an update takes what is enforced as known.
+        """
+        resolved = {e: r["tier"] for e, r in self.resolve().items()}
+        protected, in_doubt = await self._judge(resolved)
+        enforced = {e: t for e, t in resolved.items() if e not in protected}
+        watch = self._c.store.data.rule_watch
+        now = dt_util.utcnow().timestamp()
+        # "don't record" is no cut by the runs: the package file excludes it
+        days = {e: RETENTION_TIERS[t] for e, t in enforced.items() if t in RETENTION_TIERS}
+        if watch is None:
+            self._c.store.data.rule_watch = {"seen": days, "pending": {}}
+            self._c.store.schedule_save()
+            return enforced
+        seen: dict[str, int] = watch["seen"]
+        pending: dict[str, float] = watch["pending"]
+        before = (dict(seen), dict(pending))
+        for entity_id in [e for e in seen if e not in days and e not in in_doubt]:
+            # no longer reached, or protected by a known use: a later return is new
+            # again; while its use is in doubt it keeps what the runs knew
+            del seen[entity_id]
+        for entity_id in [e for e in pending if e not in days]:
+            del pending[entity_id]
+        held: set[str] = set()
+        for entity_id, keep in days.items():
+            if entity_id in seen and seen[entity_id] <= keep:
+                seen[entity_id] = keep
+                pending.pop(entity_id, None)  # back to what it kept: nothing new to cut
+                continue
+            since = pending.get(entity_id)
+            if (since is not None and now - since >= NOTICE_SECONDS) or self._young(
+                entity_id, keep, now
+            ):
+                seen[entity_id] = keep
+                pending.pop(entity_id, None)
+                continue
+            if since is None or since > now:  # a clock set back counts afresh
+                pending[entity_id] = now
+            held.add(entity_id)
+        if (seen, pending) != before:
+            self._c.store.schedule_save()
+        return {e: t for e, t in enforced.items() if e not in held}
+
+    def _young(self, entity_id: str, keep: int, now: float) -> bool:
+        """Whether the entity has no history older than ``keep`` days, so a rule cuts nothing new."""
+        limit = now - keep * 86400
+        info = ((self._c.store.data.analysis or {}).get("entities") or {}).get(entity_id) or {}
+        oldest = info.get("oldest")
+        if isinstance(oldest, int | float) and not isinstance(oldest, bool):
+            return oldest >= limit
+        entry = er.async_get(self._c.hass).async_get(entity_id)
+        return entry is not None and entry.created_at.timestamp() >= limit
+
+    def mark_cut(self, by_tier: dict[int, list[str]]) -> None:
+        """A change the user previewed has cut these entities: no notice for them afterwards."""
+        watch = self._c.store.data.rule_watch
+        if watch is None:
+            return
+        for keep, entity_ids in by_tier.items():
+            for entity_id in entity_ids:
+                watch["seen"][entity_id] = min(keep, watch["seen"].get(entity_id, keep))
+                watch["pending"].pop(entity_id, None)
+
+    def waiting(self) -> list[tuple[str, float]]:
+        """Entities whose first cut by a rule waits for its notice, with when it was noticed.
+
+        Only those a rule still reaches: one the user set to "standard" (as the
+        notice advises) or whose rule went no longer counts, before the next run.
+        """
+        watch = self._c.store.data.rule_watch
+        pending = (watch or {}).get("pending", {})
+        if not pending:
+            return []
+        reached = self.resolve()
+        return sorted(
+            ((e, t) for e, t in pending.items() if e in reached), key=lambda i: (i[1], i[0])
+        )
 
     async def async_shortened(
         self, after: Settings, entities: set[str] | None = None, *, strict: bool = False
@@ -203,7 +352,7 @@ class GroupRules:
             if entity_id in view.excluded:
                 return 0
             tier = view.retention.get(entity_id) or rules.get(entity_id)
-            return RETENTION_TIERS.get(tier) if tier else None
+            return rule_days(tier) if tier else None
 
         scope = entities if entities is not None else {*before_rules, *after_rules}
         out: dict[int, list[str]] = {}
@@ -213,6 +362,50 @@ class GroupRules:
             if new is not None and (old is None or new < old):
                 out.setdefault(new, []).append(entity_id)
         return out
+
+    async def _forecast(self, key: str, after: Settings) -> dict[str, int] | None:
+        """State history the rule's members hold for good, without and with the change.
+
+        Per member: bytes per row x rows per day x the days it keeps (the
+        effective retention: excluded keeps nothing, then its own tier, then
+        an enforced rule, else the recorder's standard). Steady state at
+        today's rate of writing; statistics and events are not included.
+        None before the first analysis.
+        """
+        entities = (self._c.store.data.analysis or {}).get("entities") or {}
+        if not entities:
+            return None
+        standard = float(get_instance(self._c.hass).keep_days)
+        before = self.settings()
+        rules_before = await self.async_enforced(before)
+        rules_after = await self.async_enforced(after)
+
+        def window(view: Settings, rules: dict[str, str], entity_id: str) -> float:
+            if entity_id in view.excluded:
+                return 0.0
+            tier = view.retention.get(entity_id) or rules.get(entity_id)
+            if tier is None:
+                return standard
+            # "last hour only" keeps one hour; no tier keeps more than the standard
+            if tier == TIER_EXCLUDED:
+                return 0.0
+            days = RETENTION_TIERS.get(tier)
+            if days is None:  # "standard" against rules, or a hand-edited value
+                return standard
+            return min(days or 1 / 24, standard)
+
+        total_before = total_after = now = 0.0
+        for entity_id in self.members(key):
+            info = entities.get(entity_id) or {}
+            rows = int(info.get("rows") or 0)
+            size = int(info.get("est_state_bytes", info.get("est_bytes", 0)) or 0)
+            if not rows or not size:
+                continue
+            per_day_bytes = size / rows * int(info.get("rows_24h") or 0)
+            now += size
+            total_before += per_day_bytes * window(before, rules_before, entity_id)
+            total_after += per_day_bytes * window(after, rules_after, entity_id)
+        return {"now": int(now), "before": int(total_before), "after": int(total_after)}
 
     def _reached(self, key: str, tier: str | None) -> tuple[list[str], list[str]]:
         """Members a rule would govern, and those with something more exact."""
@@ -242,9 +435,10 @@ class GroupRules:
         self._check(key, tier)
         governed, own = self._reached(key, tier)
         protected: set[str] = set()
+        waiting: set[str] = set()
         cut: list[str] = []
         if tier is not None:
-            protected = await self._protected(dict.fromkeys(governed, tier))
+            protected, waiting = await self._judge(dict.fromkeys(governed, tier))
             cut = [e for e in governed if e not in protected]
         # what keeps less afterwards: also members that fall back to a shorter rule
         by_tier = await self.async_shortened(
@@ -253,10 +447,12 @@ class GroupRules:
         return {
             "key": key,
             "tier": tier,
+            "forecast": await self._forecast(key, self.settings().with_rule(key, tier)),
             "entities": len(cut),
             "deletes": sum(len(v) for v in by_tier.values()),
             "own": own,
-            "protected": sorted(protected),
+            "protected": sorted(protected - waiting),
+            "waiting": sorted(waiting),
             "bytes": self._c.estimate_purge(by_tier) if by_tier else 0,
             "by_tier": {str(k): v for k, v in by_tier.items()},
             "safety": (
@@ -268,6 +464,48 @@ class GroupRules:
                 else None
             ),
         }
+
+    async def async_refresh_excluded(self, previewed: set[str] | None = None) -> bool:
+        """Bring the entities "don't record" rules exclude up to date; True when they changed.
+
+        Sticky while in doubt: an entity stays excluded as long as such a
+        rule reaches it and nothing known needs its history; one is added
+        only once its use is known and while rules may act (not right after
+        a start). So a use that cannot be read for a while does not flip the
+        package file (and ask for a restart) back and forth.
+        """
+        data = self._c.store.data
+        current = set(data.rule_excluded)
+        view = self.settings()
+        reached = {e for e, r in self.resolve(settings=view).items() if r["tier"] == TIER_EXCLUDED}
+        if not reached and not current:
+            return False
+        keep = current & reached
+        if reached:
+            try:
+                usage = await self._c.async_usage(reached)
+            except Exception:  # noqa: BLE001 - unknown use: nothing is added or lifted
+                _LOGGER.warning('Usage not readable: "don\'t record" rules wait', exc_info=True)
+                usage = {}
+            ready = self._c.rules_ready()
+            for entity_id in reached:
+                used = usage.get(entity_id)
+                if used is None or used.unknown:
+                    continue  # stays as it is
+                if protects(used, TIER_EXCLUDED):
+                    keep.discard(entity_id)
+                elif ready or entity_id in (previewed or set()):
+                    # a cut the user previewed: excluded also right after a start
+                    keep.add(entity_id)
+        # a rule changed while the use was read (the panel, an Undo): only what still applies
+        reached_now = {e for e, r in self.resolve().items() if r["tier"] == TIER_EXCLUDED}
+        keep &= reached_now
+        current = set(data.rule_excluded)
+        if keep == current:
+            return False
+        data.rule_excluded = sorted(keep)
+        self._c.store.schedule_save()
+        return True
 
     async def async_set(
         self, key: str, tier: str | None, *, expect: list[str] | None = None
@@ -313,6 +551,10 @@ class GroupRules:
             return {**preview, "blocked": purge["blocked"], "rules": self.rules()}
         if previous != tier and not by_tier:
             self._c.store.log("group_rule", 0, {**details, "entities": preview["entities"]})
+        if TIER_EXCLUDED in (previous, tier):
+            # the package file follows; the recorder takes it in at the next restart
+            await self.async_refresh_excluded(set(by_tier.get(0, [])) if tier else None)
+            await self._c.async_sync_package()
         self._c.store.schedule_save()
         self._c.invalidate_usage()
         await self._c.async_refresh()
@@ -336,8 +578,10 @@ class GroupRules:
         if tier is None:
             # removing works also when the device or integration is gone
             return
-        if tier not in RETENTION_TIERS:
+        if tier not in RULE_TIERS:
             raise HomeAssistantError(f"Unknown tier {tier}")
+        if tier == TIER_EXCLUDED and not self._c.packages.available:
+            raise HomeAssistantError("Not recording needs the packages folder")
         if kind == DEVICE and dr.async_get(self._c.hass).async_get(ref) is None:
             raise HomeAssistantError(f"Unknown device {ref}")
         if kind == INTEGRATION and not any(

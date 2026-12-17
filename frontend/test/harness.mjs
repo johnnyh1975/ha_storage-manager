@@ -514,12 +514,13 @@ window.hass = {
       const [kind, ref] = msg.key.split(":");
       const members = ent.rows.filter((r) => (kind === "device" ? r.device_id === ref : r.integration === ref));
       const own = members.filter((r) => r.tier !== "default" || r.excluded).map((r) => r.entity_id);
-      const prot = members.filter((r) => !own.includes(r.entity_id) && (r.advice?.used?.min_days || 0) > ({ 7: 7, 3: 3, 1: 1, drop: 0 }[msg.tier] ?? 0)).map((r) => r.entity_id);
-      const days = { 7: 7, 3: 3, 1: 1, drop: 0 };
+      const prot = members.filter((r) => !own.includes(r.entity_id) && (r.advice?.used?.min_days || 0) > ({ 7: 7, 3: 3, 1: 1, drop: 0, excluded: 0 }[msg.tier] ?? 0)).map((r) => r.entity_id);
+      const days = { 7: 7, 3: 3, 1: 1, drop: 0, excluded: 0 };
       const before = ent.group_rules?.[msg.key];
       const cut = members.length - own.length - prot.length;
       const shorter = !!msg.tier && cut > 0 && (before === undefined || days[msg.tier] < days[before]);
-      const preview = { key: msg.key, tier: msg.tier ?? null, entities: cut, deletes: shorter ? cut : 0, own, protected: prot, bytes: shorter ? 2500000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
+      const forecast = msg.tier ? { now: 9000000, before: 6000000, after: days[msg.tier] === undefined ? 6000000 : 1800000 } : { now: 2000000, before: 1800000, after: 6000000 };
+      const preview = { key: msg.key, tier: msg.tier ?? null, forecast, entities: cut, deletes: shorter ? cut : 0, own, protected: prot, bytes: shorter ? 2500000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
       if (msg.dry_run) return preview;
       if (window.__blockRules) return { ...preview, blocked: { reason: "corrupt", detail: "" }, rules: ent.group_rules };
       ent.group_rules = { ...(ent.group_rules || {}) };

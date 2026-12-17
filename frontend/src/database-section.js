@@ -1402,6 +1402,7 @@ export const DatabaseSection = (Base) =>
           ? html`<button class="btn primary" @click=${() => this._accept(advice)}>${t("fill_accept", { n: advice.length })}</button>`
           : nothing}
         ${g.device && rows[0]?.device_id ? this._groupRuleControl(`device:${rows[0].device_id}`, this._tileName(g)) : nothing}
+        ${this._recordingChips(rows)}
         <ul class="fill-ents">${rows.slice(0, 12).map((r) => html`<li class=${this._draft.has(r.entity_id) ? "changed" : ""}>
           <div class="row"><button class="linklike" @click=${() => this._openDetail(r.entity_id)}>${r.name}</button>
             <span class="spacer"></span><span class="num">${bytes(r.est_bytes, this.lang)}</span></div>
@@ -1409,6 +1410,19 @@ export const DatabaseSection = (Base) =>
           <div class="chips">${this._noteChips(r.advice)}</div>
         </li>`)}</ul>
         ${rows.length > 12 ? html`<button class="linklike" @click=${() => this._drillIntegration(g.integration)}>${t("group_list")}</button>` : nothing}`;
+    }
+
+    /** Whether a device's entities are recorded: off, partly, or ending at the next restart. */
+    _recordingChips(rows) {
+      const t = this.t;
+      const live = rows.filter((r) => !r.orphan);
+      const off = live.filter((r) => r.recorded === false).length;
+      const ending = live.filter((r) => r.recorded !== false && (r.rule_excluded || r.excluded)).length;
+      const chips = [];
+      if (live.length && off === live.length) chips.push(t("rec_off"));
+      else if (off) chips.push(t("rec_partly", { n: number(off, this.lang), total: number(live.length, this.lang) }));
+      if (ending) chips.push(t("rec_ending", { n: number(ending, this.lang) }));
+      return chips.length ? html`<div class="chips rec-state">${chips.map((c) => html`<span class="tag">${c}</span>`)}</div>` : nothing;
     }
 
     _drillIntegration(key) {

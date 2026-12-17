@@ -9,13 +9,15 @@ from __future__ import annotations
 from pathlib import Path
 import time
 from types import SimpleNamespace
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import (
@@ -25,11 +27,20 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
+from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import (
     entity_list,
     usage,
 )
-from custom_components.storage_manager.usage import EntityUsage
+from custom_components.storage_manager.const import DOMAIN, ISSUE_USAGE_DROPPED
+from custom_components.storage_manager.entity_list import _group
+from custom_components.storage_manager.group_rules import NOTICE_SECONDS
+from custom_components.storage_manager.store import ManagerData
+from custom_components.storage_manager.usage import (
+    CONFIRM_SECONDS,
+    EntityUsage,
+    check_plausible,
+)
 
 from .conftest import setup_entry
 
@@ -41,7 +52,8 @@ def test_span_and_dashboard_parsing() -> None:
     assert usage.span_hours("1w", 24) == 168
     assert usage.span_hours(None, 24) == 24
     assert usage.span_hours(12, 24) == 12
-    assert usage.span_hours("garbage", 24) == 24
+    # set but not readable: the card may show any length, so it protects from every rule
+    assert usage.span_hours("garbage", 24) == usage.UNKNOWN_SPAN_HOURS
     config = {
         "views": [
             {
@@ -609,3 +621,398 @@ async def test_yaml_dashboards_count_as_use(hass: HomeAssistant) -> None:
     )
     result = await usage.async_collect(hass, ["sensor.hall"])
     assert result["sensor.hall"].min_days == 4
+
+
+# The plausibility check of the usage. Idea from RS DB Hygiene Manager (MIT): when
+# far fewer entities are used than at the last check, a dashboard store not loaded
+# yet or a broken YAML file is more likely than a real change, so rules cut nothing
+# for a day.
+
+DAY = 24 * 3600
+
+
+def test_the_check_accepts_growth_and_small_falls_at_once() -> None:
+    """First number, growth and a fall of less than a third are taken as they are."""
+    state: dict[str, Any] = {}
+    assert check_plausible(state, 30, 0.0)
+    assert state == {"base": 30}
+    assert check_plausible(state, 50, 1.0)
+    assert check_plausible(state, 36, 2.0)  # 72 %: still believable
+    assert state == {"base": 36}
+
+
+def test_a_big_fall_counts_once_it_is_seen_again_a_day_later() -> None:
+    """A fall by more than a third waits; the lower number seen a day later is real."""
+    state: dict[str, Any] = {"base": 30}
+    assert not check_plausible(state, 10, 100.0)
+    assert state == {"base": 30, "low": 10, "low_at": 100.0}
+    # seen again within the day: still waiting, the first sighting counts
+    assert not check_plausible(state, 11, 100.0 + CONFIRM_SECONDS - 1)
+    assert state["low_at"] == 100.0
+    assert check_plausible(state, 11, 100.0 + CONFIRM_SECONDS)
+    assert state == {"base": 11}
+
+
+def test_a_fall_that_goes_away_or_goes_on_starts_afresh() -> None:
+    """Back to normal clears the noted fall; a further fall notes the new low."""
+    state: dict[str, Any] = {"base": 30}
+    assert not check_plausible(state, 10, 0.0)
+    assert check_plausible(state, 29, 10.0)
+    assert state == {"base": 29}
+    assert not check_plausible(state, 10, 20.0)
+    assert not check_plausible(state, 2, 30.0)  # far below the noted low
+    assert state["low"] == 2 and state["low_at"] == 30.0
+    assert not check_plausible(state, 2, 30.0 + DAY - 1)
+    assert check_plausible(state, 2, 30.0 + DAY)
+
+
+def test_a_clock_set_back_counts_the_day_afresh() -> None:
+    """A low noted with a clock that ran ahead does not keep the rules waiting for long."""
+    state: dict[str, Any] = {"base": 30, "low": 10, "low_at": 10 * DAY}
+    assert not check_plausible(state, 10, 1.0)
+    assert state["low_at"] == 1.0
+    assert check_plausible(state, 10, 1.0 + DAY)
+
+
+def test_the_stored_state_tolerates_hand_edits() -> None:
+    """Damaged values are left out; without a base the check starts afresh."""
+    load = ManagerData.from_dict
+    assert load({"usage_check": {"base": 5, "low": 1, "low_at": 7}}).usage_check == {
+        "base": 5,
+        "low": 1,
+        "low_at": 7.0,
+    }
+    assert load({"usage_check": {"base": 5, "low": 1}}).usage_check == {"base": 5}
+    assert load({"usage_check": {"base": "5", "low": 1, "low_at": 1}}).usage_check == {}
+    assert load({"usage_check": {"base": True}}).usage_check == {}
+    assert load({"usage_check": [1]}).usage_check == {}
+    assert load({}).usage_check == {}
+    data = load({"usage_check": {"base": 3}})
+    assert ManagerData.from_dict(data.as_dict()).usage_check == {"base": 3}
+
+
+def test_unknown_use_keeps_statistics_and_shows_in_the_entity_list() -> None:
+    """Statistics are kept while the use is unknown; the row says why the rule waits."""
+    assert EntityUsage(unreadable=["Overview"]).needs_statistics
+    assert EntityUsage(implausible=True).needs_statistics
+    assert not EntityUsage().needs_statistics
+    rule = {"tier": "1", "rule": "device:x"}
+    assert _group(rule, EntityUsage(implausible=True)) == {
+        **rule,
+        "protected": True,
+        "unknown": True,
+    }
+    assert _group(rule, EntityUsage()) == {**rule, "protected": False, "unknown": False}
+    assert EntityUsage(implausible=True).as_dict()["unknown"] is True
+
+
+async def _setup(hass: HomeAssistant) -> tuple[Any, dict[str, str]]:
+    """A device rule of one day over two sensors; a dashboard reads one of them for a week."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    source = MockConfigEntry(domain="plug")
+    source.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=source.entry_id, identifiers={("plug", "washer")}, name="Washer"
+    )
+    reg = er.async_get(hass)
+    ids = {
+        name: reg.async_get_or_create(
+            "sensor", "plug", name, suggested_object_id=f"washer_{name}", device_id=device.id
+        ).entity_id
+        for name in ("power", "voltage", "current", "energy")
+    }
+    assert await async_setup_component(hass, "lovelace", {})
+    await _save_dashboard(hass, [ids["power"], ids["current"], ids["energy"]])
+    coordinator.store.data.group_rules = {f"device:{device.id}": "1"}
+    return coordinator, ids
+
+
+async def _save_dashboard(hass: HomeAssistant, entity_ids: list[str]) -> None:
+    """The default dashboard: a week of history of the given entities."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+
+    cards = [{"type": "history-graph", "hours_to_show": 168, "entities": entity_ids}]
+    await hass.data[LOVELACE_DATA].dashboards[None].async_save({"views": [{"cards": cards}]})
+
+
+async def _enforced(coordinator: Any) -> dict[str, str]:
+    """What the retention runs would cut now, with the usage read afresh."""
+    coordinator.entity_list._usage_at = 0  # noqa: SLF001 - no cached usage
+    return await coordinator.group_rules.async_enforced()
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_rules_wait_while_far_fewer_entities_are_used(hass: HomeAssistant) -> None:
+    """A dashboard that vanishes for a moment does not let a rule cut what it reads."""
+    coordinator, ids = await _setup(hass)
+    # the start's analysis may have read the use already: start from no count
+    await hass.async_block_till_done(wait_background_tasks=True)
+    coordinator.store.data.usage_check.clear()
+    with patch.object(coordinator.store, "schedule_save") as save:
+        assert await _enforced(coordinator) == {ids["voltage"]: "1"}
+        save.assert_called_once()  # kept across a restart, when it matters most
+        await _enforced(coordinator)
+        save.assert_called_once()  # unchanged: nothing to write
+    assert coordinator.store.data.usage_check == {"base": 3}
+
+    # the dashboard is suddenly empty (not loaded yet, or broken)
+    await _save_dashboard(hass, [])
+    assert await _enforced(coordinator) == {}
+    check = coordinator.store.data.usage_check
+    assert check["base"] == 3 and check["low"] == 0
+    coordinator.async_update_listeners()
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_USAGE_DROPPED)
+    assert issue is not None
+    assert issue.translation_placeholders == {"now": "0", "before": "3"}
+
+    # the preview names them as waiting, not as read for longer
+    preview = await coordinator.group_rules.async_preview(
+        next(iter(coordinator.store.data.group_rules)), "1"
+    )
+    assert preview["protected"] == []
+    assert preview["waiting"] == sorted(ids.values())
+
+    # still gone a day later: the dashboard was deleted on purpose
+    # the low was first seen a day ago (no frozen clock: background work keeps running)
+    coordinator.store.data.usage_check["low_at"] -= CONFIRM_SECONDS
+    enforced = await _enforced(coordinator)
+    assert enforced == dict.fromkeys(ids.values(), "1")
+    assert coordinator.store.data.usage_check == {"base": 0}
+    coordinator.async_update_listeners()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_USAGE_DROPPED) is None
+
+
+@pytest.mark.usefixtures("prepared_hass")
+@pytest.mark.parametrize(("tier", "hourly"), [("1", False), ("drop", True)])
+async def test_the_runs_cut_nothing_while_the_use_is_in_doubt(
+    hass: HomeAssistant, tier: str, hourly: bool
+) -> None:
+    """The nightly and the hourly run, not only the check: nothing is cut while in doubt.
+
+    Once the lower number is taken as real, the rules reach these entities
+    again: history older than a rule keeps waits one more day under its own
+    notice (group_rules.async_due); young history is cut at the next run,
+    also by the hourly one for "last hour only". The repair text says "within a day".
+    """
+    coordinator, ids = await _setup(hass)
+    coordinator.store.data.group_rules = dict.fromkeys(coordinator.store.data.group_rules, tier)
+    coordinator.mark_started()
+    coordinator._running_since -= 3600  # noqa: SLF001 - past the grace time
+    await _enforced(coordinator)  # the base is known
+    await _save_dashboard(hass, [])
+
+    async def run() -> set[str]:
+        coordinator.entity_list._usage_at = 0  # noqa: SLF001
+        purge = AsyncMock(return_value=0)
+        with patch.object(database_mod, "async_purge_entities", purge):
+            await coordinator.async_run_retention(include_drop=hourly, include_daily=not hourly)
+        return {e for call in purge.await_args_list for e in call.args[1]} & set(ids.values())
+
+    assert await run() == set()
+    coordinator.store.data.usage_check["low_at"] -= CONFIRM_SECONDS
+    if tier == "drop":
+        # every hour is older than "last hour only" keeps: the rule's notice first
+        assert await run() == set()
+        waiting = coordinator.group_rules.waiting()
+        assert {e for e, _ in waiting} == set(ids.values())
+        for entity_id, _ in waiting:
+            coordinator.store.data.rule_watch["pending"][entity_id] -= NOTICE_SECONDS
+    assert await run() == set(ids.values())
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_new_sensors_get_no_automatic_rule_while_the_use_is_unknown(
+    hass: HomeAssistant,
+) -> None:
+    """The automatic rule for new sensors waits too; it is applied once the use is known."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    coordinator.set_kind_auto({"noise": True})
+    ent = er.async_get(hass).async_get_or_create(
+        "sensor", "sm_test", "n", suggested_object_id="new_rssi"
+    )
+    for i in range(5):
+        hass.states.async_set(ent.entity_id, str(-60 - i), {"state_class": "measurement"})
+    await async_wait_recording_done(hass)
+
+    async def unknown(entity_ids: set[str]) -> dict[str, EntityUsage]:
+        return {e: EntityUsage(implausible=True) for e in entity_ids}
+
+    with (
+        patch.object(coordinator, "async_usage", unknown),
+        patch.object(database_mod, "async_purge_entities"),
+    ):
+        await coordinator.async_run_analysis()
+    data = coordinator.store.data
+    assert ent.entity_id not in data.retention and not data.auto_applied
+    assert await coordinator.async_apply_kind_auto() == [ent.entity_id]
+
+
+def test_a_tiles_trend_graph_and_unknown_custom_cards_count() -> None:
+    """A tile's trend graph reads its entity's history; an unknown custom card may."""
+    config = {
+        "views": [
+            {
+                "sections": [
+                    {
+                        "cards": [
+                            {
+                                "type": "tile",
+                                "entity": "sensor.power",
+                                "features": [{"type": "trend-graph", "hours_to_show": 72}],
+                            },
+                            {"type": "tile", "entity": "sensor.plain", "features": [{"type": "x"}]},
+                            {"type": "tile", "entity": "sensor.odd", "features": "broken"},
+                            {"type": "area", "entity": "sensor.area", "features": [1]},
+                            {
+                                "type": "custom:plotly-graph",
+                                "entities": [{"entity": "sensor.temp"}],
+                            },
+                            {"type": "custom:mini-graph-card", "entities": ["sensor.known"]},
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+    needs = usage.dashboard_requirements(config, "Home")
+    assert needs["sensor.power"] == {"dashboard": "Home", "card": "trend-graph", "days": 3}
+    assert "sensor.plain" not in needs and "sensor.odd" not in needs
+    assert usage.dashboard_custom(config) == {"sensor.temp"}
+
+
+def test_dont_record_leaves_what_a_custom_card_names() -> None:
+    """Whether an unknown custom card draws history cannot be told: "don't record" leaves it."""
+    from custom_components.storage_manager.const import TIER_EXCLUDED  # noqa: PLC0415
+    from custom_components.storage_manager.group_rules import protects  # noqa: PLC0415
+
+    used = EntityUsage(custom_cards=["Home"])
+    assert protects(used, TIER_EXCLUDED)
+    assert not protects(used, "1")
+    assert not protects(EntityUsage(), TIER_EXCLUDED)
+
+
+def test_custom_history_cards_name_their_entities_where_they_keep_them() -> None:
+    """ApexCharts lists them under series, history-explorer under graphs; a custom tile feature too."""
+    config = {
+        "views": [
+            {
+                "cards": [
+                    {
+                        "type": "custom:apexcharts-card",
+                        "graph_span": "2d",
+                        "series": [{"entity": "sensor.apex"}],
+                    },
+                    {
+                        "type": "custom:history-explorer-card",
+                        "graphs": [{"type": "line", "entities": [{"entity": "sensor.hexp"}]}],
+                    },
+                    {
+                        "type": "tile",
+                        "entity": "sensor.featured",
+                        "features": [{"type": "custom:fancy-graph"}],
+                    },
+                ]
+            }
+        ]
+    }
+    needs = usage.dashboard_requirements(config, "Home")
+    assert needs["sensor.apex"]["days"] == 2
+    assert needs["sensor.hexp"]["days"] == 1
+    assert usage.dashboard_custom(config) == {"sensor.featured"}
+
+
+def test_spans_as_the_cards_write_them() -> None:
+    """Months, years, written-out units, several parts; anything unreadable protects fully."""
+    unknown = usage.UNKNOWN_SPAN_HOURS
+    assert usage.span_hours(float("nan"), 24) == unknown
+    assert usage.span_hours(float("inf"), 24) == unknown
+    assert usage.span_hours(True, 24) == unknown
+    assert usage.span_hours(48, 24) == 48
+    assert usage.span_hours("6o", 24) == 6 * 720
+    assert usage.span_hours("1y", 24) == 8760
+    assert usage.span_hours("2weeks", 24) == 336
+    assert usage.span_hours("12min", 24) == 0.2
+    assert usage.span_hours("1d 12h", 24) == 36
+    assert usage.span_hours("-7d", 24) == 168
+    assert usage.span_hours("1h25", 24) == unknown
+    assert usage.span_hours("3 fortnights", 24) == unknown
+    assert usage.span_hours("", 24) == unknown
+
+
+def test_offsets_and_long_spans_protect_from_rules() -> None:
+    """A span shifted back reads further; a year on an ApexCharts card blocks a 7-day rule."""
+    from custom_components.storage_manager.group_rules import protects  # noqa: PLC0415
+
+    config = {
+        "views": [
+            {
+                "cards": [
+                    {
+                        "type": "custom:apexcharts-card",
+                        "graph_span": "1y",
+                        "series": [{"entity": "sensor.year"}],
+                    },
+                    {
+                        "type": "custom:apexcharts-card",
+                        "graph_span": "7d",
+                        "series": [{"entity": "sensor.week", "offset": "-7d"}],
+                    },
+                    {
+                        "type": "custom:apexcharts-card",
+                        "graph_span": "24h",
+                        "span": {"offset": "-1d"},
+                        "series": [{"entity": "sensor.yesterday"}],
+                    },
+                    {
+                        "type": "custom:history-explorer-card",
+                        "defaultTimeRange": "6o",
+                        "graphs": [{"entities": [{"entity": "sensor.half"}]}],
+                    },
+                    {"type": "history-graph", "hours_to_show": "soon", "entities": ["sensor.odd"]},
+                ]
+            }
+        ]
+    }
+    needs = usage.dashboard_requirements(config, "Home")
+    assert needs["sensor.year"]["days"] == 365
+    assert needs["sensor.week"]["days"] == 14
+    assert needs["sensor.yesterday"]["days"] == 2
+    assert needs["sensor.half"]["days"] == 180
+    assert needs["sensor.odd"]["days"] == 3650
+    for entity_id in ("sensor.year", "sensor.week", "sensor.half", "sensor.odd"):
+        used = EntityUsage(dashboards=[needs[entity_id]])
+        assert protects(used, "7"), entity_id
+
+
+def test_history_explorer_offsets_widened_starts_and_zero_spans() -> None:
+    """defaultTimeOffset reaches back (upper case aligns a unit further), span start widens, 0 is the default."""
+    from custom_components.storage_manager.group_rules import protects  # noqa: PLC0415
+
+    def card(**extra: Any) -> dict[str, Any]:
+        return {"views": [{"cards": [extra]}]}
+
+    def days(config: dict[str, Any], entity_id: str) -> int:
+        return int(usage.dashboard_requirements(config, "Home")[entity_id]["days"])
+
+    hexp = {"type": "custom:history-explorer-card", "graphs": [{"entities": ["sensor.h"]}]}
+    assert days(card(**hexp, defaultTimeOffset="-1d"), "sensor.h") == 2
+    assert days(card(**hexp, defaultTimeRange="1d", defaultTimeOffset="-3d"), "sensor.h") == 4
+    assert days(card(**hexp, defaultTimeRange="1d", defaultTimeOffset="0D"), "sensor.h") == 2
+    assert protects(EntityUsage(dashboards=[{"days": 2}]), "1")
+    apex = {"type": "custom:apexcharts-card", "graph_span": "2d", "span": {"start": "week"}}
+    assert days(card(**apex, series=[{"entity": "sensor.a"}]), "sensor.a") == 7
+    iso = {**apex, "span": {"start": "isoWeek"}, "series": [{"entity": "sensor.i"}]}
+    assert days(card(**iso), "sensor.i") == 7
+    odd = {**apex, "span": {"start": "fortnight"}, "series": [{"entity": "sensor.o"}]}
+    assert days(card(**odd), "sensor.o") == 3650
+    # Home Assistant shows 24 hours for 0 on a history graph; a map with 0 shows none
+    assert days(card(type="history-graph", hours_to_show=0, entities=["sensor.g"]), "sensor.g") == 1
+    assert "sensor.m" not in usage.dashboard_requirements(
+        card(type="map", hours_to_show=0, entities=["sensor.m"]), "Home"
+    )
+    # a negative number is a span too, and nothing counts beyond ten years
+    assert usage.span_hours(-48, 24) == 48
+    assert (
+        days(card(type="history-graph", hours_to_show=10**9, entities=["sensor.x"]), "sensor.x")
+        == 3650
+    )

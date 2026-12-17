@@ -721,7 +721,11 @@ async def test_auto_respects_usage_and_registry(hass: HomeAssistant) -> None:
         "generated_at": 1,
         "entities": {e: dict(info) for e in ("sensor.loose_rssi", read.entity_id, plain.entity_id)},
     }
-    usage = {read.entity_id: EntityUsage(helpers=[{"domain": "statistics", "title": "x"}])}
+    # every entity asked for has a usage; one without is unknown and waits
+    usage = {
+        read.entity_id: EntityUsage(helpers=[{"domain": "statistics", "title": "x"}]),
+        plain.entity_id: EntityUsage(),
+    }
     with (
         patch.object(coordinator.entity_list, "async_usage", return_value=usage),
         patch.object(type(coordinator.packages), "available", True),

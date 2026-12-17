@@ -11,7 +11,7 @@ from typing import Any, Final
 
 DOMAIN: Final = "storage_manager"
 NAME: Final = "Storage Manager"
-VERSION: Final = "2.0.0b1"
+VERSION: Final = "2.0.0b2"
 
 STORAGE_KEY: Final = f"{DOMAIN}.data"
 STORAGE_VERSION: Final = 1
@@ -78,6 +78,10 @@ RETENTION_TIERS: Final[dict[str, int]] = {
     Tier.THREE_DAYS: 3,
     Tier.WEEK: 7,
 }
+# a rule per device or integration that records nothing (the package file excludes its entities)
+TIER_EXCLUDED: Final = "excluded"
+# what a rule per device or integration may set
+RULE_TIERS: Final = (*RETENTION_TIERS, TIER_EXCLUDED)
 # the standard although a rule per device or integration reaches the entity
 TIER_STANDARD: Final = "standard"
 ALL_TIERS: Final = (TIER_DEFAULT, TIER_STANDARD, *RETENTION_TIERS)
@@ -104,6 +108,8 @@ ISSUE_HEAVY_WRITERS: Final = "heavy_writers"
 ISSUE_DATABASE_DAMAGED: Final = "database_damaged"
 ISSUE_SCHEMA: Final = "schema_unknown"
 ISSUE_THINNING: Final = "nightly_thinning"
+ISSUE_USAGE_DROPPED: Final = "usage_dropped"
+ISSUE_RULE_NOTICE: Final = "rule_notice"
 # one issue per watch: f"{ISSUE_POST_DISABLE}_{watch id}"
 ISSUE_POST_DISABLE: Final = "post_disable"
 

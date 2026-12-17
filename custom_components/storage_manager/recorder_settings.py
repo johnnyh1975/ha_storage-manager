@@ -39,8 +39,10 @@ class RecorderSettings:
             for entity_id in sorted(data.lean_templates)
             for block in data.lean_templates[entity_id]["blocks"]
         ]
+        # own exclusions and those of "don't record" rules per device or integration
+        excluded = sorted({*data.excluded, *data.rule_excluded})
         return recorder_config.build_block(
-            data.excluded, data.filters, data.settings, data.stats_off, templates
+            excluded, data.filters, data.settings, data.stats_off, templates
         )
 
     def status(self) -> dict[str, Any]:
@@ -53,6 +55,7 @@ class RecorderSettings:
         return {
             "packages": self._c.packages.as_dict(),
             "excluded_count": len(data.excluded),
+            "rule_excluded_count": len(data.rule_excluded),
             "core_entity_options": self._c.core_entity_options,
             "retention_count": len(data.retention),
             "restart_required": written != at_start,

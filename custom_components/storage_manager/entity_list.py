@@ -24,6 +24,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.loader import async_get_loaded_integration
+from homeassistant.util import dt as dt_util
 
 from . import (
     advisor,
@@ -35,9 +36,9 @@ from . import (
 from . import usage as usage_mod
 from .advice import build_inbox
 from .const import (
-    RETENTION_TIERS,
     USAGE_MAX_AGE,
 )
+from .group_rules import protects
 from .targets import changes_database
 
 if TYPE_CHECKING:
@@ -64,12 +65,10 @@ def _group(
     """The rule an entity follows; protected as the retention runs judge it."""
     if group is None:
         return None
-    protected = (
-        usage is None
-        or bool(usage.history_readers)
-        or usage.min_days > RETENTION_TIERS[group["tier"]]
-    )
-    return {**group, "protected": protected}
+    if usage is None or usage.unknown:
+        return {**group, "protected": True, "unknown": True}
+    protected = protects(usage, group["tier"])
+    return {**group, "protected": protected, "unknown": False}
 
 
 def _used_flag(entity_usage: usage_mod.EntityUsage | None) -> str | None:
@@ -245,6 +244,10 @@ class EntityList:
         groups = self._c.group_rules.resolve()
         # rules that reach an entity with its own setting: the panel offers "standard"
         reaching = self._c.group_rules.resolve(own_too=True)
+        # every rule that names an entity: those that do not apply are overridden
+        named = self._c.group_rules.reaching()
+        auto = set(data.auto_applied)
+        rule_excluded = set(data.rule_excluded)
         rows: list[dict[str, Any]] = []
         for entity_id in ids:
             entry = ent_reg.async_get(entity_id)
@@ -279,8 +282,18 @@ class EntityList:
                     # the rule of its device or integration, when it has none of its own
                     "group": _group(groups.get(entity_id), usage.get(entity_id)),
                     "rule": (reaching.get(entity_id) or {}).get("rule"),
+                    # rules that name it but lose: to its own setting, or to the device's rule
+                    "overridden": [
+                        r
+                        for r in named.get(entity_id, [])
+                        if r["rule"] != (groups.get(entity_id) or {}).get("rule")
+                    ],
+                    # its own setting came from the automatic rule for its kind of sensor
+                    "auto": entity_id in auto,
                     "device_id": entry.device_id if entry else None,
                     "excluded": excluded_by_us,
+                    # a "don't record" rule of its device or integration excludes it
+                    "rule_excluded": entity_id in rule_excluded,
                     "recorded": recorded,
                     "excluded_by_yaml": (not recorded)
                     and entity_id not in self._c.excluded_at_start,
@@ -336,6 +349,15 @@ class EntityList:
         """Usage of entities, cached for USAGE_MAX_AGE seconds."""
         missing = entity_ids - set(self._usage)
         if missing or time.time() - self._usage_at > USAGE_MAX_AGE:
-            self._usage = await usage_mod.async_collect(self._c.hass, entity_ids | set(self._usage))
+            check = self._c.store.data.usage_check
+            before = dict(check)
+            self._usage = await usage_mod.async_collect(
+                self._c.hass,
+                entity_ids | set(self._usage),
+                check,
+                dt_util.utcnow().timestamp(),
+            )
             self._usage_at = time.time()
+            if check != before:
+                self._c.store.schedule_save()
         return self._usage

@@ -19,7 +19,7 @@ from . import advisor
 from .const import (
     ALL_TIERS,
     HISTORY_MAX,
-    RETENTION_TIERS,
+    RULE_TIERS,
     SAMPLE_MAX_AGE_DAYS,
     STORAGE_KEY,
     STORAGE_VERSION,
@@ -59,6 +59,42 @@ def _number(value: Any, kind: type[int] | type[float]) -> Any:
     return (
         kind(value) if isinstance(value, int | float) and not isinstance(value, bool) else kind(0)
     )
+
+
+def _usage_check(value: Any) -> dict[str, Any]:
+    """The plausibility state as stored, damaged values left out (a damaged base starts afresh)."""
+    raw = _mapping(value)
+    out: dict[str, Any] = {}
+    for key in ("base", "low"):
+        number = raw.get(key)
+        if isinstance(number, int) and not isinstance(number, bool) and number >= 0:
+            out[key] = number
+    low_at = raw.get("low_at")
+    if "low" in out and isinstance(low_at, int | float) and not isinstance(low_at, bool):
+        out["low_at"] = float(low_at)
+    else:
+        out.pop("low", None)
+    if "base" not in out:
+        return {}
+    return out
+
+
+def _rule_watch(value: Any) -> dict[str, Any] | None:
+    """The rules' notice state as stored; damaged entries are left out, damage as a whole starts afresh."""
+    if not isinstance(value, dict):
+        return None
+
+    def numbers(raw: Any, kind: type[int] | type[float]) -> dict[str, Any]:
+        return {
+            str(k): kind(v)
+            for k, v in _mapping(raw).items()
+            if isinstance(v, int | float) and not isinstance(v, bool) and v >= 0
+        }
+
+    return {
+        "seen": numbers(value.get("seen"), int),
+        "pending": numbers(value.get("pending"), float),
+    }
 
 
 def _sequence(value: Any) -> list[Any]:
@@ -119,6 +155,13 @@ class ManagerData:
     baselines_at: float = 0.0
     # entities that currently write far more than usual (None = not checked yet)
     heavy_writers: list[dict[str, Any]] | None = None
+    # plausibility of the usage check {"base", "low", "low_at"} (usage.check_plausible)
+    usage_check: dict[str, Any] = field(default_factory=dict)
+    # rules per device/integration: {"seen": {entity: days the last run kept},
+    # "pending": {entity: when a first or shorter cut was noticed}}; None until the first run
+    rule_watch: dict[str, Any] | None = None
+    # entities a "don't record" rule per device or integration excludes in the package file
+    rule_excluded: list[str] = field(default_factory=list)
     # entities whose long-term statistics are switched off (state_class removed)
     stats_off: list[str] = field(default_factory=list)
     # entities Storage Manager disabled as dead: entity_id -> ISO time
@@ -199,7 +242,7 @@ class ManagerData:
             group_rules={
                 str(k): str(v)
                 for k, v in _mapping(data.get("group_rules")).items()
-                if str(v) in RETENTION_TIERS
+                if str(v) in RULE_TIERS
             },
             kind_rules={
                 str(k): str(v)
@@ -221,6 +264,9 @@ class ManagerData:
             },
             baselines_at=_number(data.get("baselines_at"), float),
             heavy_writers=data.get("heavy_writers"),
+            usage_check=_usage_check(data.get("usage_check")),
+            rule_watch=_rule_watch(data.get("rule_watch")),
+            rule_excluded=sorted({str(e) for e in _sequence(data.get("rule_excluded"))}),
             stats_off=sorted({str(e) for e in _sequence(data.get("stats_off"))}),
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
             stats_keep_months=_months(data.get("stats_keep_months")),
@@ -298,6 +344,9 @@ class ManagerData:
             "rate_baselines": self.rate_baselines,
             "baselines_at": self.baselines_at,
             "heavy_writers": self.heavy_writers,
+            "usage_check": self.usage_check,
+            "rule_watch": self.rule_watch,
+            "rule_excluded": self.rule_excluded,
             "stats_off": self.stats_off,
             "disabled_dead": self.disabled_dead,
             "stats_keep_months": self.stats_keep_months,

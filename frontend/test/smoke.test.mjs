@@ -2213,9 +2213,39 @@ describe("2.0: Rules", () => {
       const txt = await lines.textContent();
       assert.match(txt, /Applies: /);
       assert.match(txt, /Own exception for this entity/);
+      assert.match(txt, /first set automatically by the rule for its kind of sensor/);
+      assert.match(txt, /Overridden: rule of the integration \(3 days\)/);
+      // what the repair issue asks for can be done right here: keep it at the standard
+      const change = panel.locator("#sec-why .why-change select");
+      assert.equal(await change.locator("option[value=standard]").count(), 1);
+      await change.selectOption("standard");
+      await panel.locator(".draftbar").waitFor();
       assert.match(txt, /Lower limit: 7 days, because the history is read \(dashboards: 1\)/);
       await input.fill("nothing.like_this");
       assert.match(await panel.locator("#sec-why").textContent(), /No entity found/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a change in the Why box names what the rule kept so far", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      const id = await page.evaluate(() => {
+        const el = document.querySelector("storage-manager-panel");
+        const r = el._entities.rows.find((x) => !x.orphan && x.tier === "default" && !x.excluded && !x.excluded_by_yaml);
+        r.group = { tier: "3", rule: "integration:template", protected: false, unknown: false };
+        r.rule = "integration:template";
+        el.requestUpdate();
+        return r.entity_id;
+      });
+      await panel.locator("#sec-why input[type=search]").fill(id);
+      await panel.locator("#sec-why .why-change select").selectOption("standard");
+      assert.match(await panel.locator("#sec-why ol.why-lines").textContent(), /Changed in the draft; before: As the integration: 3 days/);
+      await panel.locator(".draftbar button.primary").click();
+      assert.match(await panel.locator(".dialog").textContent(), /As the integration: 3 days → Standard/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2369,6 +2399,10 @@ describe("2.0: rules per device and integration", () => {
       assert.match(await dialog.textContent(), /Entities affected: \d+\. Their history is cut to “3 days”/);
       // it deletes right away: the amount and the safety steps are shown first
       assert.match(await dialog.textContent(), /deleted right away: about 2\.38 MB/);
+      // what these entities hold for good, before and after: two bars with a label
+      const fc = dialog.locator(".rule-fc-bars");
+      assert.match(await fc.getAttribute("aria-label"), /In the long run: so far 5\.72 MB, after 1\.72 MB/);
+      assert.equal(await fc.locator(".bar").count(), 2);
       assert.ok((await dialog.locator("li").count()) >= 2, "safety steps listed");
       const preview = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/group_rule")).pop());
       assert.equal(preview.dry_run, true);
@@ -2460,6 +2494,47 @@ describe("2.0: rules per device and integration", () => {
       await fill.locator(".fill-sheet .sheet-title").waitFor();
       assert.equal(await fill.locator(".fill-sheet label.group-rule").count(), 1);
       assert.match(await fill.locator(".fill-sheet label.group-rule").textContent(), /Rule for the whole device/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a device's rule can stop recording; the sheet says what is recorded", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const fill = panel.locator("#sec-fill");
+      await fill.locator("g.tm[aria-label^='Storage Manager']").click();
+      const sheet = fill.locator(".fill-sheet");
+      await sheet.locator(".sheet-title").waitFor();
+      assert.equal(await sheet.locator(".rec-state").count(), 0, "all recorded: nothing to say");
+      await page.evaluate(() => {
+        // one entity of the device is not recorded, one stops after the restart
+        const el = document.querySelector("storage-manager-panel");
+        const rows = el._entities.rows.filter((r) => r.integration === "storage_manager" && !r.orphan);
+        rows[0].recorded = false;
+        rows[1].rule_excluded = true;
+        el.requestUpdate();
+      });
+      const chips = await sheet.locator(".rec-state").textContent();
+      assert.match(chips, /Not recorded: 1 of \d+/);
+      assert.match(chips, /Recording ends after the restart: 1/);
+      const select = sheet.locator("label.group-rule select");
+      assert.equal(await select.locator("option[value=excluded]").count(), 1);
+      await select.selectOption("excluded");
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /no longer recorded, and no new long-term statistics are made for them; their history so far is deleted/);
+      assert.match(await dialog.textContent(), /Automations need no history/);
+      // without a packages folder the choice is not offered
+      await dialog.locator(".actions button:not(.primary)").first().click();
+      await page.evaluate(() => {
+        const el = document.querySelector("storage-manager-panel");
+        el._entities = { ...el._entities, packages_available: false };
+      });
+      await page.waitForTimeout(100);
+      assert.equal(await sheet.locator("label.group-rule option[value=excluded]").count(), 0);
       assert.deepEqual(errors, []);
     } finally {
       await close();

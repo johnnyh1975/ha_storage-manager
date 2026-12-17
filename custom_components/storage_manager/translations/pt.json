@@ -202,6 +202,14 @@
           "not_loaded": "O Storage Manager não está carregado."
         }
       }
+    },
+    "usage_dropped": {
+      "title": "As regras aguardam: estão em uso muito menos entidades do que antes",
+      "description": "Entidades indicadas pelos painéis, auxiliares e pelo painel de energia: agora {now}, antes {before}. Muitas vezes um painel ainda não pôde ser carregado, por exemplo logo após um arranque, ou um ficheiro de painel está em falta ou tem um erro.\n\nEnquanto este aviso for mostrado, as regras por dispositivo, integração e tipo de sensor não encurtam nada. Se o número voltar a subir, o aviso desaparece sozinho. Se ao fim de um dia continuar assim baixo, é considerado real: este aviso desaparece e um segundo aviso indica as entidades cujo histórico mais antigo as regras vão encurtar um dia depois. Por isso, repare um painel em falta ou avariado num prazo de um dia. Se apagou painéis de propósito, não há nada a fazer."
+    },
+    "rule_notice": {
+      "title": "Uma regra vai encurtar histórico que antes não alcançava",
+      "description": "As regras de um dispositivo ou de uma integração alcançam agora entidades cujo histórico mais antigo ainda não tinham encurtado (entidades: {count}): {entities}\n\nIsto acontece quando uma entidade passa para um dispositivo com uma regra, ou quando um painel ou auxiliar deixa de a ler durante mais tempo. Para que nada desapareça sem aviso, estas regras esperam pelo menos um dia antes de encurtar. Para manter o histórico de uma entidade, abra Storage Manager → Regras, procure-a em *Porque se aplica este prazo?*, escolha por baixo *Predefinida (…), mesmo contra regras* e toque em *Aplicar*. Caso contrário, não há nada a fazer: o aviso desaparece depois de as regras terem sido executadas."
     }
   },
   "exceptions": {

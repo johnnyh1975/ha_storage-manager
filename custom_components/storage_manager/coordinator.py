@@ -968,7 +968,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return self.recorder_settings.status()
 
     async def async_sync_package(self) -> bool:
-        """Write the package file if it differs. False when packages are missing."""
+        """Write the package file if it differs. False when packages are missing.
+
+        The exclusions of "don't record" rules are brought up to date first.
+        """
+        await self.group_rules.async_refresh_excluded()
         return await self.recorder_settings.async_sync_package()
 
     async def async_apply_settings(
