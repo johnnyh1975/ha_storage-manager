@@ -1119,7 +1119,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
 
   _historyRow(h) {
     const t = this.t;
-    return html`<div class="list-row">
+    return html`<div class="list-row history-row">
       <div>${this._historyLabel(h)}${this._postDisableTag(h)}<div class="muted small">${dateTime(h.time, this.lang)}${h.details?.interrupted_action
         ? ` · ${t(`action_${h.details.interrupted_action}`)}`
         : ""}${(h.details?.targets || []).length

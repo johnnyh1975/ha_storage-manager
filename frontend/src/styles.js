@@ -752,6 +752,8 @@ export const styles = css`
     border-top: 1px solid var(--divider-color);
   }
   .list-row:first-of-type { border-top: none; }
+  /* a long word (Dutch compounds) or entity id breaks instead of running under the button */
+  .list-row.history-row > div:first-child { overflow-wrap: anywhere; }
   .bar {
     height: 6px;
     border-radius: 3px;

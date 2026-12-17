@@ -2892,3 +2892,32 @@ describe("2.0: refusals, lost answers and the emergency server text", () => {
     }
   });
 });
+
+describe("2.0: activity rows on a phone", () => {
+  test("long words and entity ids break inside their column, under no button", async () => {
+    for (const lang of ["nl", "en"]) {
+      const { page, panel, errors, close } = await open(lang, "phone");
+      try {
+        await page.evaluate(() => {
+          const id = "sensor.shellyplus1pm_a8032ab12c34_switch_0_power_x";
+          window.__fixtures.overview.history.unshift({
+            time: new Date().toISOString(), action: "rename_followed", freed_bytes: 0,
+            details: { from: id, to: id.replace("_x", "_y") },
+          });
+          document.querySelector("storage-manager-panel")._setTab("activity");
+        });
+        await panel.locator(".list-row.history-row").first().waitFor();
+        const spill = await panel.locator(".list-row.history-row").evaluateAll((rows) =>
+          rows.map((row) => {
+            const label = row.firstElementChild;
+            return label.scrollWidth - label.clientWidth;
+          }).filter((d) => d > 1));
+        assert.deepEqual(spill, [], `${lang}: label text runs out of its column`);
+        await noOverflow(page, `activity ${lang}`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+});

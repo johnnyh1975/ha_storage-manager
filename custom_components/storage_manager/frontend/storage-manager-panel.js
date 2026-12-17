@@ -1651,6 +1651,8 @@ import{a as R}from"./chunk-O2XFH626.js";var ke=globalThis,we=ke.ShadowRoot&&(ke.
     border-top: 1px solid var(--divider-color);
   }
   .list-row:first-of-type { border-top: none; }
+  /* a long word (Dutch compounds) or entity id breaks instead of running under the button */
+  .list-row.history-row > div:first-child { overflow-wrap: anywhere; }
   .bar {
     height: 6px;
     border-radius: 3px;
@@ -2246,7 +2248,7 @@ import{a as R}from"./chunk-O2XFH626.js";var ke=globalThis,we=ke.ShadowRoot&&(ke.
       <span class="spacer"></span>
       <button class="status muted activity-link" aria-current=${this._tab==="activity"?"page":"false"}
         title=${e("activity_title")} @click=${()=>this._setTab("activity")}><ha-icon icon="mdi:history"></ha-icon>${o?e("status_last",{what:this._historyLabel(o),when:Q(Date.parse(o.time)/1e3,e,this.lang)}):e("status_last_none")} <span aria-hidden="true">›</span></button>
-    </div>`}_historyRow(e){let t=this.t;return i`<div class="list-row">
+    </div>`}_historyRow(e){let t=this.t;return i`<div class="list-row history-row">
       <div>${this._historyLabel(e)}${this._postDisableTag(e)}<div class="muted small">${D(e.time,this.lang)}${e.details?.interrupted_action?` \xB7 ${t(`action_${e.details.interrupted_action}`)}`:""}${(e.details?.targets||[]).length?` \xB7 ${e.details.targets.map(s=>t(`target_${s}`)).join(", ")}`:""}${e.details?.blocked?` \xB7 ${t("history_blocked")}`:""}${e.details?.failed?` \xB7 ${t("history_failed")}`:""}</div>${this._undoneLine(e)}</div>
       <div>${this._undoCell(e)}</div>
       <div class="num">${e.freed_bytes>0?i`<b>${p(e.freed_bytes,this.lang)}</b>`:d}</div>
