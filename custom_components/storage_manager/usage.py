@@ -234,14 +234,39 @@ def span_hours(value: Any, default: float) -> float:
         return UNKNOWN_SPAN_HOURS
 
 
+# keys that shift a card's span back in time: ApexCharts "offset" (span and
+# series), history-explorer "defaultTimeOffset"
+OFFSET_KEYS = frozenset({"offset", "defaulttimeoffset"})
+
+
+def _shift_hours(value: Any) -> float:
+    """Hours one offset reaches back; an upper-case unit (history-explorer "0D") aligns
+    to the start of that unit, which reaches up to one unit further."""
+    hours = span_hours(value, 0)
+    if isinstance(value, str):
+        units = re.findall(r"[A-Za-z]+", value)
+        if units and units[-1].isupper() and units[-1].lower() in SPAN_HOURS:
+            hours += SPAN_HOURS[units[-1].lower()]
+    return hours
+
+
 def _offset_hours(card: Any) -> float:
-    """The largest shift back in time a card applies (ApexCharts span and series offsets)."""
+    """How much further back than its span a card reads: offsets and a wider span start."""
     if isinstance(card, list):
         return max((_offset_hours(item) for item in card), default=0.0)
     if not isinstance(card, dict):
         return 0.0
-    own = span_hours(card["offset"], 0) if "offset" in card else 0.0
+    own = max(
+        (_shift_hours(v) for k, v in card.items() if str(k).lower() in OFFSET_KEYS), default=0.0
+    )
     return max([own, *(_offset_hours(v) for v in card.values() if isinstance(v, dict | list))])
+
+
+def _start_hours(card: dict[str, Any]) -> float:
+    """ApexCharts "span: start: week" draws from the start of that unit: up to one unit back."""
+    span = card.get("span")
+    start = str(span.get("start") or "").lower() if isinstance(span, dict) else ""
+    return SPAN_HOURS.get(start, 0.0) if start else 0.0
 
 
 def _card_entities(card: dict[str, Any]) -> list[str]:
@@ -278,7 +303,10 @@ def dashboard_requirements(config: dict[str, Any], title: str) -> dict[str, dict
         spec = HISTORY_CARDS.get(str(card["type"]))
         if spec is not None:
             # a span shifted back (yesterday, last week) reads that much further
-            hours = span_hours(card.get(spec[0]), spec[1]) + _offset_hours(card)
+            hours = span_hours(card.get(spec[0]), spec[1])
+            if hours <= 0 and spec[1] > 0:
+                hours = spec[1]  # Home Assistant shows its default for 0 (history graph, sensor)
+            hours = max(hours, _start_hours(card)) + _offset_hours(card)
             found.append((str(card["type"]), hours))
         features = card.get("features")
         for feature in features if isinstance(features, list) else []:

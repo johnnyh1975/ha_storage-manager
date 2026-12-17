@@ -982,3 +982,33 @@ def test_offsets_and_long_spans_protect_from_rules() -> None:
     for entity_id in ("sensor.year", "sensor.week", "sensor.half", "sensor.odd"):
         used = EntityUsage(dashboards=[needs[entity_id]])
         assert protects(used, "7"), entity_id
+
+
+def test_history_explorer_offsets_widened_starts_and_zero_spans() -> None:
+    """defaultTimeOffset reaches back (upper case aligns a unit further), span start widens, 0 is the default."""
+    from custom_components.storage_manager.group_rules import protects  # noqa: PLC0415
+
+    def card(**extra: Any) -> dict[str, Any]:
+        return {"views": [{"cards": [extra]}]}
+
+    def days(config: dict[str, Any], entity_id: str) -> int:
+        return int(usage.dashboard_requirements(config, "Home")[entity_id]["days"])
+
+    hexp = {"type": "custom:history-explorer-card", "graphs": [{"entities": ["sensor.h"]}]}
+    assert days(card(**hexp, defaultTimeOffset="-1d"), "sensor.h") == 2
+    assert days(card(**hexp, defaultTimeRange="1d", defaultTimeOffset="-3d"), "sensor.h") == 4
+    assert days(card(**hexp, defaultTimeRange="1d", defaultTimeOffset="0D"), "sensor.h") == 2
+    assert protects(EntityUsage(dashboards=[{"days": 2}]), "1")
+    apex = {"type": "custom:apexcharts-card", "graph_span": "2d", "span": {"start": "week"}}
+    assert days(card(**apex, series=[{"entity": "sensor.a"}]), "sensor.a") == 7
+    # Home Assistant shows 24 hours for 0 on a history graph; a map with 0 shows none
+    assert days(card(type="history-graph", hours_to_show=0, entities=["sensor.g"]), "sensor.g") == 1
+    assert "sensor.m" not in usage.dashboard_requirements(
+        card(type="map", hours_to_show=0, entities=["sensor.m"]), "Home"
+    )
+    # a negative number is a span too, and nothing counts beyond ten years
+    assert usage.span_hours(-48, 24) == 48
+    assert (
+        days(card(type="history-graph", hours_to_show=10**9, entities=["sensor.x"]), "sensor.x")
+        == 3650
+    )
