@@ -193,6 +193,11 @@ async def _async_setup_entry(
         # a removed device takes its rule along; a re-paired one is a new device
         if coordinator.forget_device_rule(event.data["device_id"]):
             coordinator.async_update_listeners()
+            if coordinator.store.data.rule_excluded:
+                # a "don't record" rule went with it: its entities are recorded again
+                hass.async_create_task(
+                    coordinator.async_sync_package(), "storage_manager_package_after_device"
+                )
 
     entry.async_on_unload(
         hass.bus.async_listen(

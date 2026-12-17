@@ -240,7 +240,7 @@ homeassistant:
   packages: !include_dir_named packages
 ```
 
-A *Don't record* rule for a device or an integration writes its entities into the same file, also the ones added later (the nightly maintenance takes them in; each change needs a restart). Setting the rule deletes the history its entities have so far, after a preview and with Undo; an entity added later is only no longer recorded, and its older history goes with the standard retention. An entity whose history a recognised dashboard card shows (see *Known limitations*), that a history helper reads, whose long-term statistics the Energy dashboard or a statistics card needs, or that a custom card of another kind names stays recorded.
+A *Don't record* rule for a device or an integration writes its entities into the same file, also the ones added later (the nightly maintenance takes them in; each change needs a restart). Setting the rule deletes the history its entities have so far, after a preview and with Undo; an entity added later is only no longer recorded, and its older history goes with the standard retention. An entity that is not recorded gets no new long-term statistics either. An entity whose history a recognised dashboard card shows (see *Known limitations*), that a history helper reads, whose long-term statistics the Energy dashboard or a statistics card needs, or that a custom card of another kind names stays recorded.
 
 If your `configuration.yaml` already has a `homeassistant:` section, add only the `packages:` line under it. A recorder key you set yourself (in `configuration.yaml` or another package) is never written again and shows as locked in the panel.
 

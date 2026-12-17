@@ -176,7 +176,7 @@ export const it = {
   group_rule_confirm_title: "Regola per {name}",
   group_rule_remove_title: "Rimuovi la regola di {name}",
   group_rule_reaches: "Entità interessate: {n}. La loro cronologia viene ridotta a «{tier}».",
-  group_rule_reaches_excluded: "Entità interessate: {n}. Dal prossimo riavvio non vengono più registrate; la loro cronologia finora viene cancellata.",
+  group_rule_reaches_excluded: "Entità interessate: {n}. Dal prossimo riavvio non vengono più registrate e non si creano nuove statistiche a lungo termine; la loro cronologia finora viene cancellata.",
   group_rule_later_excluded: "La regola vale anche per le entità aggiunte in seguito; la manutenzione notturna le include, con effetto dal prossimo riavvio. Restano registrate le entità di cui una dashboard mostra la cronologia, che un aiutante della cronologia legge, le cui statistiche a lungo termine servono alla dashboard energia o a una scheda statistiche, o che una scheda personalizzata sconosciuta nomina. Le automazioni non hanno bisogno della cronologia e continuano a funzionare.",
   group_rule_remove_body: "Le entità seguono poi la propria impostazione, una regola della loro integrazione o lo standard. La cronologia già eliminata resta eliminata.",
   group_rule_own: "Con regola propria e quindi non interessate: {n}",

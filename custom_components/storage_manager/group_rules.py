@@ -99,9 +99,9 @@ def _split(key: str) -> tuple[str, str]:
     return kind, ref
 
 
-def rule_days(tier: str) -> int:
-    """Days of history a rule tier keeps ("don't record" keeps none)."""
-    return 0 if tier == TIER_EXCLUDED else RETENTION_TIERS[tier]
+def rule_days(tier: str) -> int | None:
+    """Days of history a tier keeps ("don't record" keeps none); None for no tier at all."""
+    return 0 if tier == TIER_EXCLUDED else RETENTION_TIERS.get(tier)
 
 
 def protects(used: EntityUsage, tier: str) -> bool:
@@ -112,7 +112,7 @@ def protects(used: EntityUsage, tier: str) -> bool:
     statistics the Energy dashboard or a statistics card needs, and an
     entity a custom card of an unknown kind names (it may draw history).
     """
-    if used.history_readers or used.min_days > rule_days(tier):
+    if used.history_readers or used.min_days > (rule_days(tier) or 0):
         return True
     return tier == TIER_EXCLUDED and (
         used.min_days > 0 or used.needs_statistics or bool(used.custom_cards)
@@ -317,9 +317,19 @@ class GroupRules:
                 watch["pending"].pop(entity_id, None)
 
     def waiting(self) -> list[tuple[str, float]]:
-        """Entities whose first cut by a rule waits for its notice, with when it was noticed."""
+        """Entities whose first cut by a rule waits for its notice, with when it was noticed.
+
+        Only those a rule still reaches: one the user set to "standard" (as the
+        notice advises) or whose rule went no longer counts, before the next run.
+        """
         watch = self._c.store.data.rule_watch
-        return sorted((watch or {}).get("pending", {}).items(), key=lambda i: (i[1], i[0]))
+        pending = (watch or {}).get("pending", {})
+        if not pending:
+            return []
+        reached = self.resolve()
+        return sorted(
+            ((e, t) for e, t in pending.items() if e in reached), key=lambda i: (i[1], i[0])
+        )
 
     async def async_shortened(
         self, after: Settings, entities: set[str] | None = None, *, strict: bool = False
@@ -379,7 +389,10 @@ class GroupRules:
             # "last hour only" keeps one hour; no tier keeps more than the standard
             if tier == TIER_EXCLUDED:
                 return 0.0
-            return min(RETENTION_TIERS[tier] or 1 / 24, standard)
+            days = RETENTION_TIERS.get(tier)
+            if days is None:  # "standard" against rules, or a hand-edited value
+                return standard
+            return min(days or 1 / 24, standard)
 
         total_before = total_after = now = 0.0
         for entity_id in self.members(key):
@@ -484,6 +497,10 @@ class GroupRules:
                 elif ready or entity_id in (previewed or set()):
                     # a cut the user previewed: excluded also right after a start
                     keep.add(entity_id)
+        # a rule changed while the use was read (the panel, an Undo): only what still applies
+        reached_now = {e for e, r in self.resolve().items() if r["tier"] == TIER_EXCLUDED}
+        keep &= reached_now
+        current = set(data.rule_excluded)
         if keep == current:
             return False
         data.rule_excluded = sorted(keep)

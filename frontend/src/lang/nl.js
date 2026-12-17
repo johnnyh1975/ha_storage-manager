@@ -176,7 +176,7 @@ export const nl = {
   group_rule_confirm_title: "Regel voor {name}",
   group_rule_remove_title: "Regel voor {name} verwijderen",
   group_rule_reaches: "Betrokken entiteiten: {n}. Hun geschiedenis wordt ingekort tot ‘{tier}’.",
-  group_rule_reaches_excluded: "Betrokken entiteiten: {n}. Vanaf de volgende herstart worden ze niet meer opgenomen; hun geschiedenis tot nu toe wordt verwijderd.",
+  group_rule_reaches_excluded: "Betrokken entiteiten: {n}. Vanaf de volgende herstart worden ze niet meer opgenomen en ontstaan er ook geen nieuwe langetermijnstatistieken; hun geschiedenis tot nu toe wordt verwijderd.",
   group_rule_later_excluded: "De regel geldt ook voor entiteiten die later bijkomen; het nachtelijke onderhoud neemt ze op, van kracht vanaf de volgende herstart. Opgenomen blijven entiteiten waarvan een dashboard de geschiedenis toont, die een geschiedenis-helper leest, waarvan het energiedashboard of een statistiekenkaart de langetermijnstatistieken nodig heeft, of die een onbekende eigen kaart noemt. Automatiseringen hebben geen geschiedenis nodig en blijven werken.",
   group_rule_remove_body: "De entiteiten volgen daarna hun eigen instelling, een regel van hun integratie of de standaard. Al verwijderde geschiedenis blijft verwijderd.",
   group_rule_own: "Met een eigen regel en daarom niet betrokken: {n}",

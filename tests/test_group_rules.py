@@ -1233,3 +1233,99 @@ async def test_dont_record_set_right_after_a_start_excludes_what_the_preview_cut
         await coordinator.group_rules.async_set(f"device:{home['device']}", TIER_EXCLUDED)
     assert coordinator.store.data.rule_excluded == sorted([home["power"], home["energy"]])
     assert home["power"] in _package(hass)
+
+
+async def test_undo_puts_a_dont_record_rule_back(hass: HomeAssistant) -> None:
+    """A rule changed from "don't record" to another tier: Undo brings "don't record" back."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    key = f"device:{home['device']}"
+    coordinator.store.data.group_rules = {key: "drop"}
+    back = {"group_rules": {key: [TIER_EXCLUDED, "drop"]}}
+    kept_back, kept, _again = await coordinator.undo.async_without_shortening(back)
+    assert kept == 0
+    assert kept_back["group_rules"] == {key: [TIER_EXCLUDED, "drop"]}
+    coordinator.undo._apply_settings(back)  # noqa: SLF001
+    assert coordinator.store.data.group_rules == {key: TIER_EXCLUDED}
+
+
+async def test_a_notice_ends_when_its_entity_is_no_longer_reached(hass: HomeAssistant) -> None:
+    """Rule removed or the entity set to the standard: the notice goes, its time is forgotten."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    _aged(coordinator, home["power"], home["energy"])
+    device = f"device:{home['device']}"
+    coordinator.store.data.rule_watch = {"seen": {}, "pending": {}}
+    coordinator.store.data.group_rules = {device: "3"}
+    await _due(coordinator)
+    assert {e for e, _ in coordinator.group_rules.waiting()} == {home["power"], home["energy"]}
+    # set to the standard as the notice advises: gone from the notice at once
+    coordinator.set_tier(home["power"], TIER_STANDARD)
+    assert [e for e, _ in coordinator.group_rules.waiting()] == [home["energy"]]
+    # the rule removed: the next run forgets the noticed time too
+    coordinator.store.data.group_rules = {}
+    assert coordinator.group_rules.waiting() == []
+    await _due(coordinator)
+    assert coordinator.store.data.rule_watch["pending"] == {}
+    # a "don't record" rule is no cut by the runs: nothing waits, nothing raises
+    coordinator.store.data.group_rules = {device: TIER_EXCLUDED}
+    assert await _due(coordinator) == {home["energy"]: TIER_EXCLUDED}
+    assert coordinator.group_rules.waiting() == []
+
+
+async def test_a_removed_device_and_a_rename_update_the_package_file(hass: HomeAssistant) -> None:
+    """A rename moves the exclusion to the new id; a removed device records its entities again."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    key = f"device:{home['device']}"
+    coordinator.store.data.group_rules = {key: TIER_EXCLUDED}
+    coordinator.store.data.rule_excluded = sorted([home["power"], home["energy"]])
+    await coordinator.async_sync_package()
+    reg = er.async_get(hass)
+    reg.async_update_entity(home["power"], new_entity_id="sensor.washer_watts")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert "sensor.washer_watts" in coordinator.store.data.rule_excluded
+    assert "sensor.washer_watts" in _package(hass)
+    assert home["power"] not in _package(hass)
+    dr.async_get(hass).async_remove_device(home["device"])
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert coordinator.store.data.group_rules == {}
+    assert coordinator.store.data.rule_excluded == []
+    assert "sensor.washer" not in _package(hass)
+
+
+async def test_a_hand_edited_own_tier_does_not_break_the_preview(hass: HomeAssistant) -> None:
+    """A stored value no tier knows keeps the standard instead of raising."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    info = {"rows": 100, "rows_24h": 10, "est_state_bytes": 1000}
+    coordinator.store.data.analysis = {"generated_at": 1, "entities": {home["power"]: info}}
+    coordinator.store.data.retention[home["power"]] = "standard"
+    fc = (await coordinator.group_rules.async_preview(f"device:{home['device']}", "1"))["forecast"]
+    assert fc["before"] == 100 * 10
+
+
+async def test_leftover_exclusions_go_with_the_nightly_run_and_a_rule_removed_meanwhile(
+    hass: HomeAssistant,
+) -> None:
+    """No rule left: the night lifts what stayed excluded; a rule removed while the use is read counts."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    coordinator.store.data.rule_excluded = [home["power"]]
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+    assert coordinator.store.data.rule_excluded == []
+
+    key = f"device:{home['device']}"
+    coordinator.store.data.group_rules = {key: TIER_EXCLUDED}
+    coordinator.store.data.rule_excluded = [home["power"]]
+
+    async def removed_meanwhile(entity_ids: set[str]) -> dict[str, Any]:
+        coordinator.store.data.group_rules = {}
+        return {e: EntityUsage() for e in entity_ids}
+
+    with patch.object(coordinator, "async_usage", removed_meanwhile):
+        assert await coordinator.group_rules.async_refresh_excluded() is True
+    assert coordinator.store.data.rule_excluded == []

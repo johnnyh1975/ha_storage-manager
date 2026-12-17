@@ -176,7 +176,7 @@ export const es = {
   group_rule_confirm_title: "Regla para {name}",
   group_rule_remove_title: "Quitar la regla de {name}",
   group_rule_reaches: "Entidades afectadas: {n}. Su historial se reduce a «{tier}».",
-  group_rule_reaches_excluded: "Entidades afectadas: {n}. A partir del próximo reinicio dejan de registrarse; su historial hasta ahora se borra.",
+  group_rule_reaches_excluded: "Entidades afectadas: {n}. A partir del próximo reinicio dejan de registrarse y tampoco se generan nuevas estadísticas a largo plazo; su historial hasta ahora se borra.",
   group_rule_later_excluded: "La regla también cubre las entidades que se añadan después; el mantenimiento nocturno las incorpora, con efecto desde el próximo reinicio. Se siguen registrando las entidades cuyo historial muestra un panel, que lee un ayudante de historial, cuyas estadísticas a largo plazo necesitan el panel de energía o una tarjeta de estadísticas, o que nombra una tarjeta personalizada desconocida. Las automatizaciones no necesitan historial y siguen funcionando.",
   group_rule_remove_body: "Después, las entidades siguen su propio ajuste, una regla de su integración o el estándar. El historial ya borrado sigue borrado.",
   group_rule_own: "Con regla propia y por eso no afectadas: {n}",

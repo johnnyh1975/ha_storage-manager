@@ -178,7 +178,7 @@ export const pl = {
   group_rule_confirm_title: "Reguła dla {name}",
   group_rule_remove_title: "Usuń regułę dla {name}",
   group_rule_reaches: "Objęte encje: {n}. Ich historia zostanie skrócona do „{tier}”.",
-  group_rule_reaches_excluded: "Objęte encje: {n}. Od następnego ponownego uruchomienia nie są już zapisywane; ich dotychczasowa historia zostanie usunięta.",
+  group_rule_reaches_excluded: "Objęte encje: {n}. Od następnego ponownego uruchomienia nie są już zapisywane i nie powstają dla nich nowe statystyki długoterminowe; ich dotychczasowa historia zostanie usunięta.",
   group_rule_later_excluded: "Reguła obejmuje też encje dodane później; nocna konserwacja je dołącza, ze skutkiem od następnego ponownego uruchomienia. Nadal zapisywane są encje, których historię pokazuje pulpit, które czyta pomocnik historii, których statystyk długoterminowych potrzebuje pulpit Energia lub karta statystyk, albo które wymienia nieznana karta niestandardowa. Automatyzacje nie potrzebują historii i działają dalej.",
   group_rule_remove_body: "Encje będą potem stosować własne ustawienie, regułę swojej integracji lub standard. Już usunięta historia pozostaje usunięta.",
   group_rule_own: "Z własną regułą, więc nieobjęte: {n}",

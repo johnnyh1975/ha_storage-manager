@@ -2502,7 +2502,7 @@ describe("2.0: rules per device and integration", () => {
       await select.selectOption("excluded");
       const dialog = panel.locator(".dialog");
       await dialog.waitFor();
-      assert.match(await dialog.textContent(), /no longer recorded; their history so far is deleted/);
+      assert.match(await dialog.textContent(), /no longer recorded, and no new long-term statistics are made for them; their history so far is deleted/);
       assert.match(await dialog.textContent(), /Automations need no history/);
       // without a packages folder the choice is not offered
       await dialog.locator(".actions button:not(.primary)").first().click();

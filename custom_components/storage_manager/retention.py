@@ -320,7 +320,8 @@ class Retention:
         The nightly run also brings the exclusions of "don't record" rules up
         to date (a device's new entity), for the recorder's next restart.
         """
-        if include_daily and self._c.store.data.group_rules:
+        data = self._c.store.data
+        if include_daily and (data.group_rules or data.rule_excluded):
             try:
                 await self._c.async_sync_package()
             except Exception:  # noqa: BLE001 - the retention still runs

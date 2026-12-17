@@ -177,7 +177,7 @@ export const pt = {
   group_rule_confirm_title: "Regra para {name}",
   group_rule_remove_title: "Remover a regra de {name}",
   group_rule_reaches: "Entidades abrangidas: {n}. O histórico é reduzido a «{tier}».",
-  group_rule_reaches_excluded: "Entidades abrangidas: {n}. A partir do próximo reinício deixam de ser gravadas; o seu histórico até agora é apagado.",
+  group_rule_reaches_excluded: "Entidades abrangidas: {n}. A partir do próximo reinício deixam de ser gravadas e também não se criam novas estatísticas a longo prazo; o seu histórico até agora é apagado.",
   group_rule_later_excluded: "A regra também abrange as entidades adicionadas mais tarde; a manutenção noturna inclui-as, com efeito a partir do próximo reinício. Continuam a ser gravadas as entidades cujo histórico um painel mostra, que um auxiliar de histórico lê, cujas estatísticas a longo prazo o painel de energia ou um cartão de estatísticas precisam, ou que um cartão personalizado desconhecido indica. As automatizações não precisam de histórico e continuam a funcionar.",
   group_rule_remove_body: "As entidades seguem depois a sua própria definição, uma regra da sua integração ou o padrão. O histórico já eliminado continua eliminado.",
   group_rule_own: "Com regra própria e por isso não abrangidas: {n}",

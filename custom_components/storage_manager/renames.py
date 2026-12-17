@@ -23,7 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 RENAMES_KEPT = 500
 
 # stored data that ends up in the package file Storage Manager writes
-_IN_PACKAGE = frozenset({"excluded", "stats_off", "lean_templates"})
+_IN_PACKAGE = frozenset({"excluded", "rule_excluded", "stats_off", "lean_templates"})
 
 
 class Renames:

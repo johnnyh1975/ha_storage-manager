@@ -176,7 +176,7 @@ export const fr = {
   group_rule_confirm_title: "Règle pour {name}",
   group_rule_remove_title: "Supprimer la règle de {name}",
   group_rule_reaches: "Entités concernées : {n}. Leur historique est réduit à « {tier} ».",
-  group_rule_reaches_excluded: "Entités concernées : {n}. À partir du prochain redémarrage, elles ne sont plus enregistrées ; leur historique jusqu'ici est supprimé.",
+  group_rule_reaches_excluded: "Entités concernées : {n}. À partir du prochain redémarrage, elles ne sont plus enregistrées et aucune nouvelle statistique à long terme n'est créée ; leur historique jusqu'ici est supprimé.",
   group_rule_later_excluded: "La règle couvre aussi les entités ajoutées plus tard ; la maintenance nocturne les intègre, en vigueur dès le prochain redémarrage. Restent enregistrées les entités dont un tableau de bord affiche l'historique, qu'un assistant d'historique lit, dont les statistiques à long terme servent au tableau de bord Énergie ou à une carte de statistiques, ou qu'une carte personnalisée inconnue nomme. Les automatisations n'ont pas besoin d'historique et continuent de fonctionner.",
   group_rule_remove_body: "Les entités suivent ensuite leur propre réglage, une règle de leur intégration ou le standard. L'historique déjà supprimé le reste.",
   group_rule_own: "Avec leur propre règle, donc non concernées : {n}",
