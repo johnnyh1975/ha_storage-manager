@@ -1104,7 +1104,7 @@ async def test_a_full_disk_at_the_start_does_not_stop_the_setup(
 @pytest.mark.parametrize(
     "reverts", [{"statistics_on": 5}, {"retention": {"sensor.a": ["x"]}, "excluded": ["sensor.a"]}]
 )
-async def test_probe_a_damaged_undo_note_does_not_stop_every_start(
+async def test_a_damaged_undo_note_does_not_stop_every_start(
     hass: HomeAssistant, hass_storage, reverts
 ) -> None:
     """A damaged running note of an Undo must not keep the integration from loading."""

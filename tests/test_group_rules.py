@@ -499,7 +499,7 @@ async def test_the_hourly_run_reads_no_usage_without_a_last_hour_rule(hass: Home
     usage.assert_not_awaited()
 
 
-async def test_probe_a_rule_set_while_undo_restores_stays(hass: HomeAssistant) -> None:
+async def test_a_rule_set_while_undo_restores_stays(hass: HomeAssistant) -> None:
     """Someone sets another rule for the device while the rows come back: Undo keeps it."""
     from custom_components.storage_manager import undo_service as undo_service_mod
     from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
@@ -622,6 +622,11 @@ async def test_undo_keeps_a_device_rule_a_shorter_integration_rule_would_replace
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         await coordinator.async_group_rule("integration:plug", "1")
     assert await _purged_keep(coordinator, home["power"]) == [3]
+    _back, kept, again = await coordinator.undo.async_without_shortening(
+        coordinator.undo.settings_back(coordinator.undo.entry("abc2"), 0)
+    )
+    assert kept == 1
+    assert again >= 1, "the dialog says their restored history older than 3 days goes again"
     await _undo_settings_only(coordinator, "abc2")
     assert coordinator.store.data.group_rules.get(key) == "3"
     assert await _purged_keep(coordinator, home["power"]) == [3]
@@ -749,3 +754,33 @@ async def test_undo_counts_entities_whose_restored_history_goes_again(hass: Home
         coordinator.undo.settings_back(coordinator.undo.entry("ab6"), 0)
     )
     assert again == 0
+
+
+async def test_undo_of_a_rule_counts_its_entities_whose_history_goes_again(
+    hass: HomeAssistant,
+) -> None:
+    """A 7-day integration rule (undoable), then a 1-day rule for a device of
+    it: undoing the integration rule leaves the device's entities at one day,
+    and the dialog counts them (it said nothing for an Undo of a rule)."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    await _record(hass, home["power"], home["energy"], home["loose"])
+    await coordinator.async_run_analysis()
+    with (
+        patch.object(
+            coordinator.undo,
+            "async_protect",
+            AsyncMock(return_value={"id": "abe2", "rows": {"states": 3}}),
+        ),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
+    ):
+        assert (await coordinator.async_group_rule("integration:plug", "7"))["blocked"] is None
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.async_group_rule(f"device:{home['device']}", "1")
+    _back, kept, again = await coordinator.undo.async_without_shortening(
+        coordinator.undo.settings_back(coordinator.undo.entry("abe2"), 0)
+    )
+    assert kept == 0
+    assert again == 2
+    await _undo_settings_only(coordinator, "abe2")
+    assert await _purged_keep(coordinator, home["power"]) == [1]

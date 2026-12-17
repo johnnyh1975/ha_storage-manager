@@ -140,7 +140,7 @@ class GroupRules:
                     break
         return out
 
-    async def _protected(self, tiers: dict[str, str]) -> set[str]:
+    async def _protected(self, tiers: dict[str, str], *, strict: bool = False) -> set[str]:
         """Entities a rule must not cut: read for longer, or read by a history helper.
 
         Read live for every entity (also those the last analysis does not
@@ -155,27 +155,31 @@ class GroupRules:
             _LOGGER.warning(
                 "Usage not readable: rules per device and integration wait", exc_info=True
             )
-            return set(tiers)
+            # strict: unknown use protects nothing (it may be readable tomorrow)
+            return set() if strict else set(tiers)
         protected: set[str] = set()
         for entity_id, tier in tiers.items():
             used = usage.get(entity_id)
-            if (
-                used is None
-                or used.unreadable
-                or used.history_readers
-                or used.min_days > RETENTION_TIERS[tier]
-            ):
+            if used is None or used.unreadable:
+                # unknown use protects for now; strict asks what applies once
+                # it can be read, and then the rule may apply
+                if not strict:
+                    protected.add(entity_id)
+                continue
+            if used.history_readers or used.min_days > RETENTION_TIERS[tier]:
                 protected.add(entity_id)
         return protected
 
-    def raw_tiers(self, settings: Settings | None = None) -> dict[str, str]:
-        """Entity -> tier of the rule that reaches it, usage protection not applied."""
-        return {e: r["tier"] for e, r in self.resolve(settings=settings).items()}
+    async def async_enforced(
+        self, settings: Settings | None = None, *, strict: bool = False
+    ) -> dict[str, str]:
+        """Entity -> tier the retention runs enforce: protected entities left out.
 
-    async def async_enforced(self, settings: Settings | None = None) -> dict[str, str]:
-        """Entity -> tier the retention runs enforce: protected entities left out."""
+        ``strict``: use that cannot be read now protects nothing, a real
+        reader (a dashboard, a history helper) still does.
+        """
         resolved = {e: r["tier"] for e, r in self.resolve(settings=settings).items()}
-        protected = await self._protected(resolved)
+        protected = await self._protected(resolved, strict=strict)
         return {e: t for e, t in resolved.items() if e not in protected}
 
     async def async_shortened(
@@ -190,10 +194,10 @@ class GroupRules:
         """
         before = self.settings()
         before_rules = await self.async_enforced(before)
-        # strict: the rules after as set, without the usage protection (which
-        # counts everything protected while use cannot be read, and would let
-        # a shortening through that applies once it can be read again)
-        after_rules = self.raw_tiers(after) if strict else await self.async_enforced(after)
+        # strict: use that cannot be read now protects nothing (it would let
+        # a shortening through that applies once it can be read again); a
+        # dashboard or history helper reading for longer still protects
+        after_rules = await self.async_enforced(after, strict=strict)
 
         def keep(view: Settings, rules: dict[str, str], entity_id: str) -> int | None:
             if entity_id in view.excluded:

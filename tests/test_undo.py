@@ -1417,8 +1417,7 @@ async def test_a_full_disk_at_the_start_after_a_cut_undo(
     assert "Writing the recorder package file failed" in caplog.text
 
 
-# ---- r11 probes
-async def test_probe_failing_enable_dead_still_puts_the_settings_back(hass: HomeAssistant) -> None:
+async def test_failing_enable_dead_still_puts_the_settings_back(hass: HomeAssistant) -> None:
     """The tail's first step (enabling dead entities) fails: the tier is back all the same."""
     entry, undo_id = await _dropped(hass)
     coordinator = entry.runtime_data
@@ -1432,7 +1431,7 @@ async def test_probe_failing_enable_dead_still_puts_the_settings_back(hass: Home
     assert coordinator.tier_of("sensor.noisy") != "drop"
 
 
-async def test_probe_a_choice_made_before_the_cut_stays_at_the_start(hass: HomeAssistant) -> None:
+async def test_a_choice_made_before_the_cut_stays_at_the_start(hass: HomeAssistant) -> None:
     """A tier set while the rows come back, then a stop cuts the tail: the start
     after it does not write the old tier over that choice."""
     entry, undo_id = await _dropped(hass)
@@ -1456,7 +1455,7 @@ async def test_probe_a_choice_made_before_the_cut_stays_at_the_start(hass: HomeA
     assert entry.runtime_data.tier_of("sensor.noisy") == "7"
 
 
-async def test_probe_a_start_failing_while_it_puts_the_settings_back_keeps_the_note(
+async def test_a_start_failing_while_it_puts_the_settings_back_keeps_the_note(
     hass: HomeAssistant,
 ) -> None:
     """The start after a cut Undo fails while it puts the settings back: the note

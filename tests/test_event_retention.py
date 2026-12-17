@@ -213,7 +213,7 @@ async def test_a_deletion_that_fails_keeps_its_undo(hass: HomeAssistant) -> None
     assert log["details"]["undo"]["id"] in coordinator.store.data.undo_meta
 
 
-async def test_probe_a_rule_set_while_undo_restores_stays(hass: HomeAssistant) -> None:
+async def test_a_rule_set_while_undo_restores_stays(hass: HomeAssistant) -> None:
     """Someone sets another retention for the event type while the rows come back: Undo keeps it."""
     from custom_components.storage_manager import undo_service as undo_service_mod
     from custom_components.storage_manager.recorder_tasks import async_run_on_recorder

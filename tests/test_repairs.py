@@ -243,7 +243,13 @@ async def test_fix_flows_without_entry(hass: HomeAssistant) -> None:
 
 async def test_restart_fix_flow_confirms(hass: HomeAssistant) -> None:
     """Confirming the restart flow calls homeassistant.restart."""
-    await setup_entry(hass)
+    entry = await setup_entry(hass)
+    # the dialog counts a changed setting once (its old and new value are two items)
+    status = {"pending_restart": ["sensor.a", "purge_keep_days=10", "purge_keep_days=30"]}
+    with patch.object(entry.runtime_data, "recorder_status", return_value=status):
+        flow = await repairs.async_create_fix_flow(hass, "restart_required", None)
+        flow.hass = hass
+        assert (await flow.async_step_init())["description_placeholders"] == {"count": "2"}
     calls = []
     hass.services.async_register("homeassistant", "restart", lambda call: calls.append(call))
     flow = await repairs.async_create_fix_flow(hass, "restart_required", None)

@@ -362,6 +362,8 @@ class UndoService:
         kept = 0
         retention: dict[str, list[Any]] = {}
         for entity_id, (old, new) in _pairs(back.get("retention")).items():
+            if not isinstance(old, str) or old not in ALL_TIERS:
+                continue  # damaged: _apply_settings leaves it out too
             candidate = view.with_entities({entity_id: old}, {})
             if await rules.async_shortened(candidate, {entity_id}, strict=True):
                 kept += 1
@@ -370,8 +372,10 @@ class UndoService:
             retention[entity_id] = [old, new]
         group_rules: dict[str, list[Any]] = {}
         for key, (old, new) in _pairs(back.get("group_rules")).items():
+            if old is not None and not (isinstance(old, str) and old in RETENTION_TIERS):
+                continue  # damaged: _apply_settings leaves it out too
             candidate = view.with_rule(key, old)
-            if await rules.async_shortened(candidate, set(rules.members(key)), strict=True):
+            if await rules.async_shortened(candidate, self._members(key), strict=True):
                 kept += 1
                 continue
             view = candidate
@@ -379,10 +383,13 @@ class UndoService:
         excluded = back.get("excluded")
         if isinstance(excluded, dict):
             view = view.with_entities({}, {e: False for e, lifted in excluded.items() if lifted})
-        tiers = rules.raw_tiers(view)
+        tiers = await rules.async_enforced(view, strict=True)
         standard = int(get_instance(self._c.hass).keep_days)
         again = 0
-        for entity_id in _names(back.get("entities")):
+        # a rule's entities too: an Undo of a rule per device or integration
+        # leaves them to what is in force (the rule kept, a rule set since)
+        members = {e for key in _pairs(back.get("group_rules")) for e in self._members(key)}
+        for entity_id in _names(back.get("entities")) | members:
             if entity_id in view.excluded:
                 continue
             tier = view.retention.get(entity_id)
@@ -392,6 +399,13 @@ class UndoService:
             if days is not None and days < standard:
                 again += 1
         return {**back, "retention": retention, "group_rules": group_rules}, kept, again
+
+    def _members(self, key: str) -> set[str]:
+        """The entities a rule key names; none for a key a damaged note holds."""
+        try:
+            return set(self._c.group_rules.members(key))
+        except HomeAssistantError:
+            return set()
 
     def _apply_settings(self, back: dict[str, Any]) -> dict[str, Any]:
         """Put the settings back in memory, each only while it is still as the change left it.
@@ -458,7 +472,12 @@ class UndoService:
         """
         # again now: a rule set while the rows came back (no lock for one that
         # deletes nothing) would otherwise take over an entity put back
-        back, _kept, _again = await self.async_without_shortening(back)
+        try:
+            back, _kept, _again = await self.async_without_shortening(back)
+        except BaseException:
+            # a stop meanwhile: the settings as checked before, not the change's
+            self._apply_settings(back)
+            raise
         done = self._apply_settings(back)
         if preview["enable"]:
             await self._c.async_enable_dead(preview["enable"])
