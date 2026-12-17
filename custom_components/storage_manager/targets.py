@@ -47,15 +47,16 @@ UNDO_CUTOFF_MARGIN = 3600
 
 def chosen(given: list[str] | None, valid: list[str]) -> list[str]:
     """The given ids that are valid, or all valid ones when none are given."""
-    if not given:
+    if given is None:  # none named: all; an empty list names none
         return list(valid)
     allowed = set(valid)
     return [i for i in given if i in allowed]
 
 
-def needs_backup(db_targets: list[str]) -> bool:
-    """Outdated rows go anyway in Home Assistant's nightly purge: no backup for those."""
-    return any(t != Target.PURGE for t in db_targets)
+def needs_backup(db_targets: list[str], *, purges_nightly: bool = True) -> bool:
+    """Outdated rows go anyway in Home Assistant's nightly purge: no backup for
+    those. With that purge off they would stay, so they get one too."""
+    return any(t != Target.PURGE or not purges_nightly for t in db_targets)
 
 
 CHANGE_ACTIONS = (

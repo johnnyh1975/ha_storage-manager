@@ -20,7 +20,8 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 import probatio as vol
 
-from .const import ALL_TIERS, DOMAIN
+from . import errors
+from .const import ACTION_TIERS, DOMAIN
 from .coordinator import StorageCoordinator
 from .targets import ALL_CLEAN_TARGETS
 
@@ -43,7 +44,7 @@ CLEANUP_SCHEMA = vol.Schema(
 RETENTION_SCHEMA = vol.Schema(
     {
         vol.Required("entity_id"): cv.entity_ids,
-        vol.Required("tier"): vol.In(ALL_TIERS),
+        vol.Required("tier"): vol.In(ACTION_TIERS),
         vol.Optional("purge_now", default=True): cv.boolean,
     }
 )
@@ -63,17 +64,22 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def _cleanup(call: ServiceCall) -> ServiceResponse:
         coordinator = _coordinator(hass)
         targets: list[str] = call.data.get("targets") or coordinator.safe_targets()
-        if call.data["dry_run"]:
-            preview = await coordinator.async_preview(targets)
-            # the action selects when it runs: a plan id would be of no use here
-            preview.pop("plan_id", None)
-            return {"dry_run": True, **preview}
-        result: dict[str, Any] = await coordinator.async_clean(targets)
+        with errors.for_people():
+            if call.data["dry_run"]:
+                preview = await coordinator.async_preview(targets)
+                # the action selects when it runs: a plan id would be of no use here
+                preview.pop("plan_id", None)
+                return {"dry_run": True, **preview}
+            result: dict[str, Any] = await coordinator.async_clean(targets)
+        if blocked := result.get("blocked"):
+            # nothing was deleted: an automation must not take this for done
+            raise errors.blocked(blocked["reason"], what="cleanup_blocked")
         return {"dry_run": False, **result}
 
     async def _analyze(call: ServiceCall) -> ServiceResponse:
         coordinator = _coordinator(hass)
-        result = await coordinator.async_run_analysis()
+        with errors.for_people():
+            result = await coordinator.async_run_analysis()
         top = sorted(result["entities"].items(), key=lambda kv: kv[1]["est_bytes"], reverse=True)[
             :20
         ]
@@ -94,10 +100,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def _set_retention(call: ServiceCall) -> None:
         coordinator = _coordinator(hass)
-        await coordinator.async_apply_recorder_changes(
-            retention={eid: call.data["tier"] for eid in call.data["entity_id"]},
-            purge_now=call.data["purge_now"],
-        )
+        with errors.for_people():
+            result = await coordinator.async_apply_recorder_changes(
+                retention={eid: call.data["tier"] for eid in call.data["entity_id"]},
+                purge_now=call.data["purge_now"],
+            )
+        if blocked := result.get("blocked"):
+            # nothing was changed: an automation must not take this for done
+            raise errors.blocked(blocked["reason"], what="retention_blocked")
 
     # every action deletes or rewrites data: administrators only
     async_register_admin_service(

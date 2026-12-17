@@ -7,10 +7,14 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from datetime import timedelta
+import time
 from unittest.mock import AsyncMock, patch
 
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 import pytest
@@ -22,6 +26,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
+import custom_components.storage_manager as integration
 from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import disk as disk_mod
 from custom_components.storage_manager import files as files_mod
@@ -81,9 +86,24 @@ async def test_analysis_request_joins_a_running_one(hass: HomeAssistant) -> None
     got an error, and tests failed now and then.
     """
     entry = await setup_entry(hass)
+    # the start's own analysis (late with --background-delay) is over first
+    await hass.async_block_till_done(wait_background_tasks=True)
     coordinator = entry.runtime_data
     gate = _GatedAnalysis()
-    with patch.object(database_mod, "async_analyze", gate):
+    real_run = coordinator.async_run_analysis
+    calls: list[None] = []
+    all_asked = asyncio.Event()
+
+    async def counted(*args, **kwargs):
+        calls.append(None)
+        if len(calls) == 4:  # both scheduled ones and the two asked below
+            all_asked.set()
+        return await real_run(*args, **kwargs)
+
+    with (
+        patch.object(database_mod, "async_analyze", gate),
+        patch.object(coordinator, "async_run_analysis", counted),
+    ):
         coordinator.async_schedule_analysis()
         await gate.entered.wait()
         assert coordinator.analysis_running
@@ -91,7 +111,9 @@ async def test_analysis_request_joins_a_running_one(hass: HomeAssistant) -> None
         coordinator.async_schedule_analysis()
         first = asyncio.ensure_future(coordinator.async_run_analysis())
         second = asyncio.ensure_future(coordinator.async_run_analysis())
-        await asyncio.sleep(0)
+        # released only once all have asked (a scheduled one starts late
+        # with --background-delay): each joins the run that is on
+        await all_asked.wait()
         gate.release.set()
         results = await asyncio.gather(first, second)
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -146,6 +168,138 @@ async def test_analysis_outlives_its_caller_and_stops_for_all(hass: HomeAssistan
     assert not coordinator.analysis_running
 
 
+async def test_stopped_or_failed_analysis_does_not_restart_with_every_update(
+    hass: HomeAssistant,
+) -> None:
+    """After Stop the scheduled start waits a day, after a failure an hour.
+
+    Before, every update (15 minutes) started the analysis again when there
+    was none yet: one stopped because it was too heavy ran again at once.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.store.data.analysis = None
+    gate = _GatedAnalysis()
+    with patch.object(database_mod, "async_analyze", gate):
+        running = asyncio.ensure_future(coordinator.async_run_analysis())
+        await gate.entered.wait()
+        assert coordinator.stop_analysis()
+        gate.release.set()
+        with pytest.raises(database_mod.AnalysisCancelled):
+            await running
+    with patch.object(coordinator, "async_schedule_analysis") as schedule:
+        await coordinator._async_update_data()
+        schedule.assert_not_called()
+        assert coordinator._auto_analysis_after == pytest.approx(time.time() + 24 * 3600, abs=60)
+        coordinator._auto_analysis_after = time.time() - 1  # the day has passed
+        await coordinator._async_update_data()
+        schedule.assert_called_once()
+
+    coordinator._auto_analysis_after = 0.0
+    with (
+        patch.object(database_mod, "async_analyze", AsyncMock(side_effect=RuntimeError("locked"))),
+        pytest.raises(RuntimeError),
+    ):
+        await coordinator.async_run_analysis()
+    with patch.object(coordinator, "async_schedule_analysis") as schedule:
+        await coordinator._async_update_data()
+        schedule.assert_not_called()
+        assert coordinator._auto_analysis_after == pytest.approx(time.time() + 3600, abs=60)
+
+
+async def test_after_a_change_the_sizes_are_measured_again(hass: HomeAssistant) -> None:
+    """An analysis that started before the change measured the old sizes.
+
+    Before, the measurement after a cleanup was skipped while one ran.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    gate = _GatedAnalysis()
+    idle = asyncio.Event()
+
+    async def wait_idle(_hass: HomeAssistant) -> None:
+        idle.set()
+
+    with (
+        patch.object(database_mod, "async_analyze", gate),
+        patch.object(database_mod, "async_wait_idle", wait_idle),
+    ):
+        running = asyncio.ensure_future(coordinator.async_run_analysis())
+        await gate.entered.wait()
+        coordinator.schedule_reanalysis()
+        await idle.wait()  # the purges are done while the old run still measures
+        await asyncio.sleep(0)
+        gate.release.set()
+        await running
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(gate.forced) == 2
+
+
+async def test_a_stopped_analysis_is_not_started_again_by_a_change_or_the_hour(
+    hass: HomeAssistant,
+) -> None:
+    """Stop holds for the measurement after a change and the daily hour too.
+
+    Before, a cleanup while the analysis ran waited for the stopped run and
+    then started the same heavy analysis again; the hour ignored the pause.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    gate = _GatedAnalysis()
+    with (
+        patch.object(database_mod, "async_analyze", gate),
+        patch.object(database_mod, "async_wait_idle", AsyncMock()),
+    ):
+        running = asyncio.ensure_future(coordinator.async_run_analysis())
+        await gate.entered.wait()
+        coordinator.schedule_reanalysis()
+        await asyncio.sleep(0)
+        assert coordinator.stop_analysis()
+        gate.release.set()
+        with pytest.raises(database_mod.AnalysisCancelled):
+            await running
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(gate.forced) == 1
+    # after a failure (not a Stop) the measurement after a change still runs
+    coordinator._stopped_until = 0.0
+    coordinator._auto_analysis_after = time.time() + 3600
+    assert coordinator.analysis_paused()
+    assert not coordinator.analysis_paused(after_change=True)
+    # a manual analysis that runs through lifts a Stop
+    coordinator._stopped_until = coordinator._auto_analysis_after = time.time() + 86400
+    await coordinator.async_run_analysis()
+    assert not coordinator.analysis_paused(after_change=True)
+    coordinator._auto_analysis_after = time.time() + 86400
+    coordinator._stopped_until = coordinator._auto_analysis_after
+    with patch.object(coordinator, "async_schedule_analysis") as schedule:
+        coordinator.schedule_daily_analysis()
+        schedule.assert_not_called()
+        coordinator._auto_analysis_after = 0.0
+        coordinator.database_ready = False
+        coordinator.schedule_daily_analysis()
+        schedule.assert_not_called()
+        coordinator.database_ready = True
+        coordinator.schedule_daily_analysis()
+        schedule.assert_called_once()
+
+
+async def test_stopping_home_assistant_stops_the_analysis(hass: HomeAssistant) -> None:
+    """The entry is not unloaded at the stop: the analysis must be told to stop."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    gate = _GatedAnalysis()
+    with patch.object(database_mod, "async_analyze", gate):
+        running = asyncio.ensure_future(coordinator.async_run_analysis())
+        await gate.entered.wait()
+        control = coordinator._analysis_control
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+        await asyncio.sleep(0)
+        assert control is not None and control.stop.is_set()
+        gate.release.set()
+        with pytest.raises(database_mod.AnalysisCancelled):
+            await running
+
+
 async def test_potential_survives_errors(hass: HomeAssistant) -> None:
     """A failing advice run leaves the overview without the item, not broken."""
     from .conftest import setup_entry
@@ -180,14 +334,16 @@ async def test_running_marker_around_changes(hass: HomeAssistant) -> None:
     assert "purge_entities" in seen
     assert store.data.running is None
 
-    # a failing change still clears the marker
+    # a failing change still clears the marker, and lands in the activity as failed
     with (
         patch.object(store, "async_mark_running", _mark),
         patch.object(database_mod, "async_purge_entities", AsyncMock(side_effect=RuntimeError)),
         pytest.raises(RuntimeError),
     ):
-        await coordinator.async_apply_recorder_changes(retention={"sensor.tiered": "1"})
+        await coordinator.async_apply_recorder_changes(retention={"sensor.other": "1"})
     assert store.data.running is None
+    assert store.data.history[-1]["action"] == "purge_entities"
+    assert store.data.history[-1]["details"]["failed"] == "RuntimeError"
 
 
 async def test_interrupted_run_is_logged(hass: HomeAssistant, hass_storage, caplog) -> None:
@@ -481,5 +637,223 @@ async def test_backup_manager_events_are_followed(hass: HomeAssistant) -> None:
         await hass.async_block_till_done()
     invalidate.assert_called_once_with("backups", "backup_info", "health")
     refresh.assert_awaited_once()
+
+    # an upload reports its progress about once a second: one refresh per step
+    upload = {"manager_state": "create_backup", "stage": "upload_to_agents", "state": "in_progress"}
+    with (
+        patch.object(coordinator, "invalidate") as invalidate,
+        patch.object(coordinator, "async_request_refresh", AsyncMock()) as refresh,
+    ):
+        for uploaded in range(0, 100, 10):
+            listeners[0](SimpleNamespace(**upload, agent_id="hassio.nas", uploaded_bytes=uploaded))
+        listeners[0](SimpleNamespace(manager_state="idle"))
+        await hass.async_block_till_done()
+    assert invalidate.call_count == 2
+    assert refresh.await_count == 2
     await hass.config_entries.async_unload(entry.entry_id)
     assert listeners == []
+
+
+async def test_a_change_waiting_at_the_unload_stops_instead_of_hanging(
+    hass: HomeAssistant,
+) -> None:
+    """The unload closes the lock: a queued change stops; a failed unload opens it again.
+
+    Before, the unload kept the lock for good: the nightly run or a queued
+    cleanup waited for ever, and after a failed unload nothing ran again.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    with patch.object(hass.config_entries, "async_unload_platforms", AsyncMock(return_value=False)):
+        assert await integration.async_unload_entry(hass, entry) is False
+    async with coordinator.lock:  # the failed unload opened it again
+        assert not coordinator.lock.closed
+    failing = AsyncMock(side_effect=RuntimeError("platform"))
+    with (
+        patch.object(hass.config_entries, "async_unload_platforms", failing),
+        pytest.raises(RuntimeError),
+    ):
+        await integration.async_unload_entry(hass, entry)
+    assert not coordinator.lock.closed  # also when the unload raised
+    coordinator.lock.closed = True
+    await coordinator.async_finish_changes()  # closed already: returns at once
+    coordinator.lock.closed = False
+
+    with (
+        patch.object(coordinator.statistics_age, "status", return_value={"active": True}),
+        patch.object(coordinator, "async_schema", AsyncMock(return_value={"ok": True})),
+    ):
+        await coordinator.lock.acquire()  # a change runs
+        unloading = asyncio.ensure_future(coordinator.async_finish_changes())
+        await asyncio.sleep(0)
+        waiting = asyncio.ensure_future(coordinator.async_run_statistics_age())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        coordinator.lock.release()
+        await unloading
+        with pytest.raises(HomeAssistantError) as err:
+            await waiting
+    assert err.value.translation_key == "not_loaded"
+    coordinator.reopen_changes()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_change_queued_before_the_unload_stops_too(hass: HomeAssistant) -> None:
+    """An asyncio lock serves its waiters in order: a change queued before the
+    unload would run in full first (a purge can wait 30 minutes). It stops."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    ran = []
+
+    async def change() -> None:
+        async with coordinator.lock:
+            ran.append(True)
+
+    await coordinator.lock.acquire()  # a change runs
+    queued = asyncio.ensure_future(change())  # queued before the unload
+    for _ in range(3):
+        await asyncio.sleep(0)
+    unloading = asyncio.ensure_future(coordinator.async_finish_changes())
+    for _ in range(3):
+        await asyncio.sleep(0)
+    coordinator.lock.release()
+    await unloading
+    with pytest.raises(HomeAssistantError):
+        await queued
+    assert ran == []
+    assert coordinator.lock.closed and not coordinator.lock.closing
+    coordinator.reopen_changes()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_nightly_run_cut_by_a_reload_reports_no_failures(hass: HomeAssistant) -> None:
+    """The steps after the unload closed the lock stop with "not loaded": that is
+    no failure, so the event says interrupted instead of listing errors."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    fired = []
+    hass.bus.async_listen("storage_manager_nightly_run", lambda e: fired.append(e.data))
+    await coordinator.async_finish_changes()  # the unload of a reload
+    summary = await coordinator.async_nightly("schedule")
+    await hass.async_block_till_done()
+    assert summary["errors"] == []
+    assert summary["interrupted"] is True
+    assert fired[0]["interrupted"] is True
+    coordinator.reopen_changes()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_failing_background_analysis_is_logged_once(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A real fault in the analysis shows in the log once (before: debug only)."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.database_ready = True
+    with patch.object(
+        coordinator, "async_run_analysis", AsyncMock(side_effect=ValueError("bad query"))
+    ):
+        await coordinator._async_analysis_quietly()
+        await coordinator._async_analysis_quietly()
+    assert caplog.text.count("Background analysis failed: bad query") == 1
+
+
+async def test_a_nightly_run_queued_before_the_unload_reports_no_failures(
+    hass: HomeAssistant,
+) -> None:
+    """Queued before the unload, its steps meet a closing lock: no false errors."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await coordinator.lock.acquire()  # a change runs
+    nightly = asyncio.ensure_future(coordinator.async_nightly("schedule"))
+    for _ in range(3):
+        await asyncio.sleep(0)
+    unloading = asyncio.ensure_future(coordinator.async_finish_changes())
+    for _ in range(3):
+        await asyncio.sleep(0)
+    coordinator.lock.release()
+    await unloading
+    summary = await nightly
+    assert summary["errors"] == []
+    assert summary["interrupted"] is True
+    coordinator.reopen_changes()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_nightly_run_that_finished_is_not_called_interrupted(hass: HomeAssistant) -> None:
+    """An unload waiting meanwhile does not make a run that did all its steps "interrupted"."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.lock.closing = True
+    with (
+        patch.object(coordinator, "async_run_retention", AsyncMock(return_value=1)),
+        patch.object(coordinator, "async_run_statistics_age", AsyncMock(return_value=0)),
+        patch.object(coordinator.event_retention, "async_run", AsyncMock(return_value=0)),
+        patch.object(coordinator.thinning, "async_run", AsyncMock(return_value=3)),
+    ):
+        summary = await coordinator.async_nightly("schedule")
+    coordinator.lock.closing = False
+    assert "interrupted" not in summary
+    assert summary["backups_bytes"] == 3
+
+
+@pytest.mark.parametrize("step", ["retention", "statistics", "events", "backups"])
+async def test_each_nightly_step_stopped_by_the_unload_marks_the_run(
+    hass: HomeAssistant, step: str
+) -> None:
+    """Any step that meets the closed lock makes the run "interrupted", not failed;
+    a real error in the same step while an unload waits stays an error."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    stopped = HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
+    steps = {
+        "retention": (coordinator, "async_run_retention"),
+        "statistics": (coordinator, "async_run_statistics_age"),
+        "events": (coordinator.event_retention, "async_run"),
+        "backups": (coordinator.thinning, "async_run"),
+    }
+
+    def mocks(error: BaseException):
+        found = {
+            name: patch.object(target, attr, AsyncMock(return_value=0))
+            for name, (target, attr) in steps.items()
+        }
+        target, attr = steps[step]
+        found[step] = patch.object(target, attr, AsyncMock(side_effect=error))
+        return found.values()
+
+    with contextlib.ExitStack() as stack:
+        for mock in mocks(stopped):
+            stack.enter_context(mock)
+        summary = await coordinator.async_nightly("schedule")
+    assert summary["errors"] == []
+    assert summary["interrupted"] is True
+
+    coordinator.lock.closing = True
+    try:
+        with contextlib.ExitStack() as stack:
+            for mock in mocks(RuntimeError("broken")):
+                stack.enter_context(mock)
+            summary = await coordinator.async_nightly("schedule")
+    finally:
+        coordinator.lock.closing = False
+    assert len(summary["errors"]) == 1
+    assert "interrupted" not in summary
+
+
+async def test_a_cleanup_asked_while_the_unload_waits_stops_as_not_loaded(
+    hass: HomeAssistant,
+) -> None:
+    """The nightly thinning goes through the cleanup: while an unload waits it
+    stops as "not loaded" (the run says interrupted), not "another cleanup"."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await coordinator.lock.acquire()  # the change the unload waits for
+    coordinator.lock.closing = True
+    try:
+        with pytest.raises(HomeAssistantError) as err:
+            await coordinator.async_clean(["files"])
+    finally:
+        coordinator.lock.closing = False
+        coordinator.lock.release()
+    assert err.value.translation_key == "not_loaded"

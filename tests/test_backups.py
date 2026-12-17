@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
@@ -20,6 +21,8 @@ from custom_components.storage_manager import (
 from custom_components.storage_manager import (
     backups as backup_mod,
 )
+from custom_components.storage_manager import database as database_mod
+from custom_components.storage_manager import safety as safety_mod
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
@@ -207,6 +210,50 @@ def test_rotation_keeps_schedule() -> None:
     assert all(p["remote_agents"] for p in deleted)
 
 
+def test_partial_backups_never_take_the_day_of_a_full_one() -> None:
+    """A full backup at night and an add-on update backup later each day: the full ones stay.
+
+    Before, the newest backup of the day (the partial one) took the daily
+    slot, and every full local backup was rotated out.
+    """
+    items = []
+    for day in range(9):
+        night = datetime(2026, 11, 13, 4, 45, tzinfo=UTC) - timedelta(days=day)
+        for name, when, full in (
+            ("full", night, True),
+            ("part", night + timedelta(hours=5), False),
+        ):
+            items.append(
+                {
+                    "backup_id": f"{name}{day}",
+                    "name": f"{name} {day}",
+                    "date": when.isoformat(),
+                    "local_agents": ["hassio.local"],
+                    "remote_agents": ["hassio.nas"],
+                    "local_size": 100,
+                    "full": full,
+                }
+            )
+    plan = backups.plan_rotation(
+        items, keep_daily=7, keep_weekly=0, keep_monthly=0, require_offsite=False
+    )
+    action = {p["backup_id"]: p["action"] for p in plan}
+    assert [action[f"full{d}"] for d in range(7)] == ["keep"] * 7
+    assert [action[f"part{d}"] for d in range(7)] == ["keep"] * 7
+    assert action["full8"] == action["part8"] == "delete_local"
+
+
+def test_backups_sort_by_the_moment_not_the_text() -> None:
+    """Across a daylight saving change the offsets differ: 02:20+01:00 is newer than 02:45+02:00."""
+    older = {**_backup(0), "backup_id": "older", "date": "2026-10-25T02:45:00+02:00"}
+    newer = {**_backup(0), "backup_id": "newer", "date": "2026-10-25T02:20:00+01:00"}
+    plan = backups.plan_rotation(
+        [older, newer], keep_daily=0, keep_weekly=0, keep_monthly=0, require_offsite=False
+    )
+    reasons = {p["backup_id"]: p["reason"] for p in plan}
+    assert reasons == {"newer": "newest", "older": "rotated"}
+
+
 def test_rotation_requires_offsite() -> None:
     """Without a remote copy nothing is deleted."""
     items = [_backup(d, remote=False) for d in range(0, 30)]
@@ -250,3 +297,123 @@ async def test_rotation_uses_a_fresh_list(hass: HomeAssistant) -> None:
     ):
         await coordinator.async_clean(["backups"])
     assert plan.call_args.args[0] == [item]
+
+
+def test_rotation_holds_everything_while_the_database_is_damaged() -> None:
+    """An older backup may hold the last healthy database: nothing is rotated."""
+    items = [_backup(d) for d in range(0, 30)]
+    plan = backups.plan_rotation(
+        items, keep_daily=3, keep_weekly=0, keep_monthly=0, require_offsite=True, hold="db_damaged"
+    )
+    assert not [p for p in plan if p["action"] == "delete_local"]
+    assert {p["reason"] for p in plan[1:]} <= {"daily", "db_damaged"}
+    assert any(p["reason"] == "db_damaged" for p in plan)
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_damaged_database_keeps_every_backup(hass: HomeAssistant) -> None:
+    """With a failed integrity check the plan, the preview and the cleanup keep all copies."""
+    entry = await setup_entry(hass, {"backup_rotation": True})
+    coordinator = entry.runtime_data
+    listing = {"backups": [_backup(d) for d in range(0, 30)], "local_total": 0, "agent_errors": []}
+    assert any(p["action"] == "delete_local" for p in coordinator.backup_plan(listing))
+    coordinator.store.data.integrity = {"at": 0.0, "result": "corrupt", "details": ["page 3"]}
+    assert not any(p["action"] == "delete_local" for p in coordinator.backup_plan(listing))
+    with (
+        patch.object(backup_mod, "async_list", AsyncMock(return_value=listing)),
+        patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(0, []))) as apply,
+    ):
+        await coordinator.async_clean(["backups"])
+    assert all(p["action"] == "keep" for p in apply.call_args.args[1])
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_damage_found_in_the_same_cleanup_keeps_every_backup(
+    hass: HomeAssistant,
+) -> None:
+    """The integrity check runs before the backups are thinned, not after.
+
+    Before, a cleanup of backups and history thinned first and found the
+    damage only in the safety chain: the older copies were already gone.
+    """
+    entry = await setup_entry(hass, {"backup_rotation": True})
+    coordinator = entry.runtime_data
+    listing = {"backups": [_backup(d) for d in range(0, 30)], "local_total": 0, "agent_errors": []}
+    coordinator.store.data.integrity = None  # never checked
+    damaged = {"result": "corrupt", "details": ["page 3"]}
+    with (
+        patch.object(database_mod, "sqlite_path", return_value=Path(hass.config.path("db"))),
+        patch.object(safety_mod, "integrity_check", return_value=damaged),
+        patch.object(backup_mod, "async_list", AsyncMock(return_value=listing)),
+        patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(0, []))) as apply,
+    ):
+        await coordinator.async_clean(["backups"])
+    assert all(p["action"] == "keep" for p in apply.call_args.args[1])
+
+
+def test_rotation_keeps_a_backup_made_before_a_recent_change() -> None:
+    """A full backup made before a change may be the only way back: it stays."""
+    items = [_backup(d) for d in range(0, 30)]
+    plan = backups.plan_rotation(
+        items,
+        keep_daily=3,
+        keep_weekly=0,
+        keep_monthly=0,
+        require_offsite=False,
+        recent=frozenset({items[20]["name"]}),
+    )
+    held = next(p for p in plan if p["backup_id"] == items[20]["backup_id"])
+    assert held["action"] == "keep"
+    assert held["reason"] == "before_change"
+    assert any(p["action"] == "delete_local" for p in plan)
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_plan_holds_backups_the_recent_activity_names(hass: HomeAssistant) -> None:
+    """Backups named by a change within the Undo window stay; older entries do not hold."""
+    entry = await setup_entry(hass, {"backup_rotation": True})
+    coordinator = entry.runtime_data
+    items = [_backup(d) for d in range(0, 30)]
+    listing = {"backups": items, "local_total": 0, "agent_errors": []}
+    coordinator.store.log("cleanup", 1, {"backup": items[25]["name"]})
+    coordinator.store.data.change_backups[items[26]["name"]] = 1_000_000.0  # long ago
+    # the history rolls over (nightly runs log several entries a night): the hold stays
+    for _ in range(60):
+        coordinator.store.log("retention_run", 0, {"entities": 1})
+    plan = {p["backup_id"]: p for p in coordinator.backup_plan(listing)}
+    assert plan[items[25]["backup_id"]]["reason"] == "before_change"
+    assert plan[items[26]["backup_id"]]["action"] == "delete_local"
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_only_local_counts_every_copy_without_another_location(hass: HomeAssistant) -> None:
+    """Also copies kept for another reason (the newest, a daily one): the backup page
+    warns about them when "Only delete if stored elsewhere" is off."""
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data
+    plan = [
+        {
+            "backup_id": "a",
+            "local_size": 1,
+            "action": "keep",
+            "reason": "newest",
+            "remote_agents": [],
+        },
+        {
+            "backup_id": "b",
+            "local_size": 1,
+            "action": "delete_local",
+            "reason": "rotated",
+            "remote_agents": [],
+        },
+        {
+            "backup_id": "c",
+            "local_size": 1,
+            "action": "keep",
+            "reason": "daily",
+            "remote_agents": ["x"],
+        },
+    ]
+    with patch.object(coordinator, "backup_plan", return_value=plan):
+        await coordinator.async_refresh()
+    assert coordinator.data["backups"]["only_local_count"] == 2

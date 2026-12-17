@@ -29,7 +29,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.storage_manager import database, undo
+from custom_components.storage_manager import database, undo, write_heatmap
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from ..conftest import setup_entry
@@ -44,6 +44,8 @@ MB = 1024 * 1024
 # limits: seconds per million rows, and MB of Python memory at the peak
 LIMITS = {
     "analysis": (60.0, 256),
+    # one grouped count over the last week of states (the heatmap)
+    "write_heatmap": (20.0, 64),
     # at startup every entity of a slow integration can be unavailable: the
     # dead-entity check asks for all of them (one index seek each, not a scan)
     "last_values": (2.0, 64),
@@ -175,6 +177,10 @@ async def test_large_database(hass: HomeAssistant, load_rows: int, tmp_path) -> 
     )
     entities = analysis["entities"]
     assert len(entities) >= ENTITIES + 1
+
+    heat, _ = await _measure("write_heatmap", load_rows, lambda: write_heatmap.async_heatmap(hass))
+    # the generated rows span nine days: the last seven local days hold most of them
+    assert 0 < heat["total"] <= made["states"]
 
     names = [f"sensor.load_{i}" for i in range(ENTITIES)] + [ORPHAN]
     values, _ = await _measure(

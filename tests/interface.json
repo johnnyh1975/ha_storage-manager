@@ -59,6 +59,7 @@
     },
     "storage_manager/apply": {
       "excluded": "optional",
+      "expect": "optional",
       "purge_now": "optional",
       "request_id": "optional",
       "retention": "optional",
@@ -95,6 +96,7 @@
       "plan_id": "optional",
       "repack_method": "optional",
       "request_id": "optional",
+      "seen_at": "optional",
       "skip_backup": "optional",
       "statistic_ids": "optional",
       "targets": "required"
@@ -125,6 +127,12 @@
       "entity_id": "required",
       "request_id": "optional"
     },
+    "storage_manager/event_retention": {
+      "days": "optional",
+      "dry_run": "optional",
+      "event_type": "required",
+      "request_id": "optional"
+    },
     "storage_manager/folder_browse": {
       "path": "required",
       "request_id": "optional",
@@ -140,8 +148,18 @@
     "storage_manager/folder_scan_cancel": {
       "request_id": "optional"
     },
+    "storage_manager/group_rule": {
+      "dry_run": "optional",
+      "expect": "optional",
+      "key": "required",
+      "request_id": "optional",
+      "tier": "optional"
+    },
     "storage_manager/health": {
       "force": "optional",
+      "request_id": "optional"
+    },
+    "storage_manager/history": {
       "request_id": "optional"
     },
     "storage_manager/import_gui_recorder": {
@@ -165,6 +183,13 @@
       "entity_id": "required",
       "language": "optional",
       "request_id": "optional"
+    },
+    "storage_manager/move_statistic": {
+      "dry_run": "optional",
+      "expect": "optional",
+      "request_id": "optional",
+      "statistic_id": "required",
+      "target": "required"
     },
     "storage_manager/orphans": {
       "request_id": "optional"
@@ -200,6 +225,10 @@
       "filters": "optional",
       "request_id": "optional",
       "settings": "optional"
+    },
+    "storage_manager/statistic_successors": {
+      "request_id": "optional",
+      "statistic_id": "required"
     },
     "storage_manager/statistics_age_plan": {
       "energy_months": "optional",
@@ -240,6 +269,9 @@
     "storage_manager/watch_enable": {
       "request_id": "optional",
       "watch_id": "required"
+    },
+    "storage_manager/write_heatmap": {
+      "request_id": "optional"
     },
     "storage_manager/writers": {
       "end": "required",

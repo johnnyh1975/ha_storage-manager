@@ -7,6 +7,7 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 from dataclasses import replace
+import time
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -739,8 +740,10 @@ async def test_system_log_events(hass: HomeAssistant) -> None:
     # the start's background work (database ready, first analysis) must not
     # replace the analysis set below in the middle of the test
     await hass.async_block_till_done(wait_background_tasks=True)
+    # fresh: an old one would start the analysis with the next refresh,
+    # which replaces this one in the middle of the test
     coordinator.store.data.analysis = {
-        "generated_at": 1,
+        "generated_at": time.time(),
         "events": [{"event_type": "system_log_event", "rows": 50000, "est_bytes": 9 * MB}],
     }
     hass.data["system_log"] = SimpleNamespace(fire_event=True)

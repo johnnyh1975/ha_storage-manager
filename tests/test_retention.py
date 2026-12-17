@@ -28,7 +28,7 @@ from custom_components.storage_manager import safety as safety_mod
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
-from .helpers import _ws
+from .helpers import Q_STATES, _query, _ws
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -103,6 +103,7 @@ async def test_retention_scheduler_and_estimate(hass: HomeAssistant) -> None:
 
     async def _purge(hass, entity_ids, keep_days):
         calls.append((sorted(entity_ids), keep_days))
+        return 0  # no rows left
 
     # no re-analysis: it would replace the hand-made analysis checked below
     with (
@@ -126,7 +127,10 @@ async def test_retention_scheduler_and_estimate(hass: HomeAssistant) -> None:
         )
         await hass.async_block_till_done()
     history = coordinator.store.data.history
-    assert history and history[-1]["action"] == "purge_entities"
+    assert any(h["action"] == "purge_entities" for h in history)
+    # the nightly run (with the daily tiers) is in the activity too
+    assert history[-1]["action"] == "retention_run"
+    assert history[-1]["details"]["entities"] == 3
     # 'drop' removed b entirely, a kept 7 days of 10/day -> 70 of 100 rows
     assert coordinator.store.data.analysis["entities"]["sensor.b"]["rows"] == 0
     assert coordinator.store.data.analysis["entities"]["sensor.a"]["rows"] == 70
@@ -166,12 +170,13 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
             "async_run",
             AsyncMock(side_effect=safety.SafetyError("backup_failed", "agent down")),
         ),
-        patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge,
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
     ):
         result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "1"})
     assert result["blocked"] == {"reason": "backup_failed", "detail": "agent down"}
     purge.assert_not_awaited()
-    assert coordinator.store.data.retention == {"sensor.a": "1"}
+    # nothing changed: a saved tier would be purged later by the nightly run, without the backup
+    assert coordinator.store.data.retention == {}
     assert coordinator.store.data.history[-1]["details"]["blocked"] == "backup_failed"
 
     backup = {"name": "Safety", "backup_id": "s"}
@@ -182,7 +187,7 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
     }
     with (
         patch.object(safety_mod, "async_run", AsyncMock(return_value={"backup": backup})),
-        patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge,
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
         patch.object(coordinator, "schedule_reanalysis"),
     ):
         result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "drop"})
@@ -192,6 +197,43 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
     assert log["action"] == "purge_entities"
     assert log["details"]["backup"] == "Safety"
     assert log["details"]["deleted"] == {"0": ["sensor.a"]}
+    assert "rows_left" not in result
+
+    # Home Assistant not done within the wait: said, not shown as done
+    coordinator.store.data.retention = {}
+    with (
+        patch.object(safety_mod, "async_run", AsyncMock(return_value={"backup": backup})),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=5)),
+        patch.object(coordinator, "schedule_reanalysis"),
+    ):
+        result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "drop"})
+        assert result["rows_left"] == 5
+        assert coordinator.store.data.history[-1]["details"]["rows_left"] == 5
+        await coordinator.async_run_retention(include_drop=True, include_daily=True)
+    assert coordinator.store.data.history[-1]["details"]["rows_left"] == 5
+
+
+async def test_apply_is_logged_when_nothing_older_is_expected(hass: HomeAssistant) -> None:
+    """A purge the analysis expects to free nothing still lands in the activity, with its undo."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    coordinator.store.data.analysis = {"entities": {}}
+    undo_info = {"id": "1-abc", "bytes": 10, "rows": {"states": 0}}
+    with (
+        patch.object(safety_mod, "async_run", AsyncMock(return_value={})),
+        patch.object(coordinator.undo, "planned", return_value=True),
+        patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=undo_info)),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
+        patch.object(coordinator, "schedule_reanalysis"),
+    ):
+        result = await coordinator.async_apply_recorder_changes(retention={"sensor.new": "1"})
+    purge.assert_awaited_once()
+    assert result["undo"] == undo_info
+    log = coordinator.store.data.history[-1]
+    assert log["action"] == "purge_entities"
+    assert log["freed_bytes"] == 0
+    assert log["details"]["undo"] == undo_info
+    assert log["details"]["deleted"] == {"1": ["sensor.new"]}
 
 
 async def test_retention_skipped_on_damaged_database(hass: HomeAssistant) -> None:
@@ -200,7 +242,7 @@ async def test_retention_skipped_on_damaged_database(hass: HomeAssistant) -> Non
     coordinator = entry.runtime_data
     coordinator.store.data.retention = {"sensor.a": "1"}
     coordinator.store.data.integrity = {"result": "corrupt", "at": 0}
-    with patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge:
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge:
         await coordinator.async_run_retention(include_drop=True, include_daily=True)
     purge.assert_not_awaited()
 
@@ -217,12 +259,14 @@ async def test_apply_preview(hass: HomeAssistant, hass_ws_client) -> None:
         retention={"sensor.p": "drop"}, excluded={"sensor.q": True}
     )
     assert preview["entities"] == 2
+    # named in the confirmation
+    assert preview["entity_ids"] == ["sensor.p", "sensor.q"]
     assert preview["bytes"] > 0
     assert preview["safety"]["backup"]["action"] == "undo"
     nothing = await coordinator.async_apply_preview(
         retention={"sensor.p": "default"}, excluded={"sensor.q": False}
     )
-    assert nothing == {"entities": 0, "bytes": 0, "safety": None}
+    assert nothing == {"entities": 0, "entity_ids": [], "bytes": 0, "safety": None}
     with pytest.raises(HomeAssistantError):
         await coordinator.async_apply_preview(retention={"sensor.p": "x"}, excluded={})
 
@@ -265,7 +309,7 @@ async def test_apply_does_not_purge_entities_excluded_before(hass: HomeAssistant
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     coordinator.store.data.excluded = ["sensor.old"]
-    purge = AsyncMock()
+    purge = AsyncMock(return_value=0)
     with (
         patch.object(coordinator, "async_sync_package", AsyncMock(return_value=True)),
         patch.object(coordinator.safety, "async_safety", AsyncMock(return_value={})),
@@ -287,3 +331,75 @@ async def test_apply_while_a_cleanup_runs_changes_nothing(hass: HomeAssistant) -
         with pytest.raises(HomeAssistantError, match="Another cleanup"):
             await coordinator.async_apply_recorder_changes(retention={"sensor.a": "1"})
     assert "sensor.a" not in coordinator.store.data.retention
+
+
+async def test_the_action_says_when_a_safety_step_stopped_it(hass: HomeAssistant) -> None:
+    """An automation must not take a stopped change for done: the action raises."""
+    entry = await setup_entry(hass, {"backup_before_delete": True, "targeted_backup": False})
+    coordinator = entry.runtime_data
+    with (
+        patch.object(
+            safety_mod, "async_run", AsyncMock(side_effect=safety.SafetyError("no_space", "1"))
+        ),
+        pytest.raises(HomeAssistantError, match="no_space"),
+    ):
+        await hass.services.async_call(
+            DOMAIN, "set_retention", {"entity_id": ["sensor.a"], "tier": "1"}, blocking=True
+        )
+    assert coordinator.store.data.retention == {}
+
+
+async def test_an_entity_both_excluded_and_tiered_is_saved_whole(hass: HomeAssistant) -> None:
+    """The shortest keep wins in the targeted backup: what goes is all saved."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    for value in ("1", "2", "3"):
+        hass.states.async_set("sensor.both", value)
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    res = await coordinator.async_apply_recorder_changes(
+        retention={"sensor.both": "7"}, excluded={"sensor.both": True}
+    )
+    await async_wait_recording_done(hass)
+    await coordinator.async_undo(res["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert len(await _query(hass, Q_STATES, "sensor.both")) == 3
+
+
+async def test_apply_purges_only_what_the_preview_named(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """An entity whose protection changed between preview and yes is not purged at
+    once; its tier is saved and the nightly run follows."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    for value in ("1", "2"):
+        hass.states.async_set("sensor.p", value)
+        hass.states.async_set("sensor.q", value)
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    with patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge:
+        await coordinator.async_apply_recorder_changes(
+            retention={"sensor.p": "drop", "sensor.q": "drop"}, expect=["sensor.p"]
+        )
+    purged = {e for call in purge.await_args_list for e in call.args[1]}
+    assert purged == {"sensor.p"}
+    assert coordinator.retention.tier_of("sensor.q") == "drop"
+
+    # the same through the panel's command: "expect" reaches the coordinator
+    client = await hass_ws_client(hass)
+    for value in ("3", "4"):
+        hass.states.async_set("sensor.r", value)
+        hass.states.async_set("sensor.s", value)
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    with patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge:
+        msg = await _ws(
+            client,
+            {
+                "type": f"{DOMAIN}/apply",
+                "retention": {"sensor.r": "drop", "sensor.s": "drop"},
+                "expect": ["sensor.r"],
+            },
+        )
+    assert msg["success"], msg
+    assert {e for call in purge.await_args_list for e in call.args[1]} == {"sensor.r"}

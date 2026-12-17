@@ -33,7 +33,51 @@ const lang = params.get("lang") || "en";
 const LOST = { type: "result", success: false, error: { code: 3, message: "Connection lost" } };
 const fixtures = await (await fetch("/fixtures.json")).json();
 // the recorded instance sets some recorder keys in YAML; a test can lift that
+// the recorded example data moved to today (for screenshots): the last
+// analysis three hours ago, the activity of the same morning
+if (params.get("fresh")) {
+  const db = fixtures.overview.data.database;
+  const shift = Date.now() / 1000 - 3 * 3600 - db.analysis_at;
+  db.analysis_at += shift;
+  // the detail sheet and the entity list come from the same analysis
+  if (fixtures.entity_detail?.analysis_at) fixtures.entity_detail.analysis_at += shift;
+  if (fixtures.entities?.analysis_at) fixtures.entities.analysis_at += shift;
+  // the example data is shown in English: one name for the lux sensor everywhere
+  for (const r of fixtures.entities?.rows || []) if (r.name === "Lux Mittel") r.name = "Lux average";
+  for (const a of fixtures.entities?.inbox || []) if (a.name === "Lux Mittel") a.name = "Lux average";
+  for (const w of fixtures.writers?.states || []) if (w.name === "Lux Mittel") w.name = "Lux average";
+  // the recorded detail counted attribute variants of rows already purged: no more than the rows that hold them
+  const blob = fixtures.entities?.rows?.find((r) => r.entity_id === fixtures.entity_detail?.entity_id);
+  if (blob && fixtures.entity_detail.attribute_variants > blob.rows) fixtures.entity_detail.attribute_variants = Math.round(blob.rows * 0.86);
+  for (const entry of fixtures.overview.history || []) {
+    entry.time = new Date(Date.parse(entry.time) + shift * 1000).toISOString();
+  }
+  if (fixtures.undo_preview?.created) fixtures.undo_preview.created += shift;
+  if (fixtures.folder_scan?.scanned_at) fixtures.folder_scan.scanned_at += shift;
+  for (const root of fixtures.folder_roots?.roots || []) if (root.scanned_at) root.scanned_at += shift;
+}
 if (params.get("unlocked")) fixtures.overview.data.recorder.locked_settings = {};
+if (params.get("repack")) {
+  // only making the file smaller: nothing is deleted
+  fixtures.preview = {
+    repack: { bytes: 5000000, plan: { ...fixtures.overview.data.database.repack, can_convert: true, method: "vacuum" } },
+    safety: fixtures.preview.safety,
+    total: 5000000,
+  };
+}
+if (params.get("nocopy")) {
+  // outdated rows with the nightly purge off, no copy chosen: the run will stop and ask
+  fixtures.preview = {
+    purge: { rows: 40000, bytes: 11.4 * 1024 ** 2 },
+    safety: { ...fixtures.preview.safety, backup: { action: "stop_no_copy" } },
+    total: 11.4 * 1024 ** 2,
+  };
+}
+if (params.get("keep365")) {
+  // a year kept, purge switched off: emptying or switching on deletes
+  fixtures.overview.data.recorder.effective_settings.purge_keep_days = 365;
+  fixtures.overview.data.recorder.effective_settings.auto_purge = false;
+}
 // a disabled entity an automation that is on still names; another entity only
 // named by an automation that is off
 if (params.get("disabled")) {
@@ -89,7 +133,7 @@ if (params.get("supervisor")) {
 if (params.get("unknown")) {
   const d = fixtures.overview.data;
   Object.assign(d.database, { size: null, analysis_at: null, freelist_bytes: null, orphan_entities: null, orphan_entity_bytes: null, orphan_statistics: null, obsolete: null, repack: null });
-  Object.assign(d.forecast, { days_until_full: null, growth_per_day: null });
+  Object.assign(d.forecast, { days_until_full: null, growth_per_day: null, growth_low: null, growth_high: null, days_full_min: null, days_full_max: null, span_days: null });
   Object.assign(d.backups, { available: false, count: 0, local_count: 0, local_total: null, deletable_bytes: 0, deletable_count: 0 });
   d.reclaimable = { backups: 0, files: 0, orphans: 0, repack: 0, total: 0, unknown: ["backups", "files", "orphans", "repack"] };
   d.files = null;
@@ -149,8 +193,8 @@ if (params.get("checks")) {
   const live = fixtures.entities.rows.filter((r) => !r.orphan && !r.disabled);
   for (const r of fixtures.entities.rows) r.unavailable = false;
   live.slice(0, 3).forEach((r) => (r.unavailable = true));
-  const undo = fixtures.overview.data.files?.hogs.find((h) => h.key === "undo_files");
-  if (undo) Object.assign(undo, { count: 12, oldest: Date.now() / 1000 - 9 * 86400 });
+  const corrupt = fixtures.overview.data.files?.hogs.find((h) => h.key === "corrupt_databases");
+  if (corrupt) Object.assign(corrupt, { count: 12, oldest: Date.now() / 1000 - 9 * 86400, path_count: 12 });
   if (params.get("checks")) {
     Object.assign(fixtures.health.database.checks.find((c) => c.key === "wal"), { status: "warning", values: { bytes: 600 * 1024 ** 2, share: 0.4 } });
   }
@@ -159,7 +203,99 @@ if (params.get("checks")) {
 fixtures.overview.history.unshift(
   { time: new Date().toISOString(), action: "lean_template", freed_bytes: 0, details: { entity_id: "sensor.weather_forecast_blob", entity_ids: [], set_up: false } },
   { time: new Date().toISOString(), action: "lean_template", freed_bytes: 0, details: { entity_id: "sensor.weather_forecast_blob", entity_ids: [], set_up: true } },
+  { time: new Date().toISOString(), action: "rename_followed", freed_bytes: 0, details: { from: "sensor.washer_power", to: "sensor.washing_machine_power", kept: ["retention"] } },
 );
+// many backups over half a year: dailies, weeklies, monthlies, some only here, three to go
+if (params.get("manybackups")) {
+  const day = 86400000;
+  const plan = [];
+  const add = (age, reason, action, remote) => plan.push({
+    // date and time: two backups of one day (the extra local one) keep their own names
+    backup_id: "b" + age, name: "Automatic backup " + new Date(Date.now() - age * day).toISOString().slice(0, 16).replace("T", " "),
+    date: new Date(Date.now() - age * day).toISOString(), local_agents: ["hassio.local"], remote_agents: remote ? ["hassio.nas"] : [],
+    // one size for the copy here and the backup (the newest is the 2 GB the size check names)
+    local_size: (2 - (age % 5) * 0.1) * 1024 ** 3, size: (2 - (age % 5) * 0.1) * 1024 ** 3, reason, action, automatic: true,
+  });
+  add(0, "newest", "keep", true);
+  for (let d = 1; d < 7; d++) add(d, "daily", "keep", d !== 3);
+  add(3.5, "only_local", "keep", false);
+  for (let w = 1; w < 4; w++) add(7 * w + 1, "weekly", "keep", true);
+  add(10, "daily", "delete_local", true);
+  add(12, "daily", "delete_local", true);
+  add(19, "daily", "delete_local", true);
+  for (let m = 1; m < 6; m++) add(30 * m + 2, "monthly", "keep", true);
+  fixtures.backups.plan = plan.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  // the summary, the disk card and the checks agree with that list: a daily
+  // schedule, the newest backup today, a copy on the NAS
+  const local = plan.reduce((sum, b) => sum + b.local_size, 0);
+  const going = plan.filter((b) => b.action === "delete_local");
+  const summary = {
+    available: true, count: plan.length, local_count: plan.length, local_total: local,
+    deletable_count: going.length, deletable_bytes: going.reduce((sum, b) => sum + b.local_size, 0),
+    only_local_count: plan.filter((b) => !b.remote_agents.length).length, rotation_enabled: false,
+  };
+  fixtures.backups.summary = summary;
+  // the folder explorer sees the same copies in /config/backups
+  const scan = fixtures.folder_scan;
+  const folder = scan?.children?.find((c) => c.name === "backups");
+  if (folder) {
+    scan.size += local - folder.size;
+    scan.files += plan.length - folder.files;
+    folder.size = local;
+    folder.files = plan.length;
+    scan.largest = [
+      ...plan.map((b) => ({ path: "backups/" + b.name.replace(/[ :]/g, "_") + ".tar", size: b.local_size })),
+      ...scan.largest.filter((f) => !f.path.startsWith("backups/")),
+    ].sort((x, y) => y.size - x.size).slice(0, 12); // the backend keeps the 12 largest (explorer.LARGEST_SHOWN)
+    // scanned after the newest backup, which it lists
+    scan.scanned_at = Date.now() / 1000;
+    const root = fixtures.folder_roots?.roots?.find((r) => r.config);
+    if (root) Object.assign(root, { size: scan.size, scanned_at: scan.scanned_at });
+    // and the overview's config folder holds them too
+    if (fixtures.overview.data.files) fixtures.overview.data.files.config_dir_bytes = scan.size;
+  }
+  fixtures.overview.data.backups = { ...summary };
+  const now = new Date().toISOString();
+  const checks = fixtures.health.backups.checks;
+  const set = (key, status, values) => Object.assign(checks.find((c) => c.key === key), { status, values });
+  set("schedule", "ok", { recurrence: "daily" });
+  set("newest", "ok", { date: now, hours: 0 });
+  set("last_attempt", "ok", { attempted: now, completed: now });
+  set("offsite", "ok", { date: now, days: 0 });
+  set("size", "ok", { bytes: 2 * 1024 ** 3, typical: 2 * 1024 ** 3, ratio: 1 });
+  set("encryption", "ok", { agents: [] });
+  set("database_included", "ok", {});
+  set("space", "ok", { free: checks.find((c) => c.key === "space").values.free, need: 3 * 1024 ** 3 });
+  set("agents", "ok", { agents: ["hassio.local", "hassio.nas"] });
+  fixtures.health.backups.status = "ok";
+}
+// the backup rotation is on and the nightly run thinned the backups out
+if (params.get("paused")) fixtures.overview.data.backups.thinning_paused = true;
+if (params.get("rotation")) {
+  const o = fixtures.overview;
+  o.options.backup_rotation = true;
+  o.data.backups.rotation_enabled = true;
+  if (fixtures.backups.summary) fixtures.backups.summary.rotation_enabled = true;
+  // with the rotation on, the copies it would delete count as reclaimable (as the backend counts them)
+  const going = fixtures.backups.summary?.deletable_bytes || 0;
+  if (going) {
+    const r = o.data.reclaimable;
+    r.total += going - (r.backups || 0);
+    r.backups = going;
+    // and offered in the cleanup, as advice.py does
+    o.recommendations = (o.recommendations || []).filter((x) => x.id !== "backups" && x.id !== "backups_rotation_off");
+    o.recommendations.unshift({ id: "backups", bytes: going, count: fixtures.backups.summary.deletable_count, action: "clean", targets: ["backups"] });
+  }
+  // "notyet": the rotation was just switched on and has not run, so copies are still due
+  // (the screenshots); otherwise the nightly run just thinned out 2 GB
+  if (!params.get("notyet")) {
+    o.history.unshift({
+      action: "cleanup", time: new Date(Date.now() + 60000).toISOString(), freed_bytes: 2 * 1024 ** 3,
+      details: { targets: ["backups"], results: { backups: 2 * 1024 ** 3 }, errors: [], automatic: true },
+    });
+    o.data.freed_total = (o.data.freed_total || 0) + 2 * 1024 ** 3;
+  }
+}
 // which kind of sensor made a recommendation (since 1.9)
 const KIND = { noise: "noise", noise_statistics: "noise", time: "time", time_statistics: "time", power_statistics: "power", energy_statistics: "energy", gps_tracker: "gps", fast_presence: "presence", attribute_updates: "attribute_updates", attributes: "attributes", statistics_kept: "frequent", frequent: "frequent" };
 for (const row of fixtures.entities.rows) if (row.advice) row.advice.kind = KIND[row.advice.reason] || null;
@@ -170,6 +306,61 @@ for (const row of fixtures.entities.rows) if (row.advice) row.advice.kind = KIND
 const calls = [];
 window.__calls = calls;
 window.__fixtures = fixtures;
+for (const r of fixtures.entities.rows) r.device_id = r.device ? "dev_" + r.device.toLowerCase().replace(/[^a-z0-9]+/g, "_") : null;
+fixtures.entities.group_rules = fixtures.entities.group_rules || {};
+// a week of writes: busy days, a quiet night, one storm, hours still to come
+{
+  const days = [];
+  // with fresh: the week up to today, like the other figures (the tests keep the fixed week)
+  const today = new Date();
+  const base = params.get("fresh")
+    ? Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 6) / 1000
+    : Date.UTC(2026, 11, 10) / 1000;
+  const nowHour = params.get("fresh") ? today.getUTCHours() : 10;
+  const dayName = (d) => new Date((base + d * 86400) * 1000).toISOString().slice(0, 10);
+  let total = 0;
+  let peak = null;
+  for (let d = 0; d < 7; d++) {
+    const hours = [];
+    const starts = [];
+    const spans = [];
+    for (let h = 0; h < 24; h++) {
+      const start = base + d * 86400 + h * 3600;
+      starts.push(start);
+      spans.push(3600);
+      if (d === 6 && h > nowHour) { hours.push(null); continue; }
+      const rows = (h >= 7 && h <= 22 ? 200 + ((h * 37) % 400) : 40) + (d === 2 && h === 14 ? 5000 : 0);
+      hours.push(rows);
+      total += rows;
+      if (!peak || rows > peak.rows) peak = { date: dayName(d), hour: h, rows, start };
+    }
+    days.push({ date: dayName(d), hours, starts, spans });
+  }
+  fixtures.write_heatmap = { days, total, peak, max: peak.rows, keep_days: 10 };
+}
+// the statistics check: per statistic, with hours Home Assistant did not run
+{
+  const check = fixtures.health.database.checks.find((c) => c.key === "statistics");
+  if (check) {
+    check.values.items = [
+      { statistic_id: "sensor.old_energy_meter", type: "no_state", data: { statistic_id: "sensor.old_energy_meter" }, orphan: true },
+      { statistic_id: "sensor.disabled_plug_energy", type: "no_state", data: { statistic_id: "sensor.disabled_plug_energy" }, orphan: false },
+      { statistic_id: "sensor.boiler_power", type: "units_changed", data: { statistic_id: "sensor.boiler_power", metadata_unit: "W", state_unit: "kW" }, orphan: false },
+    ];
+    // the rest of the 44 the count names
+    check.values.more = check.values.count - check.values.items.length;
+    // a gap nine days ago, inside the 30 days the check looks at
+    const gap = Math.floor(Date.now() / 3600000 - 9 * 24) * 3600;
+    check.values.gaps = { hours: 5, days: 30, spans: [{ start: gap, end: gap + 5 * 3600, hours: 5 }] };
+    check.values.duplicates = 0;
+  }
+  // the database grows a little, as the history of the forecast says (not with &checks=1, which sets its own)
+  // the last error check a day ago: the preview reuses it, as it says
+  const integrity = fixtures.health.database.checks.find((c) => c.key === "integrity");
+  if (integrity?.values) integrity.values.at = Date.now() / 1000 - 86400;
+  const growth = fixtures.health.database.checks.find((c) => c.key === "growth");
+  if (growth && !params.get("checks")) Object.assign(growth, { values: { bytes: 14 * 1024 ** 2, per_day: 2 * 1024 ** 2, before_per_day: 2 * 1024 ** 2 } });
+}
 // the socket's subscriptions; __reconnect drops them all and fires "ready"
 // as home-assistant-js-websocket does after it connected again
 const listeners = {};
@@ -185,8 +376,21 @@ window.__listeners = listeners;
 // what the panel's changes answer: enough for the flows, nothing is changed
 const answers = {
   apply: { restart_required: false, packages_missing: false, blocked: null, backup: null, undo: null, status: fixtures.overview.data.recorder },
-  clean: { freed: 0, results: {}, errors: [], blocked: null, backup: null, undo: null },
+  clean: {
+    freed: 0, results: {}, backup: null, undo: null,
+    // the rows could not be saved first, and no full backup may stand in
+    blocked: params.get("blockedundo")
+      ? { reason: "undo_failed", detail: params.get("blockedundo") === "purge" ? "purge" : "no_space" }
+      : null,
+    errors: params.get("cleanerrors")
+      ? ["stopped: too little free space for the next step", "backup rotation skipped, not every backup location answered: hassio.nas", "purge still running: 7 rows left", "something odd"]
+      : [],
+  },
   folder_browse: fixtures.folder_scan,
+  // statistics created anew since the change: their old rows stay out
+  undo: params.get("partialundo")
+    ? { added: { states: 3, statistics: 0, events: 0 }, skipped: { states: 2, statistics: 0, events: 0 }, recreated: ["sensor.energy_meter"] }
+    : { added: { states: 5, statistics: 0, events: 0 }, skipped: { states: 0, statistics: 0, events: 0 }, recreated: [] },
   subscribe: null,
   attribute_template: {
     yaml: ["template:", "  - sensor:", "      - name: Weather forecast blob (history)", "        unique_id: storage_manager_weather_forecast_blob_state", "        state: '{{ states(sensor.weather_forecast_blob) }}'"].join(String.fromCharCode(10)),
@@ -198,6 +402,8 @@ const answers = {
   lean_template_setup: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, switch: [] },
   lean_template_remove: { entity_ids: ["sensor.weather_forecast_blob_history"], reloaded: true, restart_required: true, packages_missing: false },
 };
+window.__answers = answers;
+window.__answers = answers;
 // a folder scan that is running
 if (params.get("scanning")) {
   const root = fixtures.folder_roots.roots[0].path;
@@ -205,6 +411,7 @@ if (params.get("scanning")) {
   fixtures.folder_roots.progress = { root, items: 48000, started: 0 };
 }
 // a lean copy set up earlier for the entity of the detail sheet
+if (params.get("failoverview")) window.__failOverview = Number(params.get("failoverview"));
 if (params.get("lean")) {
   fixtures.overview.data.lean_templates = {
     "sensor.weather_forecast_blob": { entity_ids: ["sensor.weather_forecast_blob_history"], attributes: [], created: "2026-11-28T10:00:00+00:00", excluded_by_us: true },
@@ -231,10 +438,16 @@ for (const row of fixtures.entities.rows) states[row.entity_id] = { entity_id: r
 window.hass = {
   language: lang,
   locale: { language: lang },
+  // the heatmap fixture is built in UTC hours: the server's zone
+  config: { time_zone: "UTC" },
   states,
   localize: () => "",
   callService: async (domain, service, data) => {
     calls.push({ type: "service/" + domain + "." + service, data });
+    // Home Assistant's own message when automatic backups have no location yet
+    if (window.__noBackupAgents && domain === "backup") {
+      throw { code: "home_assistant_error", message: "At least one available backup agent must be selected, got []" };
+    }
   },
   callWS: async (msg) => {
     const type = msg.type.replace("storage_manager/", "");
@@ -243,6 +456,17 @@ window.hass = {
     if (window.__drop > 0) {
       window.__drop -= 1;
       throw LOST;
+    }
+    // a command refused before it begins (another change runs, a reload): its short key
+    if (window.__refuse?.[type]) {
+      const message = window.__refuse[type];
+      delete window.__refuse[type];
+      throw { code: "storage_manager_error", message };
+    }
+    // the overview fails (the database unreachable) the next __failOverview times
+    if (type === "overview" && window.__failOverview > 0) {
+      window.__failOverview -= 1;
+      throw { code: "storage_manager_error", message: "database_unavailable" };
     }
     // Home Assistant is back, Storage Manager still starting
     if (window.__notReady > 0) {
@@ -255,7 +479,9 @@ window.hass = {
     if (window.__loseAnswer === type) {
       window.__loseAnswer = undefined;
       const action = { apply: "recorder_changes", clean: "cleanup", undo: "undo" }[type] || type;
-      fixtures.overview.history.unshift({ time: now(), action, freed_bytes: 0, details: {}, request_id: msg.request_id });
+      const details = window.__lostDetails || {};
+      window.__lostDetails = undefined;
+      fixtures.overview.history.unshift({ time: now(), action, freed_bytes: 0, details, request_id: msg.request_id });
       throw LOST;
     }
     // a restart cut the action short: the start logs it as interrupted
@@ -269,6 +495,100 @@ window.hass = {
       window.__foreignEntry = undefined;
       fixtures.overview.history.unshift({ time: now(), action: "purge_entities", freed_bytes: 0, details: {} });
       throw LOST;
+    }
+    // retention per event type
+    if (type === "event_retention") {
+      const ent = fixtures.entities;
+      const shorter = msg.days && (!ent.event_retention?.[msg.event_type] || msg.days < ent.event_retention[msg.event_type]);
+      const preview = { event_type: msg.event_type, days: msg.days ?? null, rows: shorter ? 1200 : 0, bytes: shorter ? 480000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
+      if (msg.dry_run) return preview;
+      if (window.__blockRules) return { ...preview, blocked: { reason: "corrupt", detail: "" }, event_retention: ent.event_retention || {} };
+      ent.event_retention = { ...(ent.event_retention || {}) };
+      if (msg.days) ent.event_retention[msg.event_type] = msg.days;
+      else delete ent.event_retention[msg.event_type];
+      return { ...preview, blocked: null, undo: shorter ? { id: "u-ev" } : null, event_retention: ent.event_retention };
+    }
+    // rules per device and integration: what they reach, and set
+    if (type === "group_rule") {
+      const ent = fixtures.entities;
+      const [kind, ref] = msg.key.split(":");
+      const members = ent.rows.filter((r) => (kind === "device" ? r.device_id === ref : r.integration === ref));
+      const own = members.filter((r) => r.tier !== "default" || r.excluded).map((r) => r.entity_id);
+      const prot = members.filter((r) => !own.includes(r.entity_id) && (r.advice?.used?.min_days || 0) > ({ 7: 7, 3: 3, 1: 1, drop: 0 }[msg.tier] ?? 0)).map((r) => r.entity_id);
+      const days = { 7: 7, 3: 3, 1: 1, drop: 0 };
+      const before = ent.group_rules?.[msg.key];
+      const cut = members.length - own.length - prot.length;
+      const shorter = !!msg.tier && cut > 0 && (before === undefined || days[msg.tier] < days[before]);
+      const preview = { key: msg.key, tier: msg.tier ?? null, entities: cut, deletes: shorter ? cut : 0, own, protected: prot, bytes: shorter ? 2500000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
+      if (msg.dry_run) return preview;
+      if (window.__blockRules) return { ...preview, blocked: { reason: "corrupt", detail: "" }, rules: ent.group_rules };
+      ent.group_rules = { ...(ent.group_rules || {}) };
+      if (msg.tier) ent.group_rules[msg.key] = msg.tier;
+      else delete ent.group_rules[msg.key];
+      for (const r of members) {
+        r.rule = msg.tier ? msg.key : null;
+        if (own.includes(r.entity_id)) continue;
+        r.group = msg.tier ? { tier: msg.tier, rule: msg.key, protected: prot.includes(r.entity_id) } : null;
+      }
+      return { ...preview, blocked: null, undo: shorter ? { id: "u-gr" } : null, rules: ent.group_rules };
+    }
+    // a statistic to a successor: candidates, then a preview, then the move
+    if (type === "statistic_successors") {
+      return { statistic_id: msg.statistic_id, unit: "kWh", items: [
+        { entity_id: "sensor.energy_meter_new", name: "Energy meter (new)", score: 0.8 },
+        { entity_id: "sensor.heat_pump_energy", name: "Heat pump energy", score: 0.4 },
+      ] };
+    }
+    if (type === "move_statistic") {
+      const merge = msg.target === "sensor.energy_meter_new";
+      const preview = merge
+        ? { statistic_id: msg.statistic_id, target: msg.target, mode: "merge", blocked: null, old: { rows: 8760 }, new: { rows: 120 }, adjustment: 15234.5, continuity: null, energy: true }
+        : { statistic_id: msg.statistic_id, target: msg.target, mode: "merge", blocked: "overlap", old: { rows: 8760 }, new: { rows: 900 }, adjustment: 0 };
+      if (msg.dry_run) return preview;
+      return { ...preview, done: true, undo: { id: "9-move" } };
+    }
+    // the whole activity: the overview's latest and what came before
+    if (type === "history") {
+      return structuredClone({ history: [...fixtures.overview.history, ...(window.__olderHistory || [])], undo_available: fixtures.overview.undo_available });
+    }
+    // a cleanup that runs until the test lets it finish
+    if (type === "clean" && window.__holdClean) {
+      await new Promise((resolve) => (window.__releaseClean = resolve));
+    }
+    // who wrote in the asked period: the recorded day, scaled to its length;
+    // Storage Manager's own entities under their English names
+    if (type === "writers" && msg.start != null && msg.end != null) {
+      const w = structuredClone(fixtures.writers);
+      let share = Math.min(Math.max((msg.end - msg.start) / (w.end - w.start), 0), 1);
+      // an hour of the heatmap: the list adds up to what its cell says
+      const cell = fixtures.write_heatmap?.days.flatMap((d) => d.starts.map((st, i) => [st, d.hours[i]])).find(([st]) => st === msg.start);
+      // the storm in the busiest hour is one noisy sensor, the rest writes as usual
+      let storm = 0;
+      if (cell && cell[1] && msg.end - msg.start === 3600) {
+        const recorded = w.states.reduce((a, r) => a + r.rows, 0) || 1;
+        storm = cell[1] > 5000 ? 5000 : 0;
+        share = (cell[1] - storm) / recorded;
+      }
+      const scale = (rows) => rows.map((r) => ({ ...r, rows: Math.max(Math.round(r.rows * share), 1), bytes: Math.max(Math.round(r.bytes * share), 1) }));
+      const EN = {
+        storage_manager_freier_speicher: "storage_manager_free_disk_space", storage_manager_datenbankgrosse: "storage_manager_database_size",
+        storage_manager_freigebbar: "storage_manager_reclaimable", storage_manager_insgesamt_freigegeben: "storage_manager_freed_in_total",
+        storage_manager_speicher_belegt: "storage_manager_disk_used", storage_manager_datenbank_analysieren: "storage_manager_analyze_database",
+        storage_manager_datenbank_neu_packen: "storage_manager_make_database_file_smaller", storage_manager_sicher_aufraumen: "storage_manager_safe_cleanup",
+        storage_manager_lokale_backups: "storage_manager_local_backups", storage_manager_tage_bis_voll: "storage_manager_days_until_full",
+      };
+      const english = (r) => {
+        const [domain, object] = r.entity_id.split(".");
+        if (!EN[object]) return r;
+        const name = EN[object].replace("storage_manager_", "Storage Manager ").replace(/_/g, " ").replace(/^lux/, "Lux");
+        return { ...r, entity_id: domain + "." + EN[object], name };
+      };
+      let states = scale(w.states).map(english);
+      if (storm) {
+        states = states.map((r) => (r.entity_id === "sensor.noisy_power" ? { ...r, rows: r.rows + storm, bytes: r.bytes + Math.round((r.bytes / r.rows) * storm) } : r));
+        states.sort((x, y) => y.rows - x.rows);
+      }
+      return { ...w, start: msg.start, end: msg.end, states, events: scale(w.events) };
     }
     if (type in fixtures) return structuredClone(fixtures[type]);
     if (type in answers) return structuredClone(answers[type]);

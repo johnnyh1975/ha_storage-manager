@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import StorageConfigEntry
+from . import StorageConfigEntry, errors
 from .coordinator import StorageCoordinator
 from .entity import StorageEntity
 
@@ -75,4 +75,8 @@ class StorageButton(StorageEntity, ButtonEntity):
             user = await self.hass.auth.async_get_user(user_id)
             if user is None or not user.is_admin:
                 raise Unauthorized(context=self._context)
-        await self.entity_description.press_fn(self.coordinator)
+        with errors.for_people():
+            result = await self.entity_description.press_fn(self.coordinator)
+        if isinstance(result, dict) and (blocked := result.get("blocked")):
+            # nothing was deleted: the press must not look done
+            raise errors.blocked(blocked["reason"], what="cleanup_blocked")

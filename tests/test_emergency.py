@@ -6,6 +6,8 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from pathlib import Path
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -60,6 +62,12 @@ async def test_emergency_plan_lists_the_steps(hass: HomeAssistant) -> None:
     assert [o["entity_id"] for o in plan["orphans"]][:2] == ["sensor.gone_big", "sensor.gone_small"]
     assert plan["orphan_bytes"] == sum(o["bytes"] for o in plan["orphans"])
     assert plan["step_floor"] == safety.EMERGENCY_MIN_FREE
+    # what the rotation would free if it were on: the panel names it instead of
+    # promising backups step 1 does not delete
+    assert plan["backups"] == 0 and plan["rotation"] is False
+    coordinator.data["backups"]["deletable_bytes"] = 7
+    with patch.object(disk_mod, "local_disk_usage", return_value=_free(300)):
+        assert (await coordinator.async_emergency_plan())["backups_if_on"] == 7
     with patch.object(disk_mod, "local_disk_usage", return_value=_free(4096)):
         await coordinator.async_refresh()
         assert (await coordinator.async_emergency_plan())["active"] is False
@@ -82,7 +90,7 @@ async def test_emergency_deletes_in_steps_without_backup(
     with pytest.raises(HomeAssistantError, match="emergency_targets"):
         await coordinator.async_clean(["files"], emergency=True)
 
-    purge = AsyncMock()
+    purge = AsyncMock(return_value=0)  # rows left after the wait
     backup = AsyncMock(side_effect=AssertionError("no backup in an emergency"))
     with (
         patch.object(disk_mod, "local_disk_usage", return_value=_free(300)),
@@ -170,6 +178,20 @@ async def test_emergency_refuses_a_database_server_and_recorded_events(hass: Hom
         pytest.raises(HomeAssistantError, match="emergency_server"),
     ):
         await coordinator.async_clean(["orphans"], emergency=True)
+    # an SQLite file on another disk: deleting there frees nothing here either
+    other_disk = Path(hass.config.config_dir).parent / "elsewhere.db"
+    with (
+        patch.object(database, "sqlite_path", return_value=other_disk),
+        patch.object(database, "_same_device", return_value=False),
+        pytest.raises(HomeAssistantError, match="emergency_server"),
+    ):
+        await coordinator.async_clean(["orphans"], emergency=True)
+    with (
+        patch.object(database, "sqlite_path", return_value=other_disk),
+        patch.object(database, "_same_device", return_value=False),
+    ):
+        assert (await coordinator.async_emergency_plan())["server"] is True
+    assert database._same_device(other_disk, hass.config.config_dir)  # missing: unknown
 
     for n in range(3):
         hass.bus.async_fire("noisy_event", {"n": n})
@@ -189,3 +211,73 @@ async def test_emergency_refuses_a_database_server_and_recorded_events(hass: Hom
     ):
         await coordinator.async_clean(["events"], event_types=["noisy_event"], emergency=True)
     delete.assert_awaited_once()
+    # the free space is read before the events too: below the floor they wait
+    delete.reset_mock()
+    free = {"mb": 300}
+
+    async def purge(_hass, _ids, _keep):
+        free["mb"] = 10  # the entities used up the room
+
+    await _two_orphans(hass, coordinator)
+    with (
+        patch.object(disk_mod, "local_disk_usage", side_effect=lambda _p: _free(free["mb"])),
+        patch.object(database, "async_purge_entities", AsyncMock(side_effect=purge)),
+        patch.object(database, "async_delete_events", delete),
+    ):
+        result = await coordinator.async_clean(
+            ["orphans", "events"],
+            entity_ids=["sensor.gone_big"],
+            event_types=["noisy_event"],
+            emergency=True,
+        )
+    delete.assert_not_awaited()
+    assert "stopped: too little free space for the next step" in result["errors"]
+
+
+@pytest.mark.orphan_quiet_day
+async def test_an_entity_recorded_lately_is_not_taken_for_deleted(hass: HomeAssistant) -> None:
+    """recorded_lately: no entity now, but it recorded within a day: not an orphan.
+
+    Before, an integration that retried its setup (a device offline at the
+    start, no entity) had its history offered for deletion as "deleted".
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _two_orphans(hass, coordinator)
+    assert coordinator.orphans()["entities"] == []
+    analysis = coordinator.store.data.analysis
+    analysis["entities"]["sensor.gone_small"]["newest"] = time.time() - 2 * 86400
+    analysis["generated_at"] = time.time()
+    assert coordinator.orphans()["entities"] == ["sensor.gone_small"]
+    # an analysis of yesterday saw it write just before: still not gone,
+    # although that last row is now more than a day old
+    analysis["generated_at"] = time.time() - 30 * 3600
+    analysis["entities"]["sensor.gone_small"]["newest"] = time.time() - 31 * 3600
+    assert coordinator.orphans()["entities"] == []
+    # the same for a statistic: compiled lately, its sensor may only be late
+    analysis["generated_at"] = time.time()
+    analysis["statistics"] = {
+        "sensor.meter_late": {"source": "recorder", "last": time.time() - 3600},
+        "sensor.meter_gone": {"source": "recorder", "last": time.time() - 3 * 86400},
+    }
+    assert coordinator.orphans()["statistics"] == ["sensor.meter_gone"]
+    # a long analysis read "newest" at its start: counted from then
+    analysis["generated_at"] = time.time()
+    analysis["duration_s"] = 2 * 3600
+    analysis["entities"]["sensor.gone_small"]["newest"] = time.time() - 25 * 3600
+    assert "sensor.gone_small" not in coordinator.orphans()["entities"]
+
+
+async def test_emergency_stops_when_a_purge_outlasts_the_wait(hass: HomeAssistant) -> None:
+    """Rows still there after a step: the next step waits for room it does not have yet."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _two_orphans(hass, coordinator)
+    ids = ["sensor.gone_big", "sensor.gone_small"]
+    with (
+        patch.object(disk_mod, "local_disk_usage", side_effect=lambda _p: _free(300)),
+        patch.object(database, "async_purge_entities", AsyncMock(return_value=7)) as purged,
+    ):
+        result = await coordinator.async_clean(["orphans"], entity_ids=ids, emergency=True)
+    assert purged.await_count == 1
+    assert result["errors"] == ["purge still running: 7 rows left"]

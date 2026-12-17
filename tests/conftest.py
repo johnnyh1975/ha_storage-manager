@@ -35,6 +35,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     """Register the marker for tests of SQLite-only behaviour."""
     config.addinivalue_line("markers", "sqlite_only: the behaviour exists only on SQLite")
+    config.addinivalue_line(
+        "markers", "orphan_quiet_day: keep the real quiet day before an entity counts as deleted"
+    )
+    config.addinivalue_line(
+        "markers", "database_not_in_backup: a server database stays outside every backup"
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -45,6 +51,39 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "sqlite_only" in item.keywords:
             item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _orphans_without_a_quiet_day(request: pytest.FixtureRequest):
+    """The tests record an entity and remove it within seconds.
+
+    Outside these tests an entity that recorded within a day is not taken for
+    deleted (tests marked orphan_quiet_day check that); the other tests look
+    at what happens to orphans themselves.
+    """
+    if request.node.get_closest_marker("orphan_quiet_day"):
+        yield
+        return
+    # below zero: also a row from the analysis' own seconds counts as old
+    with patch("custom_components.storage_manager.emergency.ORPHAN_QUIET_HOURS", -1):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _server_database_in_backup(request: pytest.FixtureRequest):
+    """On MariaDB or PostgreSQL the suite's server stands in for the MariaDB add-on.
+
+    A real server elsewhere is in no backup, and the safety chain stops a
+    deletion that would rely on one (test_safety checks that); the tests of
+    the deletions themselves run as with a database a backup holds.
+    """
+    if str(request.config.getoption("dburl", "sqlite://")).startswith(
+        "sqlite"
+    ) or request.node.get_closest_marker("database_not_in_backup"):
+        yield
+        return
+    with patch("custom_components.storage_manager.database.in_backup", return_value=True):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -108,6 +147,8 @@ async def setup_entry(
         title="Storage Manager",
         data={},
         options={"backup_before_delete": False, **(options or {})},
+        # set up with 2.0; an update from 1.x is tested on its own (test_thinning)
+        minor_version=2,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

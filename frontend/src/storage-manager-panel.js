@@ -4,6 +4,10 @@
 import { LitElement, html, nothing } from "lit";
 import { DatabaseSection, FIRST, TIER_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
+import { OverviewSection } from "./overview-section.js";
+import { CleanupSection, REC_JUMPS } from "./cleanup-section.js";
+import { RulesSection } from "./rules-section.js";
+import { BackupsSection } from "./backups-section.js";
 import { styles } from "./styles.js";
 import "./components/sm-dialog.js";
 import "./components/sm-detail-sheet.js";
@@ -11,12 +15,20 @@ import "./components/sm-facets.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
-import { connectionLost, notReady } from "./util.js";
-import { bytes, number, percent, relativeTime, dateTime, setUnavailable } from "./format.js";
+import { changeCount, connectionLost, notReady } from "./util.js";
+import { TYPED_FROM, bytes, number, relativeTime, dateTime, setTimeSettings, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
-const TYPED_FROM = 25; // from this many entities the count must be typed
-const TABS = ["overview", "database", "backups", "files", "settings"];
+// 2.0: five areas; the activity is a page of its own without a tab
+const TABS = ["overview", "cleanup", "database", "rules", "backups"];
+// links and bookmarks from 1.x keep working
+const ALIASES = { files: "cleanup", settings: "rules" };
+const route = (hash) => {
+  const name = ALIASES[hash] || hash;
+  return TABS.includes(name) || name === "activity" ? name : null;
+};
+// areas that show entity rows (the list, recommendations, event types)
+const ENTITY_TABS = ["overview", "database", "rules", "cleanup"];
 // Commands that only read: when the connection to Home Assistant drops (a
 // restart, the browser in the background, a long action on a slow system)
 // they are simply sent again. Everything else changes something and is not
@@ -26,7 +38,8 @@ const READS = new Set([
   "apply_preview", "attribute_template", "backups", "dead_entities", "emergency_plan",
   "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
-  "switched_off", "undo_preview", "unused_statistics", "writers",
+  "switched_off", "undo_preview", "unused_statistics", "writers", "write_heatmap",
+  "statistic_successors", "history",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
 // after a lost answer: up to ten minutes to get back (a slow start), half
@@ -37,16 +50,6 @@ const FINISH_POLLS = 600;
 const SUBSCRIBE_DELAYS = [1000, 2000, 3000, 5000, 10000, 20000, 30000];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const CATEGORY_COLORS = {
-  homeassistant: "var(--sm-c1)",
-  apps_data: "var(--sm-c2)",
-  apps_config: "var(--sm-c6)",
-  backup: "var(--sm-c4)",
-  media: "var(--sm-c3)",
-  share: "var(--sm-c5)",
-  ssl: "var(--sm-c6)",
-  system: "var(--sm-c7)",
-};
 const REC_ICONS = {
   backups: "mdi:backup-restore",
   backups_rotation_off: "mdi:backup-restore",
@@ -65,24 +68,27 @@ const REC_ICONS = {
   switched_off: "mdi:toggle-switch-off-outline",
 };
 
-// overview recommendations that open a part of the Database tab, prepared
-const REC_JUMPS = {
-  retention: { key: "inbox" },
-  top_entities: { key: "entities", opts: { view: "top", orphans: false } },
-  orphans: { key: "entities", opts: { view: "all", orphans: true } },
-  unused_statistics: { key: "unused" },
-  dead_entities: { key: "dead" },
-  switched_off: { key: "switched_off" },
-  system_log_events: { key: "events" },
-  system_log_rows: { key: "events" },
-};
 
 const svgIcon = (path) => html`<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
   <path fill="currentColor" d=${path}></path></svg>`;
+// the start of a problem the cleanup reports -> the panel's text for it
+const CLEAN_ERRORS = [
+  ["stopped: too little free space", "clean_err_stopped"],
+  ["backup rotation skipped", "clean_err_agents"],
+  ["docker cleanup needs the Supervisor", "clean_err_docker"],
+  ["packages_missing", "packages_banner"],
+  ["not enough free space for repack", "clean_err_repack_space"],
+  ["backup integration not available", "clean_err_backup_integration"],
+  ["purge still running", "clean_err_purge_running"],
+  ["backup rotation is off", "clean_err_rotation_off"],
+];
+// how long an undo file is kept (undo.KEEP_DAYS)
+const UNDO_DAYS = 14;
 const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const REFRESH = "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z";
+const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
 
-class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
+class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement)))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -125,6 +131,19 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     _detail: { state: true },
     _view: { state: true },
     _openGroups: { state: true },
+    _tmLevel: { state: true },
+    _cleanOff: { state: true },
+    _cleanOn: { state: true },
+    _whyQuery: { state: true },
+    _run: { state: true },
+    _newRule: { state: true },
+    _bkPick: { state: true },
+    _movePick: { state: true },
+    _heat: { state: true },
+    _history: { state: true },
+    _movePreview: { state: true },
+    _tmPick: { state: true },
+    _measure: { state: true },
     _onlyAdvice: { state: true },
     _settingsDraft: { state: true },
     _toast: { state: true },
@@ -137,8 +156,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   constructor() {
     super();
     this._window = new TimeWindow(this);
-    const hash = window.location.hash.replace("#", "");
-    this._tab = TABS.includes(hash) ? hash : "overview";
+    this._tab = route(window.location.hash.replace("#", "")) || "overview";
     this._draft = new Map();
     this._selected = new Set();
     this._search = "";
@@ -154,6 +172,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     const t = translator(this.hass);
     // a value nobody knows reads as the language's "n/a" everywhere
     setUnavailable(t("value_unavailable"));
+    // times as the person set them in their profile (12/24 hours, time zone)
+    setTimeSettings(this.hass?.locale, this.hass?.config);
     return t;
   }
 
@@ -164,8 +184,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   connectedCallback() {
     super.connectedCallback();
     this._hashListener = () => {
-      const hash = window.location.hash.replace("#", "");
-      if (TABS.includes(hash) && hash !== this._tab) this._setTab(hash, false);
+      const tab = route(window.location.hash.replace("#", ""));
+      if (tab && tab !== this._tab) this._setTab(tab, false);
     };
     window.addEventListener("hashchange", this._hashListener);
     this._resizeListener = () => {
@@ -228,6 +248,11 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       this._tabsEdge();
     }
     this._edge(this.renderRoot?.querySelector("nav.jumpbar"));
+    if (changed.has("_toast") || changed.has("_draft")) {
+      // a message never covers the draft bar: it sits above it, however tall the bar wraps
+      const bar = this.renderRoot?.querySelector(".draftbar");
+      this.style.setProperty("--sm-draftbar-h", `${bar ? bar.offsetHeight : 0}px`);
+    }
     if (changed.has("hass") && this.hass && !this._started) {
       this._started = true;
       this._loadOverview();
@@ -328,9 +353,13 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       if (!was) this._returnFocus = this._returnFocus || this.renderRoot.activeElement;
       // a component renders after the panel: wait for it before moving the focus
       const parts = [...this.renderRoot.querySelectorAll("sm-dialog, sm-detail-sheet")];
-      Promise.all(parts.map((p) => p.updateComplete)).then(() =>
-        this.renderRoot.querySelector(selector)?.focus()
-      );
+      Promise.all(parts.map((p) => p.updateComplete)).then(() => {
+        // on a phone the field to type in sits at the bottom: focusing it must not
+        // scroll the title and the list of what goes out of view
+        this.renderRoot.querySelector(selector)?.focus({ preventScroll: true });
+        const box = this.renderRoot.querySelector(".dialog, .sheet");
+        if (box) box.scrollTop = 0;
+      });
     } else if (!now && was) {
       const back = this._returnFocus;
       this._returnFocus = undefined;
@@ -385,6 +414,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     const cut = mine.find((entry) => entry.action === "interrupted");
     const err = new Error(done ? "lost_ran" : cut ? "lost_interrupted" : "lost_unknown");
     err.action = done ? done.action : cut?.details?.interrupted_action;
+    // it ran, but a safety step stopped it or a step failed: said as such
+    err.details = done?.details;
     return err;
   }
 
@@ -397,11 +428,20 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     try {
       this._overview = await this._ws("overview");
       this._error = undefined;
+      this._runSeen(this._overview?.data?.busy);
     } catch (err) {
       this._error = err.message || String(err);
     }
     if (this._overview?.data?.emergency) await this._loadEmergency();
     else this._emergency = undefined;
+    // the activity page shows the whole history: it follows each change too
+    if (this._tab === "activity") await this._loadHistory();
+  }
+
+  async _retryLoad() {
+    // the spinner while it tries again, then the page or the error once more
+    this._error = undefined;
+    await this._loadOverview();
   }
 
   async _loadEmergency() {
@@ -428,12 +468,25 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     }
   }
 
+  /** Undone: when, under the label (the cell keeps at most the button; on a phone it would crush the label). */
+  _undoneLine(h) {
+    const u = h.details?.undo;
+    if (!h.details?.undone || !u || typeof u !== "object") return nothing;
+    return html`<div class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</div>`;
+  }
+
   _undoCell(h) {
     const u = h.details?.undo;
     if (!u || typeof u !== "object") return nothing;
-    if (h.details.undone) return html`<span class="muted small" title=${dateTime(h.details.undone, this.lang)}>${this.t("undo_done_at")}</span>`;
-    if (!(this._overview?.undo_available || []).includes(u.id)) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
-    return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._previewUndo(u.id)}>${this.t("undo_button")}</button>`;
+    // the date in the text itself: a title shows nothing on a phone or to a screen reader
+    const available = (this._history?.undo_available || this._overview?.undo_available || []).includes(u.id);
+    // undone: the "brought back" line goes under the label (_undoneLine); with
+    // its file still there, doing it again brings back what went again
+    if (h.details.undone && !available) return nothing;
+    if (!available) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
+    return html`<button class="btn" ?disabled=${!!this._working}
+      aria-label=${this.t("action_for", { action: this.t("undo_button"), what: `${this._historyLabel(h)}, ${dateTime(h.time, this.lang)}` })}
+      @click=${() => this._previewUndo(u.id)}>${this.t("undo_button")}</button>`;
   }
 
   async _previewUndo(undoId) {
@@ -443,20 +496,33 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       p = await this._ws("undo_preview", { undo_id: undoId });
     } catch (err) {
       const key = `undo_error_${(err.message || "").replace("undo_", "")}`;
-      this._showToast(t(key) !== key ? t(key) : this._errorText(err));
+      const text = t(key) !== key ? t(key) : this._errorText(err);
+      // why there is no Undo is worth a message that stays
+      this._dialog = { title: t("undo_title"), body: html`<p>${text}</p>`, info: true };
       return;
     }
     const rows = Object.entries(p.rows).filter(([, n]) => n);
+    // rows come back with their old times: what the recorder keeps no longer goes again tonight
+    const purge = this._overview?.data?.recorder?.effective_settings;
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
     this._dialog = {
       title: t("undo_title"),
       body: html`<p>${t("undo_body", { date: dateTime(p.created, this.lang) })}</p>
-        <ul>${rows.map(([k, n]) => html`<li>${t(`undo_rows_${k}`, { n: number(n, this.lang) })}</li>`)}</ul>
+        ${p.moved
+          ? html`<p>${t("undo_moved", { old: p.moved.statistic_id, target: p.moved.target })}</p>`
+          : html`<ul>${rows.map(([k, n]) => html`<li>${t(`undo_rows_${k}`, { n: number(n, this.lang) })}</li>`)}</ul>`}
         ${p.enable.length ? html`<p>${t("undo_enable", { n: p.enable.length })}</p>` : nothing}
         ${p.statistics_on.length ? html`<p>${t("undo_statistics_on", { n: p.statistics_on.length })}</p>` : nothing}
         ${Object.keys(p.retention || {}).length ? html`<p>${t("undo_retention", { n: Object.keys(p.retention).length })}</p>` : nothing}
         ${(p.include || []).length ? html`<p>${t("undo_include", { n: p.include.length })}</p>` : nothing}
         ${p.statistics_limits ? html`<p>${t("undo_statistics_limits")}</p>` : nothing}
+        ${p.kept_shorter ? html`<p>${t("undo_kept_shorter", { n: number(p.kept_shorter, this.lang) })}</p>` : nothing}
+        ${p.go_again
+          ? html`<p>${t("undo_go_again", { n: number(p.go_again, this.lang), standard: this._tierLabel("standard") })}</p>`
+          : nothing}
+        ${!p.moved && (p.rows?.states || p.rows?.events) && purge?.auto_purge !== false && purge?.purge_keep_days
+          ? html`<p class="muted small">${t("undo_purge_note", { days: number(purge.purge_keep_days, this.lang) })}</p>`
+          : nothing}
         ${p.undone ? html`<p class="muted small">${t("undo_again")}</p>` : nothing}
         ${p.schema_changed && p.schema_ok ? html`<p class="muted small">${t("undo_schema_changed")}</p>` : nothing}
         <p class="muted small">${t("undo_note")}</p>
@@ -472,8 +538,23 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     this._working = "undo";
     try {
       const res = await this._ws("undo", { undo_id: undoId });
-      const added = Object.values(res.added).reduce((a, b) => a + b, 0);
-      this._showToast(t("undo_success", { n: number(added, this.lang) }));
+      const added = Object.values(res.added || {}).reduce((a, b) => a + b, 0);
+      const skipped = Object.values(res.skipped || {}).reduce((a, b) => a + b, 0);
+      const recreated = res.recreated || [];
+      if (skipped || recreated.length) {
+        // not everything came back: say what and why, in a message that stays
+        this._dialog = {
+          title: t("undo_partial_title"),
+          body: html`<p>${t("undo_success", { n: number(added, this.lang) })}</p>
+            ${skipped ? html`<p>${t("undo_skipped", { n: number(skipped, this.lang) })}</p>` : nothing}
+            ${recreated.length
+              ? html`<p>${t("undo_recreated")}</p><ul>${recreated.slice(0, 20).map((s) => html`<li><code>${s}</code></li>`)}</ul>`
+              : nothing}`,
+          info: true,
+        };
+      } else {
+        this._showToast(t("undo_success", { n: number(added, this.lang) }));
+      }
       await this._loadOverview();
       if (this._unused) await this._loadUnused();
       if (this._dead) await this._loadDead();
@@ -512,17 +593,29 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   }
 
   _loadTab(tab) {
-    if ((tab === "database" || tab === "settings") && !this._entities) this._loadEntities();
+    if (ENTITY_TABS.includes(tab) && !this._entities) this._loadEntities();
     if (tab === "backups") this._loadBackups();
-    if (tab === "database" || tab === "backups") this._loadHealth();
-    if (tab === "database") {
+    // the status line shows the backup protection on every page
+    if (tab === "database" || tab === "backups" || !this._health) this._loadHealth();
+    if (tab === "database") this._loadHeat();
+    if (tab === "cleanup") {
       this._loadUnused();
       this._loadDead();
       this._loadSwitchedOff();
     }
-    if (tab === "settings") this._loadStatsRetention();
-    // the explorer asks for the roots on every visit, also when Files is chosen again
-    if (tab === "files") this.updateComplete.then(() => this.renderRoot.querySelector("sm-folder-explorer")?.reload());
+    if (tab === "rules") this._loadStatsRetention();
+    if (tab === "activity") this._loadHistory();
+    // the explorer asks for the roots on every visit, also when the overview is chosen again
+    if (tab === "overview") this.updateComplete.then(() => this.renderRoot.querySelector("sm-folder-explorer")?.reload());
+  }
+
+  /** The whole activity (the overview carries the latest only). */
+  async _loadHistory() {
+    try {
+      this._history = await this._ws("history");
+    } catch (err) {
+      this._history = null;
+    }
   }
 
   async _loadStatsRetention() {
@@ -585,11 +678,23 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     try {
       await this._ws("refresh");
       await this._loadOverview();
-      if (this._tab === "database" || this._tab === "settings") await this._loadEntities();
+      if (ENTITY_TABS.includes(this._tab)) await this._loadEntities();
       if (this._tab === "backups") await this._loadBackups();
     } finally {
       this._working = null;
     }
+  }
+
+  _cleanErrorText(error) {
+    // the cleanup reports what did not go in English (for automations and the
+    // log): the known ones get the panel's text
+    const text = String(error);
+    const detail = text.includes(": ") ? text.slice(text.indexOf(": ") + 2) : text;
+    // a count in it ("7 rows left") goes in as a number, in the panel's words
+    const count = /(\d+) rows/.exec(text);
+    const n = count ? number(Number(count[1]), this.lang) : undefined;
+    for (const [start, key] of CLEAN_ERRORS) if (text.startsWith(start)) return this.t(key, n === undefined ? { detail } : { detail, n });
+    return this.t("clean_err_other", { detail: text });
   }
 
   _errorText(err) {
@@ -603,7 +708,9 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   _showToast(text) {
     this._toast = text;
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => (this._toast = undefined), 5000);
+    // time to read it: five seconds for a short line, more for a longer one
+    const ms = Math.min(20000, 5000 + Math.max(0, String(text).length - 80) * 60);
+    this._toastTimer = setTimeout(() => (this._toast = undefined), ms);
   }
 
   _navigate(path) {
@@ -630,9 +737,21 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       return;
     }
     const items = [];
+    // what goes for good apart from what comes back: two lists in the dialog
+    const undoPlanned = preview.safety?.backup?.action === "undo";
+    const groups = { good: [], back: [], db: [], other: [] };
+    const groupOf = (target) =>
+      ["files", "backups", "docker"].includes(target)
+        ? "good"
+        : target === "repack"
+          ? "other"
+          : undoPlanned && target !== "purge"
+            ? "back"
+            : "db";
     for (const target of targets) {
       const p = preview[target];
       if (!p) continue;
+      const from = items.length;
       if (target === "backups") p.items.forEach((b) => items.push(`${b.name} · ${bytes(b.bytes, this.lang)}`));
       else if (target === "files") p.items.forEach((f) => items.push(`${this.t(`hog_${f.name}`)} · ${bytes(f.bytes, this.lang)}`));
       else if (target === "orphans") {
@@ -645,7 +764,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         p.items.slice(0, 10).forEach((id) => items.push(id));
         if (p.items.length > 10) items.push(this.t("apply_more", { n: p.items.length - 10 }));
       }
-      else if (target === "purge") items.push(`${this.t("obsolete_purge")}: ${number(p.rows, this.lang)} · ${bytes(p.bytes, this.lang)}`);
+      else if (target === "purge") items.push(this.t("obsolete_preview_item", { n: number(p.rows, this.lang), bytes: bytes(p.bytes, this.lang) }));
       else if (target === "repack") items.push(`${this.t("rec_repack")} · ${bytes(p.bytes, this.lang)} – ${this._repackPlanText(p.plan)}`);
       else if (target === "docker") items.push(this.t("docker_title"));
       else if (target === "unused_statistics") {
@@ -666,29 +785,51 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         p.items.forEach((e) => items.push(`${e.event_type}: ${this.t("events_rows", { n: number(e.rows, this.lang) })} · ${bytes(e.est_bytes || 0, this.lang)}`));
         if (p.items.some((e) => e.logbook)) items.push(this.t("events_logbook_note"));
       }
+      groups[groupOf(target)].push(...items.splice(from));
     }
+    const sum = (kind) => targets.filter((x) => groupOf(x) === kind).reduce((a, x) => a + Number(preview[x]?.bytes || 0), 0);
+    const diskNow = sum("good");
+    const inDatabase = sum("back") + sum("db");
+    const repackOnly = targets.length === 1 && targets[0] === "repack";
     const plan = preview.repack?.plan;
     const canConvert = !!plan?.can_convert;
     this._repackConvert = true;
     const blockedSpace = preview.safety && !preview.safety.space.ok;
+    // the number to type counts what the list above names: the chosen steps only
+    const chosen = (target) => (targets.includes(target) ? preview[target] : undefined);
     const entities =
-      (preview.orphans?.items?.length || 0) + (preview.dead?.items?.length || 0) +
-      (preview.unused_statistics?.items?.length || 0) + (preview.statistics?.items?.length || 0) +
-      Object.values(preview.statistics_age?.groups || {}).reduce((a, g) => a + (g.statistics || 0), 0);
+      (chosen("orphans")?.items?.length || 0) + (chosen("dead")?.items?.length || 0) +
+      (chosen("unused_statistics")?.items?.length || 0) + (chosen("statistics")?.items?.length || 0) +
+      Object.values(chosen("statistics_age")?.groups || {}).reduce((a, g) => a + (g.statistics || 0), 0);
     this._dialog = {
       title: this.t("confirm_title"),
       typed: entities >= TYPED_FROM ? entities : 0,
-      body: () => html`<p>${this.t("confirm_cleanup")}</p>
-        <ul>${items.map((i) => html`<li>${i}</li>`)}</ul>
-        ${preview.total ? html`<p><b>${this.t("confirm_total", { bytes: bytes(preview.total, this.lang) })}</b></p>` : nothing}
+      body: () => html`<p>${this.t(repackOnly ? "confirm_repack_only" : "confirm_cleanup")}</p>
+        ${[
+          ["good", "confirm_group_good"],
+          ["back", "confirm_group_back"],
+          ["db", "confirm_group_db"],
+          ["other", ""],
+        ].map(([kind, title]) =>
+          groups[kind].length
+            ? html`${title ? html`<p class="confirm-group"><b>${this.t(title, { days: UNDO_DAYS })}</b></p>` : nothing}
+                <ul>${groups[kind].map((i) => html`<li>${i}</li>`)}</ul>`
+            : nothing
+        )}
+        ${diskNow && inDatabase
+          ? html`<p><b>${this.t("confirm_total_split", { disk: bytes(diskNow, this.lang), db: bytes(inDatabase, this.lang) })}</b></p>`
+          : preview.total
+            ? html`<p><b>${this.t("confirm_total", { bytes: bytes(preview.total, this.lang) })}</b></p>`
+            : nothing}
         ${this._safetyItems(preview.safety)}
         ${canConvert
           ? html`<label class="check-line"><input type="checkbox" .checked=${this._repackConvert}
               @change=${(e) => (this._repackConvert = e.target.checked)} />
               <span>${this.t("repack_convert")}<br /><span class="muted small">${this.t("repack_convert_hint")}</span></span></label>`
           : nothing}`,
-      confirm: this.t("free_now"),
-      danger: true,
+      // only making the file smaller deletes nothing: not the red button
+      confirm: this.t(repackOnly ? "rec_repack" : "free_now"),
+      danger: !repackOnly,
       disabled: blockedSpace,
       action: () =>
         this._clean(targets, {
@@ -701,16 +842,23 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
 
   async _clean(targets, extra = {}) {
     this._working = targets.join(",");
+    this._runStart(targets);
     try {
       const result = await this._ws("clean", { targets, ...extra });
-      const msg = result.freed > 0 ? this.t("done_freed", { bytes: bytes(result.freed, this.lang) }) : this.t("done");
+      this._runEnd(result);
+      // a step stopped (too little space): not "done", the same words as the card
+      const cut = (result.errors || []).some((e) => String(e).startsWith("stopped"));
+      const msg = cut
+        ? `${this.t("run_cut", { bytes: bytes(result.freed || 0, this.lang) })}.`
+        : result.freed > 0 ? this.t("done_freed", { bytes: bytes(result.freed, this.lang) }) : this.t("done");
       if (result.blocked) {
         this._handleBlocked(result.blocked, () => this._clean(targets, { ...extra, skip_backup: true }));
       } else {
         const backup = result.undo
           ? ` ${this.t("undo_saved")}`
           : result.backup ? ` ${this.t("backup_used", { name: result.backup.name })}` : "";
-        this._showToast(result.errors?.length ? `${msg}${backup} ${result.errors.join("; ")}` : `${msg}${backup}`);
+        const problems = (result.errors || []).map((e) => this._cleanErrorText(e));
+        this._showToast(problems.length ? `${msg}${backup} ${problems.join(" ")}` : `${msg}${backup}`);
       }
       await this._loadOverview();
       if (this._entities) await this._loadEntities();
@@ -718,6 +866,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       if (this._dead) await this._loadDead();
       if (this._tab === "backups") await this._loadBackups();
     } catch (err) {
+      this._runEnd(null, this._errorText(err), err?.message, err?.details);
       this._showToast(this._errorText(err));
     } finally {
       this._working = null;
@@ -750,7 +899,12 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   async _importGuiRecorder() {
     try {
       const res = await this._ws("import_gui_recorder");
-      this._showToast(this.t("gui_recorder_done", { n: res.imported }));
+      // what is left to do keeps the history safe: a message that stays
+      this._dialog = {
+        title: this.t("gui_recorder_title"),
+        body: html`<p>${this.t("gui_recorder_done", { n: res.imported })}</p>`,
+        info: true,
+      };
       await Promise.all([this._loadOverview(), this._loadEntities()]);
     } catch (err) {
       this._showToast(this._errorText(err));
@@ -824,13 +978,17 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         )}${changes.length > shown.length ? html`<li class="muted">${t("apply_more", { n: changes.length - shown.length })}</li>` : nothing}</ul>
         ${preview.entities
           ? html`<p><b>${t("apply_deletes", { n: preview.entities, bytes: bytes(preview.bytes, this.lang) })}</b></p>
+              ${preview.entity_ids?.length
+                ? html`<ul class="scroll-list">${preview.entity_ids.map((id) => html`<li>${this._rowById(id)?.name || id} <code class="muted small">${id}</code></li>`)}</ul>`
+                : nothing}
               ${this._safetyItems(preview.safety)}`
           : html`<p>${t("apply_no_delete")}</p>`}
         ${count >= TYPED_FROM ? html`<p>${t("apply_many", { n: count })}</p>` : nothing}`,
       typed: count >= TYPED_FROM ? count : undefined,
       confirm: t("apply"),
       danger: !!preview.entities,
-      action: () => this._sendApply({ retention, excluded, purge_now: true }),
+      // only what this dialog named is purged at once
+      action: () => this._sendApply({ retention, excluded, purge_now: true, expect: preview.entity_ids || [] }),
     };
   }
   async _sendApply(payload) {
@@ -843,7 +1001,11 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         this._showToast(this.t("applied_purge_waits"));
         this._handleBlocked(res.blocked, () => this._sendApply({ ...payload, skip_backup: true }));
       } else {
-        this._showToast(res.backup ? `${this.t("applied")} ${this.t("backup_used", { name: res.backup.name })}` : this.t("applied"));
+        const parts = [this.t("applied")];
+        if (res.backup) parts.push(this.t("backup_used", { name: res.backup.name }));
+        // the recorder's purge outlasted the wait: it goes on by itself, the sizes follow later
+        if (res.rows_left) parts.push(this.t("clean_err_purge_running", { n: number(res.rows_left, this.lang), detail: "" }));
+        this._showToast(parts.join(" "));
       }
       await Promise.all([this._loadOverview(), this._loadEntities()]);
       if (res.packages_missing) this._showToast(this.t("packages_banner"));
@@ -868,28 +1030,40 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
           <div class="title">${t("title")}</div>
           <button class="icon-btn" title=${t("refresh")} aria-label=${t("refresh")}
             ?disabled=${!!this._working} @click=${this._refreshAll}>${svgIcon(REFRESH)}</button>
+          <button class="icon-btn" title=${t("options")} aria-label=${t("options_label")}
+            @click=${() => this._navigate("/config/integrations/integration/storage_manager")}>${svgIcon(COG)}</button>
         </div>
-        <nav class="tabs" role="tablist" @scroll=${this._tabsEdge}>
+        <nav class="tabs" aria-label=${t("pages")} @scroll=${this._tabsEdge}>
           ${TABS.map(
-            (tab) => html`<button role="tab" aria-selected=${tab === this._tab ? "true" : "false"}
+            // pages, not tabs of one widget: a navigation with the current page marked
+            (tab) => html`<button aria-current=${tab === this._tab ? "page" : "false"}
               @click=${() => this._setTab(tab)}>${t(`tab_${tab}`)}</button>`
           )}
         </nav>
       </header>
+      ${this._overview ? this._renderStatusLine() : nothing}
       <main>
-        ${this._error ? html`<div class="banner"><div class="txt">${t("error", { msg: this._error })}</div></div>` : nothing}
+        ${this._error && this._overview ? html`<div class="banner"><div class="txt">${this._errorText({ message: this._error })}</div></div>` : nothing}
         ${this._busyBanner()}
-        ${!this._overview
-          ? html`<div class="center"><span class="spinner"></span><p class="muted">${t("loading")}</p></div>`
-          : this._renderTab()}
+        ${!this._overview && this._error
+          ? html`<div class="center load-failed" role="alert">
+              <p>${t("load_failed")}</p>
+              <p class="muted">${this._errorText({ message: this._error })}</p>
+              <button class="btn primary" @click=${() => this._retryLoad()}>${t("try_again")}</button>
+            </div>`
+          : !this._overview
+            ? html`<div class="center"><span class="spinner"></span><p class="muted">${t("loading")}</p></div>`
+            : this._renderTab()}
       </main>
       ${this._renderDraftBar()}
-      <div class="live" role="status" aria-live="polite">${this._toast ? html`<div class="toast">${this._toast}</div>` : nothing}</div>
+      <div class="live" role="status" aria-live="polite">${this._toast ? html`<div class="toast ${this._draft?.size ? "over-draft" : ""}">${this._toast}</div>` : nothing}</div>
       <sm-dialog .host=${this} .dialog=${this._dialog} @close=${() => (this._dialog = undefined)}></sm-dialog>
     `;
   }
 
   _busyBanner() {
+    // a cleanup shows its steps instead
+    if (this._run) return this._renderRun();
     const busy = this._overview?.data?.busy || (this._working && this._working !== "refresh" ? this._working : null);
     if (!busy) return nothing;
     return html`<div class="banner info"><span class="spinner"></span><div class="txt">${this.t("busy", { what: this._busyText(busy) })}</div></div>`;
@@ -897,132 +1071,79 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
 
   _renderTab() {
     switch (this._tab) {
+      case "cleanup":
+        return this._renderCleanup();
       case "database":
         return this._renderDatabase();
+      case "rules":
+        return this._renderRulesTab();
       case "backups":
         return this._renderBackups();
-      case "files":
-        return this._renderFiles();
-      case "settings":
-        return this._renderSettingsTab();
+      case "activity":
+        return this._renderActivity();
       default:
         return this._renderOverview();
     }
   }
 
-  // -------------------------------------------------------------- overview
-
-  _renderOverview() {
+  /** On every page: free space, backup protection, restart, the last action. */
+  _renderStatusLine() {
     const t = this.t;
-    const { data, recommendations, history } = this._overview;
-    const d = data.disk;
-    const fc = data.forecast;
-    let growth;
-    if (fc.growth_per_day === null) growth = t("growth_unknown");
-    else if (fc.days_until_full !== null)
-      growth = t("growth_full", { growth: bytes(fc.growth_per_day, this.lang), days: Math.round(fc.days_until_full) });
-    else if (fc.growth_per_day > 1024 * 1024) growth = t("growth_ok", { growth: bytes(fc.growth_per_day, this.lang) });
-    else growth = t("growth_none");
-
-    const segments = this._segments(data);
-    // parts of the reclaimable space nobody has measured yet (counted as 0)
-    const unknownParts = data.reclaimable.unknown || [];
-    const lowSpace = 100 - d.percent_used < this._overview.options.low_space_percent;
-    const soonFull = fc.days_until_full !== null && fc.days_until_full < this._overview.options.forecast_warning_days;
-    const safe = data.reclaimable.files + data.reclaimable.backups;
-    // growing noticeably: the question is always who writes so much
-    const growing = fc.growth_per_day !== null && fc.growth_per_day > 1024 * 1024;
-    let bannerText;
-    if (!lowSpace) bannerText = t("forecast_banner", { days: Math.round(fc.days_until_full) });
-    else if (data.reclaimable.total > 0)
-      bannerText = t(safe > 0 ? "low_space_banner" : "low_space_banner_nosafe", {
-        free: bytes(d.free, this.lang),
-        reclaim: bytes(data.reclaimable.total, this.lang),
-        safe: bytes(safe, this.lang),
-      });
-    else bannerText = t("low_space_banner_db", { free: bytes(d.free, this.lang) });
-    return html`
-      ${this._renderEmergency()}
-      ${lowSpace || soonFull
-        ? html`<div class="banner"><ha-icon icon="mdi:harddisk-remove"></ha-icon>
-            <div class="txt">${bannerText}</div>
-            ${lowSpace && safe > 0
-              ? html`<button class="btn primary" ?disabled=${!!this._working}
-                  @click=${() => this._previewAndClean(this._safeTargets())}>${t("safe_cleanup")}</button>`
-              : !lowSpace
-              ? html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`
-              : html`<button class="btn" @click=${() => this._setTab("database")}>${t("tab_database")}</button>`}
-          </div>`
+    const { data, history } = this._overview;
+    const rec = data.recorder;
+    const backups = this._health?.backups?.status;
+    const dbBad = this._health?.database?.status === "error";
+    const last = history[0];
+    const lowSpace = 100 - data.disk.percent_used < this._overview.options.low_space_percent;
+    return html`<div class="statusline">
+      ${dbBad
+        ? html`<button class="status bad" @click=${() => this._goTo("health")}><i class="dot" style="background:var(--error-color,#db4437)"></i>${t("status_db_error")}</button>`
         : nothing}
-      ${this._renderPostDisable()}
-      <div class="card">
-        <div class="hero">
-          <div>
-            <button class="big linklike" aria-label=${t("free_jump", { free: bytes(d.free, this.lang) })}
-              @click=${() => this._jumpReclaim()}>${bytes(d.free, this.lang)}</button>
-            <div class="muted">${t("free")} ${t("of")} ${bytes(d.total, this.lang)}</div>
-          </div>
-          <div>
-            <div class="row"><b>${percent(d.percent_used / 100, this.lang)} ${t("used")}</b></div>
-            <div class="stack" role="img" aria-label=${`${percent(d.percent_used / 100, this.lang)} ${t("used")}`}>
-              ${segments.map((s) => html`<div style="width:${s.share * 100}%;background:${s.color}" title=${`${s.label}: ${bytes(s.bytes, this.lang)}`}></div>`)}
-            </div>
-            <div class="legend">
-              ${segments.map((s) => html`<span><i class="dot" style="background:${s.color}"></i>${s.label} ${bytes(s.bytes, this.lang)}</span>`)}
-            </div>
-            <p class="muted small" style="margin:10px 0 0">${growth}${growing
-              ? html` <button class="linklike small" @click=${() => this._showWriters()}>${t("growth_causes")} ›</button>`
-              : nothing}</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="card" id="reclaim" tabindex="-1">
-        <h2 class="wrap">${t("reclaim_title")}<span class="spacer"></span>
-          ${data.reclaimable.total > 0
-            ? html`<span class="muted small">${t(safe > 0 ? "reclaim_total" : "reclaim_total_nosafe", {
-                bytes: bytes(data.reclaimable.total, this.lang),
-                safe: bytes(data.reclaimable.files + data.reclaimable.backups, this.lang),
-              })}</span>`
-            : nothing}
-          ${data.retention_potential?.bytes
-            ? html`<span class="muted small">&nbsp;· ${t("reclaim_retention", { bytes: bytes(data.retention_potential.bytes, this.lang) })}</span>`
-            : nothing}
-        </h2>
-        ${recommendations.length === 0
-          ? html`<p class="muted">${t(unknownParts.length ? "reclaim_pending" : "reclaim_none")}</p>`
-          : recommendations.map((r) => this._renderRec(r))}
-        ${unknownParts.length
-          ? html`<p class="muted small">${t("reclaim_unknown", { parts: unknownParts.map((p) => t(`part_${p}`)).join(", ") })}</p>`
-          : nothing}
-      </div>
-
-      <div class="grid2">
-        <div class="card">
-          <h2>${t("breakdown_title")}</h2>
-          ${this._renderBreakdown(data)}
-        </div>
-        <div class="card">
-          <h2>${t("history_title")}<span class="spacer"></span>
-            <span class="muted small">${t("history_total", { bytes: bytes(data.freed_total, this.lang) })}</span></h2>
-          ${history.length === 0
-            ? html`<p class="muted">${t("history_empty")}</p>`
-            : history.slice(0, 8).map(
-                (h) => html`<div class="list-row">
-                  <div>${this._historyLabel(h)}${this._postDisableTag(h)}<div class="muted small">${dateTime(h.time, this.lang)}${h.details?.interrupted_action
-                    ? ` · ${t(`action_${h.details.interrupted_action}`)}`
-                    : ""}${(h.details?.targets || []).length
-                    ? ` · ${h.details.targets.map((x) => t(`target_${x}`)).join(", ")}`
-                    : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div></div>
-                  <div>${this._undoCell(h)}</div>
-                  <div class="num">${h.freed_bytes > 0 ? html`<b>${bytes(h.freed_bytes, this.lang)}</b>` : nothing}</div>
-                </div>`
-              )}
-        </div>
-      </div>
-    `;
+      <button class="status ${lowSpace ? "bad" : ""}" @click=${() => this._setTab("overview")}>${t("status_free", { free: bytes(data.disk.free, this.lang) })}</button>
+      ${backups && backups !== "unknown"
+        ? html`<button class="status" @click=${() => this._setTab("backups")}><i class="dot ${backups}"></i>${t(`status_backups_${backups}`)}</button>`
+        : nothing}
+      ${rec.restart_required
+        ? html`<span class="status warn">${t("status_restart", { n: changeCount(rec.pending_restart) })}
+            <button class="btn" @click=${this._confirmRestart}>${t("restart")}</button></span>`
+        : nothing}
+      <span class="spacer"></span>
+      <button class="status muted activity-link" aria-current=${this._tab === "activity" ? "page" : "false"}
+        title=${t("activity_title")} @click=${() => this._setTab("activity")}><ha-icon icon="mdi:history"></ha-icon>${last
+        ? t("status_last", { what: this._historyLabel(last), when: relativeTime(Date.parse(last.time) / 1000, t, this.lang) })
+        : t("status_last_none")} <span aria-hidden="true">›</span></button>
+    </div>`;
   }
 
+  // -------------------------------------------------------------- overview
+
+  _historyRow(h) {
+    const t = this.t;
+    return html`<div class="list-row history-row">
+      <div>${this._historyLabel(h)}${this._postDisableTag(h)}<div class="muted small">${dateTime(h.time, this.lang)}${h.details?.interrupted_action
+        ? ` · ${t(`action_${h.details.interrupted_action}`)}`
+        : ""}${(h.details?.targets || []).length
+        ? ` · ${h.details.targets.map((x) => t(`target_${x}`)).join(", ")}`
+        : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div>${this._undoneLine(h)}</div>
+      <div>${this._undoCell(h)}</div>
+      <div class="num">${h.freed_bytes > 0 ? html`<b>${bytes(h.freed_bytes, this.lang)}</b>` : nothing}</div>
+    </div>`;
+  }
+
+  /** Everything Storage Manager did, with Undo where it still can. */
+  _renderActivity() {
+    const t = this.t;
+    const { data } = this._overview;
+    const history = this._history?.history || this._overview.history;
+    return html`<div class="card">
+      <button class="linklike small" @click=${() => this._setTab("overview")}>‹ ${t("tab_overview")}</button>
+      <h1 class="page-title">${t("activity_title")}</h1>
+      <p class="muted">${t("history_total", { bytes: bytes(data.freed_total, this.lang) })}</p>
+      ${history.length === 0 ? html`<p class="muted">${t("history_empty")}</p>` : history.map((h) => this._historyRow(h))}
+    </div>`;
+  }
+
+  /** What can be freed, the database cleanups and the files: everything that deletes once. */
   /** From the free space to what can be freed. */
   _jumpReclaim() {
     const el = this.renderRoot?.getElementById?.("reclaim");
@@ -1038,6 +1159,15 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       const id = h.details.entity_id;
       const name = this.hass.states[id]?.attributes?.friendly_name || id;
       return t(h.details.set_up ? "action_lean_template_on" : "action_lean_template_off", { name });
+    }
+    if (h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups")) {
+      return t("action_backups_thinned");
+    }
+    // an Undo that stopped half way: rows already back stay, trying again is safe
+    if (h.action === "undo" && h.details?.failed) return t("action_undo_failed");
+    if (h.action === "undo" && h.details?.recreated?.length) return t("action_undo_partly");
+    if (h.action === "rename_followed") {
+      return t("action_rename_followed", { old: h.details?.from ?? "", new: h.details?.to ?? "" });
     }
     return t(`action_${h.action}`);
   }
@@ -1105,6 +1235,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     const busy = !!this._working;
     const outside = e.files + (e.rotation ? e.backups : 0);
     const dbItems = e.orphans.length + e.events.length;
+    // every item not named here is counted: all of them go without a backup
+    const hidden = dbItems - Math.min(e.orphans.length, 5) - Math.min(e.events.length, 3);
     return html`<section class="card emergency" aria-labelledby="emergency-title">
       <h2 id="emergency-title"><ha-icon icon="mdi:harddisk-remove"></ha-icon>${t("emergency_title")}</h2>
       <p>${t("emergency_intro", { free: bytes(e.free, this.lang), total: bytes(e.total, this.lang) })}</p>
@@ -1112,8 +1244,18 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         <li>
           <div class="t">${t("emergency_step1")}</div>
           <div class="muted small">${outside
-            ? t("emergency_step1_amount", { bytes: bytes(outside, this.lang) })
-            : t("emergency_step1_none")}${!e.rotation && e.backups ? html` ${t("emergency_rotation_off")}` : nothing}${e.docker ? html` ${t("emergency_docker")}` : nothing}</div>
+            ? t(
+                // backups only when the rotation deletes some; "elsewhere" only while that option is on
+                !(e.rotation && e.backups > 0)
+                  ? "emergency_step1_files"
+                  : this._overview?.options?.require_offsite === false
+                  ? "emergency_step1_amount_any"
+                  : "emergency_step1_amount",
+                { bytes: bytes(outside, this.lang) }
+              )
+            : t("emergency_step1_none")}${!e.rotation && (e.backups_if_on || 0) > 0
+            ? html` ${t("emergency_rotation_off_amount", { bytes: bytes(e.backups_if_on, this.lang) })}`
+            : nothing}${e.docker ? html` ${t("emergency_docker")}` : nothing}</div>
           <button class="btn primary" ?disabled=${busy || (!outside && !e.docker)} aria-label=${t("emergency_step1_preview")}
             @click=${() => this._previewAndClean([...this._safeTargets(), ...(e.docker ? ["docker"] : [])])}>${t("preview")}</button>
         </li>
@@ -1126,17 +1268,17 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
                 : t("emergency_step2_none")}</div>
               ${dbItems
                 ? html`<ul class="group-members">${e.orphans.slice(0, 5).map(
-                    (o) => html`<li>${o.entity_id} <span class="muted small">${bytes(o.bytes, this.lang)}</span></li>`
+                    (o) => html`<li><code>${o.entity_id}</code> <span class="muted small">${bytes(o.bytes, this.lang)}</span></li>`
                   )}${e.events.slice(0, 3).map(
                     (o) => html`<li><code>${o.event_type}</code> <span class="muted small">${bytes(o.bytes, this.lang)}</span></li>`
-                  )}${dbItems > 8 ? html`<li class="muted">${t("more_n", { n: dbItems - Math.min(e.orphans.length, 5) - Math.min(e.events.length, 3) })}</li>` : nothing}</ul>`
+                  )}${hidden ? html`<li class="muted">${t("more_n", { n: hidden })}</li>` : nothing}</ul>`
                 : nothing}
               <button class="btn danger" ?disabled=${busy || !dbItems} @click=${() => this._confirmEmergency(e)}>${t("emergency_step2_button")}</button>
             </li>
             <li>
               <div class="t">${t("emergency_step3")}</div>
               <div class="muted small">${this._repackPlanText(e.repack)}</div>
-              <button class="btn" ?disabled=${busy || !e.repack_possible} aria-label=${t("emergency_step3_preview")}
+              <button class="btn" ?disabled=${busy || !e.repack_possible || (e.repack && !e.repack.free_pages_bytes)} aria-label=${t("emergency_step3_preview")}
                 @click=${() => this._previewAndClean(["repack"])}>${t("preview")}</button>
             </li>`}
       </ol>
@@ -1149,11 +1291,16 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     const n = e.orphans.length + e.events.length;
     this._dialog = {
       title: t("emergency_confirm_title"),
+      // every one by name: they go without a backup
       body: html`<p>${t("emergency_confirm_body", { n, bytes: bytes(e.orphan_bytes + e.event_bytes, this.lang) })}</p>
+        <ul class="scroll-list">${e.orphans.map((o) => html`<li><code>${o.entity_id}</code> · ${bytes(o.bytes, this.lang)}</li>`)}${e.events.map(
+          (o) => html`<li><code>${o.event_type}</code> · ${bytes(o.bytes, this.lang)}</li>`
+        )}</ul>
         <p><b>${t("emergency_confirm_no_backup")}</b></p>`,
-      confirm: t("emergency_step2_button"),
+      confirm: t("emergency_step2_confirm"),
       danger: true,
-      typed: n,
+      // typing "1" adds nothing to a single item
+      typed: n > 1 ? n : 0,
       action: () =>
         this._clean([...(e.orphans.length ? ["orphans"] : []), ...(e.events.length ? ["events"] : [])], {
           emergency: true,
@@ -1167,37 +1314,9 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     return this._overview.options.backup_rotation ? ["backups", "files"] : ["files"];
   }
 
-  _segments(data) {
-    const d = data.disk;
-    const out = [];
-    const children = data.breakdown?.children;
-    if (children?.length) {
-      for (const c of children) {
-        if (!c.used_bytes) continue;
-        out.push({
-          id: c.id,
-          label: this.t(`cat_${c.id}`) !== `cat_${c.id}` ? this.t(`cat_${c.id}`) : c.label || c.id,
-          bytes: c.used_bytes,
-          share: c.used_bytes / d.total,
-          color: CATEGORY_COLORS[c.id] || "var(--sm-c7)",
-        });
-      }
-      out.sort((a, b) => b.bytes - a.bytes);
-    } else {
-      out.push({ id: "used", label: this.t("used_cap"), bytes: d.used, share: d.used / d.total, color: "var(--sm-c1)" });
-    }
-    return out;
-  }
-
   _renderRec(r) {
     const t = this.t;
-    const vars = {
-      count: r.count != null ? number(r.count, this.lang) : "",
-      share: r.share ? percent(r.share, this.lang) : "",
-      sources: (r.sources || []).map((s) => (s === "default" ? t("debug_default") : this._integrationName(s))).join(", "),
-    };
-    const title = t(`rec_${r.id}`, vars);
-    const desc = t(`rec_${r.id}_desc`, vars);
+    const { title, desc } = this._recText(r);
     const busy = !!this._working;
     const jump = REC_JUMPS[r.id];
     const go = jump ? () => this._goTo(jump.key, jump.opts) : null;
@@ -1209,50 +1328,21 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
       </div>
       <div class="act row">
         ${r.bytes ? html`<span class="amount">${bytes(r.bytes, this.lang)}</span>` : nothing}
-        ${r.action === "clean" && go ? html`<button class="btn" @click=${go}>${t("rec_show_list")}</button>` : nothing}
+        ${r.action === "clean" && go
+          ? html`<button class="btn" aria-label=${t("action_for", { action: t("rec_show_list"), what: title })} @click=${go}>${t("rec_show_list")}</button>`
+          : nothing}
         ${r.action === "clean"
-          ? html`<button class="btn" ?disabled=${busy} @click=${() => this._previewAndClean(r.targets)}>${t("preview")}</button>`
-          : html`<button class="btn" @click=${() => (r.url ? this._navigate(r.url) : go ? go() : this._setTab(r.view))}>${t("open")}</button>`}
+          ? html`<button class="btn" aria-label=${t("action_for", { action: t("preview"), what: title })} ?disabled=${busy}
+              @click=${() => this._previewAndClean(r.targets)}>${t("preview")}</button>`
+          : html`<button class="btn" aria-label=${t("action_for", { action: t("open"), what: title })}
+              @click=${() => (r.url ? this._navigate(r.url) : go ? go() : this._setTab(r.view))}>${t("open")}</button>`}
       </div>
     </div>`;
   }
 
-  _renderBreakdown(data) {
-    const t = this.t;
-    const tree = data.breakdown;
-    if (!tree?.children?.length) {
-      return html`<p class="muted small">${t("breakdown_unavailable")}</p>
-        ${this._bars([{ label: t("used_cap"), bytes: data.disk.used }, { label: t("cat_free"), bytes: data.disk.free }], data.disk.total)}`;
-    }
-    const names = data.addon_names || {};
-    const rows = [];
-    for (const c of tree.children) {
-      rows.push({ label: t(`cat_${c.id}`) !== `cat_${c.id}` ? t(`cat_${c.id}`) : c.label || c.id, bytes: c.used_bytes, color: CATEGORY_COLORS[c.id], go: this._categoryJump(c.id) });
-      if (c.id === "apps_data" && c.children?.length) {
-        for (const a of c.children.slice(0, 6)) {
-          rows.push({ label: names[a.id] || a.label || a.id, bytes: a.used_bytes, color: CATEGORY_COLORS.apps_data, indent: true });
-        }
-      }
-    }
-    const addons = data.addons;
-    return html`${this._bars(rows, data.disk.total)}
-      ${addons?.items?.length
-        ? html`<button class="linklike small" @click=${() => this._showAddons()}>${t("addons_all", { n: addons.items.length })} ›</button>`
-        : nothing}`;
-  }
-
-  /** Where a category of the disk breakdown is looked after (or nowhere). */
-  _categoryJump(id) {
-    if (id === "backup") return () => this._setTab("backups");
-    if (id === "homeassistant") return () => this._setTab("database");
-    if (id === "media" || id === "share") return () => this._showFolder(id);
-    if (id === "apps_data" || id === "apps_config") return () => this._showAddons();
-    return null;
-  }
-
-  /** The Files tab's folder explorer at /media or /share. */
+  /** The overview's folder explorer at /media or /share. */
   async _showFolder(name) {
-    this._setTab("files");
+    this._setTab("overview");
     await this.updateComplete;
     const explorer = this.renderRoot.querySelector("sm-folder-explorer");
     await explorer?.reload?.();
@@ -1272,19 +1362,8 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     this.renderRoot.getElementById?.("explorer")?.scrollIntoView({ block: "start" });
   }
 
-  _bars(rows, total) {
-    return rows.map(
-      (r) => html`<div style="margin:8px 0 ${r.indent ? "6px 18px" : "10px"}">
-        <div class="row small">${r.go
-          ? html`<button class="linklike" @click=${r.go}>${r.label} ›</button>`
-          : html`<span>${r.label}</span>`}<span class="spacer"></span><span class="muted">${bytes(r.bytes, this.lang)}</span></div>
-        <div class="bar"><div style="width:${Math.max((r.bytes / total) * 100, 0.5)}%;background:${r.color || "var(--sm-c1)"}"></div></div>
-      </div>`
-    );
-  }
-
   _renderDraftBar() {
-    if (!this._draft.size || this._tab !== "database") return nothing;
+    if (!this._draft.size || (this._tab !== "database" && this._tab !== "rules")) return nothing;
     const t = this.t;
     const estimate = this._draftEstimate();
     return html`<div class="draftbar" role="region" aria-label=${t("draft", { n: this._draft.size })}>
@@ -1298,57 +1377,6 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   }
 
   // --------------------------------------------------------------- backups
-
-  _renderBackups() {
-    const t = this.t;
-    const ov = this._overview;
-    const summary = ov.data.backups;
-    const opts = ov.options;
-    if (!summary.available) return html`<div class="card"><p class="muted">${t("bk_unavailable")}</p></div>`;
-    const plan = this._backups?.plan;
-    return html`
-      ${this._healthCard("backups")}
-      <div class="card">
-        <div class="kpis">
-          <div class="kpi"><div class="v">${bytes(summary.local_total, this.lang)}</div><div class="l">${t("bk_kpi_local")}</div></div>
-          <div class="kpi"><div class="v">${number(summary.local_count, this.lang)}</div><div class="l">${t("bk_kpi_count")}</div></div>
-          <div class="kpi"><div class="v">${bytes(summary.deletable_bytes, this.lang)}</div><div class="l">${t("bk_kpi_deletable")}</div></div>
-        </div>
-        <p class="muted small" style="margin:12px 0 0">
-          ${summary.rotation_enabled ? t("bk_rotation_on") : t("bk_rotation_off")} ·
-          ${t("bk_schedule", { d: opts.keep_daily, w: opts.keep_weekly, m: opts.keep_monthly })}
-          ${opts.require_offsite ? html`<br />${t("bk_offsite_required")}` : nothing}
-        </p>
-        <div class="row" style="margin-top:12px">
-          <button class="btn" @click=${() => this._navigate(`/config/integrations/integration/${DOMAIN}`)}>${t("options")}</button>
-          <span class="spacer"></span>
-          ${summary.rotation_enabled
-            ? html`<button class="btn primary danger" ?disabled=${!summary.deletable_count || !!this._working}
-                @click=${() => this._previewAndClean(["backups"])}>${t("bk_apply")}</button>`
-            : html`<button class="btn primary" @click=${() => this._navigate(`/config/integrations/integration/${DOMAIN}`)}>${t("bk_rotation_enable")}</button>`}
-        </div>
-      </div>
-      <div class="card">
-        ${!plan
-          ? html`<div class="center"><span class="spinner"></span></div>`
-          : plan.length === 0
-          ? html`<p class="muted">${t("bk_none")}</p>`
-          : html`<table>
-              <thead><tr><th>${t("col_backup")}</th><th class="num">${t("col_size")}</th><th>${t("col_locations")}</th><th>${t("col_action")}</th></tr></thead>
-              <tbody>${plan.map(
-                (b) => html`<tr>
-                  <td><div>${b.name}</div><div class="muted small">${dateTime(b.date, this.lang)}</div></td>
-                  <td class="num">${bytes(b.local_size, this.lang)}</td>
-                  <td>${b.local_agents.map((a) => html`<span class="tag" title=${a}>${this._agentName(a)}</span>`)}${b.remote_agents.map((a) => html`<span class="tag ok" title=${a}>${this._agentName(a)}</span>`)}</td>
-                  <td>${b.action === "delete_local"
-                    ? html`<span class="tag bad">${t("bk_reason_rotated")}</span>`
-                    : html`<span class=${b.reason === "only_local" ? "tag warn" : "tag"}>${t(`bk_reason_${b.reason}`)}</span>`}</td>
-                </tr>`
-              )}</tbody>
-            </table>`}
-      </div>
-    `;
-  }
 
   _agentName(agentId) {
     if (agentId === "hassio.local" || agentId === "backup.local") return this.t("bk_local");
@@ -1369,10 +1397,13 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
     const repackOk = repackPlan
       ? !!repackPlan.method && (repackPlan.free_pages_bytes > 0 || repackPlan.can_convert)
       : data.disk.free > (data.database.size || 0) * 1.1;
+    const hogBytes = scan.hogs.reduce((a, h) => a + (h.size_bytes || 0), 0);
     return html`
-      <div class="card">
-        <h2>${t("files_hogs")}</h2>
-        ${scan.hogs.length === 0
+      ${this._section("files", {
+        title: t("files_hogs_n", { n: scan.hogs.length }),
+        meta: hogBytes ? html`<span class="muted small">${bytes(hogBytes, this.lang)}</span>` : nothing,
+        fold: true,
+      }, () => html`${scan.hogs.length === 0
           ? html`<p class="muted">${t("files_none")}</p>`
           : scan.hogs.map(
               (h) => html`<div class="list-row">
@@ -1381,14 +1412,16 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
                   ${this._hogSummary(h)}
                 </div>
                 <div class="num"><b>${bytes(h.size_bytes, this.lang)}</b></div>
-                <button class="btn danger" ?disabled=${busy}
+                <button class="btn danger" ?disabled=${busy} aria-label=${t("action_for", { action: t("delete"), what: t(`hog_${h.key}`) })}
                   @click=${() => this._confirmHog(h)}>${t("delete")}</button>
               </div>`
-            )}
-      </div>
+            )}`)}
 
-      <div class="card">
-        <h2>${t("maintenance")}</h2>
+      ${this._section("maintenance", {
+        title: t("maintenance"),
+        meta: data.reclaimable.repack ? html`<span class="muted small">${bytes(data.reclaimable.repack, this.lang)}</span>` : nothing,
+        fold: true,
+      }, () => html`
         <div class="list-row">
           <div><div>${t("repack_title")}</div><div class="muted small">${repackPlan ? this._repackPlanText(repackPlan) : repackOk ? t("repack_desc") : t("repack_impossible")}</div></div>
           <div class="num">${data.reclaimable.repack ? bytes(data.reclaimable.repack, this.lang) : ""}</div>
@@ -1400,17 +1433,12 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
               <div></div>
               <button class="btn" ?disabled=${busy} @click=${() => this._previewAndClean(["docker"])}>${t("run")}</button>
             </div>`
-          : nothing}
-      </div>
-
-      ${this._renderAddons()}
-
-      <sm-folder-explorer .host=${this} .busy=${this._working} .folder=${this._folder} .folders=${this._folders}></sm-folder-explorer>
+          : nothing}`)}
 
       ${scan.large_files.length
-        ? html`<div class="card"><h2>${t("files_large")}</h2>
-            <p class="muted small">${t("files_large_hint")}</p>
-            ${scan.large_files.map((f) => html`<div class="list-row"><div style="overflow-wrap:anywhere"><code>${f.path}</code></div><div></div><div class="num">${bytes(f.size_bytes, this.lang)}</div></div>`)}</div>`
+        ? this._section("large", { title: t("files_large"), fold: true }, () => html`
+            <p class="muted small" style="margin-top:0">${t("files_large_hint")}</p>
+            ${scan.large_files.map((f) => html`<div class="list-row"><div style="overflow-wrap:anywhere"><code>${f.path}</code></div><div></div><div class="num">${bytes(f.size_bytes, this.lang)}</div></div>`)}`)
         : nothing}
     `;
   }
@@ -1446,7 +1474,7 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
         ? html` <span class="tag">${t(x.state === "stopped" ? "addons_state_stopped" : "addons_state_other", { state: x.state })}</span>`
         : nothing))}
       ${a.leftovers.length
-        ? html`<h4>${t("addons_leftovers")}</h4>
+        ? html`<h3 class="sub">${t("addons_leftovers")}</h3>
           <p class="muted small" style="margin-top:0">${t("addons_leftovers_hint")}</p>
           ${a.leftovers.map((x) => row(x, html`<code>${x.slug}</code>`, nothing))}`
         : nothing}
@@ -1454,19 +1482,23 @@ class StorageManagerPanel extends HealthSection(DatabaseSection(LitElement)) {
   }
 
   _showAddons() {
-    this._setTab("files");
+    this._setTab("overview");
     this.updateComplete.then(() => this.shadowRoot?.getElementById("addons")?.scrollIntoView({ block: "start" }));
   }
 
   _confirmHog(h) {
     const t = this.t;
+    // the scan this dialog shows: a file changed after it is not deleted
+    const seenAt = this._overview?.data?.files?.scanned_at;
     this._dialog = {
       title: t(`hog_${h.key}`),
-      body: html`<p>${t("confirm_cleanup")}</p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}</ul>
+      body: html`<p>${t("confirm_cleanup")}</p><p class="confirm-group"><b>${t("confirm_group_good")}</b></p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}${(h.path_count || 0) > h.paths.length
+          ? html`<li>${t("apply_more", { n: number(h.path_count - h.paths.length, this.lang) })}</li>`
+          : nothing}</ul>
         <p><b>${t("confirm_total", { bytes: bytes(h.size_bytes, this.lang) })}</b></p>`,
       confirm: t("delete"),
       danger: true,
-      action: () => this._clean(["files"], { hog_keys: [h.key] }),
+      action: () => this._clean(["files"], seenAt ? { hog_keys: [h.key], seen_at: seenAt } : { hog_keys: [h.key] }),
     };
   }
 

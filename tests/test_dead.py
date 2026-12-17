@@ -68,7 +68,7 @@ async def _dead_setup(hass: HomeAssistant):
     values = {
         ids["old"]: {"last": now - 10 * DAY, "oldest": now - 30 * DAY},
         ids["fresh"]: {"last": now - 1 * DAY, "oldest": now - 30 * DAY},
-        ids["gone"]: {"last": now - 1 * DAY, "oldest": now - 30 * DAY},
+        ids["gone"]: {"last": now - 10 * DAY, "oldest": now - 30 * DAY},
         ids["used"]: {"last": now - 10 * DAY, "oldest": now - 30 * DAY},
         ids["never"]: {"last": None, "oldest": now - 9 * DAY},
         ids["retry"]: {"last": now - 10 * DAY, "oldest": now - 30 * DAY},
@@ -157,7 +157,8 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
         assert ids["free"] in coordinator.store.data.disabled_dead
 
         with (
-            patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge,
+            # the recorder's purge outlasts the wait: five rows still to go
+            patch.object(database, "async_purge_entities", AsyncMock(return_value=5)) as purge,
             patch.object(database, "async_clear_statistics", AsyncMock()) as clear,
             patch.object(database, "async_wait_idle", AsyncMock(return_value=True)),
             # the purge is mocked, so the rows are still there: the analysis
@@ -169,6 +170,7 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
         reanalysis.assert_called_once()
         assert result["blocked"] is None
         assert result["results"]["dead"] == 5700
+        assert result["errors"] == ["purge still running: 5 rows left"]
         purge.assert_awaited_once_with(hass, [ids["old"]], 0)
         clear.assert_awaited_once_with(hass, [ids["old"]])
         assert reg.async_get(ids["old"]).disabled_by is er.RegistryEntryDisabler.USER
@@ -223,6 +225,26 @@ async def test_gone_waits_after_start(hass: HomeAssistant) -> None:
     assert ids["gone"] not in {i["entity_id"] for i in dead["items"]}
 
 
+async def test_an_entity_whose_integration_is_only_late_is_not_offered(
+    hass: HomeAssistant,
+) -> None:
+    """A placeholder with a real value yesterday (a broker offline) is not gone.
+
+    Before, "the integration no longer provides it" was offered after one hour.
+    """
+    coordinator, ids, values, usage = await _dead_setup(hass)
+    values = {
+        **values,
+        ids["gone"]: {"last": time.time() - 86400, "oldest": time.time() - 30 * 86400},
+    }
+    with (
+        patch.object(database, "async_last_values", AsyncMock(return_value=values)),
+        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
+    ):
+        dead = await coordinator.async_dead_entities()
+    assert ids["gone"] not in {i["entity_id"] for i in dead["items"]}
+
+
 async def test_dead_without_database(hass: HomeAssistant) -> None:
     """Without the database only the state's own age counts; nothing found is cheap."""
     coordinator, ids, _values, _usage = await _dead_setup(hass)
@@ -231,7 +253,8 @@ async def test_dead_without_database(hass: HomeAssistant) -> None:
         patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value={})),
     ):
         dead = await coordinator.async_dead_entities()
-    assert {i["entity_id"] for i in dead["items"]} == {ids["unrecorded"], ids["gone"]}
+    # a placeholder that changed just now is not a week old: not offered
+    assert {i["entity_id"] for i in dead["items"]} == {ids["unrecorded"]}
     for entity_id in list(hass.states.async_entity_ids()):
         hass.states.async_remove(entity_id)
     assert (await coordinator.async_dead_entities())["items"] == []

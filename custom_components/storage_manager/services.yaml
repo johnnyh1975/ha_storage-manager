@@ -13,6 +13,8 @@ cleanup:
             - orphans
             - statistics
             - purge
+            - unused_statistics
+            - events
             - repack
             - docker
     dry_run:

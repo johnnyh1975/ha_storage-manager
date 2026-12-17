@@ -8,11 +8,16 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import time
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
 
 from custom_components.storage_manager import files
+from custom_components.storage_manager.const import DOMAIN
+
+from .conftest import setup_entry
+from .helpers import _ws
 
 
 def test_folder_hogs_count_the_files_inside(tmp_path: Path) -> None:
@@ -179,3 +184,85 @@ def test_scan_skips_known_and_internal(tmp_path: Path) -> None:
         with target.open("wb") as fh:
             fh.truncate(files.LARGE_FILE_MIN + 1)
     assert files.scan(str(tmp_path))["large_files"] == []
+
+
+def test_undo_files_are_not_offered() -> None:
+    """Deleting them would take away Undo: they are pruned by age and size instead."""
+    assert all("undo" not in h.key for h in files.HOG_DEFINITIONS)
+
+
+def test_the_preview_says_how_many_matches_it_does_not_list(tmp_path) -> None:
+    """Twenty names are listed; the count of all matches goes along for "and N more"."""
+    for n in range(25):
+        (tmp_path / f"home-assistant.log.{n}").write_text("x")
+    hogs = {h["key"]: h for h in files.scan(str(tmp_path))["hogs"]}
+    assert len(hogs["rotated_logs"]["paths"]) == 20
+    assert hogs["rotated_logs"]["path_count"] == 25
+
+
+def test_a_file_to_review_written_after_the_scan_stays(tmp_path: Path) -> None:
+    """The confirmation showed the scan: a damaged database copy that came later was not shown.
+
+    Before, the deletion matched the pattern again and took it too.
+    """
+    import os  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    seen = tmp_path / "home-assistant_v2.db.corrupt.2026-01-01"
+    seen.write_bytes(b"c" * 50)
+    os.utime(seen, (time.time() - 3600, time.time() - 3600))
+    scan = files.scan(str(tmp_path))
+    later = tmp_path / "home-assistant_v2.db.corrupt.2026-01-02"
+    later.write_bytes(b"c" * 70)
+    os.utime(later, (scan["scanned_at"] + 5, scan["scanned_at"] + 5))
+    hog = files.HOGS_BY_KEY["corrupt_databases"]
+    assert files._delete_paths(str(tmp_path), hog, scan["scanned_at"]) == 50  # noqa: SLF001
+    assert not seen.exists()
+    assert later.exists()
+
+
+def test_a_file_to_review_that_vanished_is_skipped(tmp_path: Path) -> None:
+    """Gone between the match and the check: nothing to delete, no error."""
+    from unittest.mock import patch  # noqa: PLC0415
+
+    (tmp_path / "home-assistant_v2.db.corrupt.2026").write_bytes(b"c" * 50)
+    hog = files.HOGS_BY_KEY["corrupt_databases"]
+    with patch.object(Path, "lstat", side_effect=FileNotFoundError):
+        assert files._delete_paths(str(tmp_path), hog, 10**12) == 0  # noqa: SLF001
+
+
+async def test_a_log_written_after_the_scan_the_person_saw_stays(
+    prepared_hass: HomeAssistant, hass_ws_client
+) -> None:
+    """The panel sends the time of the scan it showed; a newer scan does not widen it.
+
+    Before, the cleanup compared with the latest scan: a refresh between the
+    dialog and the click let a log written after the dialog go as well.
+    """
+    hass = prepared_hass
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    base = Path(hass.config.config_dir)
+    old = base / "home-assistant.log.1"
+    old.write_text("old")
+    seen = time.time() - 100
+    os.utime(old, (seen - 100, seen - 100))
+    new = base / "home-assistant.log.old"
+    new.write_text("written after the dialog")
+    os.utime(new, (seen + 50, seen + 50))
+    coordinator.invalidate("files")
+    await coordinator.async_refresh()  # the newer scan sees both
+    client = await hass_ws_client(hass)
+    msg = await _ws(
+        client,
+        {
+            "type": f"{DOMAIN}/clean",
+            "targets": ["files"],
+            "hog_keys": ["rotated_logs"],
+            "seen_at": seen,
+            "skip_backup": True,
+        },
+    )
+    assert msg["success"], msg
+    assert not old.exists()
+    assert new.exists()

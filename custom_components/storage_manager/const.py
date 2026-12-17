@@ -11,7 +11,7 @@ from typing import Any, Final
 
 DOMAIN: Final = "storage_manager"
 NAME: Final = "Storage Manager"
-VERSION: Final = "1.9.1"
+VERSION: Final = "2.0.0b1"
 
 STORAGE_KEY: Final = f"{DOMAIN}.data"
 STORAGE_VERSION: Final = 1
@@ -35,6 +35,9 @@ CONF_ANALYSIS_HOUR: Final = "analysis_hour"
 CONF_BACKUP_BEFORE_DELETE: Final = "backup_before_delete"
 CONF_TARGETED_BACKUP: Final = "targeted_backup"
 CONF_NIGHTLY_RUN: Final = "nightly_run"
+# the rotation also thins out every night (2.0); off for an update from 1.x
+# with the rotation on, until the person agrees (repair issue)
+CONF_NIGHTLY_THINNING: Final = "nightly_thinning"
 CONF_EXTRA_FOLDERS: Final = "extra_folders"
 EVENT_NIGHTLY_RUN: Final = "storage_manager_nightly_run"
 
@@ -75,7 +78,11 @@ RETENTION_TIERS: Final[dict[str, int]] = {
     Tier.THREE_DAYS: 3,
     Tier.WEEK: 7,
 }
-ALL_TIERS: Final = (TIER_DEFAULT, *RETENTION_TIERS)
+# the standard although a rule per device or integration reaches the entity
+TIER_STANDARD: Final = "standard"
+ALL_TIERS: Final = (TIER_DEFAULT, TIER_STANDARD, *RETENTION_TIERS)
+# what the action set_retention offers (a rule opt-out is set in the panel)
+ACTION_TIERS: Final = (TIER_DEFAULT, *RETENTION_TIERS)
 
 # Samples for the growth forecast
 SAMPLE_INTERVAL_MIN: Final = 60
@@ -96,11 +103,14 @@ ISSUE_PACKAGES: Final = "packages_missing"
 ISSUE_HEAVY_WRITERS: Final = "heavy_writers"
 ISSUE_DATABASE_DAMAGED: Final = "database_damaged"
 ISSUE_SCHEMA: Final = "schema_unknown"
+ISSUE_THINNING: Final = "nightly_thinning"
 # one issue per watch: f"{ISSUE_POST_DISABLE}_{watch id}"
 ISSUE_POST_DISABLE: Final = "post_disable"
 
 PACKAGE_NAME: Final = "storage_manager"
 PACKAGE_FILE: Final = "storage_manager.yaml"
+# hass.data: the package file as Home Assistant started with it (kept across reloads)
+PACKAGE_AT_START: Final = "storage_manager_package_at_start"
 
 SIGNAL_UPDATED: Final = f"{DOMAIN}_updated"
 
@@ -115,6 +125,10 @@ ADDONS_MAX_AGE: Final = (
 FILES_MAX_AGE: Final = 6 * 3600
 BACKUPS_MAX_AGE: Final = 3600
 ANALYSIS_MAX_AGE: Final = 26 * 3600
+# after a stopped or failed analysis the scheduled start waits this long
+# (a person can start one any time)
+ANALYSIS_PAUSE_AFTER_STOP: Final = 24 * 3600
+ANALYSIS_PAUSE_AFTER_FAILURE: Final = 3600
 HEALTH_MAX_AGE: Final = 600
 # a good schema check is reused this long; a failed one is repeated every time
 SCHEMA_MAX_AGE: Final = 3600
@@ -132,3 +146,11 @@ LOGBOOK_EVENT_TYPES: Final = frozenset(
 )
 SYSTEM_LOG_EVENT: Final = "system_log_event"
 SYSTEM_LOG_MIN_ROWS: Final = 10000
+
+# an entity that recorded within this time is not offered as deleted (orphan):
+# an integration retrying its setup has no entity, but is not gone
+ORPHAN_QUIET_HOURS: Final = 24
+
+# after Home Assistant has started, rules per device and integration wait
+# this long: YAML helpers that read history may still be setting up
+RULES_START_GRACE: Final = 600

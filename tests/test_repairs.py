@@ -7,9 +7,11 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.components.repairs import DOMAIN as REPAIRS_DOMAIN
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 import pytest
@@ -76,10 +78,13 @@ async def test_issue_lifecycle(hass: HomeAssistant) -> None:
     coordinator.data["recorder"] = {
         **coordinator.data["recorder"],
         "restart_required": True,
-        "pending_restart": ["a"],
+        # a changed setting is its old and its new value: one change
+        "pending_restart": ["a", "purge_keep_days=10", "purge_keep_days=30"],
         "unwritten": ["a"],
     }
     repairs.async_update_issues(hass, coordinator)
+    restart = registry.async_get_issue(DOMAIN, "restart_required")
+    assert restart.translation_placeholders == {"count": "2"}
     low = registry.async_get_issue(DOMAIN, "low_space")
     assert low.severity == ir.IssueSeverity.ERROR
     for issue_id in ("disk_full_forecast", "restart_required", "packages_missing"):
@@ -123,9 +128,106 @@ async def test_cleanup_fix_flow(hass: HomeAssistant) -> None:
     result = await flow.async_step_init()
     assert result["type"] == "form"
     assert result["description_placeholders"]["files"] == "4.0 KB"
+    assert result["description_placeholders"]["backup_count"] == "0"
+
+    # a category that turned up after the form was shown is not in what it summed up
+    tts = Path(hass.config.config_dir) / "tts"
+    tts.mkdir()
+    (tts / "late.mp3").write_bytes(b"x" * 4096)
+    entry.runtime_data.invalidate("files")
+    await entry.runtime_data.async_refresh()
     result = await flow.async_step_confirm({})
     assert result["type"] == "create_entry"
     assert not build.exists()
+    assert (tts / "late.mp3").exists()
+
+    # left open longer than a preview lives: the numbers again, nothing deleted
+    flow = await repairs.async_create_fix_flow(hass, "disk_full_forecast", None)
+    flow.hass = hass
+    assert (await flow.async_step_init())["type"] == "form"
+    expired = AsyncMock(side_effect=HomeAssistantError("plan_expired"))
+    with patch.object(entry.runtime_data, "async_clean", expired):
+        again = await flow.async_step_confirm({})
+    assert again["type"] == "form"
+    assert (tts / "late.mp3").exists()
+
+
+async def test_the_fix_names_the_backups_it_deletes(hass: HomeAssistant) -> None:
+    """Each backup that goes for good is named with its date; sizes in the user's notation."""
+    assert await async_setup_component(hass, REPAIRS_DOMAIN, {})
+    await setup_entry(hass)
+    hass.config.language = "de"
+    flow = await repairs.async_create_fix_flow(hass, "low_space", None)
+    flow.hass = hass
+    items = [
+        {"name": f"Auto {n}", "date": f"2026-0{n}-01T03:00:00+00:00", "bytes": 1536}
+        for n in range(1, 8)
+    ]
+    flow._preview = {"total": 7 * 1536, "backups": {"bytes": 7 * 1536, "items": items}}
+    result = await flow.async_step_confirm()
+    placeholders = result["description_placeholders"]
+    assert placeholders["backup_count"] == "7"
+    assert placeholders["backups"] == "10,5 KB"
+    assert placeholders["backup_names"].startswith("Auto 1 (2026-01-01), Auto 2 (2026-02-01)")
+    assert placeholders["backup_names"].endswith("… (+2)")
+
+
+async def test_a_failing_fix_says_why_in_the_dialog(hass: HomeAssistant) -> None:
+    """Busy, blocked or not loaded: the dialog ends with the reason.
+
+    Before, the error went up to the repairs view as an HTTP 500.
+    """
+    assert await async_setup_component(hass, REPAIRS_DOMAIN, {})
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    flow = await repairs.async_create_fix_flow(hass, "low_space", None)
+    flow.hass = hass
+    busy = AsyncMock(side_effect=HomeAssistantError("Another cleanup is running"))
+    with patch.object(coordinator, "async_preview", busy):
+        result = await flow.async_step_init()
+    assert result["type"] == "abort" and result["reason"] == "failed"
+    # the short key became its text
+    assert "Try again when it is done" in result["description_placeholders"]["error"]
+
+    flow = await repairs.async_create_fix_flow(hass, "low_space", None)
+    flow.hass = hass
+    with patch.object(coordinator, "async_preview", AsyncMock(return_value={"total": 5})):
+        assert (await flow.async_step_init())["type"] == "form"
+    with patch.object(coordinator, "async_clean", AsyncMock(side_effect=HomeAssistantError("x"))):
+        result = await flow.async_step_confirm({})
+    assert result["reason"] == "failed"
+    assert result["description_placeholders"] == {"error": "x"}
+
+    coordinator.watch.watches.append(  # a watch with a failed neighbour
+        {
+            "id": "w1",
+            "at": 0,
+            "entry": "e",
+            "title": "Hub",
+            "disabled": ["sensor.a"],
+            "watched": {"sensor.b": 1.0},
+            "flagged": ["sensor.b"],
+        }
+    )
+    flow = await repairs.async_create_fix_flow(hass, "post_disable_w1", {"watch": "w1"})
+    flow.hass = hass
+    with patch.object(
+        coordinator, "async_watch_enable", AsyncMock(side_effect=HomeAssistantError("y"))
+    ):
+        assert (await flow.async_step_init({}))["reason"] == "failed"
+
+    flow = await repairs.async_create_fix_flow(hass, "packages_missing", None)
+    flow.hass = hass
+    with patch.object(
+        coordinator, "async_detect_packages", AsyncMock(side_effect=HomeAssistantError("z"))
+    ):
+        assert (await flow.async_step_init({}))["reason"] == "failed"
+
+    # no restart action (homeassistant not set up here): the dialog says so
+    assert not hass.services.has_service("homeassistant", "restart")
+    flow = await repairs.async_create_fix_flow(hass, "restart_required", None)
+    flow.hass = hass
+    assert (await flow.async_step_init({}))["reason"] == "failed"
 
 
 async def test_fix_flows_without_entry(hass: HomeAssistant) -> None:
@@ -141,7 +243,13 @@ async def test_fix_flows_without_entry(hass: HomeAssistant) -> None:
 
 async def test_restart_fix_flow_confirms(hass: HomeAssistant) -> None:
     """Confirming the restart flow calls homeassistant.restart."""
-    await setup_entry(hass)
+    entry = await setup_entry(hass)
+    # the dialog counts a changed setting once (its old and new value are two items)
+    status = {"pending_restart": ["sensor.a", "purge_keep_days=10", "purge_keep_days=30"]}
+    with patch.object(entry.runtime_data, "recorder_status", return_value=status):
+        flow = await repairs.async_create_fix_flow(hass, "restart_required", None)
+        flow.hass = hass
+        assert (await flow.async_step_init())["description_placeholders"] == {"count": "2"}
     calls = []
     hass.services.async_register("homeassistant", "restart", lambda call: calls.append(call))
     flow = await repairs.async_create_fix_flow(hass, "restart_required", None)

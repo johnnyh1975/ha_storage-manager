@@ -7,7 +7,7 @@
 // selection in the chart and the result after the jump bar). The controller
 // owns the state; the panel calls its render parts where they belong.
 import { html, nothing } from "lit";
-import { bytes, number, dateTime } from "../format.js";
+import { bytes, number, dateTime, wallClock, fromWallClock } from "../format.js";
 
 export class TimeWindow {
   constructor(host) {
@@ -82,16 +82,14 @@ export class TimeWindow {
   _renderForm(now) {
     // the same as dragging in the chart, for the keyboard and exact times
     const t = this.host.t;
-    const local = (ts) => {
-      const d = new Date(ts * 1000);
-      const p = (n) => String(n).padStart(2, "0");
-      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-    };
+    // in the time zone the panel shows times in (the server's, if the
+    // profile says so), like the title of the result
+    const local = wallClock;
     const submit = (ev) => {
       ev.preventDefault();
       const form = new FormData(ev.target);
-      const start = Date.parse(String(form.get("from"))) / 1000;
-      const end = Date.parse(String(form.get("to"))) / 1000;
+      const start = fromWallClock(form.get("from"));
+      const end = fromWallClock(form.get("to"));
       if (!(start < end)) {
         this.host._showToast(t("window_order"));
         return;
@@ -124,9 +122,9 @@ export class TimeWindow {
         : html`
           ${w.complete_from && w.start < w.complete_from ? html`<p class="muted small">${t("window_partial", { date: dateTime(w.complete_from, lang) })}</p>` : nothing}
           ${w.states.length === 0 && w.events.length === 0 ? html`<p class="muted">${t("window_none")}</p>` : nothing}
-          ${w.states.length ? html`<h4>${t("window_entities")}</h4>` : nothing}
+          ${w.states.length ? html`<h3 class="sub">${t("window_entities")}</h3>` : nothing}
           ${w.states.map((x) => row(html`<button class="linklike" @click=${() => this.host._openDetail(x.entity_id)}>${x.name}</button>`, x.entity_id, x.rows, x.bytes))}
-          ${w.events.length ? html`<h4>${t("window_events")}</h4>` : nothing}
+          ${w.events.length ? html`<h3 class="sub">${t("window_events")}</h3>` : nothing}
           ${w.events.map((x) => row(html`<code>${x.event_type}</code>`, null, x.rows, x.bytes))}`}
     </div>`;
   }

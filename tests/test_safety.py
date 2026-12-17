@@ -11,7 +11,7 @@ from pathlib import Path
 import sqlite3
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -56,7 +56,7 @@ def _make_db(path: Path, *, rows: int = 4000, incremental: bool = False) -> Path
 def _backup(
     backup_id: str,
     *,
-    age: timedelta = timedelta(hours=1),
+    age: timedelta = timedelta(minutes=5),
     database: bool = True,
     agents: tuple[str, ...] = ("backup.local",),
     failed: tuple[str, ...] = (),
@@ -145,6 +145,16 @@ def test_integrity_check_results(tmp_path: Path) -> None:
     good = _make_db(tmp_path / "good.db", rows=3000)
     assert safety.integrity_check(good) == {"result": "ok", "details": []}
     assert safety.integrity_check(good, timeout=-1)["result"] == safety.RESULT_TIMEOUT
+    # too large for the full check in time: SQLite's quick check decides
+    real = safety._pragma
+
+    def slow_full(path: Path, pragma: str, timeout: float) -> dict[str, Any]:
+        if pragma == "integrity_check":
+            return {"result": safety.RESULT_TIMEOUT, "details": []}
+        return real(path, pragma, timeout)
+
+    with patch.object(safety, "_pragma", slow_full):
+        assert safety.integrity_check(good) == {"result": "ok", "details": [], "quick": True}
     assert safety.integrity_check(tmp_path / "missing.db")["result"] == safety.RESULT_ERROR
 
     bad = tmp_path / "bad.db"
@@ -213,11 +223,12 @@ async def test_recent_backup(hass: HomeAssistant) -> None:
         assert await safety.async_recent_backup(hass) is None
     manager = _Manager(
         [
-            _backup("old", age=timedelta(hours=10)),
+            # an hour old misses the rows written since: no longer reused
+            _backup("old", age=timedelta(hours=1)),
             _backup("nodb", database=False),
             _backup("failed", failed=("backup.local",)),
-            _backup("ok1", age=timedelta(hours=3)),
-            _backup("ok2", age=timedelta(hours=1)),
+            _backup("ok1", age=timedelta(minutes=8)),
+            _backup("ok2", age=timedelta(minutes=2)),
             SimpleNamespace(**{**vars(_backup("bad")), "date": "not a date"}),
         ]
     )
@@ -227,6 +238,21 @@ async def test_recent_backup(hass: HomeAssistant) -> None:
     assert recent["backup_id"] == "ok2"
     assert recent["agents"] == ["backup.local"]
     assert recent["created"] is False
+
+
+@pytest.mark.parametrize(
+    ("age", "reused"),
+    [(timedelta(minutes=9), True), (timedelta(minutes=11), False), (timedelta(hours=1), False)],
+)
+async def test_only_a_backup_of_minutes_ago_stands_in(
+    hass: HomeAssistant, age: timedelta, reused: bool
+) -> None:
+    """A backup older than ten minutes misses rows written since: a new one is made.
+    (Before: up to six hours old was reused.)"""
+    manager = _Manager([_backup("only", age=age)])
+    with patch.object(safety.backup_mod, "backup_manager", return_value=manager):
+        recent = await safety.async_recent_backup(hass)
+    assert (recent is not None) is reused
 
 
 async def test_create_backup(hass: HomeAssistant) -> None:
@@ -441,7 +467,7 @@ async def test_clean_runs_chain_and_logs(hass: HomeAssistant) -> None:
                 "entity_bytes": 5,
             },
         ),
-        patch.object(database_mod, "async_purge_entities", AsyncMock()) as purge,
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
         patch.object(database_mod, "async_clear_statistics", AsyncMock()) as clear,
         patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):
@@ -578,6 +604,34 @@ async def test_integrity_error_blocks(hass: HomeAssistant, tmp_path: Path) -> No
     assert err.value.detail == "locked"
 
 
+async def test_an_integrity_check_out_of_time_blocks_except_in_an_emergency(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    """Neither the full nor the quick check finished: no deletion on a guess, except the
+    emergency path (a full disk puts the database at risk anyway)."""
+    entry = await setup_entry(hass)
+    store = entry.runtime_data.store
+    store.data.integrity = None
+    db = tmp_path / "db.sqlite"
+    db.write_bytes(b"")
+    args = {
+        "path": db,
+        "store": store,
+        "db_size": 0,
+        "live_bytes": 0,
+        "delete_bytes": 0,
+        "disk_free": 1 << 40,
+        "backup": False,
+    }
+    with patch.object(safety, "integrity_check", return_value={"result": "timeout", "details": []}):
+        with pytest.raises(safety.SafetyError) as err:
+            await safety.async_run(hass, **args)
+        assert err.value.reason == "integrity_timeout"
+        store.data.integrity = None
+        result = await safety.async_run(hass, **args, emergency=True)
+    assert result["steps"][-1]["result"] == "timeout"
+
+
 async def test_server_space_is_not_checked_here(hass: HomeAssistant) -> None:
     """On MariaDB/PostgreSQL only what is written here counts against this disk."""
     await setup_entry(hass)
@@ -620,6 +674,61 @@ async def test_coordinator_passes_the_server_flag(hass: HomeAssistant) -> None:
                 skip_backup=True, delete_bytes=10**9, backup_needed=False
             )
         assert result["steps"][0]["server"] is True
+
+
+@pytest.mark.database_not_in_backup
+async def test_a_backup_without_the_database_stops_the_deletion(hass: HomeAssistant) -> None:
+    """A database server elsewhere is in no backup of Home Assistant.
+
+    Before, the chain reported a backup as protection although it held no
+    copy of the rows that were about to go.
+    """
+    await setup_entry(hass)
+    instance = SimpleNamespace(
+        dialect_name="postgresql", db_url="postgresql://u:p@db.example.org/ha"
+    )
+    with (
+        patch.object(database, "get_instance", return_value=instance),
+        patch.object(database, "is_hassio", return_value=True),
+    ):
+        assert database.in_backup(hass) is False
+        instance.db_url = "postgresql://u:p@localhost/ha"  # another container: not in the backup
+        assert database.in_backup(hass) is False
+        instance.dialect_name, instance.db_url = "mysql", "mysql://u:p@core-mariadb/ha"
+        assert database.in_backup(hass) is True
+        instance.dialect_name = "sqlite"
+        instance.db_url = f"sqlite:///{hass.config.config_dir}/home-assistant_v2.db"
+        assert database.in_backup(hass) is True
+        instance.db_url = "sqlite:////var/lib/ha/recorder.db"
+        assert database.in_backup(hass) is False
+    create = AsyncMock()
+    with (
+        patch.object(safety, "async_create_backup", create),
+        pytest.raises(safety.SafetyError) as err,
+    ):
+        await safety.async_run(
+            hass,
+            path=None,
+            store=MagicMock(),
+            db_size=0,
+            live_bytes=0,
+            delete_bytes=0,
+            disk_free=10**12,
+            backup=True,
+            in_backup=False,
+        )
+    assert err.value.reason == "backup_without_database"
+    create.assert_not_awaited()
+    # the plan the preview shows says so before
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    with (
+        patch.object(database, "in_backup", return_value=False),
+        patch.object(
+            safety, "async_plan", AsyncMock(return_value={"backup": {"action": "create"}})
+        ),
+    ):
+        plan = await coordinator.async_safety_plan(delete_bytes=10, undo=False)
+    assert plan["backup"] == {"action": "without_database"}
 
 
 async def test_a_database_add_on_counts_as_this_disk(hass: HomeAssistant) -> None:

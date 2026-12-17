@@ -11,7 +11,10 @@ const STATUS_ICONS = {
   info: "mdi:information-outline",
   unknown: "mdi:help-circle-outline",
 };
-const BACKUP_REASONS = ["backup_unavailable", "backup_no_location", "backup_failed", "backup_not_verified"];
+// a step that protects the rows failed: going ahead without it is the person's choice
+const BACKUP_REASONS = [
+  "backup_unavailable", "backup_no_location", "backup_failed", "backup_not_verified", "undo_failed", "backup_without_database",
+];
 // problems first: a warning between ten OK lines is easy to miss
 const STATUS_ORDER = { error: 0, warning: 1, info: 2, unknown: 3, ok: 4 };
 const NEEDS_LOOK = new Set(["error", "warning"]);
@@ -81,7 +84,7 @@ export const HealthSection = (Base) =>
       const t = this.t;
       const share = Math.round((p.share || 0) * 100);
       return html`<div class="progress-row">
-        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${share}>
+        <div class="progress" role="progressbar" aria-label=${t("db_analysis_running")} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${share}>
           <div style="width:${share}%"></div>
         </div>
         <span class="muted small">${t(`phase_${p.phase}`)} · ${share} %</span>
@@ -130,29 +133,36 @@ export const HealthSection = (Base) =>
       }
       if (safety.integrity !== "unsupported") items.push(html`<li>${t(`safety_integrity_${safety.integrity}`)}</li>`);
       const b = safety.backup;
-      items.push(html`<li class=${b.action === "unavailable" ? "bad" : ""}>${t(`safety_backup_${b.action}`, {
+      items.push(html`<li class=${b.action === "unavailable" || b.action === "without_database" || b.action === "stop_no_copy" ? "bad" : ""}>${t(`safety_backup_${b.action}`, {
         name: b.name || "",
         date: b.date ? dateTime(b.date, this.lang) : "",
         agents: (b.agents || []).map((a) => this._agentName(a)).join(", "),
         undo: bytes(space.undo || 0, this.lang),
-      })}${b.action === "undo" && b.fallback ? t("safety_backup_undo_fallback") : ""}</li>`);
-      return html`<h4>${t("safety_title")}</h4><ul class="safety">${items}</ul>`;
+      })}${b.action === "undo" ? t(b.fallback ? "safety_backup_undo_fallback" : "safety_backup_undo_stop") : ""}</li>`);
+      return html`<h3 class="sub">${t("safety_title")}</h3><ul class="safety">${items}</ul>`;
     }
 
     _handleBlocked(blocked, retry) {
       const t = this.t;
-      const backupProblem = BACKUP_REASONS.includes(blocked.reason);
+      // without a retry (rules), the dialog only explains why nothing happened
+      const backupProblem = !!retry && BACKUP_REASONS.includes(blocked.reason);
+      const nocopy = blocked.reason === "undo_failed" && blocked.detail === "purge";
       this._dialog = {
         title: t("blocked_title"),
-        body: html`<p>${t(`blocked_${blocked.reason}`, {
+        // outdated rows with no copy chosen: the designed stop, said as such
+        body: html`<p>${t(nocopy ? "blocked_undo_failed_purge" : `blocked_${blocked.reason}`, {
             detail: blocked.detail || "",
             need: bytes(Number(blocked.detail) || 0, this.lang),
           })}</p>
-          ${blocked.detail && blocked.reason !== "no_space" ? html`<p class="muted small"><code>${blocked.detail}</code></p>` : nothing}
-          ${backupProblem ? html`<p class="muted small">${t("blocked_without_backup_hint")}</p>` : nothing}`,
-        confirm: backupProblem ? t("continue_without_backup") : t("ok"),
-        danger: backupProblem,
-        action: backupProblem ? () => retry() : () => undefined,
+          ${blocked.detail && blocked.reason !== "no_space" && !nocopy
+            ? html`<details class="muted small"><summary>${t("tech_detail")}</summary><code>${blocked.detail}</code></details>`
+            : nothing}
+          ${backupProblem && !nocopy ? html`<p class="muted small">${t("blocked_without_backup_hint")}</p>` : nothing}`,
+        confirm: t("continue_without_backup"),
+        danger: true,
+        // nothing to choose: only OK
+        info: !backupProblem,
+        action: () => retry(),
       };
     }
 
@@ -174,19 +184,158 @@ export const HealthSection = (Base) =>
         <ha-icon icon=${STATUS_ICONS[check.status] || STATUS_ICONS.unknown}></ha-icon>
         <div class="txt">
           <div>${t(`check_${check.key}`)}</div>
-          <div class="muted small">${t(`check_${check.key}_${check.status}`, v)}</div>
+          <div class="muted small">${check.key === "statistics" && check.status === "warning" && !check.values?.count
+            ? t("stat_duplicates", { count: number(check.values?.duplicates || 0, this.lang) })
+            : t(`check_${check.key}_${check.status}`, v)}</div>
+          ${/* the statistics list can be long: its action stays at the top, by its summary */ ""}
+          ${check.key === "statistics" && extra !== nothing ? html`<div class="check-act">${extra}</div>` : nothing}
+          ${check.key === "statistics" ? this._statisticsDetail(check.values || {}) : nothing}
           ${check.key === "writers" && Array.isArray(check.values?.writers)
             ? html`<ul class="group-members writers">${check.values.writers.map(
                 (w) => html`<li><span>${this._rowById?.(w.entity_id)?.name || w.entity_id}
                   <span class="muted small">${w.before === null || w.before === undefined
                     ? t("writer_new", { now: number(w.per_day, this.lang) })
                     : t("writer_rate", { before: number(w.before, this.lang), now: number(w.per_day, this.lang) })}</span></span>
-                  <button class="btn" @click=${() => this._openDetail?.(w.entity_id)}>${t("writer_handle")}</button></li>`
+                  <button class="btn" aria-label=${t("action_for", { action: t("writer_handle"), what: this._rowById?.(w.entity_id)?.name || w.entity_id })}
+                    @click=${() => this._openDetail?.(w.entity_id)}>${t("writer_handle")}</button></li>`
               )}</ul>`
             : nothing}
         </div>
-        ${extra}
+        ${check.key === "statistics" ? nothing : extra}
       </div>`;
+    }
+
+    /** What the statistics check found, in plain words: per statistic, hours missing, hours twice. */
+    _statisticsDetail(values) {
+      const t = this.t;
+      const items = Array.isArray(values.items) ? values.items : [];
+      const gaps = values.gaps;
+      const span = gaps?.spans?.[0];
+      const lines = [];
+      if (values.count && values.duplicates)
+        lines.push(html`<p class="muted small">${t("stat_duplicates", { count: number(values.duplicates, this.lang) })}</p>`);
+      if (gaps?.hours && span)
+        lines.push(html`<p class="muted small stat-gaps">${t("stat_gaps", {
+          hours: number(gaps.hours, this.lang),
+          days: number(gaps.days || 30, this.lang),
+          start: dateTime(span.start, this.lang),
+          end: dateTime(span.end, this.lang),
+        })}</p>`);
+      if (!items.length && !lines.length) return nothing;
+      return html`${items.length
+        ? html`<ul class="group-members stat-issues">${items.map((item) => html`<li><span>${this._rowById?.(item.statistic_id)?.name || item.statistic_id}
+              <span class="muted small">${this._statIssueText(item)}${item.type === "no_state" && item.orphan ? ` ${t("move_orphan")}` : ""}</span></span>
+              ${item.type === "no_state" && item.orphan
+                ? html`<button class="btn" aria-label=${t("action_for", { action: t("stat_move"), what: item.statistic_id })}
+                    @click=${() => this._askMoveStatistic(item.statistic_id)}>${t("stat_move")}</button>`
+                : nothing}</li>`)}</ul>
+            ${values.more ? html`<p class="muted small">${t("stat_more", { count: number(values.more, this.lang) })}</p>` : nothing}`
+        : nothing}${lines}`;
+    }
+
+    // ------------------------------------------------------------ statistic to a successor
+
+    /** Pick the successor, see what happens, confirm: one dialog. */
+    async _askMoveStatistic(statisticId) {
+      const t = this.t;
+      let found;
+      try {
+        found = await this._ws("statistic_successors", { statistic_id: statisticId });
+      } catch (err) {
+        this._showToast(this._errorText(err));
+        return;
+      }
+      this._movePick = null;
+      this._movePreview = null;
+      const host = this;
+      this._dialog = {
+        title: t("move_title", { name: statisticId }),
+        body: () => this._moveBody(found),
+        confirm: t("move_confirm"),
+        get disabled() {
+          return !host._movePreview || !!host._movePreview.blocked || !!host._working;
+        },
+        action: () => this._moveStatistic(statisticId, host._movePick, host._movePreview),
+      };
+    }
+
+    _moveBody(found) {
+      const t = this.t;
+      const unit = found.unit || "–";
+      if (!found.items.length) return html`<p>${t("move_none", { unit })}</p>`;
+      return html`<p>${t("move_intro")}</p>
+        <fieldset class="move-pick">
+          <legend class="small">${t("move_pick", { unit })}</legend>
+          ${found.items.map((i) => html`<label>
+            <input type="radio" name="move-target" .checked=${this._movePick === i.entity_id}
+              @change=${() => this._pickMove(found.statistic_id, i.entity_id)} />
+            <span>${i.name} <span class="muted small">${i.entity_id}</span></span>
+          </label>`)}
+        </fieldset>
+        ${this._moveText(unit)}`;
+    }
+
+    async _pickMove(statisticId, target) {
+      this._movePick = target;
+      this._movePreview = null;
+      let preview;
+      try {
+        preview = await this._ws("move_statistic", { statistic_id: statisticId, target, dry_run: true });
+      } catch (err) {
+        preview = { blocked: "error", detail: this._errorText(err) };
+      }
+      // an answer for a sensor picked before the current one is dropped
+      if (this._movePick === target) this._movePreview = preview;
+    }
+
+    _moveText(unit) {
+      const t = this.t;
+      const p = this._movePreview;
+      if (!this._movePick) return nothing;
+      if (!p) return html`<p class="muted small">${t("move_checking")}</p>`;
+      const n = (v) => number(v, this.lang);
+      if (p.blocked) {
+        const key = `move_blocked_${p.blocked}`;
+        const text = t(key);
+        return html`<p class="warn-text small move-result">${text !== key ? text : p.detail || t("move_blocked", { reason: p.blocked })}</p>`;
+      }
+      return html`<p class="move-result">${p.mode === "rename"
+          ? t("move_rename", { hours: n(p.old.rows), target: p.target })
+          : t("move_merge", { old: n(p.old.rows), new: n(p.new.rows), target: p.target })}</p>
+        ${p.adjustment || p.continuity ? html`<p class="small">${t("move_adjust", { adj: n(p.adjustment || p.continuity?.sum || 0), unit })}</p>` : nothing}
+        ${p.energy ? html`<p class="small warn-text">${t("move_energy", { old: p.statistic_id })}</p>` : nothing}
+        <p class="muted small">${t("move_undo_note")}</p>`;
+    }
+
+    async _moveStatistic(statisticId, target, shown) {
+      const t = this.t;
+      this._working = "move_statistic";
+      try {
+        // what the preview showed: the backend refuses when the move would now do something else
+        const expect = shown ? { mode: shown.mode, adjustment: shown.adjustment || 0 } : undefined;
+        const res = await this._ws("move_statistic", { statistic_id: statisticId, target, expect });
+        if (res.blocked) {
+          const own = `move_blocked_${res.blocked}`;
+          const key = t(own) !== own ? own : `blocked_${res.blocked}`;
+          const vars = { need: bytes(Number(res.detail) || 0, this.lang), detail: res.detail || "" };
+          this._showToast(t(key, vars) !== key ? t(key, vars) : t("move_blocked", { reason: res.blocked }));
+        } else {
+          this._showToast(t("move_done", { target }));
+        }
+        await Promise.all([this._loadHealth(true), this._loadOverview()]);
+      } catch (err) {
+        this._showToast(this._errorText(err));
+      } finally {
+        this._working = null;
+      }
+    }
+
+    _statIssueText(item) {
+      const t = this.t;
+      const data = item.data || {};
+      const key = `stat_issue_${item.type}`;
+      const text = t(key, { from: data.metadata_unit ?? "–", to: data.state_unit ?? "–" });
+      return text === key ? item.type : text;
     }
 
     /** Checks with a problem first; the others behind one line that opens them. */
@@ -199,7 +348,7 @@ export const HealthSection = (Base) =>
       return html`${look.map((c) => this._checkRow(c, this._checkAction(c)))}
         <button class="linklike small checks-more" aria-expanded=${open ? "true" : "false"}
           @click=${() => (this._okOpen = open ? null : kind)}>
-          <span class="chev">${open ? "▾" : "▸"}</span>${this.t("checks_more", { n: rest.length })}</button>
+          <span class="chev" aria-hidden="true">${open ? "▾" : "▸"}</span>${this.t("checks_more", { n: rest.length })}</button>
         ${open ? rest.map((c) => this._checkRow(c, this._checkAction(c))) : nothing}`;
     }
 
@@ -214,6 +363,13 @@ export const HealthSection = (Base) =>
             await this.hass.callService("backup", "create_automatic", {});
             this._showToast(t("backup_now_started"));
           } catch (err) {
+            // Home Assistant's automatic backups have no location yet: its
+            // English message would leave a beginner stuck; its settings help
+            if (/backup agent/i.test(String(err?.message || ""))) {
+              this._showToast(t("backup_now_no_location"));
+              this._navigate("/config/backup/settings");
+              return;
+            }
             this._showToast(this._errorText(err));
           }
         },
@@ -274,12 +430,14 @@ export const HealthSection = (Base) =>
         return html`<button class="btn" ?disabled=${!!this._working} @click=${this._checkIntegrity}>${t("integrity_run")}</button>`;
       if (check.key === "emergency_kit" || check.key === "restore_test") {
         const done = check.status === "ok";
-        return html`<button class="btn" @click=${() => this._attest(check.key, !done)}>${t(done ? "attest_undo" : `attest_${check.key}`)}</button>`;
+        return html`<button class="btn" aria-label=${t("action_for", { action: t(done ? "attest_undo" : `attest_${check.key}`), what: t(`check_${check.key}`) })}
+          @click=${() => this._attest(check.key, !done)}>${t(done ? "attest_undo" : `attest_${check.key}`)}</button>`;
       }
       if (check.key === "writers" && check.status === "warning")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${this._ackWriters}>${t("writers_ack")}</button>`;
       if (check.key === "statistics" && check.status === "warning")
-        return html`<button class="btn" @click=${() => this._navigate("/developer-tools/statistics")}>${t("open")}</button>`;
+        return html`<button class="btn" aria-label=${t("action_for", { action: t("open"), what: t(`check_${check.key}`) })}
+          @click=${() => this._navigate("/developer-tools/statistics")}>${t("open")}</button>`;
       if (check.key === "growth" && check.status === "warning")
         return html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`;
       // the hint names a restart as the remedy

@@ -84,14 +84,15 @@ export function connectionLost(err) {
  * starting after a restart (its commands unknown, or its entry not loaded). */
 export function notReady(err) {
   const inner = err?.error ?? err;
-  return inner?.code === "unknown_command" || /not loaded/i.test(String(inner?.message || ""));
+  return inner?.code === "unknown_command" || /not[ _]loaded/i.test(String(inner?.message || ""));
 }
 
 /** Name a reference from something switched off (usage "inactive"). */
 export function inactiveName(t, hass, ref) {
   if (ref.type === "helper") return t("inactive_helper", { title: ref.title, domain: ref.domain });
-  const name = hass?.states?.[ref.id]?.attributes?.friendly_name || ref.id;
-  return t(`inactive_${ref.type}`, { name });
+  const name = hass?.states?.[ref.id]?.attributes?.friendly_name;
+  // without a name the id says what it is: "automation automation.x" would say it twice
+  return name ? t(`inactive_${ref.type}`, { name }) : ref.id;
 }
 
 /** The sentences of a text (the whole text where the browser cannot split it). */
@@ -99,3 +100,6 @@ export function sentences(text, lang) {
   if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return [text];
   return [...new Intl.Segmenter(lang, { granularity: "sentence" }).segment(text)].map((s) => s.segment);
 }
+
+// how many things changed for the restart: a setting counts once, not as its old and new value
+export const changeCount = (items) => new Set((items || []).map((item) => String(item).split("=")[0])).size;

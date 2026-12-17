@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 import json
 import logging
+import os
 from pathlib import Path
 import threading
 import time
@@ -194,7 +195,7 @@ SCHEMA_NEEDS: dict[str, tuple[str, ...]] = {
     "state_attributes": ("attributes_id", "shared_attrs"),
     "statistics": ("id", "metadata_id", "start_ts", "mean", "min", "max", "sum", "state"),
     "statistics_short_term": ("id", "metadata_id", "start_ts"),
-    "statistics_meta": ("id", "statistic_id", "source"),
+    "statistics_meta": ("id", "statistic_id", "source", "unit_of_measurement", "has_sum"),
     "events": ("event_id", "event_type_id", "data_id", "time_fired_ts"),
     "event_types": ("event_type_id", "event_type"),
     "event_data": ("data_id", "shared_data"),
@@ -256,6 +257,45 @@ def database_addon(hass: HomeAssistant) -> str | None:
     return host.replace("-", "_")
 
 
+def in_backup(hass: HomeAssistant) -> bool:
+    """Whether a backup of Home Assistant holds the recorder's data.
+
+    Home Assistant's backup holds an SQLite file inside the configuration
+    folder, and the MariaDB add-on when the backup includes it. A database
+    server elsewhere (also one in another container on this machine) and an
+    SQLite file outside the configuration folder are in no backup.
+    """
+    if _dialect(hass) == "sqlite":
+        path = sqlite_path(hass)
+        if path is None:
+            return True
+        config = Path(os.path.abspath(hass.config.config_dir))
+        return Path(os.path.abspath(path)).is_relative_to(config)
+    return database_addon(hass) is not None
+
+
+def _same_device(path: Path, config_dir: str) -> bool:
+    try:
+        return os.stat(path).st_dev == os.stat(config_dir).st_dev
+    except OSError:
+        return True  # not found yet: nothing to tell, the space check stays
+
+
+async def async_frees_here(hass: HomeAssistant) -> bool:
+    """Whether deleting rows frees room on the disk of the configuration folder.
+
+    Not for a database on another machine, nor for an SQLite file on another
+    disk of this one: the emergency path deletes without a backup only to
+    make room here.
+    """
+    if on_server(hass):
+        return False
+    path = sqlite_path(hass)
+    if path is None:
+        return True
+    return bool(await hass.async_add_executor_job(_same_device, path, hass.config.config_dir))
+
+
 def on_server(hass: HomeAssistant) -> bool:
     """A database on another machine: deletions need room there, not on this disk.
 
@@ -265,6 +305,11 @@ def on_server(hass: HomeAssistant) -> bool:
     if _dialect(hass) == "sqlite":
         return False
     return _db_host(hass) not in LOCAL_HOSTS and database_addon(hass) is None
+
+
+def purges_nightly(hass: HomeAssistant) -> bool:
+    """Whether the recorder deletes history beyond its retention every night."""
+    return bool(getattr(get_instance(hass), "auto_purge", True))
 
 
 def sqlite_path(hass: HomeAssistant) -> Path | None:
@@ -1068,12 +1113,21 @@ async def async_purge(hass: HomeAssistant) -> None:
     )
 
 
+# the recorder repacks only through its purge: with this many days to keep,
+# the purge before the repack finds nothing to delete
+REPACK_KEEP_DAYS = 36500
+
+
 async def async_repack(hass: HomeAssistant) -> None:
-    """Repack (VACUUM / OPTIMIZE) without deleting anything extra."""
+    """Repack (VACUUM / OPTIMIZE) without deleting anything.
+
+    Not with the recorder's own retention: with the nightly cleanup off,
+    history older than it would go with the repack, without a backup.
+    """
     await hass.services.async_call(
         "recorder",
         "purge",
-        {"keep_days": get_instance(hass).keep_days, "repack": True},
+        {"keep_days": REPACK_KEEP_DAYS, "repack": True},
         blocking=True,
     )
 
@@ -1090,8 +1144,12 @@ def delete_events_chunk(
     limit: int,
     purged_data: set[int] | None = None,
     max_id: int | None = None,
+    before: float | None = None,
 ) -> int:
     """Delete up to ``limit`` events of the given types and the event data only they used.
+
+    With ``before`` only events fired before that timestamp go (retention
+    per event type).
 
     Only the data rows of the deleted events are checked, so a chunk stays
     small on a large table. Deleted data ids go to ``purged_data``: the
@@ -1114,6 +1172,9 @@ def delete_events_chunk(
     params: dict[str, Any] = {"types": type_ids, "n": limit}
     if max_id is not None:
         params["max"] = max_id
+    if before is not None:
+        bound += " AND time_fired_ts < :before"
+        params["before"] = before
     rows = session.execute(
         text(
             f"SELECT event_id, data_id FROM events WHERE event_type_id IN :types{bound} LIMIT :n"  # noqa: S608
@@ -1150,7 +1211,8 @@ def delete_events_chunk(
         )
         if purged_data is not None:
             purged_data.update(loose)
-    return len(ids) + len(loose)
+    # the events alone: the data rows that went with them are not events
+    return len(ids)
 
 
 def evict_event_data(instance: Any, data_ids: set[int]) -> None:
@@ -1171,6 +1233,7 @@ async def async_delete_events(
     *,
     chunk: int = EVENT_DELETE_CHUNK,
     max_id: int | None = None,
+    before: float | None = None,
 ) -> int:
     """Delete recorded events of these types in chunks on the recorder thread.
 
@@ -1190,7 +1253,7 @@ async def async_delete_events(
         def job(instance: Any, out: list[int] = counted) -> None:
             purged: set[int] = set()
             with session_scope(session=instance.get_session()) as session:
-                out.append(delete_events_chunk(session, types, chunk, purged, max_id))
+                out.append(delete_events_chunk(session, types, chunk, purged, max_id, before))
             evict_event_data(instance, purged)
 
         if not await async_run_on_recorder(hass, job):  # pragma: no cover
@@ -1200,6 +1263,26 @@ async def async_delete_events(
         if done == 0:
             return total
         await asyncio.sleep(0)
+
+
+async def async_count_events(hass: HomeAssistant, event_type: str, before: float) -> int:
+    """Rows of one event type fired before a timestamp."""
+
+    def job(session: Session) -> int:
+        return int(
+            session.execute(
+                text(
+                    "SELECT COUNT(*) FROM events e JOIN event_types t "
+                    "ON t.event_type_id = e.event_type_id "
+                    "WHERE t.event_type = :type AND e.time_fired_ts < :before"
+                ),
+                {"type": event_type, "before": before},
+            ).scalar()
+            or 0
+        )
+
+    result: int = await async_read(hass, job)
+    return result
 
 
 async def async_max_event_id(hass: HomeAssistant) -> int:
@@ -1303,29 +1386,34 @@ async def async_clear_statistics(hass: HomeAssistant, statistic_ids: list[str]) 
 async def async_wait_idle(hass: HomeAssistant, timeout: float = 900) -> bool:
     """Wait until queued recorder work (purges re-queue themselves) is done.
 
-    Recorder services only enqueue tasks. We enqueue a synchronize marker
-    behind them and repeat until the queue is drained. Returns False on timeout.
+    Recorder services only enqueue tasks. A probe runs on the recorder thread
+    and reads the queue there: a purge batch that re-queued itself sits behind
+    the probe and is counted. Read from the event loop afterwards, the
+    recorder may already have taken that batch out of the queue and be running
+    it, and the queue would look empty while the purge goes on. Returns False
+    on timeout.
     """
-    instance = get_instance(hass)
-    try:
-        from homeassistant.components.recorder.tasks import (  # noqa: PLC0415
-            SynchronizeTask,
-        )
-    except ImportError:  # pragma: no cover - recorder internals changed
-        await asyncio.sleep(5)
-        return True
-
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     idle_rounds = 0
+    seen: dict[str, int] = {}
+
+    def probe(rec: Any) -> None:
+        seen["backlog"] = int(rec.backlog)
+
     while loop.time() < deadline:
-        future: asyncio.Future[None] = loop.create_future()
-        instance.queue_task(SynchronizeTask(future))
+        seen.clear()
+
         try:
-            await asyncio.wait_for(future, max(deadline - loop.time(), 1))
+            ran = await asyncio.wait_for(
+                async_run_on_recorder(hass, probe), max(deadline - loop.time(), 1)
+            )
         except TimeoutError:
             return False
-        if instance.backlog == 0:
+        if not ran:  # pragma: no cover - recorder internals changed
+            await asyncio.sleep(5)
+            return True
+        if seen.get("backlog", 0) == 0:
             idle_rounds += 1
             if idle_rounds >= 2:
                 return True

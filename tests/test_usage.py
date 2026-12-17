@@ -582,3 +582,30 @@ async def test_disabled_entities_still_used_are_listed(prepared_hass: HomeAssist
     assert "sensor.unnamed_off" not in rows
     assert answer["disabled_used"] == 1
     assert all(not r["disabled"] for e, r in rows.items() if e != named.entity_id)
+
+
+async def test_yaml_dashboards_count_as_use(hass: HomeAssistant) -> None:
+    """A dashboard in YAML mode is read like one stored by the UI."""
+    (Path(hass.config.config_dir) / "wall.yaml").write_text(
+        "title: Wall\nviews:\n  - cards:\n"
+        "      - type: history-graph\n        hours_to_show: 96\n"
+        "        entities: [sensor.hall]\n"
+    )
+    assert await async_setup_component(
+        hass,
+        "lovelace",
+        {
+            "lovelace": {
+                "dashboards": {
+                    "wall-yaml": {
+                        "mode": "yaml",
+                        "filename": "wall.yaml",
+                        "title": "Wall",
+                        "icon": "mdi:wall",
+                    }
+                }
+            }
+        },
+    )
+    result = await usage.async_collect(hass, ["sensor.hall"])
+    assert result["sensor.hall"].min_days == 4

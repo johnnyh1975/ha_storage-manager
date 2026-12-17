@@ -18,8 +18,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.storage_manager import database as database_mod
-from custom_components.storage_manager import health, safety_service
-from custom_components.storage_manager import health as health_mod
+from custom_components.storage_manager import health, safety_service, statistics_check
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
@@ -77,6 +76,18 @@ def _info(**kwargs: Any) -> dict[str, Any]:
     return base
 
 
+def test_growth_reads_fresh_samples() -> None:
+    """SQLite stores fresh samples with a fourth element: growth is measured from them."""
+    fresh = [[NOW - d * DAY, 1, 100 + (40 - d) * 50, 1.0] for d in range(40, -1, -1)]
+    trend = health.growth(fresh, NOW)
+    assert trend is not None
+    assert trend["recent_bytes"] == 350
+    # fresh samples of only two days next to older ones: the older kind until a week is covered
+    older = [[NOW - d * DAY, 1, 1000 + (40 - d) * 10] for d in range(40, 2, -1)]
+    mixed = [*older, [NOW - DAY, 1, 5, 1.0], [NOW, 1, 6, 1.0]]
+    assert health.growth(mixed, NOW)["recent_bytes"] == 40
+
+
 def test_growth_trend() -> None:
     """Recent growth is compared with the four weeks before."""
     assert health.growth([], NOW) is None
@@ -102,7 +113,7 @@ def test_database_checks() -> None:
             wal_bytes=1200 * MB,
             samples=samples,
             integrity={"result": "corrupt", "details": ["page 4"], "at": NOW},
-            statistics_issues={"units_changed": 2},
+            statistics_issues={"types": {"units_changed": 2}, "items": [], "gaps": None},
             now=NOW,
         )
     )
@@ -170,20 +181,20 @@ def test_database_checks() -> None:
     assert "integrity" not in mariadb and "wal" not in mariadb
 
 
-async def test_statistics_issues(hass: HomeAssistant) -> None:
-    """Home Assistant's own statistics validation is counted by type."""
-    await setup_entry(hass)
-    issue = SimpleNamespace(type="units_changed")
-    with patch(
-        "homeassistant.components.recorder.statistics.validate_statistics",
-        return_value={"sensor.a": [issue, issue], "sensor.b": [SimpleNamespace(type="x")]},
-    ):
-        assert await health.async_statistics_issues(hass) == {"units_changed": 2, "x": 1}
-    with patch(
-        "homeassistant.components.recorder.statistics.validate_statistics",
-        side_effect=RuntimeError("changed"),
-    ):
-        assert await health.async_statistics_issues(hass) is None
+def test_statistics_check_row() -> None:
+    """Reported problems or duplicate hours need a look; hours without statistics inform."""
+    gaps = {"hours": 5, "spans": [{"start": 0, "end": 18000, "hours": 5}], "days": 30}
+    row = health.statistics_check_row({"types": {}, "items": [], "gaps": gaps, "duplicates": 0})
+    assert row["status"] == health.INFO
+    assert row["values"]["gaps"] == gaps
+    twice = health.statistics_check_row({"types": {}, "gaps": None, "duplicates": 3})
+    assert twice["status"] == health.WARNING
+    assert twice["values"]["duplicates"] == 3
+    item = {"statistic_id": "sensor.a", "type": "units_changed", "data": {}}
+    found = health.statistics_check_row({"types": {"units_changed": 1}, "items": [item], "more": 2})
+    assert found["status"] == health.WARNING
+    assert found["values"]["items"] == [item] and found["values"]["more"] == 2
+    assert health.statistics_check_row({"types": {}})["status"] == health.OK
 
 
 def test_backup_checks_healthy() -> None:
@@ -390,7 +401,7 @@ async def test_health_ws_and_attestations(
     (tmp_path / "home-assistant_v2.db-wal").write_bytes(b"y" * 5)
     with (
         patch.object(database_mod, "sqlite_path", return_value=db),
-        patch.object(health_mod, "async_statistics_issues", AsyncMock(return_value={})),
+        patch.object(statistics_check, "async_report", AsyncMock(return_value={})),
     ):
         await client.send_json({"id": 1, "type": f"{DOMAIN}/health", "force": True})
         msg = await client.receive_json()
@@ -416,3 +427,18 @@ async def test_health_ws_and_attestations(
 
     assert safety_service._wal_size(None) is None
     assert safety_service._wal_size(tmp_path / "missing.db") == 0
+
+
+async def test_a_failed_health_check_is_tried_again_at_once(hass: HomeAssistant) -> None:
+    """One failure no longer breaks the health view for ten minutes."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    with (
+        patch.object(
+            coordinator.safety, "_async_build_health", AsyncMock(side_effect=RuntimeError("x"))
+        ),
+        pytest.raises(HomeAssistantError, match="health_unavailable"),
+    ):
+        await coordinator.async_health()
+    healthy = {"database": {}, "backups": {}}
+    with patch.object(coordinator.safety, "_async_build_health", AsyncMock(return_value=healthy)):
+        assert await coordinator.async_health() == healthy

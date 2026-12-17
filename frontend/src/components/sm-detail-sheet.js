@@ -12,7 +12,7 @@
 // go through the panel's methods.
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
-import { bytes, number, percent, relativeTime, dateTime } from "../format.js";
+import { bytes, number, percent, relativeTime, dateTime, hourClock } from "../format.js";
 import { rate, inactiveName } from "../util.js";
 import { TIER_DAYS } from "../database-section.js";
 import { LightElement } from "./light-element.js";
@@ -39,16 +39,16 @@ export class SmDetailSheet extends LightElement {
       ? html`<div class="center"><span class="spinner"></span></div>`
       : this._detailBody(d, row);
     return html`<div class="scrim sheet-scrim" @click=${(e) => e.target === e.currentTarget && close()}>
-      <aside class="sheet" role="dialog" aria-modal="true" aria-label=${row?.name || d.entity_id}>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label=${row?.name || d.entity_id}>
         <div class="sheet-head">
           <div>
-            <h3>${row?.name || d.entity_id}</h3>
+            <h2>${row?.name || d.entity_id}</h2>
             <div class="muted small">${d.entity_id}</div>
           </div>
-          <button class="icon-btn" aria-label=${t("cancel")} @click=${close}>✕</button>
+          <button class="icon-btn" aria-label=${t("run_close")} @click=${close}>✕</button>
         </div>
         ${body}
-      </aside>
+      </div>
     </div>`;
   }
 
@@ -63,12 +63,12 @@ export class SmDetailSheet extends LightElement {
     const total = hourly.reduce((a, v) => a + v, 0);
     if (!total) return nothing;
     const max = Math.max(...hourly, 1);
-    const label = (h) => `${String(h).padStart(2, "0")}:00`;
+    const label = (h) => hourClock(h, this.lang);
     const busiest = d.busiest_hour;
     const summary = busiest != null
       ? t("detail_busiest", { from: label(busiest), to: label((busiest + 1) % 24), share: percent(d.busiest_share, this.lang) })
       : t(d.busiest_none === "few_rows" ? "detail_busiest_few" : "detail_busiest_none");
-    return html`<h4>${t("detail_hours", { n: d.days })} <span class="tag live" title=${t("detail_live_hint")}>${t("detail_live")}</span></h4>
+    return html`<h3>${t("detail_hours", { n: d.days })} <span class="tag live" title=${t("detail_live_hint")}>${t("detail_live")}</span></h3>
       <div class="spark hours" role="img" aria-label=${`${t("detail_hours", { n: d.days })}. ${summary}`}>
         ${hourly.map((v, h) => html`<div title=${`${label(h)}: ${number(v, this.lang)}`}
           style="height:${Math.max((v / max) * 100, v ? 3 : 0)}%" class=${h === busiest ? "today" : ""}></div>`)}
@@ -96,7 +96,7 @@ export class SmDetailSheet extends LightElement {
         ? t("detail_from_analysis", { when: relativeTime(d.analysis_at, t, this.lang) })
         : t("detail_no_analysis")} ${t("detail_live_hint")}</p>
 
-      <h4>${t("detail_daily", { n: d.days })} <span class="tag live" title=${t("detail_live_hint")}>${t("detail_live")}</span></h4>
+      <h3>${t("detail_daily", { n: d.days })} <span class="tag live" title=${t("detail_live_hint")}>${t("detail_live")}</span></h3>
       <div class="spark" role="img" aria-label=${t("detail_daily", { n: d.days })}>
         ${d.daily.map((v, i) => html`<div title=${`${number(v, this.lang)}`} style="height:${Math.max((v / maxDay) * 100, v ? 3 : 0)}%"
           class=${i === d.daily.length - 1 ? "today" : ""}></div>`)}
@@ -110,7 +110,7 @@ export class SmDetailSheet extends LightElement {
           })}</p>`
         : nothing}
       ${(d.drivers || []).length
-        ? html`<h4>${t("detail_drivers")} <span class="tag live" title=${t("detail_live_hint")}>${t("detail_live")}</span></h4>
+        ? html`<h3>${t("detail_drivers")} <span class="tag live" title=${t("detail_live_hint")}>${t("detail_live")}</span></h3>
             ${d.drivers.map(
               (a) => html`<div class="attr"><code>${a.name}</code>
                 ${a.driver ? html`<span class="tag warn">${t("detail_driver")}</span>` : nothing}
@@ -124,14 +124,14 @@ export class SmDetailSheet extends LightElement {
             <p class="muted small">${t("detail_drivers_hint")}</p>`
         : nothing}
       ${d.attributes.length
-        ? html`<h4>${t("detail_attributes", { n: number(d.attribute_variants, this.lang) })} <span class="tag live" title=${t("detail_live_hint")}>${t("detail_live")}</span></h4>
+        ? html`<h3>${t("detail_attributes", { n: number(d.attribute_variants, this.lang) })} <span class="tag live" title=${t("detail_live_hint")}>${t("detail_live")}</span></h3>
             ${d.attributes.map(
               (a) => html`<div class="attr"><code>${a.name}</code><span class="spacer"></span><span class="muted small">${bytes(a.bytes, this.lang)}</span></div>`
             )}
             <p class="muted small">${t("detail_attributes_hint")}</p>`
         : nothing}
 
-      <h4>${t("detail_usage")}</h4>
+      <h3>${t("detail_usage")}</h3>
       <ul class="usage">
         ${autoNames.length ? html`<li>${t("detail_automations")}: ${autoNames.join(", ")}</li>` : nothing}
         ${scriptNames.length ? html`<li>${t("detail_scripts")}: ${scriptNames.join(", ")}</li>` : nothing}
@@ -171,7 +171,7 @@ export class SmDetailSheet extends LightElement {
 
       ${this._renderTemplate(d, advice)}
 
-      <h4>${t("col_retention")}</h4>
+      <h3>${t("col_retention")}</h3>
       ${row ? this.host._tierSelect(row, (v) => this.host._setValue([row], v)) : nothing}
       <p class="small">${t(`impact_${value}`, { days: TIER_DAYS[value] ?? d.keep_days })}</p>
       ${this._renderInspector(d.entity_id)}
@@ -202,7 +202,7 @@ export class SmDetailSheet extends LightElement {
     const kinds = hasStats ? ["states", "statistics", "statistics_short_term"] : ["states"];
     const val = (v) => (v == null ? "–" : typeof v === "number" ? number(Math.round(v * 1000) / 1000, this.lang) : v);
     return html`<details class="inspector" @toggle=${(e) => { if (e.target.open && !r) this._loadRaw(entityId, "states"); }}>
-      <summary><h4>${t("raw_title")}</h4></summary>
+      <summary><h3>${t("raw_title")}</h3></summary>
       <p class="muted small" style="margin-top:0">${t("raw_hint")}</p>
       ${kinds.length > 1
         ? html`<div class="segmented" role="tablist">${kinds.map(
@@ -222,7 +222,7 @@ export class SmDetailSheet extends LightElement {
                       : nothing}
                   </div>`
                 )}</div>`
-              : html`<div class="table-scroll"><table class="raw-table"><thead><tr><th>${t("raw_start")}</th><th class="num">mean</th><th class="num">min</th><th class="num">max</th><th class="num">state</th><th class="num">sum</th></tr></thead>
+              : html`<div class="table-scroll"><table class="raw-table"><thead><tr><th>${t("raw_start")}</th><th class="num">${t("raw_mean")}</th><th class="num">${t("raw_min")}</th><th class="num">${t("raw_max")}</th><th class="num">${t("raw_state")}</th><th class="num">${t("raw_sum")}</th></tr></thead>
                   <tbody>${r.rows.map((x) => html`<tr><td>${dateTime(x.ts, this.lang)}</td><td class="num">${val(x.mean)}</td><td class="num">${val(x.min)}</td><td class="num">${val(x.max)}</td><td class="num">${val(x.state)}</td><td class="num">${val(x.sum)}</td></tr>`)}</tbody></table></div>`}
             ${r.loading ? html`<div class="center"><span class="spinner"></span></div>` : nothing}
             ${r.next && !r.loading ? html`<button class="btn" @click=${() => this._loadRaw(entityId, r.kind, true)}>${t("raw_more")}</button>` : nothing}`
@@ -262,7 +262,7 @@ export class SmDetailSheet extends LightElement {
       this.host._tpl = { ...tpl, attrs, result: undefined };
     };
     const r = tpl.result;
-    return html`<h4>${t("tpl_title")}</h4>
+    return html`<h3>${t("tpl_title")}</h3>
       <p class="small" style="margin-top:0">${t("tpl_hint")}</p>
       ${names.length
         ? html`<details class="tpl-attrs"><summary class="small">${t("tpl_attrs", { n: tpl.attrs.size })}</summary>
@@ -298,7 +298,7 @@ export class SmDetailSheet extends LightElement {
 
   _renderLeanSetUp(entityId, setUp) {
     const t = this.t;
-    return html`<h4>${t("tpl_title")}</h4>
+    return html`<h3>${t("tpl_title")}</h3>
       <div class="tpl-out">
         <p class="small" style="margin-top:0">${t("tpl_set_up", { date: dateTime(setUp.created, this.lang), ids: setUp.entity_ids.join(", ") })}</p>
         <p class="small muted">${t("tpl_set_up_hint")}</p>

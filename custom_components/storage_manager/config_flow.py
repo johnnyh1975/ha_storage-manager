@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -30,6 +31,7 @@ from .const import (
     CONF_KEEP_WEEKLY,
     CONF_LOW_SPACE_PERCENT,
     CONF_NIGHTLY_RUN,
+    CONF_NIGHTLY_THINNING,
     CONF_REQUIRE_OFFSITE,
     CONF_TARGETED_BACKUP,
     CONF_UPDATE_INTERVAL,
@@ -90,10 +92,20 @@ def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _thinning_after_save(before: Mapping[str, Any], chosen: Mapping[str, Any]) -> bool:
+    """The nightly thinning after the options were saved."""
+    was_on = bool(before.get(CONF_BACKUP_ROTATION))
+    if chosen.get(CONF_BACKUP_ROTATION) and not was_on:
+        return True  # switched on now, with the text that says what it does
+    return bool(before.get(CONF_NIGHTLY_THINNING, True))
+
+
 class StorageManagerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Single-instance config flow."""
 
     VERSION = 1
+    # 2: the rotation also thins out every night (see async_migrate_entry)
+    MINOR_VERSION = 2
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Confirm setup."""
@@ -132,7 +144,19 @@ class StorageManagerOptionsFlow(OptionsFlow):
                     await self.hass.async_add_executor_job(explorer.resolve, f) for f in folders
                 ]
                 return self.async_create_entry(
-                    data=_clean({**user_input, CONF_EXTRA_FOLDERS: sorted(set(resolved))})
+                    data=_clean(
+                        {
+                            **user_input,
+                            CONF_EXTRA_FOLDERS: sorted(set(resolved)),
+                            # switching the rotation on here, where the options say it
+                            # thins out every night, is the yes; any other save keeps
+                            # what was (after an update from 1.x: waiting for the yes
+                            # in the repair issue)
+                            CONF_NIGHTLY_THINNING: _thinning_after_save(
+                                self.config_entry.options, user_input
+                            ),
+                        }
+                    )
                 )
         return self.async_show_form(
             step_id="init",

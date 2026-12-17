@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import switched_off
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.store import ManagerData
@@ -332,10 +333,16 @@ async def test_energy_left_over_listed_once(hass: HomeAssistant) -> None:
         "sensor", "gone_platform", "b", suggested_object_id="b_gone"
     ).entity_id
     for entity_id in (energy, other):
-        hass.states.async_set(entity_id, "unavailable", {"restored": True})
+        # placeholders for ten days: gone, not only late
+        hass.states.async_set(
+            entity_id, "unavailable", {"restored": True}, timestamp=time.time() - 10 * 86400
+        )
     coordinator.setup_at = time.time() - 2 * 3600
     mock_usage = AsyncMock(side_effect=lambda w: usage)
-    with patch.object(coordinator, "async_usage", mock_usage):
+    with (
+        patch.object(coordinator, "async_usage", mock_usage),
+        patch.object(database_mod, "async_last_values", AsyncMock(return_value={})),
+    ):
         # energy not set up: Switched off cannot tell, so Dead entities lists it
         dead = {i["entity_id"] for i in (await coordinator.async_dead_entities())["items"]}
         assert {energy, other} <= dead

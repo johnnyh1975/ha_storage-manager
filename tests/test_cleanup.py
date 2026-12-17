@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 import time
@@ -13,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance
@@ -238,6 +239,51 @@ async def test_clean_specific_orphans(hass: HomeAssistant) -> None:
     coordinator.adjust_analysis({0: ["x"]})
 
 
+async def test_a_purge_that_outlasts_the_wait_is_reported(hass: HomeAssistant) -> None:
+    """Rows still there after the wait: the result says so instead of looking done."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.store.data.analysis = _analysis({"sensor.gone": _info(5, 500)})
+    with (
+        patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=7)),
+    ):
+        result = await coordinator.async_clean(["orphans"], entity_ids=["sensor.gone"])
+    assert "purge still running: 7 rows left" in result["errors"]
+
+
+async def test_deleted_entities_wait_for_the_start_and_keep_what_energy_shows(
+    hass: HomeAssistant,
+) -> None:
+    """While integrations load their entities look deleted; the Energy dashboard keeps its statistics.
+
+    Before, a sensor that had not loaded yet was offered as deleted, and its
+    statistic went although the Energy dashboard still showed it.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    stats = {
+        "sensor.meter": {"source": "recorder", "rows": 9, "est_bytes": 900},
+        "sensor.gone": {"source": "recorder", "rows": 9, "est_bytes": 100},
+    }
+    coordinator.store.data.analysis = {
+        **_analysis({"sensor.gone": _info(5, 500)}),
+        "statistics": stats,
+    }
+    hass.set_state(CoreState.starting)
+    try:
+        with pytest.raises(HomeAssistantError, match="orphans_not_ready"):
+            await coordinator.async_preview(["orphans"])
+        with pytest.raises(HomeAssistantError, match="orphans_not_ready"):
+            await coordinator.async_clean(["statistics"])
+    finally:
+        hass.set_state(CoreState.running)
+    used = {"sensor.meter": EntityUsage(energy=True)}
+    with patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=used)):
+        preview = await coordinator.async_preview(["statistics"])
+    assert preview["statistics"]["items"] == ["sensor.gone"]
+
+
 async def test_obsolete_and_purge(hass: HomeAssistant) -> None:
     """The analysis counts outdated rows; the purge target clears them."""
     entry = await setup_entry(hass)
@@ -279,7 +325,8 @@ async def test_delete_events(hass: HomeAssistant, hass_ws_client) -> None:
     assert await database.async_delete_events(hass, ["state_changed"]) == 0
     assert await database.async_delete_events(hass, ["no_such_type"]) == 0
     deleted = await database.async_delete_events(hass, ["noisy_event"], chunk=3)
-    assert deleted >= 7
+    # the events alone: their data rows are not counted as events
+    assert deleted == 7
     assert await instance.async_add_executor_job(_event_rows, hass, "noisy_event") == 0
     assert await instance.async_add_executor_job(_event_rows, hass, "kept_event") == 1
 
@@ -613,6 +660,88 @@ def test_targets() -> None:
     assert chosen(["b", "a"], ["a"]) == ["a"]
     assert needs_backup([Target.PURGE]) is False
     assert needs_backup(["purge", "orphans"]) is True
+    # an empty list names nothing (before: everything, for direct callers)
+    assert chosen([], ["a"]) == []
+    # with the nightly purge off, outdated rows would stay: they get a backup
+    assert needs_backup([Target.PURGE], purges_nightly=False) is True
+
+
+async def test_outdated_rows_kept_by_a_switched_off_purge_get_a_backup(
+    hass: HomeAssistant,
+) -> None:
+    """Clean up now with the nightly cleanup off: a full backup comes first.
+
+    Before, the rows the person kept on purpose went without any copy.
+    """
+    entry = await setup_entry(hass, {"backup_before_delete": True})
+    coordinator = entry.runtime_data
+    # the run itself asks the safety chain for the backup, not only the preview
+    chain = AsyncMock(side_effect=safety.SafetyError("no_space"))
+    for nightly, needed in ((False, True), (True, False)):
+        with (
+            patch.object(database_mod, "purges_nightly", return_value=nightly),
+            patch.object(coordinator, "async_safety", chain),
+        ):
+            preview = await coordinator.async_preview(["purge"])
+            result = await coordinator.async_clean(["purge"])
+        assert (preview["safety"]["backup"]["action"] != "not_needed") is needed
+        assert result["blocked"]["reason"] == "no_space"
+        assert chain.await_args.kwargs["backup_needed"] is needed
+
+
+async def test_outdated_rows_that_cannot_be_saved_stop_without_a_full_backup(
+    hass: HomeAssistant,
+) -> None:
+    """Outdated rows never go into an undo file. With the nightly purge off they
+    need a copy; with "Back up before deleting" off there is none: stop, as when
+    an undo file fails (before, they went without any copy, the rest too)."""
+    entry = await setup_entry(hass)  # backup before deleting: off
+    coordinator = entry.runtime_data
+    purge = AsyncMock(return_value=0)
+    with (
+        patch.object(database_mod, "purges_nightly", return_value=False),
+        patch.object(database_mod, "async_purge", purge),
+    ):
+        # the preview says so before: the run stops and asks; no Undo is promised
+        preview = await coordinator.async_preview(["purge"])
+        assert preview["safety"]["backup"] == {"action": "stop_no_copy"}
+        mixed = await coordinator.async_preview(["orphans", "purge"])
+        assert mixed["safety"]["backup"] == {"action": "stop_no_copy"}
+    # with the nightly purge on, the other steps keep their Undo, also in the preview
+    with patch.object(database_mod, "purges_nightly", return_value=True):
+        mixed = await coordinator.async_preview(["orphans", "purge"])
+    assert mixed["safety"]["backup"]["action"] == "undo"
+    with (
+        patch.object(database_mod, "purges_nightly", return_value=False),
+        patch.object(database_mod, "async_purge", purge),
+    ):
+        result = await coordinator.async_clean(["orphans", "purge"])
+        assert result["blocked"] == {"reason": "undo_failed", "detail": "purge"}
+        purge.assert_not_awaited()
+        # "continue without a backup" is the person's choice
+        chain = AsyncMock(side_effect=safety.SafetyError("no_space"))
+        with patch.object(coordinator, "async_safety", chain):
+            again = await coordinator.async_clean(["orphans", "purge"], skip_backup=True)
+        assert again["blocked"]["reason"] == "no_space"
+
+
+async def test_outdated_rows_go_without_a_copy_when_targeted_backup_is_off(
+    hass: HomeAssistant,
+) -> None:
+    """With no copy of any kind chosen, the preview does not promise a stop:
+    the run deletes, and the preview says no backup is made."""
+    entry = await setup_entry(hass, {"targeted_backup": False})
+    coordinator = entry.runtime_data
+    purge = AsyncMock(return_value=0)
+    with (
+        patch.object(database_mod, "purges_nightly", return_value=False),
+        patch.object(database_mod, "async_purge", purge),
+    ):
+        preview = await coordinator.async_preview(["purge"])
+        assert preview["safety"]["backup"]["action"] == "disabled"
+        result = await coordinator.async_clean(["purge"])
+    assert result["blocked"] is None
+    purge.assert_awaited()
 
 
 async def test_events_written_during_the_cleanup_stay(hass: HomeAssistant) -> None:
@@ -671,9 +800,139 @@ async def test_failed_cleanup_keeps_history_and_undo(hass: HomeAssistant) -> Non
     assert coordinator.busy is None
 
 
+async def test_a_cleanup_cut_short_keeps_its_undo(hass: HomeAssistant) -> None:
+    """Running note and history carry the Undo when a cleanup does not end normally.
+
+    Before, the running note had only the targets (an "interrupted" entry
+    after a crash had no Undo), and a cancellation (Home Assistant stopping)
+    cleared the note without writing any entry: the rows were gone and the
+    panel never offered the Undo file that held them.
+    """
+    entry = await setup_entry(hass, {"backup_before_delete": True})
+    coordinator = entry.runtime_data
+    await _noisy(hass, 3)
+    await coordinator.async_run_analysis()
+    coordinator.store.data.filters = {"event_types": ["noisy_event"]}
+    entered = asyncio.Event()
+    notes: list[dict] = []
+
+    async def hang(*_args, **_kwargs) -> None:
+        notes.append(dict(coordinator.store.data.running or {}))
+        entered.set()
+        await asyncio.Event().wait()  # until cancelled
+
+    with patch.object(cleanup.CleanupService, "_clean_events", hang):
+        task = asyncio.ensure_future(
+            coordinator.async_clean(["events"], event_types=["noisy_event"])
+        )
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    undo_id = notes[0]["details"]["undo"]["id"]
+    last = coordinator.store.data.history[-1]
+    assert last["action"] == "cleanup"
+    assert last["details"]["failed"] == "CancelledError"
+    assert last["details"]["undo"]["id"] == undo_id
+    assert coordinator.store.data.undo_meta[undo_id] is last
+    assert coordinator.store.data.running is None
+
+
+async def test_what_was_disabled_or_switched_off_is_in_the_entry_at_once(
+    hass: HomeAssistant,
+) -> None:
+    """Cut short after disabling: the entry names them, so Undo enables them again.
+
+    Before, "dead" and "statistics_off" were written only after the step ended.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    service = coordinator.cleanup
+    sel = cleanup.Selection()
+    sel.dead = [{"entity_id": "sensor.dead_a", "bytes": 10}]
+    sel.unused = [{"statistic_id": "sensor.rssi", "kind": "noise", "bytes": 5}]
+    deleted: dict = {}
+    reached = asyncio.Event()
+
+    async def hang(*_args, **_kwargs) -> None:
+        reached.set()  # the deletion itself began: cut short there, not in the flush before
+        await asyncio.Event().wait()
+
+    with (
+        patch.object(coordinator, "disable_entities"),
+        patch.object(database, "async_purge_entities", hang),
+        patch.object(database, "async_clear_statistics", hang),
+        patch.object(coordinator, "async_sync_package", AsyncMock(return_value=True)),
+    ):
+        for step in (
+            service._clean_dead(sel, {}, deleted),
+            service._clean_unused_statistics(sel, {}, deleted, []),
+        ):  # noqa: SLF001
+            reached.clear()
+            task = asyncio.ensure_future(step)
+            try:
+                await asyncio.wait_for(reached.wait(), 10)
+            finally:
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+    assert deleted["dead"] == ["sensor.dead_a"]
+    assert deleted["statistics_off"] == ["sensor.rssi"]
+
+
+async def test_a_cleanup_cut_short_after_disabling_logs_what_it_disabled(
+    hass: HomeAssistant,
+) -> None:
+    """Through the real run: the running note carries "dead", on disk at once.
+
+    The interrupted entry is what Undo reads after a restart.
+    """
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    sel = cleanup.Selection()
+    sel.dead = [{"entity_id": "sensor.dead_a", "bytes": 10}]
+    purging = asyncio.Event()
+
+    async def hang(*_args, **_kwargs) -> None:
+        purging.set()
+        await asyncio.Event().wait()
+
+    flush = AsyncMock()
+    with (
+        patch.object(coordinator.cleanup, "async_select", AsyncMock(return_value=sel)),
+        patch.object(coordinator, "async_safety", AsyncMock(return_value={})),
+        patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=None)),
+        patch.object(coordinator, "disable_entities"),
+        patch.object(coordinator.store, "async_flush", flush),
+        patch.object(database, "async_purge_entities", hang),
+    ):
+        run = asyncio.ensure_future(coordinator.async_clean(["dead"], entity_ids=["sensor.dead_a"]))
+        try:
+            await purging.wait()
+            assert coordinator.store.data.running["details"]["deleted"]["dead"] == ["sensor.dead_a"]
+            flush.assert_awaited()  # written before the purge began
+        finally:
+            # a failed check must not leave the run waiting for ever (a hanging CI job)
+            run.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await run
+    last = coordinator.store.data.history[-1]
+    assert last["details"]["deleted"]["dead"] == ["sensor.dead_a"]
+
+
+async def test_backups_stay_when_the_rotation_is_off(hass: HomeAssistant) -> None:
+    """The action asking for backups directly deletes none with the rotation off."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    with patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(9, []))) as apply:
+        result = await coordinator.async_clean(["backups"])
+    apply.assert_not_awaited()
+    assert result["errors"] == ["backup rotation is off"]
+
+
 async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
     """A backup or a file category that turned up after the preview is left alone."""
-    entry = await setup_entry(hass)
+    entry = await setup_entry(hass, {"backup_rotation": True})
     coordinator = entry.runtime_data
     copy = {"action": "delete_local", "name": "a", "date": "", "local_size": 5}
     shown = [{**copy, "backup_id": "a"}]
@@ -699,3 +958,90 @@ async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
         await coordinator.async_clean(["backups", "files"], plan_id=plan_id)
     assert [p["backup_id"] for p in rotation.await_args.args[1]] == ["a"]
     assert [c.args[1] for c in hog.await_args_list] == ["tts_cache"]
+
+
+async def test_an_empty_list_selects_no_statistics_and_no_events(hass: HomeAssistant) -> None:
+    """Like every other target: a raw call with [] names nothing (before: every
+    unused statistic, every excluded event type)."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    items = [{"statistic_id": "sensor.u", "kind": "stale", "bytes": 1}]
+    with patch.object(
+        coordinator.unused, "async_unused_statistics", AsyncMock(return_value={"items": items})
+    ):
+        assert await coordinator.async_unused_selection([]) == []
+        assert await coordinator.async_unused_selection(None) == items
+    events = [{"event_type": "e", "deletable": True, "excluded": True}]
+    with patch.object(coordinator.emergency, "events_overview", return_value=events):
+        assert coordinator.events_selection([]) == []
+        assert coordinator.events_selection(None) == events
+
+
+async def test_the_entry_with_its_undo_is_on_disk_when_the_cleanup_returns(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The running note stays until the entry replaces it, and that entry is written
+    at once: a power cut right after a cleanup never loses the way back."""
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _noisy(hass, 3)
+    await coordinator.async_run_analysis()
+    coordinator.store.data.filters = {"event_types": ["noisy_event"]}
+    on_disk_during_refresh: list = []
+    refresh = coordinator.async_refresh
+
+    async def watch_refresh() -> None:
+        saved = (hass_storage.get(STORAGE_KEY) or {}).get("data") or {}
+        on_disk_during_refresh.append(saved.get("running"))
+        await refresh()
+
+    with patch.object(coordinator, "async_refresh", watch_refresh):
+        result = await coordinator.async_clean(["events"], event_types=["noisy_event"])
+    # the write without delay runs at the loop's next turn, not ten seconds later
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    undo_id = result["undo"]["id"]
+    assert on_disk_during_refresh[-1]["details"]["undo"]["id"] == undo_id  # the note, until logged
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert saved["running"] is None
+    assert undo_id in saved["undo_meta"]
+
+
+async def test_a_cut_in_the_last_refresh_still_logs_the_way_back(hass: HomeAssistant) -> None:
+    """Cancelled after the deletion, during the refresh (an automation stopped while
+    Home Assistant runs on): the entry with its Undo is logged, not lost."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _noisy(hass, 3)
+    await coordinator.async_run_analysis()
+    coordinator.store.data.filters = {"event_types": ["noisy_event"]}
+    deleted = asyncio.Event()
+    delete_events = database_mod.async_delete_events
+    refresh = coordinator.async_refresh
+
+    async def delete_then_mark(*args, **kwargs):
+        result = await delete_events(*args, **kwargs)
+        deleted.set()
+        return result
+
+    async def cut_after_the_deletion() -> None:
+        if deleted.is_set():
+            raise asyncio.CancelledError
+        await refresh()
+
+    with (
+        patch.object(database_mod, "async_delete_events", delete_then_mark),
+        patch.object(coordinator, "async_refresh", cut_after_the_deletion),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await coordinator.async_clean(["events"], event_types=["noisy_event"])
+    assert deleted.is_set()
+    last = coordinator.store.data.history[-1]
+    assert last["action"] == "cleanup"
+    assert last["details"]["failed"] == "CancelledError"
+    assert last["details"]["undo"]["id"] in coordinator.store.data.undo_meta
+    assert coordinator.store.data.running is None

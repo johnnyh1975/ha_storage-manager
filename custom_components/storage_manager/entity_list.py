@@ -29,12 +29,13 @@ from . import (
     advisor,
     database,
     recorder_config,
+    recorder_usage,
     template_builder,
 )
 from . import usage as usage_mod
 from .advice import build_inbox
 from .const import (
-    TIER_DEFAULT,
+    RETENTION_TIERS,
     USAGE_MAX_AGE,
 )
 from .targets import changes_database
@@ -55,6 +56,20 @@ def _integration_names(hass: HomeAssistant, domains: set[str]) -> dict[str, str]
             _LOGGER.debug("No name for integration %s: %s", domain, err)
             continue
     return names
+
+
+def _group(
+    group: dict[str, str] | None, usage: usage_mod.EntityUsage | None
+) -> dict[str, Any] | None:
+    """The rule an entity follows; protected as the retention runs judge it."""
+    if group is None:
+        return None
+    protected = (
+        usage is None
+        or bool(usage.history_readers)
+        or usage.min_days > RETENTION_TIERS[group["tier"]]
+    )
+    return {**group, "protected": protected}
 
 
 def _used_flag(entity_usage: usage_mod.EntityUsage | None) -> str | None:
@@ -204,6 +219,10 @@ class EntityList:
         area_reg = ar.async_get(hass)
         analysis = self._c.store.data.analysis or {}
         stats = analysis.get("entities") or {}
+        # before the own analysis has run once: the recorder's report, where there is one
+        source = "analysis" if stats else None
+        if not stats and (sizes := await recorder_usage.async_entity_sizes(hass)):
+            stats, source = sizes, "recorder"
         data = self._c.store.data
         advice = await self._c.async_advice()
         top = advisor.mark_top({e: int(i.get("est_bytes", 0)) for e, i in stats.items()})
@@ -223,6 +242,9 @@ class EntityList:
             _LOGGER.debug("Usage for the entity list not available", exc_info=True)
             usage = {}
         ids |= {e for e in disabled if (u := usage.get(e)) is not None and u.used}
+        groups = self._c.group_rules.resolve()
+        # rules that reach an entity with its own setting: the panel offers "standard"
+        reaching = self._c.group_rules.resolve(own_too=True)
         rows: list[dict[str, Any]] = []
         for entity_id in ids:
             entry = ent_reg.async_get(entity_id)
@@ -253,7 +275,11 @@ class EntityList:
                     "est_bytes": info.get("est_bytes", 0),
                     "est_state_bytes": info.get("est_state_bytes", info.get("est_bytes", 0)),
                     "oldest": info.get("oldest"),
-                    "tier": data.retention.get(entity_id, TIER_DEFAULT),
+                    "tier": self._c.tier_of(entity_id),
+                    # the rule of its device or integration, when it has none of its own
+                    "group": _group(groups.get(entity_id), usage.get(entity_id)),
+                    "rule": (reaching.get(entity_id) or {}).get("rule"),
+                    "device_id": entry.device_id if entry else None,
                     "excluded": excluded_by_us,
                     "recorded": recorded,
                     "excluded_by_yaml": (not recorded)
@@ -279,6 +305,7 @@ class EntityList:
             "calibrated": (analysis.get("totals") or {}).get("calibrated", False),
             "estimated_sizes": (analysis.get("totals") or {}).get("estimated_sizes", True),
             "scaled_to_file": (analysis.get("totals") or {}).get("scaled_to_file", False),
+            "sizes_from_recorder": (analysis.get("totals") or {}).get("sizes_from_recorder", False),
             "dialect": analysis.get("dialect"),
             "loose_attribute_bytes": (analysis.get("totals") or {}).get("loose_attribute_bytes", 0),
             "events": analysis.get("events") or [],
@@ -286,6 +313,9 @@ class EntityList:
             "keep_days": get_instance(hass).keep_days,
             "packages_available": self._c.packages.available,
             "yaml_filters": self._c.yaml_filters,
+            "group_rules": self._c.group_rules.rules(),
+            "size_source": source,
+            "event_retention": self._c.event_retention.rules(),
             "total_bytes": total,
             "top_count": len(top),
             "rest_count": len(rest),

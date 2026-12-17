@@ -156,10 +156,14 @@ class StatisticsAge:
         if result in (safety.RESULT_CORRUPT, safety.RESULT_ERROR):
             _LOGGER.warning("Statistics limits skipped: the database integrity check failed")
             return 0
-        plan = await self.async_current()
-        if not plan["items"]:
-            return 0
         async with self._c.lock:
+            # the plan from the limits as they are once it is this run's turn:
+            # a change while it waited (limits off or longer) holds
+            if not self.status()["active"]:
+                return 0
+            plan = await self.async_current()
+            if not plan["items"]:
+                return 0
             await self._c.store.async_mark_running(
                 "statistics_age", {"statistics": len(plan["items"])}
             )

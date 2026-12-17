@@ -3,7 +3,7 @@
 // https://github.com/tonylofgren/aurora-smart-home
 //
 // `dialog` is { title, body (template or function), confirm, action,
-// danger?, disabled?, typed? }. Closing sends a `close` event; the panel
+// danger?, disabled?, typed?, info? }. `info`: only explains, one OK button. Closing sends a `close` event; the panel
 // keeps the dialog object, so Escape and the focus handling stay with it.
 import { html, nothing } from "lit";
 import { LightElement } from "./light-element.js";
@@ -29,7 +29,7 @@ export class SmDialog extends LightElement {
     const t = this.t;
     return html`<div class="scrim" @click=${(e) => e.target === e.currentTarget && this._close()}>
       <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
-        <h3 id="dialog-title">${d.title}</h3>
+        <h2 id="dialog-title">${d.title}</h2>
         ${typeof d.body === "function" ? d.body() : d.body}
         ${d.typed
           ? html`<label class="typed">${t("typed_confirm", { n: d.typed })}
@@ -37,10 +37,16 @@ export class SmDialog extends LightElement {
                 @input=${(e) => (this._typed = e.target.value.trim())} /></label>`
           : nothing}
         <div class="actions">
-          <button class="btn" @click=${() => this._close()}>${t("cancel")}</button>
+          ${d.typed && this._typed !== String(d.typed)
+            ? html`<p class="muted small typed-wait" id="typed-wait">${t("typed_wait", { n: d.typed })}</p>`
+            : nothing}
+          ${d.info
+            ? html`<button class="btn primary" @click=${() => this._close()}>${t("ok")}</button>`
+            : html`<button class="btn" @click=${() => this._close()}>${t("cancel")}</button>
           <button class=${d.danger ? "btn primary danger" : "btn primary"}
             ?disabled=${!!d.disabled || (d.typed && this._typed !== String(d.typed))}
-            @click=${() => { this._close(); d.action(); }}>${d.confirm}</button>
+            aria-describedby=${d.typed && this._typed !== String(d.typed) ? "typed-wait" : nothing}
+            @click=${() => { this._close(); d.action(); }}>${d.confirm}</button>`}
         </div>
       </div>
     </div>`;

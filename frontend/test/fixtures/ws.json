@@ -2,6 +2,9 @@
  "apply_preview": {
   "bytes": 19381018,
   "entities": 1,
+  "entity_ids": [
+   "sensor.weather_forecast_blob"
+  ],
   "safety": {
    "backup": {
     "action": "undo",
@@ -4151,13 +4154,9 @@
       "size_bytes": 5000000
      },
      {
-      "key": "undo_files",
+      "key": "corrupt_databases",
       "paths": [
-       ".storage/storage_manager/undo/1795845093-53aadb44.ndjson.gz",
-       ".storage/storage_manager/undo/1795844975-b900afdd.ndjson.gz",
-       ".storage/storage_manager/undo/1795845151-0865100d.ndjson.gz",
-       ".storage/storage_manager/undo/1795845027-ef6bb218.ndjson.gz",
-       ".storage/storage_manager/undo/1795846808-294b859d.ndjson.gz"
+       "home-assistant_v2.db.corrupt.2026-10-01T03:00:00.000000+00:00"
       ],
       "safety": "review",
       "size_bytes": 4262226
@@ -4176,8 +4175,13 @@
     "reclaimable_safe": 5000000
    },
    "forecast": {
+    "days_full_max": 3317.4,
+    "days_full_min": 1613.8,
     "days_until_full": 2169.7,
-    "growth_per_day": 13762383
+    "growth_high": 18500000,
+    "growth_low": 9000000,
+    "growth_per_day": 13762383,
+    "span_days": 7.0
    },
    "freed_total": 37693688,
    "heavy_writers": [],

@@ -432,7 +432,16 @@ class Advice:
             return []
         ent_reg = er.async_get(self._c.hass)
         known = self._c.known_entities()
-        skip = {*data.retention, *data.excluded, *data.auto_applied, *data.dismissed}
+        # a rule of the device or integration is a decision too
+        covered = self._c.group_rules.resolve()
+        skip = {
+            *data.retention,
+            *data.excluded,
+            *data.group_optout,
+            *data.auto_applied,
+            *data.dismissed,
+            *covered,
+        }
         policy = data.kind_rules
         found: dict[str, advisor.EntityFacts] = {}
         for entity_id, info in entities.items():

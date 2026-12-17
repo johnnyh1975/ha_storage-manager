@@ -5,8 +5,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost } from "../src/util.js";
-import { translator } from "../src/i18n.js";
-import { bytes, number, percent, dateTime, setUnavailable } from "../src/format.js";
+import { loadLanguage, translator } from "../src/i18n.js";
+import { fr } from "../src/lang/fr.js";
+import { bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock, hourClock, uses12h } from "../src/format.js";
 
 test("squarify fills the rectangle in proportion and without overlap", () => {
   const items = [60, 25, 10, 5].map((v, i) => ({ v, i }));
@@ -39,20 +40,45 @@ test("rate reads like a person would say it", () => {
   assert.equal(rate(undefined, t, "en"), "n/a"); // not measured
   assert.equal(rate(null, translator({ language: "de" }), "de"), "k. A.");
   assert.match(rate(86400 / 2, t, "en"), /2/);
-  assert.match(rate(24 * 60, t, "en"), /1/);
+  assert.equal(rate(24 * 60, t, "en"), "every minute"); // not "every 1 min"
   assert.match(rate(6, t, "en"), /6/);
 });
 
 test("translator: language, fallback, placeholders and one of something", () => {
   const de = translator({ language: "de" });
   const en = translator({ locale: { language: "en-GB" } });
-  assert.equal(de("window_rows", { n: "1" }), "1 Zeile");
-  assert.equal(de("window_rows", { n: "1.000" }), "1.000 Zeilen");
+  assert.equal(de("window_rows", { n: "1" }), "1 Eintrag");
+  assert.equal(de("window_rows", { n: "1.000" }), "1.000 Einträge");
   assert.equal(en("window_rows", { n: 2 }), "2 rows");
   // the counted value decides, not another number in the text
-  assert.match(de("stats_ret_frees", { rows: "5", n: 1, bytes: "1 KB", date: "x" }), /5 Zeilen/);
+  assert.match(de("stats_ret_frees", { rows: "5", n: 1, bytes: "1 KB", date: "x" }), /5 Einträge/);
   assert.equal(translator({ language: "xx" })("window_rows", { n: 3 }), "3 rows");
   assert.equal(en("no_such_key"), "no_such_key");
+});
+
+test("translator: one of something also for {count}, never in English inside a language", async () => {
+  const de = translator({ language: "de" });
+  assert.equal(de("rec_retention", { count: 1 }), "Kürzere Aufbewahrung für 1 Entität");
+  assert.equal(de("rec_retention", { count: 2 }), "Kürzere Aufbewahrung für 2 Entitäten");
+  assert.equal(de("days", { n: 1 }), "1 Tag");
+  // every language has its own singular, never the English one
+  await loadLanguage({ language: "pl" });
+  const pl = translator({ language: "pl" });
+  assert.equal(pl("rec_retention", { count: 1 }), "Krótsze przechowywanie dla 1 encji");
+  assert.equal(pl("rec_retention", { count: 5 }), "Krótsze przechowywanie dla encji (5)");
+});
+
+test("formatting follows the profile: 24 hours, the server's time zone, French octets", () => {
+  setTimeSettings({ time_format: "24", time_zone: "server" }, { time_zone: "Asia/Tokyo" });
+  try {
+    // 2026-01-01 00:00 UTC is 09:00 in Tokyo, written with 24 hours also in English
+    assert.match(dateTime(Date.UTC(2026, 0, 1, 0, 0) / 1000, "en"), /\b09:00\b/);
+    assert.doesNotMatch(dateTime(Date.UTC(2026, 0, 1, 15, 0) / 1000, "en"), /PM/);
+  } finally {
+    setTimeSettings(undefined, undefined);
+  }
+  assert.match(bytes(1536, "fr"), /Ko$/);
+  assert.match(bytes(1536, "de"), /KB$/);
 });
 
 test("formatting", () => {
@@ -104,4 +130,96 @@ test("a dropped connection is recognised in every shape the socket library uses"
   assert.ok(!connectionLost({ code: "unknown_command" }));
   assert.ok(!connectionLost(new Error("no fixture")));
   assert.ok(!connectionLost(undefined));
+});
+
+
+test("the time window's fields use the time zone the panel shows times in", () => {
+  // the server in Tokyo, the profile says "server": 09:00 there is 00:00 UTC
+  setTimeSettings({ time_zone: "server" }, { time_zone: "Asia/Tokyo" });
+  try {
+    const ts = Date.UTC(2026, 11, 16, 0, 0) / 1000;
+    assert.equal(wallClock(ts), "2026-12-16T09:00");
+    assert.equal(fromWallClock("2026-12-16T09:00"), ts);
+    // across a daylight saving change
+    setTimeSettings({ time_zone: "server" }, { time_zone: "Europe/Berlin" });
+    const summer = Date.UTC(2026, 2, 29, 1, 30) / 1000; // 03:30 summer time
+    assert.equal(wallClock(summer), "2026-03-29T03:30");
+    assert.equal(fromWallClock("2026-03-29T03:30"), summer);
+    assert.ok(Number.isNaN(fromWallClock("")));
+    // a skipped hour goes forward in every zone, a doubled one is the first
+    assert.equal(wallClock(fromWallClock("2026-03-29T02:30")), "2026-03-29T03:30");
+    assert.equal(fromWallClock("2026-10-25T02:30"), Date.UTC(2026, 9, 25, 0, 30) / 1000);
+    setTimeSettings({ time_zone: "server" }, { time_zone: "America/New_York" });
+    assert.equal(wallClock(fromWallClock("2026-03-08T02:30")), "2026-03-08T03:30");
+    assert.equal(fromWallClock("2026-11-01T01:30"), Date.UTC(2026, 10, 1, 5, 30) / 1000);
+    assert.equal(fromWallClock("2026-07-01T12:00"), Date.UTC(2026, 6, 1, 16, 0) / 1000);
+  } finally {
+    setTimeSettings({}, {});
+  }
+});
+
+
+test("hours follow the profile's 12 or 24 hours", () => {
+  try {
+    setTimeSettings({ time_format: "12" }, {});
+    assert.ok(uses12h("de"));
+    assert.match(hourClock(19, "en"), /^7:00\sPM$/);
+    setTimeSettings({ time_format: "24" }, {});
+    assert.ok(!uses12h("en"));
+    assert.equal(hourClock(7, "en"), "07:00");
+  } finally {
+    setTimeSettings({}, {});
+  }
+});
+
+test("probe: statistics of disabled or excluded entities do not stay forever", async () => {
+  const t = translator({ language: "en" });
+  for (const key of ["unused_disabled_hint", "unused_excluded_hint"]) {
+    assert.doesNotMatch(t(key), /forever|for good|permanently/, key);
+  }
+});
+
+test("texts promise no statistics kept for good and no '(0 days)' for the last hour", async () => {
+  for (const lang of ["de", "en", "es", "fr", "it", "nl", "pl", "pt"]) {
+    await loadLanguage({ language: lang });
+    const t = translator({ language: lang });
+    const en = translator({ language: "en" });
+    for (const key of ["impact_drop", "impact_excluded"]) {
+      const text = t(key, { days: 0 });
+      if (lang !== "en") assert.notEqual(text, en(key, { days: 0 }), `${lang} loaded`);
+      assert.doesNotMatch(text, /\b0\b/, `${lang} ${key}: ${text}`);
+    }
+  }
+  const t = translator({ language: "en" });
+  // the panel's own statistics limit can delete long-term statistics
+  for (const key of ["reason_statistics_kept", "group_reason_statistics_kept", "reason_power_statistics", "group_reason_power_statistics", "impact_default"]) {
+    assert.doesNotMatch(t(key, { rate: "1/s", days: 10 }), /for good|permanently/, key);
+  }
+});
+
+test("a changed recorder setting counts once for the restart, not as its old and new value", async () => {
+  const { changeCount } = await import("../src/util.js");
+  assert.equal(changeCount(["sensor.a", "purge_keep_days=10", "purge_keep_days=30", "statistics_off:sensor.b"]), 3);
+  assert.equal(changeCount(undefined), 0);
+});
+
+test("a reload between unload and setup counts as not ready (reads are retried)", async () => {
+  const { notReady } = await import("../src/util.js");
+  assert.ok(notReady({ code: "storage_manager_error", message: "not_loaded" }));
+  assert.ok(notReady({ error: { code: "unknown_command", message: "Unknown command." } }));
+  assert.ok(!notReady({ code: "storage_manager_error", message: "busy" }));
+});
+
+test("French guillemets hold their words with a no-break space", () => {
+  const bad = Object.entries(fr).filter(([, v]) => typeof v === "string" && /« | »/.test(v)).map(([k]) => k);
+  assert.deepEqual(bad, []);
+});
+
+test("no language says statistics stay forever", async () => {
+  const forever = { de: /für immer/, en: /forever|for good|permanently/, es: /para siempre/, fr: /pour toujours|à jamais/, it: /per sempre/, nl: /voor altijd/, pl: /na zawsze/, pt: /para sempre/ };
+  for (const [lang, re] of Object.entries(forever)) {
+    await loadLanguage({ language: lang });
+    const t = translator({ language: lang });
+    for (const key of ["unused_disabled_hint", "unused_excluded_hint"]) assert.doesNotMatch(t(key), re, `${lang} ${key}`);
+  }
 });

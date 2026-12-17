@@ -7,14 +7,19 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
-from custom_components.storage_manager.const import PACKAGE_FILE
-from custom_components.storage_manager.store import ManagerData
+from custom_components.storage_manager.const import DOMAIN, HISTORY_MAX, PACKAGE_FILE
+from custom_components.storage_manager.store import ManagerData, ManagerStore
 
 from .conftest import setup_entry
+from .helpers import _ws
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -44,6 +49,47 @@ async def test_migrates_store_from_01(hass: HomeAssistant, hass_storage) -> None
     data = entry.runtime_data.store.data
     assert data.package_written == {"exclude": {"entities": ["sensor.a"]}}
     assert entry.runtime_data.recorder_status()["restart_required"] is False
+
+
+def test_backups_before_changes_in_a_1x_store_are_kept_by_rotation() -> None:
+    """1.x wrote the backup only into the history: it is read from there once.
+
+    Before, after the update the rotation could delete the backup an Undo of
+    a change from the days before needs.
+    """
+    loaded = ManagerData.from_dict(
+        {
+            "history": [
+                {
+                    "time": "2026-12-10T08:00:00+00:00",
+                    "action": "cleanup",
+                    "details": {"backup": "Storage Manager 1"},
+                },
+                {"time": "2026-12-11T08:00:00+00:00", "action": "cleanup", "details": "odd"},
+                "odd",
+            ]
+        }
+    )
+    assert loaded.change_backups == {"Storage Manager 1": 1796889600.0}
+    # an entry pushed out of the history, but with its Undo file still kept
+    older = ManagerData.from_dict(
+        {
+            "history": [],
+            "undo_meta": {
+                "1-a": {
+                    "time": "2026-12-09T08:00:00+00:00",
+                    "action": "cleanup",
+                    "details": {"backup": "Storage Manager 0"},
+                }
+            },
+        }
+    )
+    assert "Storage Manager 0" in older.change_backups
+    # a 2.0 store says itself: nothing is added from the history
+    assert (
+        ManagerData.from_dict({"history": loaded.history, "change_backups": {}}).change_backups
+        == {}
+    )
 
 
 def test_store_keeps_only_valid_rules() -> None:
@@ -80,3 +126,168 @@ def test_store_writer_fields() -> None:
     assert data.rate_baselines == {"sensor.a": [1.0, 2.0, 3.0]}
     assert data.baselines_at == 5.0
     assert data.as_dict()["heavy_writers"][0]["entity_id"] == "sensor.a"
+
+
+def test_every_logged_action_has_a_label_in_every_language() -> None:
+    """The activity names each entry: an action without a label shows its raw key."""
+    from pathlib import Path
+    import re
+
+    root = Path(__file__).parent.parent
+    source = "\n".join(
+        p.read_text() for p in (root / "custom_components/storage_manager").glob("*.py")
+    )
+    actions = set(re.findall(r'\.log\(\s*"([a-z_]+)"', source))
+    actions |= set(re.findall(r'log_action(?:: str)?\s*=\s*"([a-z_]+)"', source))
+    actions |= set(re.findall(r'^ACTION = "([a-z_]+)"', source, re.M))
+    assert {"cleanup", "event_retention", "retention_run", "statistic_moved"} <= actions
+    panel = root / "frontend/src"
+    texts = [(panel / "i18n.js").read_text()] + [
+        p.read_text() for p in sorted((panel / "lang").glob("*.js"))
+    ]
+    for action in sorted(actions):
+        for text in texts:
+            # i18n.js holds two dictionaries (de, en): both need the label
+            need = 2 if "export const en" in text or text is texts[0] else 1
+            assert len(re.findall(rf"^  action_{action}: ", text, re.M)) >= need, action
+
+
+async def test_activity_keeps_entries_undo_can_still_revert(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """An entry with a living Undo file stays listed after newer ones pushed it out."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    store = coordinator.store
+    store.log("cleanup", 1, {"undo": {"id": "old-undo"}})
+    for n in range(HISTORY_MAX + 5):
+        store.log("statistics_on", 0, {"n": n})
+    assert all(e["action"] == "statistics_on" for e in store.data.history)
+    assert len(store.recent(20, [])) == 20
+    kept = store.recent(20, ["old-undo", "gone"])
+    assert len(kept) == 21
+    assert kept[-1]["details"]["undo"]["id"] == "old-undo"
+    assert len(store.recent(None, ["old-undo"])) == HISTORY_MAX + 1
+
+    client = await hass_ws_client(hass)
+    with patch.object(coordinator, "async_undo_available", AsyncMock(return_value=["old-undo"])):
+        full = await _ws(client, {"type": f"{DOMAIN}/history"})
+        overview = await _ws(client, {"type": f"{DOMAIN}/overview"})
+    assert len(full["result"]["history"]) == HISTORY_MAX + 1
+    assert full["result"]["undo_available"] == ["old-undo"]
+    assert len(overview["result"]["history"]) == 21
+
+
+def test_the_activity_shows_an_entry_once_after_a_restart() -> None:
+    """After loading, history and undo_meta hold separate copies of one entry: shown once."""
+    entry = {
+        "time": dt_util.utcnow().isoformat(),
+        "action": "cleanup",
+        "freed_bytes": 1,
+        "details": {"undo": {"id": "u1"}},
+    }
+    data = ManagerData.from_dict({"history": [dict(entry)], "undo_meta": {"u1": dict(entry)}})
+    store = SimpleNamespace(data=data)
+    assert len(ManagerStore.recent(store, 20, ["u1"])) == 1  # type: ignore[arg-type]
+
+
+async def test_the_way_back_of_a_change_is_on_disk_at_once(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The entry with an Undo file is written without the ten-second delay: the
+    running note is already cleared, a crash then would hide the Undo."""
+    from homeassistant.util import dt as util
+
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    store = ManagerStore(hass)
+    await store.async_load()
+    store.log("cleanup", 10, {"undo": {"id": "u1"}})
+    # the caller's usual delayed save must not push the write back ten seconds
+    store.schedule_save()
+    async_fire_time_changed(hass, util.utcnow())
+    await hass.async_block_till_done()
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert "u1" in saved["undo_meta"]
+
+
+async def test_a_closed_store_writes_nothing(hass: HomeAssistant, hass_storage) -> None:
+    """After the unload a late change of the old instance must not overwrite
+    what the instance after a reload saved."""
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    old = ManagerStore(hass)
+    await old.async_load()
+    await old.async_close()
+    new = ManagerStore(hass)
+    await new.async_load()
+    new.data.retention = {"sensor.a": "1"}
+    await new.async_save()
+    old.log("statistics_on", 0, {"undo": {"id": "late"}})
+    old.schedule_save()
+    await old.async_save()
+    await hass.async_block_till_done()
+    assert hass_storage[STORAGE_KEY]["data"]["retention"] == {"sensor.a": "1"}
+    old.reopen()  # a failed unload: it saves again
+    await old.async_save()
+    assert hass_storage[STORAGE_KEY]["data"]["retention"] == {}
+
+
+def test_a_hand_edited_store_with_wrong_list_items_loads() -> None:
+    """Samples or history entries of the wrong type are left out, not a failed setup."""
+    data = ManagerData.from_dict(
+        {
+            "samples": [[1, 2, 3], 5, "x"],
+            "history": [{"action": "cleanup"}, "text", 3],
+            "db_samples": [[1, 2, 3], None],
+        }
+    )
+    assert data.samples == [[1, 2, 3]]
+    assert data.history == [{"action": "cleanup"}]
+    assert data.db_samples == [[1, 2, 3]]
+    assert ManagerData.from_dict({"samples": 7, "history": "x"}).history == []
+    # a text where a list belongs is no list of characters (written into the package file)
+    odd = ManagerData.from_dict(
+        {
+            "excluded": "sensor.a",
+            "excluded_written": "sensor.a",
+            "filters": {"entity_globs": "sensor.*"},
+            "migrated_from": 3,
+            "auto_applied": "sensor.a",
+            "stats_off": 5,
+            "freed_total": "lots",
+            "baselines_at": "x",
+            "renamed": [["a", "b", "when"]],
+            "rate_baselines": {"sensor.a": ["x", 1, 2]},
+        }
+    )
+    assert odd.excluded == [] and odd.stats_off == []
+    assert odd.excluded_written == [] and odd.auto_applied == []
+    assert odd.filters == {"entity_globs": []} and odd.migrated_from == []
+    assert odd.freed_total == 0 and odd.baselines_at == 0
+    assert odd.renamed == [] and odd.rate_baselines == {}
+
+
+async def test_closing_takes_no_write_scheduled_during_the_flush(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """Closed before the flush awaits: a change scheduled meanwhile is not written
+    ten seconds later over what the next instance saved."""
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    old = ManagerStore(hass)
+    await old.async_load()
+    real = old._store.async_save
+
+    async def slow(data):
+        old.data.retention = {"sensor.late": "1"}
+        old.schedule_save()  # a refresh or a rename event while the flush writes
+        await real(data)
+
+    with (
+        patch.object(old._store, "async_save", slow),
+        patch.object(old._store, "async_delay_save") as delayed,
+    ):
+        await old.async_close()
+    delayed.assert_not_called()  # nothing left to write later
+    await old.async_flush()  # closed: writes nothing
+    assert hass_storage[STORAGE_KEY]["data"]["retention"] == {}

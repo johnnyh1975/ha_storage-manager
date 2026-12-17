@@ -209,10 +209,7 @@ async def test_folder_scans_survive_a_restart(hass: HomeAssistant, hass_ws_clien
     assert msg["success"], msg
     size = msg["result"]["size"]
     await hass.async_block_till_done()
-    folders = entry.runtime_data.folders
-    folders._store.async_delay_save(lambda: {"scans": folders._kept}, 0)  # noqa: SLF001
-    await hass.async_block_till_done()
-
+    # no waiting for the delayed save: the unload writes the scans itself
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     coordinator = entry.runtime_data
@@ -230,6 +227,16 @@ async def test_folder_scans_survive_a_restart(hass: HomeAssistant, hass_ws_clien
     assert coordinator.folders.cancel() == {"cancelled": True}
     coordinator.folders.scanning = None
     coordinator.folders._report(5)  # noqa: SLF001 - after the scan: ignored
+
+    # closed (the unload): a scan ending afterwards saves nothing; reopened, it does
+    folders = coordinator.folders
+    await folders.async_close()
+    with patch.object(folders._store, "async_delay_save") as save:  # noqa: SLF001
+        folders._save()  # noqa: SLF001
+        save.assert_not_called()
+        folders.reopen()
+        folders._save()  # noqa: SLF001
+        save.assert_called_once()
     await folder_explorer.async_remove_store(hass)
 
 

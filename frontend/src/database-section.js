@@ -3,8 +3,8 @@
 // https://github.com/tonylofgren/aurora-smart-home
 import { html, nothing, svg } from "lit";
 import { live } from "lit/directives/live.js";
-import { bytes, number, percent, relativeTime, dateTime, dateOnly } from "./format.js";
-import { TM_COLORS, rate, readableOn, squarify, inactiveName, sentences } from "./util.js";
+import { bytes, number, percent, relativeTime, dateTime, dateOnly, uses12h, hourClock, dayHour } from "./format.js";
+import { TM_COLORS, changeCount, rate, readableOn, squarify, inactiveName, sentences } from "./util.js";
 
 export { rate };
 
@@ -12,10 +12,14 @@ export const TIER_ORDER = ["default", "7", "3", "1", "drop", "excluded"];
 export const TIER_DAYS = { "7": 7, "3": 3, "1": 1, drop: 0, excluded: 0 };
 const ENGINES = { sqlite: "SQLite", mysql: "MariaDB/MySQL", postgresql: "PostgreSQL" };
 const PAGE = 150;
+// the recorder's own default when purge_keep_days is not set
+const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
 export const FOLDS = ["health", "dead", "switched_off", "unused", "events"];
+// sections and the area they live in since 2.0 (the rest is in Database)
+export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", inbox: "rules" };
 const FOLD_KEY = "storage_manager.folds";
 
 /** Whether a row of the entity list has a status of the status filter. */
@@ -38,6 +42,7 @@ export const DatabaseSection = (Base) =>
       const t = this.t;
       const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days;
       if (tier === "default") return t("tier_default", { days: keep });
+      if (tier === "standard") return t("tier_standard", { days: keep });
       if (tier === "excluded")
         return this._entities?.packages_available === false ? t("tier_excluded_needs_packages") : t("tier_excluded");
       return t(`tier_${tier}`);
@@ -167,7 +172,9 @@ export const DatabaseSection = (Base) =>
 
     _healthNotes() {
       const h = this._health?.database;
-      return (h?.checks || []).filter((c) => c.status === "warning" || c.status === "error");
+      // the worst first: the overview names the first one
+      const rank = { error: 0, warning: 1 };
+      return (h?.checks || []).filter((c) => c.status in rank).sort((a, b) => rank[a.status] - rank[b.status]);
     }
 
     _jumpItems(ent) {
@@ -193,12 +200,16 @@ export const DatabaseSection = (Base) =>
     _renderJumpBar(ent) {
       const items = this._jumpItems(ent);
       if (items.length < 2) return nothing;
+      // chips on this page first; those that open another page say which, after a divider
+      const here = items.filter((i) => !SECTION_TAB[i.key]);
+      const away = items.filter((i) => SECTION_TAB[i.key]);
+      const chip = (i) => html`<button class="chip ${SECTION_TAB[i.key] ? "away" : ""}" @click=${() => this._goTo(i.key)}>${i.label}${i.n != null
+        ? html` <span class="count">${number(i.n, this.lang)}</span>`
+        : i.note ? html` <span class="count ${i.bad ? "bad" : "warn"}">${i.note}</span>` : nothing}${SECTION_TAB[i.key]
+        ? html` <span class="to">${this.t(`tab_${SECTION_TAB[i.key]}`)} ›</span>`
+        : nothing}</button>`;
       return html`<nav class="jumpbar" aria-label=${this.t("jump_label")} @scroll=${(e) => this._edge(e.currentTarget)}>
-        ${items.map(
-          (i) => html`<button class="chip" @click=${() => this._goTo(i.key)}>${i.label}${i.n != null
-            ? html` <span class="count">${number(i.n, this.lang)}</span>`
-            : i.note ? html` <span class="count ${i.bad ? "bad" : "warn"}">${i.note}</span>` : nothing}</button>`
-        )}
+        ${here.map(chip)}${here.length && away.length ? html`<span class="jump-divider" aria-hidden="true"></span>` : nothing}${away.map(chip)}
       </nav>`;
     }
 
@@ -225,7 +236,8 @@ export const DatabaseSection = (Base) =>
 
     /** Open the Database tab at a section; with ``view`` the entity list is prepared (drill-down). */
     async _goTo(key, { view, orphans, sort, facets, advice } = {}) {
-      if (this._tab !== "database") this._setTab("database");
+      const tab = SECTION_TAB[key] || "database";
+      if (this._tab !== tab) this._setTab(tab);
       if (FOLDS.includes(key)) this._setFold(key, true, false);
       if (view) {
         this._resetFilters();
@@ -262,6 +274,7 @@ export const DatabaseSection = (Base) =>
       const ent = this._entities;
       const running = db.analysis_running || this._working === "analyze";
       return html`
+        <h1 class="page-title">${t("tab_database")}</h1>
         ${db.schema && !db.schema.ok
           ? html`<div class="banner"><ha-icon icon="mdi:database-alert"></ha-icon>
               <div class="txt">${db.schema.error
@@ -270,7 +283,7 @@ export const DatabaseSection = (Base) =>
           : nothing}
         ${rec.restart_required
           ? html`<div class="banner"><ha-icon icon="mdi:restart-alert"></ha-icon>
-              <div class="txt">${t("restart_banner", { n: rec.pending_restart.length })}</div>
+              <div class="txt">${t("restart_banner", { n: changeCount(rec.pending_restart) })}</div>
               <button class="btn primary" @click=${this._confirmRestart}>${t("restart")}</button></div>`
           : nothing}
         ${rec.unwritten.length && !rec.packages.available
@@ -288,31 +301,31 @@ export const DatabaseSection = (Base) =>
               <button class="btn" @click=${this._importGuiRecorder}>${t("gui_recorder_import")}</button></div>`
           : nothing}
 
-        <div class="grid2">
-          <div class="card">
+        <div class="card db-head">
+          <div>
             <div class="kpis">
               <button class="kpi link" title=${t("kpi_size_hint")} @click=${() => this._goTo("entities", { view: "all", sort: "size", orphans: false })}>
                 <div class="v">${bytes(db.size, this.lang)}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("db_size")}</div></button>
               <div class="kpi"><div class="v">${db.engine?.name || ENGINES[db.dialect] || db.dialect || t("value_unavailable")}</div>
                 <div class="l">${t("db_engine")}${db.engine?.version && db.dialect !== "sqlite" ? ` ${db.engine.version}` : ""}</div></div>
-              <button class="kpi link" title=${t("kpi_keep_hint")} @click=${() => this._setTab("settings")}>
+              <button class="kpi link" title=${t("kpi_keep_hint")} @click=${() => this._setTab("rules")}>
                 <div class="v">${t("days", { n: db.keep_days })}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("db_keep")}</div></button>
               <div class="kpi"><div class="v">${running ? html`<span class="spinner" style="width:18px;height:18px"></span>` : relativeTime(db.analysis_at, t, this.lang)}</div>
                 <div class="l">${t("db_analysis")}</div></div>
             </div>
             ${db.obsolete?.states || db.obsolete?.events
               ? html`<div class="row obsolete">
-                  <span class="small">${t("obsolete", {
+                  <span class="small">${t(rec.effective_settings?.auto_purge === false ? "obsolete_no_purge" : "obsolete", {
                     n: number((db.obsolete.states || 0) + (db.obsolete.events || 0), this.lang),
                     bytes: bytes(db.obsolete.bytes, this.lang),
-                    days: db.obsolete.keep_days,
-                  })}</span>
+                    age: t("age_days", { n: db.obsolete.keep_days }),
+                  })}${db.analysis_at ? ` ${t("obsolete_as_of", { date: dateTime(db.analysis_at, this.lang) })}` : ""}</span>
                   <span class="spacer"></span>
                   <button class="btn" ?disabled=${!!this._working} @click=${() => this._previewAndClean(["purge"])}>${t("obsolete_purge")}</button>
                 </div>`
               : nothing}
             <div class="row" style="margin-top:12px">
-              <span class="muted small">${ent?.estimated_sizes === false ? t("db_calibrated") : ent?.dialect === "mysql" && ent?.calibrated ? t("db_estimated_innodb") : ent?.scaled_to_file ? t("db_scaled") : t("db_estimated")}
+              <span class="muted small">${ent?.sizes_from_recorder ? t("db_from_recorder") : ent?.estimated_sizes === false ? t("db_calibrated") : ent?.dialect === "mysql" && ent?.calibrated ? t("db_estimated_innodb") : ent?.scaled_to_file ? t("db_scaled") : t("db_estimated")}
                 ${rec.yaml_filters?.uses_include ? html` <b>${t("yaml_include_warning")}</b>` : nothing}</span>
               <span class="spacer"></span>
               <button class="btn" ?disabled=${running || !!this._working} @click=${this._analyze}>${t("analyze")}</button>
@@ -320,19 +333,17 @@ export const DatabaseSection = (Base) =>
             ${this._engineNote(db, ent)}
             ${this._renderAnalysisProgress(db)}
           </div>
-          ${this._renderEffect(ent)}
         </div>
-        ${this._renderPostDisable()}
         ${this._renderJumpBar(ent)}
-        ${this._window.renderResult()}
-        ${this._renderDbHealth()}
-
         ${!ent
           ? html`<div class="card"><div class="center"><span class="spinner"></span></div></div>`
-          : !ent.analysis_at
+          : !ent.analysis_at && ent.size_source !== "recorder"
           ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
-          : this._renderInbox(ent)}
-        ${this._renderDead()} ${this._renderSwitchedOff()} ${this._renderUnused()} ${this._renderEvents(ent)}
+          : this._renderFill(ent)}
+        ${this._renderDbHealth()}
+        ${this._renderEffect(ent)}
+        ${this._renderHeatmap()}
+        ${this._window.renderResult()}
         ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
         ${this._renderDetailSheet()}
       `;
@@ -376,7 +387,7 @@ export const DatabaseSection = (Base) =>
           fold: true,
         },
         () => html`
-        <p class="muted small" style="margin-top:0">${t("dead_hint")}</p>
+        ${this._shortHint(t("dead_hint"))}
         ${selectable.length
           ? html`<div class="dead-actions">
               <button class="linklike" ?disabled=${busy} @click=${() =>
@@ -398,7 +409,7 @@ export const DatabaseSection = (Base) =>
             )}</ul>`
           : nothing}
         ${others.length
-          ? html`<h4>${t("dead_blocked_title", { n: others.length })}</h4>
+          ? html`<h3 class="sub">${t("dead_blocked_title", { n: others.length })}</h3>
               <p class="muted small" style="margin-top:0">${t("dead_blocked_hint")}</p>
               <ul class="group-members">${others.map(
                 (i) => html`<li><button class="linklike" @click=${() => this._openDetail(i.entity_id)}>${i.name}</button><br />${line(i)}
@@ -406,7 +417,7 @@ export const DatabaseSection = (Base) =>
               )}</ul>`
           : nothing}
         ${d.disabled.length
-          ? html`<h4>${t("dead_disabled_title", { n: d.disabled.length })}</h4>
+          ? html`<h3 class="sub">${t("dead_disabled_title", { n: d.disabled.length })}</h3>
               <ul class="group-members">${d.disabled.map(
                 (e) => html`<li>${e.name} <span class="muted small">${e.entity_id} · ${dateTime(e.at, this.lang)}</span>
                   <button class="linklike" ?disabled=${busy} @click=${() => this._enableDead([e.entity_id])}>${t("dead_enable")}</button></li>`
@@ -504,7 +515,7 @@ export const DatabaseSection = (Base) =>
           fold: true,
         },
         () => html`
-        <p class="muted small" style="margin-top:0">${t("switched_off_hint")}</p>
+        ${this._shortHint(t("switched_off_hint"))}
         ${so.items.map(
           (i) => html`<div class="list-row so-row">
             <div>${i.name} <span class="tag">${t(`switched_off_kind_${i.kind}`)}</span>
@@ -512,7 +523,7 @@ export const DatabaseSection = (Base) =>
               ${i.inactive?.length ? html`<div class="small">${t("detail_inactive", { names: this._inactiveNames(i) })}</div>` : nothing}
             </div>
             <div class="num">${i.bytes ? bytes(i.bytes, this.lang) : nothing}</div>
-            <div><button class="btn" @click=${() => this._navigate(i.path)}>${t("switched_off_open")}</button></div>
+            <div><button class="btn" aria-label=${t("action_for", { action: t("switched_off_open"), what: i.name })} @click=${() => this._navigate(i.path)}>${t("switched_off_open")}</button></div>
           </div>`
         )}
         <p class="muted small">${t("switched_off_after")}</p>`
@@ -537,7 +548,7 @@ export const DatabaseSection = (Base) =>
           fold: true,
         },
         () => html`
-        <p class="muted small" style="margin-top:0">${t("unused_hint")}</p>
+        ${this._shortHint(t("unused_hint"))}
         ${groups.map((g) => {
           const open = this._unusedOpen === g.kind;
           const sum = g.items.reduce((a, i) => a + i.bytes, 0);
@@ -546,7 +557,7 @@ export const DatabaseSection = (Base) =>
             <div>
               <button class="linklike group-toggle" aria-expanded=${open ? "true" : "false"}
                 @click=${() => (this._unusedOpen = open ? null : g.kind)}>
-                <span class="chev">${open ? "▾" : "▸"}</span>${t(`unused_${g.kind}`, { n: g.items.length })}</button>
+                <span class="chev" aria-hidden="true">${open ? "▾" : "▸"}</span>${t(`unused_${g.kind}`, { n: g.items.length })}</button>
               <div class="muted small">${t(blocked ? "unused_needs_packages" : `unused_${g.kind}_hint`)}</div>
               ${open
                 ? html`<ul class="group-members">${g.items.slice(0, 30).map(
@@ -556,12 +567,13 @@ export const DatabaseSection = (Base) =>
             </div>
             <div class="num">${bytes(sum, this.lang)}</div>
             <div><button class="btn" ?disabled=${busy || blocked}
+              aria-label=${t("action_for", { action: t(g.kind === "noise" || g.kind === "time" ? "unused_switch_off" : "unused_delete"), what: t(`unused_${g.kind}`, { n: g.items.length }) })}
               @click=${() => this._previewAndClean(["unused_statistics"], { statistic_ids: g.items.map((i) => i.statistic_id) })}>
               ${t(g.kind === "noise" || g.kind === "time" ? "unused_switch_off" : "unused_delete")}</button></div>
           </div>`;
         })}
         ${u.off.length
-          ? html`<h4>${t("unused_off_title", { n: u.off.length })}</h4>
+          ? html`<h3 class="sub">${t("unused_off_title", { n: u.off.length })}</h3>
               <p class="muted small" style="margin-top:0">${t("unused_off_hint")}</p>
               <ul class="group-members">${u.off.map(
                 (e) => html`<li>${this.hass.states[e]?.attributes?.friendly_name || e}
@@ -602,11 +614,11 @@ export const DatabaseSection = (Base) =>
           fold: true,
         },
         () => html`
-        <p class="muted small" style="margin-top:0">${t("events_hint")}</p>
+        ${this._shortHint(t("events_hint"))}
         ${sys?.fire_event
           ? html`<div class="banner" style="margin:8px 0"><div class="txt">${t("system_log_fire_event", { rows: number(sys.rows, this.lang) })}</div></div>`
           : nothing}
-        ${events.slice(0, 12).map(
+        ${events.slice(0, this._foldOpen("events:all", false) ? events.length : 6).map(
           (e) => html`<div class="list-row">
             <div><code>${e.event_type}</code>
               ${e.excluded
@@ -617,10 +629,14 @@ export const DatabaseSection = (Base) =>
               ${e.logbook ? html` <span class="tag">${t("events_logbook")}</span>` : nothing}</div>
             <div class="num">${number(e.rows, this.lang)}${e.est_bytes ? html`<br /><span class="muted small">${bytes(e.est_bytes, this.lang)}</span>` : nothing}</div>
             <div>${e.deletable
-              ? html`<button class="btn" ?disabled=${busy} @click=${() => this._previewAndClean(["events"], { event_types: [e.event_type] })}>${t("events_delete")}</button>`
+              ? html`<button class="btn" ?disabled=${busy} aria-label=${t("action_for", { action: t("events_delete"), what: e.event_type })}
+                  @click=${() => this._previewAndClean(["events"], { event_types: [e.event_type] })}>${t("events_delete")}</button>`
               : nothing}</div>
           </div>`
         )}
+        ${events.length > 6
+          ? html`<button class="linklike" @click=${() => this._setFold("events:all", !this._foldOpen("events:all", false))}>${this._foldOpen("events:all", false) ? t("exc_fewer") : t("exc_all", { n: events.length })}</button>`
+          : nothing}
         ${excluded.length > 1
           ? html`<div class="row" style="margin-top:8px"><button class="btn" ?disabled=${busy}
               @click=${() => this._previewAndClean(["events"], { event_types: excluded.map((e) => e.event_type) })}>${t("events_delete_excluded", { n: excluded.length })}</button></div>`
@@ -648,15 +664,16 @@ export const DatabaseSection = (Base) =>
           ? html`<p class="muted">${t("inbox_empty")}</p>`
           : html`
               <p class="muted small" style="margin-top:-4px">${t("inbox_hint")}
-                <button class="linklike" @click=${() => this._setTab("settings")}>${t("kinds_link")}</button></p>
+                <button class="linklike" @click=${() => this._openKinds()}>${t("kinds_link")}</button></p>
               ${items.map((a) => this._renderInboxItem(a))}
               <div class="row" style="margin-top:12px">
                 ${ent.dismissed_count
                   ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
                   : nothing}
                 <span class="spacer"></span>
-                <button class="btn primary" ?disabled=${!pending.length}
-                  @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>
+                ${pending.length
+                  ? html`<button class="btn primary" @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>`
+                  : nothing}
               </div>`}
         ${!items.length && ent.dismissed_count
           ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
@@ -666,19 +683,19 @@ export const DatabaseSection = (Base) =>
 
     // ------------------------------------------------------- kinds of sensor
 
-    _renderKinds(ent) {
+    _renderKindsBody(ent) {
       const t = this.t;
-      if (!ent) return html`<div class="card"><h2>${t("kinds_title")}</h2><div class="center"><span class="spinner"></span></div></div>`;
+      if (!ent) return html`<div class="center"><span class="spinner"></span></div>`;
       const kinds = ent.kinds || [];
-      const changed = kinds.filter((k) => k.value).length;
-      return html`<div class="card">
-        <h2>${t("kinds_title")}
-          <span class="spacer"></span>
-          ${changed ? html`<span class="tag">${t("kinds_changed", { n: changed })}</span>` : nothing}
-        </h2>
-        ${this._shortHint(t("kinds_hint"), t("kinds_auto_hint"))}
-        ${kinds.length ? kinds.map((k) => this._renderKind(k)) : html`<p class="muted">${t("analysis_needed")}</p>`}
-      </div>`;
+      return html`${this._shortHint(t("kinds_hint"), t("kinds_auto_hint"))}
+        ${kinds.length ? kinds.map((k) => this._renderKind(k)) : html`<p class="muted">${t("analysis_needed")}</p>`}`;
+    }
+
+    async _openKinds() {
+      this._setTab("rules");
+      this._setFold("kinds", true);
+      await this.updateComplete;
+      this.renderRoot.getElementById?.("sec-kinds")?.scrollIntoView({ block: "start" });
     }
 
     /** An explanation as one sentence; the rest (and more paragraphs) under "More about it". */
@@ -692,28 +709,12 @@ export const DatabaseSection = (Base) =>
         </details>`;
     }
 
-    _renderSettingsTab() {
-      const t = this.t;
-      const ent = this._entities;
-      return html`
-        ${this._renderKinds(ent)}
-        ${this._renderSettings(ent)}
-        ${this._renderInclude()}
-        ${this._renderStatsRetention()}
-        <div class="card">
-          <h2>${t("more_options_title")}</h2>
-          <p class="muted small" style="margin-top:0">${t("more_options_hint")}</p>
-          <button class="btn" @click=${() => this._navigate("/config/integrations/integration/storage_manager")}>${t("options")}</button>
-        </div>`;
-    }
-
-    _renderInclude() {
+    _renderIncludeBody() {
       const t = this.t;
       const p = this._includePlan;
       const busy = !!this._working;
       const n = (v) => number(v, this.lang);
-      return html`<div class="card" id="include">
-        <h2 class="wrap">${t("include_title")}</h2>
+      return html`<div id="include">
         ${this._shortHint(t("include_hint"))}
         ${!p
           ? html`<button class="btn" ?disabled=${busy} @click=${() => this._loadInclude(true)}>${t("include_calc")}</button>
@@ -731,7 +732,7 @@ export const DatabaseSection = (Base) =>
               ? t("include_dropped", { n: n(p.dropped), rows: n(p.dropped_rows_24h), share: percent(p.dropped_share, this.lang), bytes: bytes(p.dropped_bytes, this.lang) })
               : t("include_nothing")}</p>
             ${p.biggest.length
-              ? html`<h4>${t("include_biggest")}</h4>
+              ? html`<h3 class="sub">${t("include_biggest")}</h3>
                   <div class="include-list">${p.biggest.map((b) => html`<div class="include-row">
                     <button class="linklike" @click=${() => this._openDetail(b.entity_id)}>${b.name}</button>
                     <code class="muted small">${b.entity_id}</code>
@@ -740,7 +741,7 @@ export const DatabaseSection = (Base) =>
                   ${p.dropped > p.biggest.length ? html`<p class="muted small">${t("include_more", { n: n(p.dropped - p.biggest.length) })}</p>` : nothing}`
               : nothing}
             ${p.include && !(p.conflicts && Object.keys(p.conflicts).length)
-              ? html`<h4>${t("include_before")}</h4>
+              ? html`<h3 class="sub">${t("include_before")}</h3>
                   <ul class="small include-notes">
                     <li>${t("include_note_new")}</li>
                     <li>${t("include_note_history")}</li>
@@ -782,8 +783,7 @@ export const DatabaseSection = (Base) =>
           ? t("stats_ret_frees", { n: number(g.statistics, this.lang), rows: number(g.rows, this.lang), bytes: bytes(g.bytes, this.lang), date: g.oldest ? dateTime(g.oldest, this.lang) : "" })
           : t("stats_ret_nothing_older");
       };
-      return html`<div class="card">
-        <h2 class="wrap">${t("stats_ret_title")}</h2>
+      return this._section("stats", { title: t("stats_ret_title"), fold: true }, () => html`
         ${this._shortHint(t("stats_ret_hint"))}
         <div class="list-row kind-row">
           <div><div>${t("stats_ret_other")}</div><div class="muted small">${line("other")}</div></div>
@@ -800,8 +800,7 @@ export const DatabaseSection = (Base) =>
           <span class="spacer"></span>
           <button class="btn" ?disabled=${busy || !changed} @click=${() => this._saveStatsRetention(false)}>${t("settings_save")}</button>
           <button class="btn danger" ?disabled=${busy || (d.stats == null && d.energy == null)} @click=${() => this._saveStatsRetention(true)}>${t("stats_ret_apply")}</button>
-        </div>
-      </div>`;
+        </div>`);
     }
 
     _renderKind(k) {
@@ -815,10 +814,11 @@ export const DatabaseSection = (Base) =>
           <div class="muted small">${k.entities
             ? t(k.saving ? "kind_stats" : "kind_stats_nosave", { n: number(k.entities, this.lang), bytes: bytes(k.bytes, this.lang), saving: bytes(k.saving, this.lang) })
             : t("kind_none")}${this._kindRecs(k.kind)
-            ? html` <button class="linklike small" @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) })} ›</button>`
+            ? html` <button class="linklike small" aria-label=${t("action_for", { action: t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) }), what: t(`kind_${k.kind}`) })} @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) })} <span aria-hidden="true">›</span></button>`
             : nothing}</div>
           <label class="small kind-auto">
             <input type="checkbox" .checked=${!!k.auto && k.value !== "off"}
+              aria-label=${t("action_for", { action: k.auto && k.value !== "off" ? t("kind_auto_since", { date: dateTime(k.auto, this.lang) }) : t("kind_auto"), what: t(`kind_${k.kind}`) })}
               ?disabled=${!!this._working || k.value === "off"}
               @change=${(e) => this._setKindAuto(k.kind, e.target.checked)} />
             ${k.auto && k.value !== "off"
@@ -875,6 +875,8 @@ export const DatabaseSection = (Base) =>
       const ids = a.entity_ids || [a.entity_id];
       const inDraft = ids.every((id) => this._draft.get(id)?.value === a.action);
       const open = this._openGroups?.has(`inbox:${a.group}`);
+      // the plain name, for the buttons that repeat on every item
+      const what = a.entity_ids ? t("inbox_group_title", { integration: this._integrationName(a.integration), n: a.count }) : a.name;
       const title = a.entity_ids
         ? html`<button class="linklike t" @click=${() => this._toggleGroup(`inbox:${a.group}`)}>
             ${t("inbox_group_title", { integration: this._integrationName(a.integration), n: a.count })}</button>`
@@ -897,13 +899,123 @@ export const DatabaseSection = (Base) =>
           ${a.saving ? html`<span class="amount">${bytes(a.saving, this.lang)}</span>` : nothing}
           ${inDraft
             ? html`<span class="tag ok">${t("inbox_in_draft")}</span>`
-            : html`<button class="btn" @click=${() => this._dismiss(ids)}>${t("inbox_dismiss")}</button>
-                <button class="btn primary" @click=${() => this._accept(ids)}>${t("inbox_accept")}</button>`}
+            : html`<button class="btn" aria-label=${t("action_for", { action: t("inbox_dismiss"), what })} @click=${() => this._dismiss(ids)}>${t("inbox_dismiss")}</button>
+                <button class="btn primary" aria-label=${t("action_for", { action: t("inbox_accept"), what })} @click=${() => this._accept(ids)}>${t("inbox_accept")}</button>`}
         </div>
       </div>`;
     }
 
     // ------------------------------------------------------------- effect
+
+    // ------------------------------------------------------------ when it writes
+
+    async _loadHeat() {
+      try {
+        this._heat = await this._ws("write_heatmap");
+      } catch (err) {
+        this._heat = null;
+      }
+    }
+
+    /** Who wrote in one hour: the writers of that hour below the chart. */
+    _heatPick(start, span = 3600) {
+      this._window.load(start, start + span);
+      return this._goTo("window");
+    }
+
+    _heatLabel(date, hour, start) {
+      // in Home Assistant's time zone, like the grid's days and hours
+      // (the server counts them), also when the browser is elsewhere
+      if (start != null) return dayHour(start, this.lang, this.hass?.config?.time_zone || undefined);
+      const day = new Intl.DateTimeFormat(this.lang, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
+        .format(new Date(`${date}T00:00:00Z`));
+      // with AM/PM the language's "{hour} Uhr" pattern does not fit
+      return uses12h(this.lang) ? `${day}, ${hourClock(hour, this.lang)}` : this.t("heat_cell", { day, hour: String(hour).padStart(2, "0") });
+    }
+
+    _renderHeatmap() {
+      const h = this._heat;
+      if (!h || !h.days?.length) return nothing;
+      const t = this.t;
+      const n = (v) => number(v, this.lang);
+      const peak = h.peak;
+      const w = this.narrow ? 320 : 960;
+      const left = this.narrow ? 34 : 64;
+      const top = 16;
+      const cw = (w - left) / 24;
+      const ch = this.narrow ? 16 : 24;
+      const height = top + ch * h.days.length;
+      const shade = (rows) => (rows === null ? 0 : h.max ? 0.12 + 0.88 * Math.sqrt(rows / h.max) : 0.12);
+      const weekday = (date) => new Intl.DateTimeFormat(this.lang, { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+      const summary = peak
+        ? t("heat_summary", { rows: n(h.total), peak: this._heatLabel(peak.date, peak.hour, peak.start), peak_rows: n(peak.rows) })
+        : t("heat_empty");
+      return this._section("heat", {
+        title: t("heat_title"),
+        meta: peak ? html`<span class="muted small">${t("heat_meta", { when: this._heatLabel(peak.date, peak.hour, peak.start) })}</span>` : nothing,
+      }, () => html`
+        <p class="small">${t("heat_intro")}</p>
+        <svg class="heatmap" viewBox="0 0 ${w} ${height}" role="group" tabindex="0" aria-label=${`${summary} ${t("heat_keys")}`}
+          @keydown=${(ev) => this._heatKey(ev, h)} @focus=${() => this._heatFocus(h)} @blur=${() => { this._heatCur = null; this.requestUpdate(); }}>
+          ${[0, 3, 6, 9, 12, 15, 18, 21].map((hour) => svg`<text class="heat-hour" x=${left + hour * cw + 2} y="11">${uses12h(this.lang) ? hourClock(hour, this.lang).replace(":00", "") : String(hour).padStart(2, "0")}</text>`)}
+          ${h.days.map((day, row) => svg`
+            <text class="heat-day" x="0" y=${top + row * ch + ch * 0.7}>${weekday(day.date)}</text>
+            ${day.hours.map((rows, hour) => rows === null
+              ? svg`<rect class="heat-none" x=${left + hour * cw + 1} y=${top + row * ch + 1} width=${cw - 2} height=${ch - 2} rx="2"></rect>`
+              : svg`<rect class="heat-cell${peak && peak.start === day.starts[hour] ? " peak" : ""}" x=${left + hour * cw + 1} y=${top + row * ch + 1}
+                  width=${cw - 2} height=${ch - 2} rx="2" style="fill-opacity:${shade(rows).toFixed(2)}"
+                  @click=${() => this._heatPick(day.starts[hour], day.spans?.[hour] || 3600)}><title>${this._heatLabel(day.date, hour, day.starts?.[hour])}: ${t("heat_rows", { n: n(rows) })}</title></rect>`)}`)}
+          ${this._heatCur
+            ? svg`<rect class="heat-cursor" x=${left + this._heatCur.hour * cw} y=${top + this._heatCur.row * ch} width=${cw} height=${ch} rx="3"></rect>`
+            : nothing}
+        </svg>
+        <p class="sr-only" aria-live="polite">${this._heatCur ? this._heatCellText(h, this._heatCur) : ""}</p>
+        <div class="row heat-foot">
+          <span class="heat-scale small" aria-hidden="true">${t("heat_few")}
+            ${[0.12, 0.4, 0.7, 1].map((o) => html`<span class="sw" style="opacity:${o}"></span>`)}${t("heat_many")}
+            <span class="sw none"></span>${t("heat_none")}</span>
+          <span class="spacer"></span>
+          ${peak ? html`<button class="btn" @click=${() => this._heatPick(peak.start)}>${t("heat_peak_who")}</button>` : nothing}
+        </div>
+        ${h.keep_days < 7 ? html`<p class="muted small">${t("heat_kept", { days: n(h.keep_days) })}</p>` : nothing}
+        <p class="muted small">${summary}</p>`);
+    }
+
+    /** The heatmap by keyboard: arrows move over the hours, Enter shows who wrote then. */
+    _heatFocus(h) {
+      if (!this._heatCur) {
+        const peak = h.peak;
+        const row = peak ? Math.max(h.days.findIndex((d) => d.date === peak.date), 0) : h.days.length - 1;
+        this._heatCur = { row, hour: peak ? peak.hour : 0 };
+        this.requestUpdate();
+      }
+    }
+
+    _heatCellText(h, cur) {
+      const day = h.days[cur.row];
+      const rows = day?.hours[cur.hour];
+      if (!day) return "";
+      const what = rows === null || rows === undefined ? this.t("heat_none") : this.t("heat_rows", { n: number(rows, this.lang) });
+      return `${this._heatLabel(day.date, cur.hour, day.starts?.[cur.hour])}: ${what}`;
+    }
+
+    _heatKey(ev, h) {
+      const cur = this._heatCur || { row: 0, hour: 0 };
+      const moves = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], Home: [0, -24], End: [0, 24] };
+      if (moves[ev.key]) {
+        ev.preventDefault();
+        const [dr, dh] = moves[ev.key];
+        this._heatCur = {
+          row: Math.min(Math.max(cur.row + dr, 0), h.days.length - 1),
+          hour: Math.min(Math.max(cur.hour + dh, 0), 23),
+        };
+        this.requestUpdate();
+      } else if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        const day = h.days[cur.row];
+        if (day && day.hours[cur.hour] !== null) this._heatPick(day.starts[cur.hour], day.spans?.[cur.hour] || 3600);
+      }
+    }
 
     _renderEffect(ent) {
       const t = this.t;
@@ -943,8 +1055,9 @@ export const DatabaseSection = (Base) =>
       const firstLive = all.find((s) => s[3] === 1 && s[2] > 0);
       const liveCount = all.filter((s) => s[3] === 1 && s[2] > 0).length;
       const samples = liveCount >= 2 ? all.filter((s) => s[0] >= firstLive[0]) : all;
-      const w = 320;
-      const h = 96;
+      // full width since 2.0: a wider box keeps the labels at their size instead of scaling them up
+      const w = this.narrow ? 320 : 960;
+      const h = this.narrow ? 96 : 180;
       const left = 60; // room for the size labels, also in the larger phone font
       const xs = samples.map((s) => s[0]);
       const files = samples.map((s) => [s[0], s[1]]).filter((s) => s[1] > 0);
@@ -972,20 +1085,20 @@ export const DatabaseSection = (Base) =>
       const sel = rawSel ? rawSel.map(clamp) : null;
       // the legend is text below the chart, readable at any width; on a phone
       // the axis shows the days alone, larger
-      return html`<svg class="chart window" viewBox="0 0 ${w} ${h + 18}" role="img" aria-label=${this.t("effect_title")}
+      return html`<svg class="chart window" viewBox="0 0 ${w} ${h + 20}" role="img" aria-label=${this.t("effect_title")}
         @pointerdown=${drag.down} @pointermove=${drag.move} @pointerup=${drag.up}>
         ${sel ? svg`<rect x=${sx(Math.min(...sel))} y="0" width=${Math.max(Math.abs(sx(sel[1]) - sx(sel[0])), 1)} height=${h} fill="var(--primary-color)" opacity="0.15"></rect>` : nothing}
         ${svg`<line x1=${left} x2=${w} y1="0" y2="0" stroke="var(--divider-color)"></line>
           <line x1=${left} x2=${w} y1=${h} y2=${h} stroke="var(--divider-color)"></line>
-          <text class="ax" x=${left - 4} y="11" font-size="9" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y1, this.lang)}</text>
-          <text class="ax" x=${left - 4} y=${h} font-size="9" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y0, this.lang)}</text>
+          <text class="ax" x=${left - 4} y="12" font-size="12" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y1, this.lang)}</text>
+          <text class="ax" x=${left - 4} y=${h} font-size="12" text-anchor="end" fill="var(--secondary-text-color)">${bytes(y0, this.lang)}</text>
           ${changes.filter((c) => c >= x0 && c <= x1).map((c) => svg`<line x1=${sx(c)} x2=${sx(c)} y1="0" y2=${h} stroke="var(--warning-color, #ffa600)" stroke-dasharray="3 3"></line>`)}
           ${files.length >= 2 ? svg`<path d=${path(files)} fill="none" stroke="var(--secondary-text-color)" stroke-width="1.25" stroke-dasharray="4 3"></path>` : nothing}
           ${data.length >= 2 ? svg`<path d=${path(data)} fill="none" stroke="var(--sm-c1)" stroke-width="2"></path>` : nothing}
-          <text class="ax long" x=${left} y=${h + 13} font-size="10" fill="var(--secondary-text-color)">${dateTime(x0, this.lang)}</text>
-          <text class="ax long" x=${w} y=${h + 13} font-size="10" text-anchor="end" fill="var(--secondary-text-color)">${dateTime(x1, this.lang)}</text>
-          <text class="ax short" x=${left} y=${h + 15} font-size="10" fill="var(--secondary-text-color)">${dateOnly(x0, this.lang)}</text>
-          <text class="ax short" x=${w} y=${h + 15} font-size="10" text-anchor="end" fill="var(--secondary-text-color)">${dateOnly(x1, this.lang)}</text>`}
+          <text class="ax long" x=${left} y=${h + 16} font-size="12" fill="var(--secondary-text-color)">${dateTime(x0, this.lang)}</text>
+          <text class="ax long" x=${w} y=${h + 16} font-size="12" text-anchor="end" fill="var(--secondary-text-color)">${dateTime(x1, this.lang)}</text>
+          <text class="ax short" x=${left} y=${h + 17} font-size="12" fill="var(--secondary-text-color)">${dateOnly(x0, this.lang)}</text>
+          <text class="ax short" x=${w} y=${h + 17} font-size="12" text-anchor="end" fill="var(--secondary-text-color)">${dateOnly(x1, this.lang)}</text>`}
       </svg>
       <div class="legend chart-legend">
         ${data.length >= 2 ? html`<span><i class="key" style="border-top:2px solid var(--sm-c1)"></i>${this.t("effect_legend_data")}</span>` : nothing}
@@ -1025,9 +1138,15 @@ export const DatabaseSection = (Base) =>
       // the history only: what the orphans cleanup frees (statistics are their own target)
       const orphanBytes = orphans.reduce((a, r) => a + (r.est_state_bytes ?? r.est_bytes ?? 0), 0);
       const max = rows.reduce((m, r) => Math.max(m, r.est_bytes), 1);
-      const share = ent.total_bytes ? 1 - ent.rest_bytes / ent.total_bytes : 0;
+      // counted from what this view shows: the rows, the orphan line, the
+      // rest; each entity in exactly one of them
+      const size = (list) => list.reduce((a, r) => a + (r.est_bytes || 0), 0);
+      const shown = new Set(rows.map((r) => r.entity_id));
+      const rest = ent.rows.filter((r) => !r.orphan && !shown.has(r.entity_id));
+      const restBytes = size(rest);
+      const share = ent.total_bytes ? size(rows) / ent.total_bytes : 0;
       return html`
-        <p class="muted small" style="margin-top:0">${t("top_hint", { n: top.length, share: percent(share, this.lang) })}</p>
+        <p class="muted small" style="margin-top:0">${t("top_hint", { n: rows.length, share: percent(share, this.lang) })}</p>
         ${orphans.length
           ? html`<div class="list-row orphan-line">
               <div>${t("top_orphans", { n: number(orphans.length, this.lang) })}
@@ -1041,9 +1160,9 @@ export const DatabaseSection = (Base) =>
             </div>`
           : nothing}
         ${this._table(rows, max)}
-        ${ent.rest_count
+        ${rest.length
           ? html`<div class="restline">
-              <span>${t("top_rest", { n: number(ent.rest_count, this.lang), bytes: bytes(ent.rest_bytes, this.lang), share: percent(ent.total_bytes ? ent.rest_bytes / ent.total_bytes : 0, this.lang) })}</span>
+              <span>${t("top_rest", { n: number(rest.length, this.lang), bytes: bytes(restBytes, this.lang), share: percent(ent.total_bytes ? restBytes / ent.total_bytes : 0, this.lang) })}</span>
               <button class="btn" @click=${() => (this._view = "all")}>${t("top_show_all")}</button>
             </div>`
           : nothing}`;
@@ -1070,7 +1189,7 @@ export const DatabaseSection = (Base) =>
       const groups = this._groups(ent);
       const open = this._openGroups || new Set();
       const total = ent.total_bytes || 1;
-      return html`${this._treemap(groups, total)}${groups.map((g) => {
+      return html`${groups.map((g) => {
         const isOpen = open.has(g.key);
         const max = g.rows.reduce((m, r) => Math.max(m, r.est_bytes), 1);
         return html`<div class="group">
@@ -1080,7 +1199,7 @@ export const DatabaseSection = (Base) =>
               isOpen ? s.delete(g.key) : s.add(g.key);
               this._openGroups = s;
             }}>
-              <span class="chev">${isOpen ? "▾" : "▸"}</span>
+              <span class="chev" aria-hidden="true">${isOpen ? "▾" : "▸"}</span>
               <span><b>${this._integrationName(g.key)}</b> <span class="muted small">${t("group_count", { n: g.rows.length })}</span></span>
             </button>
             <span class="spacer"></span>
@@ -1096,37 +1215,207 @@ export const DatabaseSection = (Base) =>
       })}`;
     }
 
+    /** Rows of one treemap level: integrations, or the devices of one integration. */
+    _fillTiles(ent) {
+      const measure = this._measure === "rows" ? (r) => r.rows_24h || 0 : (r) => r.est_bytes || 0;
+      const level = this._tmLevel;
+      const groups = new Map();
+      for (const r of ent.rows) {
+        if (r.orphan) continue;
+        const integration = r.integration || r.domain;
+        if (level && integration !== level) continue;
+        const key = level ? (r.device ? `d:${r.device}` : `e:${r.entity_id}`) : integration;
+        if (!groups.has(key)) groups.set(key, { key, integration, device: r.device, rows: [], value: 0, bytes: 0 });
+        const g = groups.get(key);
+        g.rows.push(r);
+        g.value += measure(r);
+        g.bytes += r.est_bytes || 0;
+      }
+      const tiles = [...groups.values()].filter((g) => g.value > 0).sort((a, b) => b.value - a.value);
+      if (level || this._measure === "rows") return tiles;
+      // the parts that are no entity's history, so the map adds up to the database
+      const orphans = ent.rows.filter((r) => r.orphan);
+      const orphanBytes = orphans.reduce((a, r) => a + (r.est_bytes || 0), 0);
+      const eventBytes = (ent.events || []).reduce((a, e) => a + (e.est_bytes || 0), 0);
+      const entityBytes = ent.rows.reduce((a, r) => a + (r.est_bytes || 0), 0);
+      const tableBytes = Object.values(ent.table_sizes || {}).reduce((a, v) => a + (v || 0), 0);
+      const restBytes = tableBytes - entityBytes - eventBytes;
+      const extra = [
+        { key: "__orphans", special: "orphans", value: orphanBytes, bytes: orphanBytes, rows: orphans },
+        { key: "__events", special: "events", value: eventBytes, bytes: eventBytes, rows: [] },
+        { key: "__rest", special: "rest", value: restBytes, bytes: restBytes, rows: [] },
+      ].filter((g) => g.value > 0);
+      return [...tiles, ...extra].sort((a, b) => b.value - a.value);
+    }
+
+    /** Open what a tile that is no integration stands for. */
+    _openSpecial(g) {
+      if (g.special === "orphans") this._goTo("entities", { view: "all", orphans: true });
+      else if (g.special === "events") this._openSection("rules", "evret");
+    }
+
+    async _openSection(tab, id) {
+      this._setTab(tab);
+      this._setFold(id, true);
+      await this.updateComplete;
+      this.renderRoot.getElementById?.(`sec-${id}`)?.scrollIntoView({ block: "start" });
+    }
+
+    _tileName(g) {
+      if (g.special) return this.t(`fill_${g.special}`);
+      if (!this._tmLevel) return this._integrationName(g.key);
+      return g.device || g.rows[0]?.name || g.key.slice(2);
+    }
+
+    /** What fills the database: a treemap down to the device, and the device beside it. */
+    _renderFill(ent) {
+      const t = this.t;
+      const tiles = this._fillTiles(ent);
+      if (!tiles.length && !this._tmLevel) return nothing;
+      const total = tiles.reduce((a, g) => a + g.value, 0) || 1;
+      // Tiles under one percent become one quiet "more" tile, so the map has no unreadable slivers.
+      const big = tiles.filter((g, i) => i < 14 && g.value / total >= 0.01);
+      const rest = tiles.slice(big.length);
+      const shown = rest.length
+        ? [...big, { key: "__more", more: rest.length, value: rest.reduce((a, g) => a + g.value, 0), rows: [] }]
+        : big;
+      // the phone gets a squarer map, so names stay readable at its width
+      const W = this.narrow ? 360 : 640;
+      const H = this.narrow ? 400 : 360;
+      const rects = squarify(shown.map((g) => ({ g, v: g.value })), 0, 0, W, H);
+      const showRest = this._tmPick === "__more";
+      const selected = this._tmLevel && !showRest ? tiles.find((g) => g.key === this._tmPick) || tiles[0] : null;
+      const value = (g) => (this._measure === "rows" ? t("fill_rows", { n: number(g.value, this.lang) }) : bytes(g.value, this.lang));
+      const pick = (g) => {
+        if (g.more) this._tmPick = "__more";
+        else if (g.special) this._openSpecial(g);
+        else if (!this._tmLevel) {
+          this._tmLevel = g.key;
+          this._tmPick = undefined;
+        } else this._tmPick = g.key;
+      };
+      const key = (ev, g) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          pick(g);
+        }
+      };
+      return html`<section class="card fill" id="sec-fill" aria-labelledby="sec-fill-title">
+        <div class="fold-head"><h2 class="fold-title" id="sec-fill-title">${t("fill_title")}</h2><span class="spacer"></span>
+          <div class="segmented" role="group" aria-label=${t("fill_measure")}>
+            ${["size", "rows"].map((m) => html`<button aria-pressed=${(this._measure || "size") === m ? "true" : "false"}
+              @click=${() => (this._measure = m)}>${t(`fill_measure_${m}`)}</button>`)}
+          </div>
+        </div>
+        ${ent.size_source === "recorder" ? html`<p class="small muted" style="margin:0 0 8px">${t("fill_from_recorder")}</p>` : nothing}
+        <nav class="crumbs" aria-label=${t("fill_level")}>
+          ${this._tmLevel
+            ? html`<button class="linklike" @click=${() => { this._tmLevel = undefined; this._tmPick = undefined; }}>${t("fill_all")}</button>
+                <span aria-hidden="true">›</span><span aria-current="location">${this._integrationName(this._tmLevel)} · ${value({ value: total })}</span>`
+            : html`<span aria-current="location">${t("fill_all")} · ${value({ value: total })}</span>`}
+        </nav>
+        ${this._tmLevel && ent.rows.some((r) => r.integration === this._tmLevel)
+          ? this._groupRuleControl(`integration:${this._tmLevel}`, this._integrationName(this._tmLevel))
+          : nothing}
+        <div class="fill-grid">
+          <div class="fill-map">
+            <svg class="treemap big" viewBox="0 0 ${W} ${H}" role="group" aria-label=${t("treemap_label")}>
+              ${rects.map((r, i) => {
+                const box = { x: r.x + 2, y: r.y + 2, w: Math.max(r.w - 4, 0), h: Math.max(r.h - 4, 0) };
+                if (r.g.more || r.g.special) {
+                  // quiet tiles: the small rest (a list beside the map), deleted entities, events, the rest of the file
+                  const label = `${r.g.more ? t("fill_more", { n: r.g.more }) : this._tileName(r.g)}: ${value(r.g)}`;
+                  const action = r.g.more || r.g.special !== "rest";
+                  return action
+                    ? svg`<g class="tm more ${showRest && r.g.more ? "on" : ""}" tabindex="0" role="button" aria-label=${label}
+                        @click=${() => pick(r.g)} @keydown=${(ev) => key(ev, r.g)}>
+                        <rect x=${box.x} y=${box.y} width=${box.w} height=${box.h} rx="8"><title>${label}</title></rect></g>`
+                    : svg`<g class="tm more rest" role="img" aria-label=${label}>
+                        <rect x=${box.x} y=${box.y} width=${box.w} height=${box.h} rx="8"><title>${label}</title></rect></g>`;
+                }
+                const on = selected && r.g.key === selected.key;
+                const label = `${this._tileName(r.g)}: ${value(r.g)} (${percent(r.g.value / total, this.lang)})`;
+                return svg`<g class="tm ${on ? "on" : ""}" tabindex="0" role="button" aria-pressed=${on ? "true" : "false"} aria-label=${label}
+                  @click=${() => pick(r.g)} @keydown=${(ev) => key(ev, r.g)}>
+                  <rect x=${box.x} y=${box.y} width=${box.w} height=${box.h} rx="8" fill=${TM_COLORS[i % TM_COLORS.length]}><title>${label}</title></rect></g>`;
+              })}
+              ${/* The shortened names sit on a layer of their own: each tile's label names it in full. */ ""}
+              <g class="tm-text" aria-hidden="true">
+                ${rects.map((r, i) => {
+                  if (r.w <= 70 || r.h <= 34) return nothing;
+                  const quiet = r.g.more || r.g.special;
+                  const color = quiet ? null : TM_COLORS[i % TM_COLORS.length];
+                  const name = r.g.more ? t("fill_more", { n: r.g.more }) : this._tileName(r.g);
+                  return svg`<text x=${r.x + 12} y=${r.y + 24} class="tm-label" fill=${color ? readableOn(color) : "currentColor"}>${this._clip(name, r.w)}</text>
+                    ${r.g.more ? nothing : svg`<text x=${r.x + 12} y=${r.y + r.h - 12} class="tm-sub" fill=${color ? readableOn(color) : "currentColor"}>${value(r.g)}</text>`}`;
+                })}
+              </g>
+            </svg>
+            ${tiles.length
+              ? html`<p class="muted small">${t(this._tmLevel ? "fill_hint_devices" : "fill_hint_integrations", { n: tiles.filter((g) => !g.special).length })}</p>`
+              : html`<p class="muted">${t("fill_level_empty")}</p>`}
+          </div>
+          <aside class="fill-sheet" aria-live="polite">
+            ${selected
+              ? this._renderDeviceSheet(selected, total)
+              : showRest
+              ? this._renderFillTop(rest.filter((g) => g.special !== "rest"), total, pick, value, t("fill_more_title", { n: rest.length }), rest.length)
+              : tiles.length
+              ? this._renderFillTop(tiles.filter((g) => !g.special), total, pick, value, t(this._tmLevel ? "fill_biggest_devices" : "fill_biggest"))
+              : nothing}
+          </aside>
+        </div>
+      </section>`;
+    }
+
+    _clip(text, width) {
+      const max = Math.max(4, Math.floor((width - 24) / 7.5));
+      return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+    }
+
+    /** Before a pick: the biggest integrations as a list, one click to their devices. */
+    _renderFillTop(tiles, total, pick, value, title, limit = 6) {
+      const t = this.t;
+      return html`<h3>${title}</h3>
+        <ol class="fill-top">${tiles.slice(0, limit).map((g) => html`<li>
+          <button class="linklike" @click=${() => pick(g)}>${this._tileName(g)}</button>
+          <span class="muted small">${t("group_count", { n: g.rows.length })}</span>
+          <span class="spacer"></span><b>${value(g)}</b>
+          <div class="bar"><div style="width:${Math.max((g.value / total) * 100, 1)}%"></div></div>
+        </li>`)}</ol>`;
+    }
+
+    /** One device (or entity without device): its entities with their retention, into the draft. */
+    _renderDeviceSheet(g, total) {
+      const t = this.t;
+      const rows = [...g.rows].sort((a, b) => (b.est_bytes || 0) - (a.est_bytes || 0));
+      const perDay = rows.reduce((a, r) => a + (r.rows_24h || 0), 0);
+      const advice = rows.filter((r) => r.advice?.action && this._effective(r) !== r.advice.action).map((r) => r.entity_id);
+      return html`<div class="muted small">${this._integrationName(g.integration)}${g.device ? ` · ${t("fill_device")}` : ""}</div>
+        <h3 class="sheet-title">${this._tileName(g)}</h3>
+        <div class="kpis small">
+          <div class="kpi"><div class="v">${bytes(g.bytes, this.lang)}</div><div class="l">${t("fill_share", { share: percent(g.bytes / (this._entities?.total_bytes || total), this.lang) })}</div></div>
+          <div class="kpi"><div class="v">${number(perDay, this.lang)}</div><div class="l">${t("fill_rows_day")}</div></div>
+          <div class="kpi"><div class="v">${number(rows.length, this.lang)}</div><div class="l">${t("fill_entities")}</div></div>
+        </div>
+        ${advice.length
+          ? html`<button class="btn primary" @click=${() => this._accept(advice)}>${t("fill_accept", { n: advice.length })}</button>`
+          : nothing}
+        ${g.device && rows[0]?.device_id ? this._groupRuleControl(`device:${rows[0].device_id}`, this._tileName(g)) : nothing}
+        <ul class="fill-ents">${rows.slice(0, 12).map((r) => html`<li class=${this._draft.has(r.entity_id) ? "changed" : ""}>
+          <div class="row"><button class="linklike" @click=${() => this._openDetail(r.entity_id)}>${r.name}</button>
+            <span class="spacer"></span><span class="num">${bytes(r.est_bytes, this.lang)}</span></div>
+          <div class="row"><label class="muted small">${t("col_retention")}</label>${this._tierSelect(r, (v) => this._setValue([r], v))}</div>
+          <div class="chips">${this._noteChips(r.advice)}</div>
+        </li>`)}</ul>
+        ${rows.length > 12 ? html`<button class="linklike" @click=${() => this._drillIntegration(g.integration)}>${t("group_list")}</button>` : nothing}`;
+    }
+
     _drillIntegration(key) {
       // like every drill-down: fresh filters, and the focus goes to the list
       this._goTo("entities", { view: "all", facets: { integration: key || "" } });
     }
 
-    _treemap(groups, total) {
-      const items = groups.filter((g) => g.bytes > 0).slice(0, 24);
-      if (items.length < 2) return nothing;
-      const W = 600;
-      const H = 220;
-      const rects = squarify(items.map((g) => ({ g, v: g.bytes })), 0, 0, W, H);
-      const key = (ev, g) => {
-        if (ev.key === "Enter" || ev.key === " ") {
-          ev.preventDefault();
-          this._drillIntegration(g.key);
-        }
-      };
-      return html`<svg class="treemap" viewBox="0 0 ${W} ${H}" role="group" aria-label=${this.t("treemap_label")}>
-        ${rects.map((r, i) => svg`<g class="tm" tabindex="0" role="button"
-          aria-label=${`${this._integrationName(r.g.key)}: ${bytes(r.g.bytes, this.lang)} (${percent(r.g.bytes / total, this.lang)})`}
-          @click=${() => this._drillIntegration(r.g.key)} @keydown=${(ev) => key(ev, r.g)}>
-          <rect x=${r.x + 1} y=${r.y + 1} width=${Math.max(r.w - 2, 0)} height=${Math.max(r.h - 2, 0)} rx="4"
-            fill=${TM_COLORS[i % TM_COLORS.length]}><title>${this._integrationName(r.g.key)}: ${bytes(r.g.bytes, this.lang)} (${percent(r.g.bytes / total, this.lang)})</title></rect>
-          ${r.w > 60 && r.h > 28
-            ? svg`<text x=${r.x + 7} y=${r.y + 17} class="tm-label" fill=${readableOn(TM_COLORS[i % TM_COLORS.length])}>${this._integrationName(r.g.key)}</text>
-                <text x=${r.x + 7} y=${r.y + 31} class="tm-sub" fill=${readableOn(TM_COLORS[i % TM_COLORS.length])}>${bytes(r.g.bytes, this.lang)}</text>`
-            : nothing}
-        </g>`)}
-      </svg>
-      <p class="muted small" style="margin-top:4px">${this.t("treemap_hint")}</p>`;
-    }
 
     _filteredRows(rows) {
       const q = (this._search || "").trim().toLowerCase();
@@ -1259,6 +1548,7 @@ export const DatabaseSection = (Base) =>
           <div class="chips">
             ${suggestion
               ? html`<button class="tag ${advice.conflict ? "warn" : "ok"} tagbtn" title=${this._reasonText(advice, r)}
+                  aria-label=${t("action_for", { action: t("suggested", { tier: this._tierLabel(advice.action) }), what: r.name || r.entity_id })}
                   @click=${() => this._accept([r.entity_id])}>${advice.conflict ? "⚠ " : ""}${t("suggested", { tier: this._tierLabel(advice.action) })}</button>`
               : nothing}
             ${this._noteChips(advice)}
@@ -1268,7 +1558,7 @@ export const DatabaseSection = (Base) =>
           <div class="sizebar" style="width:${Math.max((r.est_bytes / max) * 100, 1)}%"></div></td>
         <td class="c-rate num">${rate(r.rows_24h, t, this.lang)}</td>
         <td class="c-tier">${r.orphan
-          ? html`<button class="btn danger" ?disabled=${!!this._working}
+          ? html`<button class="btn danger" ?disabled=${!!this._working} aria-label=${t("action_for", { action: t("orphan_delete"), what: r.name || r.entity_id })}
               @click=${() => this._previewAndClean(["orphans"], { entity_ids: [r.entity_id] })}>${t("orphan_delete")}</button>`
           : this._tierSelect(r, (v) => this._setValue([r], v))}</td>
       </tr>`;
@@ -1277,11 +1567,28 @@ export const DatabaseSection = (Base) =>
     _tierSelect(row, onChange, placeholder) {
       const t = this.t;
       const value = row ? this._effective(row) : "";
-      return html`<select aria-label=${t("col_retention")} ?disabled=${row?.excluded_by_yaml} .value=${live(value)}
+      // named per row: a screen reader hears whose retention it is
+      const name = row ? row.name || row.entity_id : "";
+      return html`<select aria-label=${row ? t("retention_for", { name }) : placeholder || t("col_retention")} ?disabled=${row?.excluded_by_yaml} .value=${live(value)}
         @change=${(e) => { onChange(e.target.value); if (!row) e.target.value = ""; }}>
         ${placeholder ? html`<option value="" selected disabled>${placeholder}</option>` : nothing}
-        ${TIER_ORDER.map((tier) => html`<option value=${tier} ?selected=${tier === value}>${this._tierLabel(tier)}</option>`)}
+        ${(row && (row.rule || value === "standard") ? [...TIER_ORDER.slice(0, 1), "standard", ...TIER_ORDER.slice(1)] : TIER_ORDER).map((tier) => {
+          const locked = this._tierLocked(row, tier);
+          const label = tier === "default" && row?.group ? this._groupLabel(row.group) : this._tierLabel(tier);
+          return html`<option value=${tier} ?selected=${tier === value} ?disabled=${locked && tier !== value}>${label}${locked ? ` (${t("tier_locked")})` : ""}</option>`;
+        })}
       </select>`;
+    }
+
+    /**
+     * Usage protection: a tier shorter than what a dashboard or automation reads is offered locked,
+     * unless the entity already keeps less, so raising it towards the need stays possible.
+     */
+    _tierLocked(row, tier) {
+      const min = row?.advice?.used?.min_days || 0;
+      if (!min || !(tier in TIER_DAYS) || TIER_DAYS[tier] >= min) return false;
+      const now = this._effective(row);
+      return !(now in TIER_DAYS) || TIER_DAYS[tier] < TIER_DAYS[now];
     }
 
     // ----------------------------------------------------------- settings
@@ -1301,14 +1608,17 @@ export const DatabaseSection = (Base) =>
       const rec = this._overview.data.recorder;
       const orphans = rec.exclusion_orphans || { entities: [], domains: [], entity_globs: [] };
       const orphanCount = orphans.entities.length + orphans.domains.length + orphans.entity_globs.length;
-      return html`<div class="card">
-        <h2>${t("settings_title")}
-          <span class="spacer"></span>
-          ${orphanCount ? html`<span class="tag warn">${t("orphans_badge", { n: orphanCount })}</span>` : nothing}
-        </h2>
-        <p class="muted small" style="margin-top:0">${t("settings_hint")}</p>
-        ${this._settingsBody(rec, ent, orphans, orphanCount)}
-      </div>`;
+      return this._section(
+        "settings",
+        {
+          title: t("settings_title"),
+          badge: orphanCount ? html`<span class="tag warn">${t("orphans_badge", { n: orphanCount })}</span>` : nothing,
+          fold: true,
+          open: !!orphanCount || !!this._settingsDraft,
+        },
+        () => html`<p class="muted small" style="margin-top:0">${t("settings_hint")}</p>
+          ${this._settingsBody(rec, ent, orphans, orphanCount)}`
+      );
     }
 
     _settingsBody(rec, ent, orphans, orphanCount) {
@@ -1343,7 +1653,7 @@ export const DatabaseSection = (Base) =>
           <input type="checkbox" .checked=${!!value} ?disabled=${isLocked}
             @change=${(e) => { st.settings = { ...st.settings, [key]: e.target.checked }; update(); }} />
           <span><span>${t(`setting_${key}`)}</span><br />
-            <span class="muted small">${isLocked ? t("setting_locked") : t(`setting_${key}_hint`)}</span></span>
+            <span class="muted small">${isLocked ? t("setting_locked") : t(`setting_${key}_hint`, { time: hourClock(4, this.lang, 12) })}</span></span>
         </label>`;
       };
       const domains = [...new Set((ent?.rows || []).map((r) => r.domain))].sort();
@@ -1351,20 +1661,27 @@ export const DatabaseSection = (Base) =>
       const listField = (key, suggestions) => {
         const values = st.filters[key] || [];
         const listId = `sm-${key}`;
+        // Enter or the button: the typed value joins the list
+        const add = (input) => {
+          const value = input.value.trim();
+          if (!value) return;
+          st.filters = { ...st.filters, [key]: [...new Set([...values, value])] };
+          input.value = "";
+          update();
+        };
         return html`<div class="field">
           <span>${t(`filter_${key}`)}</span>
           <div class="chips">
             ${values.map((v) => html`<span class="tag">${v}
-              <button class="tagx" aria-label=${t("remove")} @click=${() => { st.filters = { ...st.filters, [key]: values.filter((x) => x !== v) }; update(); }}>✕</button></span>`)}
+              <button class="tagx" aria-label=${t("remove_value", { value: v })} @click=${() => { st.filters = { ...st.filters, [key]: values.filter((x) => x !== v) }; update(); }}><span aria-hidden="true">✕</span></button></span>`)}
           </div>
           <span class="row">
-            <input type="text" list=${listId} placeholder=${t(`filter_${key}_placeholder`)}
+            <input type="text" list=${listId} placeholder=${t(`filter_${key}_placeholder`)} aria-label=${t(`filter_${key}`)}
               @keydown=${(e) => {
-                if (e.key !== "Enter" || !e.target.value.trim()) return;
-                st.filters = { ...st.filters, [key]: [...new Set([...values, e.target.value.trim()])] };
-                e.target.value = "";
-                update();
+                if (e.key !== "Enter") return;
+                add(e.target);
               }} />
+            <button class="btn" aria-label=${t("action_for", { action: t("add"), what: t(`filter_${key}`) })} @click=${(e) => add(e.target.closest(".row").querySelector("input"))}>${t("add")}</button>
             <datalist id=${listId}>${suggestions.map((sug) => html`<option value=${sug}></option>`)}</datalist>
           </span>
           <span class="muted small">${t(`filter_${key}_hint`)}</span>
@@ -1372,7 +1689,7 @@ export const DatabaseSection = (Base) =>
       };
       return html`
         <p class="muted small" style="margin-top:0">${t("settings_restart_hint")}</p>
-        <h4 class="sub">${t("settings_global")}</h4>
+        <h3 class="sub">${t("settings_global")}</h3>
         <div class="fields">
           ${numberField("purge_keep_days", 1, 3650, t("unit_days"))}
           ${this._renderWhatif(st, locked, eff)}
@@ -1380,7 +1697,7 @@ export const DatabaseSection = (Base) =>
           ${toggleField("auto_purge")}
           ${toggleField("auto_repack")}
         </div>
-        <h4 class="sub">${t("settings_filters")}</h4>
+        <h3 class="sub">${t("settings_filters")}</h3>
         <div class="fields">
           ${listField("domains", domains)}
           ${listField("entity_globs", [])}
@@ -1390,7 +1707,7 @@ export const DatabaseSection = (Base) =>
           ? html`<div class="banner" style="margin-top:12px">
               <div class="txt">${t("orphans_text", { n: orphanCount })}
                 <div class="muted small">${[...orphans.entities, ...orphans.domains, ...orphans.entity_globs].slice(0, 8).join(", ")}</div></div>
-              <button class="btn" @click=${this._removeExclusionOrphans}>${t("orphans_remove")}</button>
+              <button class="btn" @click=${() => this._askExclusionOrphans(orphans)}>${t("orphans_remove")}</button>
             </div>`
           : nothing}
         <div class="row" style="margin-top:16px">
@@ -1447,8 +1764,23 @@ export const DatabaseSection = (Base) =>
       const t = this.t;
       const locked = this._overview.data.recorder.locked_settings || {};
       const settings = Object.fromEntries(Object.entries(st.settings).filter(([k, v]) => !(k in locked) && v !== "" && v !== undefined));
-      const current = Number((this._overview.data.recorder.effective_settings || {}).purge_keep_days);
-      const chosen = Number(settings.purge_keep_days);
+      const eff = this._overview.data.recorder.effective_settings || {};
+      const current = Number(eff.purge_keep_days);
+      // emptied: the line goes from the file and Home Assistant's default applies
+      const emptied = settings.purge_keep_days === null;
+      const chosen = emptied ? HA_DEFAULT_KEEP_DAYS : Number(settings.purge_keep_days);
+      // switched on: tonight's purge deletes what the setting was holding back
+      const purgeOn = settings.auto_purge === true && eff.auto_purge === false;
+      if (confirmed !== true && purgeOn && !(chosen && current && chosen < current)) {
+        this._dialog = {
+          title: t("confirm_title"),
+          body: html`<p>${t("purge_turns_on", { days: chosen || current })}</p><p>${t("keep_shorter_no_undo")}</p>`,
+          confirm: t("settings_save"),
+          danger: true,
+          action: () => this._saveSettings(true),
+        };
+        return;
+      }
       if (confirmed !== true && chosen && current && chosen < current) {
         // a shorter global retention is deleted by the next nightly purge,
         // without Storage Manager's backup or undo
@@ -1463,6 +1795,8 @@ export const DatabaseSection = (Base) =>
         this._dialog = {
           title: t("confirm_title"),
           body: html`<p>${t("keep_shorter", { from: current, to: chosen })}</p>
+            ${emptied ? html`<p>${t("keep_default_days", { days: HA_DEFAULT_KEEP_DAYS })}</p>` : nothing}
+            ${purgeOn ? html`<p>${t("purge_turns_on", { days: chosen })}</p>` : nothing}
             ${freed && freed.bytes < 0 ? html`<p><b>${t("keep_shorter_bytes", { bytes: bytes(-freed.bytes, this.lang) })}</b></p>` : nothing}
             <p>${t("keep_shorter_no_undo")}</p>`,
           confirm: t("settings_save"),
@@ -1485,11 +1819,33 @@ export const DatabaseSection = (Base) =>
       }
     }
 
-    async _removeExclusionOrphans() {
+    _askExclusionOrphans(orphans) {
+      const t = this.t;
+      const items = [...orphans.entities, ...orphans.domains, ...orphans.entity_globs];
+      this._dialog = {
+        title: t("orphans_confirm_title"),
+        body: html`<p>${t("orphans_confirm_body")}</p>
+          <ul>${items.slice(0, 20).map((i) => html`<li><code>${i}</code></li>`)}${items.length > 20
+            ? html`<li>${t("apply_more", { n: items.length - 20 })}</li>`
+            : nothing}</ul>`,
+        confirm: t("orphans_remove"),
+        action: () => this._removeExclusionOrphans(orphans),
+      };
+    }
+
+    async _removeExclusionOrphans(orphans) {
       try {
         const res = await this._ws("remove_exclusion_orphans");
-        this._showToast(this.t("orphans_removed", { n: res.removed }));
-        this._settingsDraft = undefined;
+        this._showToast(this.t(res.packages_missing ? "orphans_removed_no_packages" : "orphans_removed", { n: res.removed }));
+        // edits not yet saved in this form stay; only the removed items leave it
+        const draft = this._settingsDraft;
+        if (draft?.filters) {
+          for (const key of ["domains", "entity_globs"]) {
+            const gone = new Set(orphans?.[key] || []);
+            draft.filters[key] = (draft.filters[key] || []).filter((v) => !gone.has(v));
+          }
+          this._settingsDraft = { ...draft };
+        }
         await Promise.all([this._loadOverview(), this._loadEntities()]);
       } catch (err) {
         this._showToast(this._errorText(err));
