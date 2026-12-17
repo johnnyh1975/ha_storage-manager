@@ -67,16 +67,25 @@ async def _fire(hass: HomeAssistant) -> None:
     def _age() -> None:
         with session_scope(hass=hass) as session:
             for event_type, count in (("noisy_event", 2), ("other_event", 1)):
-                # each a little older than the one before (Undo tells rows apart by time)
-                session.execute(
-                    text(
-                        "UPDATE events SET time_fired_ts = :old - event_id WHERE event_id IN ("
-                        "SELECT e.event_id FROM events e JOIN event_types t "
-                        "ON t.event_type_id = e.event_type_id "
-                        "WHERE t.event_type = :type ORDER BY e.event_id LIMIT :n)"
-                    ),
-                    {"old": old, "type": event_type, "n": count},
-                )
+                # each a little older than the one before (Undo tells rows apart by
+                # time); the ids read first: MySQL and MariaDB take no LIMIT in an
+                # IN subquery, nor a subquery on the table they update
+                ids = [
+                    row[0]
+                    for row in session.execute(
+                        text(
+                            "SELECT e.event_id FROM events e JOIN event_types t "
+                            "ON t.event_type_id = e.event_type_id "
+                            "WHERE t.event_type = :type ORDER BY e.event_id LIMIT :n"
+                        ),
+                        {"type": event_type, "n": count},
+                    )
+                ]
+                for event_id in ids:
+                    session.execute(
+                        text("UPDATE events SET time_fired_ts = :ts WHERE event_id = :id"),
+                        {"ts": old - event_id, "id": event_id},
+                    )
 
     await get_instance(hass).async_add_executor_job(_age)
 

@@ -57,7 +57,8 @@ async def _stat_count(hass: HomeAssistant, statistic_id: str, before: float | No
                     "SELECT COUNT(*) FROM statistics s JOIN statistics_meta m "
                     "ON m.id = s.metadata_id WHERE m.statistic_id = :e AND s.start_ts < :b"
                 ),
-                {"e": statistic_id, "b": before if before is not None else float("inf")},
+                # MySQL takes no infinity: a time far ahead instead
+                {"e": statistic_id, "b": before if before is not None else 1e12},
             ).scalar()
         )
 
