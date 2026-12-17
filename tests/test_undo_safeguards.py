@@ -236,3 +236,109 @@ async def test_a_damaged_rule_key_neither_crashes_the_start_nor_counts(hass: Hom
         {"group_rules": {"nonsense": [None, "1"]}}
     )
     assert (kept, again) == (0, 0)
+
+
+async def test_a_dashboard_that_cannot_be_read_does_not_protect_in_the_undo_check(
+    hass: HomeAssistant,
+) -> None:
+    """Unknown use protects for now, not tomorrow: the Undo keeps the own tier
+    a newer "last hour only" rule would replace once the dashboard reads again."""
+    from custom_components.storage_manager.usage import EntityUsage
+
+    from .test_group_rules import (
+        _home,
+        _own_tier_change,
+        _purged_keep,
+        _record,
+        _undo_settings_only,
+    )
+
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    x = home["loose"]
+    await _record(hass, x, home["power"])
+    await coordinator.async_run_analysis()
+    await _own_tier_change(coordinator, x, "1", "ab1")
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        assert (await coordinator.async_group_rule("integration:plug", "drop"))["blocked"] is None
+
+    async def unreadable(ids):
+        return {e: EntityUsage(unreadable=["Overview"]) for e in ids}
+
+    with patch.object(coordinator, "async_usage", unreadable):
+        _back, kept, _again = await coordinator.undo.async_without_shortening(
+            coordinator.undo.settings_back(coordinator.undo.entry("ab1"), 0)
+        )
+        await _undo_settings_only(coordinator, "ab1")
+    coordinator.invalidate_usage()
+    assert kept == 1
+    assert await _purged_keep(coordinator, x) == [1]
+
+
+async def test_the_count_includes_a_rule_whose_use_cannot_be_read(hass: HomeAssistant) -> None:
+    """An exclusion lifted under a rule whose dashboard cannot be read now: the
+    rule applies once it can, so the dialog counts the entity."""
+    from custom_components.storage_manager.usage import EntityUsage
+
+    from .test_group_rules import _home, _record
+
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    x = home["loose"]
+    await _record(hass, x)
+    coordinator.store.data.group_rules = {"integration:plug": "1"}
+
+    async def unreadable(ids):
+        return {e: EntityUsage(unreadable=["Overview"]) for e in ids}
+
+    with patch.object(coordinator, "async_usage", unreadable):
+        _back, _kept, again = await coordinator.undo.async_without_shortening(
+            {"excluded": {x: True}, "entities": [x]}
+        )
+    assert again == 1
+
+
+async def test_a_stop_during_the_tails_check_puts_the_settings_back(hass: HomeAssistant) -> None:
+    """Home Assistant stops while the tail checks again: the settings checked
+    before go back, so a waiting run does not meet the change's one day."""
+    import asyncio
+
+    from .test_group_rules import _home, _own_tier_change, _record, _undo_settings_only
+
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    x = home["loose"]
+    await _record(hass, x)
+    await coordinator.async_run_analysis()
+    await _own_tier_change(coordinator, x, "1", "ab1")
+    real = coordinator.undo.async_without_shortening
+    calls = 0
+
+    async def second_stops(back):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise asyncio.CancelledError
+        return await real(back)
+
+    with (
+        patch.object(coordinator.undo, "async_without_shortening", second_stops),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await _undo_settings_only(coordinator, "ab1")
+    assert calls == 2
+    assert coordinator.tier_of(x) != "1"
+
+
+async def test_a_damaged_old_value_of_a_rule_with_members_is_skipped(hass: HomeAssistant) -> None:
+    """A damaged old value for a rule that reaches entities: no crash, the rule stays."""
+    from .test_group_rules import _home
+
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _home(hass)
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.async_group_rule("integration:plug", "1")
+    await coordinator.undo.async_settings_after_cut(
+        {"group_rules": {"integration:plug": [["x"], "1"]}}
+    )
+    assert coordinator.store.data.group_rules == {"integration:plug": "1"}

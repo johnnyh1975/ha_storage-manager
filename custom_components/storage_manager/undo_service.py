@@ -348,9 +348,9 @@ class UndoService:
         Putting back an entity's old tier, or removing a rule, can hand the
         entity to a shorter rule set since (an integration rule of one day,
         say): the next nightly run would then delete history no confirmed
-        change deleted. Those settings stay as they are now. Rules count as
-        set, without the usage protection: while use cannot be read it
-        protects everything, and the shortening would apply once it can.
+        change deleted. Those settings stay as they are now. Use that cannot
+        be read now protects nothing here (the shortening would apply once it
+        can be read); a dashboard or history helper reading for longer does.
 
         Returns the settings to put back, how many stay as they are, and how
         many of the change's entities keep less than the standard afterwards
