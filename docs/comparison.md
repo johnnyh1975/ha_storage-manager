@@ -99,7 +99,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Disk breakdown and "full in" | ✓ with a range | ◐ breakdown and a repair issue when space runs low (Supervisor) | ◐ with 7 days of history | ✓ per file system | – |
 | Add-on sizes | ✓ with stopped add-ons and leftover folders | ◐ by area | ✓ | ◐ listed; sizes can show N/A | – |
 | Backup checks | ✓ with a button per finding | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ list | – |
-| Thinning out local backups | ✓ nightly by a daily, weekly and monthly schedule, also manual backups; never the only copy while *Only delete if stored elsewhere* is on (the default) | ◐ automatic backups only: keeps a number of them, or days (since 2025.1; per location in later versions) | ◐ its own backups only | – | – |
+| Thinning out local backups | ✓ once switched on (off by default): nightly by a daily, weekly and monthly schedule, also manual backups; never the only copy while *Only delete if stored elsewhere* is on (the default) | ◐ automatic backups only: keeps a number of them, or days (since 2025.1; per location in later versions) | ◐ its own backups only | – | – |
 | Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | – | – |
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |
 | Emergency path for a full disk | ✓ | – | – | – | – |
@@ -120,7 +120,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 
 - One place for the database, backups, files, folders and add-ons, with one cleanup and one preview across the database, backups, files and Docker images (folders and add-ons are shown, not cleaned).
 - Undo together with an integrity check before deleting: DB Storage Manager has undo but no integrity check, HA Housekeeper an integrity check but no undo of deleted rows.
-- Thinning out all local backups by a daily, weekly and monthly schedule, manual ones included (HA Housekeeper thins only its own), without deleting the only copy (with *Only delete if stored elsewhere*, on by default), holding every backup while the database is damaged, and keeping the backup made before a change of the last 14 days.
+- Thinning out all local backups, once switched on (off by default), by a daily, weekly and monthly schedule, manual ones included (HA Housekeeper thins only its own), without deleting the only copy (with *Only delete if stored elsewhere*, on by default), holding every backup while the database is damaged, and keeping the backup made before a change of the last 14 days.
 - An emergency path for a nearly full disk.
 - Retention per entity, device, integration, kind of sensor and event type while Home Assistant's own nightly purge stays on.
 - An accessibility check of every page in the light and dark theme on every change (HA Housekeeper has an optional one; none was found in the tests of the others).
