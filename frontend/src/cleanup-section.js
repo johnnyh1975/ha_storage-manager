@@ -75,6 +75,7 @@ export const CleanupSection = (Base) =>
       // first step not done; the backend deleted nothing from the database then
       const firstOpen = steps.find((s) => !outsideDone(s));
       const refused = run.code === "busy" || run.code === "not_loaded";
+      const refusedTitle = run.state === "failed" && refused;
       const stopAt = at >= 0 ? at : firstOpen ? RUN_STEPS.indexOf(firstOpen) : -1;
       const state = (s) => {
         const i = RUN_STEPS.indexOf(s);
@@ -102,6 +103,8 @@ export const CleanupSection = (Base) =>
         ? (r?.freed > 0 ? t("done_freed", { bytes: bytes(r.freed, this.lang) }) : t("done"))
         : run.state === "blocked"
         ? t("run_blocked")
+        : refusedTitle
+        ? t("run_not_started")
         : run.code === "lost_ran" && run.details?.blocked
         ? t("run_blocked")
         : run.code === "lost_ran" && !run.details?.failed
@@ -114,7 +117,7 @@ export const CleanupSection = (Base) =>
           <span class="spacer"></span>
           ${run.state === "running"
             ? nothing
-            : html`<button class="btn" @click=${() => this._setTab("activity")}>${t("run_activity")}</button>
+            : html`${refusedTitle ? nothing : html`<button class="btn" @click=${() => this._setTab("activity")}>${t("run_activity")}</button>`}
                 <button class="btn" @click=${() => (this._run = undefined)}>${t("run_close")}</button>`}
         </div>
         <div role="status">

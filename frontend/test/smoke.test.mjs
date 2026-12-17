@@ -302,6 +302,8 @@ describe("2.0: a cleanup whose answer is lost", () => {
       const refused = await card.locator("ol.run-steps li").evaluateAll((els) => els.map((e) => e.className));
       assert.ok(refused.every((c) => c === "not"), `${refused}`);
       assert.match(await card.textContent(), /Another change is running/);
+      assert.match(await card.locator("h2").textContent(), /Cleanup did not start/);
+      assert.equal(await card.locator("button", { hasText: "See it in the activity" }).count(), 0, "nothing was logged there");
       assert.doesNotMatch(await card.textContent() + toast, /Another cleanup is running/);
       assert.deepEqual(errors, []);
     } finally {
@@ -327,7 +329,23 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
       assert.doesNotMatch(await text({ states: 0, events: 0, statistics: 12 }), /retention \(10 days\)/, "statistics are not purged by it");
       // a setting that would hand entities to a shorter rule set since stays, and the dialog says so
       await page.evaluate(() => { window.__fixtures.undo_preview.kept_shorter = 2; });
-      assert.match(await text({ states: 40, events: 0, statistics: 0 }), /Settings that stay as they are now: 2\./);
+      const kept = await text({ states: 40, events: 0, statistics: 0 });
+      assert.match(kept, /Settings that stay as they are because a shorter rule was set since: 2\./);
+      assert.doesNotMatch(kept, /Entities whose restored history can go again/);
+      await page.evaluate(() => { window.__fixtures.undo_preview.go_again = 3; });
+      const again = await text({ states: 40, events: 0, statistics: 0 });
+      assert.match(again, /Entities whose restored history can go again: 3\./);
+      assert.match(again, /set them to “Standard \(10 days\), even against rules”/, "names the option as the list shows it");
+      // undone, its file still there: Undo again stays offered
+      const id = await page.evaluate(() => {
+        const h = window.__fixtures.overview.history.find((e) => e.details?.undo && e.details.undo.id);
+        h.details.undone = new Date().toISOString();
+        document.querySelector("storage-manager-panel")._setTab("activity");
+        return h.details.undo.id;
+      });
+      const row = panel.locator(".list-row", { hasText: "brought back" }).first();
+      await row.waitFor();
+      assert.equal(await row.locator("button", { hasText: "Undo" }).count(), 1, `Undo again for ${id}`);
       assert.deepEqual(errors, []);
     } finally {
       await close();

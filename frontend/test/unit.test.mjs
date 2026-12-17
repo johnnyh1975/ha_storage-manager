@@ -195,3 +195,16 @@ test("texts promise no statistics kept for good and no '(0 days)' for the last h
     assert.doesNotMatch(t(key, { rate: "1/s", days: 10 }), /for good|permanently/, key);
   }
 });
+
+test("a changed recorder setting counts once for the restart, not as its old and new value", async () => {
+  const { changeCount } = await import("../src/util.js");
+  assert.equal(changeCount(["sensor.a", "purge_keep_days=10", "purge_keep_days=30", "statistics_off:sensor.b"]), 3);
+  assert.equal(changeCount(undefined), 0);
+});
+
+test("a reload between unload and setup counts as not ready (reads are retried)", async () => {
+  const { notReady } = await import("../src/util.js");
+  assert.ok(notReady({ code: "storage_manager_error", message: "not_loaded" }));
+  assert.ok(notReady({ error: { code: "unknown_command", message: "Unknown command." } }));
+  assert.ok(!notReady({ code: "storage_manager_error", message: "busy" }));
+});

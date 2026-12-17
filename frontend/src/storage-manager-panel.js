@@ -15,7 +15,7 @@ import "./components/sm-facets.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
-import { connectionLost, notReady } from "./util.js";
+import { changeCount, connectionLost, notReady } from "./util.js";
 import { TYPED_FROM, bytes, number, relativeTime, dateTime, setTimeSettings, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
@@ -472,9 +472,14 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const u = h.details?.undo;
     if (!u || typeof u !== "object") return nothing;
     // the date in the text itself: a title shows nothing on a phone or to a screen reader
-    if (h.details.undone) return html`<span class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</span>`;
-    if (!(this._history?.undo_available || this._overview?.undo_available || []).includes(u.id)) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
-    return html`<button class="btn" ?disabled=${!!this._working}
+    const available = (this._history?.undo_available || this._overview?.undo_available || []).includes(u.id);
+    const undone = h.details.undone
+      ? html`<span class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</span>`
+      : nothing;
+    // undone, but its file is still there: doing it again brings back what went again
+    if (h.details.undone && !available) return undone;
+    if (!available) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
+    return html`${undone}<button class="btn" ?disabled=${!!this._working}
       aria-label=${this.t("action_for", { action: this.t("undo_button"), what: `${this._historyLabel(h)}, ${dateTime(h.time, this.lang)}` })}
       @click=${() => this._previewUndo(u.id)}>${this.t("undo_button")}</button>`;
   }
@@ -507,6 +512,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ${(p.include || []).length ? html`<p>${t("undo_include", { n: p.include.length })}</p>` : nothing}
         ${p.statistics_limits ? html`<p>${t("undo_statistics_limits")}</p>` : nothing}
         ${p.kept_shorter ? html`<p>${t("undo_kept_shorter", { n: number(p.kept_shorter, this.lang) })}</p>` : nothing}
+        ${p.go_again
+          ? html`<p>${t("undo_go_again", { n: number(p.go_again, this.lang), standard: this._tierLabel("standard") })}</p>`
+          : nothing}
         ${!p.moved && (p.rows?.states || p.rows?.events) && purge?.auto_purge !== false && purge?.purge_keep_days
           ? html`<p class="muted small">${t("undo_purge_note", { days: number(purge.purge_keep_days, this.lang) })}</p>`
           : nothing}
@@ -1091,7 +1099,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ? html`<button class="status" @click=${() => this._setTab("backups")}><i class="dot ${backups}"></i>${t(`status_backups_${backups}`)}</button>`
         : nothing}
       ${rec.restart_required
-        ? html`<span class="status warn">${t("status_restart", { n: rec.pending_restart.length })}
+        ? html`<span class="status warn">${t("status_restart", { n: changeCount(rec.pending_restart) })}
             <button class="btn" @click=${this._confirmRestart}>${t("restart")}</button></span>`
         : nothing}
       <span class="spacer"></span>

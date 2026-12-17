@@ -4,7 +4,7 @@
 import { html, nothing, svg } from "lit";
 import { live } from "lit/directives/live.js";
 import { bytes, number, percent, relativeTime, dateTime, dateOnly, uses12h, hourClock, dayHour } from "./format.js";
-import { TM_COLORS, rate, readableOn, squarify, inactiveName, sentences } from "./util.js";
+import { TM_COLORS, changeCount, rate, readableOn, squarify, inactiveName, sentences } from "./util.js";
 
 export { rate };
 
@@ -283,7 +283,7 @@ export const DatabaseSection = (Base) =>
           : nothing}
         ${rec.restart_required
           ? html`<div class="banner"><ha-icon icon="mdi:restart-alert"></ha-icon>
-              <div class="txt">${t("restart_banner", { n: rec.pending_restart.length })}</div>
+              <div class="txt">${t("restart_banner", { n: changeCount(rec.pending_restart) })}</div>
               <button class="btn primary" @click=${this._confirmRestart}>${t("restart")}</button></div>`
           : nothing}
         ${rec.unwritten.length && !rec.packages.available
