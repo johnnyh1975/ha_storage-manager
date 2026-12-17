@@ -39,7 +39,7 @@ export class SmDetailSheet extends LightElement {
       ? html`<div class="center"><span class="spinner"></span></div>`
       : this._detailBody(d, row);
     return html`<div class="scrim sheet-scrim" @click=${(e) => e.target === e.currentTarget && close()}>
-      <aside class="sheet" role="dialog" aria-modal="true" aria-label=${row?.name || d.entity_id}>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label=${row?.name || d.entity_id}>
         <div class="sheet-head">
           <div>
             <h2>${row?.name || d.entity_id}</h2>
@@ -48,7 +48,7 @@ export class SmDetailSheet extends LightElement {
           <button class="icon-btn" aria-label=${t("run_close")} @click=${close}>✕</button>
         </div>
         ${body}
-      </aside>
+      </div>
     </div>`;
   }
 

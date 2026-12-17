@@ -1223,8 +1223,18 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         <li>
           <div class="t">${t("emergency_step1")}</div>
           <div class="muted small">${outside
-            ? t(this._overview?.options?.require_offsite === false ? "emergency_step1_amount_any" : "emergency_step1_amount", { bytes: bytes(outside, this.lang) })
-            : t("emergency_step1_none")}${!e.rotation && e.backups ? html` ${t("emergency_rotation_off")}` : nothing}${e.docker ? html` ${t("emergency_docker")}` : nothing}</div>
+            ? t(
+                // backups only when the rotation deletes some; "elsewhere" only while that option is on
+                !(e.rotation && e.backups > 0)
+                  ? "emergency_step1_files"
+                  : this._overview?.options?.require_offsite === false
+                  ? "emergency_step1_amount_any"
+                  : "emergency_step1_amount",
+                { bytes: bytes(outside, this.lang) }
+              )
+            : t("emergency_step1_none")}${!e.rotation && (e.backups_if_on || 0) > 0
+            ? html` ${t("emergency_rotation_off_amount", { bytes: bytes(e.backups_if_on, this.lang) })}`
+            : nothing}${e.docker ? html` ${t("emergency_docker")}` : nothing}</div>
           <button class="btn primary" ?disabled=${busy || (!outside && !e.docker)} aria-label=${t("emergency_step1_preview")}
             @click=${() => this._previewAndClean([...this._safeTargets(), ...(e.docker ? ["docker"] : [])])}>${t("preview")}</button>
         </li>

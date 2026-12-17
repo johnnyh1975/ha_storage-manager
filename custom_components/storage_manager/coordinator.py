@@ -355,7 +355,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "thinning_paused": self.thinning.paused(),
                 "deletable_bytes": plan_deletable,
                 "deletable_count": sum(1 for p in plan if p["action"] == "delete_local"),
-                "only_local_count": sum(1 for p in plan if p["reason"] == "only_local"),
+                # every copy with no other location, whatever keeps it (or not)
+                "only_local_count": sum(1 for p in plan if not p.get("remote_agents")),
             },
             "files": files_scan,
             "reclaimable": {

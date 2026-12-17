@@ -383,3 +383,37 @@ async def test_plan_holds_backups_the_recent_activity_names(hass: HomeAssistant)
     plan = {p["backup_id"]: p for p in coordinator.backup_plan(listing)}
     assert plan[items[25]["backup_id"]]["reason"] == "before_change"
     assert plan[items[26]["backup_id"]]["action"] == "delete_local"
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_only_local_counts_every_copy_without_another_location(hass: HomeAssistant) -> None:
+    """Also copies kept for another reason (the newest, a daily one): the backup page
+    warns about them when "Only delete if stored elsewhere" is off."""
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data
+    plan = [
+        {
+            "backup_id": "a",
+            "local_size": 1,
+            "action": "keep",
+            "reason": "newest",
+            "remote_agents": [],
+        },
+        {
+            "backup_id": "b",
+            "local_size": 1,
+            "action": "delete_local",
+            "reason": "rotated",
+            "remote_agents": [],
+        },
+        {
+            "backup_id": "c",
+            "local_size": 1,
+            "action": "keep",
+            "reason": "daily",
+            "remote_agents": ["x"],
+        },
+    ]
+    with patch.object(coordinator, "backup_plan", return_value=plan):
+        await coordinator.async_refresh()
+    assert coordinator.data["backups"]["only_local_count"] == 2

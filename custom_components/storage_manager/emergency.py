@@ -83,6 +83,8 @@ class Emergency:
             "step_floor": safety.EMERGENCY_MIN_FREE,
             "files": int(data["reclaimable"]["files"]),
             "backups": int(data["reclaimable"]["backups"]),
+            # what the rotation would free if it were on (it is off by default)
+            "backups_if_on": int((data.get("backups") or {}).get("deletable_bytes") or 0),
             "rotation": bool(self._c.options[CONF_BACKUP_ROTATION]),
             "docker": bool(data["is_hassio"]),
             "orphans": orphans,

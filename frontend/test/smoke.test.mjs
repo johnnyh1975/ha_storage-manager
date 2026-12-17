@@ -298,6 +298,26 @@ describe("what a cleanup could not do", () => {
   });
 });
 
+describe("a cleanup stopped before the database", () => {
+  test("shows the files and backups it already deleted as done", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "cleanup");
+      await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        p._run = { targets: ["files", "orphans"], reached: -1, state: "blocked", result: { blocked: { reason: "no_space" }, results: { files: 5000000 } } };
+      });
+      const card = panel.locator("section.card.run");
+      await card.waitFor();
+      const steps = await card.locator("ol.run-steps > li").evaluateAll((els) => els.map((el) => el.className));
+      assert.equal(steps[0], "done", `files went for good before the stop: ${steps}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("a confirmation on a phone", () => {
   test("opens at its top, with the list of what goes in view", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
@@ -337,6 +357,15 @@ describe("backups that may be the only copy", () => {
       const step = await panel.locator("section.emergency ol.emergency-steps > li").first().textContent();
       assert.match(step, /no copy elsewhere/);
       assert.doesNotMatch(step, /also exist elsewhere/);
+      // with the rotation off (the default) step 1 deletes no backups and does not claim to
+      await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        p._emergency = { ...p._emergency, rotation: false, backups: 0, backups_if_on: 5e9 };
+      });
+      await page.waitForTimeout(100);
+      const off = await panel.locator("section.emergency ol.emergency-steps > li").first().textContent();
+      assert.doesNotMatch(off, /local backup copies (that|outside)/);
+      assert.match(off, /Local backup copies stay: the backup rotation is off/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

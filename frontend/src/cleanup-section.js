@@ -73,7 +73,10 @@ export const CleanupSection = (Base) =>
         const i = RUN_STEPS.indexOf(s);
         if (run.state === "done") return cut && s.key === "delete" ? "stopped" : "done";
         if (run.state === "running") return i < at ? "done" : i === at ? "now" : "wait";
-        // blocked or failed: what ran before is done, the step it stopped in did not finish
+        // blocked or failed: what ran before is done, the step it stopped in did not finish;
+        // files and backups go before the database's safety step, also when it stops
+        const outsideDone = s.key === "outside" && ["files", "backups", "docker"].some((x) => run.result?.results?.[x] != null);
+        if (outsideDone) return "done";
         return i < at ? "done" : i === at ? "stopped" : "not";
       };
       const r = run.result;
@@ -258,7 +261,7 @@ export const CleanupSection = (Base) =>
       const targets = [...new Set(chosen.flatMap((r) => r.targets))];
       return html`<div class="cl-bar-fixed" role="region" aria-label=${t("cl_sum_title")}>
         <div class="txt">${t("cl_sum_title")}: <b>${bytes(total, this.lang)}</b></div>
-        <button class="btn primary" ?disabled=${!targets.length || !!this._working}
+        <button class="btn primary wrap" ?disabled=${!targets.length || !!this._working}
           @click=${() => this._previewAndClean(targets)}>${t("cl_go")}</button>
       </div>`;
     }
@@ -316,7 +319,7 @@ export const CleanupSection = (Base) =>
                 : nothing}
             </div>`
           : nothing}
-        <button class="btn primary" ?disabled=${!targets.length || !!this._working}
+        <button class="btn primary wrap" ?disabled=${!targets.length || !!this._working}
           @click=${() => this._previewAndClean(targets)}>${t("cl_go")}</button>
         <p class="muted small" style="margin:0">${t("cl_go_hint")}</p>
       </aside>`;

@@ -62,6 +62,12 @@ async def test_emergency_plan_lists_the_steps(hass: HomeAssistant) -> None:
     assert [o["entity_id"] for o in plan["orphans"]][:2] == ["sensor.gone_big", "sensor.gone_small"]
     assert plan["orphan_bytes"] == sum(o["bytes"] for o in plan["orphans"])
     assert plan["step_floor"] == safety.EMERGENCY_MIN_FREE
+    # what the rotation would free if it were on: the panel names it instead of
+    # promising backups step 1 does not delete
+    assert plan["backups"] == 0 and plan["rotation"] is False
+    coordinator.data["backups"]["deletable_bytes"] = 7
+    with patch.object(disk_mod, "local_disk_usage", return_value=_free(300)):
+        assert (await coordinator.async_emergency_plan())["backups_if_on"] == 7
     with patch.object(disk_mod, "local_disk_usage", return_value=_free(4096)):
         await coordinator.async_refresh()
         assert (await coordinator.async_emergency_plan())["active"] is False
