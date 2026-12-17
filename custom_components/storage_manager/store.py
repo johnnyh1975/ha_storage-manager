@@ -435,13 +435,15 @@ class ManagerStore:
         if not running:
             return None
         self.data.running = None
+        # what an Undo would put back is for the start, not the activity
+        details = {k: v for k, v in (running.get("details") or {}).items() if k != "reverts"}
         self.log(
             "interrupted",
             0,
             {
                 "interrupted_action": running.get("action"),
                 "started": running.get("started"),
-                **(running.get("details") or {}),
+                **details,
             },
             request_id=running.get("request_id"),
         )

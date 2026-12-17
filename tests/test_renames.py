@@ -172,3 +172,17 @@ async def test_many_renames_at_once_keep_every_exclusion(hass: HomeAssistant) ->
         new = entity_id.replace("many", "moved")
         assert new in text
         assert new in str(written)
+
+
+async def test_a_closed_store_writes_no_package(hass: HomeAssistant) -> None:
+    """After the unload closed the store, a late change writes no file: the next
+    instance does, from what it loaded."""
+    entry, _reg, old = await _setup(hass)
+    coordinator = entry.runtime_data
+    coordinator.store.data.excluded.append(old)
+    await coordinator.store.async_close()
+    try:
+        assert await coordinator.async_sync_package() is False
+        assert not (Path(hass.config.config_dir) / "packages" / PACKAGE_FILE).exists()
+    finally:
+        coordinator.store.reopen()

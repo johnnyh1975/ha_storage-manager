@@ -109,6 +109,8 @@ ISSUE_POST_DISABLE: Final = "post_disable"
 
 PACKAGE_NAME: Final = "storage_manager"
 PACKAGE_FILE: Final = "storage_manager.yaml"
+# hass.data: the package file as Home Assistant started with it (kept across reloads)
+PACKAGE_AT_START: Final = "storage_manager_package_at_start"
 
 SIGNAL_UPDATED: Final = f"{DOMAIN}_updated"
 

@@ -725,6 +725,25 @@ async def test_outdated_rows_that_cannot_be_saved_stop_without_a_full_backup(
         assert again["blocked"]["reason"] == "no_space"
 
 
+async def test_outdated_rows_go_without_a_copy_when_targeted_backup_is_off(
+    hass: HomeAssistant,
+) -> None:
+    """With no copy of any kind chosen, the preview does not promise a stop:
+    the run deletes, and the preview says no backup is made."""
+    entry = await setup_entry(hass, {"targeted_backup": False})
+    coordinator = entry.runtime_data
+    purge = AsyncMock(return_value=0)
+    with (
+        patch.object(database_mod, "purges_nightly", return_value=False),
+        patch.object(database_mod, "async_purge", purge),
+    ):
+        preview = await coordinator.async_preview(["purge"])
+        assert preview["safety"]["backup"]["action"] == "disabled"
+        result = await coordinator.async_clean(["purge"])
+    assert result["blocked"] is None
+    purge.assert_awaited()
+
+
 async def test_events_written_during_the_cleanup_stay(hass: HomeAssistant) -> None:
     """Events after the selection are neither in the undo file nor deleted."""
     entry = await setup_entry(hass, {"backup_before_delete": True})

@@ -42,7 +42,9 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import StorageCoordinator
+from .errors import stopped_by_unload
 from .store import ManagerStore
+from .undo_service import REVERTS_KEY as UNDO_REVERTS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -78,6 +80,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
     """Set up Storage Manager from a config entry."""
     store = ManagerStore(hass)
     await store.async_load()
+    try:
+        return await _async_setup_entry(hass, entry, store)
+    except BaseException:
+        # no unload follows a failed setup: a pending write of this store
+        # would land over what the next attempt saves
+        try:
+            await store.async_close()
+        except Exception:  # noqa: BLE001 - logged; the setup's own error is raised
+            _LOGGER.warning("Saving Storage Manager's data failed", exc_info=True)
+        raise
+
+
+async def _async_setup_entry(
+    hass: HomeAssistant, entry: StorageConfigEntry, store: ManagerStore
+) -> bool:
     if (running := store.log_interrupted()) is not None:
         _LOGGER.warning(
             "Storage Manager was interrupted during %s (started %s)",
@@ -87,6 +104,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
 
     coordinator = StorageCoordinator(hass, entry, store)
     await coordinator.async_prepare()
+    reverts = ((running or {}).get("details") or {}).get(UNDO_REVERTS)
+    if (running or {}).get("action") == "undo" and isinstance(reverts, dict):
+        # before any sweep or purge runs: they would delete the rows put back
+        await coordinator.undo.async_settings_after_cut(reverts)
+    else:
+        # a change outside the lock that ended after the last instance closed
+        # wrote its settings but not the file
+        await coordinator.async_sync_package()
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
 
@@ -172,8 +197,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
             return  # nothing to purge in a database that is not there
         try:
             await coordinator.async_run_retention(include_drop=True, include_daily=False)
-        except Exception:  # noqa: BLE001 - logged once an hour, the next hour tries again
-            if not coordinator.cut_by_unload():  # a reload stopped it: no failure
+        except Exception as err:  # noqa: BLE001 - logged once an hour, the next hour tries again
+            if not stopped_by_unload(err):  # a reload stopped it: no failure
                 _LOGGER.warning("Hourly retention run failed", exc_info=True)
 
     async def _daily(_now: datetime) -> None:
@@ -181,8 +206,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
         for step in (coordinator.async_sweep_statistics_off, coordinator.async_prune_undo):
             try:
                 await step()
-            except Exception:  # noqa: BLE001 - logged, the next step still runs
-                if not coordinator.cut_by_unload():  # a reload stopped it: no failure
+            except Exception as err:  # noqa: BLE001 - logged, the next step still runs
+                if not stopped_by_unload(err):  # a reload stopped it: no failure
                     _LOGGER.warning("Daily step %s failed", step.__name__, exc_info=True)
         # a reload meanwhile closed this instance: the new one runs tomorrow
         if coordinator.options[CONF_NIGHTLY_RUN] and not coordinator.lock.closed:
@@ -195,8 +220,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
         # statistics switched off before the restart: clear what was compiled since
         try:
             await coordinator.async_sweep_statistics_off()
-        except Exception:  # noqa: BLE001 - logged; the daily step tries again
-            _LOGGER.warning("Clearing switched-off statistics failed", exc_info=True)
+        except Exception as err:  # noqa: BLE001 - logged; the daily step tries again
+            if not stopped_by_unload(err):  # a reload stopped it: no failure
+                _LOGGER.warning("Clearing switched-off statistics failed", exc_info=True)
 
     async def _started(_hass: HomeAssistant) -> None:
         coordinator.mark_started()

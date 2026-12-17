@@ -1214,3 +1214,110 @@ async def test_a_reload_waits_for_the_whole_undo(hass: HomeAssistant) -> None:
     assert coordinator.store.data.history[-1]["action"] == "undo"
     assert coordinator.store.data.running is None
     coordinator.reopen_changes()
+
+
+async def _dropped(hass: HomeAssistant, options: dict | None = None):
+    """sensor.noisy with three rows, set to "last hour only": its Undo id."""
+    entry = await setup_entry(hass, {"targeted_backup": True, **(options or {})})
+    coordinator = entry.runtime_data
+    for i in range(3):
+        hass.states.async_set("sensor.noisy", str(i))
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    result = await coordinator.async_apply_recorder_changes(retention={"sensor.noisy": "drop"})
+    return entry, result["undo"]["id"]
+
+
+async def test_the_undo_entry_is_on_disk_when_undo_returns(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The entry has no Undo of its own (a save ten seconds later): saved at once,
+    or a crash meanwhile logs a false "interrupted" and loses the undone mark."""
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    with patch.object(coordinator, "schedule_reanalysis"):
+        await coordinator.async_undo(undo_id)
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert saved["running"] is None
+    assert saved["history"][-1]["action"] == "undo"
+    assert saved["undo_meta"][undo_id]["details"]["undone"]
+
+
+async def test_a_failed_restore_clears_its_note_and_says_so(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The restore raises: no "running" note left for the next start, a failed entry."""
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    with (
+        patch.object(undo, "restore", side_effect=RuntimeError("disk gone")),
+        pytest.raises(HomeAssistantError),
+    ):
+        await coordinator.async_undo(undo_id)
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert saved["running"] is None
+    assert saved["history"][-1]["action"] == "undo"
+    assert "disk gone" in saved["history"][-1]["details"]["failed"]
+    assert not coordinator.undo.entry(undo_id)["details"].get("undone")
+
+
+async def test_a_failing_tail_leaves_an_entry_and_no_note(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The rows are back, putting a setting back fails (the package file, say):
+    said in the activity, no stale "running" note; a second Undo finishes it."""
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    with (
+        patch.object(coordinator, "async_sync_package", AsyncMock(side_effect=OSError("full"))),
+        pytest.raises(OSError),
+    ):
+        await coordinator.async_undo(undo_id)
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert saved["running"] is None
+    assert saved["history"][-1]["action"] == "undo"
+    assert saved["history"][-1]["details"]["failed"] == "full"
+    assert len(await _query(hass, Q_STATES, "sensor.noisy")) >= 3
+    with patch.object(coordinator, "schedule_reanalysis"):
+        await coordinator.async_undo(undo_id)
+    assert coordinator.undo.entry(undo_id)["details"]["undone"]
+    assert coordinator.tier_of("sensor.noisy") != "drop"
+
+
+async def test_an_undo_cut_by_a_stop_gets_its_settings_back_at_the_start(
+    hass: HomeAssistant,
+) -> None:
+    """Home Assistant stops after the restore committed, before the tail ran:
+    at the next start the tier is put back before any run, so the hourly run
+    does not delete the rows again. The activity keeps no copy of the settings."""
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    with (
+        patch.object(
+            coordinator.undo, "_async_revert_rest", AsyncMock(side_effect=asyncio.CancelledError)
+        ),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await coordinator.async_undo(undo_id)
+    rows = len(await _query(hass, Q_STATES, "sensor.noisy"))
+    assert rows >= 3
+    assert coordinator.tier_of("sensor.noisy") == "drop"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    started = entry.runtime_data
+    assert started is not coordinator
+    assert started.tier_of("sensor.noisy") != "drop"
+    cut = started.store.data.history[-1]
+    assert cut["action"] == "interrupted"
+    assert cut["details"]["interrupted_action"] == "undo"
+    assert "reverts" not in cut["details"]
+    await started.async_run_retention(include_drop=True, include_daily=False)
+    assert len(await _query(hass, Q_STATES, "sensor.noisy")) == rows
+    # not marked undone: doing it again is safe and finishes it
+    assert not started.undo.entry(undo_id)["details"].get("undone")

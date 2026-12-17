@@ -32,6 +32,22 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+# the running note of an Undo: what its tail puts back (see async_settings_after_cut)
+REVERTS_KEY = "reverts"
+
+
+def _reverts(preview: dict[str, Any]) -> dict[str, Any]:
+    """The settings an Undo puts back, as stored in its running note."""
+    return {
+        "statistics_on": list(preview["statistics_on"]),
+        "retention": dict(preview["retention"]),
+        "include": list(preview["include"]),
+        "group_rules": dict(preview["group_rules"]),
+        "event_retention": dict(preview["event_retention"]),
+        "statistics_limits": bool(preview["statistics_limits"]),
+    }
+
+
 class UndoService:
     """Targeted backup and Undo for the cleanups of one coordinator."""
 
@@ -355,7 +371,12 @@ class UndoService:
             if not await database.async_wait_idle(self._c.hass, UNDO_PURGE_WAIT):
                 raise HomeAssistantError("undo_purge_running")
             self._c.set_busy("undo")
-            await self._c.store.async_mark_running("undo", {"undo_id": undo_id})
+            # what the tail puts back goes into the note first: a stop that
+            # cuts the restore off leaves rows back but the change's settings
+            # on, and the next start would delete the rows again
+            await self._c.store.async_mark_running(
+                "undo", {"undo_id": undo_id, REVERTS_KEY: _reverts(preview)}
+            )
             try:
                 if preview.get("moved"):
                     entry_moved = self.entry(undo_id) or {}
@@ -377,7 +398,22 @@ class UndoService:
                 self._c.set_busy(None)
             # still under the lock: a reload meanwhile would close the store and
             # lose these, and its start would clear the statistics put back
-            await self._async_revert_rest(preview, undo_id, result)
+            try:
+                await self._async_revert_rest(preview, undo_id, result)
+            except Exception as err:
+                # the rows are back; doing it again puts back the rest
+                self._c.store.data.running = None
+                self._c.store.log(
+                    "undo",
+                    0,
+                    {
+                        "undo_id": undo_id,
+                        **result,
+                        "failed": str(err)[:200] or type(err).__name__,
+                    },
+                )
+                await self._c.store.async_save()
+                raise
             self._c.store.data.running = None
             self._c.store.log("undo", 0, {"undo_id": undo_id, **result})
             await self._c.store.async_save()
@@ -394,6 +430,34 @@ class UndoService:
             "group_rules": preview["group_rules"],
             "event_retention": preview["event_retention"],
         }
+
+    async def async_settings_after_cut(self, reverts: dict[str, Any]) -> None:
+        """At the start after an Undo a stop cut short: the change's settings back.
+
+        The restore may have committed: with the change's settings still on,
+        the start sweep, the hourly or the nightly run would delete the rows
+        again without asking. Putting a setting back deletes nothing, so this
+        is safe also when the restore did not commit; the entry is not marked
+        undone (doing the Undo again brings back what is missing).
+        """
+        data = self._c.store.data
+        statistics_on = [e for e in reverts.get("statistics_on") or [] if isinstance(e, str)]
+        if statistics_on:
+            data.stats_off = sorted(set(data.stats_off) - set(statistics_on))
+        retention = reverts.get("retention") or {}
+        for entity_id, tier in retention.items():
+            if isinstance(entity_id, str) and isinstance(tier, str):
+                self._c.set_tier(entity_id, tier)
+        include = {e for e in reverts.get("include") or [] if isinstance(e, str)}
+        data.excluded = sorted(set(data.excluded) - include)
+        group_rules = reverts.get("group_rules") or {}
+        event_retention = reverts.get("event_retention") or {}
+        if isinstance(group_rules, dict) and isinstance(event_retention, dict):
+            self._revert_rules(group_rules, event_retention)
+        if reverts.get("statistics_limits"):
+            data.stats_limits_applied = None
+        self._c.store.schedule_save()
+        await self._c.async_sync_package()
 
     def _revert_rules(self, group_rules: dict[str, Any], event_retention: dict[str, Any]) -> None:
         """Put rules per device, integration and event type back (None: no rule)."""

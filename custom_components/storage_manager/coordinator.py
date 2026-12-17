@@ -57,6 +57,7 @@ from .const import (
     DOMAIN,
     EVENT_NIGHTLY_RUN,
     FILES_MAX_AGE,
+    PACKAGE_AT_START,
     RULES_START_GRACE,
     SAMPLE_INTERVAL_MIN,
     SCHEMA_MAX_AGE,
@@ -65,7 +66,7 @@ from .const import (
 from .dead import DeadEntities
 from .emergency import Emergency
 from .entity_list import EntityList
-from .errors import ClosingLock
+from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
 from .folder_explorer import FolderExplorer
 from .group_rules import GroupRules
@@ -172,9 +173,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """One-time preparation before the first refresh."""
         await self.async_detect_packages()
         hass = self.hass
-        self.package_at_start = await hass.async_add_executor_job(
-            recorder_config.read_package, self.packages
-        )
+        current = await hass.async_add_executor_job(recorder_config.read_package, self.packages)
+        # what the recorder runs with: the file as it was when Home Assistant
+        # started, not as a reload finds it (the restart is still due then)
+        self.package_at_start = hass.data.setdefault(PACKAGE_AT_START, current)
         self.excluded_at_start = recorder_config.block_entities(self.package_at_start)
         self.locked_settings = await hass.async_add_executor_job(
             recorder_config.user_locked_settings, hass.config.config_dir
@@ -183,13 +185,13 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not data.package_written and data.excluded_written:
             # stored by 0.1.x: only entities were managed
             data.package_written = recorder_config.build_block(data.excluded_written, {}, {})
-        if not data.package_written and self.package_at_start:
+        if not data.package_written and current:
             # package file exists but the store was lost: adopt the file
-            data.excluded = recorder_config.block_entities(self.package_at_start)
-            data.filters = recorder_config.block_filters(self.package_at_start)
-            data.settings = recorder_config.block_settings(self.package_at_start)
-            data.package_written = dict(self.package_at_start)
-            self.lean_templates.adopt(self.package_at_start)
+            data.excluded = recorder_config.block_entities(current)
+            data.filters = recorder_config.block_filters(current)
+            data.settings = recorder_config.block_settings(current)
+            data.package_written = dict(current)
+            self.lean_templates.adopt(current)
         data.excluded_written = recorder_config.block_entities(data.package_written)
         self.yaml_filters = recorder_config.summarize_filters(
             await recorder_config.async_yaml_recorder_config(self.hass)
@@ -470,10 +472,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.info("Waiting for the running change to finish before unloading")
         await self._lock.async_close()
 
-    def cut_by_unload(self) -> bool:
-        """The unload closed (or is closing) the lock: a step that stopped is no failure."""
-        return self._lock.closed or self._lock.closing
-
     def reopen_changes(self) -> None:
         """The unload failed: this instance stays and may change the database again."""
         self._lock.reopen()
@@ -698,7 +696,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             entities = await self.async_run_retention(include_drop=False, include_daily=True)
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
+            if not stopped_by_unload(err):  # a reload stopped it: no failure
                 _LOGGER.warning("Nightly retention run failed: %s", err)
                 errors.append(f"retention: {err}")
             else:
@@ -706,7 +704,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             statistics_rows = await self.async_run_statistics_age()
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
+            if not stopped_by_unload(err):  # a reload stopped it: no failure
                 _LOGGER.warning("Nightly statistics run failed: %s", err)
                 errors.append(f"statistics: {err}")
             else:
@@ -715,7 +713,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             event_rows = await self.event_retention.async_run()
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
+            if not stopped_by_unload(err):  # a reload stopped it: no failure
                 _LOGGER.warning("Nightly event retention failed: %s", err)
                 errors.append(f"events: {err}")
             else:
@@ -724,7 +722,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             backups = await self.thinning.async_run(errors)
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
+            if not stopped_by_unload(err):  # a reload stopped it: no failure
                 _LOGGER.warning("Nightly backup thinning failed: %s", err)
                 errors.append(f"backups: {err}")
             else:

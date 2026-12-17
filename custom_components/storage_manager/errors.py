@@ -54,6 +54,11 @@ def blocked(reason: str, *, what: str) -> HomeAssistantError:
     )
 
 
+def stopped_by_unload(err: BaseException) -> bool:
+    """A step stopped because the entry unloads (the closed lock), not a failure."""
+    return isinstance(err, HomeAssistantError) and err.translation_key == "not_loaded"
+
+
 class ClosingLock(asyncio.Lock):
     """The lock every database change runs under; closed when the entry unloads.
 

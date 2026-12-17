@@ -7,6 +7,7 @@ https://github.com/tonylofgren/aurora-smart-home
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from datetime import timedelta
 import time
 from unittest.mock import AsyncMock, patch
@@ -89,7 +90,20 @@ async def test_analysis_request_joins_a_running_one(hass: HomeAssistant) -> None
     await hass.async_block_till_done(wait_background_tasks=True)
     coordinator = entry.runtime_data
     gate = _GatedAnalysis()
-    with patch.object(database_mod, "async_analyze", gate):
+    real_run = coordinator.async_run_analysis
+    calls: list[None] = []
+    all_asked = asyncio.Event()
+
+    async def counted(*args, **kwargs):
+        calls.append(None)
+        if len(calls) == 4:  # both scheduled ones and the two asked below
+            all_asked.set()
+        return await real_run(*args, **kwargs)
+
+    with (
+        patch.object(database_mod, "async_analyze", gate),
+        patch.object(coordinator, "async_run_analysis", counted),
+    ):
         coordinator.async_schedule_analysis()
         await gate.entered.wait()
         assert coordinator.analysis_running
@@ -97,7 +111,9 @@ async def test_analysis_request_joins_a_running_one(hass: HomeAssistant) -> None
         coordinator.async_schedule_analysis()
         first = asyncio.ensure_future(coordinator.async_run_analysis())
         second = asyncio.ensure_future(coordinator.async_run_analysis())
-        await asyncio.sleep(0)
+        # released only once all have asked (a scheduled one starts late
+        # with --background-delay): each joins the run that is on
+        await all_asked.wait()
         gate.release.set()
         results = await asyncio.gather(first, second)
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -779,3 +795,52 @@ async def test_a_nightly_run_that_finished_is_not_called_interrupted(hass: HomeA
     coordinator.lock.closing = False
     assert "interrupted" not in summary
     assert summary["backups_bytes"] == 3
+
+
+@pytest.mark.parametrize("step", ["statistics", "events", "backups"])
+async def test_each_nightly_step_stopped_by_the_unload_marks_the_run(
+    hass: HomeAssistant, step: str
+) -> None:
+    """Any step that meets the closed lock makes the run "interrupted", not failed;
+    a real error in the same step while an unload waits stays an error."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    stopped = HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
+    steps = {
+        "statistics": (coordinator, "async_run_statistics_age"),
+        "events": (coordinator.event_retention, "async_run"),
+        "backups": (coordinator.thinning, "async_run"),
+    }
+
+    def mocks(error: BaseException):
+        found = {
+            name: patch.object(target, attr, AsyncMock(return_value=0))
+            for name, (target, attr) in steps.items()
+        }
+        target, attr = steps[step]
+        found[step] = patch.object(target, attr, AsyncMock(side_effect=error))
+        return found.values()
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(
+            patch.object(coordinator, "async_run_retention", AsyncMock(return_value=0))
+        )
+        for mock in mocks(stopped):
+            stack.enter_context(mock)
+        summary = await coordinator.async_nightly("schedule")
+    assert summary["errors"] == []
+    assert summary["interrupted"] is True
+
+    coordinator.lock.closing = True
+    try:
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(coordinator, "async_run_retention", AsyncMock(return_value=0))
+            )
+            for mock in mocks(RuntimeError("broken")):
+                stack.enter_context(mock)
+            summary = await coordinator.async_nightly("schedule")
+    finally:
+        coordinator.lock.closing = False
+    assert len(summary["errors"]) == 1
+    assert "interrupted" not in summary

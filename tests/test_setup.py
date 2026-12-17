@@ -32,6 +32,7 @@ from custom_components.storage_manager import (
     button,
     recorder_config,
 )
+from custom_components.storage_manager import coordinator as coordinator_mod
 from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import services as services_mod
 from custom_components.storage_manager import store as store_mod
@@ -451,17 +452,45 @@ async def test_buttons_diagnostics_and_schedules(
     assert "Hourly retention run failed" in caplog.text
     # a reload closing the lock meanwhile: stopped, not failed
     caplog.clear()
-    coordinator.lock.closing = True
+    stopped = AsyncMock(
+        side_effect=HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
+    )
     with (
-        patch.object(coordinator.retention, "async_run_retention", failing),
+        patch.object(coordinator.retention, "async_run_retention", stopped),
         patch.object(coordinator, "async_nightly", AsyncMock(return_value={})),
     ):
         async_fire_time_changed(
             hass, now.replace(minute=17, second=0, microsecond=0) + timedelta(days=6)
         )
         await hass.async_block_till_done()
-    coordinator.lock.closing = False
+    stopped.assert_awaited()
     assert "Hourly retention run failed" not in caplog.text
+    # a real failure while an unload waits is still one
+    coordinator.lock.closing = True
+    with (
+        patch.object(coordinator.retention, "async_run_retention", failing),
+        patch.object(coordinator, "async_nightly", AsyncMock(return_value={})),
+    ):
+        async_fire_time_changed(
+            hass, now.replace(minute=17, second=0, microsecond=0) + timedelta(days=7)
+        )
+        await hass.async_block_till_done()
+    coordinator.lock.closing = False
+    assert "Hourly retention run failed" in caplog.text
+    # the daily steps the same way
+    caplog.clear()
+    with (
+        patch.object(coordinator.retention, "async_run_retention", AsyncMock(return_value=0)),
+        patch.object(coordinator.unused, "async_sweep_statistics_off", stopped),
+        patch.object(coordinator.undo, "async_prune", AsyncMock(side_effect=RuntimeError("y"))),
+        patch.object(coordinator, "async_nightly", AsyncMock(return_value={})),
+    ):
+        async_fire_time_changed(
+            hass, now.replace(hour=4, minute=37, second=0, microsecond=0) + timedelta(days=8)
+        )
+        await hass.async_block_till_done()
+    assert "Daily step async_sweep_statistics_off failed" not in caplog.text
+    assert "Daily step async_prune_undo failed" in caplog.text
 
     # Home Assistant stopping: a running folder scan is cancelled too
     with patch.object(coordinator, "cancel_folder_scan") as cancel:
@@ -885,6 +914,17 @@ async def test_a_failing_start_sweep_is_logged(
     failing.assert_awaited()
     assert "Clearing switched-off statistics failed" in caplog.text
     assert await hass.config_entries.async_unload(entry.entry_id)
+    # stopped by a reload meanwhile: no failure
+    caplog.clear()
+    stopped = AsyncMock(
+        side_effect=HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
+    )
+    with patch.object(StorageCoordinator, "async_sweep_statistics_off", stopped):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    stopped.assert_awaited()
+    assert "Clearing switched-off statistics failed" not in caplog.text
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -905,3 +945,70 @@ async def test_the_unload_closes_the_store(hass: HomeAssistant, hass_storage) ->
     hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
     await hass.async_block_till_done()
     assert hass_storage[STORAGE_KEY]["data"]["retention"] == {"sensor.a": "1"}
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_reload_keeps_the_restart_that_is_due(hass: HomeAssistant) -> None:
+    """The recorder runs with the file as Home Assistant started with it: a
+    reload reading the file anew must not lose the pending restart."""
+    config = Path(hass.config.config_dir)
+    (config / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    entry = await setup_entry(hass)
+    await entry.runtime_data.async_apply_recorder_changes(
+        excluded={"sensor.x": True}, purge_now=False
+    )
+    assert entry.runtime_data.recorder_status()["restart_required"]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.recorder_status()["restart_required"]
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_start_writes_a_package_left_unwritten(hass: HomeAssistant) -> None:
+    """A change outside the lock that ended after its instance closed stored the
+    setting but not the file: the next start writes it."""
+    config = Path(hass.config.config_dir)
+    (config / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    entry = await setup_entry(hass)
+    entry.runtime_data.store.data.excluded.append("sensor.late")
+    entry.runtime_data.store.schedule_save()
+    assert not (config / "packages" / PACKAGE_FILE).exists()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert "sensor.late" in (config / "packages" / PACKAGE_FILE).read_text()
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_failed_setup_closes_its_store(hass: HomeAssistant) -> None:
+    """No unload follows a failed setup: its store is closed (written, and no
+    later write lands over what the next attempt saves)."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Storage Manager", data={}, options={}, minor_version=2
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch.object(
+            coordinator_mod.StorageCoordinator,
+            "async_prepare",
+            AsyncMock(side_effect=RuntimeError("broken")),
+        ),
+        patch.object(store_mod.ManagerStore, "async_close", autospec=True) as close,
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    close.assert_awaited_once()
+    # a failing close is logged; the setup's own error stays the one raised
+    with (
+        patch.object(
+            coordinator_mod.StorageCoordinator,
+            "async_prepare",
+            AsyncMock(side_effect=RuntimeError("broken")),
+        ),
+        patch.object(store_mod.ManagerStore, "async_close", AsyncMock(side_effect=OSError("disk"))),
+    ):
+        await hass.config_entries.async_unload(entry.entry_id)
+        assert not await hass.config_entries.async_setup(entry.entry_id)
