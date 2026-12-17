@@ -825,7 +825,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     try {
       const result = await this._ws("clean", { targets, ...extra });
       this._runEnd(result);
-      const msg = result.freed > 0 ? this.t("done_freed", { bytes: bytes(result.freed, this.lang) }) : this.t("done");
+      // a step stopped (too little space): not "done", the same words as the card
+      const cut = (result.errors || []).some((e) => String(e).startsWith("stopped"));
+      const msg = cut
+        ? `${this.t("run_cut", { bytes: bytes(result.freed || 0, this.lang) })}.`
+        : result.freed > 0 ? this.t("done_freed", { bytes: bytes(result.freed, this.lang) }) : this.t("done");
       if (result.blocked) {
         this._handleBlocked(result.blocked, () => this._clean(targets, { ...extra, skip_backup: true }));
       } else {
@@ -1219,7 +1223,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         <li>
           <div class="t">${t("emergency_step1")}</div>
           <div class="muted small">${outside
-            ? t("emergency_step1_amount", { bytes: bytes(outside, this.lang) })
+            ? t(this._overview?.options?.require_offsite === false ? "emergency_step1_amount_any" : "emergency_step1_amount", { bytes: bytes(outside, this.lang) })
             : t("emergency_step1_none")}${!e.rotation && e.backups ? html` ${t("emergency_rotation_off")}` : nothing}${e.docker ? html` ${t("emergency_docker")}` : nothing}</div>
           <button class="btn primary" ?disabled=${busy || (!outside && !e.docker)} aria-label=${t("emergency_step1_preview")}
             @click=${() => this._previewAndClean([...this._safeTargets(), ...(e.docker ? ["docker"] : [])])}>${t("preview")}</button>
@@ -1457,7 +1461,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const seenAt = this._overview?.data?.files?.scanned_at;
     this._dialog = {
       title: t(`hog_${h.key}`),
-      body: html`<p>${t("confirm_cleanup")}</p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}${(h.path_count || 0) > h.paths.length
+      body: html`<p>${t("confirm_cleanup")}</p><p class="confirm-group"><b>${t("confirm_group_good")}</b></p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}${(h.path_count || 0) > h.paths.length
           ? html`<li>${t("apply_more", { n: number(h.path_count - h.paths.length, this.lang) })}</li>`
           : nothing}</ul>
         <p><b>${t("confirm_total", { bytes: bytes(h.size_bytes, this.lang) })}</b></p>`,

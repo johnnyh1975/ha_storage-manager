@@ -65,7 +65,7 @@
 - Texts no longer promise that deleted history comes back when the targeted backup is off in the options, and say which runs have no Undo.
 - Rules per device and integration delete nothing in the first ten minutes after Home Assistant starts (YAML helpers that read history may not be set up yet), and a dashboard that cannot be read protects every entity such a rule reaches.
 - A cleanup that thins out backups checks the database first: damage found then holds every backup before any is deleted.
-- Outdated rows kept because the nightly cleanup is off get a full backup before *Clean up now* deletes them.
+- Outdated rows kept because the nightly cleanup is off get a full backup before *Clean up now* deletes them; with *Back up before deleting* off such a cleanup stops instead of deleting them, and everything chosen with them, without any copy. While the nightly cleanup is on, the other steps chosen with them keep their Undo.
 - Making the database file smaller through the recorder deletes no history any more (its purge before the repack keeps 100 years).
 - Saving the options no longer counts as the yes to the nightly thinning.
 - An entity counts as *no longer provided* only after a week without a real value.
@@ -75,8 +75,9 @@
 - Removing the integration leaves a package file it cannot read as it is.
 - A cleanup of `backups` deletes nothing while the rotation is off in the options; an empty list of ids selects nothing; rows the recorder still has to delete after a purge are reported after applying rules and cleaning up dead entities.
 - A statistic move keeps its Undo when resetting Home Assistant's statistics cache fails after the move, and merging waits for the recorder's cache to be reachable.
+- **Waiting for the recorder reads its queue on the recorder's own thread:** a purge batch that re-queued itself was taken for an empty queue while it ran, so a wait (before Undo, after a cleanup step) could end while the purge went on.
 - **Undo waits for a purge of the recorder that is still running** (a large change on a slow disk can outlast the 30-minute wait), or refuses and changes nothing. Before, it reported success while the purge went on to delete the rows it had just put back.
-- The entry that holds a change's Undo is on disk at once, not ten seconds later; after a reload a late write of the old instance no longer overwrites what the new one saved; a change queued before an unload stops instead of running first.
+- The entry that holds a change's Undo is on disk at once, not ten seconds later, and the running note stays until that entry replaces it (a stop during the refresh after a cleanup lost both); after a reload a late write of the old instance no longer overwrites what the new one saved; a change queued before an unload stops instead of running first.
 - Applying rules purges at once only the entities the confirmation named; one whose protection changed meanwhile follows with the nightly run.
 - The confirmations name what goes: every item of the emergency path, the entities applying rules shortens, and the backups the low-space repair deletes; the cleanup confirmation separates what goes for good from what can be brought back.
 
@@ -89,8 +90,8 @@
 - Stop on an analysis holds: the scheduled one, the one at the chosen hour and the measurement after a change wait a day (after a failure an hour) instead of starting again. Home Assistant stopping stops a running analysis. After a cleanup the sizes are measured again, also when an analysis was already running.
 - Unloading (saving the options) waits for a running change; a change still waiting then stops instead of hanging. Repair dialogs end with the reason when the fix fails, instead of an error page. The diagnostics leave out backup names, file paths and own folders (every path field).
 - Removing the integration keeps the recorder settings made in the panel (how many days, the commit interval, the nightly cleanup and repack) in the package file, with a notification: without them the recorder would fall back to 10 days. Without such settings the file is deleted.
-- A nightly run cut short by a reload reports `interrupted` in its event instead of false errors. A failing background analysis is logged as a warning once. A hand-edited store with wrong list items loads.
-- The progress card after a cleanup says when it stopped early, gives the reasons in the panel's language and no longer claims a backup that was not made. The cleanup no longer says local backup copies "also exist elsewhere" when *Only delete if stored elsewhere* is off. Confirmations open at their top on a phone.
+- A nightly run cut short by a reload, also one queued before it, reports `interrupted` in its event instead of false errors. A failing background analysis is logged as a warning once. A hand-edited store with wrong list items loads.
+- The progress card after a cleanup says when it stopped early, gives the reasons in the panel's language and no longer claims a backup that was not made. Neither the cleanup, the emergency path nor the backup page says local backup copies "also exist elsewhere" when *Only delete if stored elsewhere* is off. A cleanup that stopped early marks its stopped step, and its message says so too. Confirmations open at their top on a phone.
 - Saving the options applies them without reloading the integration; only a new hour for the analysis reloads it, so a running change is not interrupted.
 - The database growth check works on SQLite (it never had samples it could read there).
 - The actions `cleanup` and the buttons fail with the reason when a safety step stopped them, instead of looking done; known errors are translated. The panel answers in a sentence while the database cannot be reached.

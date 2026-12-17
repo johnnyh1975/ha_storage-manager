@@ -71,7 +71,7 @@ export const CleanupSection = (Base) =>
       const at = Math.max(now, run.reached);
       const state = (s) => {
         const i = RUN_STEPS.indexOf(s);
-        if (run.state === "done") return "done";
+        if (run.state === "done") return cut && s.key === "delete" ? "stopped" : "done";
         if (run.state === "running") return i < at ? "done" : i === at ? "now" : "wait";
         // blocked or failed: what ran before is done, the step it stopped in did not finish
         return i < at ? "done" : i === at ? "stopped" : "not";
@@ -100,7 +100,8 @@ export const CleanupSection = (Base) =>
             : html`<button class="btn" @click=${() => this._setTab("activity")}>${t("run_activity")}</button>
                 <button class="btn" @click=${() => (this._run = undefined)}>${t("run_close")}</button>`}
         </div>
-        <ol class="run-steps" role="status">
+        <div role="status">
+        <ol class="run-steps">
           ${steps.map((s) => {
             const st = state(s);
             return html`<li class=${st}><span class="mark" aria-hidden="true">${st === "done" ? "✓" : st === "now" ? "●" : st === "stopped" ? "✕" : "○"}</span>
@@ -108,6 +109,7 @@ export const CleanupSection = (Base) =>
               <span class="sr-only">${t(`run_state_${st}`)}</span></span></li>`;
           })}
         </ol>
+        </div>
         ${run.state === "failed" ? html`<p class="small warn-text" style="margin:0">${run.error}</p>` : nothing}
         ${run.state === "done" && r?.errors?.length
           ? html`<p class="small warn-text" style="margin:0">${r.errors.map((e) => this._cleanErrorText(e)).join(" ")}</p>`

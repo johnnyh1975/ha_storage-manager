@@ -282,6 +282,15 @@ describe("what a cleanup could not do", () => {
       assert.match(text, /Angehalten: zu wenig freier Platz/);
       assert.doesNotMatch(text, /stopped: too little/);
       assert.match(text, /Prüfungen, ohne Backup/);
+      // the steps stay a list for a screen reader (the live region wraps it)
+      await page.addScriptTag({ content: AXE });
+      const found = await page.evaluate(async () => {
+        const card = document.querySelector("storage-manager-panel").shadowRoot.querySelector("section.card.run");
+        const result = await window.axe.run(card, { resultTypes: ["violations"], rules: { "color-contrast": { enabled: false } } });
+        return result.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id);
+      });
+      assert.deepEqual(found, [], "axe on the progress card");
+      assert.match(await card.locator("li.stopped").textContent(), /Löschen in der Datenbank|Datenbank/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -319,6 +328,15 @@ describe("backups that may be the only copy", () => {
       const text = await item.textContent();
       assert.match(text, /may be the only copy/);
       assert.doesNotMatch(text, /also exist elsewhere/);
+      // the emergency path says it too
+      await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        p._emergency = { active: true, files: 1000, backups: 5e9, rotation: true, docker: false, orphans: [], events: [], orphan_bytes: 0, event_bytes: 0, repack: null, repack_possible: false, server: false };
+      });
+      await tab(page, panel, "overview");
+      const step = await panel.locator("section.emergency ol.emergency-steps > li").first().textContent();
+      assert.match(step, /no copy elsewhere/);
+      assert.doesNotMatch(step, /also exist elsewhere/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

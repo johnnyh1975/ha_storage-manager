@@ -140,7 +140,12 @@ export const BackupsSection = (Base) =>
           <div class="kpi"><div class="v">${number(summary.local_count, this.lang)}</div><div class="l">${t("bk_kpi_count")}</div></div>
           <div class="kpi"><div class="v">${bytes(summary.deletable_bytes, this.lang)}</div><div class="l">${t("bk_kpi_deletable")}</div></div>
         </div>
-        <p class="muted small">${t(summary.only_local_count ? "bk_space_only_local" : "bk_space_text", { n: summary.only_local_count })}</p>
+        <p class="muted small">${t(
+          summary.only_local_count
+            ? (this._overview?.options?.require_offsite === false ? "bk_space_only_local_any" : "bk_space_only_local")
+            : "bk_space_text",
+          { n: summary.only_local_count }
+        )}</p>
         ${summary.deletable_count
           ? html`<button class="btn" @click=${() => this._setTab("cleanup")}>${t("bk_space_cleanup")}</button>`
           : nothing}

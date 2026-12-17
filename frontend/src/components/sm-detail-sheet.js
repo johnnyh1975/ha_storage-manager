@@ -45,7 +45,7 @@ export class SmDetailSheet extends LightElement {
             <h2>${row?.name || d.entity_id}</h2>
             <div class="muted small">${d.entity_id}</div>
           </div>
-          <button class="icon-btn" aria-label=${t("cancel")} @click=${close}>✕</button>
+          <button class="icon-btn" aria-label=${t("run_close")} @click=${close}>✕</button>
         </div>
         ${body}
       </aside>
