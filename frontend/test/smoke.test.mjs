@@ -2471,6 +2471,47 @@ describe("2.0: rules per device and integration", () => {
       await close();
     }
   });
+
+  test("a device's rule can stop recording; the sheet says what is recorded", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "database");
+      const fill = panel.locator("#sec-fill");
+      await fill.locator("g.tm[aria-label^='Storage Manager']").click();
+      const sheet = fill.locator(".fill-sheet");
+      await sheet.locator(".sheet-title").waitFor();
+      assert.equal(await sheet.locator(".rec-state").count(), 0, "all recorded: nothing to say");
+      await page.evaluate(() => {
+        // one entity of the device is not recorded, one stops after the restart
+        const el = document.querySelector("storage-manager-panel");
+        const rows = el._entities.rows.filter((r) => r.integration === "storage_manager" && !r.orphan);
+        rows[0].recorded = false;
+        rows[1].rule_excluded = true;
+        el.requestUpdate();
+      });
+      const chips = await sheet.locator(".rec-state").textContent();
+      assert.match(chips, /Not recorded: 1 of \d+/);
+      assert.match(chips, /Recording ends after the restart: 1/);
+      const select = sheet.locator("label.group-rule select");
+      assert.equal(await select.locator("option[value=excluded]").count(), 1);
+      await select.selectOption("excluded");
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /no longer recorded; their history so far is deleted/);
+      assert.match(await dialog.textContent(), /Automations need no history/);
+      // without a packages folder the choice is not offered
+      await dialog.locator(".actions button:not(.primary)").first().click();
+      await page.evaluate(() => {
+        const el = document.querySelector("storage-manager-panel");
+        el._entities = { ...el._entities, packages_available: false };
+      });
+      await page.waitForTimeout(100);
+      assert.equal(await sheet.locator("label.group-rule option[value=excluded]").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
 });
 
 describe("2.0: the whole activity", () => {

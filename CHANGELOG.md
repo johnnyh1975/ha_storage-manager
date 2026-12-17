@@ -12,6 +12,7 @@
 ### Rules
 - **The panel names the rules that do not apply.** The *Why does this retention apply?* box lists the rules of the device or integration that an entity's own setting (or its device's rule) overrides, and says when an own setting came from the automatic rule for its kind of sensor.
 - **A rule shows what it saves for good.** The dialog for a rule per device or integration shows, as two bars, how much history its entities hold in the database for good so far and after the change (from their rows per day; statistics and events not counted).
+- **Don't record a whole device or integration.** A rule for a device or an integration can stop recording its entities, also those added later: they go into the package file (in force after a restart) and their history goes after a preview, with Undo. What a dashboard shows as history, what a history helper reads and what the Energy dashboard or a statistics card needs stays recorded; while the use is in doubt nothing is added or lifted. The device's sheet says *Recording: off*, *Not recorded: n of m* or that recording ends after the restart. Needs the packages folder. The idea comes from GUI Recorder.
 
 ### Documentation
 - A ready storage card for your dashboard, made of Home Assistant's own cards (README, *Sensors, actions and automations*).

@@ -10,6 +10,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -32,11 +33,14 @@ from custom_components.storage_manager import safety as safety_mod
 from custom_components.storage_manager.const import (
     DOMAIN,
     ISSUE_RULE_NOTICE,
+    PACKAGE_FILE,
     TIER_DEFAULT,
+    TIER_EXCLUDED,
     TIER_STANDARD,
 )
 from custom_components.storage_manager.group_rules import NOTICE_SECONDS
 from custom_components.storage_manager.store import ManagerData
+from custom_components.storage_manager.usage import EntityUsage
 
 from .conftest import setup_entry
 from .helpers import Q_STATES, _query, _ws
@@ -994,3 +998,190 @@ async def test_the_preview_forecasts_what_the_members_hold_for_good(
     with patch.object(recorder, "keep_days", 5):
         fc = (await coordinator.group_rules.async_preview(device, "7"))["forecast"]
     assert fc == {"now": 2000, "before": 2 * 100 * 5, "after": 2 * 100 * 5}
+
+
+# "Don't record" as a rule per device or integration (idea from GUI Recorder)
+
+
+async def _with_packages(hass: HomeAssistant) -> Any:
+    """Storage Manager set up with a packages folder, its rules allowed to act."""
+    config_dir = Path(hass.config.config_dir)
+    (config_dir / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n", encoding="utf-8"
+    )
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    coordinator.mark_started()
+    coordinator._running_since -= 3600  # noqa: SLF001 - past the grace time
+    return coordinator
+
+
+def _package(hass: HomeAssistant) -> str:
+    path = Path(hass.config.config_dir) / "packages" / PACKAGE_FILE
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+async def test_a_device_rule_can_stop_recording(hass: HomeAssistant) -> None:
+    """Its entities go into the package file, their history after the preview; a reader protects."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    await _dashboard(hass, home["power"], 2)  # two hours of history on a card
+    for entity_id in (home["power"], home["energy"]):
+        hass.states.async_set(entity_id, "1")
+    await async_wait_recording_done(hass)
+    device = f"device:{home['device']}"
+    preview = await coordinator.group_rules.async_preview(device, TIER_EXCLUDED)
+    assert preview["protected"] == [home["power"]]
+    assert preview["by_tier"] == {"0": [home["energy"]]}
+    assert preview["forecast"] is None or preview["forecast"]["after"] == 0
+    purge = AsyncMock(return_value=0)
+    with patch.object(database_mod, "async_purge_entities", purge):
+        await coordinator.group_rules.async_set(device, TIER_EXCLUDED)
+    assert purge.await_args.args[1:] == ([home["energy"]], 0)
+    assert coordinator.store.data.rule_excluded == [home["energy"]]
+    assert home["energy"] in _package(hass) and home["power"] not in _package(hass)
+    assert coordinator.recorder_status()["restart_required"] is True
+    rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
+    assert rows[home["energy"]]["group"]["tier"] == TIER_EXCLUDED
+    assert rows[home["power"]]["group"]["protected"] is True
+
+    # the card goes: the nightly run excludes it too, a new entity of the device as well
+    await _dashboard(hass, home["energy"], 2)
+    reg = er.async_get(hass)
+    new = reg.async_get_or_create(
+        "sensor", "plug", "n", suggested_object_id="washer_new", device_id=home["device"]
+    ).entity_id
+    coordinator.invalidate_usage()
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+    # the energy sensor is now read by the card: no longer excluded
+    assert coordinator.store.data.rule_excluded == sorted([home["power"], new])
+    assert new in _package(hass) and home["energy"] not in _package(hass)
+
+    # removing the rule records them all again
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.group_rules.async_set(device, None)
+    assert coordinator.store.data.rule_excluded == []
+    assert home["power"] not in _package(hass)
+
+
+async def test_dont_record_waits_while_in_doubt_and_needs_packages(hass: HomeAssistant) -> None:
+    """Unknown use neither adds nor lifts; right after a start nothing is added; no packages, no rule."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    device = f"device:{home['device']}"
+    coordinator.store.data.group_rules = {device: TIER_EXCLUDED}
+    coordinator.store.data.rule_excluded = [home["power"]]
+
+    async def unknown(entity_ids: set[str]) -> dict[str, Any]:
+        return {e: EntityUsage(implausible=True) for e in entity_ids}
+
+    with patch.object(coordinator, "async_usage", unknown):
+        assert await coordinator.group_rules.async_refresh_excluded() is False
+    assert coordinator.store.data.rule_excluded == [home["power"]]
+    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=RuntimeError("x"))):
+        assert await coordinator.group_rules.async_refresh_excluded() is False
+    # not yet allowed to act: the energy sensor is not added
+    coordinator._running_since = None  # noqa: SLF001 - starting
+    coordinator.invalidate_usage()
+    assert await coordinator.group_rules.async_refresh_excluded() is False
+    coordinator.mark_started()
+    coordinator._running_since -= 3600  # noqa: SLF001
+    coordinator.invalidate_usage()
+    assert await coordinator.group_rules.async_refresh_excluded() is True
+    assert coordinator.store.data.rule_excluded == sorted([home["power"], home["energy"]])
+    # an own setting takes an entity out of the rule
+    coordinator.set_tier(home["power"], TIER_STANDARD)
+    assert await coordinator.group_rules.async_refresh_excluded() is True
+    assert coordinator.store.data.rule_excluded == [home["energy"]]
+    # nothing reached, nothing excluded: nothing to do
+    coordinator.store.data.group_rules = {}
+    coordinator.store.data.rule_excluded = []
+    assert await coordinator.group_rules.async_refresh_excluded() is False
+    with (
+        patch.object(type(coordinator.packages), "available", False),
+        pytest.raises(HomeAssistantError, match="packages"),
+    ):
+        await coordinator.group_rules.async_preview(device, TIER_EXCLUDED)
+
+
+def test_a_dont_record_rule_is_stored_and_follows_a_rename() -> None:
+    """The tier survives a reload; the excluded list round-trips."""
+    data = ManagerData.from_dict(
+        {"group_rules": {"device:a": TIER_EXCLUDED}, "rule_excluded": ["sensor.b", "sensor.a"]}
+    )
+    again = ManagerData.from_dict(data.as_dict())
+    assert again.group_rules == {"device:a": TIER_EXCLUDED}
+    assert again.rule_excluded == ["sensor.a", "sensor.b"]
+
+
+async def test_dont_record_keeps_what_needs_statistics(hass: HomeAssistant) -> None:
+    """A statistics card needs the long-term statistics: "don't record" leaves it, a tier does not."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+
+    assert await async_setup_component(hass, "lovelace", {})
+    card = {"type": "statistics-graph", "entities": [home["energy"]]}
+    await hass.data[LOVELACE_DATA].dashboards[None].async_save({"views": [{"cards": [card]}]})
+    device = f"device:{home['device']}"
+    info = {"rows": 100, "rows_24h": 10, "est_state_bytes": 1000}
+    coordinator.store.data.analysis = {
+        "generated_at": 1,
+        "entities": {home["power"]: dict(info), home["energy"]: dict(info)},
+    }
+    preview = await coordinator.group_rules.async_preview(device, TIER_EXCLUDED)
+    assert preview["protected"] == [home["energy"]]
+    # the protected one keeps the standard; the other holds nothing any more
+    assert preview["forecast"]["after"] == 100 * 10
+    preview = await coordinator.group_rules.async_preview(device, "1")
+    assert preview["protected"] == []
+
+
+async def test_the_panel_can_ask_for_a_dont_record_rule(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """The WebSocket command takes the tier: the panel's dialog gets its preview."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    client = await hass_ws_client(hass)
+    res = await _ws(
+        client,
+        {
+            "type": f"{DOMAIN}/group_rule",
+            "key": f"device:{home['device']}",
+            "tier": TIER_EXCLUDED,
+            "dry_run": True,
+        },
+    )
+    assert res["success"], res
+    assert res["result"]["tier"] == TIER_EXCLUDED
+    assert coordinator.store.data.group_rules == {}
+
+
+async def test_undo_of_a_dont_record_rule_records_again(hass: HomeAssistant) -> None:
+    """Undo brings the rows back and takes the entities out of the package file again."""
+    config_dir = Path(hass.config.config_dir)
+    (config_dir / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n", encoding="utf-8"
+    )
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    coordinator.mark_started()
+    coordinator._running_since -= 3600  # noqa: SLF001 - past the grace time
+    home = await _home(hass)
+    await _record(hass, home["power"], home["energy"])
+    await coordinator.async_run_analysis()
+    key = f"device:{home['device']}"
+    res = await coordinator.async_group_rule(key, TIER_EXCLUDED)
+    await async_wait_recording_done(hass)
+    assert res["undo"]["id"]
+    assert await _rows(hass, home["power"]) == 0
+    assert coordinator.store.data.rule_excluded == sorted([home["power"], home["energy"]])
+    assert home["power"] in _package(hass)
+    await coordinator.async_undo(res["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert await _rows(hass, home["power"]) == 3
+    assert coordinator.store.data.group_rules == {}
+    assert coordinator.store.data.rule_excluded == []
+    assert home["power"] not in _package(hass)

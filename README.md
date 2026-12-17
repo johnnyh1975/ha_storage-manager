@@ -107,7 +107,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 - **How long things stay**: the standard and everything that differs from it, as a ladder from *last hour only* to *forever*; each row leads to where it is changed.
 - **Recommendations** with the reason ("91 % of the space is attributes", "technical diagnostic value") and the saving. Accept, dismiss, or accept all into a draft that you apply.
-- **Exceptions** in one list: per entity, **per device and per integration** (also for entities added later), and what your recorder configuration excludes. *Why does this retention apply?* explains one entity line by line.
+- **Exceptions** in one list: per entity, **per device and per integration** (also for entities added later), and what your recorder configuration excludes. A rule for a device or an integration can also **stop recording** it altogether; the device's sheet says when it is recorded only partly. *Why does this retention apply?* explains one entity line by line, with the rules its setting overrides.
 - **Events**: an event type can be kept 7, 3 or 1 day instead of the standard. Setting it deletes the older events right away, after a preview and the safety steps, with Undo.
 - Folded below: the **recorder settings** without YAML (retention, commit interval, nightly cleanup, exclusions, with a *what if* for other values), **long-term statistics by age** (Home Assistant keeps them forever; the Energy dashboard gets its own limit), **rules by kind of sensor** ([the rules and their sources](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/sensor-rules.md)) and the **include assistant** (what recording only the entities you use would mean).
 
@@ -239,6 +239,8 @@ Home Assistant reads recorder filters only from YAML and only at startup. Storag
 homeassistant:
   packages: !include_dir_named packages
 ```
+
+A *Don't record* rule for a device or an integration writes its entities into the same file, also the ones added later (the nightly maintenance takes them in; each change needs a restart). An entity whose history a dashboard shows, that a history helper reads, or whose long-term statistics the Energy dashboard or a statistics card needs stays recorded.
 
 If your `configuration.yaml` already has a `homeassistant:` section, add only the `packages:` line under it. A recorder key you set yourself (in `configuration.yaml` or another package) is never written again and shows as locked in the panel.
 

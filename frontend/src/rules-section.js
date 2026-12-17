@@ -214,7 +214,8 @@ export const RulesSection = (Base) =>
         <select aria-label=${t(`group_rule_${kind}_for`, { name })} .value=${current} ?disabled=${!!this._working}
           @change=${(e) => { const v = e.target.value; e.target.value = current; this._askGroupRule(key, name, v || null); }}>
           <option value="" ?selected=${!current}>${t("group_rule_none")}</option>
-          ${["7", "3", "1", "drop"].map((tier) => html`<option value=${tier} ?selected=${current === tier}>${this._tierLabel(tier)}</option>`)}
+          ${["7", "3", "1", "drop", ...(this._entities?.packages_available === false && current !== "excluded" ? [] : ["excluded"])]
+            .map((tier) => html`<option value=${tier} ?selected=${current === tier}>${this._tierLabel(tier)}</option>`)}
         </select>
       </label>`;
     }
@@ -235,13 +236,15 @@ export const RulesSection = (Base) =>
         title: t(tier ? "group_rule_confirm_title" : "group_rule_remove_title", { name }),
         typed: deletes && p.deletes >= TYPED_FROM ? p.deletes : 0,
         body: html`${tier
-            ? html`<p>${t("group_rule_reaches", { n: n(p.entities), tier: this._tierLabel(tier) })}</p>`
+            ? html`<p>${tier === "excluded"
+                ? t("group_rule_reaches_excluded", { n: n(p.entities) })
+                : t("group_rule_reaches", { n: n(p.entities), tier: this._tierLabel(tier) })}</p>`
             : html`<p>${t("group_rule_remove_body")}</p>`}
           ${this._ruleForecast(p.forecast)}
           ${p.own.length ? html`<p class="small">${t("group_rule_own", { n: n(p.own.length) })}</p>` : nothing}
           ${p.protected.length ? html`<p class="small">${t("group_rule_protected", { n: n(p.protected.length) })}</p>` : nothing}
           ${p.waiting?.length ? html`<p class="small">${t("group_rule_waiting", { n: n(p.waiting.length) })}</p>` : nothing}
-          ${tier ? html`<p class="small muted">${t("group_rule_later")}</p>` : nothing}
+          ${tier ? html`<p class="small muted">${t(tier === "excluded" ? "group_rule_later_excluded" : "group_rule_later")}</p>` : nothing}
           ${deletes
             ? html`<p><b>${tier
                 ? t("rule_deletes_now", { bytes: bytes(p.bytes, this.lang) })

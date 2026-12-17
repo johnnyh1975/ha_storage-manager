@@ -36,9 +36,9 @@ from . import (
 from . import usage as usage_mod
 from .advice import build_inbox
 from .const import (
-    RETENTION_TIERS,
     USAGE_MAX_AGE,
 )
+from .group_rules import protects
 from .targets import changes_database
 
 if TYPE_CHECKING:
@@ -67,7 +67,7 @@ def _group(
         return None
     if usage is None or usage.unknown:
         return {**group, "protected": True, "unknown": True}
-    protected = bool(usage.history_readers) or usage.min_days > RETENTION_TIERS[group["tier"]]
+    protected = protects(usage, group["tier"])
     return {**group, "protected": protected, "unknown": False}
 
 
@@ -247,6 +247,7 @@ class EntityList:
         # every rule that names an entity: those that do not apply are overridden
         named = self._c.group_rules.reaching()
         auto = set(data.auto_applied)
+        rule_excluded = set(data.rule_excluded)
         rows: list[dict[str, Any]] = []
         for entity_id in ids:
             entry = ent_reg.async_get(entity_id)
@@ -291,6 +292,8 @@ class EntityList:
                     "auto": entity_id in auto,
                     "device_id": entry.device_id if entry else None,
                     "excluded": excluded_by_us,
+                    # a "don't record" rule of its device or integration excludes it
+                    "rule_excluded": entity_id in rule_excluded,
                     "recorded": recorded,
                     "excluded_by_yaml": (not recorded)
                     and entity_id not in self._c.excluded_at_start,

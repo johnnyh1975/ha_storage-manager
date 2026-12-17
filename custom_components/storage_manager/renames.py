@@ -57,6 +57,7 @@ class Renames:
         move_key(data.lean_templates, "lean_templates")
         move_item(data.excluded, "excluded")
         move_item(data.group_optout, "group_optout")
+        move_item(data.rule_excluded, "rule_excluded")
         # Undo files name the id at their time: rows of a file older than this
         # rename come back under the new id (undo.follow)
         data.renamed.append([old, new, time.time()])

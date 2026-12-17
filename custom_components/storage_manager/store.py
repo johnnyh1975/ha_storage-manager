@@ -19,7 +19,7 @@ from . import advisor
 from .const import (
     ALL_TIERS,
     HISTORY_MAX,
-    RETENTION_TIERS,
+    RULE_TIERS,
     SAMPLE_MAX_AGE_DAYS,
     STORAGE_KEY,
     STORAGE_VERSION,
@@ -160,6 +160,8 @@ class ManagerData:
     # rules per device/integration: {"seen": {entity: days the last run kept},
     # "pending": {entity: when a first or shorter cut was noticed}}; None until the first run
     rule_watch: dict[str, Any] | None = None
+    # entities a "don't record" rule per device or integration excludes in the package file
+    rule_excluded: list[str] = field(default_factory=list)
     # entities whose long-term statistics are switched off (state_class removed)
     stats_off: list[str] = field(default_factory=list)
     # entities Storage Manager disabled as dead: entity_id -> ISO time
@@ -240,7 +242,7 @@ class ManagerData:
             group_rules={
                 str(k): str(v)
                 for k, v in _mapping(data.get("group_rules")).items()
-                if str(v) in RETENTION_TIERS
+                if str(v) in RULE_TIERS
             },
             kind_rules={
                 str(k): str(v)
@@ -264,6 +266,7 @@ class ManagerData:
             heavy_writers=data.get("heavy_writers"),
             usage_check=_usage_check(data.get("usage_check")),
             rule_watch=_rule_watch(data.get("rule_watch")),
+            rule_excluded=sorted({str(e) for e in _sequence(data.get("rule_excluded"))}),
             stats_off=sorted({str(e) for e in _sequence(data.get("stats_off"))}),
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
             stats_keep_months=_months(data.get("stats_keep_months")),
@@ -343,6 +346,7 @@ class ManagerData:
             "heavy_writers": self.heavy_writers,
             "usage_check": self.usage_check,
             "rule_watch": self.rule_watch,
+            "rule_excluded": self.rule_excluded,
             "stats_off": self.stats_off,
             "disabled_dead": self.disabled_dead,
             "stats_keep_months": self.stats_keep_months,

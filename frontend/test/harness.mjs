@@ -514,8 +514,8 @@ window.hass = {
       const [kind, ref] = msg.key.split(":");
       const members = ent.rows.filter((r) => (kind === "device" ? r.device_id === ref : r.integration === ref));
       const own = members.filter((r) => r.tier !== "default" || r.excluded).map((r) => r.entity_id);
-      const prot = members.filter((r) => !own.includes(r.entity_id) && (r.advice?.used?.min_days || 0) > ({ 7: 7, 3: 3, 1: 1, drop: 0 }[msg.tier] ?? 0)).map((r) => r.entity_id);
-      const days = { 7: 7, 3: 3, 1: 1, drop: 0 };
+      const prot = members.filter((r) => !own.includes(r.entity_id) && (r.advice?.used?.min_days || 0) > ({ 7: 7, 3: 3, 1: 1, drop: 0, excluded: 0 }[msg.tier] ?? 0)).map((r) => r.entity_id);
+      const days = { 7: 7, 3: 3, 1: 1, drop: 0, excluded: 0 };
       const before = ent.group_rules?.[msg.key];
       const cut = members.length - own.length - prot.length;
       const shorter = !!msg.tier && cut > 0 && (before === undefined || days[msg.tier] < days[before]);

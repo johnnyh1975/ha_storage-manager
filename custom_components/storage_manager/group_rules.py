@@ -33,10 +33,17 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import undo
-from .const import CONF_TARGETED_BACKUP, RETENTION_TIERS, TIER_STANDARD
+from .const import (
+    CONF_TARGETED_BACKUP,
+    RETENTION_TIERS,
+    RULE_TIERS,
+    TIER_EXCLUDED,
+    TIER_STANDARD,
+)
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .usage import EntityUsage
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,6 +97,23 @@ def _split(key: str) -> tuple[str, str]:
     if kind not in (DEVICE, INTEGRATION) or not ref:
         raise HomeAssistantError(f"Unknown rule key {key}")
     return kind, ref
+
+
+def rule_days(tier: str) -> int:
+    """Days of history a rule tier keeps ("don't record" keeps none)."""
+    return 0 if tier == TIER_EXCLUDED else RETENTION_TIERS[tier]
+
+
+def protects(used: EntityUsage, tier: str) -> bool:
+    """Whether this use keeps a rule of ``tier`` away from the entity (use known).
+
+    History read for longer than the rule keeps, or by a history helper;
+    for "don't record" also any history a dashboard shows and the long-term
+    statistics the Energy dashboard or a statistics card needs.
+    """
+    if used.history_readers or used.min_days > rule_days(tier):
+        return True
+    return tier == TIER_EXCLUDED and (used.min_days > 0 or used.needs_statistics)
 
 
 class GroupRules:
@@ -201,7 +225,7 @@ class GroupRules:
                     protected.add(entity_id)
                     waiting.add(entity_id)
                 continue
-            if used.history_readers or used.min_days > RETENTION_TIERS[tier]:
+            if protects(used, tier):
                 protected.add(entity_id)
         return protected, waiting
 
@@ -232,7 +256,8 @@ class GroupRules:
         enforced = await self.async_enforced()
         watch = self._c.store.data.rule_watch
         now = dt_util.utcnow().timestamp()
-        days = {e: RETENTION_TIERS[t] for e, t in enforced.items()}
+        # "don't record" is no cut by the runs: the package file excludes it
+        days = {e: RETENTION_TIERS[t] for e, t in enforced.items() if t in RETENTION_TIERS}
         if watch is None:
             self._c.store.data.rule_watch = {"seen": days, "pending": {}}
             self._c.store.schedule_save()
@@ -310,7 +335,7 @@ class GroupRules:
             if entity_id in view.excluded:
                 return 0
             tier = view.retention.get(entity_id) or rules.get(entity_id)
-            return RETENTION_TIERS.get(tier) if tier else None
+            return rule_days(tier) if tier else None
 
         scope = entities if entities is not None else {*before_rules, *after_rules}
         out: dict[int, list[str]] = {}
@@ -345,6 +370,8 @@ class GroupRules:
             if tier is None:
                 return standard
             # "last hour only" keeps one hour; no tier keeps more than the standard
+            if tier == TIER_EXCLUDED:
+                return 0.0
             return min(RETENTION_TIERS[tier] or 1 / 24, standard)
 
         total_before = total_after = now = 0.0
@@ -418,6 +445,43 @@ class GroupRules:
             ),
         }
 
+    async def async_refresh_excluded(self) -> bool:
+        """Bring the entities "don't record" rules exclude up to date; True when they changed.
+
+        Sticky while in doubt: an entity stays excluded as long as such a
+        rule reaches it and nothing known needs its history; one is added
+        only once its use is known and while rules may act (not right after
+        a start). So a use that cannot be read for a while does not flip the
+        package file (and ask for a restart) back and forth.
+        """
+        data = self._c.store.data
+        current = set(data.rule_excluded)
+        view = self.settings()
+        reached = {e for e, r in self.resolve(settings=view).items() if r["tier"] == TIER_EXCLUDED}
+        if not reached and not current:
+            return False
+        keep = current & reached
+        if reached:
+            try:
+                usage = await self._c.async_usage(reached)
+            except Exception:  # noqa: BLE001 - unknown use: nothing is added or lifted
+                _LOGGER.warning('Usage not readable: "don\'t record" rules wait', exc_info=True)
+                usage = {}
+            ready = self._c.rules_ready()
+            for entity_id in reached:
+                used = usage.get(entity_id)
+                if used is None or used.unknown:
+                    continue  # stays as it is
+                if protects(used, TIER_EXCLUDED):
+                    keep.discard(entity_id)
+                elif ready:
+                    keep.add(entity_id)
+        if keep == current:
+            return False
+        data.rule_excluded = sorted(keep)
+        self._c.store.schedule_save()
+        return True
+
     async def async_set(
         self, key: str, tier: str | None, *, expect: list[str] | None = None
     ) -> dict[str, Any]:
@@ -462,6 +526,9 @@ class GroupRules:
             return {**preview, "blocked": purge["blocked"], "rules": self.rules()}
         if previous != tier and not by_tier:
             self._c.store.log("group_rule", 0, {**details, "entities": preview["entities"]})
+        if TIER_EXCLUDED in (previous, tier):
+            # the package file follows; the recorder takes it in at the next restart
+            await self._c.async_sync_package()
         self._c.store.schedule_save()
         self._c.invalidate_usage()
         await self._c.async_refresh()
@@ -485,8 +552,10 @@ class GroupRules:
         if tier is None:
             # removing works also when the device or integration is gone
             return
-        if tier not in RETENTION_TIERS:
+        if tier not in RULE_TIERS:
             raise HomeAssistantError(f"Unknown tier {tier}")
+        if tier == TIER_EXCLUDED and not self._c.packages.available:
+            raise HomeAssistantError("Not recording needs the packages folder")
         if kind == DEVICE and dr.async_get(self._c.hass).async_get(ref) is None:
             raise HomeAssistantError(f"Unknown device {ref}")
         if kind == INTEGRATION and not any(

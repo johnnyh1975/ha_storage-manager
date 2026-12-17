@@ -315,7 +315,21 @@ class Retention:
         return total
 
     async def async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
-        """Enforce retention tiers (called by the scheduler); returns the entities purged."""
+        """Enforce retention tiers (called by the scheduler); returns the entities purged.
+
+        The nightly run also brings the exclusions of "don't record" rules up
+        to date (a device's new entity), for the recorder's next restart.
+        """
+        if include_daily and self._c.store.data.group_rules:
+            try:
+                await self._c.async_sync_package()
+            except Exception:  # noqa: BLE001 - the retention still runs
+                _LOGGER.warning("The package file could not be brought up to date", exc_info=True)
+        return await self._async_run_retention(
+            include_drop=include_drop, include_daily=include_daily
+        )
+
+    async def _async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
         if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
             _LOGGER.warning("Retention skipped: the database failed its integrity check")
             return 0

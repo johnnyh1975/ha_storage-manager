@@ -36,7 +36,7 @@ from sqlalchemy.exc import (
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from . import advisor, database, files, include_assistant
-from .const import ALL_TIERS, DOMAIN, RETENTION_TIERS, SIGNAL_UPDATED
+from .const import ALL_TIERS, DOMAIN, RULE_TIERS, SIGNAL_UPDATED
 from .coordinator import StorageCoordinator
 from .errors import KNOWN
 from .health import ATTESTATIONS
@@ -585,7 +585,7 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Required("key"): vol.All(
                 str, vol.Match(r"^(device|integration):[A-Za-z0-9_.-]{1,128}$")
             ),
-            vol.Optional("tier"): vol.Any(None, vol.In(list(RETENTION_TIERS))),
+            vol.Optional("tier"): vol.Any(None, vol.In(list(RULE_TIERS))),
             vol.Optional("dry_run", default=False): bool,
             vol.Optional("expect"): [str],
         },

@@ -18,7 +18,13 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import database, safety, undo
-from .const import ALL_TIERS, CONF_BACKUP_BEFORE_DELETE, CONF_TARGETED_BACKUP, RETENTION_TIERS
+from .const import (
+    ALL_TIERS,
+    CONF_BACKUP_BEFORE_DELETE,
+    CONF_TARGETED_BACKUP,
+    RETENTION_TIERS,
+    RULE_TIERS,
+)
 from .recorder_tasks import async_run_on_recorder
 from .statistic_move import ACTION as ACTION_MOVED
 from .targets import UNDO_SPACE_MARGIN
@@ -372,7 +378,7 @@ class UndoService:
             retention[entity_id] = [old, new]
         group_rules: dict[str, list[Any]] = {}
         for key, (old, new) in _pairs(back.get("group_rules")).items():
-            if old is not None and not (isinstance(old, str) and old in RETENTION_TIERS):
+            if old is not None and not (isinstance(old, str) and old in RULE_TIERS):
                 continue  # damaged: _apply_settings leaves it out too
             candidate = view.with_rule(key, old)
             if await rules.async_shortened(candidate, self._members(key), strict=True):
@@ -436,7 +442,7 @@ class UndoService:
             done["include"] = [e for e in data.excluded if excluded.get(e)]
             data.excluded = sorted(e for e in data.excluded if not excluded.get(e))
         for key, (old, new) in _pairs(back.get("group_rules")).items():
-            valid = old is None or (isinstance(old, str) and old in RETENTION_TIERS)
+            valid = old is None or (isinstance(old, str) and old in RULE_TIERS)
             if valid and data.group_rules.get(key) == new:
                 if old is None:
                     data.group_rules.pop(key, None)
