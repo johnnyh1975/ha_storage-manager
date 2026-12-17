@@ -781,21 +781,32 @@ async def test_rules_wait_while_far_fewer_entities_are_used(hass: HomeAssistant)
 
 
 @pytest.mark.usefixtures("prepared_hass")
-async def test_the_nightly_run_cuts_nothing_while_the_use_is_in_doubt(
-    hass: HomeAssistant,
+@pytest.mark.parametrize(("tier", "hourly"), [("1", False), ("drop", True)])
+async def test_the_runs_cut_nothing_while_the_use_is_in_doubt(
+    hass: HomeAssistant, tier: str, hourly: bool
 ) -> None:
-    """The run itself, not only the check: no purge reaches the protected sensor."""
+    """The nightly and the hourly run, not only the check: nothing is cut while in doubt.
+
+    Once the lower number is taken as real, the very next run cuts, also the
+    hourly one for "last hour only": the repair text says "within a day".
+    """
     coordinator, ids = await _setup(hass)
+    coordinator.store.data.group_rules = dict.fromkeys(coordinator.store.data.group_rules, tier)
     coordinator.mark_started()
     coordinator._running_since -= 3600  # noqa: SLF001 - past the grace time
     await _enforced(coordinator)  # the base is known
     await _save_dashboard(hass, [])
-    coordinator.entity_list._usage_at = 0  # noqa: SLF001
-    purge = AsyncMock(return_value=0)
-    with patch.object(database_mod, "async_purge_entities", purge):
-        await coordinator.async_run_retention(include_drop=False, include_daily=True)
-    cut = {e for call in purge.await_args_list for e in call.args[1]}
-    assert not cut & set(ids.values())
+
+    async def run() -> set[str]:
+        coordinator.entity_list._usage_at = 0  # noqa: SLF001
+        purge = AsyncMock(return_value=0)
+        with patch.object(database_mod, "async_purge_entities", purge):
+            await coordinator.async_run_retention(include_drop=hourly, include_daily=not hourly)
+        return {e for call in purge.await_args_list for e in call.args[1]} & set(ids.values())
+
+    assert await run() == set()
+    coordinator.store.data.usage_check["low_at"] -= CONFIRM_SECONDS
+    assert await run() == set(ids.values())
 
 
 @pytest.mark.usefixtures("prepared_hass")

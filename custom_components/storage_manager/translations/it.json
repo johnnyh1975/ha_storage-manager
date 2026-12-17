@@ -205,7 +205,7 @@
     },
     "usage_dropped": {
       "title": "Le regole attendono: sono in uso molte meno entità di prima",
-      "description": "Entità nominate da plance, aiutanti e plancia Energia: ora {now}, prima {before}. Spesso una plancia non è ancora stata caricata, per esempio subito dopo un avvio, oppure un file di plancia manca o contiene un errore.\n\nFinché questo avviso è visibile, le regole per dispositivo, integrazione e tipo di sensore non accorciano nulla. Se il numero risale, l'avviso scompare da solo. Se dopo un giorno è ancora così basso, viene considerato reale: l'avviso scompare e le regole tornano ad accorciare dalla notte successiva. Ripara quindi prima una plancia mancante o rotta. Se hai eliminato delle plance di proposito, non c'è nulla da fare."
+      "description": "Entità nominate da plance, aiutanti e plancia Energia: ora {now}, prima {before}. Spesso una plancia non è ancora stata caricata, per esempio subito dopo un avvio, oppure un file di plancia manca o contiene un errore.\n\nFinché questo avviso è visibile, le regole per dispositivo, integrazione e tipo di sensore non accorciano nulla. Se il numero risale, l'avviso scompare da solo. Se dopo un giorno è ancora così basso, viene considerato reale: l'avviso scompare e le regole tornano ad accorciare alla loro esecuzione successiva (una regola «Solo l'ultima ora» entro l'ora). Ripara quindi entro un giorno una plancia mancante o rotta. Se hai eliminato delle plance di proposito, non c'è nulla da fare."
     }
   },
   "exceptions": {

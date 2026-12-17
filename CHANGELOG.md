@@ -5,7 +5,7 @@
 ## Unreleased
 
 ### Safety
-- **Rules wait when far fewer entities are used than before.** Storage Manager keeps how many entities the dashboards, the helpers and the Energy dashboard name. When that number falls by more than a third at once (a dashboard store not loaded yet right after a start, a broken YAML file), the use counts as unknown: the rules per device, integration and kind of sensor shorten nothing, the automatic rule for new sensors waits, and statistics are kept. A repair issue says so and goes away by itself when the number comes back; a lower number still there a day later is taken as real, and the rules shorten again from the next night on. The idea comes from RS DB Hygiene Manager.
+- **Rules wait when far fewer entities are used than before.** Storage Manager keeps how many entities the dashboards, the helpers and the Energy dashboard name. When that number falls by more than a third at once (a dashboard store not loaded yet right after a start, a broken YAML file), the use counts as unknown: the rules per device, integration and kind of sensor shorten nothing, the automatic rule for new sensors waits, and statistics are kept. A repair issue says so and goes away by itself when the number comes back; a lower number still there a day later is taken as real, and the rules shorten again at their next run (a rule for *Last hour only* within the hour), so a missing dashboard needs fixing within a day. The idea comes from RS DB Hygiene Manager.
 - A dashboard that cannot be read now keeps the long-term statistics it might show, and the Rules page says when a rule waits because the use is unknown, instead of saying the history is read for longer.
 
 ### Documentation

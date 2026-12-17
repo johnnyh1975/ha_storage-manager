@@ -205,7 +205,7 @@
     },
     "usage_dropped": {
       "title": "Rules wait: far fewer entities are in use than before",
-      "description": "Entities named by dashboards, helpers and the Energy dashboard: now {now}, before {before}. Often a dashboard could not be loaded yet, for example right after a start, or a dashboard file is missing or has an error.\n\nWhile this notice shows, the rules per device, integration and kind of sensor shorten nothing. If the number comes back, the notice goes away by itself. If it is still this low after a day, it is taken as real: the notice goes away and the rules shorten again from the next night on. So fix a missing or broken dashboard before then. If you deleted dashboards on purpose, there is nothing to do."
+      "description": "Entities named by dashboards, helpers and the Energy dashboard: now {now}, before {before}. Often a dashboard could not be loaded yet, for example right after a start, or a dashboard file is missing or has an error.\n\nWhile this notice shows, the rules per device, integration and kind of sensor shorten nothing. If the number comes back, the notice goes away by itself. If it is still this low after a day, it is taken as real: the notice goes away and the rules shorten again at their next run (a rule for \"Last hour only\" within the hour). So fix a missing or broken dashboard within a day. If you deleted dashboards on purpose, there is nothing to do."
     }
   },
   "exceptions": {

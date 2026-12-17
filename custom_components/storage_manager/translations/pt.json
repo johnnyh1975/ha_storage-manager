@@ -205,7 +205,7 @@
     },
     "usage_dropped": {
       "title": "As regras aguardam: estão em uso muito menos entidades do que antes",
-      "description": "Entidades indicadas pelos painéis, auxiliares e pelo painel de energia: agora {now}, antes {before}. Muitas vezes um painel ainda não pôde ser carregado, por exemplo logo após um arranque, ou falta um ficheiro de painel ou tem um erro.\n\nEnquanto este aviso for mostrado, as regras por dispositivo, integração e tipo de sensor não encurtam nada. Se o número voltar a subir, o aviso desaparece sozinho. Se ao fim de um dia continuar assim baixo, é considerado real: o aviso desaparece e as regras voltam a encurtar a partir da noite seguinte. Por isso, repare antes um painel em falta ou avariado. Se apagou painéis de propósito, não há nada a fazer."
+      "description": "Entidades indicadas pelos painéis, auxiliares e pelo painel de energia: agora {now}, antes {before}. Muitas vezes um painel ainda não pôde ser carregado, por exemplo logo após um arranque, ou um ficheiro de painel está em falta ou tem um erro.\n\nEnquanto este aviso for mostrado, as regras por dispositivo, integração e tipo de sensor não encurtam nada. Se o número voltar a subir, o aviso desaparece sozinho. Se ao fim de um dia continuar assim baixo, é considerado real: o aviso desaparece e as regras voltam a encurtar na sua próxima execução (uma regra «Só a última hora» dentro da hora). Por isso, repare num prazo de um dia um painel em falta ou avariado. Se apagou painéis de propósito, não há nada a fazer."
     }
   },
   "exceptions": {
