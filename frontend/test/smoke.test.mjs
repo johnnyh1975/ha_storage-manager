@@ -265,6 +265,9 @@ describe("what a cleanup could not do", () => {
     try {
       await page.evaluate(() => document.querySelector("storage-manager-panel")._clean(["files"], { hog_keys: ["tts_cache"] }));
       const toast = await panel.locator(".toast").textContent();
+      // a step stopped: the message says so first, not "done"
+      assert.match(toast.trim(), /^Vorzeitig angehalten/);
+      assert.doesNotMatch(toast, /Erledigt/);
       assert.match(toast, /Angehalten: zu wenig freier Platz/);
       assert.match(toast, /hassio\.nas/);
       assert.match(toast, /Nicht alles ging: something odd/);
@@ -366,6 +369,11 @@ describe("backups that may be the only copy", () => {
       const off = await panel.locator("section.emergency ol.emergency-steps > li").first().textContent();
       assert.doesNotMatch(off, /local backup copies (that|outside)/);
       assert.match(off, /Local backup copies stay: the backup rotation is off/);
+      // and the backup page: copies with no other location may go, they do not "stay"
+      await tab(page, panel, "backups");
+      const space = await panel.locator("section, .card", { hasText: "Only local, without an off-device copy" }).first().textContent();
+      assert.match(space, /the rotation may delete them/);
+      assert.doesNotMatch(space, /They stay while/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

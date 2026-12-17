@@ -762,3 +762,20 @@ async def test_a_nightly_run_queued_before_the_unload_reports_no_failures(
     assert summary["interrupted"] is True
     coordinator.reopen_changes()
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_nightly_run_that_finished_is_not_called_interrupted(hass: HomeAssistant) -> None:
+    """An unload waiting meanwhile does not make a run that did all its steps "interrupted"."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.lock.closing = True
+    with (
+        patch.object(coordinator, "async_run_retention", AsyncMock(return_value=1)),
+        patch.object(coordinator, "async_run_statistics_age", AsyncMock(return_value=0)),
+        patch.object(coordinator.event_retention, "async_run", AsyncMock(return_value=0)),
+        patch.object(coordinator.thinning, "async_run", AsyncMock(return_value=3)),
+    ):
+        summary = await coordinator.async_nightly("schedule")
+    coordinator.lock.closing = False
+    assert "interrupted" not in summary
+    assert summary["backups_bytes"] == 3

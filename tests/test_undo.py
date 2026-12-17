@@ -456,10 +456,16 @@ async def test_retention_now_with_undo(hass: HomeAssistant) -> None:
     hass.states.async_set("sensor.short", "1")
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
-    with patch.object(database, "async_purge_entities", AsyncMock(return_value=0)):
+    with (
+        patch.object(database, "async_purge_entities", AsyncMock(return_value=0)),
+        # the note is replaced by the entry, never cleared on its own before it
+        patch.object(coordinator.store, "async_clear_running", AsyncMock()) as cleared,
+    ):
         result = await coordinator.async_apply_recorder_changes(
             retention={"sensor.short": "drop", "sensor.week": "7"}, purge_now=True
         )
+    cleared.assert_not_awaited()
+    assert coordinator.store.data.running is None
     assert result["undo"]["rows"]["states"] >= 1
     entry_log = coordinator.store.data.history[-1]
     assert entry_log["details"]["undo"]["id"] == result["undo"]["id"]

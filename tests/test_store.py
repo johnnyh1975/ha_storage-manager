@@ -249,6 +249,10 @@ def test_a_hand_edited_store_with_wrong_list_items_loads() -> None:
     odd = ManagerData.from_dict(
         {
             "excluded": "sensor.a",
+            "excluded_written": "sensor.a",
+            "filters": {"entity_globs": "sensor.*"},
+            "migrated_from": 3,
+            "auto_applied": "sensor.a",
             "stats_off": 5,
             "freed_total": "lots",
             "baselines_at": "x",
@@ -257,6 +261,8 @@ def test_a_hand_edited_store_with_wrong_list_items_loads() -> None:
         }
     )
     assert odd.excluded == [] and odd.stats_off == []
+    assert odd.excluded_written == [] and odd.auto_applied == []
+    assert odd.filters == {"entity_globs": []} and odd.migrated_from == []
     assert odd.freed_total == 0 and odd.baselines_at == 0
     assert odd.renamed == [] and odd.rate_baselines == {}
 

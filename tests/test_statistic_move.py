@@ -370,8 +370,14 @@ async def test_a_failing_cache_reset_after_the_write_keeps_the_move(hass: HomeAs
     coordinator = entry.runtime_data
     await _import(hass, OLD, range(2), 1.0)
     _sensor(hass)
-    with patch.object(undo, "reset_caches", side_effect=RuntimeError("cache")):
+    with (
+        patch.object(undo, "reset_caches", side_effect=RuntimeError("cache")),
+        # the note is replaced by the entry, never cleared on its own before it
+        patch.object(coordinator.store, "async_clear_running", AsyncMock()) as cleared,
+    ):
         result = await coordinator.async_move_statistic(OLD, NEW)
+    cleared.assert_not_awaited()
+    assert coordinator.store.data.running is None
     assert result["done"]
     last = coordinator.store.data.history[-1]
     assert last["details"]["moved"]["target"] == NEW

@@ -477,7 +477,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def reopen_changes(self) -> None:
         """The unload failed: this instance stays and may change the database again."""
         self._lock.reopen()
-        self.store.reopen()
+        # the store is closed only after the platforms unloaded, so a failed
+        # unload never closed it: nothing to reopen there
         self.folders.reopen()
 
     async def async_shutdown(self) -> None:
@@ -690,6 +691,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Retention tiers, statistics limits and backup thinning, then the event for own automations."""
         started = time.time()
         errors: list[str] = []
+        # a step stopped by a reload (not one that ran while the unload waited)
+        cut_short = False
         entities = statistics_rows = 0
         # one failing step must not stop the other or the event
         try:
@@ -698,12 +701,16 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
                 _LOGGER.warning("Nightly retention run failed: %s", err)
                 errors.append(f"retention: {err}")
+            else:
+                cut_short = True
         try:
             statistics_rows = await self.async_run_statistics_age()
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
             if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
                 _LOGGER.warning("Nightly statistics run failed: %s", err)
                 errors.append(f"statistics: {err}")
+            else:
+                cut_short = True
         event_rows = 0
         try:
             event_rows = await self.event_retention.async_run()
@@ -711,6 +718,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
                 _LOGGER.warning("Nightly event retention failed: %s", err)
                 errors.append(f"events: {err}")
+            else:
+                cut_short = True
         backups = 0
         try:
             backups = await self.thinning.async_run(errors)
@@ -718,6 +727,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
                 _LOGGER.warning("Nightly backup thinning failed: %s", err)
                 errors.append(f"backups: {err}")
+            else:
+                cut_short = True
         summary = {
             "trigger": trigger,
             "entities": entities,
@@ -727,7 +738,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "seconds": round(time.time() - started, 1),
             "errors": errors,
         }
-        if self.cut_by_unload():
+        if cut_short:
             # cut short by a reload: the next instance runs tomorrow
             summary["interrupted"] = True
         self.hass.bus.async_fire(EVENT_NIGHTLY_RUN, summary)

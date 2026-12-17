@@ -702,9 +702,19 @@ async def test_outdated_rows_that_cannot_be_saved_stop_without_a_full_backup(
         patch.object(database_mod, "purges_nightly", return_value=False),
         patch.object(database_mod, "async_purge", purge),
     ):
-        # the preview says so before: the run stops and asks
+        # the preview says so before: the run stops and asks; no Undo is promised
         preview = await coordinator.async_preview(["purge"])
         assert preview["safety"]["backup"] == {"action": "stop_no_copy"}
+        mixed = await coordinator.async_preview(["orphans", "purge"])
+        assert mixed["safety"]["backup"] == {"action": "stop_no_copy"}
+    # with the nightly purge on, the other steps keep their Undo, also in the preview
+    with patch.object(database_mod, "purges_nightly", return_value=True):
+        mixed = await coordinator.async_preview(["orphans", "purge"])
+    assert mixed["safety"]["backup"]["action"] == "undo"
+    with (
+        patch.object(database_mod, "purges_nightly", return_value=False),
+        patch.object(database_mod, "async_purge", purge),
+    ):
         result = await coordinator.async_clean(["orphans", "purge"])
         assert result["blocked"] == {"reason": "undo_failed", "detail": "purge"}
         purge.assert_not_awaited()

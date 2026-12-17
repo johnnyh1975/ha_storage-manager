@@ -126,8 +126,15 @@ async def test_a_new_rule_deletes_now_with_undo(hass: HomeAssistant) -> None:
     assert preview["rows"] == 2
     assert preview["safety"] is not None
     assert coordinator.store.data.event_retention == {}
-    with patch.object(coordinator, "schedule_reanalysis"):
+    # the running note is replaced by the entry, never cleared on its own before
+    # (a write with neither on disk would hide the Undo after a crash)
+    with (
+        patch.object(coordinator, "schedule_reanalysis"),
+        patch.object(coordinator.store, "async_clear_running", AsyncMock()) as cleared,
+    ):
         res = await coordinator.async_set_event_retention("noisy_event", 3)
+    cleared.assert_not_awaited()
+    assert coordinator.store.data.running is None
     assert res["blocked"] is None
     assert await instance.async_add_executor_job(_event_rows, hass, "noisy_event") == 2
     assert await instance.async_add_executor_job(_event_rows, hass, "other_event") == 1
