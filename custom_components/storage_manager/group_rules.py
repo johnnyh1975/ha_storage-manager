@@ -108,12 +108,15 @@ def protects(used: EntityUsage, tier: str) -> bool:
     """Whether this use keeps a rule of ``tier`` away from the entity (use known).
 
     History read for longer than the rule keeps, or by a history helper;
-    for "don't record" also any history a dashboard shows and the long-term
-    statistics the Energy dashboard or a statistics card needs.
+    for "don't record" also any history a dashboard shows, the long-term
+    statistics the Energy dashboard or a statistics card needs, and an
+    entity a custom card of an unknown kind names (it may draw history).
     """
     if used.history_readers or used.min_days > rule_days(tier):
         return True
-    return tier == TIER_EXCLUDED and (used.min_days > 0 or used.needs_statistics)
+    return tier == TIER_EXCLUDED and (
+        used.min_days > 0 or used.needs_statistics or bool(used.custom_cards)
+    )
 
 
 class GroupRules:
@@ -253,7 +256,9 @@ class GroupRules:
         Young history (a new entity) is simply let through. The first run after
         an update takes what is enforced as known.
         """
-        enforced = await self.async_enforced()
+        resolved = {e: r["tier"] for e, r in self.resolve().items()}
+        protected, in_doubt = await self._judge(resolved)
+        enforced = {e: t for e, t in resolved.items() if e not in protected}
         watch = self._c.store.data.rule_watch
         now = dt_util.utcnow().timestamp()
         # "don't record" is no cut by the runs: the package file excludes it
@@ -265,8 +270,10 @@ class GroupRules:
         seen: dict[str, int] = watch["seen"]
         pending: dict[str, float] = watch["pending"]
         before = (dict(seen), dict(pending))
-        for entity_id in [e for e in seen if e not in days]:
-            del seen[entity_id]  # no longer reached: a later return is new again
+        for entity_id in [e for e in seen if e not in days and e not in in_doubt]:
+            # no longer reached, or protected by a known use: a later return is new
+            # again; while its use is in doubt it keeps what the runs knew
+            del seen[entity_id]
         for entity_id in [e for e in pending if e not in days]:
             del pending[entity_id]
         held: set[str] = set()
@@ -445,7 +452,7 @@ class GroupRules:
             ),
         }
 
-    async def async_refresh_excluded(self) -> bool:
+    async def async_refresh_excluded(self, previewed: set[str] | None = None) -> bool:
         """Bring the entities "don't record" rules exclude up to date; True when they changed.
 
         Sticky while in doubt: an entity stays excluded as long as such a
@@ -474,7 +481,8 @@ class GroupRules:
                     continue  # stays as it is
                 if protects(used, TIER_EXCLUDED):
                     keep.discard(entity_id)
-                elif ready:
+                elif ready or entity_id in (previewed or set()):
+                    # a cut the user previewed: excluded also right after a start
                     keep.add(entity_id)
         if keep == current:
             return False
@@ -528,6 +536,7 @@ class GroupRules:
             self._c.store.log("group_rule", 0, {**details, "entities": preview["entities"]})
         if TIER_EXCLUDED in (previous, tier):
             # the package file follows; the recorder takes it in at the next restart
+            await self.async_refresh_excluded(set(by_tier.get(0, [])) if tier else None)
             await self._c.async_sync_package()
         self._c.store.schedule_save()
         self._c.invalidate_usage()

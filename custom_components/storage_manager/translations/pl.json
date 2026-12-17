@@ -209,7 +209,7 @@
     },
     "rule_notice": {
       "title": "Reguła wkrótce skróci historię, do której wcześniej nie sięgała",
-      "description": "Reguły dla urządzenia lub integracji obejmują teraz encje, których starszej historii wcześniej nie skracały (encje: {count}): {entities}\n\nDzieje się tak, gdy urządzenie zostanie dodane lub przeniesione albo gdy pulpit lub pomocnik nie czyta już encji przez dłuższy czas. Aby nic nie zniknęło bez ostrzeżenia, te reguły czekają jeden dzień, zanim zaczną skracać. Aby zachować historię encji, otwórz Storage Manager → Reguły, znajdź ją w *Dlaczego obowiązuje ten okres?* i ustaw *Domyślne (…), także wbrew regułom*. W przeciwnym razie nic nie trzeba robić: powiadomienie zniknie, gdy reguły zostaną wykonane."
+      "description": "Reguły dla urządzenia lub integracji obejmują teraz encje, których starszej historii wcześniej nie skracały (encje: {count}): {entities}\n\nDzieje się tak, gdy encja trafia do urządzenia z regułą albo gdy pulpit lub pomocnik nie czyta jej już przez dłuższy czas. Aby nic nie zniknęło bez ostrzeżenia, te reguły czekają co najmniej jeden dzień, zanim zaczną skracać. Aby zachować historię encji, otwórz Storage Manager → Reguły, znajdź ją w *Dlaczego obowiązuje ten okres?*, wybierz pod spodem *Domyślne (…), także wbrew regułom* i naciśnij *Zastosuj*. W przeciwnym razie nic nie trzeba robić: powiadomienie zniknie, gdy reguły zostaną wykonane."
     }
   },
   "exceptions": {

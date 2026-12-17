@@ -209,7 +209,7 @@
     },
     "rule_notice": {
       "title": "Eine Regel kürzt bald Verlauf, den sie bisher nicht erreicht hat",
-      "description": "Regeln für ein Gerät oder eine Integration erreichen jetzt Entitäten, deren älteren Verlauf sie bisher nicht gekürzt haben (Entitäten: {count}): {entities}\n\nDas passiert, wenn ein Gerät dazukommt oder umzieht oder ein Dashboard oder Helfer eine Entität nicht mehr länger liest. Damit nichts unbemerkt verschwindet, warten diese Regeln einen Tag, bevor sie kürzen. Soll der Verlauf einer Entität bleiben, öffne Storage Manager → Regeln, such sie unter *Warum gilt diese Frist?* und stelle sie auf *Standard (…), auch gegen Regeln*. Sonst ist nichts zu tun: Der Hinweis verschwindet, sobald die Regeln gelaufen sind."
+      "description": "Regeln für ein Gerät oder eine Integration erreichen jetzt Entitäten, deren älteren Verlauf sie bisher nicht gekürzt haben (Entitäten: {count}): {entities}\n\nDas passiert, wenn eine Entität zu einem Gerät mit Regel umzieht oder ein Dashboard oder Helfer sie nicht mehr länger liest. Damit nichts unbemerkt verschwindet, warten diese Regeln mindestens einen Tag, bevor sie kürzen. Soll der Verlauf einer Entität bleiben, öffne Storage Manager → Regeln, such sie unter *Warum gilt diese Frist?*, wähl darunter *Standard (…), auch gegen Regeln* und tippe auf *Anwenden*. Sonst ist nichts zu tun: Der Hinweis verschwindet, sobald die Regeln gelaufen sind."
     }
   },
   "exceptions": {

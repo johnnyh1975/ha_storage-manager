@@ -209,7 +209,7 @@
     },
     "rule_notice": {
       "title": "A rule will shorten history it has not reached before",
-      "description": "Rules for a device or an integration now reach entities whose older history they have not shortened before (entities: {count}): {entities}\n\nThis happens when a device is added or moved, or when a dashboard or helper no longer reads an entity for longer. So that nothing goes without notice, these rules wait a day before they shorten it. To keep an entity's history, open Storage Manager → Rules, look it up under *Why does this retention apply?* and set it to *Standard (…), even against rules*. Otherwise there is nothing to do: the notice goes away once the rules have run."
+      "description": "Rules for a device or an integration now reach entities whose older history they have not shortened before (entities: {count}): {entities}\n\nThis happens when an entity moves to a device with a rule, or when a dashboard or helper no longer reads it for longer. So that nothing goes without notice, these rules wait at least a day before they shorten it. To keep an entity's history, open Storage Manager → Rules, look it up under *Why does this retention apply?*, choose *Standard (…), even against rules* below it and press *Apply*. Otherwise there is nothing to do: the notice goes away once the rules have run."
     }
   },
   "exceptions": {

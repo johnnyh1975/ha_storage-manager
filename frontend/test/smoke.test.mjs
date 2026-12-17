@@ -2215,6 +2215,11 @@ describe("2.0: Rules", () => {
       assert.match(txt, /Own exception for this entity/);
       assert.match(txt, /first set automatically by the rule for its kind of sensor/);
       assert.match(txt, /Overridden: rule of the integration \(3 days\)/);
+      // what the repair issue asks for can be done right here: keep it at the standard
+      const change = panel.locator("#sec-why .why-change select");
+      assert.equal(await change.locator("option[value=standard]").count(), 1);
+      await change.selectOption("standard");
+      await panel.locator(".draftbar").waitFor();
       assert.match(txt, /Lower limit: 7 days, because the history is read \(dashboards: 1\)/);
       await input.fill("nothing.like_this");
       assert.match(await panel.locator("#sec-why").textContent(), /No entity found/);

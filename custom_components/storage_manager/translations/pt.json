@@ -209,7 +209,7 @@
     },
     "rule_notice": {
       "title": "Uma regra vai encurtar histórico que antes não alcançava",
-      "description": "As regras de um dispositivo ou de uma integração alcançam agora entidades cujo histórico mais antigo ainda não tinham encurtado (entidades: {count}): {entities}\n\nIsto acontece quando um dispositivo é adicionado ou mudado de sítio, ou quando um painel ou auxiliar deixa de ler uma entidade durante mais tempo. Para que nada desapareça sem aviso, estas regras esperam um dia antes de encurtar. Para manter o histórico de uma entidade, abra Storage Manager → Regras, procure-a em *Porque se aplica este prazo?* e defina-a como *Predefinida (…), mesmo contra regras*. Caso contrário, não há nada a fazer: o aviso desaparece depois de as regras terem sido executadas."
+      "description": "As regras de um dispositivo ou de uma integração alcançam agora entidades cujo histórico mais antigo ainda não tinham encurtado (entidades: {count}): {entities}\n\nIsto acontece quando uma entidade passa para um dispositivo com uma regra, ou quando um painel ou auxiliar deixa de a ler durante mais tempo. Para que nada desapareça sem aviso, estas regras esperam pelo menos um dia antes de encurtar. Para manter o histórico de uma entidade, abra Storage Manager → Regras, procure-a em *Porque se aplica este prazo?*, escolha por baixo *Predefinida (…), mesmo contra regras* e toque em *Aplicar*. Caso contrário, não há nada a fazer: o aviso desaparece depois de as regras terem sido executadas."
     }
   },
   "exceptions": {

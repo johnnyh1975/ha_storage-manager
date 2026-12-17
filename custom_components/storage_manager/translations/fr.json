@@ -209,7 +209,7 @@
     },
     "rule_notice": {
       "title": "Une règle va raccourcir un historique qu'elle n'atteignait pas",
-      "description": "Des règles d'appareil ou d'intégration atteignent maintenant des entités dont elles n'avaient pas encore raccourci l'historique ancien (entités : {count}) : {entities}\n\nCela arrive quand un appareil est ajouté ou déplacé, ou quand un tableau de bord ou un assistant ne lit plus une entité aussi longtemps. Pour que rien ne disparaisse sans avertissement, ces règles attendent un jour avant de raccourcir. Pour garder l'historique d'une entité, ouvrez Storage Manager → Règles, cherchez-la sous *Pourquoi cette durée s'applique-t-elle ?* et réglez-la sur *Par défaut (…), même face aux règles*. Sinon, il n'y a rien à faire : l'avis disparaît une fois les règles exécutées."
+      "description": "Des règles d'appareil ou d'intégration atteignent maintenant des entités dont elles n'avaient pas encore raccourci l'historique ancien (entités : {count}) : {entities}\n\nCela arrive quand une entité passe à un appareil doté d'une règle, ou quand un tableau de bord ou un assistant ne la lit plus aussi longtemps. Pour que rien ne disparaisse sans avertissement, ces règles attendent au moins un jour avant de raccourcir. Pour garder l'historique d'une entité, ouvrez Storage Manager → Règles, cherchez-la sous *Pourquoi cette durée s'applique-t-elle ?*, choisissez en dessous *Par défaut (…), même face aux règles* et appuyez sur *Appliquer*. Sinon, il n'y a rien à faire : l'avis disparaît une fois les règles exécutées."
     }
   },
   "exceptions": {

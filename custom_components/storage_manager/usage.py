@@ -15,8 +15,8 @@ Sources:
   resolve to single entities
 
 Plausibility check: the number of entities the dashboards, the helpers
-(UI and YAML) and the Energy dashboard name is kept. When it falls by more than a
-third at once (a dashboard store not loaded yet, a broken YAML file), the use
+(UI and YAML) and the Energy dashboard name is kept. When it falls by more than
+30 % at once (a dashboard store not loaded yet, a broken YAML file), the use
 counts as unknown and nothing that use protects is cut. A lower number seen
 again a day later is taken as real (dashboards deleted on purpose). A slow
 decline in small steps is not caught.
@@ -61,6 +61,10 @@ HISTORY_CARDS: dict[str, tuple[str, float]] = {
     "custom:mini-graph-card": ("hours_to_show", 24),
     "custom:apexcharts-card": ("graph_span", 24),
     "custom:history-explorer-card": ("defaultTimeRange", 24),
+}
+# card features that draw recorded history of their card's entity, with their option and default hours
+HISTORY_FEATURES: dict[str, tuple[str, float]] = {
+    "trend-graph": ("hours_to_show", 24),
 }
 # card types that draw long-term statistics
 STATISTICS_CARDS = frozenset({"statistics-graph", "statistic"})
@@ -113,6 +117,8 @@ class EntityUsage:
     dynamic: list[str] = field(default_factory=list)
     # dashboards that show the entity in any card (titles)
     dashboard_cards: list[str] = field(default_factory=list)
+    # dashboards whose custom cards of a kind Storage Manager does not know name it
+    custom_cards: list[str] = field(default_factory=list)
     # references from switched-off things, which do not count as use: an
     # automation turned off, a disabled automation or script, a helper whose
     # config entry is disabled or all of whose entities are
@@ -231,19 +237,40 @@ def dashboard_requirements(config: dict[str, Any], title: str) -> dict[str, dict
     """entity_id -> strongest history requirement within one dashboard."""
     result: dict[str, dict[str, Any]] = {}
     for card in walk_cards(config):
+        # the card itself, and features on it (a tile's trend graph) that draw its entity's history
+        found: list[tuple[str, float]] = []
         spec = HISTORY_CARDS.get(str(card["type"]))
-        if spec is None:
-            continue
-        option, default = spec
-        hours = span_hours(card.get(option), default)
-        if hours <= 0:
-            continue
-        days = max(1, math.ceil(hours / 24))
-        for entity_id in _card_entities(card):
-            current = result.get(entity_id)
-            if current is None or days > current["days"]:
-                result[entity_id] = {"dashboard": title, "card": card["type"], "days": days}
+        if spec is not None:
+            found.append((str(card["type"]), span_hours(card.get(spec[0]), spec[1])))
+        features = card.get("features")
+        for feature in features if isinstance(features, list) else []:
+            if not isinstance(feature, dict):
+                continue
+            fspec = HISTORY_FEATURES.get(str(feature.get("type")))
+            if fspec is not None:
+                found.append((str(feature["type"]), span_hours(feature.get(fspec[0]), fspec[1])))
+        for kind, hours in found:
+            if hours <= 0:
+                continue
+            days = max(1, math.ceil(hours / 24))
+            for entity_id in _card_entities(card):
+                current = result.get(entity_id)
+                if current is None or days > current["days"]:
+                    result[entity_id] = {"dashboard": title, "card": kind, "days": days}
     return result
+
+
+def dashboard_custom(config: dict[str, Any]) -> set[str]:
+    """Entities a custom card names whose kind Storage Manager does not know.
+
+    Whether such a card draws history cannot be told: "don't record" leaves them.
+    """
+    found: set[str] = set()
+    for card in walk_cards(config):
+        kind = str(card["type"])
+        if kind.startswith("custom:") and kind not in HISTORY_CARDS:
+            found.update(_entity_refs(card))
+    return found
 
 
 def dashboard_mentions(config: dict[str, Any]) -> set[str]:
@@ -351,20 +378,22 @@ def yaml_history_readers(hass: HomeAssistant) -> dict[str, list[dict[str, str]]]
 
 async def _dashboards(
     hass: HomeAssistant,
-) -> tuple[dict[str, list[dict[str, Any]]], dict[str, set[str]], list[str]]:
-    """History needs per entity, the dashboards that name each entity, and
-    the dashboards that could not be read (their needs are unknown)."""
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, set[str]], list[str], dict[str, set[str]]]:
+    """History needs per entity, the dashboards that name each entity, the
+    dashboards that could not be read (their needs are unknown), and the
+    dashboards whose custom cards of an unknown kind name each entity."""
     mentions: dict[str, set[str]] = {}
+    custom: dict[str, set[str]] = {}
     try:
         from homeassistant.components.lovelace.const import (  # noqa: PLC0415
             LOVELACE_DATA,
             ConfigNotFound,
         )
     except ImportError:  # pragma: no cover
-        return {}, mentions, []
+        return {}, mentions, [], custom
     data = hass.data.get(LOVELACE_DATA)
     if data is None:
-        return {}, mentions, []
+        return {}, mentions, [], custom
     out: dict[str, list[dict[str, Any]]] = {}
     unreadable: list[str] = []
     for url_path, dashboard in list(data.dashboards.items()):
@@ -381,13 +410,15 @@ async def _dashboards(
         title = str(config.get("title") or url_path or "Overview")
         for entity_id in dashboard_mentions(config):
             mentions.setdefault(entity_id, set()).add(title)
+        for entity_id in dashboard_custom(config):
+            custom.setdefault(entity_id, set()).add(title)
         for entity_id, need in dashboard_requirements(config, title).items():
             out.setdefault(entity_id, []).append(need)
         for entity_id in dashboard_statistics(config, title):
             out.setdefault(entity_id, []).append(
                 {"dashboard": title, "card": "statistics", "days": 0}
             )
-    return out, mentions, unreadable
+    return out, mentions, unreadable, custom
 
 
 async def _energy_entities(hass: HomeAssistant) -> set[str]:
@@ -492,7 +523,7 @@ def check_plausible(state: dict[str, Any], count: int, now: float) -> bool:
 
     ``state``: ``base`` (last accepted number), ``low`` and ``low_at`` (a far
     lower number and when it was first seen). Growth and small falls are
-    accepted at once. A fall by more than a third is not, until the lower
+    accepted at once. A fall by more than 30 % is not, until the lower
     number is seen again at least CONFIRM_SECONDS later.
     """
     base = state.get("base")
@@ -535,7 +566,7 @@ async def async_collect(
     the use is not believable, every entity's use counts as unknown.
     """
     wanted = set(entity_ids)
-    dashboards, mentions, unreadable = await _dashboards(hass)
+    dashboards, mentions, unreadable, custom = await _dashboards(hass)
     try:
         energy = await async_energy_statistics(hass)
         energy_unknown = False
@@ -613,6 +644,7 @@ async def async_collect(
             # or area_entities() could reach anything and would flag everything
             dynamic=dynamic.get(entity_id.split(".", 1)[0], []),
             dashboard_cards=sorted(mentions.get(entity_id, set())),
+            custom_cards=sorted(custom.get(entity_id, set())),
             unreadable=unreadable,
             implausible=implausible,
         )

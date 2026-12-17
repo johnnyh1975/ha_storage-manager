@@ -1185,3 +1185,51 @@ async def test_undo_of_a_dont_record_rule_records_again(hass: HomeAssistant) -> 
     assert coordinator.store.data.group_rules == {}
     assert coordinator.store.data.rule_excluded == []
     assert home["power"] not in _package(hass)
+
+
+async def test_dont_record_leaves_an_entity_on_an_unknown_custom_card(hass: HomeAssistant) -> None:
+    """A custom card of an unknown kind may draw history: the rule leaves its entity."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+
+    assert await async_setup_component(hass, "lovelace", {})
+    card = {"type": "custom:plotly-graph", "entities": [{"entity": home["power"]}]}
+    await hass.data[LOVELACE_DATA].dashboards[None].async_save({"views": [{"cards": [card]}]})
+    preview = await coordinator.group_rules.async_preview(f"device:{home['device']}", TIER_EXCLUDED)
+    assert preview["protected"] == [home["power"]]
+
+
+async def test_a_run_while_the_use_is_in_doubt_does_not_restart_the_notice(
+    hass: HomeAssistant,
+) -> None:
+    """Protected only for the moment: what the runs knew stays known, no new notice later."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    _aged(coordinator, home["power"], home["energy"])
+    coordinator.store.data.group_rules = {f"device:{home['device']}": "3"}
+    coordinator.store.data.rule_watch = None
+    await _due(coordinator)
+
+    async def unknown(entity_ids: set[str]) -> dict[str, Any]:
+        return {e: EntityUsage(implausible=True) for e in entity_ids}
+
+    with patch.object(coordinator, "async_usage", unknown):
+        assert await coordinator.group_rules.async_due() == {}
+    assert set(coordinator.store.data.rule_watch["seen"]) == {home["power"], home["energy"]}
+    assert set(await _due(coordinator)) == {home["power"], home["energy"]}
+    assert coordinator.group_rules.waiting() == []
+
+
+async def test_dont_record_set_right_after_a_start_excludes_what_the_preview_cut(
+    hass: HomeAssistant,
+) -> None:
+    """The user saw the preview: its entities go into the package file at once."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    coordinator._running_since = None  # noqa: SLF001 - just started: rules may not act yet
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.group_rules.async_set(f"device:{home['device']}", TIER_EXCLUDED)
+    assert coordinator.store.data.rule_excluded == sorted([home["power"], home["energy"]])
+    assert home["power"] in _package(hass)

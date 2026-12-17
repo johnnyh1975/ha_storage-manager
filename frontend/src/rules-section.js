@@ -188,7 +188,8 @@ export const RulesSection = (Base) =>
           ${choices.map(([k, v]) => html`<option value=${k} ?selected=${f.ref === k}>${v}</option>`)}
         </select>
         <select aria-label=${t("col_retention")} @change=${(e) => set({ tier: e.target.value })}>
-          ${["7", "3", "1", "drop"].map((tier) => html`<option value=${tier} ?selected=${f.tier === tier}>${this._tierLabel(tier)}</option>`)}
+          ${["7", "3", "1", "drop", ...(this._entities?.packages_available === false ? [] : ["excluded"])]
+            .map((tier) => html`<option value=${tier} ?selected=${f.tier === tier}>${this._tierLabel(tier)}</option>`)}
         </select>
         <button class="btn" ?disabled=${!f.ref || !!this._working}
           @click=${() => this._askGroupRule(`${f.kind}:${f.ref}`, name, f.tier)}>${t("new_rule_go")}</button>
@@ -406,7 +407,10 @@ export const RulesSection = (Base) =>
         </label>
         <datalist id="why-names">${rows.map((r) => html`<option value=${r.entity_id}>${r.name}</option>`)}</datalist>
         ${row
-          ? html`<ol class="why-lines">${this._whyLines(row).map((l) => html`<li>${l.strong ? html`<b>${l.text}</b>` : l.text}</li>`)}</ol>`
+          ? html`<ol class="why-lines">${this._whyLines(row).map((l) => html`<li>${l.strong ? html`<b>${l.text}</b>` : l.text}</li>`)}</ol>
+            ${row.excluded_by_yaml
+              ? nothing
+              : html`<div class="row why-change"><span class="muted small">${t("why_change")}</span>${this._tierSelect(row, (v) => this._setValue([row], v))}</div>`}`
           : q && !typing
           ? html`<p class="muted small">${t("why_unknown")}</p>`
           : nothing}`);

@@ -844,3 +844,47 @@ async def test_new_sensors_get_no_automatic_rule_while_the_use_is_unknown(
     data = coordinator.store.data
     assert ent.entity_id not in data.retention and not data.auto_applied
     assert await coordinator.async_apply_kind_auto() == [ent.entity_id]
+
+
+def test_a_tiles_trend_graph_and_unknown_custom_cards_count() -> None:
+    """A tile's trend graph reads its entity's history; an unknown custom card may."""
+    config = {
+        "views": [
+            {
+                "sections": [
+                    {
+                        "cards": [
+                            {
+                                "type": "tile",
+                                "entity": "sensor.power",
+                                "features": [{"type": "trend-graph", "hours_to_show": 72}],
+                            },
+                            {"type": "tile", "entity": "sensor.plain", "features": [{"type": "x"}]},
+                            {"type": "tile", "entity": "sensor.odd", "features": "broken"},
+                            {"type": "area", "entity": "sensor.area", "features": [1]},
+                            {
+                                "type": "custom:plotly-graph",
+                                "entities": [{"entity": "sensor.temp"}],
+                            },
+                            {"type": "custom:mini-graph-card", "entities": ["sensor.known"]},
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+    needs = usage.dashboard_requirements(config, "Home")
+    assert needs["sensor.power"] == {"dashboard": "Home", "card": "trend-graph", "days": 3}
+    assert "sensor.plain" not in needs and "sensor.odd" not in needs
+    assert usage.dashboard_custom(config) == {"sensor.temp"}
+
+
+def test_dont_record_leaves_what_a_custom_card_names() -> None:
+    """Whether an unknown custom card draws history cannot be told: "don't record" leaves it."""
+    from custom_components.storage_manager.const import TIER_EXCLUDED  # noqa: PLC0415
+    from custom_components.storage_manager.group_rules import protects  # noqa: PLC0415
+
+    used = EntityUsage(custom_cards=["Home"])
+    assert protects(used, TIER_EXCLUDED)
+    assert not protects(used, "1")
+    assert not protects(EntityUsage(), TIER_EXCLUDED)

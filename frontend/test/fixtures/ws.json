@@ -2084,6 +2084,7 @@
     "rows": 178,
     "rows_24h": 178,
     "stat_rows": 4510,
+    "rule": "integration:template",
     "auto": true,
     "overridden": [
      {
