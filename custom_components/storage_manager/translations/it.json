@@ -35,8 +35,8 @@
           "forecast_warning_days": "Giorni prima che il disco sia pieno secondo l'andamento della crescita.",
           "backup_rotation": "Eliminare le copie locali fuori dallo schema giornaliero/settimanale/mensile: ogni notte con la manutenzione notturna (compare nell'attività) e durante una pulizia. L'unica copia di un backup resta finché è richiesta una copia fuori dal dispositivo. Richiede la manutenzione notturna (o l'azione); senza, si sfoltisce solo durante una pulizia.",
           "require_offsite": "Mantiene una copia locale a meno che lo stesso backup esista in un'altra posizione (NAS, cloud).",
-          "backup_before_delete": "Prima di eliminare cronologia o statistiche, viene creato e verificato un backup di Home Assistant con il database. Un backup con il database degli ultimi dieci minuti viene riutilizzato.",
-          "targeted_backup": "Prima di un'eliminazione nel database (cronologia delle entità eliminate, statistiche, entità morte, eventi, modifiche della conservazione, regole per dispositivo, integrazione e tipo di evento, statistiche trasferite) vengono salvate solo le righe che vanno via, e l'attività offre Ripristina fino a 14 giorni. Se non è possibile (troppe righe, poco spazio), viene creato il backup completo come prima. Eliminare in una volta tutta la cronologia più vecchia della conservazione (la pulizia propria di Home Assistant) non salva nulla e non ha Ripristina; nemmeno le esecuzioni notturne che applicano le regole.",
+          "backup_before_delete": "Quando le righe che vanno via non si possono salvare per Ripristina (troppe righe, poco spazio o backup mirato disattivato), prima viene creato e verificato un backup di Home Assistant con il database. Un backup con il database degli ultimi dieci minuti viene riutilizzato. Se questa opzione è disattivata, un'eliminazione del genere si ferma e chiede se continuare senza copia.",
+          "targeted_backup": "Prima di un'eliminazione nel database (cronologia delle entità eliminate, statistiche, entità morte, eventi, modifiche della conservazione, regole per dispositivo, integrazione e tipo di evento, statistiche trasferite) vengono salvate solo le righe che vanno via, e l'attività offre Ripristina fino a 14 giorni. Se non è possibile (troppe righe, poco spazio), viene creato invece il backup completo, oppure l'eliminazione si ferma se questo è disattivato. Eliminare in una volta tutta la cronologia più vecchia della conservazione (la pulizia propria di Home Assistant) non ha Ripristina: finché la pulizia notturna di Home Assistant è attiva non salva nulla (quella pulizia elimina comunque quelle righe), altrimenti serve il backup completo. Nemmeno le esecuzioni notturne che applicano le regole hanno Ripristina.",
           "nightly_run": "Applica ogni notte la conservazione (per entità, dispositivo, integrazione e tipo di evento) e i limiti delle statistiche a lungo termine, e sfoltisce le copie locali se è attivo. Disattivala per avviare l'azione storage_manager.run_nightly da una tua automazione; senza nessuna delle due, agiscono solo quando le modifichi.",
           "extra_folders": "Percorsi assoluti di cartelle che l'esploratore può analizzare, ad esempio un disco montato. Sola lettura: nulla viene modificato o eliminato. Le cartelle di sistema come /proc non sono ammesse."
         }
@@ -215,10 +215,10 @@
       "message": "Il database del recorder ha uno schema che Storage Manager non conosce. Le sue funzioni di database sono disattivate fino a un aggiornamento."
     },
     "emergency_targets": {
-      "message": "La via d'emergenza libera solo file, cache e backup."
+      "message": "La via d'emergenza elimina dal database solo la cronologia delle entità eliminate e gli eventi dei tipi esclusi."
     },
     "emergency_server": {
-      "message": "La via d'emergenza non è disponibile per MariaDB o PostgreSQL."
+      "message": "La via d'emergenza qui non libera nulla: il database si trova su un'altra macchina o un altro disco."
     },
     "emergency_not_needed": {
       "message": "C'è abbastanza spazio libero: usa la pulizia normale."

@@ -35,8 +35,8 @@
           "forecast_warning_days": "Liczba dni do zapełnienia dysku według trendu wzrostu.",
           "backup_rotation": "Usuwaj lokalne kopie spoza schematu dziennego/tygodniowego/miesięcznego: co noc z nocną konserwacją (widoczne w aktywności) i przy sprzątaniu. Jedyna kopia kopii zapasowej zostaje, dopóki wymagana jest kopia poza urządzeniem. Wymaga nocnej konserwacji (lub akcji); bez niej przerzedzanie działa tylko przy sprzątaniu.",
           "require_offsite": "Zachowuje lokalną kopię, chyba że ta sama kopia zapasowa istnieje w innej lokalizacji (NAS, chmura).",
-          "backup_before_delete": "Przed usunięciem historii lub statystyk tworzona i sprawdzana jest kopia zapasowa Home Assistant z bazą danych. Kopia z bazą danych z ostatnich dziesięciu minut jest używana ponownie.",
-          "targeted_backup": "Przed usunięciem w bazie danych (historia usuniętych encji, statystyki, martwe encje, zdarzenia, zmiany przechowywania, reguły dla urządzenia, integracji i typu zdarzenia, przeniesione statystyki) zapisywane są tylko usuwane wiersze, a aktywność oferuje Cofnij do 14 dni. Jeśli to niemożliwe (za dużo wierszy, za mało miejsca), jak dotąd tworzona jest pełna kopia. Jednorazowe usunięcie całej historii starszej niż okres przechowywania (własne czyszczenie Home Assistant) niczego nie zapisuje i nie ma Cofnij; nocne uruchomienia, które pilnują reguł, również nie.",
+          "backup_before_delete": "Gdy usuwanych wierszy nie da się zapisać do cofnięcia (za dużo wierszy, za mało miejsca albo wyłączona kopia wybranych wierszy), najpierw tworzona i sprawdzana jest kopia zapasowa Home Assistant z bazą danych. Kopia z bazą danych z ostatnich dziesięciu minut jest używana ponownie. Gdy ta opcja jest wyłączona, takie usuwanie zatrzymuje się i pyta, czy kontynuować bez kopii.",
+          "targeted_backup": "Przed usunięciem w bazie danych (historia usuniętych encji, statystyki, martwe encje, zdarzenia, zmiany przechowywania, reguły dla urządzenia, integracji i typu zdarzenia, przeniesione statystyki) zapisywane są tylko usuwane wiersze, a aktywność oferuje Cofnij do 14 dni. Jeśli to niemożliwe (za dużo wierszy, za mało miejsca), zamiast tego tworzona jest pełna kopia, a gdy ta jest wyłączona, usuwanie się zatrzymuje. Jednorazowe usunięcie całej historii starszej niż okres przechowywania (własne czyszczenie Home Assistant) nie ma Cofnij: dopóki nocne czyszczenie Home Assistant jest włączone, nic nie jest zapisywane (to czyszczenie i tak usuwa te wiersze), w przeciwnym razie potrzebna jest pełna kopia. Nocne uruchomienia, które pilnują reguł, również nie mają Cofnij.",
           "nightly_run": "Co noc stosuje przechowywanie (dla encji, urządzenia, integracji i typu zdarzenia) i limity statystyk długoterminowych oraz przerzedza lokalne kopie, jeśli to włączone. Wyłącz, aby uruchamiać akcję storage_manager.run_nightly z własnej automatyzacji; bez żadnego z nich działają tylko wtedy, gdy je zmieniasz.",
           "extra_folders": "Ścieżki bezwzględne folderów, które przeglądarka folderów może też skanować, na przykład zamontowany dysk. Tylko odczyt: nic w nich nie jest zmieniane ani usuwane. Foldery systemowe, takie jak /proc, są niedozwolone."
         }
@@ -215,10 +215,10 @@
       "message": "Baza danych recordera ma schemat, którego Storage Manager nie zna. Jego funkcje bazy danych są wyłączone do aktualizacji."
     },
     "emergency_targets": {
-      "message": "Ścieżka awaryjna zwalnia tylko pliki, pamięci podręczne i kopie zapasowe."
+      "message": "Ścieżka awaryjna usuwa z bazy danych tylko historię usuniętych encji i zdarzenia wykluczonych typów."
     },
     "emergency_server": {
-      "message": "Ścieżka awaryjna nie jest dostępna dla MariaDB ani PostgreSQL."
+      "message": "Ścieżka awaryjna nic tu nie zwalnia: baza danych jest na innym komputerze lub dysku."
     },
     "emergency_not_needed": {
       "message": "Jest wystarczająco dużo wolnego miejsca: użyj zwykłego czyszczenia."

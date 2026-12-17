@@ -35,8 +35,8 @@
           "forecast_warning_days": "Dias até o disco ficar cheio segundo a tendência de crescimento.",
           "backup_rotation": "Apagar cópias locais fora do esquema diário/semanal/mensal: todas as noites com a manutenção noturna (aparece na atividade) e ao limpar. A única cópia de uma cópia de segurança fica enquanto for exigida uma cópia fora do dispositivo. Precisa da manutenção noturna (ou da ação); sem ela só se desbasta ao limpar.",
           "require_offsite": "Mantém uma cópia local a menos que a mesma cópia de segurança exista noutro local (NAS, nuvem).",
-          "backup_before_delete": "Antes de eliminar histórico ou estatísticas, é criada e verificada uma cópia de segurança do Home Assistant com a base de dados. Uma cópia com a base de dados dos últimos dez minutos é reutilizada.",
-          "targeted_backup": "Antes de uma eliminação na base de dados (histórico de entidades eliminadas, estatísticas, entidades mortas, eventos, alterações de retenção, regras por dispositivo, integração e tipo de evento, estatísticas transferidas) só são guardadas as linhas que saem, e a atividade oferece Anular até 14 dias. Se não for possível (demasiadas linhas, pouco espaço), é criada a cópia completa como antes. Eliminar de uma vez todo o histórico mais antigo do que a retenção (a limpeza própria do Home Assistant) não guarda nada e não tem Anular; as execuções noturnas que mantêm as regras também não.",
+          "backup_before_delete": "Quando as linhas que saem não podem ser guardadas para Anular (demasiadas linhas, pouco espaço ou cópia seletiva desligada), é primeiro criada e verificada uma cópia de segurança do Home Assistant com a base de dados. Uma cópia com a base de dados dos últimos dez minutos é reutilizada. Com isto desligado, essa eliminação para e pergunta se continua sem cópia.",
+          "targeted_backup": "Antes de uma eliminação na base de dados (histórico de entidades eliminadas, estatísticas, entidades mortas, eventos, alterações de retenção, regras por dispositivo, integração e tipo de evento, estatísticas transferidas) só são guardadas as linhas que saem, e a atividade oferece Anular até 14 dias. Se não for possível (demasiadas linhas, pouco espaço), é criada em vez disso a cópia completa, ou a eliminação para se essa estiver desligada. Eliminar de uma vez todo o histórico mais antigo do que a retenção (a limpeza própria do Home Assistant) não tem Anular: enquanto a limpeza noturna do Home Assistant está ligada não guarda nada (essa limpeza elimina essas linhas de qualquer forma), caso contrário precisa da cópia completa. As execuções noturnas que mantêm as regras também não têm Anular.",
           "nightly_run": "Aplica todas as noites a retenção (por entidade, dispositivo, integração e tipo de evento) e os limites das estatísticas de longo prazo, e desbasta as cópias locais se isso estiver ativado. Desative para executar a ação storage_manager.run_nightly a partir da sua própria automatização; sem nenhuma das duas, só atuam quando as altera.",
           "extra_folders": "Caminhos absolutos de pastas que o explorador também pode analisar, por exemplo um disco montado. Só leitura: nada nelas é alterado ou eliminado. Pastas de sistema como /proc não são permitidas."
         }
@@ -215,10 +215,10 @@
       "message": "A base de dados do recorder tem um esquema que o Storage Manager não conhece. As suas funções de base de dados estão desligadas até uma atualização."
     },
     "emergency_targets": {
-      "message": "A via de emergência só liberta ficheiros, caches e cópias de segurança."
+      "message": "A via de emergência só elimina da base de dados o histórico de entidades eliminadas e os eventos de tipos excluídos."
     },
     "emergency_server": {
-      "message": "A via de emergência não está disponível para MariaDB nem PostgreSQL."
+      "message": "A via de emergência não liberta nada aqui: a base de dados está noutra máquina ou noutro disco."
     },
     "emergency_not_needed": {
       "message": "Há espaço livre suficiente: use a limpeza normal."

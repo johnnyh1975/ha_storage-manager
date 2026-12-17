@@ -37,7 +37,9 @@ from custom_components.storage_manager import (
     safety,
     undo,
 )
+from custom_components.storage_manager import undo_service as undo_service_mod
 from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from .conftest import setup_entry
 from .helpers import Q_STATES, Q_STATS, _delete, _query, _restore, _seed_undo, _snapshot, _ws
@@ -1190,14 +1192,14 @@ async def test_a_reload_waits_for_the_whole_undo(hass: HomeAssistant) -> None:
     undo_id = result["undo"]["id"]
     held = asyncio.Event()
     go_on = asyncio.Event()
-    revert = coordinator.undo._async_revert_settings
+    sync = coordinator.async_sync_package
 
-    async def slow_revert(*args):
+    async def slow_sync(*args):
         held.set()
         await go_on.wait()
-        await revert(*args)
+        return await sync(*args)
 
-    with patch.object(coordinator.undo, "_async_revert_settings", slow_revert):
+    with patch.object(coordinator, "async_sync_package", slow_sync):
         undoing = asyncio.ensure_future(coordinator.async_undo(undo_id))
         try:
             await asyncio.wait_for(held.wait(), 10)
@@ -1321,3 +1323,95 @@ async def test_an_undo_cut_by_a_stop_gets_its_settings_back_at_the_start(
     assert len(await _query(hass, Q_STATES, "sensor.noisy")) == rows
     # not marked undone: doing it again is safe and finishes it
     assert not started.undo.entry(undo_id)["details"].get("undone")
+
+
+async def test_a_failing_tail_still_puts_the_settings_back(hass: HomeAssistant) -> None:
+    """The first step of the tail fails (writing the package file): the tier,
+    which would delete the rows again, is back all the same (in memory first)."""
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    # the change also switched off a statistic: its step comes first and fails
+    coordinator.undo.entry(undo_id)["details"].setdefault("deleted", {})["statistics_off"] = [
+        "sensor.other"
+    ]
+    coordinator.store.data.stats_off.append("sensor.other")
+    with (
+        patch.object(coordinator, "async_statistics_on", AsyncMock(side_effect=OSError("full"))),
+        pytest.raises(OSError),
+    ):
+        await coordinator.async_undo(undo_id)
+    rows = len(await _query(hass, Q_STATES, "sensor.noisy"))
+    assert rows >= 3
+    assert coordinator.tier_of("sensor.noisy") != "drop"
+    assert "sensor.other" not in coordinator.store.data.stats_off
+    await coordinator.async_run_retention(include_drop=True, include_daily=False)
+    assert len(await _query(hass, Q_STATES, "sensor.noisy")) == rows
+
+
+async def test_a_choice_made_while_undo_restores_stays(hass: HomeAssistant) -> None:
+    """Someone sets a tier (a second browser, an action) while the rows come
+    back: the Undo does not write the old tier over it."""
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    real = async_run_on_recorder
+
+    async def meanwhile(*args, **kwargs):
+        coordinator.set_tier("sensor.noisy", "7")
+        return await real(*args, **kwargs)
+
+    with (
+        patch.object(undo_service_mod, "async_run_on_recorder", meanwhile),
+        patch.object(coordinator, "schedule_reanalysis"),
+    ):
+        await coordinator.async_undo(undo_id)
+    assert coordinator.tier_of("sensor.noisy") == "7"
+
+
+async def test_a_failed_start_after_a_cut_undo_keeps_its_note(hass: HomeAssistant) -> None:
+    """The start after a cut Undo fails before the settings are back: the note
+    stays for the next start, which puts them back."""
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    with (
+        patch.object(
+            coordinator.undo, "_async_revert_rest", AsyncMock(side_effect=asyncio.CancelledError)
+        ),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await coordinator.async_undo(undo_id)
+    from custom_components.storage_manager.coordinator import StorageCoordinator
+
+    with patch.object(
+        StorageCoordinator, "async_prepare", AsyncMock(side_effect=RuntimeError("broken"))
+    ):
+        assert not await hass.config_entries.async_reload(entry.entry_id)
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.tier_of("sensor.noisy") != "drop"
+    assert entry.runtime_data.store.data.history[-1]["action"] == "interrupted"
+
+
+async def test_a_full_disk_at_the_start_after_a_cut_undo(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The settings go back even when the package file cannot be written; the
+    integration loads and says so in the log."""
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    with (
+        patch.object(
+            coordinator.undo, "_async_revert_rest", AsyncMock(side_effect=asyncio.CancelledError)
+        ),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await coordinator.async_undo(undo_id)
+    from custom_components.storage_manager.coordinator import StorageCoordinator
+
+    with patch.object(
+        StorageCoordinator, "async_sync_package", AsyncMock(side_effect=OSError(28, "full"))
+    ):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.runtime_data.tier_of("sensor.noisy") != "drop"
+    assert "Writing the recorder package file failed" in caplog.text

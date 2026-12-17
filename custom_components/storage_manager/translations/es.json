@@ -35,8 +35,8 @@
           "forecast_warning_days": "Días hasta que el disco se llene según la tendencia de crecimiento.",
           "backup_rotation": "Borrar las copias locales que quedan fuera del esquema diario/semanal/mensual: cada noche con el mantenimiento nocturno (aparece en la actividad) y al limpiar. La única copia de una copia de seguridad se queda mientras se exija una copia fuera del dispositivo. Necesita el mantenimiento nocturno (o la acción); sin él solo se aclara al limpiar.",
           "require_offsite": "Conserva una copia local salvo que la misma copia exista en otra ubicación (NAS, nube).",
-          "backup_before_delete": "Antes de borrar historial o estadísticas, se crea y se comprueba una copia de seguridad de Home Assistant con la base de datos. Se reutiliza una copia con la base de datos de los últimos diez minutos.",
-          "targeted_backup": "Antes de borrar en la base de datos (historial de entidades eliminadas, estadísticas, entidades muertas, eventos, cambios de conservación, reglas por dispositivo, integración y tipo de evento, estadísticas trasladadas) solo se guardan las filas que se van, y la actividad ofrece Deshacer hasta 14 días. Si no es posible (demasiadas filas, poco espacio), se crea la copia completa como antes. Borrar de una vez todo el historial más antiguo que la conservación (la limpieza propia de Home Assistant) no guarda nada y no tiene Deshacer; las ejecuciones nocturnas que mantienen las reglas tampoco.",
+          "backup_before_delete": "Si las filas que se van no se pueden guardar para Deshacer (demasiadas filas, poco espacio o copia selectiva desactivada), antes se crea y se comprueba una copia de seguridad de Home Assistant con la base de datos. Se reutiliza una copia con la base de datos de los últimos diez minutos. Si esto está desactivado, ese borrado se detiene y pregunta si seguir sin copia.",
+          "targeted_backup": "Antes de borrar en la base de datos (historial de entidades eliminadas, estadísticas, entidades muertas, eventos, cambios de conservación, reglas por dispositivo, integración y tipo de evento, estadísticas trasladadas) solo se guardan las filas que se van, y la actividad ofrece Deshacer hasta 14 días. Si no es posible (demasiadas filas, poco espacio), se crea en su lugar la copia completa, o el borrado se detiene si esa está desactivada. Borrar de una vez todo el historial más antiguo que la conservación (la limpieza propia de Home Assistant) no tiene Deshacer: mientras la limpieza nocturna de Home Assistant está activada no guarda nada (esa limpieza borra esas filas de todos modos); si no, necesita la copia completa. Las ejecuciones nocturnas que mantienen las reglas tampoco tienen Deshacer.",
           "nightly_run": "Aplica cada noche la conservación (por entidad, dispositivo, integración y tipo de evento) y los límites de las estadísticas a largo plazo, y aclara las copias locales si está activado. Desactívelo para ejecutar la acción storage_manager.run_nightly desde su propia automatización; sin ninguna de las dos, solo actúan cuando los cambia.",
           "extra_folders": "Rutas absolutas de carpetas que el explorador también puede analizar, por ejemplo una unidad montada. Solo lectura: no se cambia ni se borra nada en ellas. No se permiten carpetas del sistema como /proc."
         }
@@ -215,10 +215,10 @@
       "message": "La base de datos del recorder tiene un esquema que Storage Manager no conoce. Sus funciones de base de datos están desactivadas hasta una actualización."
     },
     "emergency_targets": {
-      "message": "La vía de emergencia solo libera archivos, cachés y copias de seguridad."
+      "message": "La vía de emergencia solo borra de la base de datos el historial de entidades eliminadas y los eventos de tipos excluidos."
     },
     "emergency_server": {
-      "message": "La vía de emergencia no está disponible para MariaDB ni PostgreSQL."
+      "message": "La vía de emergencia no libera nada aquí: la base de datos está en otra máquina u otro disco."
     },
     "emergency_not_needed": {
       "message": "Hay espacio libre suficiente: use la limpieza normal."

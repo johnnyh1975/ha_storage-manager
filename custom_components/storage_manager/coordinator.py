@@ -190,6 +190,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data.excluded = recorder_config.block_entities(current)
             data.filters = recorder_config.block_filters(current)
             data.settings = recorder_config.block_settings(current)
+            # statistics switched off (customize: state_class null) stay off
+            data.stats_off = sorted(
+                e for e in current.get(recorder_config.CUSTOMIZE_KEY) or [] if isinstance(e, str)
+            )
             data.package_written = dict(current)
             self.lean_templates.adopt(current)
         data.excluded_written = recorder_config.block_entities(data.package_written)

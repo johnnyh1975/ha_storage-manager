@@ -844,3 +844,21 @@ async def test_each_nightly_step_stopped_by_the_unload_marks_the_run(
         coordinator.lock.closing = False
     assert len(summary["errors"]) == 1
     assert "interrupted" not in summary
+
+
+async def test_a_cleanup_asked_while_the_unload_waits_stops_as_not_loaded(
+    hass: HomeAssistant,
+) -> None:
+    """The nightly thinning goes through the cleanup: while an unload waits it
+    stops as "not loaded" (the run says interrupted), not "another cleanup"."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await coordinator.lock.acquire()  # the change the unload waits for
+    coordinator.lock.closing = True
+    try:
+        with pytest.raises(HomeAssistantError) as err:
+            await coordinator.async_clean(["files"])
+    finally:
+        coordinator.lock.closing = False
+        coordinator.lock.release()
+    assert err.value.translation_key == "not_loaded"

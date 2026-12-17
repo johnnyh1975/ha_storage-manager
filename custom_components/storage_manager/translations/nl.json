@@ -35,8 +35,8 @@
           "forecast_warning_days": "Dagen tot de schijf vol is volgens de groeitrend.",
           "backup_rotation": "Lokale back-upkopieën buiten het dag-/week-/maandschema verwijderen: elke nacht met het nachtelijke onderhoud (staat in de activiteit) en bij het opruimen. De enige kopie van een back-up blijft zolang een kopie buiten het apparaat vereist is. Heeft het nachtelijke onderhoud (of de actie) nodig; zonder wordt alleen bij het opruimen uitgedund.",
           "require_offsite": "Bewaart een lokale kopie tenzij dezelfde back-up op een andere locatie bestaat (NAS, cloud).",
-          "backup_before_delete": "Voordat geschiedenis of statistieken worden verwijderd, wordt een back-up van Home Assistant met de database gemaakt en gecontroleerd. Een back-up met de database van de laatste tien minuten wordt hergebruikt.",
-          "targeted_backup": "Vóór een verwijdering in de database (geschiedenis van verwijderde entiteiten, statistieken, dode entiteiten, gebeurtenissen, gewijzigde bewaartermijn, regels per apparaat, integratie en gebeurtenistype, overgezette statistieken) worden alleen de rijen bewaard die gaan, en de activiteit biedt tot 14 dagen Ongedaan maken. Als dat niet kan (te veel rijen, te weinig ruimte), wordt zoals voorheen de volledige back-up gemaakt. Alle geschiedenis ouder dan de bewaartermijn in één keer verwijderen (de eigen opschoning van Home Assistant) bewaart niets en heeft geen Ongedaan maken; de nachtelijke runs die regels handhaven ook niet.",
+          "backup_before_delete": "Als de rijen die gaan niet voor Ongedaan maken bewaard kunnen worden (te veel rijen, te weinig ruimte of gerichte back-up uit), wordt eerst een back-up van Home Assistant met de database gemaakt en gecontroleerd. Een back-up met de database van de laatste tien minuten wordt hergebruikt. Staat dit uit, dan stopt zo'n verwijdering en vraagt of ze zonder kopie verder moet.",
+          "targeted_backup": "Vóór een verwijdering in de database (geschiedenis van verwijderde entiteiten, statistieken, dode entiteiten, gebeurtenissen, gewijzigde bewaartermijn, regels per apparaat, integratie en gebeurtenistype, overgezette statistieken) worden alleen de rijen bewaard die gaan, en de activiteit biedt tot 14 dagen Ongedaan maken. Als dat niet kan (te veel rijen, te weinig ruimte), wordt in plaats daarvan de volledige back-up gemaakt, of stopt de verwijdering als die uit staat. Alle geschiedenis ouder dan de bewaartermijn in één keer verwijderen (de eigen opschoning van Home Assistant) heeft geen Ongedaan maken: zolang de nachtelijke opschoning van Home Assistant aan staat, wordt niets bewaard (die opschoning verwijdert die rijen toch), anders is de volledige back-up nodig. De nachtelijke runs die regels handhaven hebben ook geen Ongedaan maken.",
           "nightly_run": "Past elke nacht de bewaartermijn (per entiteit, apparaat, integratie en gebeurtenistype) en de grenzen van de langetermijnstatistieken toe, en dunt lokale back-ups uit als dat aan staat. Zet het uit om de actie storage_manager.run_nightly vanuit je eigen automatisering te starten; zonder een van beide werken ze alleen als je ze wijzigt.",
           "extra_folders": "Absolute paden van mappen die de mapverkenner ook mag scannen, bijvoorbeeld een gekoppelde schijf. Alleen-lezen: er wordt niets in gewijzigd of verwijderd. Systeemmappen zoals /proc zijn niet toegestaan."
         }
@@ -215,10 +215,10 @@
       "message": "De recorder-database heeft een schema dat Storage Manager niet kent. De databasefuncties staan uit tot een update."
     },
     "emergency_targets": {
-      "message": "De noodroute ruimt alleen bestanden, caches en back-ups op."
+      "message": "De noodroute verwijdert uit de database alleen geschiedenis van verwijderde entiteiten en gebeurtenissen van uitgesloten typen."
     },
     "emergency_server": {
-      "message": "De noodroute is er niet voor MariaDB of PostgreSQL."
+      "message": "De noodroute maakt hier niets vrij: de database staat op een andere machine of schijf."
     },
     "emergency_not_needed": {
       "message": "Er is genoeg vrije ruimte: gebruik de gewone opruiming."

@@ -1012,3 +1012,62 @@ async def test_a_failed_setup_closes_its_store(hass: HomeAssistant) -> None:
     ):
         await hass.config_entries.async_unload(entry.entry_id)
         assert not await hass.config_entries.async_setup(entry.entry_id)
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_lost_store_adopts_the_file_as_it_is_now(hass: HomeAssistant) -> None:
+    """Removed and added again without a restart: the file now holds only the
+    recorder settings; the exclusions it held at the start are not taken back."""
+    config = Path(hass.config.config_dir)
+    (config / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    info = recorder_config.detect_packages(str(config))
+    recorder_config.write_package(
+        info, {"purge_keep_days": 365, "exclude": {"entities": ["sensor.old"]}}
+    )
+    entry = await setup_entry(hass)
+    assert entry.runtime_data.store.data.excluded == ["sensor.old"]
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    again = await setup_entry(hass)
+    assert again.runtime_data.store.data.excluded == []
+    assert "sensor.old" not in (config / "packages" / PACKAGE_FILE).read_text()
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_lost_store_keeps_statistics_switched_off(hass: HomeAssistant) -> None:
+    """The file's switched-off statistics are taken back too: the start's write
+    keeps them, so they are not compiled again after the next restart."""
+    config = Path(hass.config.config_dir)
+    (config / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    info = recorder_config.detect_packages(str(config))
+    recorder_config.write_package(
+        info,
+        recorder_config.build_block(["sensor.x"], {}, {}, ["sensor.energy"]),
+    )
+    entry = await setup_entry(hass)
+    assert entry.runtime_data.store.data.stats_off == ["sensor.energy"]
+    assert "sensor.energy" in (config / "packages" / PACKAGE_FILE).read_text()
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_full_disk_at_the_start_does_not_stop_the_setup(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The package file left unwritten cannot be written now either: the panel
+    still loads (it shows the file as not written), the log says why."""
+    config = Path(hass.config.config_dir)
+    (config / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    entry = await setup_entry(hass)
+    entry.runtime_data.store.data.excluded.append("sensor.late")
+    with patch.object(recorder_config, "write_package", side_effect=OSError(28, "full")):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert "Writing the recorder package file failed" in caplog.text
+    assert entry.runtime_data.recorder_status()["unwritten"]

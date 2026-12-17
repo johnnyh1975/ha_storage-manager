@@ -36,15 +36,14 @@ _LOGGER = logging.getLogger(__name__)
 REVERTS_KEY = "reverts"
 
 
-def _reverts(preview: dict[str, Any]) -> dict[str, Any]:
-    """The settings an Undo puts back, as stored in its running note."""
+def _pairs(value: Any) -> dict[str, list[Any]]:
+    """``{key: [old, new]}`` from a stored note (anything else is left out)."""
+    if not isinstance(value, dict):
+        return {}
     return {
-        "statistics_on": list(preview["statistics_on"]),
-        "retention": dict(preview["retention"]),
-        "include": list(preview["include"]),
-        "group_rules": dict(preview["group_rules"]),
-        "event_retention": dict(preview["event_retention"]),
-        "statistics_limits": bool(preview["statistics_limits"]),
+        k: list(v)
+        for k, v in value.items()
+        if isinstance(k, str) and isinstance(v, (list, tuple)) and len(v) == 2
     }
 
 
@@ -254,44 +253,14 @@ class UndoService:
         info["enable"] = [
             e for e in deleted.get("dead") or [] if e in self._c.store.data.disabled_dead
         ]
-        info["statistics_on"] = [
-            e for e in deleted.get("statistics_off") or [] if e in self._c.store.data.stats_off
-        ]
         info["undone"] = ((entry or {}).get("details") or {}).get("undone")
-        revert = ((entry or {}).get("details") or {}).get("revert") or {}
-        data = self._c.store.data
-
-        # only settings nobody changed since: a later choice of the user stays
-        # entities renamed since the change: their settings live under the new id
-        since = float(info.get("created") or 0)
-
-        def now_id(entity_id: str) -> str:
-            return undo.follow(data.renamed, entity_id, since)
-
-        info["retention"] = {
-            now_id(e): old
-            for e, (old, new) in (revert.get("retention") or {}).items()
-            if self._c.tier_of(now_id(e)) == new
-        }
-        # a rule per device or integration, or per event type, set by the change
-        info["group_rules"] = {
-            k: old
-            for k, (old, new) in (revert.get("group_rules") or {}).items()
-            if data.group_rules.get(k) == new
-        }
-        info["event_retention"] = {
-            k: old
-            for k, (old, new) in (revert.get("event_retention") or {}).items()
-            if data.event_retention.get(k) == new
-        }
-        info["include"] = [
-            now_id(e)
-            for e, (old, new) in (revert.get("excluded") or {}).items()
-            if (now_id(e) in data.excluded) == bool(new)
-        ]
-        info["statistics_limits"] = bool(
-            "statistics_age" in deleted and data.stats_limits_applied is not None
-        )
+        back = self.settings_back(entry, float(info.get("created") or 0))
+        info["statistics_on"] = back["statistics_on"]
+        info["retention"] = {e: old for e, (old, _new) in back["retention"].items()}
+        info["group_rules"] = {k: old for k, (old, _new) in back["group_rules"].items()}
+        info["event_retention"] = {k: old for k, (old, _new) in back["event_retention"].items()}
+        info["include"] = list(back["excluded"])
+        info["statistics_limits"] = back["statistics_limits"]
         details = (entry or {}).get("details") or {}
         moved = details.get("moved")
         if not isinstance(moved, dict) and ACTION_MOVED in (
@@ -314,22 +283,100 @@ class UndoService:
         info["free"] = int(self._c.data["disk"]["free"])
         return info
 
+    def settings_back(self, entry: dict[str, Any] | None, since: float) -> dict[str, Any]:
+        """The settings an Undo puts back: ``[old, new]`` where nobody changed them since.
+
+        A later choice of the user stays. Entities renamed since the change
+        have their settings under the new id.
+        """
+        details = (entry or {}).get("details") or {}
+        revert = details.get("revert") or {}
+        deleted = details.get("deleted") or {}
+        data = self._c.store.data
+
+        def now_id(entity_id: str) -> str:
+            return undo.follow(data.renamed, entity_id, since)
+
+        return {
+            "statistics_on": [
+                e for e in deleted.get("statistics_off") or [] if e in data.stats_off
+            ],
+            "retention": {
+                now_id(e): [old, new]
+                for e, (old, new) in (revert.get("retention") or {}).items()
+                if self._c.tier_of(now_id(e)) == new
+            },
+            # a rule per device or integration, or per event type, set by the change
+            "group_rules": {
+                k: [old, new]
+                for k, (old, new) in (revert.get("group_rules") or {}).items()
+                if data.group_rules.get(k) == new
+            },
+            "event_retention": {
+                k: [old, new]
+                for k, (old, new) in (revert.get("event_retention") or {}).items()
+                if data.event_retention.get(k) == new
+            },
+            "excluded": {
+                now_id(e): bool(new)
+                for e, (old, new) in (revert.get("excluded") or {}).items()
+                if (now_id(e) in data.excluded) == bool(new)
+            },
+            "statistics_limits": bool(
+                "statistics_age" in deleted and data.stats_limits_applied is not None
+            ),
+        }
+
+    def _apply_settings(self, back: dict[str, Any]) -> None:
+        """Put the settings back in memory, each only while it is still as the change left it.
+
+        First in the Undo's tail and at a start after a cut: no step that may
+        fail (the package file, the registry) comes before them, so the runs
+        that would delete the restored rows again never meet the change's
+        settings. A choice made meanwhile (a second browser, an action) stays.
+        """
+        data = self._c.store.data
+        statistics_on = {e for e in back.get("statistics_on") or [] if isinstance(e, str)}
+        data.stats_off = sorted(set(data.stats_off) - statistics_on)
+        for entity_id, (old, new) in _pairs(back.get("retention")).items():
+            if isinstance(old, str) and self._c.tier_of(entity_id) == new:
+                self._c.set_tier(entity_id, old)
+        excluded = back.get("excluded") or {}
+        if isinstance(excluded, dict):
+            data.excluded = sorted(e for e in data.excluded if not excluded.get(e))
+        for key, (old, new) in _pairs(back.get("group_rules")).items():
+            if data.group_rules.get(key) == new:
+                if old is None:
+                    data.group_rules.pop(key, None)
+                else:
+                    data.group_rules[key] = old
+        for event_type, (old, new) in _pairs(back.get("event_retention")).items():
+            if data.event_retention.get(event_type) == new:
+                if old is None:
+                    data.event_retention.pop(event_type, None)
+                else:
+                    data.event_retention[event_type] = old
+        if back.get("statistics_limits"):
+            # the limits stay set but wait for the next confirmed run again
+            data.stats_limits_applied = None
+        self._c.store.schedule_save()
+        self._c.invalidate_usage()
+
     async def _async_revert_rest(
-        self, preview: dict[str, Any], undo_id: str, result: dict[str, Any]
+        self,
+        preview: dict[str, Any],
+        back: dict[str, Any],
+        undo_id: str,
+        result: dict[str, Any],
     ) -> None:
         """What the change switched off or set, and the undone mark (under the lock)."""
+        self._apply_settings(back)
         if preview["enable"]:
             await self._c.async_enable_dead(preview["enable"])
-        if preview["statistics_on"]:
-            await self._c.async_statistics_on(preview["statistics_on"])
-        if preview["retention"] or preview["include"]:
-            await self._async_revert_settings(preview["retention"], preview["include"])
-        if preview["group_rules"] or preview["event_retention"]:
-            self._revert_rules(preview["group_rules"], preview["event_retention"])
-        if preview["statistics_limits"]:
-            # the limits stay set but wait for the next confirmed run again
-            self._c.store.data.stats_limits_applied = None
-            self._c.store.schedule_save()
+        if back["statistics_on"]:
+            # logged, and the package written (takes effect after a restart)
+            await self._c.async_statistics_on(back["statistics_on"])
+        await self._c.async_sync_package()
         entry = self.entry(undo_id)
         if entry is not None and not entry["details"].get("undone"):
             entry["details"]["undone"] = dt_util.utcnow().isoformat()
@@ -374,9 +421,8 @@ class UndoService:
             # what the tail puts back goes into the note first: a stop that
             # cuts the restore off leaves rows back but the change's settings
             # on, and the next start would delete the rows again
-            await self._c.store.async_mark_running(
-                "undo", {"undo_id": undo_id, REVERTS_KEY: _reverts(preview)}
-            )
+            back = self.settings_back(self.entry(undo_id), float(preview.get("created") or 0))
+            await self._c.store.async_mark_running("undo", {"undo_id": undo_id, REVERTS_KEY: back})
             try:
                 if preview.get("moved"):
                     entry_moved = self.entry(undo_id) or {}
@@ -399,9 +445,10 @@ class UndoService:
             # still under the lock: a reload meanwhile would close the store and
             # lose these, and its start would clear the statistics put back
             try:
-                await self._async_revert_rest(preview, undo_id, result)
+                await self._async_revert_rest(preview, back, undo_id, result)
             except Exception as err:
-                # the rows are back; doing it again puts back the rest
+                # the rows are back and the settings that would delete them
+                # again too (first, in memory); doing it again finishes it
                 self._c.store.data.running = None
                 self._c.store.log(
                     "undo",
@@ -431,7 +478,7 @@ class UndoService:
             "event_retention": preview["event_retention"],
         }
 
-    async def async_settings_after_cut(self, reverts: dict[str, Any]) -> None:
+    async def async_settings_after_cut(self, back: dict[str, Any]) -> None:
         """At the start after an Undo a stop cut short: the change's settings back.
 
         The restore may have committed: with the change's settings still on,
@@ -440,47 +487,9 @@ class UndoService:
         is safe also when the restore did not commit; the entry is not marked
         undone (doing the Undo again brings back what is missing).
         """
-        data = self._c.store.data
-        statistics_on = [e for e in reverts.get("statistics_on") or [] if isinstance(e, str)]
-        if statistics_on:
-            data.stats_off = sorted(set(data.stats_off) - set(statistics_on))
-        retention = reverts.get("retention") or {}
-        for entity_id, tier in retention.items():
-            if isinstance(entity_id, str) and isinstance(tier, str):
-                self._c.set_tier(entity_id, tier)
-        include = {e for e in reverts.get("include") or [] if isinstance(e, str)}
-        data.excluded = sorted(set(data.excluded) - include)
-        group_rules = reverts.get("group_rules") or {}
-        event_retention = reverts.get("event_retention") or {}
-        if isinstance(group_rules, dict) and isinstance(event_retention, dict):
-            self._revert_rules(group_rules, event_retention)
-        if reverts.get("statistics_limits"):
-            data.stats_limits_applied = None
-        self._c.store.schedule_save()
-        await self._c.async_sync_package()
-
-    def _revert_rules(self, group_rules: dict[str, Any], event_retention: dict[str, Any]) -> None:
-        """Put rules per device, integration and event type back (None: no rule)."""
-        data = self._c.store.data
-        for key, tier in group_rules.items():
-            if tier is None:
-                data.group_rules.pop(key, None)
-            else:
-                data.group_rules[key] = tier
-        for event_type, days in event_retention.items():
-            if days is None:
-                data.event_retention.pop(event_type, None)
-            else:
-                data.event_retention[event_type] = days
-        self._c.store.schedule_save()
-        self._c.invalidate_usage()
-
-    async def _async_revert_settings(self, retention: dict[str, str], include: list[str]) -> None:
-        """Put retention tiers and recorder exclusions back as they were."""
-        data = self._c.store.data
-        for entity_id, tier in retention.items():
-            self._c.set_tier(entity_id, tier)
-        data.excluded = sorted(set(data.excluded) - set(include))
-        self._c.store.schedule_save()
-        await self._c.async_sync_package()
-        self._c.invalidate_usage()
+        self._apply_settings(back)
+        try:
+            await self._c.async_sync_package()
+        except OSError:
+            # the settings are back; the panel shows the file as not written
+            _LOGGER.warning("Writing the recorder package file failed", exc_info=True)

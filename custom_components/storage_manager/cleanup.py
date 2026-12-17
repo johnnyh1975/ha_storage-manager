@@ -19,7 +19,7 @@ from homeassistant.helpers.recorder import get_instance
 
 from . import backups as backup_mod
 from . import database, disk, files, repack, safety
-from .const import CONF_BACKUP_BEFORE_DELETE, CONF_BACKUP_ROTATION, CONF_TARGETED_BACKUP
+from .const import CONF_BACKUP_BEFORE_DELETE, CONF_BACKUP_ROTATION, CONF_TARGETED_BACKUP, DOMAIN
 from .recorder_tasks import tasks_available
 from .targets import (
     ALL_CLEAN_TARGETS,
@@ -366,6 +366,9 @@ class CleanupService:
                 # deleting on another machine (or disk) frees nothing here
                 raise HomeAssistantError("emergency_server")
         plan = self._take_plan(plan_id, targets) if plan_id is not None else None
+        if self._c.lock.closed or self._c.lock.closing:
+            # the entry unloads: stopped, not busy (the nightly run says interrupted)
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
         if self._c.lock.locked():
             raise HomeAssistantError("Another cleanup is running")
         async with self._c.lock:

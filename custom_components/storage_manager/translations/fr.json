@@ -35,8 +35,8 @@
           "forecast_warning_days": "Jours avant que le disque soit plein selon la tendance de croissance.",
           "backup_rotation": "Supprimer les copies locales hors du schéma quotidien/hebdomadaire/mensuel : chaque nuit avec la maintenance nocturne (visible dans l'activité) et lors d'un nettoyage. La seule copie d'une sauvegarde reste tant qu'une copie hors de l'appareil est exigée. Nécessite la maintenance nocturne (ou l'action) ; sans elle, l'éclaircissement n'a lieu que lors d'un nettoyage.",
           "require_offsite": "Garde une copie locale sauf si la même sauvegarde existe à un autre emplacement (NAS, cloud).",
-          "backup_before_delete": "Avant de supprimer l'historique ou des statistiques, une sauvegarde de Home Assistant avec la base de données est créée et vérifiée. Une sauvegarde avec la base de données des dix dernières minutes est réutilisée.",
-          "targeted_backup": "Avant une suppression dans la base (historique des entités supprimées, statistiques, entités mortes, événements, changements de conservation, règles par appareil, intégration et type d'événement, statistiques transférées), seules les lignes qui partent sont enregistrées, et l'activité propose Restaurer jusqu'à 14 jours. Si ce n'est pas possible (trop de lignes, trop peu d'espace), la sauvegarde complète est créée comme avant. Supprimer en une fois tout l'historique plus ancien que la conservation (le nettoyage propre à Home Assistant) n'enregistre rien et n'a pas de Restaurer ; les exécutions nocturnes qui appliquent les règles non plus.",
+          "backup_before_delete": "Quand les lignes qui partent ne peuvent pas être enregistrées pour Restaurer (trop de lignes, trop peu d'espace ou sauvegarde ciblée désactivée), une sauvegarde de Home Assistant avec la base de données est d'abord créée et vérifiée. Une sauvegarde avec la base de données des dix dernières minutes est réutilisée. Si cette option est désactivée, une telle suppression s'arrête et demande s'il faut continuer sans copie.",
+          "targeted_backup": "Avant une suppression dans la base (historique des entités supprimées, statistiques, entités mortes, événements, changements de conservation, règles par appareil, intégration et type d'événement, statistiques transférées), seules les lignes qui partent sont enregistrées, et l'activité propose Restaurer jusqu'à 14 jours. Si ce n'est pas possible (trop de lignes, trop peu d'espace), la sauvegarde complète est créée à la place, ou la suppression s'arrête si elle est désactivée. Supprimer en une fois tout l'historique plus ancien que la conservation (le nettoyage propre à Home Assistant) n'a pas de Restaurer : tant que le nettoyage nocturne de Home Assistant est activé, rien n'est enregistré (ce nettoyage supprime ces lignes de toute façon), sinon la sauvegarde complète est nécessaire. Les exécutions nocturnes qui appliquent les règles n'ont pas de Restaurer non plus.",
           "nightly_run": "Applique chaque nuit la conservation (par entité, appareil, intégration et type d'événement) et les limites des statistiques à long terme, et éclaircit les copies locales si c'est activé. Désactivez-la pour lancer l'action storage_manager.run_nightly depuis votre propre automatisation ; sans l'une ni l'autre, elles n'agissent que lorsque vous les modifiez.",
           "extra_folders": "Chemins absolus de dossiers que l'explorateur peut aussi analyser, par exemple un disque monté. Lecture seule : rien n'y est modifié ni supprimé. Les dossiers système comme /proc ne sont pas autorisés."
         }
@@ -215,10 +215,10 @@
       "message": "La base de données du recorder a un schéma que Storage Manager ne connaît pas. Ses fonctions de base de données sont désactivées jusqu'à une mise à jour."
     },
     "emergency_targets": {
-      "message": "La voie d'urgence ne libère que des fichiers, des caches et des sauvegardes."
+      "message": "La voie d'urgence ne supprime de la base de données que l'historique des entités supprimées et les événements des types exclus."
     },
     "emergency_server": {
-      "message": "La voie d'urgence n'est pas disponible pour MariaDB ni PostgreSQL."
+      "message": "La voie d'urgence ne libère rien ici : la base de données est sur une autre machine ou un autre disque."
     },
     "emergency_not_needed": {
       "message": "Il y a assez d'espace libre : utilisez le nettoyage normal."

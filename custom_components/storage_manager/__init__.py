@@ -95,15 +95,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
 async def _async_setup_entry(
     hass: HomeAssistant, entry: StorageConfigEntry, store: ManagerStore
 ) -> bool:
-    if (running := store.log_interrupted()) is not None:
-        _LOGGER.warning(
-            "Storage Manager was interrupted during %s (started %s)",
-            running.get("action"),
-            running.get("started"),
-        )
-
     coordinator = StorageCoordinator(hass, entry, store)
     await coordinator.async_prepare()
+    # the note of a change a stop cut short stays until its settings are back:
+    # a setup that fails before keeps it for the next start
+    running = store.data.running
     reverts = ((running or {}).get("details") or {}).get(UNDO_REVERTS)
     if (running or {}).get("action") == "undo" and isinstance(reverts, dict):
         # before any sweep or purge runs: they would delete the rows put back
@@ -111,7 +107,18 @@ async def _async_setup_entry(
     else:
         # a change outside the lock that ended after the last instance closed
         # wrote its settings but not the file
-        await coordinator.async_sync_package()
+        try:
+            await coordinator.async_sync_package()
+        except OSError:
+            # a full disk must not keep the panel away; it shows the file as
+            # not written, and the next change writes it again
+            _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
+    if (running := store.log_interrupted()) is not None:
+        _LOGGER.warning(
+            "Storage Manager was interrupted during %s (started %s)",
+            running.get("action"),
+            running.get("started"),
+        )
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
 
