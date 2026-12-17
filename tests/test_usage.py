@@ -1001,6 +1001,10 @@ def test_history_explorer_offsets_widened_starts_and_zero_spans() -> None:
     assert protects(EntityUsage(dashboards=[{"days": 2}]), "1")
     apex = {"type": "custom:apexcharts-card", "graph_span": "2d", "span": {"start": "week"}}
     assert days(card(**apex, series=[{"entity": "sensor.a"}]), "sensor.a") == 7
+    iso = {**apex, "span": {"start": "isoWeek"}, "series": [{"entity": "sensor.i"}]}
+    assert days(card(**iso), "sensor.i") == 7
+    odd = {**apex, "span": {"start": "fortnight"}, "series": [{"entity": "sensor.o"}]}
+    assert days(card(**odd), "sensor.o") == 3650
     # Home Assistant shows 24 hours for 0 on a history graph; a map with 0 shows none
     assert days(card(type="history-graph", hours_to_show=0, entities=["sensor.g"]), "sensor.g") == 1
     assert "sensor.m" not in usage.dashboard_requirements(

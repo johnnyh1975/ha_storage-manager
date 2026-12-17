@@ -266,7 +266,10 @@ def _start_hours(card: dict[str, Any]) -> float:
     """ApexCharts "span: start: week" draws from the start of that unit: up to one unit back."""
     span = card.get("span")
     start = str(span.get("start") or "").lower() if isinstance(span, dict) else ""
-    return SPAN_HOURS.get(start, 0.0) if start else 0.0
+    if not start:
+        return 0.0
+    # "isoWeek" starts on Monday; a start that cannot be read may reach any length back
+    return SPAN_HOURS.get(start, 168.0 if start == "isoweek" else UNKNOWN_SPAN_HOURS)
 
 
 def _card_entities(card: dict[str, Any]) -> list[str]:
