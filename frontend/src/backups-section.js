@@ -71,7 +71,7 @@ export const BackupsSection = (Base) =>
         <h2 id="bk-tl">${t("bk_tl_title")}</h2>
         <svg viewBox="0 0 ${W} 132" role="group" aria-label=${label}>
           <text class="lane" x="0" y=${lanes.keep + 4}>${t("bk_tl_keep")}</text>
-          <text class="lane" x="0" y=${lanes.go + 4}>${t(off ? "bk_tl_go_off" : "bk_tl_go")}</text>
+          <text class="lane" x="0" y=${lanes.go + 4}>${t(off ? "bk_tl_lane_off" : "bk_tl_go")}</text>
           <line class="axis" x1=${L} x2=${W - R} y1="108" y2="108"></line>
           ${ticks.map(([d, name], i) => svg`<line class="tick" x1=${x(d)} x2=${x(d)} y1="16" y2="112"></line>
             <text class="ax" x=${x(d)} y="128" text-anchor=${i === 0 ? "end" : "middle"}>${name}</text>`)}

@@ -437,6 +437,7 @@ export const styles = css`
   ol.run-steps li.now .mark { color: var(--primary-color); }
   ol.run-steps li.wait, ol.run-steps li.not { color: var(--secondary-text-color); }
   ol.run-steps li.stopped .mark { color: var(--error-color, #db4437); }
+  ol.run-steps li.unknown .mark { color: var(--secondary-text-color); font-weight: 600; }
   /* 2.0 backups */
   .card.bk-protect { border-width: 2px; padding: 0; }
   .card.bk-protect.ok, .card.bk-protect.info { border-color: color-mix(in srgb, var(--success-color, #43a047) 60%, transparent); }

@@ -254,6 +254,7 @@ describe("2.0: outdated rows with no copy chosen", () => {
       assert.match(text, /nothing has been deleted from the database yet/);
       assert.doesNotMatch(text, /could not be saved first/);
       assert.equal(await dialog.locator("details").count(), 0, "no technical detail for a designed stop");
+      assert.doesNotMatch(text, /You can continue without a backup/, "said once, in the stop's own words");
       await dialog.locator(".actions .btn:not(.primary)").click();
       // stopped before the panel saw a step: the checks step shows where
       const marks = await panel.locator(".card.run ol.run-steps li").evaluateAll((els) => els.map((e) => e.className));
@@ -261,6 +262,69 @@ describe("2.0: outdated rows with no copy chosen", () => {
       assert.deepEqual(errors, []);
     } finally {
       await close();
+    }
+  });
+});
+
+describe("2.0: a cleanup whose answer is lost", () => {
+  test("the card claims no step as not run and says the cleanup ran", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(async () => {
+        window.__loseAnswer = "clean";
+        await document.querySelector("storage-manager-panel")._clean(["files", "orphans"], { entity_ids: ["sensor.x"] });
+      });
+      const card = panel.locator(".card.run");
+      await card.waitFor();
+      assert.match(await card.locator("h2").textContent(), /Cleanup ran/);
+      const marks = await card.locator("ol.run-steps li").evaluateAll((els) => els.map((e) => e.className));
+      assert.ok(!marks.includes("not") && !marks.includes("stopped"), `nothing claimed as not run: ${marks}`);
+      assert.ok(marks.includes("unknown"), `${marks}`);
+      assert.match(await card.locator("ol.run-steps").textContent(), /: see the activity/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: Undo and the recorder's own nightly cleanup", () => {
+  test("says that rows older than the retention go again tonight, only for history and events", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const text = async (rows) => {
+        await page.evaluate((r) => { window.__fixtures.undo_preview.rows = r; }, rows);
+        await page.evaluate(() => document.querySelector("storage-manager-panel")._previewUndo("u1"));
+        const dialog = panel.locator(".dialog");
+        await dialog.waitFor();
+        const found = await dialog.textContent();
+        await dialog.locator(".actions .btn:not(.primary)").click();
+        return found;
+      };
+      assert.match(await text({ states: 40, events: 0, statistics: 0 }), /older than the recorder's retention \(10 days\) go again/);
+      assert.doesNotMatch(await text({ states: 0, events: 0, statistics: 12 }), /retention \(10 days\)/, "statistics are not purged by it");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the timeline's lane names fit beside the chart in every language", async () => {
+    for (const lang of ["de", "en", "es", "fr", "it", "nl", "pl", "pt"]) {
+      const { page, panel, errors, close } = await open(lang, "phone", "&manybackups=1");
+      try {
+        await tab(page, panel, "backups");
+        await panel.locator(".bk-timeline svg").waitFor();
+        const over = await page.evaluate(() => {
+          const svg = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".bk-timeline svg");
+          const start = Number(svg.querySelector("line.axis").getAttribute("x1"));
+          return [...svg.querySelectorAll("text.lane")].map((el) => [el.textContent, el.getBBox().width, start]).filter(([, w, x]) => w > x - 4);
+        });
+        assert.deepEqual(over, [], `${lang}: lane names run into the chart`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
     }
   });
 });
@@ -2411,7 +2475,8 @@ describe("2.0: backups on a timeline", () => {
       await svgEl.waitFor();
       // the rotation is off in these options: the plan shows what it would do
       assert.match(await svgEl.getAttribute("aria-label"), /Backups: 19\. The rotation is off: all stay\. With it, going locally: 3\./);
-      assert.match(await svgEl.locator("text.lane").nth(1).textContent(), /would go locally/);
+      assert.match(await svgEl.locator("text.lane").nth(1).textContent(), /^would go$/);
+      assert.match(await panel.locator("ul.bk-legend").textContent(), /would go locally/);
       assert.equal(await svgEl.locator("circle.dot").count(), 19);
       // a box as wide as the screen: the labels keep their size on a desktop
       assert.match(await svgEl.getAttribute("viewBox"), /^0 0 960 /);

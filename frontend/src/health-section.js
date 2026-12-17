@@ -157,7 +157,7 @@ export const HealthSection = (Base) =>
           ${blocked.detail && blocked.reason !== "no_space" && !nocopy
             ? html`<details class="muted small"><summary>${t("tech_detail")}</summary><code>${blocked.detail}</code></details>`
             : nothing}
-          ${backupProblem ? html`<p class="muted small">${t("blocked_without_backup_hint")}</p>` : nothing}`,
+          ${backupProblem && !nocopy ? html`<p class="muted small">${t("blocked_without_backup_hint")}</p>` : nothing}`,
         confirm: t("continue_without_backup"),
         danger: true,
         // nothing to choose: only OK

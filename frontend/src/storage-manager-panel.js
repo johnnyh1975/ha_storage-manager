@@ -490,6 +490,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       return;
     }
     const rows = Object.entries(p.rows).filter(([, n]) => n);
+    // rows come back with their old times: what the recorder keeps no longer goes again tonight
+    const purge = this._overview?.data?.recorder?.effective_settings;
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
     this._dialog = {
       title: t("undo_title"),
@@ -502,6 +504,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ${Object.keys(p.retention || {}).length ? html`<p>${t("undo_retention", { n: Object.keys(p.retention).length })}</p>` : nothing}
         ${(p.include || []).length ? html`<p>${t("undo_include", { n: p.include.length })}</p>` : nothing}
         ${p.statistics_limits ? html`<p>${t("undo_statistics_limits")}</p>` : nothing}
+        ${!p.moved && (p.rows?.states || p.rows?.events) && purge?.auto_purge !== false && purge?.purge_keep_days
+          ? html`<p class="muted small">${t("undo_purge_note", { days: number(purge.purge_keep_days, this.lang) })}</p>`
+          : nothing}
         ${p.undone ? html`<p class="muted small">${t("undo_again")}</p>` : nothing}
         ${p.schema_changed && p.schema_ok ? html`<p class="muted small">${t("undo_schema_changed")}</p>` : nothing}
         <p class="muted small">${t("undo_note")}</p>
@@ -845,7 +850,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       if (this._dead) await this._loadDead();
       if (this._tab === "backups") await this._loadBackups();
     } catch (err) {
-      this._runEnd(null, this._errorText(err));
+      this._runEnd(null, this._errorText(err), err?.message);
       this._showToast(this._errorText(err));
     } finally {
       this._working = null;
