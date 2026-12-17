@@ -9,13 +9,15 @@ from __future__ import annotations
 from pathlib import Path
 import time
 from types import SimpleNamespace
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import (
@@ -25,11 +27,19 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
+from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import (
     entity_list,
     usage,
 )
-from custom_components.storage_manager.usage import EntityUsage
+from custom_components.storage_manager.const import DOMAIN, ISSUE_USAGE_DROPPED
+from custom_components.storage_manager.entity_list import _group
+from custom_components.storage_manager.store import ManagerData
+from custom_components.storage_manager.usage import (
+    CONFIRM_SECONDS,
+    EntityUsage,
+    check_plausible,
+)
 
 from .conftest import setup_entry
 
@@ -609,3 +619,197 @@ async def test_yaml_dashboards_count_as_use(hass: HomeAssistant) -> None:
     )
     result = await usage.async_collect(hass, ["sensor.hall"])
     assert result["sensor.hall"].min_days == 4
+
+
+# The plausibility check of the usage. Idea from RS DB Hygiene Manager (MIT): when
+# far fewer entities are used than at the last check, a dashboard store not loaded
+# yet or a broken YAML file is more likely than a real change, so rules cut nothing
+# for a day.
+
+DAY = 24 * 3600
+
+
+def test_the_check_accepts_growth_and_small_falls_at_once() -> None:
+    """First number, growth and a fall of less than a third are taken as they are."""
+    state: dict[str, Any] = {}
+    assert check_plausible(state, 30, 0.0)
+    assert state == {"base": 30}
+    assert check_plausible(state, 50, 1.0)
+    assert check_plausible(state, 36, 2.0)  # 72 %: still believable
+    assert state == {"base": 36}
+
+
+def test_a_big_fall_counts_once_it_is_seen_again_a_day_later() -> None:
+    """A fall by more than a third waits; the lower number seen a day later is real."""
+    state: dict[str, Any] = {"base": 30}
+    assert not check_plausible(state, 10, 100.0)
+    assert state == {"base": 30, "low": 10, "low_at": 100.0}
+    # seen again within the day: still waiting, the first sighting counts
+    assert not check_plausible(state, 11, 100.0 + CONFIRM_SECONDS - 1)
+    assert state["low_at"] == 100.0
+    assert check_plausible(state, 11, 100.0 + CONFIRM_SECONDS)
+    assert state == {"base": 11}
+
+
+def test_a_fall_that_goes_away_or_goes_on_starts_afresh() -> None:
+    """Back to normal clears the noted fall; a further fall notes the new low."""
+    state: dict[str, Any] = {"base": 30}
+    assert not check_plausible(state, 10, 0.0)
+    assert check_plausible(state, 29, 10.0)
+    assert state == {"base": 29}
+    assert not check_plausible(state, 10, 20.0)
+    assert not check_plausible(state, 2, 30.0)  # far below the noted low
+    assert state["low"] == 2 and state["low_at"] == 30.0
+    assert not check_plausible(state, 2, 30.0 + DAY - 1)
+    assert check_plausible(state, 2, 30.0 + DAY)
+
+
+def test_the_stored_state_tolerates_hand_edits() -> None:
+    """Damaged values are left out; without a base the check starts afresh."""
+    load = ManagerData.from_dict
+    assert load({"usage_check": {"base": 5, "low": 1, "low_at": 7}}).usage_check == {
+        "base": 5,
+        "low": 1,
+        "low_at": 7.0,
+    }
+    assert load({"usage_check": {"base": 5, "low": 1}}).usage_check == {"base": 5}
+    assert load({"usage_check": {"base": "5", "low": 1, "low_at": 1}}).usage_check == {}
+    assert load({"usage_check": {"base": True}}).usage_check == {}
+    assert load({"usage_check": [1]}).usage_check == {}
+    assert load({}).usage_check == {}
+    data = load({"usage_check": {"base": 3}})
+    assert ManagerData.from_dict(data.as_dict()).usage_check == {"base": 3}
+
+
+def test_unknown_use_keeps_statistics_and_shows_in_the_entity_list() -> None:
+    """Statistics are kept while the use is unknown; the row says why the rule waits."""
+    assert EntityUsage(unreadable=["Overview"]).needs_statistics
+    assert EntityUsage(implausible=True).needs_statistics
+    assert not EntityUsage().needs_statistics
+    rule = {"tier": "1", "rule": "device:x"}
+    assert _group(rule, EntityUsage(implausible=True)) == {
+        **rule,
+        "protected": True,
+        "unknown": True,
+    }
+    assert _group(rule, EntityUsage()) == {**rule, "protected": False, "unknown": False}
+    assert EntityUsage(implausible=True).as_dict()["unknown"] is True
+
+
+async def _setup(hass: HomeAssistant) -> tuple[Any, dict[str, str]]:
+    """A device rule of one day over two sensors; a dashboard reads one of them for a week."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    source = MockConfigEntry(domain="plug")
+    source.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=source.entry_id, identifiers={("plug", "washer")}, name="Washer"
+    )
+    reg = er.async_get(hass)
+    ids = {
+        name: reg.async_get_or_create(
+            "sensor", "plug", name, suggested_object_id=f"washer_{name}", device_id=device.id
+        ).entity_id
+        for name in ("power", "voltage", "current", "energy")
+    }
+    assert await async_setup_component(hass, "lovelace", {})
+    await _save_dashboard(hass, [ids["power"], ids["current"], ids["energy"]])
+    coordinator.store.data.group_rules = {f"device:{device.id}": "1"}
+    return coordinator, ids
+
+
+async def _save_dashboard(hass: HomeAssistant, entity_ids: list[str]) -> None:
+    """The default dashboard: a week of history of the given entities."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+
+    cards = [{"type": "history-graph", "hours_to_show": 168, "entities": entity_ids}]
+    await hass.data[LOVELACE_DATA].dashboards[None].async_save({"views": [{"cards": cards}]})
+
+
+async def _enforced(coordinator: Any) -> dict[str, str]:
+    """What the retention runs would cut now, with the usage read afresh."""
+    coordinator.entity_list._usage_at = 0  # noqa: SLF001 - no cached usage
+    return await coordinator.group_rules.async_enforced()
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_rules_wait_while_far_fewer_entities_are_used(
+    hass: HomeAssistant, freezer: Any
+) -> None:
+    """A dashboard that vanishes for a moment does not let a rule cut what it reads."""
+    coordinator, ids = await _setup(hass)
+    with patch.object(coordinator.store, "schedule_save") as save:
+        assert await _enforced(coordinator) == {ids["voltage"]: "1"}
+        save.assert_called_once()  # kept across a restart, when it matters most
+        await _enforced(coordinator)
+        save.assert_called_once()  # unchanged: nothing to write
+    assert coordinator.store.data.usage_check == {"base": 3}
+
+    # the dashboard is suddenly empty (not loaded yet, or broken)
+    await _save_dashboard(hass, [])
+    assert await _enforced(coordinator) == {}
+    check = coordinator.store.data.usage_check
+    assert check["base"] == 3 and check["low"] == 0
+    coordinator.async_update_listeners()
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_USAGE_DROPPED)
+    assert issue is not None
+    assert issue.translation_placeholders == {"now": "0", "before": "3"}
+
+    # the preview names them as waiting, not as read for longer
+    preview = await coordinator.group_rules.async_preview(
+        next(iter(coordinator.store.data.group_rules)), "1"
+    )
+    assert preview["protected"] == []
+    assert preview["waiting"] == sorted(ids.values())
+
+    # still gone a day later: the dashboard was deleted on purpose
+    freezer.tick(CONFIRM_SECONDS)
+    enforced = await _enforced(coordinator)
+    assert enforced == dict.fromkeys(ids.values(), "1")
+    assert coordinator.store.data.usage_check == {"base": 0}
+    coordinator.async_update_listeners()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_USAGE_DROPPED) is None
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_nightly_run_cuts_nothing_while_the_use_is_in_doubt(
+    hass: HomeAssistant,
+) -> None:
+    """The run itself, not only the check: no purge reaches the protected sensor."""
+    coordinator, ids = await _setup(hass)
+    coordinator.mark_started()
+    coordinator._running_since -= 3600  # noqa: SLF001 - past the grace time
+    await _enforced(coordinator)  # the base is known
+    await _save_dashboard(hass, [])
+    coordinator.entity_list._usage_at = 0  # noqa: SLF001
+    purge = AsyncMock(return_value=0)
+    with patch.object(database_mod, "async_purge_entities", purge):
+        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+    cut = {e for call in purge.await_args_list for e in call.args[1]}
+    assert not cut & set(ids.values())
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_new_sensors_get_no_automatic_rule_while_the_use_is_unknown(
+    hass: HomeAssistant,
+) -> None:
+    """The automatic rule for new sensors waits too; it is applied once the use is known."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    coordinator.set_kind_auto({"noise": True})
+    ent = er.async_get(hass).async_get_or_create(
+        "sensor", "sm_test", "n", suggested_object_id="new_rssi"
+    )
+    for i in range(5):
+        hass.states.async_set(ent.entity_id, str(-60 - i), {"state_class": "measurement"})
+    await async_wait_recording_done(hass)
+
+    async def unknown(entity_ids: set[str]) -> dict[str, EntityUsage]:
+        return {e: EntityUsage(implausible=True) for e in entity_ids}
+
+    with (
+        patch.object(coordinator, "async_usage", unknown),
+        patch.object(database_mod, "async_purge_entities"),
+    ):
+        await coordinator.async_run_analysis()
+    data = coordinator.store.data
+    assert ent.entity_id not in data.retention and not data.auto_applied
+    assert await coordinator.async_apply_kind_auto() == [ent.entity_id]

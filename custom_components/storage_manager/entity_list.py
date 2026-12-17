@@ -24,6 +24,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.loader import async_get_loaded_integration
+from homeassistant.util import dt as dt_util
 
 from . import (
     advisor,
@@ -64,12 +65,10 @@ def _group(
     """The rule an entity follows; protected as the retention runs judge it."""
     if group is None:
         return None
-    protected = (
-        usage is None
-        or bool(usage.history_readers)
-        or usage.min_days > RETENTION_TIERS[group["tier"]]
-    )
-    return {**group, "protected": protected}
+    if usage is None or usage.unknown:
+        return {**group, "protected": True, "unknown": True}
+    protected = bool(usage.history_readers) or usage.min_days > RETENTION_TIERS[group["tier"]]
+    return {**group, "protected": protected, "unknown": False}
 
 
 def _used_flag(entity_usage: usage_mod.EntityUsage | None) -> str | None:
@@ -336,6 +335,15 @@ class EntityList:
         """Usage of entities, cached for USAGE_MAX_AGE seconds."""
         missing = entity_ids - set(self._usage)
         if missing or time.time() - self._usage_at > USAGE_MAX_AGE:
-            self._usage = await usage_mod.async_collect(self._c.hass, entity_ids | set(self._usage))
+            check = self._c.store.data.usage_check
+            before = dict(check)
+            self._usage = await usage_mod.async_collect(
+                self._c.hass,
+                entity_ids | set(self._usage),
+                check,
+                dt_util.utcnow().timestamp(),
+            )
             self._usage_at = time.time()
+            if check != before:
+                self._c.store.schedule_save()
         return self._usage

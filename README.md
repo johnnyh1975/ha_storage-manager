@@ -135,7 +135,7 @@ Light and dark follow your Home Assistant theme:
 
 - **Preview first.** Every cleanup you start in the panel shows exactly what goes. What you confirm is what is deleted: an entity that became an orphan after the preview, or a backup that arrived since, is left alone. The fix flow of a repair issue shows the sizes it frees and then deletes only what it summed up. The `cleanup` action and the *Safe cleanup* button have no preview: they select when they run, with the same safety chain (the button only removes files Home Assistant makes again by itself and, with the rotation on, local backup copies).
 - **Safety chain before deleting from the database**: the free space, an integrity check (SQLite) and a backup. Outdated rows that Home Assistant's nightly purge deletes anyway get no backup; with that purge switched off they get one like everything else. By default only the rows that go are saved (the *targeted backup*), and *Undo* in the activity brings them back for up to 14 days; where that is not possible (old history beyond the retention while the nightly cleanup is off, more than 5 million rows, too little space), a full backup of Home Assistant with the database is made and verified first, and there is no Undo. With *Back up before deleting from the database* switched off there is no full backup to fall back on: when the rows cannot be saved for Undo, the deletion stops and says so. With *Targeted backup* switched off as well, nothing is saved before deleting (the preview says so). Old history beyond the retention never goes into an Undo file: while Home Assistant's nightly cleanup deletes it anyway it needs no copy and the other steps keep their Undo; with that cleanup off it needs the full backup, so with *Back up before deleting* off such a cleanup stops and says so (*Continue without a backup* is your choice); with *Targeted backup* off as well nothing is saved, as above. A database that no backup of Home Assistant holds (MariaDB, MySQL or PostgreSQL outside the MariaDB add-on, or a SQLite file outside the configuration folder) cannot be protected by a full backup either: a deletion that would rely on one stops and says so.
-- **Usage protection.** History that a dashboard, an automation, a helper or the Energy dashboard reads is protected: a shorter retention is offered locked, and statistics the Energy dashboard needs are never excluded. A dashboard that cannot be read protects every entity a rule per device or integration would reach. (The `set_retention` action does not apply this protection; see below.)
+- **Usage protection.** History that a dashboard, an automation, a helper or the Energy dashboard reads is protected: a shorter retention is offered locked, and statistics the Energy dashboard needs are never excluded. A dashboard that cannot be read protects every entity a rule per device or integration would reach, and so does a sudden fall in how many entities are used at all (by more than a third, for example while a dashboard is not loaded yet after a start) until it comes back or is still there a day later. (The `set_retention` action does not apply this protection; see below.)
 - **A damaged database stops every deletion** in the database and holds every backup, because an older backup may hold the last healthy database; a cleanup that thins out backups checks the database first. Files and caches can still go.
 - **Your configuration stays yours.** Storage Manager never changes `configuration.yaml`; recorder settings go into a package file of its own. It deletes no automations, helpers or devices: for those it links to where Home Assistant deletes them.
 - **Only catalogued paths** are deleted from the disk, inside the config folder, never through symbolic links; a file to review (an old log, a damaged database copy) written after the scan you confirmed stays. Backups are deleted through Home Assistant's backup manager, unused Docker images through the Supervisor. Unknown large files are listed, never deleted.
@@ -250,7 +250,7 @@ If your `configuration.yaml` already has a `homeassistant:` section, add only th
 
 **Problem sensor** `binary_sensor.storage_manager_problem` is on while the disk is below the warning threshold, the backup protection is red or the database is damaged; the attribute `problems` says which (`low_space`, `backups`, `database_damaged`). A sensor changing never starts a deletion: the sensors are there to notify you. Only the actions below delete, also when an automation calls them.
 
-**Repair issues** for low space and a disk that will be full soon (each with a fix flow that runs the safe cleanup), a damaged database, sudden heavy writers, a needed restart, missing packages, a recorder schema Storage Manager does not know, entities that went down after dead entities were disabled, and, after an update from 1.x with the rotation on, the nightly thinning waiting for your yes.
+**Repair issues** for low space and a disk that will be full soon (each with a fix flow that runs the safe cleanup), a damaged database, sudden heavy writers, far fewer entities in use than before (rules wait), a needed restart, missing packages, a recorder schema Storage Manager does not know, entities that went down after dead entities were disabled, and, after an update from 1.x with the rotation on, the nightly thinning waiting for your yes.
 
 **Actions** are for administrators; automations may call them.
 
@@ -284,6 +284,52 @@ automation:
           message: >-
             Storage Manager: {{ state_attr('binary_sensor.storage_manager_problem', 'problems') | join(', ') }}
 ```
+
+**A storage card for your dashboard**, made of Home Assistant's own cards, nothing to install. Paste it as a manual card (*Edit dashboard → Add card → Manual*); the entity ids are those of an English installation:
+
+```yaml
+type: vertical-stack
+cards:
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: gauge
+        entity: sensor.storage_manager_disk_used
+        name: Disk used
+        needle: true
+        severity:
+          green: 0
+          yellow: 75
+          red: 90
+      - type: tile
+        entity: binary_sensor.storage_manager_problem
+        name: Needs a look
+      - type: tile
+        entity: sensor.storage_manager_free_disk_space
+      - type: tile
+        entity: sensor.storage_manager_days_until_full
+      - type: tile
+        entity: sensor.storage_manager_database_size
+      - type: tile
+        entity: sensor.storage_manager_local_backups
+      - type: tile
+        entity: sensor.storage_manager_reclaimable
+      - type: tile
+        entity: sensor.storage_manager_open_recommendations
+  - type: statistics-graph
+    title: Database and local backups
+    entities:
+      - sensor.storage_manager_database_size
+      - sensor.storage_manager_local_backups
+    days_to_show: 30
+    period: day
+    stat_types:
+      - mean
+    chart_type: line
+```
+
+Every user sees it (see [Who can use it](#who-can-use-it)). The buttons are left out on purpose: they work for administrators only. The statistics graph also tells Storage Manager to keep these two sensors' long-term statistics.
 
 To run the nightly maintenance later than 04:37, switch the option off and use:
 

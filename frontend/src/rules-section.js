@@ -239,6 +239,7 @@ export const RulesSection = (Base) =>
             : html`<p>${t("group_rule_remove_body")}</p>`}
           ${p.own.length ? html`<p class="small">${t("group_rule_own", { n: n(p.own.length) })}</p>` : nothing}
           ${p.protected.length ? html`<p class="small">${t("group_rule_protected", { n: n(p.protected.length) })}</p>` : nothing}
+          ${p.waiting?.length ? html`<p class="small">${t("group_rule_waiting", { n: n(p.waiting.length) })}</p>` : nothing}
           ${tier ? html`<p class="small muted">${t("group_rule_later")}</p>` : nothing}
           ${deletes
             ? html`<p><b>${tier
@@ -346,7 +347,8 @@ export const RulesSection = (Base) =>
       else if (row.excluded || row.tier !== "default") lines.push({ text: t("why_own") });
       else if (row.group) {
         lines.push({ text: t(`why_group_${row.group.rule.split(":")[0]}`, { tier: this._tierLabel(row.group.tier) }) });
-        if (row.group.protected) lines.push({ text: t("why_group_protected") });
+        if (row.group.unknown) lines.push({ text: t("why_group_unknown") });
+        else if (row.group.protected) lines.push({ text: t("why_group_protected") });
       }
       else lines.push({ text: t("why_none") });
       const a = row.advice || {};

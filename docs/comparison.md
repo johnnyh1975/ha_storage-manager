@@ -103,7 +103,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | – | – |
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |
 | Emergency path for a full disk | ✓ | – | – | – | – |
-| Dashboard card | – (sensors for your own dashboard) | – | ✓ ten cards | ✓ | ✓ |
+| Dashboard card | ◐ none of its own: its sensors, with a [ready example](../README.md#sensors-actions-and-automations) of Home Assistant's own cards | – | ✓ ten cards | ✓ | ✓ |
 | View for users who are not administrators | ◐ its sensors on your own dashboards | – | ◐ the numbers on its cards | ◐ a sensor pair an administrator picks | – |
 
 ## Where others are ahead of Storage Manager

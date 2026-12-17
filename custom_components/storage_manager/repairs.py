@@ -29,6 +29,7 @@ from .const import (
     ISSUE_RESTART,
     ISSUE_SCHEMA,
     ISSUE_THINNING,
+    ISSUE_USAGE_DROPPED,
     PANEL_URL_PATH,
 )
 from .recorder_config import packages_snippet
@@ -199,6 +200,20 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_HEAVY_WRITERS)
 
+    check = coordinator.store.data.usage_check
+    if "low" in check:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_USAGE_DROPPED,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_USAGE_DROPPED,
+            translation_placeholders={"now": str(check["low"]), "before": str(check["base"])},
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_USAGE_DROPPED)
+
     _post_disable_issues(hass, coordinator)
 
 
@@ -249,6 +264,7 @@ def async_clear_issues(hass: HomeAssistant) -> None:
         ISSUE_HEAVY_WRITERS,
         ISSUE_SCHEMA,
         ISSUE_THINNING,
+        ISSUE_USAGE_DROPPED,
         *_post_disable_ids(hass),
     ):
         ir.async_delete_issue(hass, DOMAIN, issue_id)

@@ -202,6 +202,10 @@
           "not_loaded": "Storage Manager nie jest załadowany."
         }
       }
+    },
+    "usage_dropped": {
+      "title": "Reguły czekają: używanych jest dużo mniej encji niż wcześniej",
+      "description": "Pulpity, pomocnicy historii i pulpit Energia wskazują teraz {now} encji zamiast {before}. Zwykle oznacza to, że pulpitu nie udało się jeszcze wczytać, na przykład tuż po starcie, albo że plik YAML zawiera błąd.\n\nDla bezpieczeństwa reguły dla urządzeń, integracji i rodzajów czujników niczego nie skracają, dopóki sytuacja się nie wyjaśni; nic nie jest usuwane. Gdy liczba znów wzrośnie, to powiadomienie zniknie samo. Jeśli celowo usunięto pulpity, nowa liczba zostanie przyjęta po jednym dniu."
     }
   },
   "exceptions": {

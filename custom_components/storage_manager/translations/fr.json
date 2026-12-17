@@ -202,6 +202,10 @@
           "not_loaded": "Storage Manager n'est pas chargé."
         }
       }
+    },
+    "usage_dropped": {
+      "title": "Les règles attendent : bien moins d'entités sont utilisées qu'avant",
+      "description": "Les tableaux de bord, les assistants d'historique et le tableau de bord Énergie nomment maintenant {now} entités au lieu de {before}. Le plus souvent, un tableau de bord n'a pas encore pu être chargé, par exemple juste après un démarrage, ou un fichier YAML contient une erreur.\n\nPar sécurité, les règles par appareil, par intégration et par type de capteur ne raccourcissent rien tant que la situation n'est pas éclaircie ; rien n'est supprimé. Si le nombre remonte, cet avis disparaît de lui-même. Si vous avez supprimé des tableaux de bord exprès, le nouveau nombre est repris au bout d'un jour."
     }
   },
   "exceptions": {

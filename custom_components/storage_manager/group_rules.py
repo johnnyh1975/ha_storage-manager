@@ -147,8 +147,15 @@ class GroupRules:
         know yet). When their use cannot be read, every one counts as
         protected: a rule never cuts what it cannot check.
         """
+        protected, _waiting = await self._judge(tiers, strict=strict)
+        return protected
+
+    async def _judge(
+        self, tiers: dict[str, str], *, strict: bool = False
+    ) -> tuple[set[str], set[str]]:
+        """The protected entities, and those of them protected only because their use is unknown."""
         if not tiers:
-            return set()
+            return set(), set()
         try:
             usage = await self._c.async_usage(set(tiers))
         except Exception:  # noqa: BLE001 - unknown use: nothing is cut
@@ -156,19 +163,22 @@ class GroupRules:
                 "Usage not readable: rules per device and integration wait", exc_info=True
             )
             # strict: unknown use protects nothing (it may be readable tomorrow)
-            return set() if strict else set(tiers)
+            return (set(), set()) if strict else (set(tiers), set(tiers))
         protected: set[str] = set()
+        waiting: set[str] = set()
         for entity_id, tier in tiers.items():
             used = usage.get(entity_id)
-            if used is None or used.unreadable:
-                # unknown use protects for now; strict asks what applies once
-                # it can be read, and then the rule may apply
+            if used is None or used.unknown:
+                # unknown use (a dashboard not readable, far fewer entities
+                # used than before) protects for now; strict asks what
+                # applies once it can be read, and then the rule may apply
                 if not strict:
                     protected.add(entity_id)
+                    waiting.add(entity_id)
                 continue
             if used.history_readers or used.min_days > RETENTION_TIERS[tier]:
                 protected.add(entity_id)
-        return protected
+        return protected, waiting
 
     async def async_enforced(
         self, settings: Settings | None = None, *, strict: bool = False
@@ -242,9 +252,10 @@ class GroupRules:
         self._check(key, tier)
         governed, own = self._reached(key, tier)
         protected: set[str] = set()
+        waiting: set[str] = set()
         cut: list[str] = []
         if tier is not None:
-            protected = await self._protected(dict.fromkeys(governed, tier))
+            protected, waiting = await self._judge(dict.fromkeys(governed, tier))
             cut = [e for e in governed if e not in protected]
         # what keeps less afterwards: also members that fall back to a shorter rule
         by_tier = await self.async_shortened(
@@ -256,7 +267,8 @@ class GroupRules:
             "entities": len(cut),
             "deletes": sum(len(v) for v in by_tier.values()),
             "own": own,
-            "protected": sorted(protected),
+            "protected": sorted(protected - waiting),
+            "waiting": sorted(waiting),
             "bytes": self._c.estimate_purge(by_tier) if by_tier else 0,
             "by_tier": {str(k): v for k, v in by_tier.items()},
             "safety": (

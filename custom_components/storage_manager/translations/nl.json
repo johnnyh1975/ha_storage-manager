@@ -202,6 +202,10 @@
           "not_loaded": "Storage Manager is niet geladen."
         }
       }
+    },
+    "usage_dropped": {
+      "title": "Regels wachten: veel minder entiteiten in gebruik dan eerder",
+      "description": "Dashboards, geschiedenis-helpers en het energiedashboard noemen nu {now} entiteiten in plaats van {before}. Meestal kon een dashboard nog niet worden geladen, bijvoorbeeld vlak na een start, of bevat een YAML-bestand een fout.\n\nVoor de zekerheid korten de regels per apparaat, integratie en soort sensor niets in tot dit duidelijk is; er wordt niets verwijderd. Stijgt het aantal weer, dan verdwijnt deze melding vanzelf. Heb je bewust dashboards verwijderd, dan wordt het nieuwe aantal na een dag overgenomen."
     }
   },
   "exceptions": {

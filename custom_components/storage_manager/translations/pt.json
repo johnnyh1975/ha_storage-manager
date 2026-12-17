@@ -202,6 +202,10 @@
           "not_loaded": "O Storage Manager não está carregado."
         }
       }
+    },
+    "usage_dropped": {
+      "title": "As regras aguardam: estão em uso muito menos entidades do que antes",
+      "description": "Os painéis, os auxiliares de histórico e o painel de energia indicam agora {now} entidades em vez de {before}. Normalmente significa que um painel ainda não pôde ser carregado, por exemplo logo após um arranque, ou que um ficheiro YAML tem um erro.\n\nPor segurança, as regras por dispositivo, integração e tipo de sensor não encurtam nada até isto se esclarecer; nada é apagado. Se o número voltar a subir, este aviso desaparece sozinho. Se apagou painéis de propósito, o novo número é adotado ao fim de um dia."
     }
   },
   "exceptions": {

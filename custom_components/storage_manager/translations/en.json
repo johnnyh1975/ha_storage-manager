@@ -202,6 +202,10 @@
           "not_loaded": "Storage Manager is not loaded."
         }
       }
+    },
+    "usage_dropped": {
+      "title": "Rules wait: far fewer entities are in use than before",
+      "description": "Dashboards, history helpers and the Energy dashboard now name {now} entities instead of {before}. This often means a dashboard could not be loaded yet, for example right after a start, or a YAML file has an error.\n\nTo be safe, rules per device, integration and kind of sensor shorten nothing until this settles; nothing is deleted. If the number goes back up, this notice disappears by itself. If you deleted dashboards on purpose, the new number is taken over after a day."
     }
   },
   "exceptions": {

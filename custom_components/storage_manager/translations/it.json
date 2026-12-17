@@ -202,6 +202,10 @@
           "not_loaded": "Storage Manager non è caricato."
         }
       }
+    },
+    "usage_dropped": {
+      "title": "Le regole attendono: sono in uso molte meno entità di prima",
+      "description": "Le plance, gli aiutanti della cronologia e la plancia Energia nominano ora {now} entità invece di {before}. Di solito una plancia non è ancora stata caricata, per esempio subito dopo un avvio, oppure un file YAML contiene un errore.\n\nPer sicurezza, le regole per dispositivo, integrazione e tipo di sensore non accorciano nulla finché la situazione non si chiarisce; non viene cancellato nulla. Se il numero risale, questo avviso scompare da solo. Se hai eliminato delle plance di proposito, il nuovo numero viene adottato dopo un giorno."
     }
   },
   "exceptions": {

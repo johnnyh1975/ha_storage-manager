@@ -366,7 +366,12 @@ async def test_entity_list_names_the_rule(hass: HomeAssistant) -> None:
     coordinator.set_tier(home["energy"], TIER_STANDARD)
     listing = await coordinator.async_entity_rows()
     row = next(r for r in listing["rows"] if r["entity_id"] == home["loose"])
-    assert row["group"] == {"tier": "3", "rule": "integration:plug", "protected": False}
+    assert row["group"] == {
+        "tier": "3",
+        "rule": "integration:plug",
+        "protected": False,
+        "unknown": False,
+    }
     standard = next(r for r in listing["rows"] if r["entity_id"] == home["energy"])
     assert standard["tier"] == TIER_STANDARD
     _helper(hass, home["loose"])
