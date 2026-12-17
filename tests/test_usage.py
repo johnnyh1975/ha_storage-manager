@@ -34,6 +34,7 @@ from custom_components.storage_manager import (
 )
 from custom_components.storage_manager.const import DOMAIN, ISSUE_USAGE_DROPPED
 from custom_components.storage_manager.entity_list import _group
+from custom_components.storage_manager.group_rules import NOTICE_SECONDS
 from custom_components.storage_manager.store import ManagerData
 from custom_components.storage_manager.usage import (
     CONFIRM_SECONDS,
@@ -787,8 +788,10 @@ async def test_the_runs_cut_nothing_while_the_use_is_in_doubt(
 ) -> None:
     """The nightly and the hourly run, not only the check: nothing is cut while in doubt.
 
-    Once the lower number is taken as real, the very next run cuts, also the
-    hourly one for "last hour only": the repair text says "within a day".
+    Once the lower number is taken as real, the rules reach these entities
+    again: history older than a rule keeps waits one more day under its own
+    notice (group_rules.async_due); young history is cut at the next run,
+    also by the hourly one for "last hour only". The repair text says "within a day".
     """
     coordinator, ids = await _setup(hass)
     coordinator.store.data.group_rules = dict.fromkeys(coordinator.store.data.group_rules, tier)
@@ -806,6 +809,13 @@ async def test_the_runs_cut_nothing_while_the_use_is_in_doubt(
 
     assert await run() == set()
     coordinator.store.data.usage_check["low_at"] -= CONFIRM_SECONDS
+    if tier == "drop":
+        # every hour is older than "last hour only" keeps: the rule's notice first
+        assert await run() == set()
+        waiting = coordinator.group_rules.waiting()
+        assert {e for e, _ in waiting} == set(ids.values())
+        for entity_id, _ in waiting:
+            coordinator.store.data.rule_watch["pending"][entity_id] -= NOTICE_SECONDS
     assert await run() == set(ids.values())
 
 

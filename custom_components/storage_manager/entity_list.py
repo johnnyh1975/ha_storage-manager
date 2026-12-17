@@ -244,6 +244,9 @@ class EntityList:
         groups = self._c.group_rules.resolve()
         # rules that reach an entity with its own setting: the panel offers "standard"
         reaching = self._c.group_rules.resolve(own_too=True)
+        # every rule that names an entity: those that do not apply are overridden
+        named = self._c.group_rules.reaching()
+        auto = set(data.auto_applied)
         rows: list[dict[str, Any]] = []
         for entity_id in ids:
             entry = ent_reg.async_get(entity_id)
@@ -278,6 +281,14 @@ class EntityList:
                     # the rule of its device or integration, when it has none of its own
                     "group": _group(groups.get(entity_id), usage.get(entity_id)),
                     "rule": (reaching.get(entity_id) or {}).get("rule"),
+                    # rules that name it but lose: to its own setting, or to the device's rule
+                    "overridden": [
+                        r
+                        for r in named.get(entity_id, [])
+                        if r["rule"] != (groups.get(entity_id) or {}).get("rule")
+                    ],
+                    # its own setting came from the automatic rule for its kind of sensor
+                    "auto": entity_id in auto,
                     "device_id": entry.device_id if entry else None,
                     "excluded": excluded_by_us,
                     "recorded": recorded,

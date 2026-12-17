@@ -2213,6 +2213,8 @@ describe("2.0: Rules", () => {
       const txt = await lines.textContent();
       assert.match(txt, /Applies: /);
       assert.match(txt, /Own exception for this entity/);
+      assert.match(txt, /first set automatically by the rule for its kind of sensor/);
+      assert.match(txt, /Overridden: rule of the integration \(3 days\)/);
       assert.match(txt, /Lower limit: 7 days, because the history is read \(dashboards: 1\)/);
       await input.fill("nothing.like_this");
       assert.match(await panel.locator("#sec-why").textContent(), /No entity found/);

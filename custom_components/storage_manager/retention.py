@@ -253,6 +253,8 @@ class Retention:
                     # Home Assistant goes on by itself: noted, not shown as done
                     info["rows_left"] = left
                     result["rows_left"] = left
+                # previewed and cut: a rule that keeps them so needs no notice later
+                self._c.group_rules.mark_cut(by_tier)
             except BaseException as err:
                 failure = err
                 raise
@@ -325,7 +327,7 @@ class Retention:
                 # rules per device and integration reach what has no rule of its own;
                 # the hourly run needs them only for "last hour only" (no usage scan else)
                 enforced = (
-                    await self._c.group_rules.async_enforced()
+                    await self._c.group_rules.async_due()
                     if (include_daily or TIER_DROP in rules) and self._c.rules_ready()
                     else {}
                 )

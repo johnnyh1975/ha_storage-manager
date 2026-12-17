@@ -79,6 +79,24 @@ def _usage_check(value: Any) -> dict[str, Any]:
     return out
 
 
+def _rule_watch(value: Any) -> dict[str, Any] | None:
+    """The rules' notice state as stored; damaged entries are left out, damage as a whole starts afresh."""
+    if not isinstance(value, dict):
+        return None
+
+    def numbers(raw: Any, kind: type[int] | type[float]) -> dict[str, Any]:
+        return {
+            str(k): kind(v)
+            for k, v in _mapping(raw).items()
+            if isinstance(v, int | float) and not isinstance(v, bool) and v >= 0
+        }
+
+    return {
+        "seen": numbers(value.get("seen"), int),
+        "pending": numbers(value.get("pending"), float),
+    }
+
+
 def _sequence(value: Any) -> list[Any]:
     """A stored list, or empty when the stored value is something else."""
     return value if isinstance(value, list) else []
@@ -139,6 +157,9 @@ class ManagerData:
     heavy_writers: list[dict[str, Any]] | None = None
     # plausibility of the usage check {"base", "low", "low_at"} (usage.check_plausible)
     usage_check: dict[str, Any] = field(default_factory=dict)
+    # rules per device/integration: {"seen": {entity: days the last run kept},
+    # "pending": {entity: when a first or shorter cut was noticed}}; None until the first run
+    rule_watch: dict[str, Any] | None = None
     # entities whose long-term statistics are switched off (state_class removed)
     stats_off: list[str] = field(default_factory=list)
     # entities Storage Manager disabled as dead: entity_id -> ISO time
@@ -242,6 +263,7 @@ class ManagerData:
             baselines_at=_number(data.get("baselines_at"), float),
             heavy_writers=data.get("heavy_writers"),
             usage_check=_usage_check(data.get("usage_check")),
+            rule_watch=_rule_watch(data.get("rule_watch")),
             stats_off=sorted({str(e) for e in _sequence(data.get("stats_off"))}),
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
             stats_keep_months=_months(data.get("stats_keep_months")),
@@ -320,6 +342,7 @@ class ManagerData:
             "baselines_at": self.baselines_at,
             "heavy_writers": self.heavy_writers,
             "usage_check": self.usage_check,
+            "rule_watch": self.rule_watch,
             "stats_off": self.stats_off,
             "disabled_dead": self.disabled_dead,
             "stats_keep_months": self.stats_keep_months,

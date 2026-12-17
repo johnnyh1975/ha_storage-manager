@@ -5,8 +5,12 @@
 ## Unreleased
 
 ### Safety
-- **Rules wait when far fewer entities are used than before.** Storage Manager keeps how many entities the dashboards, the helpers and the Energy dashboard name. When that number falls by more than a third at once (a dashboard store not loaded yet right after a start, a broken YAML file), the use counts as unknown: the rules per device, integration and kind of sensor shorten nothing, the automatic rule for new sensors waits, and statistics are kept. A repair issue says so and goes away by itself when the number comes back; a lower number still there a day later is taken as real, and the rules shorten again at their next run (a rule for *Last hour only* within the hour), so a missing dashboard needs fixing within a day. The idea comes from RS DB Hygiene Manager.
+- **Rules wait when far fewer entities are used than before.** Storage Manager keeps how many entities the dashboards, the helpers and the Energy dashboard name. When that number falls by more than a third at once (a dashboard store not loaded yet right after a start, a broken YAML file), the use counts as unknown: the rules per device, integration and kind of sensor shorten nothing, the automatic rule for new sensors waits, and statistics are kept. A repair issue says so and goes away by itself when the number comes back; a lower number still there a day later is taken as real, and the rules then announce what they will shorten a day later (see below), so a missing dashboard needs fixing within a day. The idea comes from RS DB Hygiene Manager.
+- **Rules give a day's notice before they first cut older history.** A rule for a device or an integration that reaches an entity for the first time, or keeps it shorter than its last run did (a device added or moved, a dashboard card that no longer reads it for longer), waits a day before it cuts history older than it keeps. A repair issue names those entities, so you can set one to *Standard, even against rules* first. New entities with young history are not held. A change you preview in the panel is not held either: you saw it already.
 - A dashboard that cannot be read now keeps the long-term statistics it might show, and the Rules page says when a rule waits because the use is unknown, instead of saying the history is read for longer.
+
+### Rules
+- **The panel names the rules that do not apply.** The *Why does this retention apply?* box lists the rules of the device or integration that an entity's own setting (or its device's rule) overrides, and says when an own setting came from the automatic rule for its kind of sensor.
 
 ### Documentation
 - A ready storage card for your dashboard, made of Home Assistant's own cards (README, *Sensors, actions and automations*).

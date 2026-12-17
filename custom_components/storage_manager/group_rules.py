@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from . import undo
 from .const import CONF_TARGETED_BACKUP, RETENTION_TIERS, TIER_STANDARD
@@ -40,6 +41,9 @@ _LOGGER = logging.getLogger(__name__)
 
 DEVICE = "device"
 INTEGRATION = "integration"
+# a rule that reaches an entity with older history for the first time (or
+# keeps it shorter than before) waits this long, with a repair issue, first
+NOTICE_SECONDS = 24 * 3600
 
 
 @dataclass(frozen=True)
@@ -140,6 +144,26 @@ class GroupRules:
                     break
         return out
 
+    def reaching(self) -> dict[str, list[dict[str, str]]]:
+        """Entity -> every rule that names it, most exact first (device, then integration).
+
+        The first one applies unless the entity has a setting of its own;
+        the others are overridden. Explains "why" in the panel.
+        """
+        rules = self.settings().rules
+        if not rules:
+            return {}
+        out: dict[str, list[dict[str, str]]] = {}
+        for entry in er.async_get(self._c.hass).entities.values():
+            found = [
+                {"tier": rules[key], "rule": key}
+                for key in (f"{DEVICE}:{entry.device_id}", f"{INTEGRATION}:{entry.platform}")
+                if key in rules
+            ]
+            if found:
+                out[entry.entity_id] = found
+        return out
+
     async def _protected(self, tiers: dict[str, str], *, strict: bool = False) -> set[str]:
         """Entities a rule must not cut: read for longer, or read by a history helper.
 
@@ -191,6 +215,78 @@ class GroupRules:
         resolved = {e: r["tier"] for e, r in self.resolve(settings=settings).items()}
         protected = await self._protected(resolved, strict=strict)
         return {e: t for e, t in resolved.items() if e not in protected}
+
+    async def async_due(self) -> dict[str, str]:
+        """What the scheduled runs enforce now: ``async_enforced`` less what waits for its notice.
+
+        A rule that reaches an entity for the first time, or keeps it shorter
+        than the last run did, would cut history nobody previewed: a new
+        device under an integration rule, a dashboard card that no longer
+        protects it, an entity moved to another device. When that entity has
+        history older than the rule keeps, the cut waits NOTICE_SECONDS and a
+        repair issue names it; the user can keep it at the standard meanwhile.
+        Young history (a new entity) is simply let through. The first run after
+        an update takes what is enforced as known.
+        """
+        enforced = await self.async_enforced()
+        watch = self._c.store.data.rule_watch
+        now = dt_util.utcnow().timestamp()
+        days = {e: RETENTION_TIERS[t] for e, t in enforced.items()}
+        if watch is None:
+            self._c.store.data.rule_watch = {"seen": days, "pending": {}}
+            self._c.store.schedule_save()
+            return enforced
+        seen: dict[str, int] = watch["seen"]
+        pending: dict[str, float] = watch["pending"]
+        before = (dict(seen), dict(pending))
+        for entity_id in [e for e in seen if e not in days]:
+            del seen[entity_id]  # no longer reached: a later return is new again
+        for entity_id in [e for e in pending if e not in days]:
+            del pending[entity_id]
+        held: set[str] = set()
+        for entity_id, keep in days.items():
+            if entity_id in seen and seen[entity_id] <= keep:
+                seen[entity_id] = keep
+                pending.pop(entity_id, None)  # back to what it kept: nothing new to cut
+                continue
+            since = pending.get(entity_id)
+            if (since is not None and now - since >= NOTICE_SECONDS) or self._young(
+                entity_id, keep, now
+            ):
+                seen[entity_id] = keep
+                pending.pop(entity_id, None)
+                continue
+            if since is None or since > now:  # a clock set back counts afresh
+                pending[entity_id] = now
+            held.add(entity_id)
+        if (seen, pending) != before:
+            self._c.store.schedule_save()
+        return {e: t for e, t in enforced.items() if e not in held}
+
+    def _young(self, entity_id: str, keep: int, now: float) -> bool:
+        """Whether the entity has no history older than ``keep`` days, so a rule cuts nothing new."""
+        limit = now - keep * 86400
+        info = ((self._c.store.data.analysis or {}).get("entities") or {}).get(entity_id) or {}
+        oldest = info.get("oldest")
+        if isinstance(oldest, int | float) and not isinstance(oldest, bool):
+            return oldest >= limit
+        entry = er.async_get(self._c.hass).async_get(entity_id)
+        return entry is not None and entry.created_at.timestamp() >= limit
+
+    def mark_cut(self, by_tier: dict[int, list[str]]) -> None:
+        """A change the user previewed has cut these entities: no notice for them afterwards."""
+        watch = self._c.store.data.rule_watch
+        if watch is None:
+            return
+        for keep, entity_ids in by_tier.items():
+            for entity_id in entity_ids:
+                watch["seen"][entity_id] = min(keep, watch["seen"].get(entity_id, keep))
+                watch["pending"].pop(entity_id, None)
+
+    def waiting(self) -> list[tuple[str, float]]:
+        """Entities whose first cut by a rule waits for its notice, with when it was noticed."""
+        watch = self._c.store.data.rule_watch
+        return sorted((watch or {}).get("pending", {}).items(), key=lambda i: (i[1], i[0]))
 
     async def async_shortened(
         self, after: Settings, entities: set[str] | None = None, *, strict: bool = False

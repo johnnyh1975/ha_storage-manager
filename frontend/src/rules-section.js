@@ -351,6 +351,10 @@ export const RulesSection = (Base) =>
         else if (row.group.protected) lines.push({ text: t("why_group_protected") });
       }
       else lines.push({ text: t("why_none") });
+      if (row.auto && !row.excluded_by_yaml && (row.excluded || row.tier !== "default")) lines.push({ text: t("why_auto") });
+      for (const r of row.overridden || []) {
+        lines.push({ text: t(`why_over_${r.rule.split(":")[0]}`, { tier: this._tierLabel(r.tier) }) });
+      }
       const a = row.advice || {};
       if (a.action && a.action !== value) lines.push({ text: t("why_suggestion", { tier: this._tierLabel(a.action) }) });
       const used = a.used || {};

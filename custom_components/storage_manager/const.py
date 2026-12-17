@@ -105,6 +105,7 @@ ISSUE_DATABASE_DAMAGED: Final = "database_damaged"
 ISSUE_SCHEMA: Final = "schema_unknown"
 ISSUE_THINNING: Final = "nightly_thinning"
 ISSUE_USAGE_DROPPED: Final = "usage_dropped"
+ISSUE_RULE_NOTICE: Final = "rule_notice"
 # one issue per watch: f"{ISSUE_POST_DISABLE}_{watch id}"
 ISSUE_POST_DISABLE: Final = "post_disable"
 

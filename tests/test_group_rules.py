@@ -17,7 +17,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.recorder.common import (
@@ -26,7 +28,13 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 
 from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import safety as safety_mod
-from custom_components.storage_manager.const import DOMAIN, TIER_DEFAULT, TIER_STANDARD
+from custom_components.storage_manager.const import (
+    DOMAIN,
+    ISSUE_RULE_NOTICE,
+    TIER_DEFAULT,
+    TIER_STANDARD,
+)
+from custom_components.storage_manager.group_rules import NOTICE_SECONDS
 from custom_components.storage_manager.store import ManagerData
 
 from .conftest import setup_entry
@@ -380,6 +388,36 @@ async def test_entity_list_names_the_rule(hass: HomeAssistant) -> None:
     row = next(r for r in listing["rows"] if r["entity_id"] == home["loose"])
     assert row["group"]["protected"] is True
     assert listing["group_rules"] == {"integration:plug": "3"}
+
+
+async def test_entity_list_names_the_rules_that_lose(hass: HomeAssistant) -> None:
+    """Every rule that names an entity but does not apply is listed as overridden."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    home = await _home(hass)
+    coordinator.store.data.group_rules = {
+        f"device:{home['device']}": "1",
+        "integration:plug": "3",
+    }
+    coordinator.store.data.auto_applied = [home["energy"]]
+    for entity_id in home.values():
+        if entity_id.startswith("sensor."):
+            hass.states.async_set(entity_id, "1")
+    coordinator.set_tier(home["energy"], "7")
+    rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
+    device = {"tier": "1", "rule": f"device:{home['device']}"}
+    integration = {"tier": "3", "rule": "integration:plug"}
+    # the device's rule applies, the integration's loses
+    assert rows[home["power"]]["group"]["rule"] == device["rule"]
+    assert rows[home["power"]]["overridden"] == [integration]
+    assert rows[home["power"]]["auto"] is False
+    # its own tier beats both, and it came from the rule for its kind of sensor
+    assert rows[home["energy"]]["overridden"] == [device, integration]
+    assert rows[home["energy"]]["auto"] is True
+    # only the integration names it, and that rule applies
+    assert rows[home["loose"]]["overridden"] == []
+    coordinator.store.data.group_rules = {}
+    rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
+    assert rows[home["energy"]]["overridden"] == []
 
 
 def test_store_keeps_only_valid_rules() -> None:
@@ -789,3 +827,134 @@ async def test_undo_of_a_rule_counts_its_entities_whose_history_goes_again(
     assert again == 2
     await _undo_settings_only(coordinator, "abe2")
     assert await _purged_keep(coordinator, home["power"]) == [1]
+
+
+# A day's notice before a rule first cuts older history (idea from RS DB Hygiene Manager)
+
+
+def _aged(coordinator: Any, *entity_ids: str, days: float = 30) -> None:
+    """The analysis saw history of these entities ``days`` back."""
+    now = dt_util.utcnow().timestamp()
+    entities = {e: {"rows": 100, "rows_24h": 10, "oldest": now - days * 86400} for e in entity_ids}
+    coordinator.store.data.analysis = {"generated_at": now, "entities": entities}
+
+
+async def _due(coordinator: Any) -> dict[str, str]:
+    coordinator.invalidate_usage()
+    return await coordinator.group_rules.async_due()
+
+
+async def test_a_rule_waits_a_day_before_it_first_cuts_older_history(
+    hass: HomeAssistant,
+) -> None:
+    """A member that is new to a rule and has older history waits, with a repair issue."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    _aged(coordinator, home["power"], home["energy"], home["loose"])
+    device = f"device:{home['device']}"
+    coordinator.store.data.group_rules = {device: "3"}
+    # the first run after an update knows what is enforced: nothing waits
+    coordinator.store.data.rule_watch = None
+    assert set(await _due(coordinator)) == {home["power"], home["energy"]}
+    assert coordinator.group_rules.waiting() == []
+
+    # the integration's rule now also reaches the loose sensor: it waits
+    coordinator.store.data.group_rules = {device: "3", "integration:plug": "7"}
+    assert set(await _due(coordinator)) == {home["power"], home["energy"]}
+    assert [e for e, _ in coordinator.group_rules.waiting()] == [home["loose"]]
+    coordinator.async_update_listeners()
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_RULE_NOTICE)
+    assert issue is not None
+    assert issue.translation_placeholders == {"count": "1", "entities": home["loose"]}
+
+    # a day later it is cut, and the notice goes
+    coordinator.store.data.rule_watch["pending"][home["loose"]] -= NOTICE_SECONDS
+    assert set(await _due(coordinator)) == set(home.values()) - {home["device"]}
+    assert coordinator.group_rules.waiting() == []
+    coordinator.async_update_listeners()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_RULE_NOTICE) is None
+
+    # a shorter tier than the last run kept is noticed too
+    coordinator.store.data.group_rules = {device: "1", "integration:plug": "7"}
+    assert set(await _due(coordinator)) == {home["loose"]}
+    assert {e for e, _ in coordinator.group_rules.waiting()} == {home["power"], home["energy"]}
+
+    # leaving the rule forgets it: coming back is new again
+    coordinator.store.data.group_rules = {device: "3"}
+    await _due(coordinator)
+    assert home["loose"] not in coordinator.store.data.rule_watch["seen"]
+    assert coordinator.group_rules.waiting() == []
+
+
+async def test_young_history_and_a_previewed_change_are_not_held(hass: HomeAssistant) -> None:
+    """A new entity has nothing old to lose; a change the user previewed was seen already."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    coordinator.store.data.rule_watch = {"seen": {}, "pending": {}}
+    device = f"device:{home['device']}"
+    coordinator.store.data.group_rules = {device: "3"}
+    # no analysis yet: the registry says both were created just now
+    coordinator.store.data.analysis = None
+    assert set(await _due(coordinator)) == {home["power"], home["energy"]}
+    # history younger than the rule keeps, by the analysis
+    coordinator.store.data.group_rules = {device: "3", "integration:plug": "3"}
+    _aged(coordinator, home["loose"], days=1)
+    assert home["loose"] in await _due(coordinator)
+    # "last hour only": any history is older, so it waits
+    coordinator.store.data.rule_watch = {"seen": {}, "pending": {}}
+    coordinator.store.data.group_rules = {device: "drop"}
+    assert await _due(coordinator) == {}
+    # a cut the user previewed counts as seen
+    coordinator.group_rules.mark_cut({0: [home["power"], home["energy"]]})
+    assert set(await _due(coordinator)) == {home["power"], home["energy"]}
+    assert coordinator.group_rules.waiting() == []
+    # before the first run there is nothing to mark
+    coordinator.store.data.rule_watch = None
+    coordinator.group_rules.mark_cut({0: [home["power"]]})
+    assert coordinator.store.data.rule_watch is None
+
+
+async def test_a_set_rule_after_its_preview_is_not_held(hass: HomeAssistant) -> None:
+    """Setting a rule in the panel cuts after the preview: the next run does not hold it."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    _aged(coordinator, home["power"], home["energy"])
+    coordinator.store.data.rule_watch = {"seen": {}, "pending": {}}
+    for entity_id in (home["power"], home["energy"]):
+        hass.states.async_set(entity_id, "1")
+    await async_wait_recording_done(hass)
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.group_rules.async_set(f"device:{home['device']}", "1")
+    assert set(await _due(coordinator)) == {home["power"], home["energy"]}
+
+
+async def test_the_notice_survives_a_clock_set_back_and_damaged_storage() -> None:
+    """A noticed time in the future counts afresh; damaged stored values load safely."""
+    load = ManagerData.from_dict
+    assert load({}).rule_watch is None
+    assert load({"rule_watch": "x"}).rule_watch is None
+    assert load(
+        {"rule_watch": {"seen": {"a": 3, "b": "x", "c": True}, "pending": {"a": 5, "b": -1}}}
+    ).rule_watch == {"seen": {"a": 3}, "pending": {"a": 5.0}}
+    assert load({"rule_watch": {"seen": [1]}}).rule_watch == {"seen": {}, "pending": {}}
+
+
+async def test_a_notice_time_from_a_clock_that_ran_ahead_counts_afresh(
+    hass: HomeAssistant,
+) -> None:
+    """A pending time later than now starts the day again instead of waiting for it."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    _aged(coordinator, home["power"], home["energy"])
+    now = dt_util.utcnow().timestamp()
+    coordinator.store.data.rule_watch = {
+        "seen": {},
+        "pending": {home["power"]: now + 10 * 86400},
+    }
+    coordinator.store.data.group_rules = {f"device:{home['device']}": "3"}
+    await _due(coordinator)
+    assert coordinator.store.data.rule_watch["pending"][home["power"]] <= now + 60

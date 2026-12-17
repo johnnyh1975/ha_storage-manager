@@ -205,7 +205,11 @@
     },
     "usage_dropped": {
       "title": "Rules wait: far fewer entities are in use than before",
-      "description": "Entities named by dashboards, helpers and the Energy dashboard: now {now}, before {before}. Often a dashboard could not be loaded yet, for example right after a start, or a dashboard file is missing or has an error.\n\nWhile this notice shows, the rules per device, integration and kind of sensor shorten nothing. If the number comes back, the notice goes away by itself. If it is still this low after a day, it is taken as real: the notice goes away and the rules shorten again at their next run (a rule for \"Last hour only\" within the hour). So fix a missing or broken dashboard within a day. If you deleted dashboards on purpose, there is nothing to do."
+      "description": "Entities named by dashboards, helpers and the Energy dashboard: now {now}, before {before}. Often a dashboard could not be loaded yet, for example right after a start, or a dashboard file is missing or has an error.\n\nWhile this notice shows, the rules per device, integration and kind of sensor shorten nothing. If the number comes back, the notice goes away by itself. If it is still this low after a day, it is taken as real: this notice goes away, and a second notice names the entities whose older history the rules will shorten a day later. So fix a missing or broken dashboard within a day. If you deleted dashboards on purpose, there is nothing to do."
+    },
+    "rule_notice": {
+      "title": "A rule will shorten history it has not reached before",
+      "description": "Rules for a device or an integration now reach entities whose older history they have not shortened before (entities: {count}): {entities}\n\nThis happens when a device is added or moved, or when a dashboard or helper no longer reads an entity for longer. So that nothing goes without notice, these rules wait a day before they shorten it. To keep an entity's history, open Storage Manager → Rules, look it up under *Why does this retention apply?* and set it to *Standard (…), even against rules*. Otherwise there is nothing to do: the notice goes away once the rules have run."
     }
   },
   "exceptions": {

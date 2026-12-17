@@ -205,7 +205,11 @@
     },
     "usage_dropped": {
       "title": "Reguły czekają: używanych jest dużo mniej encji niż wcześniej",
-      "description": "Liczba encji wskazanych przez pulpity, pomocników i pulpit Energia: teraz {now}, wcześniej {before}. Często pulpitu nie udało się jeszcze wczytać, na przykład tuż po starcie, albo brakuje pliku pulpitu, albo zawiera on błąd.\n\nDopóki to powiadomienie jest widoczne, reguły dla urządzeń, integracji i rodzajów czujników niczego nie skracają. Gdy liczba znów wzrośnie, powiadomienie zniknie samo. Jeśli po jednym dniu nadal będzie tak niska, zostanie uznana za prawdziwą: powiadomienie zniknie, a reguły znów będą skracać przy najbliższym uruchomieniu (reguła „Tylko ostatnia godzina” w ciągu godziny). Napraw więc brakujący lub uszkodzony pulpit w ciągu jednego dnia. Jeśli celowo usunięto pulpity, nic nie trzeba robić."
+      "description": "Liczba encji wskazanych przez pulpity, pomocników i pulpit Energia: teraz {now}, wcześniej {before}. Często pulpitu nie udało się jeszcze wczytać, na przykład tuż po starcie, albo brakuje pliku pulpitu, albo zawiera on błąd.\n\nDopóki to powiadomienie jest widoczne, reguły dla urządzeń, integracji i rodzajów czujników niczego nie skracają. Gdy liczba znów wzrośnie, powiadomienie zniknie samo. Jeśli po jednym dniu nadal będzie tak niska, zostanie uznana za prawdziwą: to powiadomienie zniknie, a drugie wskaże encje, których starszą historię reguły skrócą dzień później. Napraw więc brakujący lub uszkodzony pulpit w ciągu jednego dnia. Jeśli celowo usunięto pulpity, nic nie trzeba robić."
+    },
+    "rule_notice": {
+      "title": "Reguła wkrótce skróci historię, do której wcześniej nie sięgała",
+      "description": "Reguły dla urządzenia lub integracji obejmują teraz encje, których starszej historii wcześniej nie skracały (encje: {count}): {entities}\n\nDzieje się tak, gdy urządzenie zostanie dodane lub przeniesione albo gdy pulpit lub pomocnik nie czyta już encji przez dłuższy czas. Aby nic nie zniknęło bez ostrzeżenia, te reguły czekają jeden dzień, zanim zaczną skracać. Aby zachować historię encji, otwórz Storage Manager → Reguły, znajdź ją w *Dlaczego obowiązuje ten okres?* i ustaw *Domyślne (…), także wbrew regułom*. W przeciwnym razie nic nie trzeba robić: powiadomienie zniknie, gdy reguły zostaną wykonane."
     }
   },
   "exceptions": {
