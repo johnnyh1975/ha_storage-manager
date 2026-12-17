@@ -78,7 +78,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - The steps are grouped by **whether they come back**: from the database (saved first, *Undo* for up to 14 days), from the disk (for good), and making the database file smaller.
 - A summary beside the list adds up what is chosen, shows the free space before and after, and says what is saved first. **One button** previews the whole selection; nothing goes before you confirm.
 - While it runs, the cleanup shows its steps (files and backups, checks and backup, deleting in the database, making the file smaller) and ends with what was freed.
-- **Look at each part**: dead entities (unavailable for at least 7 days, or no longer provided by their integration), helpers and automations switched off for 30 days, sensors the Energy dashboard no longer makes, statistics nobody needs, events by type, caches and old logs, and the largest files.
+- **Look at each part**: dead entities (unavailable for at least 7 days, or no longer provided by their integration for a week), helpers and automations switched off for 30 days, sensors the Energy dashboard no longer makes, statistics nobody needs, events by type, caches and old logs, and the largest files.
 
 ### Database: what fills it?
 
@@ -263,7 +263,7 @@ If your `configuration.yaml` already has a `homeassistant:` section, add only th
 
 What to know before an automation calls them:
 
-- `cleanup` without `targets` runs the safe targets: files Home Assistant makes again by itself (the ESPHome build cache, the TTS cache, Zigbee2MQTT logs, core dumps; Home Assistant's own old logs are only listed for review), and the backups when the rotation is on. `dry_run` is off by default. `orphans`, `statistics`, `unused_statistics` and `events` take everything that qualifies, also statistics the panel leaves unticked because they could move to a successor. There is no preview: it selects when it runs, with the safety chain. Files and backups go first; when a safety step then stops the database part, the action fails with the reason and nothing is deleted from the database. `unused_statistics` switches the statistics off in the package file (it removes their `state_class` via `customize`), so a restart follows. `backups` deletes nothing while the rotation is off in the options.
+- `cleanup` without `targets` runs the safe targets: files Home Assistant makes again by itself (the ESPHome build cache, the TTS cache, Zigbee2MQTT logs, core dumps; Home Assistant's own old logs are only listed for review), and the backups when the rotation is on. `dry_run` is off by default. `orphans`, `statistics`, `unused_statistics` and `events` (events of types the recorder excludes) take everything that qualifies, also statistics the panel leaves unticked because they could move to a successor. There is no preview: it selects when it runs, with the safety chain. Files and backups go first; when a safety step then stops the database part, the action fails with the reason and nothing is deleted from the database. `unused_statistics` switches the statistics off in the package file (it removes their `state_class` via `customize`); that takes effect after a restart, which a repair asks for. `backups` deletes nothing while the rotation is off in the options.
 - `set_retention` deletes older history at once (`purge_now` is on by default), with the safety chain and Undo. It does not apply the usage protection the panel shows: a history a dashboard reads is shortened too. `tier: default` removes the entity's own tier, so a rule for its device or integration applies again. When a safety step stops it, the action fails and nothing is changed.
 
 When the nightly maintenance is done (scheduled or by the action), Storage Manager fires the event `storage_manager_nightly_run` with `trigger` (`schedule` or `action`), `entities` (entities purged to their retention), `statistics_rows` (long-term statistics rows deleted by age), `event_rows` (events deleted by the retention per event type), `backups_bytes` (local backup copies thinned out, when the rotation is on), `seconds` and `errors` (empty when every step worked), and `interrupted: true` when a reload cut the run short.
@@ -424,6 +424,8 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
   - the nightly runs (retention, statistics limits and event retention after the first time) and the hourly run for *last hour only*,
   - the emergency path,
   - deleted backups and files.
+
+  Rows come back with their old times. History and events older than the recorder's retention (10 days by default) go again with Home Assistant's next nightly cleanup, so an Undo of history keeps only what the recorder still keeps; the Undo dialog says so. Statistics are not touched by that cleanup.
 
   Every cleanup shows a preview first.
 
