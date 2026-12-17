@@ -146,6 +146,11 @@ def block_items(block: dict[str, Any]) -> set[str]:
     return items
 
 
+def change_count(items: list[str] | set[str]) -> int:
+    """How many things changed: a setting counts once, not as its old and new value."""
+    return len({item.split("=", 1)[0] for item in items})
+
+
 def render_package(block: dict[str, Any], mode: str | None) -> str:
     """YAML content of the managed package file."""
     recorder = {k: v for k, v in block.items() if k not in (CUSTOMIZE_KEY, TEMPLATE_KEY)}

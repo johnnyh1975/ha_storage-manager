@@ -121,3 +121,15 @@ async def test_a_refusal_answers_with_a_short_key(hass: HomeAssistant, hass_ws_c
             await client.send_json({"id": n, "type": f"{DOMAIN}/clean", "targets": ["files"]})
             msg = await client.receive_json()
         assert msg["error"] == {"code": "storage_manager_error", "message": key}
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_no_loaded_entry_answers_not_loaded(hass: HomeAssistant, hass_ws_client) -> None:
+    """Between the unload and the setup of a reload: the short key, which the
+    panel retries for reads and says in its own language for actions."""
+    entry = await setup_entry(hass)
+    client = await hass_ws_client(hass)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await client.send_json({"id": 30, "type": f"{DOMAIN}/overview"})
+    msg = await client.receive_json()
+    assert msg["error"] == {"code": "storage_manager_error", "message": "not_loaded"}

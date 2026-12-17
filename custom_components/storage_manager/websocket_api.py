@@ -93,7 +93,9 @@ def _unreachable(err: Exception) -> bool:
 def _coordinator(hass: HomeAssistant) -> StorageCoordinator:
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     if not entries:
-        raise HomeAssistantError("Storage Manager is not loaded")
+        # starting, or a reload between its unload and its setup: the panel
+        # retries reads and says it in its own language for actions
+        raise HomeAssistantError("not_loaded")
     return cast(StorageCoordinator, entries[0].runtime_data)
 
 

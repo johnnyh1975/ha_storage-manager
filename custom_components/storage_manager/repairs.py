@@ -14,6 +14,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
 from . import errors as errors_mod
+from . import recorder_config
 from .const import (
     CONF_FORECAST_DAYS,
     CONF_LOW_SPACE_PERCENT,
@@ -109,7 +110,9 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
             is_fixable=True,
             severity=ir.IssueSeverity.WARNING,
             translation_key=ISSUE_RESTART,
-            translation_placeholders={"count": str(len(recorder["pending_restart"]))},
+            translation_placeholders={
+                "count": str(recorder_config.change_count(recorder["pending_restart"]))
+            },
         )
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_RESTART)
@@ -342,7 +345,8 @@ class RestartRepairFlow(RepairsFlow):
                 return _failed(self, err)
             return self.async_create_entry(data={})
         coordinator = _coordinator(self.hass)
-        count = len(coordinator.recorder_status()["pending_restart"]) if coordinator else 0
+        pending = coordinator.recorder_status()["pending_restart"] if coordinator else []
+        count = recorder_config.change_count(pending)
         return self.async_show_form(step_id="init", description_placeholders={"count": str(count)})
 
 

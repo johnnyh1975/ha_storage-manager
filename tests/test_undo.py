@@ -1607,6 +1607,7 @@ async def test_a_stop_during_the_restore_puts_the_settings_back_at_once(
             await undoing
         await hourly
     await hass.async_block_till_done()
+    await async_wait_recording_done(hass)  # the restore commits on the recorder thread
     assert coordinator.tier_of("sensor.noisy") != "drop"
     assert len(await _query(hass, Q_STATES, "sensor.noisy")) >= 3
 
@@ -1671,3 +1672,45 @@ async def test_a_damaged_tier_in_a_note_is_not_put_back(hass: HomeAssistant) -> 
     coordinator.undo._apply_settings({"retention": {"sensor.a": ["bogus", "drop"]}})
     assert coordinator.tier_of("sensor.a") == "drop"
     assert "bogus" not in coordinator.store.data.retention.values()
+
+
+@pytest.mark.parametrize("old", ["bogus", ["x"], {"a": 1}])
+async def test_a_damaged_rule_in_a_note_is_not_put_back(hass: HomeAssistant, old) -> None:
+    """Only a tier a rule can have goes back; a damaged value neither crashes
+    the start nor lands in the rules."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.store.data.group_rules = {"integration:demo": "drop"}
+    coordinator.undo._apply_settings({"group_rules": {"integration:demo": [old, "drop"]}})
+    assert coordinator.store.data.group_rules == {"integration:demo": "drop"}
+
+
+async def test_a_failed_restore_writes_the_package_with_the_settings_back(
+    hass: HomeAssistant,
+) -> None:
+    """The restore fails after the change switched a statistic off: it is on
+    again in the file too, not only in memory."""
+    from pathlib import Path
+
+    from custom_components.storage_manager.const import PACKAGE_FILE
+
+    (Path(hass.config.config_dir) / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    coordinator.undo.entry(undo_id)["details"].setdefault("deleted", {})["statistics_off"] = [
+        "sensor.other"
+    ]
+    coordinator.store.data.stats_off.append("sensor.other")
+    assert await coordinator.async_sync_package(), coordinator.packages
+    package = Path(hass.config.config_dir) / "packages" / PACKAGE_FILE
+    assert "sensor.other" in package.read_text()
+    with (
+        patch.object(undo, "restore", side_effect=RuntimeError("disk gone")),
+        pytest.raises(HomeAssistantError),
+    ):
+        await coordinator.async_undo(undo_id)
+    # nothing of ours left in it: the file goes
+    assert not package.exists() or "sensor.other" not in package.read_text()
+    assert coordinator.recorder_status()["unwritten"] == []

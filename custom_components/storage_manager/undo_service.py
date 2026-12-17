@@ -14,6 +14,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import database, safety, undo
@@ -259,7 +260,7 @@ class UndoService:
             e for e in deleted.get("dead") or [] if e in self._c.store.data.disabled_dead
         ]
         info["undone"] = ((entry or {}).get("details") or {}).get("undone")
-        back, info["kept_shorter"] = await self.async_without_shortening(
+        back, info["kept_shorter"], info["go_again"] = await self.async_without_shortening(
             self.settings_back(entry, float(info.get("created") or 0))
         )
         info["statistics_on"] = back["statistics_on"]
@@ -329,18 +330,32 @@ class UndoService:
                 for e, (old, new) in (revert.get("excluded") or {}).items()
                 if (now_id(e) in data.excluded) == bool(new)
             },
+            # every entity whose setting the change made, also one changed since
+            "entities": sorted(
+                {now_id(e) for e in revert.get("retention") or {}}
+                | {now_id(e) for e in revert.get("excluded") or {}}
+            ),
             "statistics_limits": bool(
                 "statistics_age" in deleted and data.stats_limits_applied is not None
             ),
         }
 
-    async def async_without_shortening(self, back: dict[str, Any]) -> tuple[dict[str, Any], int]:
-        """Leave out what would make an entity keep less than it does now, and count it.
+    async def async_without_shortening(
+        self, back: dict[str, Any]
+    ) -> tuple[dict[str, Any], int, int]:
+        """Leave out what would make an entity keep less than it does now, and count.
 
         Putting back an entity's old tier, or removing a rule, can hand the
         entity to a shorter rule set since (an integration rule of one day,
         say): the next nightly run would then delete history no confirmed
-        change deleted. Those settings stay as they are now.
+        change deleted. Those settings stay as they are now. Rules count as
+        set, without the usage protection: while use cannot be read it
+        protects everything, and the shortening would apply once it can.
+
+        Returns the settings to put back, how many stay as they are, and how
+        many of the change's entities keep less than the standard afterwards
+        (a newer change, a rule, a setting left in place): their restored
+        history older than that goes again with the nightly run.
         """
         rules = self._c.group_rules
         view = rules.settings()
@@ -348,7 +363,7 @@ class UndoService:
         retention: dict[str, list[Any]] = {}
         for entity_id, (old, new) in _pairs(back.get("retention")).items():
             candidate = view.with_entities({entity_id: old}, {})
-            if await rules.async_shortened(candidate, {entity_id}):
+            if await rules.async_shortened(candidate, {entity_id}, strict=True):
                 kept += 1
                 continue
             view = candidate
@@ -356,12 +371,27 @@ class UndoService:
         group_rules: dict[str, list[Any]] = {}
         for key, (old, new) in _pairs(back.get("group_rules")).items():
             candidate = view.with_rule(key, old)
-            if await rules.async_shortened(candidate, set(rules.members(key))):
+            if await rules.async_shortened(candidate, set(rules.members(key)), strict=True):
                 kept += 1
                 continue
             view = candidate
             group_rules[key] = [old, new]
-        return {**back, "retention": retention, "group_rules": group_rules}, kept
+        excluded = back.get("excluded")
+        if isinstance(excluded, dict):
+            view = view.with_entities({}, {e: False for e, lifted in excluded.items() if lifted})
+        tiers = rules.raw_tiers(view)
+        standard = int(get_instance(self._c.hass).keep_days)
+        again = 0
+        for entity_id in _names(back.get("entities")):
+            if entity_id in view.excluded:
+                continue
+            tier = view.retention.get(entity_id)
+            if tier is None and entity_id not in view.optout:
+                tier = tiers.get(entity_id)
+            days = RETENTION_TIERS.get(tier) if tier else None
+            if days is not None and days < standard:
+                again += 1
+        return {**back, "retention": retention, "group_rules": group_rules}, kept, again
 
     def _apply_settings(self, back: dict[str, Any]) -> dict[str, Any]:
         """Put the settings back in memory, each only while it is still as the change left it.
@@ -384,7 +414,7 @@ class UndoService:
         done["statistics_on"] = sorted(statistics_on & set(data.stats_off))
         data.stats_off = sorted(set(data.stats_off) - statistics_on)
         for entity_id, (old, new) in _pairs(back.get("retention")).items():
-            if old in ALL_TIERS and self._c.tier_of(entity_id) == new:
+            if isinstance(old, str) and old in ALL_TIERS and self._c.tier_of(entity_id) == new:
                 self._c.set_tier(entity_id, old)
                 done["retention"][entity_id] = old
         excluded = back.get("excluded") or {}
@@ -392,7 +422,8 @@ class UndoService:
             done["include"] = [e for e in data.excluded if excluded.get(e)]
             data.excluded = sorted(e for e in data.excluded if not excluded.get(e))
         for key, (old, new) in _pairs(back.get("group_rules")).items():
-            if (old is None or old in RETENTION_TIERS) and data.group_rules.get(key) == new:
+            valid = old is None or (isinstance(old, str) and old in RETENTION_TIERS)
+            if valid and data.group_rules.get(key) == new:
                 if old is None:
                     data.group_rules.pop(key, None)
                 else:
@@ -425,6 +456,9 @@ class UndoService:
 
         Returns the settings put back.
         """
+        # again now: a rule set while the rows came back (no lock for one that
+        # deletes nothing) would otherwise take over an entity put back
+        back, _kept, _again = await self.async_without_shortening(back)
         done = self._apply_settings(back)
         if preview["enable"]:
             await self._c.async_enable_dead(preview["enable"])
@@ -477,7 +511,7 @@ class UndoService:
             # what the tail puts back goes into the note first: a stop that
             # cuts the restore off leaves rows back but the change's settings
             # on, and the next start would delete the rows again
-            back, _kept = await self.async_without_shortening(
+            back, _kept, _again = await self.async_without_shortening(
                 self.settings_back(self.entry(undo_id), float(preview.get("created") or 0))
             )
             await self._c.store.async_mark_running("undo", {"undo_id": undo_id, REVERTS_KEY: back})
@@ -491,7 +525,13 @@ class UndoService:
                 # rows committed before the failure stay: said in the activity
                 # (doing it again is safe, rows already back are skipped), and
                 # the settings that would delete them again go back too
-                self._apply_settings(back)
+                checked, _kept, _again = await self.async_without_shortening(back)
+                self._apply_settings(checked)
+                try:
+                    await self._c.async_sync_package()
+                except OSError:
+                    # the settings are back; the panel shows the file as not written
+                    _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
                 self._c.store.data.running = None
                 self._c.store.log(
                     "undo",
@@ -546,7 +586,8 @@ class UndoService:
         is safe also when the restore did not commit; the entry is not marked
         undone (doing the Undo again brings back what is missing).
         """
-        self._apply_settings(back)
+        checked, _kept, _again = await self.async_without_shortening(back)
+        self._apply_settings(checked)
         try:
             await self._c.async_sync_package()
         except OSError:

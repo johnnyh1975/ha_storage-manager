@@ -168,6 +168,10 @@ class GroupRules:
                 protected.add(entity_id)
         return protected
 
+    def raw_tiers(self, settings: Settings | None = None) -> dict[str, str]:
+        """Entity -> tier of the rule that reaches it, usage protection not applied."""
+        return {e: r["tier"] for e, r in self.resolve(settings=settings).items()}
+
     async def async_enforced(self, settings: Settings | None = None) -> dict[str, str]:
         """Entity -> tier the retention runs enforce: protected entities left out."""
         resolved = {e: r["tier"] for e, r in self.resolve(settings=settings).items()}
@@ -175,7 +179,7 @@ class GroupRules:
         return {e: t for e, t in resolved.items() if e not in protected}
 
     async def async_shortened(
-        self, after: Settings, entities: set[str] | None = None
+        self, after: Settings, entities: set[str] | None = None, *, strict: bool = False
     ) -> dict[int, list[str]]:
         """Days kept -> entities that keep less after a change than now.
 
@@ -186,7 +190,10 @@ class GroupRules:
         """
         before = self.settings()
         before_rules = await self.async_enforced(before)
-        after_rules = await self.async_enforced(after)
+        # strict: the rules after as set, without the usage protection (which
+        # counts everything protected while use cannot be read, and would let
+        # a shortening through that applies once it can be read again)
+        after_rules = self.raw_tiers(after) if strict else await self.async_enforced(after)
 
         def keep(view: Settings, rules: dict[str, str], entity_id: str) -> int | None:
             if entity_id in view.excluded:

@@ -78,10 +78,13 @@ async def test_issue_lifecycle(hass: HomeAssistant) -> None:
     coordinator.data["recorder"] = {
         **coordinator.data["recorder"],
         "restart_required": True,
-        "pending_restart": ["a"],
+        # a changed setting is its old and its new value: one change
+        "pending_restart": ["a", "purge_keep_days=10", "purge_keep_days=30"],
         "unwritten": ["a"],
     }
     repairs.async_update_issues(hass, coordinator)
+    restart = registry.async_get_issue(DOMAIN, "restart_required")
+    assert restart.translation_placeholders == {"count": "2"}
     low = registry.async_get_issue(DOMAIN, "low_space")
     assert low.severity == ir.IssueSeverity.ERROR
     for issue_id in ("disk_full_forecast", "restart_required", "packages_missing"):

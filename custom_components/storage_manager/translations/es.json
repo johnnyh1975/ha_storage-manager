@@ -36,7 +36,7 @@
           "backup_rotation": "Borrar las copias locales que quedan fuera del esquema diario/semanal/mensual: cada noche con el mantenimiento nocturno (aparece en la actividad) y al limpiar. La única copia de una copia de seguridad se queda mientras se exija una copia fuera del dispositivo. Necesita el mantenimiento nocturno (o la acción); sin él solo se aclara al limpiar.",
           "require_offsite": "Conserva una copia local salvo que la misma copia exista en otra ubicación (NAS, nube).",
           "backup_before_delete": "Si «Copia selectiva con deshacer en lugar de una copia completa» está desactivada o no puede guardar las filas que se van (demasiadas filas, poco espacio), antes se crea y se comprueba una copia de seguridad de Home Assistant con la base de datos. Se reutiliza una copia con la base de datos de los últimos diez minutos. Si esta opción está desactivada y aquella activada, ese borrado se detiene (una limpieza pregunta si seguir sin copia). Con ambas desactivadas, no se guarda nada antes de borrar: la vista previa lo indica y el borrado se ejecuta cuando lo confirma.",
-          "targeted_backup": "Antes de borrar en la base de datos (historial de entidades eliminadas, estadísticas, entidades muertas, eventos, cambios de conservación, reglas por dispositivo, integración y tipo de evento, estadísticas trasladadas) solo se guardan las filas que se van, y la actividad ofrece Deshacer hasta 14 días. Si no es posible (demasiadas filas, poco espacio), se crea en su lugar la copia completa, o el borrado se detiene si «Hacer copia antes de borrar de la base de datos» está desactivada. Borrar de una vez todo el historial más antiguo que la conservación (la limpieza propia de Home Assistant) no tiene Deshacer: mientras la limpieza nocturna de Home Assistant está activada no guarda nada (esa limpieza borra esas filas de todos modos); si no, necesita la copia completa. Las ejecuciones nocturnas que mantienen las reglas tampoco tienen Deshacer.",
+          "targeted_backup": "Antes de borrar en la base de datos (historial de entidades eliminadas, estadísticas, entidades muertas, eventos, cambios de conservación, reglas por dispositivo, integración y tipo de evento, estadísticas a largo plazo por antigüedad (la primera ejecución), estadísticas trasladadas) solo se guardan las filas que se van, y la actividad ofrece Deshacer hasta 14 días. Si no es posible (demasiadas filas, poco espacio), se crea en su lugar la copia completa, o el borrado se detiene si «Hacer copia antes de borrar de la base de datos» está desactivada. Borrar de una vez todo el historial más antiguo que la conservación (la limpieza propia de Home Assistant) no tiene Deshacer: mientras la limpieza nocturna de Home Assistant está activada no guarda nada (esa limpieza borra esas filas de todos modos); si no, necesita la copia completa. Las ejecuciones nocturnas que mantienen las reglas tampoco tienen Deshacer.",
           "nightly_run": "Aplica cada noche la conservación (por entidad, dispositivo, integración y tipo de evento) y los límites de las estadísticas a largo plazo, y aclara las copias locales si está activado. Desactívelo para ejecutar la acción storage_manager.run_nightly desde su propia automatización; sin ninguna de las dos, solo actúan cuando los cambia.",
           "extra_folders": "Rutas absolutas de carpetas que el explorador también puede analizar, por ejemplo una unidad montada. Solo lectura: no se cambia ni se borra nada en ellas. No se permiten carpetas del sistema como /proc."
         }
@@ -130,12 +130,12 @@
       }
     },
     "restart_required": {
-      "title": "Reinicia para aplicar los cambios del recorder",
+      "title": "Reinicie para aplicar los cambios del recorder",
       "fix_flow": {
         "step": {
           "init": {
             "title": "Reiniciar Home Assistant",
-            "description": "El recorder solo lee sus filtros al iniciarse. Entidades cambiadas: {count}. Los cambios se aplican tras un reinicio."
+            "description": "Storage Manager cambió la configuración del recorder (exclusiones, ajustes o estadísticas desactivadas). Cambios: {count}. El recorder solo la lee al iniciarse: se aplican tras un reinicio."
           }
         },
         "abort": {

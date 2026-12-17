@@ -590,10 +590,11 @@ async def test_undo_keeps_an_own_tier_a_shorter_rule_would_replace(hass: HomeAss
         assert (await coordinator.async_group_rule("integration:plug", "1"))["blocked"] is None
     assert await _purged_keep(coordinator, x) == [7]
     entry = coordinator.undo.entry("abc1")
-    _back, kept = await coordinator.undo.async_without_shortening(
+    _back, kept, again = await coordinator.undo.async_without_shortening(
         coordinator.undo.settings_back(entry, 0)
     )
     assert kept == 1, "the dialog says one setting stays"
+    assert again == 1, "and that its history older than 7 days goes again"
     await _undo_settings_only(coordinator, "abc1")
     assert coordinator.tier_of(x) == "7"
     assert await _purged_keep(coordinator, x) == [7]
@@ -644,3 +645,107 @@ async def test_undo_still_puts_back_what_lengthens(hass: HomeAssistant) -> None:
         await coordinator.async_apply_recorder_changes(retention={x: "1"})
     await _undo_settings_only(coordinator, "abc3")
     assert coordinator.tier_of(x) == "default"
+
+
+async def _own_tier_change(coordinator, x: str, tier: str, uid: str) -> None:
+    with (
+        patch.object(
+            coordinator.undo,
+            "async_protect",
+            AsyncMock(return_value={"id": uid, "rows": {"states": 3}}),
+        ),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
+    ):
+        res = await coordinator.async_apply_recorder_changes(retention={x: tier})
+    assert res["blocked"] is None
+
+
+async def test_undo_judges_rules_as_set_while_usage_is_unreadable(hass: HomeAssistant) -> None:
+    """Unreadable use protects every entity from rules for now; the Undo check
+    must not take that as "not shorter": once use is readable the rule applies."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    x = home["loose"]
+    await _record(hass, x, home["power"])
+    await coordinator.async_run_analysis()
+    await _own_tier_change(coordinator, x, "1", "ab1")
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        assert (await coordinator.async_group_rule("integration:plug", "drop"))["blocked"] is None
+    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=RuntimeError("x"))):
+        _back, kept, _again = await coordinator.undo.async_without_shortening(
+            coordinator.undo.settings_back(coordinator.undo.entry("ab1"), 0)
+        )
+        await _undo_settings_only(coordinator, "ab1")
+    assert kept == 1
+    assert await _purged_keep(coordinator, x) == [1]
+
+
+async def test_undo_checks_again_for_a_rule_set_while_the_rows_come_back(
+    hass: HomeAssistant,
+) -> None:
+    """A rule that deletes nothing at once needs no lock: one set during the
+    restore is checked before the settings go back."""
+    from custom_components.storage_manager import undo_service as undo_service_mod
+
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    x = home["loose"]
+    await _record(hass, x)
+    await coordinator.async_run_analysis()
+    coordinator.set_tier(home["power"], "7")
+    coordinator.set_tier(home["energy"], "7")
+    await _own_tier_change(coordinator, x, "3", "ab2")
+
+    async def meanwhile(*args, **kwargs):
+        await coordinator.async_group_rule("integration:plug", "drop")
+        return True
+
+    with (
+        patch.object(coordinator.undo, "async_preview", AsyncMock(return_value=_undo_preview())),
+        patch.object(undo_service_mod, "async_run_on_recorder", meanwhile),
+        patch.object(coordinator, "schedule_reanalysis"),
+    ):
+        await coordinator.async_undo("ab2")
+    assert await _purged_keep(coordinator, x) == [3]
+
+
+async def test_undo_counts_entities_whose_restored_history_goes_again(hass: HomeAssistant) -> None:
+    """An exclusion lifted under a newer "last hour only" rule, and a tier
+    changed again since: their restored history goes with the nightly run,
+    and the dialog says how many."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    x = home["power"]
+    await _record(hass, x, home["energy"], home["loose"])
+    await coordinator.async_run_analysis()
+    with (
+        patch.object(
+            coordinator.undo,
+            "async_protect",
+            AsyncMock(return_value={"id": "ab3", "rows": {"states": 3}}),
+        ),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
+    ):
+        await coordinator.async_apply_recorder_changes(excluded={x: True})
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.async_group_rule(f"device:{home['device']}", "drop")
+    _back, _kept, again = await coordinator.undo.async_without_shortening(
+        coordinator.undo.settings_back(coordinator.undo.entry("ab3"), 0)
+    )
+    assert again == 1
+    # older change first: its tier changed since, the newer one stays in force
+    y = home["loose"]
+    await _own_tier_change(coordinator, y, "3", "ab4")
+    await _own_tier_change(coordinator, y, "drop", "ab5")
+    _back, _kept, again = await coordinator.undo.async_without_shortening(
+        coordinator.undo.settings_back(coordinator.undo.entry("ab4"), 0)
+    )
+    assert again == 1
+    # nothing shorter than the standard afterwards: nothing to say
+    z = home["energy"]
+    coordinator.store.data.group_rules.clear()
+    await _own_tier_change(coordinator, z, "1", "ab6")
+    _back, _kept, again = await coordinator.undo.async_without_shortening(
+        coordinator.undo.settings_back(coordinator.undo.entry("ab6"), 0)
+    )
+    assert again == 0
