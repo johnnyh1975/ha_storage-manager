@@ -468,6 +468,16 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     }
   }
 
+  /** Undone, and Undo still offered: when, under the label (the cell keeps only the button). */
+  _undoneLine(h) {
+    const u = h.details?.undo;
+    if (!h.details?.undone || !u || typeof u !== "object") return nothing;
+    const available = (this._history?.undo_available || this._overview?.undo_available || []).includes(u.id);
+    return available
+      ? html`<div class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</div>`
+      : nothing;
+  }
+
   _undoCell(h) {
     const u = h.details?.undo;
     if (!u || typeof u !== "object") return nothing;
@@ -476,10 +486,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const undone = h.details.undone
       ? html`<span class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</span>`
       : nothing;
-    // undone, but its file is still there: doing it again brings back what went again
+    // undone, but its file is still there: doing it again brings back what went
+    // again (the "brought back" line then goes under the label, _undoneLine)
     if (h.details.undone && !available) return undone;
     if (!available) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
-    return html`${undone}<button class="btn" ?disabled=${!!this._working}
+    return html`<button class="btn" ?disabled=${!!this._working}
       aria-label=${this.t("action_for", { action: this.t("undo_button"), what: `${this._historyLabel(h)}, ${dateTime(h.time, this.lang)}` })}
       @click=${() => this._previewUndo(u.id)}>${this.t("undo_button")}</button>`;
   }
@@ -1119,7 +1130,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ? ` · ${t(`action_${h.details.interrupted_action}`)}`
         : ""}${(h.details?.targets || []).length
         ? ` · ${h.details.targets.map((x) => t(`target_${x}`)).join(", ")}`
-        : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div></div>
+        : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div>${this._undoneLine(h)}</div>
       <div>${this._undoCell(h)}</div>
       <div class="num">${h.freed_bytes > 0 ? html`<b>${bytes(h.freed_bytes, this.lang)}</b>` : nothing}</div>
     </div>`;

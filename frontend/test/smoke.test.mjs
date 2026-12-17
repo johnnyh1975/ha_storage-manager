@@ -346,6 +346,11 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
       const row = panel.locator(".list-row", { hasText: "brought back" }).first();
       await row.waitFor();
       assert.equal(await row.locator("button", { hasText: "Undo" }).count(), 1, `Undo again for ${id}`);
+      // on a phone the label column keeps its width: the line goes under the label
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.waitForTimeout(100);
+      const width = await row.evaluate((el) => el.firstElementChild.getBoundingClientRect().width);
+      assert.ok(width > 120, `the label column is ${width}px wide at 360px`);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2814,6 +2819,63 @@ describe("2.0: a slow preview does not overwrite the one picked last", () => {
         return el._movePreview.target;
       });
       assert.equal(shown, "sensor.energy_meter_new");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+
+describe("2.0: refusals, lost answers and the emergency server text", () => {
+  test("a reload refusal marks nothing as run and says so in the panel's words", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(async () => {
+        window.__refuse = { clean: "not_loaded" };
+        await document.querySelector("storage-manager-panel")._clean(["orphans"], { entity_ids: ["sensor.x"] });
+      });
+      const card = panel.locator(".card.run");
+      await card.waitFor();
+      const marks = await card.locator("ol.run-steps li").evaluateAll((els) => els.map((e) => e.className));
+      assert.ok(marks.every((c) => c === "not"), `${marks}`);
+      assert.match(await card.textContent(), /Storage Manager is reloading/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a lost answer whose activity shows a failure is not called ran", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(async () => {
+        window.__loseAnswer = "clean";
+        window.__lostDetails = { failed: "disk gone" };
+        await document.querySelector("storage-manager-panel")._clean(["orphans"], { entity_ids: ["sensor.x"] });
+      });
+      const card = panel.locator(".card.run");
+      await card.waitFor();
+      const title = await card.locator("h2").textContent();
+      assert.doesNotMatch(title, /Cleanup ran/);
+      assert.match(title, /Cleanup failed/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the emergency path on another machine or disk", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&emergency=1");
+    try {
+      await page.evaluate(async () => {
+        window.__fixtures.emergency_plan.server = true;
+        const p = document.querySelector("storage-manager-panel");
+        p._emergency = await p._ws("emergency_plan");
+      });
+      const card = panel.locator("section.emergency");
+      await card.waitFor();
+      assert.match(await card.textContent(), /on another machine or disk: deleting there frees no space here/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

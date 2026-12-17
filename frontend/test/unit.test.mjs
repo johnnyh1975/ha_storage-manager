@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost } from "../src/util.js";
 import { loadLanguage, translator } from "../src/i18n.js";
+import { fr } from "../src/lang/fr.js";
 import { bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock, hourClock, uses12h } from "../src/format.js";
 
 test("squarify fills the rectangle in proportion and without overlap", () => {
@@ -207,4 +208,18 @@ test("a reload between unload and setup counts as not ready (reads are retried)"
   assert.ok(notReady({ code: "storage_manager_error", message: "not_loaded" }));
   assert.ok(notReady({ error: { code: "unknown_command", message: "Unknown command." } }));
   assert.ok(!notReady({ code: "storage_manager_error", message: "busy" }));
+});
+
+test("French guillemets hold their words with a no-break space", () => {
+  const bad = Object.entries(fr).filter(([, v]) => typeof v === "string" && /« | »/.test(v)).map(([k]) => k);
+  assert.deepEqual(bad, []);
+});
+
+test("no language says statistics stay forever", async () => {
+  const forever = { de: /für immer/, en: /forever|for good|permanently/, es: /para siempre/, fr: /pour toujours|à jamais/, it: /per sempre/, nl: /voor altijd/, pl: /na zawsze/, pt: /para sempre/ };
+  for (const [lang, re] of Object.entries(forever)) {
+    await loadLanguage({ language: lang });
+    const t = translator({ language: lang });
+    for (const key of ["unused_disabled_hint", "unused_excluded_hint"]) assert.doesNotMatch(t(key), re, `${lang} ${key}`);
+  }
 });
