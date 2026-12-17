@@ -133,7 +133,7 @@ export const HealthSection = (Base) =>
       }
       if (safety.integrity !== "unsupported") items.push(html`<li>${t(`safety_integrity_${safety.integrity}`)}</li>`);
       const b = safety.backup;
-      items.push(html`<li class=${b.action === "unavailable" || b.action === "without_database" ? "bad" : ""}>${t(`safety_backup_${b.action}`, {
+      items.push(html`<li class=${b.action === "unavailable" || b.action === "without_database" || b.action === "stop_no_copy" ? "bad" : ""}>${t(`safety_backup_${b.action}`, {
         name: b.name || "",
         date: b.date ? dateTime(b.date, this.lang) : "",
         agents: (b.agents || []).map((a) => this._agentName(a)).join(", "),

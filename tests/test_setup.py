@@ -360,7 +360,9 @@ async def test_actions(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.usefixtures("prepared_hass")
-async def test_buttons_diagnostics_and_schedules(hass: HomeAssistant) -> None:
+async def test_buttons_diagnostics_and_schedules(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
     """Buttons call the coordinator; diagnostics render; timers fire."""
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
@@ -446,6 +448,20 @@ async def test_buttons_diagnostics_and_schedules(hass: HomeAssistant) -> None:
         )
         await hass.async_block_till_done()
     failing.assert_awaited()
+    assert "Hourly retention run failed" in caplog.text
+    # a reload closing the lock meanwhile: stopped, not failed
+    caplog.clear()
+    coordinator.lock.closing = True
+    with (
+        patch.object(coordinator.retention, "async_run_retention", failing),
+        patch.object(coordinator, "async_nightly", AsyncMock(return_value={})),
+    ):
+        async_fire_time_changed(
+            hass, now.replace(minute=17, second=0, microsecond=0) + timedelta(days=6)
+        )
+        await hass.async_block_till_done()
+    coordinator.lock.closing = False
+    assert "Hourly retention run failed" not in caplog.text
 
     # Home Assistant stopping: a running folder scan is cancelled too
     with patch.object(coordinator, "cancel_folder_scan") as cancel:

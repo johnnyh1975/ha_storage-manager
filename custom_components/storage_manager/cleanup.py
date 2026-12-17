@@ -518,30 +518,42 @@ class CleanupService:
                     # used up: a second run would delete restored rows again
                     self._plans.pop(plan_id, None)
 
+            backup_info = (safety_result or {}).get("backup")
+            reported = sum(int(v or 0) for v in results.values())
+            details: dict[str, Any] = {"targets": targets, "results": results, "errors": errors}
+            if failure is not None:
+                details["failed"] = str(failure)[:200] or type(failure).__name__
+            if emergency:
+                details["emergency"] = True
+            if automatic:
+                details["automatic"] = True
+            if deleted:
+                details["deleted"] = deleted
+            if backup_info:
+                details["backup"] = backup_info["name"]
+            if undo_info and blocked is None:
+                details["undo"] = undo_info
+            if blocked:
+                details["blocked"] = blocked["reason"]
             # the Supervisor breakdown is cached for an hour; it changed now
             self._c.invalidate("breakdown")
-            await self._c.async_refresh()
+            try:
+                await self._c.async_refresh()
+            except BaseException as err:
+                # cut short here (an automation stopped, Home Assistant
+                # stopping): what was deleted is logged with its Undo
+                if reported or results or blocked or failure is not None:
+                    self._c.store.data.running = None
+                    self._c.store.log(
+                        "cleanup",
+                        reported,
+                        {**details, "failed": str(err)[:200] or type(err).__name__},
+                    )
+                raise
             after = self._c.data["disk"]["free"] if self._c.data else before
             measured = max(after - before, 0)
-            reported = sum(int(v or 0) for v in results.values())
             freed = max(measured, reported)
-            backup_info = (safety_result or {}).get("backup")
             if freed or results or blocked or failure is not None:
-                details: dict[str, Any] = {"targets": targets, "results": results, "errors": errors}
-                if failure is not None:
-                    details["failed"] = str(failure)[:200] or type(failure).__name__
-                if emergency:
-                    details["emergency"] = True
-                if automatic:
-                    details["automatic"] = True
-                if deleted:
-                    details["deleted"] = deleted
-                if backup_info:
-                    details["backup"] = backup_info["name"]
-                if undo_info and blocked is None:
-                    details["undo"] = undo_info
-                if blocked:
-                    details["blocked"] = blocked["reason"]
                 # note cleared and entry logged together; one with an Undo or a
                 # backup is written at once
                 self._c.store.data.running = None

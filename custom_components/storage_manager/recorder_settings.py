@@ -84,6 +84,9 @@ class RecorderSettings:
             return await self._async_sync_package()
 
     async def _async_sync_package(self) -> bool:
+        if self._c.store.closed:
+            # unloaded (a reload, the removal): the next instance writes the file
+            return False
         data = self._c.store.data
         desired = self.desired_block()
         if (

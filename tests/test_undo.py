@@ -6,6 +6,7 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from datetime import timedelta
 import gzip
@@ -1168,3 +1169,42 @@ async def test_undo_refuses_while_the_recorder_stays_busy(hass: HomeAssistant) -
         await coordinator.async_undo(undo_id)
     assert coordinator.store.data.running is None
     assert not coordinator.undo.entry(undo_id)["details"].get("undone")
+
+
+async def test_a_reload_waits_for_the_whole_undo(hass: HomeAssistant) -> None:
+    """The reverts, the undone mark and the entry run under the lock: an unload
+    waits for them, so nothing of the Undo is lost to the closed store."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    for i in range(3):
+        hass.states.async_set("sensor.noisy", str(i))
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    result = await coordinator.async_apply_recorder_changes(retention={"sensor.noisy": "drop"})
+    undo_id = result["undo"]["id"]
+    held = asyncio.Event()
+    go_on = asyncio.Event()
+    revert = coordinator.undo._async_revert_settings
+
+    async def slow_revert(*args):
+        held.set()
+        await go_on.wait()
+        await revert(*args)
+
+    with patch.object(coordinator.undo, "_async_revert_settings", slow_revert):
+        undoing = asyncio.ensure_future(coordinator.async_undo(undo_id))
+        try:
+            await asyncio.wait_for(held.wait(), 10)
+            unloading = asyncio.ensure_future(coordinator.async_finish_changes())
+            for _ in range(5):
+                await asyncio.sleep(0)
+            assert not unloading.done()  # the unload waits for the Undo's tail
+            go_on.set()
+            await undoing
+            await unloading
+        finally:
+            go_on.set()
+    assert coordinator.undo.entry(undo_id)["details"]["undone"]
+    assert coordinator.store.data.history[-1]["action"] == "undo"
+    assert coordinator.store.data.running is None
+    coordinator.reopen_changes()

@@ -399,6 +399,11 @@ class ManagerStore:
         await self._store.async_save(self._main())
         await self._analysis_store.async_save(self._analysis())
 
+    @property
+    def closed(self) -> bool:
+        """Unloaded: no more writes from this instance."""
+        return self._closed
+
     def reopen(self) -> None:
         """The unload failed: this instance goes on and saves again."""
         self._closed = False

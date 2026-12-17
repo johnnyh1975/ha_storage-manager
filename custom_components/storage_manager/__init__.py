@@ -173,7 +173,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
         try:
             await coordinator.async_run_retention(include_drop=True, include_daily=False)
         except Exception:  # noqa: BLE001 - logged once an hour, the next hour tries again
-            _LOGGER.warning("Hourly retention run failed", exc_info=True)
+            if not coordinator.cut_by_unload():  # a reload stopped it: no failure
+                _LOGGER.warning("Hourly retention run failed", exc_info=True)
 
     async def _daily(_now: datetime) -> None:
         # one failing step must not keep the others (the nightly run) from running
@@ -181,7 +182,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
             try:
                 await step()
             except Exception:  # noqa: BLE001 - logged, the next step still runs
-                _LOGGER.warning("Daily step %s failed", step.__name__, exc_info=True)
+                if not coordinator.cut_by_unload():  # a reload stopped it: no failure
+                    _LOGGER.warning("Daily step %s failed", step.__name__, exc_info=True)
         # a reload meanwhile closed this instance: the new one runs tomorrow
         if coordinator.options[CONF_NIGHTLY_RUN] and not coordinator.lock.closed:
             await coordinator.async_nightly("schedule")

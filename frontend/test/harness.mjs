@@ -204,7 +204,8 @@ if (params.get("manybackups")) {
   const add = (age, reason, action, remote) => plan.push({
     backup_id: "b" + age, name: "Automatic backup " + new Date(Date.now() - age * day).toISOString().slice(0, 10),
     date: new Date(Date.now() - age * day).toISOString(), local_agents: ["hassio.local"], remote_agents: remote ? ["hassio.nas"] : [],
-    local_size: (1.6 + (age % 5) * 0.1) * 1024 ** 3, size: 2 * 1024 ** 3, reason, action, automatic: true,
+    // one size for the copy here and the backup (the newest is the 2 GB the size check names)
+    local_size: (2 - (age % 5) * 0.1) * 1024 ** 3, size: (2 - (age % 5) * 0.1) * 1024 ** 3, reason, action, automatic: true,
   });
   add(0, "newest", "keep", true);
   for (let d = 1; d < 7; d++) add(d, "daily", "keep", d !== 3);
@@ -234,7 +235,7 @@ if (params.get("manybackups")) {
     folder.size = local;
     folder.files = plan.length;
     scan.largest = [
-      ...plan.slice(0, 3).map((b) => ({ path: "backups/" + b.name.replace(/ /g, "_") + ".tar", size: b.local_size })),
+      ...plan.map((b) => ({ path: "backups/" + b.name.replace(/ /g, "_") + ".tar", size: b.local_size })),
       ...scan.largest.filter((f) => !f.path.startsWith("backups/")),
     ].sort((x, y) => y.size - x.size);
     const root = fixtures.folder_roots?.roots?.find((r) => r.config);

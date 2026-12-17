@@ -298,6 +298,38 @@ class UndoService:
         info["free"] = int(self._c.data["disk"]["free"])
         return info
 
+    async def _async_revert_rest(
+        self, preview: dict[str, Any], undo_id: str, result: dict[str, Any]
+    ) -> None:
+        """What the change switched off or set, and the undone mark (under the lock)."""
+        if preview["enable"]:
+            await self._c.async_enable_dead(preview["enable"])
+        if preview["statistics_on"]:
+            await self._c.async_statistics_on(preview["statistics_on"])
+        if preview["retention"] or preview["include"]:
+            await self._async_revert_settings(preview["retention"], preview["include"])
+        if preview["group_rules"] or preview["event_retention"]:
+            self._revert_rules(preview["group_rules"], preview["event_retention"])
+        if preview["statistics_limits"]:
+            # the limits stay set but wait for the next confirmed run again
+            self._c.store.data.stats_limits_applied = None
+            self._c.store.schedule_save()
+        entry = self.entry(undo_id)
+        if entry is not None and not entry["details"].get("undone"):
+            entry["details"]["undone"] = dt_util.utcnow().isoformat()
+            if result.get("recreated"):
+                # rows that stayed in the file (a statistic created anew): it is
+                # no spare, it keeps its days like any other
+                entry["details"]["partly"] = True
+            # after a restart the history holds its own copy of the entry
+            for logged in self._c.store.data.history:
+                info = (logged.get("details") or {}).get("undo")
+                if logged is not entry and isinstance(info, dict) and info.get("id") == undo_id:
+                    logged["details"]["undone"] = entry["details"]["undone"]
+            # the space is taken again: the running total should say so
+            data = self._c.store.data
+            data.freed_total = max(data.freed_total - int(entry.get("freed_bytes") or 0), 0)
+
     async def async_undo(self, undo_id: str) -> dict[str, Any]:
         """Bring the rows of a cleanup back and revert what it switched off."""
         preview = await self.async_preview(undo_id)
@@ -333,43 +365,22 @@ class UndoService:
             except Exception as err:
                 # rows committed before the failure stay: said in the activity
                 # (doing it again is safe, rows already back are skipped)
+                self._c.store.data.running = None
                 self._c.store.log(
                     "undo",
                     0,
                     {"undo_id": undo_id, "failed": str(err)[:200] or type(err).__name__},
                 )
+                await self._c.store.async_save()
                 raise
             finally:
                 self._c.set_busy(None)
-                await self._c.store.async_clear_running()
-        if preview["enable"]:
-            await self._c.async_enable_dead(preview["enable"])
-        if preview["statistics_on"]:
-            await self._c.async_statistics_on(preview["statistics_on"])
-        if preview["retention"] or preview["include"]:
-            await self._async_revert_settings(preview["retention"], preview["include"])
-        if preview["group_rules"] or preview["event_retention"]:
-            self._revert_rules(preview["group_rules"], preview["event_retention"])
-        if preview["statistics_limits"]:
-            # the limits stay set but wait for the next confirmed run again
-            self._c.store.data.stats_limits_applied = None
-            self._c.store.schedule_save()
-        entry = self.entry(undo_id)
-        if entry is not None and not entry["details"].get("undone"):
-            entry["details"]["undone"] = dt_util.utcnow().isoformat()
-            if result.get("recreated"):
-                # rows that stayed in the file (a statistic created anew): it is
-                # no spare, it keeps its days like any other
-                entry["details"]["partly"] = True
-            # after a restart the history holds its own copy of the entry
-            for logged in self._c.store.data.history:
-                info = (logged.get("details") or {}).get("undo")
-                if logged is not entry and isinstance(info, dict) and info.get("id") == undo_id:
-                    logged["details"]["undone"] = entry["details"]["undone"]
-            # the space is taken again: the running total should say so
-            data = self._c.store.data
-            data.freed_total = max(data.freed_total - int(entry.get("freed_bytes") or 0), 0)
-        self._c.store.log("undo", 0, {"undo_id": undo_id, **result})
+            # still under the lock: a reload meanwhile would close the store and
+            # lose these, and its start would clear the statistics put back
+            await self._async_revert_rest(preview, undo_id, result)
+            self._c.store.data.running = None
+            self._c.store.log("undo", 0, {"undo_id": undo_id, **result})
+            await self._c.store.async_save()
         self._c.schedule_reanalysis()
         self._c.invalidate("breakdown")
         await self._c.async_refresh()

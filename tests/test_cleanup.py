@@ -702,6 +702,9 @@ async def test_outdated_rows_that_cannot_be_saved_stop_without_a_full_backup(
         patch.object(database_mod, "purges_nightly", return_value=False),
         patch.object(database_mod, "async_purge", purge),
     ):
+        # the preview says so before: the run stops and asks
+        preview = await coordinator.async_preview(["purge"])
+        assert preview["safety"]["backup"] == {"action": "stop_no_copy"}
         result = await coordinator.async_clean(["orphans", "purge"])
         assert result["blocked"] == {"reason": "undo_failed", "detail": "purge"}
         purge.assert_not_awaited()
@@ -977,3 +980,39 @@ async def test_the_entry_with_its_undo_is_on_disk_when_the_cleanup_returns(
     saved = hass_storage[STORAGE_KEY]["data"]
     assert saved["running"] is None
     assert undo_id in saved["undo_meta"]
+
+
+async def test_a_cut_in_the_last_refresh_still_logs_the_way_back(hass: HomeAssistant) -> None:
+    """Cancelled after the deletion, during the refresh (an automation stopped while
+    Home Assistant runs on): the entry with its Undo is logged, not lost."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _noisy(hass, 3)
+    await coordinator.async_run_analysis()
+    coordinator.store.data.filters = {"event_types": ["noisy_event"]}
+    deleted = asyncio.Event()
+    delete_events = database_mod.async_delete_events
+    refresh = coordinator.async_refresh
+
+    async def delete_then_mark(*args, **kwargs):
+        result = await delete_events(*args, **kwargs)
+        deleted.set()
+        return result
+
+    async def cut_after_the_deletion() -> None:
+        if deleted.is_set():
+            raise asyncio.CancelledError
+        await refresh()
+
+    with (
+        patch.object(database_mod, "async_delete_events", delete_then_mark),
+        patch.object(coordinator, "async_refresh", cut_after_the_deletion),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await coordinator.async_clean(["events"], event_types=["noisy_event"])
+    assert deleted.is_set()
+    last = coordinator.store.data.history[-1]
+    assert last["action"] == "cleanup"
+    assert last["details"]["failed"] == "CancelledError"
+    assert last["details"]["undo"]["id"] in coordinator.store.data.undo_meta
+    assert coordinator.store.data.running is None

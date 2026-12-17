@@ -22,6 +22,7 @@ from .const import (
     BACKUPS_MAX_AGE,
     CONF_BACKUP_BEFORE_DELETE,
     CONF_BACKUP_ROTATION,
+    CONF_TARGETED_BACKUP,
     HEALTH_MAX_AGE,
     STATISTICS_CHECK_MAX_AGE,
 )
@@ -70,6 +71,14 @@ class Safety:
                 "fallback": bool(self._c.options[CONF_BACKUP_BEFORE_DELETE]) and in_backup,
             }
             plan["space"]["undo"] = delete_bytes // 2 + UNDO_SPACE_MARGIN
+        elif (
+            plan["backup"]["action"] == "disabled"
+            and backup_needed
+            and self._c.options[CONF_TARGETED_BACKUP]
+        ):
+            # rows no undo file takes (outdated rows with the nightly purge off),
+            # and no full backup wanted: the run stops and asks (cleanup.py)
+            plan["backup"] = {"action": "stop_no_copy"}
         elif plan["backup"]["action"] in ("create", "reuse") and not in_backup:
             # the run stops: the preview says so instead of promising a backup
             plan["backup"] = {"action": "without_database"}

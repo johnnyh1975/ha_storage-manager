@@ -469,7 +469,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.info("Waiting for the running change to finish before unloading")
         await self._lock.async_close()
 
-    def _cut_by_unload(self) -> bool:
+    def cut_by_unload(self) -> bool:
         """The unload closed (or is closing) the lock: a step that stopped is no failure."""
         return self._lock.closed or self._lock.closing
 
@@ -694,27 +694,27 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             entities = await self.async_run_retention(include_drop=False, include_daily=True)
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            if not self._cut_by_unload():  # a reload meanwhile stopped it: no failure
+            if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
                 _LOGGER.warning("Nightly retention run failed: %s", err)
                 errors.append(f"retention: {err}")
         try:
             statistics_rows = await self.async_run_statistics_age()
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            if not self._cut_by_unload():  # a reload meanwhile stopped it: no failure
+            if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
                 _LOGGER.warning("Nightly statistics run failed: %s", err)
                 errors.append(f"statistics: {err}")
         event_rows = 0
         try:
             event_rows = await self.event_retention.async_run()
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            if not self._cut_by_unload():  # a reload meanwhile stopped it: no failure
+            if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
                 _LOGGER.warning("Nightly event retention failed: %s", err)
                 errors.append(f"events: {err}")
         backups = 0
         try:
             backups = await self.thinning.async_run(errors)
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
-            if not self._cut_by_unload():  # a reload meanwhile stopped it: no failure
+            if not self.cut_by_unload():  # a reload meanwhile stopped it: no failure
                 _LOGGER.warning("Nightly backup thinning failed: %s", err)
                 errors.append(f"backups: {err}")
         summary = {
@@ -726,7 +726,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "seconds": round(time.time() - started, 1),
             "errors": errors,
         }
-        if self._cut_by_unload():
+        if self.cut_by_unload():
             # cut short by a reload: the next instance runs tomorrow
             summary["interrupted"] = True
         self.hass.bus.async_fire(EVENT_NIGHTLY_RUN, summary)

@@ -87,7 +87,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper |
 |---|---|---|---|---|---|---|
 | Preview before deleting | ◐ in the panel, and the run deletes only what the preview showed; the `cleanup` action and the *Safe cleanup* button select when they run | – | ✓ | ✓ plan and dry run, early warning before a rule first reaches data | – browser confirmation | ✓ plan with the end state |
-| Backup before deleting | ✓ only the rows that go, full backup as fallback (none for outdated rows the nightly purge deletes anyway, none for the nightly runs) | – | ✓ only the rows that go | ◐ waits while a backup runs, recommends one | – | ✓ full backup, checked in the backup list |
+| Backup before deleting | ✓ only the rows that go, full backup as fallback (none for outdated rows the nightly purge deletes anyway, none for the nightly runs or the emergency path) | – | ✓ only the rows that go | ◐ waits while a backup runs, recommends one | – | ✓ full backup, checked in the backup list |
 | Undo of deleted rows | ◐ up to 14 days, not for the nightly runs | – | ◐ not for the nightly runs or the statistics limit | – | – | – (undo for registry changes) |
 | Integrity check before writing (SQLite) | ✓ | ◐ at start after an unclean shutdown; a damaged file is moved aside | – | – | – | ✓ |
 | Typed confirmation for large deletions | ✓ from 25 entities | – | ✓ above 25 entities | ◐ limits per run, master switch | – | ✓ a typed word, protection levels |
