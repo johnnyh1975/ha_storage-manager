@@ -1015,6 +1015,33 @@ async def test_a_failed_setup_closes_its_store(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.usefixtures("prepared_hass")
+async def test_a_failing_close_after_a_failed_setup(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The close failing too is logged; the setup's own error stays the one raised."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Storage Manager", data={}, options={}, minor_version=2
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch.object(
+            coordinator_mod.StorageCoordinator,
+            "async_prepare",
+            AsyncMock(side_effect=RuntimeError("broken")),
+        ),
+        patch.object(store_mod.ManagerStore, "async_close", AsyncMock(side_effect=OSError("disk"))),
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert "Saving Storage Manager's data failed" in caplog.text
+    setup_errors = [
+        r for r in caplog.records if r.name == "homeassistant.config_entries" and r.exc_info
+    ]
+    assert setup_errors, "the setup error was logged"
+    assert setup_errors[-1].exc_info[0] is RuntimeError, "the setup's own error is the one raised"
+
+
+@pytest.mark.usefixtures("prepared_hass")
 async def test_a_lost_store_adopts_the_file_as_it_is_now(hass: HomeAssistant) -> None:
     """Removed and added again without a restart: the file now holds only the
     recorder settings; the exclusions it held at the start are not taken back."""
@@ -1071,3 +1098,26 @@ async def test_a_full_disk_at_the_start_does_not_stop_the_setup(
     assert entry.state is ConfigEntryState.LOADED
     assert "Writing the recorder package file failed" in caplog.text
     assert entry.runtime_data.recorder_status()["unwritten"]
+
+
+@pytest.mark.usefixtures("prepared_hass")
+@pytest.mark.parametrize(
+    "reverts", [{"statistics_on": 5}, {"retention": {"sensor.a": ["x"]}, "excluded": ["sensor.a"]}]
+)
+async def test_probe_a_damaged_undo_note_does_not_stop_every_start(
+    hass: HomeAssistant, hass_storage, reverts
+) -> None:
+    """A damaged running note of an Undo must not keep the integration from loading."""
+    hass_storage["storage_manager.data"] = {
+        "version": 1,
+        "key": "storage_manager.data",
+        "data": {"running": {"action": "undo", "started": "x", "details": {"reverts": reverts}}},
+    }
+    entry = MockConfigEntry(domain=DOMAIN, title="Storage Manager", data={}, options={})
+    entry.add_to_hass(hass)
+    first = await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    if not first:
+        # a second start (Home Assistant restarted) loads at least
+        await hass.config_entries.async_unload(entry.entry_id)
+        assert await hass.config_entries.async_setup(entry.entry_id), "fails on every start"

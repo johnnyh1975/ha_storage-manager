@@ -752,8 +752,10 @@ class CleanupService:
         if switch_off:
             data = self._c.store.data
             data.stats_off = sorted({*data.stats_off, *switch_off})
-            # in the entry at once: Undo after a cut-short run switches them on again
-            deleted["statistics_off"] = switch_off[:LOG_IDS_MAX]
+            # in the entry at once: Undo after a cut-short run switches them on again.
+            # Every one, not a shortened list: Undo switches on what is named here,
+            # and the sweep would clear the restored rows of the rest
+            deleted["statistics_off"] = list(switch_off)
             # on disk now, not in ten seconds: a crash meanwhile would lose it
             await self._c.store.async_flush()
             if not await self._c.async_sync_package():  # pragma: no cover - checked above
@@ -764,7 +766,7 @@ class CleanupService:
         results["unused_statistics"] = sum(i["bytes"] for i in items)
         deleted["unused_statistics"] = ids[:LOG_IDS_MAX]
         if switch_off:
-            deleted["statistics_off"] = switch_off[:LOG_IDS_MAX]
+            deleted["statistics_off"] = list(switch_off)
         stats = (self._c.store.data.analysis or {}).get("statistics") or {}
         for sid in ids:
             stats.pop(sid, None)

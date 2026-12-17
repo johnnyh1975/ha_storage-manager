@@ -99,8 +99,9 @@ async def _async_setup_entry(
     await coordinator.async_prepare()
     # the note of a change a stop cut short stays until its settings are back:
     # a setup that fails before keeps it for the next start
-    running = store.data.running
-    reverts = ((running or {}).get("details") or {}).get(UNDO_REVERTS)
+    running = store.data.running if isinstance(store.data.running, dict) else None
+    details = (running or {}).get("details")
+    reverts = details.get(UNDO_REVERTS) if isinstance(details, dict) else None
     if (running or {}).get("action") == "undo" and isinstance(reverts, dict):
         # before any sweep or purge runs: they would delete the rows put back
         await coordinator.undo.async_settings_after_cut(reverts)

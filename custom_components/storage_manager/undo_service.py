@@ -17,7 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from . import database, safety, undo
-from .const import CONF_BACKUP_BEFORE_DELETE, CONF_TARGETED_BACKUP
+from .const import ALL_TIERS, CONF_BACKUP_BEFORE_DELETE, CONF_TARGETED_BACKUP, RETENTION_TIERS
 from .recorder_tasks import async_run_on_recorder
 from .statistic_move import ACTION as ACTION_MOVED
 from .targets import UNDO_SPACE_MARGIN
@@ -34,6 +34,11 @@ _LOGGER = logging.getLogger(__name__)
 
 # the running note of an Undo: what its tail puts back (see async_settings_after_cut)
 REVERTS_KEY = "reverts"
+
+
+def _names(value: Any) -> set[str]:
+    """Entity ids from a stored note (anything else is left out)."""
+    return {e for e in value if isinstance(e, str)} if isinstance(value, (list, tuple)) else set()
 
 
 def _pairs(value: Any) -> dict[str, list[Any]]:
@@ -254,7 +259,9 @@ class UndoService:
             e for e in deleted.get("dead") or [] if e in self._c.store.data.disabled_dead
         ]
         info["undone"] = ((entry or {}).get("details") or {}).get("undone")
-        back = self.settings_back(entry, float(info.get("created") or 0))
+        back, info["kept_shorter"] = await self.async_without_shortening(
+            self.settings_back(entry, float(info.get("created") or 0))
+        )
         info["statistics_on"] = back["statistics_on"]
         info["retention"] = {e: old for e, (old, _new) in back["retention"].items()}
         info["group_rules"] = {k: old for k, (old, _new) in back["group_rules"].items()}
@@ -327,7 +334,36 @@ class UndoService:
             ),
         }
 
-    def _apply_settings(self, back: dict[str, Any]) -> None:
+    async def async_without_shortening(self, back: dict[str, Any]) -> tuple[dict[str, Any], int]:
+        """Leave out what would make an entity keep less than it does now, and count it.
+
+        Putting back an entity's old tier, or removing a rule, can hand the
+        entity to a shorter rule set since (an integration rule of one day,
+        say): the next nightly run would then delete history no confirmed
+        change deleted. Those settings stay as they are now.
+        """
+        rules = self._c.group_rules
+        view = rules.settings()
+        kept = 0
+        retention: dict[str, list[Any]] = {}
+        for entity_id, (old, new) in _pairs(back.get("retention")).items():
+            candidate = view.with_entities({entity_id: old}, {})
+            if await rules.async_shortened(candidate, {entity_id}):
+                kept += 1
+                continue
+            view = candidate
+            retention[entity_id] = [old, new]
+        group_rules: dict[str, list[Any]] = {}
+        for key, (old, new) in _pairs(back.get("group_rules")).items():
+            candidate = view.with_rule(key, old)
+            if await rules.async_shortened(candidate, set(rules.members(key))):
+                kept += 1
+                continue
+            view = candidate
+            group_rules[key] = [old, new]
+        return {**back, "retention": retention, "group_rules": group_rules}, kept
+
+    def _apply_settings(self, back: dict[str, Any]) -> dict[str, Any]:
         """Put the settings back in memory, each only while it is still as the change left it.
 
         First in the Undo's tail and at a start after a cut: no step that may
@@ -336,31 +372,47 @@ class UndoService:
         settings. A choice made meanwhile (a second browser, an action) stays.
         """
         data = self._c.store.data
-        statistics_on = {e for e in back.get("statistics_on") or [] if isinstance(e, str)}
+        done: dict[str, Any] = {
+            "statistics_on": [],
+            "retention": {},
+            "include": [],
+            "group_rules": {},
+            "event_retention": {},
+            "statistics_limits": False,
+        }
+        statistics_on = _names(back.get("statistics_on"))
+        done["statistics_on"] = sorted(statistics_on & set(data.stats_off))
         data.stats_off = sorted(set(data.stats_off) - statistics_on)
         for entity_id, (old, new) in _pairs(back.get("retention")).items():
-            if isinstance(old, str) and self._c.tier_of(entity_id) == new:
+            if old in ALL_TIERS and self._c.tier_of(entity_id) == new:
                 self._c.set_tier(entity_id, old)
+                done["retention"][entity_id] = old
         excluded = back.get("excluded") or {}
         if isinstance(excluded, dict):
+            done["include"] = [e for e in data.excluded if excluded.get(e)]
             data.excluded = sorted(e for e in data.excluded if not excluded.get(e))
         for key, (old, new) in _pairs(back.get("group_rules")).items():
-            if data.group_rules.get(key) == new:
+            if (old is None or old in RETENTION_TIERS) and data.group_rules.get(key) == new:
                 if old is None:
                     data.group_rules.pop(key, None)
                 else:
                     data.group_rules[key] = old
+                done["group_rules"][key] = old
         for event_type, (old, new) in _pairs(back.get("event_retention")).items():
-            if data.event_retention.get(event_type) == new:
+            valid = old is None or (isinstance(old, int) and not isinstance(old, bool))
+            if valid and data.event_retention.get(event_type) == new:
                 if old is None:
                     data.event_retention.pop(event_type, None)
                 else:
                     data.event_retention[event_type] = old
-        if back.get("statistics_limits"):
+                done["event_retention"][event_type] = old
+        if back.get("statistics_limits") and data.stats_limits_applied is not None:
             # the limits stay set but wait for the next confirmed run again
             data.stats_limits_applied = None
+            done["statistics_limits"] = True
         self._c.store.schedule_save()
         self._c.invalidate_usage()
+        return done
 
     async def _async_revert_rest(
         self,
@@ -368,14 +420,17 @@ class UndoService:
         back: dict[str, Any],
         undo_id: str,
         result: dict[str, Any],
-    ) -> None:
-        """What the change switched off or set, and the undone mark (under the lock)."""
-        self._apply_settings(back)
+    ) -> dict[str, Any]:
+        """What the change switched off or set, and the undone mark (under the lock).
+
+        Returns the settings put back.
+        """
+        done = self._apply_settings(back)
         if preview["enable"]:
             await self._c.async_enable_dead(preview["enable"])
-        if back["statistics_on"]:
+        if done["statistics_on"]:
             # logged, and the package written (takes effect after a restart)
-            await self._c.async_statistics_on(back["statistics_on"])
+            await self._c.async_statistics_on(done["statistics_on"])
         await self._c.async_sync_package()
         entry = self.entry(undo_id)
         if entry is not None and not entry["details"].get("undone"):
@@ -392,6 +447,7 @@ class UndoService:
             # the space is taken again: the running total should say so
             data = self._c.store.data
             data.freed_total = max(data.freed_total - int(entry.get("freed_bytes") or 0), 0)
+        return done
 
     async def async_undo(self, undo_id: str) -> dict[str, Any]:
         """Bring the rows of a cleanup back and revert what it switched off."""
@@ -421,7 +477,9 @@ class UndoService:
             # what the tail puts back goes into the note first: a stop that
             # cuts the restore off leaves rows back but the change's settings
             # on, and the next start would delete the rows again
-            back = self.settings_back(self.entry(undo_id), float(preview.get("created") or 0))
+            back, _kept = await self.async_without_shortening(
+                self.settings_back(self.entry(undo_id), float(preview.get("created") or 0))
+            )
             await self._c.store.async_mark_running("undo", {"undo_id": undo_id, REVERTS_KEY: back})
             try:
                 if preview.get("moved"):
@@ -431,7 +489,9 @@ class UndoService:
                     raise HomeAssistantError("undo_unavailable")
             except Exception as err:
                 # rows committed before the failure stay: said in the activity
-                # (doing it again is safe, rows already back are skipped)
+                # (doing it again is safe, rows already back are skipped), and
+                # the settings that would delete them again go back too
+                self._apply_settings(back)
                 self._c.store.data.running = None
                 self._c.store.log(
                     "undo",
@@ -440,12 +500,18 @@ class UndoService:
                 )
                 await self._c.store.async_save()
                 raise
+            except BaseException:
+                # cut by a stop: the restore may still commit; a run waiting for
+                # the lock must not meet the change's settings (the note stays
+                # for the next start, putting them back twice changes nothing)
+                self._apply_settings(back)
+                raise
             finally:
                 self._c.set_busy(None)
             # still under the lock: a reload meanwhile would close the store and
             # lose these, and its start would clear the statistics put back
             try:
-                await self._async_revert_rest(preview, back, undo_id, result)
+                done = await self._async_revert_rest(preview, back, undo_id, result)
             except Exception as err:
                 # the rows are back and the settings that would delete them
                 # again too (first, in memory); doing it again finishes it
@@ -467,16 +533,9 @@ class UndoService:
         self._c.schedule_reanalysis()
         self._c.invalidate("breakdown")
         await self._c.async_refresh()
-        return {
-            **result,
-            "enabled": preview["enable"],
-            "statistics_on": preview["statistics_on"],
-            "retention": preview["retention"],
-            "include": preview["include"],
-            "statistics_limits": preview["statistics_limits"],
-            "group_rules": preview["group_rules"],
-            "event_retention": preview["event_retention"],
-        }
+        # what was put back, not what the preview offered: a choice made
+        # meanwhile stayed
+        return {**result, "enabled": preview["enable"], **done}
 
     async def async_settings_after_cut(self, back: dict[str, Any]) -> None:
         """At the start after an Undo a stop cut short: the change's settings back.

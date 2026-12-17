@@ -35,8 +35,8 @@
           "forecast_warning_days": "Days until the disk is full according to the growth trend.",
           "backup_rotation": "Delete local backup copies that fall outside the daily/weekly/monthly schedule: every night with the nightly maintenance (listed in the activity) and when you run a cleanup. The only copy of a backup stays while an off-device copy is required. Needs the nightly maintenance (or the action); without it the thinning only runs in a cleanup.",
           "require_offsite": "Keep a local copy unless the same backup exists on another location (NAS, cloud).",
-          "backup_before_delete": "When the rows that go cannot be saved for Undo (too many rows, too little space, or Targeted backup off), a backup of Home Assistant with the database is created and verified first. A backup with the database made in the last ten minutes is reused. When this is off, such a deletion stops and asks whether to go on without a copy.",
-          "targeted_backup": "Before a deletion in the database (history of deleted entities, statistics, dead entities, events, retention changes, rules per device, integration and event type, moved statistics) only the rows that go are saved, and the activity offers Undo for up to 14 days. If that is not possible (too many rows, too little space), the full backup is created instead, or the deletion stops when that is off. Deleting all history older than the retention at once (Home Assistant's own purge) has no Undo: while Home Assistant's nightly cleanup is on it saves nothing (that cleanup deletes those rows anyway), otherwise it needs the full backup. The nightly runs that keep rules in force have no Undo either.",
+          "backup_before_delete": "When “Targeted backup with undo instead of a full backup” is off, or cannot save the rows that go (too many rows, too little space), a backup of Home Assistant with the database is created and verified first. A backup with the database made in the last ten minutes is reused. When this option is off and that one is on, such a deletion stops instead (a cleanup asks whether to go on without a copy). With both off, nothing is saved before deleting: the preview says so, and the deletion runs once you confirm.",
+          "targeted_backup": "Before a deletion in the database (history of deleted entities, statistics, dead entities, events, retention changes, rules per device, integration and event type, moved statistics) only the rows that go are saved, and the activity offers Undo for up to 14 days. If that is not possible (too many rows, too little space), the full backup is created instead, or the deletion stops when “Back up before deleting from the database” is off. Deleting all history older than the retention at once (Home Assistant's own purge) has no Undo: while Home Assistant's nightly cleanup is on it saves nothing (that cleanup deletes those rows anyway), otherwise it needs the full backup. The nightly runs that keep rules in force have no Undo either.",
           "nightly_run": "Applies every night the retention (per entity, device, integration and event type) and the long-term statistics limits, and thins out local backups when that is switched on. Turn it off to run the action storage_manager.run_nightly from your own automation instead; without either, these only act when you change them.",
           "extra_folders": "Absolute paths of folders the folder explorer may also scan, for example a mounted drive. Read-only: nothing in them is changed or deleted. System folders such as /proc are not allowed."
         }
@@ -130,7 +130,7 @@
       }
     },
     "restart_required": {
-      "title": "Restart to apply recorder exclusions",
+      "title": "Restart to apply recorder changes",
       "fix_flow": {
         "step": {
           "init": {

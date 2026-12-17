@@ -194,6 +194,10 @@ def test_package_helpers_edge_cases(tmp_path: Path) -> None:
     broken.write_text("recorder: [unclosed")
     info = recorder_config.PackagesInfo(mode="include_dir_named", directory=tmp_path, file=broken)
     assert recorder_config.read_package(info) == {}
+    # edited by hand into a list (or a list under our name): read as empty, not a crash
+    for text in ("- a\n- b\n", "storage_manager:\n  - a\n"):
+        broken.write_text(text)
+        assert recorder_config.read_package(info) == {}
     summary = recorder_config.summarize_filters(
         {"include": ["not", "a", "dict"], "exclude": {"domains": ["sun"]}}
     )

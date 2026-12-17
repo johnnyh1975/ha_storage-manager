@@ -95,3 +95,29 @@ async def test_an_unreachable_database_is_a_short_answer(
         msg = await client.receive_json()
     assert not msg["success"]
     assert msg["error"]["message"] != "database_unavailable"
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_refusal_answers_with_a_short_key(hass: HomeAssistant, hass_ws_client) -> None:
+    """Another change running, or a reload closing this instance: a key the panel
+    says in its own language (before, the English text reached every language)."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    entry = await setup_entry(hass)
+    client = await hass_ws_client(hass)
+    coordinator = entry.runtime_data
+    for n, (error, key) in enumerate(
+        (
+            (HomeAssistantError("Another cleanup is running"), "busy"),
+            (
+                HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded"),
+                "not_loaded",
+            ),
+            (HomeAssistantError("undo_schema"), "undo_schema"),
+        ),
+        start=10,
+    ):
+        with patch.object(coordinator, "async_clean", AsyncMock(side_effect=error)):
+            await client.send_json({"id": n, "type": f"{DOMAIN}/clean", "targets": ["files"]})
+            msg = await client.receive_json()
+        assert msg["error"] == {"code": "storage_manager_error", "message": key}

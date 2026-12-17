@@ -797,7 +797,7 @@ async def test_a_nightly_run_that_finished_is_not_called_interrupted(hass: HomeA
     assert summary["backups_bytes"] == 3
 
 
-@pytest.mark.parametrize("step", ["statistics", "events", "backups"])
+@pytest.mark.parametrize("step", ["retention", "statistics", "events", "backups"])
 async def test_each_nightly_step_stopped_by_the_unload_marks_the_run(
     hass: HomeAssistant, step: str
 ) -> None:
@@ -807,6 +807,7 @@ async def test_each_nightly_step_stopped_by_the_unload_marks_the_run(
     coordinator = entry.runtime_data
     stopped = HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
     steps = {
+        "retention": (coordinator, "async_run_retention"),
         "statistics": (coordinator, "async_run_statistics_age"),
         "events": (coordinator.event_retention, "async_run"),
         "backups": (coordinator.thinning, "async_run"),
@@ -822,9 +823,6 @@ async def test_each_nightly_step_stopped_by_the_unload_marks_the_run(
         return found.values()
 
     with contextlib.ExitStack() as stack:
-        stack.enter_context(
-            patch.object(coordinator, "async_run_retention", AsyncMock(return_value=0))
-        )
         for mock in mocks(stopped):
             stack.enter_context(mock)
         summary = await coordinator.async_nightly("schedule")
@@ -834,9 +832,6 @@ async def test_each_nightly_step_stopped_by_the_unload_marks_the_run(
     coordinator.lock.closing = True
     try:
         with contextlib.ExitStack() as stack:
-            stack.enter_context(
-                patch.object(coordinator, "async_run_retention", AsyncMock(return_value=0))
-            )
             for mock in mocks(RuntimeError("broken")):
                 stack.enter_context(mock)
             summary = await coordinator.async_nightly("schedule")

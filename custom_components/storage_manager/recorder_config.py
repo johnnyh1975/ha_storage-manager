@@ -199,8 +199,10 @@ def read_package(info: PackagesInfo) -> dict[str, Any]:
         data = yaml.safe_load(info.file.read_text(encoding="utf-8")) or {}
     except OSError, yaml.YAMLError:
         return {}
-    if PACKAGE_NAME in data:
+    if isinstance(data, dict) and PACKAGE_NAME in data:
         data = data[PACKAGE_NAME] or {}
+    if not isinstance(data, dict):
+        return {}  # edited by hand into something else: nothing of ours to read
     recorder = data.get("recorder") or {}
     block = dict(recorder) if isinstance(recorder, dict) else {}
     templates = data.get("template")

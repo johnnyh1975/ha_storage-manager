@@ -211,3 +211,26 @@ async def test_a_deletion_that_fails_keeps_its_undo(hass: HomeAssistant) -> None
     assert log["action"] == "event_retention"
     assert log["details"]["failed"] == "x"
     assert log["details"]["undo"]["id"] in coordinator.store.data.undo_meta
+
+
+async def test_probe_a_rule_set_while_undo_restores_stays(hass: HomeAssistant) -> None:
+    """Someone sets another retention for the event type while the rows come back: Undo keeps it."""
+    from custom_components.storage_manager import undo_service as undo_service_mod
+    from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
+
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    await _fire(hass)
+    with patch.object(coordinator, "schedule_reanalysis"):
+        res = await coordinator.async_set_event_retention("noisy_event", 3)
+    real = async_run_on_recorder
+
+    async def meanwhile(*args, **kwargs):
+        coordinator.store.data.event_retention["noisy_event"] = 30
+        return await real(*args, **kwargs)
+
+    with (
+        patch.object(undo_service_mod, "async_run_on_recorder", meanwhile),
+        patch.object(coordinator, "schedule_reanalysis"),
+    ):
+        await coordinator.async_undo(res["undo"]["id"])
+    assert coordinator.store.data.event_retention == {"noisy_event": 30}

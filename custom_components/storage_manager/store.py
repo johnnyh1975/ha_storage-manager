@@ -436,7 +436,8 @@ class ManagerStore:
             return None
         self.data.running = None
         # what an Undo would put back is for the start, not the activity
-        details = {k: v for k, v in (running.get("details") or {}).items() if k != "reverts"}
+        raw = running.get("details")
+        details = {k: v for k, v in raw.items() if k != "reverts"} if isinstance(raw, dict) else {}
         self.log(
             "interrupted",
             0,

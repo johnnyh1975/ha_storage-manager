@@ -38,6 +38,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from . import advisor, database, files, include_assistant
 from .const import ALL_TIERS, DOMAIN, RETENTION_TIERS, SIGNAL_UPDATED
 from .coordinator import StorageCoordinator
+from .errors import KNOWN
 from .health import ATTESTATIONS
 from .repack import REPACK_METHODS
 from .store import REQUEST_ID
@@ -96,6 +97,15 @@ def _coordinator(hass: HomeAssistant) -> StorageCoordinator:
     return cast(StorageCoordinator, entries[0].runtime_data)
 
 
+def _short(err: HomeAssistantError) -> str:
+    """The panel's key for errors it says in its own language, else the message."""
+    if err.translation_key == "not_loaded":
+        return "not_loaded"  # a reload is closing this instance
+    if KNOWN.get(str(err)) == "busy":
+        return "busy"
+    return str(err)
+
+
 def _wrap(
     func: Command,
 ) -> Callable[[HomeAssistant, ActiveConnection, Msg], Awaitable[None]]:
@@ -107,7 +117,7 @@ def _wrap(
         try:
             result = await func(hass, _coordinator(hass), msg)
         except HomeAssistantError as err:
-            connection.send_error(msg["id"], "storage_manager_error", str(err))
+            connection.send_error(msg["id"], "storage_manager_error", _short(err))
             return
         except RuntimeError as err:
             # the recorder before its first connection (a database server

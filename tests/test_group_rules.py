@@ -497,3 +497,150 @@ async def test_the_hourly_run_reads_no_usage_without_a_last_hour_rule(hass: Home
     with patch.object(coordinator, "async_usage", AsyncMock(return_value={})) as usage:
         await coordinator.async_run_retention(include_drop=True, include_daily=False)
     usage.assert_not_awaited()
+
+
+async def test_probe_a_rule_set_while_undo_restores_stays(hass: HomeAssistant) -> None:
+    """Someone sets another rule for the device while the rows come back: Undo keeps it."""
+    from custom_components.storage_manager import undo_service as undo_service_mod
+    from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
+
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    await _record(hass, home["power"], home["energy"])
+    await coordinator.async_run_analysis()
+    key = f"device:{home['device']}"
+    res = await coordinator.async_group_rule(key, "drop")
+    await async_wait_recording_done(hass)
+    real = async_run_on_recorder
+
+    async def meanwhile(*args, **kwargs):
+        coordinator.store.data.group_rules[key] = "7"
+        return await real(*args, **kwargs)
+
+    with (
+        patch.object(undo_service_mod, "async_run_on_recorder", meanwhile),
+        patch.object(coordinator, "schedule_reanalysis"),
+    ):
+        await coordinator.async_undo(res["undo"]["id"])
+    assert coordinator.store.data.group_rules == {key: "7"}
+
+
+def _undo_preview() -> dict[str, Any]:
+    """An Undo whose rows are already back: only its settings count here."""
+    return {
+        "schema_ok": True,
+        "free": 1,
+        "need": 0,
+        "moved": None,
+        "enable": [],
+        "created": 0,
+        "statistics_on": [],
+        "retention": {},
+        "include": [],
+        "statistics_limits": False,
+        "group_rules": {},
+        "event_retention": {},
+    }
+
+
+async def _purged_keep(coordinator, entity_id: str) -> list[int]:
+    """Keep days the next nightly run purges ``entity_id`` to."""
+    calls: list[int] = []
+
+    async def capture(hass, ids, keep_days):
+        if entity_id in ids:
+            calls.append(keep_days)
+        return 0
+
+    with patch.object(database_mod, "async_purge_entities", capture):
+        await coordinator.async_run_retention(include_drop=True, include_daily=True)
+    return calls
+
+
+async def _undo_settings_only(coordinator, undo_id: str) -> None:
+    from custom_components.storage_manager import undo_service as undo_service_mod
+
+    with (
+        patch.object(coordinator.undo, "async_preview", AsyncMock(return_value=_undo_preview())),
+        patch.object(undo_service_mod, "async_run_on_recorder", AsyncMock(return_value=True)),
+        patch.object(coordinator, "schedule_reanalysis"),
+    ):
+        await coordinator.async_undo(undo_id)
+
+
+async def test_undo_keeps_an_own_tier_a_shorter_rule_would_replace(hass: HomeAssistant) -> None:
+    """An entity's own 7 days (undoable), then a 1-day rule for its integration
+    (its own tier wins). Undoing the 7 days would hand it to the rule and the
+    nightly run would delete history nobody chose: its own tier stays."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    x = home["loose"]
+    await _record(hass, x, home["power"])
+    await coordinator.async_run_analysis()
+    with (
+        patch.object(
+            coordinator.undo,
+            "async_protect",
+            AsyncMock(return_value={"id": "abc1", "rows": {"states": 3}}),
+        ),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
+    ):
+        await coordinator.async_apply_recorder_changes(retention={x: "7"})
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        assert (await coordinator.async_group_rule("integration:plug", "1"))["blocked"] is None
+    assert await _purged_keep(coordinator, x) == [7]
+    entry = coordinator.undo.entry("abc1")
+    _back, kept = await coordinator.undo.async_without_shortening(
+        coordinator.undo.settings_back(entry, 0)
+    )
+    assert kept == 1, "the dialog says one setting stays"
+    await _undo_settings_only(coordinator, "abc1")
+    assert coordinator.tier_of(x) == "7"
+    assert await _purged_keep(coordinator, x) == [7]
+
+
+async def test_undo_keeps_a_device_rule_a_shorter_integration_rule_would_replace(
+    hass: HomeAssistant,
+) -> None:
+    """A 3-day device rule (undoable), then a 1-day rule for its integration.
+    Undoing the device rule would drop its entities to one day: it stays."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    await _record(hass, home["power"], home["energy"], home["loose"])
+    await coordinator.async_run_analysis()
+    key = f"device:{home['device']}"
+    with (
+        patch.object(
+            coordinator.undo,
+            "async_protect",
+            AsyncMock(return_value={"id": "abc2", "rows": {"states": 3}}),
+        ),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
+    ):
+        assert (await coordinator.async_group_rule(key, "3"))["blocked"] is None
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.async_group_rule("integration:plug", "1")
+    assert await _purged_keep(coordinator, home["power"]) == [3]
+    await _undo_settings_only(coordinator, "abc2")
+    assert coordinator.store.data.group_rules.get(key) == "3"
+    assert await _purged_keep(coordinator, home["power"]) == [3]
+
+
+async def test_undo_still_puts_back_what_lengthens(hass: HomeAssistant) -> None:
+    """Without a shorter rule meanwhile, the own tier goes back as before."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    x = home["loose"]
+    await _record(hass, x)
+    await coordinator.async_run_analysis()
+    with (
+        patch.object(
+            coordinator.undo,
+            "async_protect",
+            AsyncMock(return_value={"id": "abc3", "rows": {"states": 3}}),
+        ),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
+    ):
+        await coordinator.async_apply_recorder_changes(retention={x: "1"})
+    await _undo_settings_only(coordinator, "abc3")
+    assert coordinator.tier_of(x) == "default"
