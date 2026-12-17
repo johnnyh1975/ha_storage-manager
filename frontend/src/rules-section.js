@@ -365,7 +365,7 @@ export const RulesSection = (Base) =>
       const value = this._effective(row);
       const shown = value === "default" && row.group && !row.group.protected ? row.group.tier : value;
       lines.push({ strong: true, text: t("why_applies", { tier: this._tierLabel(shown) }) });
-      if (this._draft.has(row.entity_id)) lines.push({ text: t("why_draft", { tier: this._tierLabel(this._original(row)) }) });
+      if (this._draft.has(row.entity_id)) lines.push({ text: t("why_draft", { tier: this._beforeLabel(row, this._original(row)) }) });
       if (row.excluded_by_yaml) lines.push({ text: t("why_yaml") });
       else if (row.excluded || row.tier !== "default") lines.push({ text: t("why_own") });
       else if (row.group) {

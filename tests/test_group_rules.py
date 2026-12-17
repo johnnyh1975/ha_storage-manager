@@ -1329,3 +1329,17 @@ async def test_leftover_exclusions_go_with_the_nightly_run_and_a_rule_removed_me
     with patch.object(coordinator, "async_usage", removed_meanwhile):
         assert await coordinator.group_rules.async_refresh_excluded() is True
     assert coordinator.store.data.rule_excluded == []
+
+
+async def test_a_failed_package_write_after_a_device_removal_is_logged(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The next start or nightly run writes the file; the failure is said, not lost."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    coordinator.store.data.group_rules = {f"device:{home['device']}": TIER_EXCLUDED}
+    coordinator.store.data.rule_excluded = [home["power"]]
+    with patch.object(coordinator, "async_sync_package", AsyncMock(side_effect=OSError("disk"))):
+        dr.async_get(hass).async_remove_device(home["device"])
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert "Package file not rewritten after a device was removed" in caplog.text

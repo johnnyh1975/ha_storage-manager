@@ -888,3 +888,40 @@ def test_dont_record_leaves_what_a_custom_card_names() -> None:
     assert protects(used, TIER_EXCLUDED)
     assert not protects(used, "1")
     assert not protects(EntityUsage(), TIER_EXCLUDED)
+
+
+def test_custom_history_cards_name_their_entities_where_they_keep_them() -> None:
+    """ApexCharts lists them under series, history-explorer under graphs; a custom tile feature too."""
+    config = {
+        "views": [
+            {
+                "cards": [
+                    {
+                        "type": "custom:apexcharts-card",
+                        "graph_span": "2d",
+                        "series": [{"entity": "sensor.apex"}],
+                    },
+                    {
+                        "type": "custom:history-explorer-card",
+                        "graphs": [{"type": "line", "entities": [{"entity": "sensor.hexp"}]}],
+                    },
+                    {
+                        "type": "tile",
+                        "entity": "sensor.featured",
+                        "features": [{"type": "custom:fancy-graph"}],
+                    },
+                ]
+            }
+        ]
+    }
+    needs = usage.dashboard_requirements(config, "Home")
+    assert needs["sensor.apex"]["days"] == 2
+    assert needs["sensor.hexp"]["days"] == 1
+    assert usage.dashboard_custom(config) == {"sensor.featured"}
+
+
+def test_a_span_that_is_no_number_falls_back_to_the_default() -> None:
+    """A YAML .nan or .inf in hours_to_show is no span; the card's default applies."""
+    assert usage.span_hours(float("nan"), 24) == 24
+    assert usage.span_hours(float("inf"), 24) == 24
+    assert usage.span_hours(48, 24) == 48

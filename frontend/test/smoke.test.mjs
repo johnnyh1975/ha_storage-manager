@@ -2229,6 +2229,29 @@ describe("2.0: Rules", () => {
     }
   });
 
+  test("a change in the Why box names what the rule kept so far", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      const id = await page.evaluate(() => {
+        const el = document.querySelector("storage-manager-panel");
+        const r = el._entities.rows.find((x) => !x.orphan && x.tier === "default" && !x.excluded && !x.excluded_by_yaml);
+        r.group = { tier: "3", rule: "integration:template", protected: false, unknown: false };
+        r.rule = "integration:template";
+        el.requestUpdate();
+        return r.entity_id;
+      });
+      await panel.locator("#sec-why input[type=search]").fill(id);
+      await panel.locator("#sec-why .why-change select").selectOption("standard");
+      assert.match(await panel.locator("#sec-why ol.why-lines").textContent(), /Changed in the draft; before: As the integration: 3 days/);
+      await panel.locator(".draftbar button.primary").click();
+      assert.match(await panel.locator(".dialog").textContent(), /As the integration: 3 days → Standard/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("kinds of sensor and the include list are folded below; the inbox link opens the kinds", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
@@ -2378,7 +2401,7 @@ describe("2.0: rules per device and integration", () => {
       assert.match(await dialog.textContent(), /deleted right away: about 2\.38 MB/);
       // what these entities hold for good, before and after: two bars with a label
       const fc = dialog.locator(".rule-fc-bars");
-      assert.match(await fc.getAttribute("aria-label"), /For good: so far 5\.72 MB, after 1\.72 MB/);
+      assert.match(await fc.getAttribute("aria-label"), /In the long run: so far 5\.72 MB, after 1\.72 MB/);
       assert.equal(await fc.locator(".bar").count(), 2);
       assert.ok((await dialog.locator("li").count()) >= 2, "safety steps listed");
       const preview = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/group_rule")).pop());

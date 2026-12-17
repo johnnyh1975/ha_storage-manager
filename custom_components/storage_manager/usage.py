@@ -201,7 +201,8 @@ def span_hours(value: Any, default: float) -> float:
     if value is None:
         return default
     if isinstance(value, int | float):
-        return float(value)
+        # a YAML .nan or .inf is no span: the card's default instead
+        return float(value) if math.isfinite(value) else default
     match = SPAN_RE.match(str(value))
     if not match:
         return default
@@ -249,11 +250,14 @@ def dashboard_requirements(config: dict[str, Any], title: str) -> dict[str, dict
             fspec = HISTORY_FEATURES.get(str(feature.get("type")))
             if fspec is not None:
                 found.append((str(feature["type"]), span_hours(feature.get(fspec[0]), fspec[1])))
+        # every entity id in the card: custom cards nest them (ApexCharts "series",
+        # history-explorer "graphs"); a few more is the safe side
+        names = sorted({*_card_entities(card), *_entity_refs(card)}) if found else []
         for kind, hours in found:
             if hours <= 0:
                 continue
             days = max(1, math.ceil(hours / 24))
-            for entity_id in _card_entities(card):
+            for entity_id in names:
                 current = result.get(entity_id)
                 if current is None or days > current["days"]:
                     result[entity_id] = {"dashboard": title, "card": kind, "days": days}
@@ -268,7 +272,12 @@ def dashboard_custom(config: dict[str, Any]) -> set[str]:
     found: set[str] = set()
     for card in walk_cards(config):
         kind = str(card["type"])
-        if kind.startswith("custom:") and kind not in HISTORY_CARDS:
+        features = card.get("features")
+        custom_feature = isinstance(features, list) and any(
+            isinstance(f, dict) and str(f.get("type", "")).startswith("custom:") for f in features
+        )
+        if (kind.startswith("custom:") and kind not in HISTORY_CARDS) or custom_feature:
+            # a custom feature draws for its card's entity
             found.update(_entity_refs(card))
     return found
 
