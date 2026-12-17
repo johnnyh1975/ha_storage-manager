@@ -11,6 +11,7 @@
 
 ### Rules
 - **The panel names the rules that do not apply.** The *Why does this retention apply?* box lists the rules of the device or integration that an entity's own setting (or its device's rule) overrides, and says when an own setting came from the automatic rule for its kind of sensor.
+- **A rule shows what it saves for good.** The dialog for a rule per device or integration shows, as two bars, how much history its entities hold in the database for good so far and after the change (from their rows per day; statistics and events not counted).
 
 ### Documentation
 - A ready storage card for your dashboard, made of Home Assistant's own cards (README, *Sensors, actions and automations*).

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import undo
@@ -320,6 +321,45 @@ class GroupRules:
                 out.setdefault(new, []).append(entity_id)
         return out
 
+    async def _forecast(self, key: str, after: Settings) -> dict[str, int] | None:
+        """State history the rule's members hold for good, without and with the change.
+
+        Per member: bytes per row x rows per day x the days it keeps (the
+        effective retention: excluded keeps nothing, then its own tier, then
+        an enforced rule, else the recorder's standard). Steady state at
+        today's rate of writing; statistics and events are not included.
+        None before the first analysis.
+        """
+        entities = (self._c.store.data.analysis or {}).get("entities") or {}
+        if not entities:
+            return None
+        standard = float(get_instance(self._c.hass).keep_days)
+        before = self.settings()
+        rules_before = await self.async_enforced(before)
+        rules_after = await self.async_enforced(after)
+
+        def window(view: Settings, rules: dict[str, str], entity_id: str) -> float:
+            if entity_id in view.excluded:
+                return 0.0
+            tier = view.retention.get(entity_id) or rules.get(entity_id)
+            if tier is None:
+                return standard
+            # "last hour only" keeps one hour; no tier keeps more than the standard
+            return min(RETENTION_TIERS[tier] or 1 / 24, standard)
+
+        total_before = total_after = now = 0.0
+        for entity_id in self.members(key):
+            info = entities.get(entity_id) or {}
+            rows = int(info.get("rows") or 0)
+            size = int(info.get("est_state_bytes", info.get("est_bytes", 0)) or 0)
+            if not rows or not size:
+                continue
+            per_day_bytes = size / rows * int(info.get("rows_24h") or 0)
+            now += size
+            total_before += per_day_bytes * window(before, rules_before, entity_id)
+            total_after += per_day_bytes * window(after, rules_after, entity_id)
+        return {"now": int(now), "before": int(total_before), "after": int(total_after)}
+
     def _reached(self, key: str, tier: str | None) -> tuple[list[str], list[str]]:
         """Members a rule would govern, and those with something more exact."""
         data = self._c.store.data
@@ -360,6 +400,7 @@ class GroupRules:
         return {
             "key": key,
             "tier": tier,
+            "forecast": await self._forecast(key, self.settings().with_rule(key, tier)),
             "entities": len(cut),
             "deletes": sum(len(v) for v in by_tier.values()),
             "own": own,

@@ -18,6 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.recorder import get_instance
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
@@ -958,3 +959,38 @@ async def test_a_notice_time_from_a_clock_that_ran_ahead_counts_afresh(
     coordinator.store.data.group_rules = {f"device:{home['device']}": "3"}
     await _due(coordinator)
     assert coordinator.store.data.rule_watch["pending"][home["power"]] <= now + 60
+
+
+async def test_the_preview_forecasts_what_the_members_hold_for_good(
+    hass: HomeAssistant,
+) -> None:
+    """Bytes per row x rows per day x the days kept, without and with the change."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    device = f"device:{home['device']}"
+    coordinator.store.data.analysis = None
+    assert (await coordinator.group_rules.async_preview(device, "3"))["forecast"] is None
+    info = {"rows": 100, "rows_24h": 10, "est_state_bytes": 1000}  # 100 bytes a day
+    coordinator.store.data.analysis = {
+        "generated_at": 1,
+        "entities": {home["power"]: dict(info), home["energy"]: dict(info), "sensor.x": {}},
+    }
+    standard = 10  # the recorder's default purge_keep_days
+    fc = (await coordinator.group_rules.async_preview(device, "3"))["forecast"]
+    assert fc == {"now": 2000, "before": 2 * 100 * standard, "after": 2 * 100 * 3}
+    # "last hour only" keeps an hour; an own exclusion keeps nothing either way
+    coordinator.store.data.excluded = [home["energy"]]
+    fc = (await coordinator.group_rules.async_preview(device, "drop"))["forecast"]
+    assert fc == {"now": 2000, "before": 100 * standard, "after": int(100 / 24)}
+    # removing a rule: the members go back to the standard
+    coordinator.store.data.excluded = []
+    coordinator.store.data.group_rules = {device: "1"}
+    fc = (await coordinator.group_rules.async_preview(device, None))["forecast"]
+    assert fc == {"now": 2000, "before": 2 * 100 * 1, "after": 2 * 100 * standard}
+    # a tier never keeps more than the standard
+    coordinator.store.data.group_rules = {}
+    recorder = get_instance(hass)
+    with patch.object(recorder, "keep_days", 5):
+        fc = (await coordinator.group_rules.async_preview(device, "7"))["forecast"]
+    assert fc == {"now": 2000, "before": 2 * 100 * 5, "after": 2 * 100 * 5}

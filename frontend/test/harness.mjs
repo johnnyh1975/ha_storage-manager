@@ -519,7 +519,8 @@ window.hass = {
       const before = ent.group_rules?.[msg.key];
       const cut = members.length - own.length - prot.length;
       const shorter = !!msg.tier && cut > 0 && (before === undefined || days[msg.tier] < days[before]);
-      const preview = { key: msg.key, tier: msg.tier ?? null, entities: cut, deletes: shorter ? cut : 0, own, protected: prot, bytes: shorter ? 2500000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
+      const forecast = msg.tier ? { now: 9000000, before: 6000000, after: days[msg.tier] === undefined ? 6000000 : 1800000 } : { now: 2000000, before: 1800000, after: 6000000 };
+      const preview = { key: msg.key, tier: msg.tier ?? null, forecast, entities: cut, deletes: shorter ? cut : 0, own, protected: prot, bytes: shorter ? 2500000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
       if (msg.dry_run) return preview;
       if (window.__blockRules) return { ...preview, blocked: { reason: "corrupt", detail: "" }, rules: ent.group_rules };
       ent.group_rules = { ...(ent.group_rules || {}) };

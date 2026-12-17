@@ -237,6 +237,7 @@ export const RulesSection = (Base) =>
         body: html`${tier
             ? html`<p>${t("group_rule_reaches", { n: n(p.entities), tier: this._tierLabel(tier) })}</p>`
             : html`<p>${t("group_rule_remove_body")}</p>`}
+          ${this._ruleForecast(p.forecast)}
           ${p.own.length ? html`<p class="small">${t("group_rule_own", { n: n(p.own.length) })}</p>` : nothing}
           ${p.protected.length ? html`<p class="small">${t("group_rule_protected", { n: n(p.protected.length) })}</p>` : nothing}
           ${p.waiting?.length ? html`<p class="small">${t("group_rule_waiting", { n: n(p.waiting.length) })}</p>` : nothing}
@@ -252,6 +253,24 @@ export const RulesSection = (Base) =>
         // only what this preview listed goes right away
         action: () => this._saveRule("group_rule", { key, tier, expect: Object.values(p.by_tier || {}).flat() }, tier),
       };
+    }
+
+    /** What the rule's members hold for good, before and after: two bars. */
+    _ruleForecast(fc) {
+      if (!fc || fc.before === fc.after) return nothing;
+      const t = this.t;
+      const max = Math.max(fc.before, fc.after, 1);
+      const b = (v) => bytes(v, this.lang);
+      const row = (label, value, cls) => html`<span>${label}</span>
+        <div class="bar"><div class=${cls} style="width:${Math.max((value / max) * 100, value ? 1 : 0)}%"></div></div>
+        <span class="num">${b(value)}</span>`;
+      return html`<div class="rule-fc">
+        <div class="small">${t("rule_fc_title")}</div>
+        <div class="rule-fc-bars" role="img" aria-label=${t("rule_fc_label", { before: b(fc.before), after: b(fc.after) })}>
+          ${row(t("rule_fc_before"), fc.before, "was")}${row(t("rule_fc_after"), fc.after, "will")}
+        </div>
+        <div class="small muted">${t("rule_fc_hint")}</div>
+      </div>`;
     }
 
     /** Save a rule; a stopped safety chain leaves it unset and says why. */

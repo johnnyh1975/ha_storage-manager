@@ -2371,6 +2371,10 @@ describe("2.0: rules per device and integration", () => {
       assert.match(await dialog.textContent(), /Entities affected: \d+\. Their history is cut to “3 days”/);
       // it deletes right away: the amount and the safety steps are shown first
       assert.match(await dialog.textContent(), /deleted right away: about 2\.38 MB/);
+      // what these entities hold for good, before and after: two bars with a label
+      const fc = dialog.locator(".rule-fc-bars");
+      assert.match(await fc.getAttribute("aria-label"), /For good: so far 5\.72 MB, after 1\.72 MB/);
+      assert.equal(await fc.locator(".bar").count(), 2);
       assert.ok((await dialog.locator("li").count()) >= 2, "safety steps listed");
       const preview = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/group_rule")).pop());
       assert.equal(preview.dry_run, true);

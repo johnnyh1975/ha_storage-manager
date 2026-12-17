@@ -762,6 +762,12 @@ export const styles = css`
     margin-top: 6px;
   }
   .bar > div { height: 100%; }
+  .rule-fc { margin: 8px 0 12px; }
+  .rule-fc-bars { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; margin: 6px 0 4px; }
+  .rule-fc-bars .bar { margin-top: 0; height: 10px; border-radius: 5px; }
+  .rule-fc-bars .bar .was { background: var(--secondary-text-color, #727272); }
+  .rule-fc-bars .bar .will { background: var(--sm-c1); }
+  .rule-fc-bars .num { font-variant-numeric: tabular-nums; text-align: right; }
   .center { text-align: center; padding: 48px 16px; }
   .spinner {
     width: 28px;
