@@ -85,6 +85,8 @@ async def test_analysis_request_joins_a_running_one(hass: HomeAssistant) -> None
     got an error, and tests failed now and then.
     """
     entry = await setup_entry(hass)
+    # the start's own analysis (late with --background-delay) is over first
+    await hass.async_block_till_done(wait_background_tasks=True)
     coordinator = entry.runtime_data
     gate = _GatedAnalysis()
     with patch.object(database_mod, "async_analyze", gate):

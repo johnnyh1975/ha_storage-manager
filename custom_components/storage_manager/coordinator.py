@@ -476,6 +476,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def reopen_changes(self) -> None:
         """The unload failed: this instance stays and may change the database again."""
         self._lock.reopen()
+        self.store.reopen()
         self.folders.reopen()
 
     async def async_shutdown(self) -> None:

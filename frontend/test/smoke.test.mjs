@@ -539,6 +539,13 @@ for (const lang of ["en", "de"]) {
           assert.equal(await panel.locator('.live[role="status"]').count(), 1, "the live region is always there");
           const sent = await page.evaluate(() => window.__calls.map((c) => c.type));
           assert.ok(!sent.includes("storage_manager/apply"), "nothing applied without confirmation");
+          // confirmed: only what the dialog named may be purged at once
+          await panel.locator(".draftbar button.primary").click();
+          await panel.locator(".dialog").waitFor();
+          await panel.locator(".dialog .actions .btn.danger, .dialog .actions .btn.primary").last().click();
+          await page.waitForTimeout(300);
+          const apply = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/apply").pop());
+          assert.deepEqual(apply?.expect, ["sensor.weather_forecast_blob"], "the apply carries the named entities");
           assert.deepEqual(errors, []);
         } finally {
           await close();

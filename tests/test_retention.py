@@ -365,7 +365,9 @@ async def test_an_entity_both_excluded_and_tiered_is_saved_whole(hass: HomeAssis
     assert len(await _query(hass, Q_STATES, "sensor.both")) == 3
 
 
-async def test_apply_purges_only_what_the_preview_named(hass: HomeAssistant) -> None:
+async def test_apply_purges_only_what_the_preview_named(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
     """An entity whose protection changed between preview and yes is not purged at
     once; its tier is saved and the nightly run follows."""
     entry = await setup_entry(hass)
@@ -382,3 +384,22 @@ async def test_apply_purges_only_what_the_preview_named(hass: HomeAssistant) -> 
     purged = {e for call in purge.await_args_list for e in call.args[1]}
     assert purged == {"sensor.p"}
     assert coordinator.retention.tier_of("sensor.q") == "drop"
+
+    # the same through the panel's command: "expect" reaches the coordinator
+    client = await hass_ws_client(hass)
+    for value in ("3", "4"):
+        hass.states.async_set("sensor.r", value)
+        hass.states.async_set("sensor.s", value)
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    with patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge:
+        msg = await _ws(
+            client,
+            {
+                "type": f"{DOMAIN}/apply",
+                "retention": {"sensor.r": "drop", "sensor.s": "drop"},
+                "expect": ["sensor.r"],
+            },
+        )
+    assert msg["success"], msg
+    assert {e for call in purge.await_args_list for e in call.args[1]} == {"sensor.r"}

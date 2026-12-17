@@ -869,3 +869,23 @@ async def test_a_failing_start_sweep_is_logged(
     failing.assert_awaited()
     assert "Clearing switched-off statistics failed" in caplog.text
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_unload_closes_the_store(hass: HomeAssistant, hass_storage) -> None:
+    """After a reload, a late change of the old instance writes nothing over
+    what the new one saved (the Undo history of the new one stays)."""
+    from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
+
+    entry = await setup_entry(hass)
+    old = entry.runtime_data.store
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    new = store_mod.ManagerStore(hass)
+    await new.async_load()
+    new.data.retention = {"sensor.a": "1"}
+    await new.async_save()
+    old.log("cleanup", 5, {})
+    old.schedule_save()
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+    await hass.async_block_till_done()
+    assert hass_storage[STORAGE_KEY]["data"]["retention"] == {"sensor.a": "1"}
