@@ -224,9 +224,9 @@ The backup rotation in the options now also thins out local copies every night (
 | Rotate local backups | off | Thins out local backup copies every night with the nightly maintenance (needs that option on; listed in the activity; held while the database is damaged, and a backup made before a change of the last 14 days stays) and includes the rotation in the safe cleanup |
 | Keep daily / weekly / monthly | 7 / 4 / 6 | Rotation schedule for local copies |
 | Only delete if stored elsewhere | on | Never deletes the only copy of a backup |
-| Back up before deleting from the database | on | Creates and verifies a backup with the database first when the targeted backup is not possible; one made in the last 10 minutes is reused |
+| Back up before deleting from the database | on | Creates and verifies a backup with the database first when the targeted backup is off or not possible; one made in the last 10 minutes is reused. Off: such a deletion stops (a cleanup asks whether to go on without a copy); with the targeted backup off as well, nothing is saved before deleting |
 | Nightly maintenance at 04:37 | on | Applies the retention (per entity, device, integration and event type), the limits for long-term statistics and the backup thinning every night and fires `storage_manager_nightly_run`. Switch it off to start `storage_manager.run_nightly` from your own automation instead. With neither, retention tiers, rules and statistics limits act only once, when you set them, and the backups are thinned out only by a cleanup; *last hour only* still runs hourly |
-| Targeted backup with undo instead of a full backup | on | For deleted history, statistics, dead entities, events, retention changes applied at once and moved statistics, only the rows concerned are saved and can be brought back. Falls back to the full backup when that is not possible |
+| Targeted backup with undo instead of a full backup | on | For deleted history, statistics, dead entities, events, long-term statistics by age (the first run), retention changes applied at once, rules per device, integration and event type, and moved statistics, only the rows concerned are saved and can be brought back. Falls back to the full backup when that is not possible |
 | Update interval | 15 min | How often the disk is read; backups are read hourly and when one finishes |
 | Daily database analysis at | 3 | The hour of the analysis (always at :05); it also runs on demand |
 | More folders for the folder explorer | none | Absolute paths the folder explorer may also scan, for example a mounted drive. Read-only. `/`, `/proc`, `/sys`, `/dev`, `/run` and symbolic links are refused |
@@ -425,7 +425,7 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
   - the emergency path,
   - deleted backups and files.
 
-  Rows come back with their old times. While Home Assistant's nightly cleanup is on, history, events and 5-minute statistics older than the recorder's retention (10 days by default) go again with it the next night, so an Undo of history keeps only what the recorder still keeps; the Undo dialog says so. Long-term (hourly) statistics are not touched by that cleanup.
+  Rows come back with their old times. While Home Assistant's nightly cleanup is on, history, events and 5-minute statistics older than the recorder's retention (10 days by default) go again with it the next night, so an Undo of history keeps only what the recorder still keeps; the Undo dialog says so. Long-term (hourly) statistics are not touched by that cleanup. Storage Manager's own nightly run does the same for each entity's retention tier or rule as it is then: restored history older than that goes again, also for a tier the Undo left in place because putting it back would hand the entity to a shorter rule set since; set such an entity to *Standard, even against rules* first, or undo newer changes first, to keep its history. The Undo dialog counts the entities this concerns, and an Undo stays offered again while its file is kept.
 
   Every cleanup shows a preview first.
 
