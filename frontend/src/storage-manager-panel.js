@@ -414,6 +414,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     const cut = mine.find((entry) => entry.action === "interrupted");
     const err = new Error(done ? "lost_ran" : cut ? "lost_interrupted" : "lost_unknown");
     err.action = done ? done.action : cut?.details?.interrupted_action;
+    // it ran, but a safety step stopped it or a step failed: said as such
+    err.details = done?.details;
     return err;
   }
 
@@ -504,6 +506,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ${Object.keys(p.retention || {}).length ? html`<p>${t("undo_retention", { n: Object.keys(p.retention).length })}</p>` : nothing}
         ${(p.include || []).length ? html`<p>${t("undo_include", { n: p.include.length })}</p>` : nothing}
         ${p.statistics_limits ? html`<p>${t("undo_statistics_limits")}</p>` : nothing}
+        ${p.kept_shorter ? html`<p>${t("undo_kept_shorter", { n: number(p.kept_shorter, this.lang) })}</p>` : nothing}
         ${!p.moved && (p.rows?.states || p.rows?.events) && purge?.auto_purge !== false && purge?.purge_keep_days
           ? html`<p class="muted small">${t("undo_purge_note", { days: number(purge.purge_keep_days, this.lang) })}</p>`
           : nothing}
@@ -850,7 +853,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       if (this._dead) await this._loadDead();
       if (this._tab === "backups") await this._loadBackups();
     } catch (err) {
-      this._runEnd(null, this._errorText(err), err?.message);
+      this._runEnd(null, this._errorText(err), err?.message, err?.details);
       this._showToast(this._errorText(err));
     } finally {
       this._working = null;

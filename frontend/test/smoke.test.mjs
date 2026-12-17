@@ -280,7 +280,29 @@ describe("2.0: a cleanup whose answer is lost", () => {
       const marks = await card.locator("ol.run-steps li").evaluateAll((els) => els.map((e) => e.className));
       assert.ok(!marks.includes("not") && !marks.includes("stopped"), `nothing claimed as not run: ${marks}`);
       assert.ok(marks.includes("unknown"), `${marks}`);
-      assert.match(await card.locator("ol.run-steps").textContent(), /: see the activity/);
+      assert.match(await card.locator("ol.run-steps").textContent(), /\S: see the activity/, "no space before the colon");
+      await card.locator("button", { hasText: "Close" }).click();
+      // answered, but the activity shows a safety step stopped it: not "ran"
+      await page.evaluate(async () => {
+        window.__loseAnswer = "clean";
+        window.__lostDetails = { blocked: "no_space" };
+        await document.querySelector("storage-manager-panel")._clean(["orphans"], { entity_ids: ["sensor.x"] });
+      });
+      await card.waitFor();
+      assert.match(await card.locator("h2").textContent(), /Stopped before deleting/);
+      await card.locator("button", { hasText: "Close" }).click();
+      // refused before it began: nothing ran, said in the panel's own words
+      const toast = await page.evaluate(async () => {
+        window.__refuse = { clean: "busy" };
+        const p = document.querySelector("storage-manager-panel");
+        await p._clean(["orphans"], { entity_ids: ["sensor.x"] });
+        return p._toast || "";
+      });
+      await card.waitFor();
+      const refused = await card.locator("ol.run-steps li").evaluateAll((els) => els.map((e) => e.className));
+      assert.ok(refused.every((c) => c === "not"), `${refused}`);
+      assert.match(await card.textContent(), /Another change is running/);
+      assert.doesNotMatch(await card.textContent() + toast, /Another cleanup is running/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -303,6 +325,32 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
       };
       assert.match(await text({ states: 40, events: 0, statistics: 0 }), /older than the recorder's retention \(10 days\) go again/);
       assert.doesNotMatch(await text({ states: 0, events: 0, statistics: 12 }), /retention \(10 days\)/, "statistics are not purged by it");
+      // a setting that would hand entities to a shorter rule set since stays, and the dialog says so
+      await page.evaluate(() => { window.__fixtures.undo_preview.kept_shorter = 2; });
+      assert.match(await text({ states: 40, events: 0, statistics: 0 }), /Settings that stay as they are now: 2\./);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("probe: no note while Home Assistant's nightly cleanup is off, none for a moved statistic", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&keep365=1");
+    try {
+      const text = async (patch) => {
+        await page.evaluate((p) => { Object.assign(window.__fixtures.undo_preview, p); }, patch);
+        await page.evaluate(() => document.querySelector("storage-manager-panel")._previewUndo("u1"));
+        const dialog = panel.locator(".dialog");
+        await dialog.waitFor();
+        const found = await dialog.textContent();
+        await dialog.locator(".actions .btn:not(.primary)").click();
+        return found;
+      };
+      assert.doesNotMatch(await text({ rows: { states: 40, events: 0, statistics: 0 } }), /older than the recorder's retention/, "auto purge off");
+      await page.evaluate(() => { window.__fixtures.overview.data.recorder.effective_settings.auto_purge = true; });
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._loadOverview?.());
+      assert.match(await text({ rows: { states: 40, events: 0, statistics: 0 } }), /older than the recorder's retention \(365 days\)/);
+      assert.doesNotMatch(await text({ rows: { states: 40, events: 0, statistics: 0 }, moved: { statistic_id: "sensor.a", target: "sensor.b", mode: "add" } }), /older than the recorder's retention/, "moved");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -340,6 +388,7 @@ describe("a confirmation that asks for a number", () => {
       const dialog = panel.locator(".dialog");
       await dialog.waitFor();
       const hint = dialog.locator(".actions .typed-wait");
+      assert.equal(await hint.count(), 1, "the hint is there");
       assert.match(await hint.textContent(), /Type the number 120/);
       assert.ok(await hint.isVisible(), "beside the buttons, not below the fold");
       assert.equal(await dialog.locator(".actions .btn.primary").getAttribute("aria-describedby"), "typed-wait");

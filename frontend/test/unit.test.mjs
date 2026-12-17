@@ -171,12 +171,21 @@ test("hours follow the profile's 12 or 24 hours", () => {
   }
 });
 
+test("probe: statistics of disabled or excluded entities do not stay forever", async () => {
+  const t = translator({ language: "en" });
+  for (const key of ["unused_disabled_hint", "unused_excluded_hint"]) {
+    assert.doesNotMatch(t(key), /forever|for good|permanently/, key);
+  }
+});
+
 test("texts promise no statistics kept for good and no '(0 days)' for the last hour", async () => {
   for (const lang of ["de", "en", "es", "fr", "it", "nl", "pl", "pt"]) {
-    await loadLanguage(lang);
+    await loadLanguage({ language: lang });
     const t = translator({ language: lang });
+    const en = translator({ language: "en" });
     for (const key of ["impact_drop", "impact_excluded"]) {
       const text = t(key, { days: 0 });
+      if (lang !== "en") assert.notEqual(text, en(key, { days: 0 }), `${lang} loaded`);
       assert.doesNotMatch(text, /\b0\b/, `${lang} ${key}: ${text}`);
     }
   }

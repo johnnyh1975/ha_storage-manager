@@ -54,9 +54,9 @@ export const CleanupSection = (Base) =>
       if (i > this._run.reached) this._run = { ...this._run, reached: i };
     }
 
-    _runEnd(result, error, code) {
+    _runEnd(result, error, code, details) {
       if (!this._run) return;
-      if (error) this._run = { ...this._run, state: "failed", error, code };
+      if (error) this._run = { ...this._run, state: "failed", error, code, details };
       else if (result?.blocked) this._run = { ...this._run, state: "blocked", result };
       else this._run = { ...this._run, state: "done", result };
     }
@@ -74,12 +74,15 @@ export const CleanupSection = (Base) =>
       // a safety step stopped before the panel saw a step (a quick stop): the
       // first step not done; the backend deleted nothing from the database then
       const firstOpen = steps.find((s) => !outsideDone(s));
+      const refused = run.code === "busy" || run.code === "not_loaded";
       const stopAt = at >= 0 ? at : firstOpen ? RUN_STEPS.indexOf(firstOpen) : -1;
       const state = (s) => {
         const i = RUN_STEPS.indexOf(s);
         if (run.state === "done") return cut && s.key === "delete" ? "stopped" : "done";
         if (run.state === "running") return i < at ? "done" : i === at ? "now" : "wait";
         if (outsideDone(s)) return "done";
+        // refused before it began (another change runs, a reload): nothing ran
+        if (run.state === "failed" && refused) return "not";
         // failed (or the answer lost): where it got to is not known here, the
         // activity says it; no step is claimed as not run
         if (run.state === "failed") return i < at ? "done" : "unknown";
@@ -99,7 +102,9 @@ export const CleanupSection = (Base) =>
         ? (r?.freed > 0 ? t("done_freed", { bytes: bytes(r.freed, this.lang) }) : t("done"))
         : run.state === "blocked"
         ? t("run_blocked")
-        : run.code === "lost_ran"
+        : run.code === "lost_ran" && run.details?.blocked
+        ? t("run_blocked")
+        : run.code === "lost_ran" && !run.details?.failed
         ? t("run_lost_ran")
         : t("run_failed");
       return html`<section class="card run ${cut ? "blocked" : run.state}" aria-labelledby="run-title">
@@ -117,8 +122,7 @@ export const CleanupSection = (Base) =>
           ${steps.map((s) => {
             const st = state(s);
             return html`<li class=${st}><span class="mark" aria-hidden="true">${st === "done" ? "✓" : st === "now" ? "●" : st === "stopped" ? "✕" : st === "unknown" ? "?" : "○"}</span>
-              <span>${t(s.key === "safety" && unsaved ? "run_step_checks" : `run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}
-              <span class="sr-only">: ${t(`run_state_${st}`)}</span></span></li>`;
+              <span>${t(s.key === "safety" && unsaved ? "run_step_checks" : `run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}<span class="sr-only">: ${t(`run_state_${st}`)}</span></span></li>`;
           })}
         </ol>
         </div>

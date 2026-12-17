@@ -311,7 +311,13 @@ fixtures.entities.group_rules = fixtures.entities.group_rules || {};
 // a week of writes: busy days, a quiet night, one storm, hours still to come
 {
   const days = [];
-  const base = Date.UTC(2026, 11, 10) / 1000;
+  // with fresh: the week up to today, like the other figures (the tests keep the fixed week)
+  const today = new Date();
+  const base = params.get("fresh")
+    ? Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 6) / 1000
+    : Date.UTC(2026, 11, 10) / 1000;
+  const nowHour = params.get("fresh") ? today.getUTCHours() : 10;
+  const dayName = (d) => new Date((base + d * 86400) * 1000).toISOString().slice(0, 10);
   let total = 0;
   let peak = null;
   for (let d = 0; d < 7; d++) {
@@ -322,13 +328,13 @@ fixtures.entities.group_rules = fixtures.entities.group_rules || {};
       const start = base + d * 86400 + h * 3600;
       starts.push(start);
       spans.push(3600);
-      if (d === 6 && h > 10) { hours.push(null); continue; }
+      if (d === 6 && h > nowHour) { hours.push(null); continue; }
       const rows = (h >= 7 && h <= 22 ? 200 + ((h * 37) % 400) : 40) + (d === 2 && h === 14 ? 5000 : 0);
       hours.push(rows);
       total += rows;
-      if (!peak || rows > peak.rows) peak = { date: "2026-12-" + String(10 + d), hour: h, rows, start };
+      if (!peak || rows > peak.rows) peak = { date: dayName(d), hour: h, rows, start };
     }
-    days.push({ date: "2026-12-" + String(10 + d), hours, starts, spans });
+    days.push({ date: dayName(d), hours, starts, spans });
   }
   fixtures.write_heatmap = { days, total, peak, max: peak.rows, keep_days: 10 };
 }
@@ -451,6 +457,12 @@ window.hass = {
       window.__drop -= 1;
       throw LOST;
     }
+    // a command refused before it begins (another change runs, a reload): its short key
+    if (window.__refuse?.[type]) {
+      const message = window.__refuse[type];
+      delete window.__refuse[type];
+      throw { code: "storage_manager_error", message };
+    }
     // the overview fails (the database unreachable) the next __failOverview times
     if (type === "overview" && window.__failOverview > 0) {
       window.__failOverview -= 1;
@@ -467,7 +479,9 @@ window.hass = {
     if (window.__loseAnswer === type) {
       window.__loseAnswer = undefined;
       const action = { apply: "recorder_changes", clean: "cleanup", undo: "undo" }[type] || type;
-      fixtures.overview.history.unshift({ time: now(), action, freed_bytes: 0, details: {}, request_id: msg.request_id });
+      const details = window.__lostDetails || {};
+      window.__lostDetails = undefined;
+      fixtures.overview.history.unshift({ time: now(), action, freed_bytes: 0, details, request_id: msg.request_id });
       throw LOST;
     }
     // a restart cut the action short: the start logs it as interrupted
