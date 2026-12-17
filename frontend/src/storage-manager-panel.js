@@ -468,14 +468,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     }
   }
 
-  /** Undone, and Undo still offered: when, under the label (the cell keeps only the button). */
+  /** Undone: when, under the label (the cell keeps at most the button; on a phone it would crush the label). */
   _undoneLine(h) {
     const u = h.details?.undo;
     if (!h.details?.undone || !u || typeof u !== "object") return nothing;
-    const available = (this._history?.undo_available || this._overview?.undo_available || []).includes(u.id);
-    return available
-      ? html`<div class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</div>`
-      : nothing;
+    return html`<div class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</div>`;
   }
 
   _undoCell(h) {
@@ -483,12 +480,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     if (!u || typeof u !== "object") return nothing;
     // the date in the text itself: a title shows nothing on a phone or to a screen reader
     const available = (this._history?.undo_available || this._overview?.undo_available || []).includes(u.id);
-    const undone = h.details.undone
-      ? html`<span class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</span>`
-      : nothing;
-    // undone, but its file is still there: doing it again brings back what went
-    // again (the "brought back" line then goes under the label, _undoneLine)
-    if (h.details.undone && !available) return undone;
+    // undone: the "brought back" line goes under the label (_undoneLine); with
+    // its file still there, doing it again brings back what went again
+    if (h.details.undone && !available) return nothing;
     if (!available) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
     return html`<button class="btn" ?disabled=${!!this._working}
       aria-label=${this.t("action_for", { action: this.t("undo_button"), what: `${this._historyLabel(h)}, ${dateTime(h.time, this.lang)}` })}

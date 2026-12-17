@@ -351,6 +351,16 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
       await page.waitForTimeout(100);
       const width = await row.evaluate((el) => el.firstElementChild.getBoundingClientRect().width);
       assert.ok(width > 120, `the label column is ${width}px wide at 360px`);
+      // its file gone (every undone entry after 14 days): the same line, the label keeps its width
+      await page.evaluate((undoId) => {
+        const p = document.querySelector("storage-manager-panel");
+        p._history = { ...p._history, undo_available: (p._history?.undo_available || []).filter((x) => x !== undoId) };
+      }, id);
+      await page.waitForTimeout(100);
+      const expired = panel.locator(".list-row", { hasText: "brought back" }).first();
+      assert.equal(await expired.locator("button", { hasText: "Undo" }).count(), 0);
+      const narrow = await expired.evaluate((el) => el.firstElementChild.getBoundingClientRect().width);
+      assert.ok(narrow > 120, `the label column is ${narrow}px wide at 360px without the file`);
       assert.deepEqual(errors, []);
     } finally {
       await close();
