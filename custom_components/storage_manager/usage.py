@@ -99,8 +99,22 @@ DYNAMIC_RE = re.compile(
     r"floor_entities)\s*\(|\bstates\s*\|"
 )
 
-SPAN_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smhdw]?)\s*$")
-SPAN_HOURS = {"s": 1 / 3600, "m": 1 / 60, "h": 1, "d": 24, "w": 168, "": 1}
+# a time span as cards write it: "7d", "48h", "2weeks", "1y", history-explorer's
+# "6o" (months), ApexCharts' "12min"; several parts add up ("1d 12h")
+SPAN_PART_RE = re.compile(r"(\d+(?:\.\d+)?)\s*([a-z]*)")
+SPAN_HOURS = {
+    "": 1,
+    "s": 1 / 3600, "sec": 1 / 3600, "second": 1 / 3600, "seconds": 1 / 3600,
+    "m": 1 / 60, "min": 1 / 60, "mins": 1 / 60, "minute": 1 / 60, "minutes": 1 / 60,
+    "h": 1, "hour": 1, "hours": 1,
+    "d": 24, "day": 24, "days": 24,
+    "w": 168, "week": 168, "weeks": 168,
+    "o": 720, "month": 720, "months": 720,
+    "y": 8760, "year": 8760, "years": 8760,
+}  # fmt: skip
+# a span that is set but cannot be read: the card may show any length, so it
+# protects from every rule (ten years)
+UNKNOWN_SPAN_HOURS = 24 * 3650
 
 
 @dataclass
@@ -197,16 +211,37 @@ def _entity_refs(value: Any) -> Iterable[str]:
 
 
 def span_hours(value: Any, default: float) -> float:
-    """Parse hours_to_show / graph_span style values ("7d", "48h", 24)."""
+    """Hours a card's span option asks for ("7d", "48h", "6o", "1y", 24).
+
+    No value: the card's default. A value that cannot be read: UNKNOWN_SPAN_HOURS,
+    because the card may show any length of history.
+    """
     if value is None:
         return default
+    if isinstance(value, bool):
+        return UNKNOWN_SPAN_HOURS
     if isinstance(value, int | float):
-        # a YAML .nan or .inf is no span: the card's default instead
-        return float(value) if math.isfinite(value) else default
-    match = SPAN_RE.match(str(value))
-    if not match:
-        return default
-    return float(match.group(1)) * SPAN_HOURS[match.group(2)]
+        return abs(float(value)) if math.isfinite(value) else UNKNOWN_SPAN_HOURS
+    text = str(value).strip().lower().lstrip("+-").replace(" ", "")
+    parts = SPAN_PART_RE.findall(text)
+    if not text or "".join(n + u for n, u in parts) != text:
+        return UNKNOWN_SPAN_HOURS
+    if len(parts) > 1 and any(not unit for _, unit in parts):
+        return UNKNOWN_SPAN_HOURS  # "1h25": which unit is meant cannot be told
+    try:
+        return sum(float(n) * SPAN_HOURS[unit] for n, unit in parts)
+    except KeyError:
+        return UNKNOWN_SPAN_HOURS
+
+
+def _offset_hours(card: Any) -> float:
+    """The largest shift back in time a card applies (ApexCharts span and series offsets)."""
+    if isinstance(card, list):
+        return max((_offset_hours(item) for item in card), default=0.0)
+    if not isinstance(card, dict):
+        return 0.0
+    own = span_hours(card["offset"], 0) if "offset" in card else 0.0
+    return max([own, *(_offset_hours(v) for v in card.values() if isinstance(v, dict | list))])
 
 
 def _card_entities(card: dict[str, Any]) -> list[str]:
@@ -242,7 +277,9 @@ def dashboard_requirements(config: dict[str, Any], title: str) -> dict[str, dict
         found: list[tuple[str, float]] = []
         spec = HISTORY_CARDS.get(str(card["type"]))
         if spec is not None:
-            found.append((str(card["type"]), span_hours(card.get(spec[0]), spec[1])))
+            # a span shifted back (yesterday, last week) reads that much further
+            hours = span_hours(card.get(spec[0]), spec[1]) + _offset_hours(card)
+            found.append((str(card["type"]), hours))
         features = card.get("features")
         for feature in features if isinstance(features, list) else []:
             if not isinstance(feature, dict):
@@ -256,7 +293,7 @@ def dashboard_requirements(config: dict[str, Any], title: str) -> dict[str, dict
         for kind, hours in found:
             if hours <= 0:
                 continue
-            days = max(1, math.ceil(hours / 24))
+            days = max(1, math.ceil(min(hours, UNKNOWN_SPAN_HOURS) / 24))
             for entity_id in names:
                 current = result.get(entity_id)
                 if current is None or days > current["days"]:

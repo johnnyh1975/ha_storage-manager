@@ -52,7 +52,8 @@ def test_span_and_dashboard_parsing() -> None:
     assert usage.span_hours("1w", 24) == 168
     assert usage.span_hours(None, 24) == 24
     assert usage.span_hours(12, 24) == 12
-    assert usage.span_hours("garbage", 24) == 24
+    # set but not readable: the card may show any length, so it protects from every rule
+    assert usage.span_hours("garbage", 24) == usage.UNKNOWN_SPAN_HOURS
     config = {
         "views": [
             {
@@ -920,8 +921,64 @@ def test_custom_history_cards_name_their_entities_where_they_keep_them() -> None
     assert usage.dashboard_custom(config) == {"sensor.featured"}
 
 
-def test_a_span_that_is_no_number_falls_back_to_the_default() -> None:
-    """A YAML .nan or .inf in hours_to_show is no span; the card's default applies."""
-    assert usage.span_hours(float("nan"), 24) == 24
-    assert usage.span_hours(float("inf"), 24) == 24
+def test_spans_as_the_cards_write_them() -> None:
+    """Months, years, written-out units, several parts; anything unreadable protects fully."""
+    unknown = usage.UNKNOWN_SPAN_HOURS
+    assert usage.span_hours(float("nan"), 24) == unknown
+    assert usage.span_hours(float("inf"), 24) == unknown
+    assert usage.span_hours(True, 24) == unknown
     assert usage.span_hours(48, 24) == 48
+    assert usage.span_hours("6o", 24) == 6 * 720
+    assert usage.span_hours("1y", 24) == 8760
+    assert usage.span_hours("2weeks", 24) == 336
+    assert usage.span_hours("12min", 24) == 0.2
+    assert usage.span_hours("1d 12h", 24) == 36
+    assert usage.span_hours("-7d", 24) == 168
+    assert usage.span_hours("1h25", 24) == unknown
+    assert usage.span_hours("3 fortnights", 24) == unknown
+    assert usage.span_hours("", 24) == unknown
+
+
+def test_offsets_and_long_spans_protect_from_rules() -> None:
+    """A span shifted back reads further; a year on an ApexCharts card blocks a 7-day rule."""
+    from custom_components.storage_manager.group_rules import protects  # noqa: PLC0415
+
+    config = {
+        "views": [
+            {
+                "cards": [
+                    {
+                        "type": "custom:apexcharts-card",
+                        "graph_span": "1y",
+                        "series": [{"entity": "sensor.year"}],
+                    },
+                    {
+                        "type": "custom:apexcharts-card",
+                        "graph_span": "7d",
+                        "series": [{"entity": "sensor.week", "offset": "-7d"}],
+                    },
+                    {
+                        "type": "custom:apexcharts-card",
+                        "graph_span": "24h",
+                        "span": {"offset": "-1d"},
+                        "series": [{"entity": "sensor.yesterday"}],
+                    },
+                    {
+                        "type": "custom:history-explorer-card",
+                        "defaultTimeRange": "6o",
+                        "graphs": [{"entities": [{"entity": "sensor.half"}]}],
+                    },
+                    {"type": "history-graph", "hours_to_show": "soon", "entities": ["sensor.odd"]},
+                ]
+            }
+        ]
+    }
+    needs = usage.dashboard_requirements(config, "Home")
+    assert needs["sensor.year"]["days"] == 365
+    assert needs["sensor.week"]["days"] == 14
+    assert needs["sensor.yesterday"]["days"] == 2
+    assert needs["sensor.half"]["days"] == 180
+    assert needs["sensor.odd"]["days"] == 3650
+    for entity_id in ("sensor.year", "sensor.week", "sensor.half", "sensor.odd"):
+        used = EntityUsage(dashboards=[needs[entity_id]])
+        assert protects(used, "7"), entity_id
