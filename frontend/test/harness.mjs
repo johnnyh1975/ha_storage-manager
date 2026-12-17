@@ -65,6 +65,14 @@ if (params.get("repack")) {
     total: 5000000,
   };
 }
+if (params.get("nocopy")) {
+  // outdated rows with the nightly purge off, no copy chosen: the run will stop and ask
+  fixtures.preview = {
+    purge: { rows: 40000, bytes: 11.4 * 1024 ** 2 },
+    safety: { ...fixtures.preview.safety, backup: { action: "stop_no_copy" } },
+    total: 11.4 * 1024 ** 2,
+  };
+}
 if (params.get("keep365")) {
   // a year kept, purge switched off: emptying or switching on deletes
   fixtures.overview.data.recorder.effective_settings.purge_keep_days = 365;
@@ -202,7 +210,8 @@ if (params.get("manybackups")) {
   const day = 86400000;
   const plan = [];
   const add = (age, reason, action, remote) => plan.push({
-    backup_id: "b" + age, name: "Automatic backup " + new Date(Date.now() - age * day).toISOString().slice(0, 10),
+    // date and time: two backups of one day (the extra local one) keep their own names
+    backup_id: "b" + age, name: "Automatic backup " + new Date(Date.now() - age * day).toISOString().slice(0, 16).replace("T", " "),
     date: new Date(Date.now() - age * day).toISOString(), local_agents: ["hassio.local"], remote_agents: remote ? ["hassio.nas"] : [],
     // one size for the copy here and the backup (the newest is the 2 GB the size check names)
     local_size: (2 - (age % 5) * 0.1) * 1024 ** 3, size: (2 - (age % 5) * 0.1) * 1024 ** 3, reason, action, automatic: true,
@@ -235,11 +244,13 @@ if (params.get("manybackups")) {
     folder.size = local;
     folder.files = plan.length;
     scan.largest = [
-      ...plan.map((b) => ({ path: "backups/" + b.name.replace(/ /g, "_") + ".tar", size: b.local_size })),
+      ...plan.map((b) => ({ path: "backups/" + b.name.replace(/[ :]/g, "_") + ".tar", size: b.local_size })),
       ...scan.largest.filter((f) => !f.path.startsWith("backups/")),
-    ].sort((x, y) => y.size - x.size);
+    ].sort((x, y) => y.size - x.size).slice(0, 12); // the backend keeps the 12 largest (explorer.LARGEST_SHOWN)
+    // scanned after the newest backup, which it lists
+    scan.scanned_at = Date.now() / 1000;
     const root = fixtures.folder_roots?.roots?.find((r) => r.config);
-    if (root) root.size = scan.size;
+    if (root) Object.assign(root, { size: scan.size, scanned_at: scan.scanned_at });
     // and the overview's config folder holds them too
     if (fixtures.overview.data.files) fixtures.overview.data.files.config_dir_bytes = scan.size;
   }
@@ -362,7 +373,9 @@ const answers = {
   clean: {
     freed: 0, results: {}, backup: null, undo: null,
     // the rows could not be saved first, and no full backup may stand in
-    blocked: params.get("blockedundo") ? { reason: "undo_failed", detail: "no_space" } : null,
+    blocked: params.get("blockedundo")
+      ? { reason: "undo_failed", detail: params.get("blockedundo") === "purge" ? "purge" : "no_space" }
+      : null,
     errors: params.get("cleanerrors")
       ? ["stopped: too little free space for the next step", "backup rotation skipped, not every backup location answered: hassio.nas", "purge still running: 7 rows left", "something odd"]
       : [],

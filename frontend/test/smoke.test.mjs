@@ -216,6 +216,79 @@ describe("when the rows cannot be saved first", () => {
   });
 });
 
+describe("2.0: outdated rows with no copy chosen", () => {
+  for (const theme of ["light", "dark"]) {
+    test(`the preview says the run stops, readable in ${theme}`, async () => {
+      const { page, panel, errors, close } = await open("en", "desktop", `&nocopy=1&theme=${theme}`);
+      try {
+        await page.evaluate(() => document.querySelector("storage-manager-panel")._previewAndClean(["purge"]));
+        const dialog = panel.locator(".dialog");
+        await dialog.waitFor();
+        const bad = dialog.locator("ul.safety li.bad");
+        assert.equal(await bad.count(), 1, "the stop is marked");
+        assert.match(await bad.textContent(), /stops before deleting/);
+        const text = await dialog.textContent();
+        assert.match(text, /Outdated rows: 40,000 · 11\.4 MB/);
+        assert.doesNotMatch(text, /Clean up now:/, "named by what goes, not by the button");
+        await page.addScriptTag({ content: AXE });
+        const found = await page.evaluate(async () => {
+          const box = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".dialog");
+          const result = await window.axe.run(box, { resultTypes: ["violations"] });
+          return result.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ") + " " + (n.any[0]?.message || "")).join(" | ")}`);
+        });
+        assert.deepEqual(found, [], "axe on the preview with a red line");
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  test("the stop that follows reads as the designed stop, and the card marks it", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&blockedundo=purge");
+    try {
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._clean(["purge"]));
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      const text = await dialog.textContent();
+      assert.match(text, /nothing has been deleted from the database yet/);
+      assert.doesNotMatch(text, /could not be saved first/);
+      assert.equal(await dialog.locator("details").count(), 0, "no technical detail for a designed stop");
+      await dialog.locator(".actions .btn:not(.primary)").click();
+      // stopped before the panel saw a step: the checks step shows where
+      const marks = await panel.locator(".card.run ol.run-steps li").evaluateAll((els) => els.map((e) => e.className));
+      assert.ok(marks.includes("stopped"), `a step is marked as stopped: ${marks}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("a confirmation that asks for a number", () => {
+  test("says next to the waiting button what it waits for", async () => {
+    const { page, panel, errors, close } = await open("en", "phone", "&emergency=1");
+    try {
+      await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        p._dialog = { title: "Delete", body: "", typed: 120, confirm: "Delete", danger: true, action: () => {} };
+      });
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      const hint = dialog.locator(".actions .typed-wait");
+      assert.match(await hint.textContent(), /Type the number 120/);
+      assert.ok(await hint.isVisible(), "beside the buttons, not below the fold");
+      assert.equal(await dialog.locator(".actions .btn.primary").getAttribute("aria-describedby"), "typed-wait");
+      await dialog.locator("label.typed input").fill("120");
+      assert.equal(await hint.count(), 0, "gone once the number is right");
+      assert.equal(await dialog.locator(".actions .btn.primary").isEnabled(), true);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("buttons and fields that repeat", () => {
   test("are named by what they act on", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
@@ -374,6 +447,15 @@ describe("backups that may be the only copy", () => {
       const space = await panel.locator("section, .card", { hasText: "Only local, without an off-device copy" }).first().textContent();
       assert.match(space, /the rotation may delete them/);
       assert.doesNotMatch(space, /They stay while/);
+      // with the rotation off nothing deletes them: the page says so, as the option card does
+      await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        p._overview = { ...p._overview, options: { ...p._overview.options, backup_rotation: false } };
+      });
+      await page.waitForTimeout(100);
+      const off2 = await panel.locator("section, .card", { hasText: "Only local, without an off-device copy" }).first().textContent();
+      assert.match(off2, /The rotation is off: they stay until you delete them/);
+      assert.doesNotMatch(off2, /may delete them/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

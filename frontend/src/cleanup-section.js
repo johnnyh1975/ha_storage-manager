@@ -69,15 +69,18 @@ export const CleanupSection = (Base) =>
       const busy = this._overview?.data?.busy;
       const now = run.state === "running" ? stepOf(busy) : -1;
       const at = Math.max(now, run.reached);
+      // files and backups go before the database's safety step, also when it stops
+      const outsideDone = (s) => s.key === "outside" && ["files", "backups", "docker"].some((x) => run.result?.results?.[x] != null);
+      // stopped before the panel saw a step (a quick stop): the first step not done
+      const firstOpen = steps.find((s) => !outsideDone(s));
+      const stopAt = at >= 0 ? at : firstOpen ? RUN_STEPS.indexOf(firstOpen) : -1;
       const state = (s) => {
         const i = RUN_STEPS.indexOf(s);
         if (run.state === "done") return cut && s.key === "delete" ? "stopped" : "done";
         if (run.state === "running") return i < at ? "done" : i === at ? "now" : "wait";
-        // blocked or failed: what ran before is done, the step it stopped in did not finish;
-        // files and backups go before the database's safety step, also when it stops
-        const outsideDone = s.key === "outside" && ["files", "backups", "docker"].some((x) => run.result?.results?.[x] != null);
-        if (outsideDone) return "done";
-        return i < at ? "done" : i === at ? "stopped" : "not";
+        // blocked or failed: what ran before is done, the step it stopped in did not finish
+        if (outsideDone(s)) return "done";
+        return i < stopAt ? "done" : i === stopAt ? "stopped" : "not";
       };
       const r = run.result;
       // "done" with a step that stopped (too little space on the emergency path): not all done

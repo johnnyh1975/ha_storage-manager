@@ -142,7 +142,9 @@ export const BackupsSection = (Base) =>
         </div>
         <p class="muted small">${t(
           summary.only_local_count
-            ? (this._overview?.options?.require_offsite === false ? "bk_space_only_local_any" : "bk_space_only_local")
+            ? (!this._overview?.options?.backup_rotation
+              ? "bk_space_only_local_off"
+              : this._overview?.options?.require_offsite === false ? "bk_space_only_local_any" : "bk_space_only_local")
             : "bk_space_text",
           { n: summary.only_local_count }
         )}</p>

@@ -170,3 +170,19 @@ test("hours follow the profile's 12 or 24 hours", () => {
     setTimeSettings({}, {});
   }
 });
+
+test("texts promise no statistics kept for good and no '(0 days)' for the last hour", async () => {
+  for (const lang of ["de", "en", "es", "fr", "it", "nl", "pl", "pt"]) {
+    await loadLanguage(lang);
+    const t = translator({ language: lang });
+    for (const key of ["impact_drop", "impact_excluded"]) {
+      const text = t(key, { days: 0 });
+      assert.doesNotMatch(text, /\b0\b/, `${lang} ${key}: ${text}`);
+    }
+  }
+  const t = translator({ language: "en" });
+  // the panel's own statistics limit can delete long-term statistics
+  for (const key of ["reason_statistics_kept", "group_reason_statistics_kept", "reason_power_statistics", "group_reason_power_statistics", "impact_default"]) {
+    assert.doesNotMatch(t(key, { rate: "1/s", days: 10 }), /for good|permanently/, key);
+  }
+});

@@ -743,7 +743,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         p.items.slice(0, 10).forEach((id) => items.push(id));
         if (p.items.length > 10) items.push(this.t("apply_more", { n: p.items.length - 10 }));
       }
-      else if (target === "purge") items.push(`${this.t("obsolete_purge")}: ${number(p.rows, this.lang)} · ${bytes(p.bytes, this.lang)}`);
+      else if (target === "purge") items.push(this.t("obsolete_preview_item", { n: number(p.rows, this.lang), bytes: bytes(p.bytes, this.lang) }));
       else if (target === "repack") items.push(`${this.t("rec_repack")} · ${bytes(p.bytes, this.lang)} – ${this._repackPlanText(p.plan)}`);
       else if (target === "docker") items.push(this.t("docker_title"));
       else if (target === "unused_statistics") {

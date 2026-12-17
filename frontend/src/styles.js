@@ -735,9 +735,11 @@ export const styles = css`
   .dialog ul { padding-left: 18px; margin: 8px 0; }
   .dialog li { margin: 4px 0; overflow-wrap: anywhere; }
   /* the buttons stay in view while a long body scrolls (a phone, many items) */
+  /* the field to type in may be above the fold on a phone: why the button waits */
+  .dialog .actions .typed-wait { flex-basis: 100%; margin: 0; text-align: end; }
   .dialog .actions {
     display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px;
-    position: sticky; bottom: -24px; margin-bottom: -24px; padding: 12px 0 24px;
+    position: sticky; bottom: -24px; margin-bottom: -24px; padding: 12px 0 24px; flex-wrap: wrap;
     background: var(--card-background-color, #fff);
   }
   .list-row {
@@ -963,7 +965,7 @@ export const styles = css`
   .progress { flex: 1; min-width: 120px; height: 6px; border-radius: 3px; background: var(--divider-color); overflow: hidden; }
   .progress > div { height: 100%; background: var(--primary-color); transition: width 0.4s ease; }
   ul.safety { margin: 4px 0 8px; padding-left: 20px; }
-  ul.safety li.bad { color: var(--error-color, #db4437); }
+  ul.safety li.bad { color: color-mix(in srgb, var(--error-color, #db4437) 78%, var(--primary-text-color, #212121)); }
   .check-line { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; cursor: pointer; }
   .check-line input { width: 18px; height: 18px; margin-top: 2px; }
   .btn:disabled { opacity: 0.5; cursor: default; }

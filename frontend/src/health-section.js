@@ -146,13 +146,15 @@ export const HealthSection = (Base) =>
       const t = this.t;
       // without a retry (rules), the dialog only explains why nothing happened
       const backupProblem = !!retry && BACKUP_REASONS.includes(blocked.reason);
+      const nocopy = blocked.reason === "undo_failed" && blocked.detail === "purge";
       this._dialog = {
         title: t("blocked_title"),
-        body: html`<p>${t(`blocked_${blocked.reason}`, {
+        // outdated rows with no copy chosen: the designed stop, said as such
+        body: html`<p>${t(nocopy ? "blocked_undo_failed_purge" : `blocked_${blocked.reason}`, {
             detail: blocked.detail || "",
             need: bytes(Number(blocked.detail) || 0, this.lang),
           })}</p>
-          ${blocked.detail && blocked.reason !== "no_space"
+          ${blocked.detail && blocked.reason !== "no_space" && !nocopy
             ? html`<details class="muted small"><summary>${t("tech_detail")}</summary><code>${blocked.detail}</code></details>`
             : nothing}
           ${backupProblem ? html`<p class="muted small">${t("blocked_without_backup_hint")}</p>` : nothing}`,
