@@ -205,7 +205,7 @@
     },
     "usage_dropped": {
       "title": "Las reglas esperan: se usan muchas menos entidades que antes",
-      "description": "Entidades que nombran los paneles, los ayudantes y el panel de energía: ahora {now}, antes {before}. A menudo un panel aún no se ha podido cargar, por ejemplo justo después de un inicio, o un archivo de panel falta o tiene un error.\n\nMientras se muestre este aviso, las reglas por dispositivo, integración y tipo de sensor no acortan nada. Si el número vuelve a subir, el aviso desaparece solo. Si sigue así de bajo pasado un día, se toma como real: el aviso desaparece y las reglas vuelven a acortar en su siguiente ejecución (una regla de «Solo la última hora», dentro de la hora). Por eso, repara en menos de un día un panel que falte o esté roto. Si borraste paneles a propósito, no hay nada que hacer."
+      "description": "Entidades que nombran los paneles, los ayudantes y el panel de energía: ahora {now}, antes {before}. A menudo un panel aún no se ha podido cargar, por ejemplo justo después de un inicio, o un archivo de panel falta o tiene un error.\n\nMientras se muestre este aviso, las reglas por dispositivo, integración y tipo de sensor no acortan nada. Si el número vuelve a subir, el aviso desaparece solo. Si sigue así de bajo pasado un día, se toma como real: el aviso desaparece y las reglas vuelven a acortar en su siguiente ejecución (una regla de «Solo la última hora» lo hace dentro de la hora). Por eso, repara en menos de un día un panel que falte o esté roto. Si borraste paneles a propósito, no hay nada que hacer."
     }
   },
   "exceptions": {
