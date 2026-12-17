@@ -673,7 +673,7 @@ async def test_outdated_rows_kept_by_a_switched_off_purge_get_a_backup(
 
     Before, the rows the person kept on purpose went without any copy.
     """
-    entry = await setup_entry(hass)
+    entry = await setup_entry(hass, {"backup_before_delete": True})
     coordinator = entry.runtime_data
     # the run itself asks the safety chain for the backup, not only the preview
     chain = AsyncMock(side_effect=safety.SafetyError("no_space"))
@@ -687,6 +687,29 @@ async def test_outdated_rows_kept_by_a_switched_off_purge_get_a_backup(
         assert (preview["safety"]["backup"]["action"] != "not_needed") is needed
         assert result["blocked"]["reason"] == "no_space"
         assert chain.await_args.kwargs["backup_needed"] is needed
+
+
+async def test_outdated_rows_that_cannot_be_saved_stop_without_a_full_backup(
+    hass: HomeAssistant,
+) -> None:
+    """Outdated rows never go into an undo file. With the nightly purge off they
+    need a copy; with "Back up before deleting" off there is none: stop, as when
+    an undo file fails (before, they went without any copy, the rest too)."""
+    entry = await setup_entry(hass)  # backup before deleting: off
+    coordinator = entry.runtime_data
+    purge = AsyncMock(return_value=0)
+    with (
+        patch.object(database_mod, "purges_nightly", return_value=False),
+        patch.object(database_mod, "async_purge", purge),
+    ):
+        result = await coordinator.async_clean(["orphans", "purge"])
+        assert result["blocked"] == {"reason": "undo_failed", "detail": "purge"}
+        purge.assert_not_awaited()
+        # "continue without a backup" is the person's choice
+        chain = AsyncMock(side_effect=safety.SafetyError("no_space"))
+        with patch.object(coordinator, "async_safety", chain):
+            again = await coordinator.async_clean(["orphans", "purge"], skip_backup=True)
+        assert again["blocked"]["reason"] == "no_space"
 
 
 async def test_events_written_during_the_cleanup_stay(hass: HomeAssistant) -> None:
@@ -920,3 +943,37 @@ async def test_an_empty_list_selects_no_statistics_and_no_events(hass: HomeAssis
     with patch.object(coordinator.emergency, "events_overview", return_value=events):
         assert coordinator.events_selection([]) == []
         assert coordinator.events_selection(None) == events
+
+
+async def test_the_entry_with_its_undo_is_on_disk_when_the_cleanup_returns(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The running note stays until the entry replaces it, and that entry is written
+    at once: a power cut right after a cleanup never loses the way back."""
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _noisy(hass, 3)
+    await coordinator.async_run_analysis()
+    coordinator.store.data.filters = {"event_types": ["noisy_event"]}
+    on_disk_during_refresh: list = []
+    refresh = coordinator.async_refresh
+
+    async def watch_refresh() -> None:
+        saved = (hass_storage.get(STORAGE_KEY) or {}).get("data") or {}
+        on_disk_during_refresh.append(saved.get("running"))
+        await refresh()
+
+    with patch.object(coordinator, "async_refresh", watch_refresh):
+        result = await coordinator.async_clean(["events"], event_types=["noisy_event"])
+    # the write without delay runs at the loop's next turn, not ten seconds later
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    undo_id = result["undo"]["id"]
+    assert on_disk_during_refresh[-1]["details"]["undo"]["id"] == undo_id  # the note, until logged
+    saved = hass_storage[STORAGE_KEY]["data"]
+    assert saved["running"] is None
+    assert undo_id in saved["undo_meta"]

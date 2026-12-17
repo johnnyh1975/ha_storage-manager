@@ -39,13 +39,20 @@ class UndoService:
         """Initialize."""
         self._c = coordinator
 
-    def planned(self, db_targets: list[str]) -> bool:
-        """Whether a targeted backup replaces the full one for these targets."""
+    def planned(self, db_targets: list[str], *, purges_nightly: bool = True) -> bool:
+        """Whether a targeted backup replaces the full one for these targets.
+
+        Outdated rows (``purge``) are never in an undo file. While Home
+        Assistant's nightly purge would delete them anyway they need no copy,
+        so the other targets keep their Undo; with that purge off they need
+        the full backup, and so does the whole selection.
+        """
+        saved = [t for t in db_targets if not (t == "purge" and purges_nightly)]
         return (
             undo.AVAILABLE
             and bool(self._c.options[CONF_TARGETED_BACKUP])
-            and bool(db_targets)
-            and set(db_targets) <= undo.UNDO_TARGETS
+            and bool(saved)
+            and set(saved) <= undo.UNDO_TARGETS
         )
 
     def spec_for(self, db_targets: list[str], sel: Selection) -> undo.Spec:

@@ -54,6 +54,13 @@ def _mapping(value: Any) -> dict[Any, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _number(value: Any, kind: type[int] | type[float]) -> Any:
+    """A stored number, or 0 when a hand edit left something else."""
+    return (
+        kind(value) if isinstance(value, int | float) and not isinstance(value, bool) else kind(0)
+    )
+
+
 def _sequence(value: Any) -> list[Any]:
     """A stored list, or empty when the stored value is something else."""
     return value if isinstance(value, list) else []
@@ -145,10 +152,10 @@ class ManagerData:
         }
         loaded = cls(
             retention=retention,
-            excluded=sorted({str(e) for e in data.get("excluded") or []}),
-            excluded_written=sorted({str(e) for e in data.get("excluded_written") or []}),
+            excluded=sorted({str(e) for e in _sequence(data.get("excluded"))}),
+            excluded_written=sorted({str(e) for e in _sequence(data.get("excluded_written"))}),
             filters={
-                str(k): sorted({str(x) for x in v or []})
+                str(k): sorted({str(x) for x in _sequence(v)})
                 for k, v in _mapping(data.get("filters")).items()
             },
             settings=dict(_mapping(data.get("settings"))),
@@ -162,9 +169,9 @@ class ManagerData:
             history=[h for h in _sequence(data.get("history")) if isinstance(h, dict)][
                 -HISTORY_MAX:
             ],
-            freed_total=int(data.get("freed_total") or 0),
+            freed_total=_number(data.get("freed_total"), int),
             analysis=data.get("analysis"),
-            migrated_from=list(data.get("migrated_from") or []),
+            migrated_from=list(_sequence(data.get("migrated_from"))),
             dismissed={str(k): str(v) for k, v in _mapping(data.get("dismissed")).items()},
             db_samples=[
                 list(x)
@@ -187,7 +194,7 @@ class ManagerData:
             renamed=[
                 [str(r[0]), str(r[1]), float(r[2])]
                 for r in _sequence(data.get("renamed"))
-                if isinstance(r, list) and len(r) == 3
+                if isinstance(r, list) and len(r) == 3 and isinstance(r[2], int | float)
             ],
             group_rules={
                 str(k): str(v)
@@ -204,15 +211,17 @@ class ManagerData:
                 for k, v in _mapping(data.get("kind_auto")).items()
                 if k in advisor.KINDS and dt_util.parse_datetime(str(v)) is not None
             },
-            auto_applied=sorted({str(e) for e in data.get("auto_applied") or []}),
+            auto_applied=sorted({str(e) for e in _sequence(data.get("auto_applied"))}),
             rate_baselines={
                 str(k): [float(x) for x in v]
                 for k, v in _mapping(data.get("rate_baselines")).items()
-                if isinstance(v, list) and len(v) == 3
+                if isinstance(v, list)
+                and len(v) == 3
+                and all(isinstance(x, int | float) for x in v)
             },
-            baselines_at=float(data.get("baselines_at") or 0),
+            baselines_at=_number(data.get("baselines_at"), float),
             heavy_writers=data.get("heavy_writers"),
-            stats_off=sorted({str(e) for e in data.get("stats_off") or []}),
+            stats_off=sorted({str(e) for e in _sequence(data.get("stats_off"))}),
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
             stats_keep_months=_months(data.get("stats_keep_months")),
             energy_stats_keep_months=_months(data.get("energy_stats_keep_months")),
@@ -375,13 +384,20 @@ class ManagerStore:
         A reload loads the files again; a pending analysis write of the old
         instance would otherwise come later and overwrite newer data.
         """
+        if self._closed:
+            return
         await self._store.async_save(self._main())
         await self._analysis_store.async_save(self._analysis())
 
     async def async_close(self) -> None:
-        """Write both files and take no more writes (unload)."""
-        await self.async_flush()
+        """Write both files and take no more writes (unload).
+
+        Closed first: a change scheduled while the flush awaits would write
+        later and overwrite what the next instance saved.
+        """
         self._closed = True
+        await self._store.async_save(self._main())
+        await self._analysis_store.async_save(self._analysis())
 
     def reopen(self) -> None:
         """The unload failed: this instance goes on and saves again."""
@@ -515,6 +531,9 @@ class ManagerStore:
             # the way back of a change that just ended: on disk at once, not
             # ten seconds later (its running note is already cleared)
             if not self._closed:
-                self._store.async_delay_save(self._main, 0)
+                # a write task now: a delayed write (even "0 s") waits behind one pending
+                self._store.hass.async_create_task(
+                    self._store.async_save(self._main()), eager_start=True
+                )
         else:
             self.schedule_save()

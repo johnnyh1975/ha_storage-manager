@@ -19,7 +19,7 @@ from homeassistant.helpers.recorder import get_instance
 
 from . import backups as backup_mod
 from . import database, disk, files, repack, safety
-from .const import CONF_BACKUP_ROTATION
+from .const import CONF_BACKUP_BEFORE_DELETE, CONF_BACKUP_ROTATION, CONF_TARGETED_BACKUP
 from .recorder_tasks import tasks_available
 from .targets import (
     ALL_CLEAN_TARGETS,
@@ -319,7 +319,9 @@ class CleanupService:
                 backup_needed=_needs_backup(
                     db_targets, purges_nightly=database.purges_nightly(self._c.hass)
                 ),
-                undo=self._c.undo.planned(db_targets),
+                undo=self._c.undo.planned(
+                    db_targets, purges_nightly=database.purges_nightly(self._c.hass)
+                ),
             )
         preview["plan_id"] = self._keep_plan(targets, sel, extra)
         return preview
@@ -419,8 +421,24 @@ class CleanupService:
                             )
                         if db_targets:
                             estimate = self._delete_estimate(db_targets, sel)
+                            nightly = database.purges_nightly(self._c.hass)
                             # no room for a backup or an undo file in an emergency
-                            planned = self._c.undo.planned(db_targets) and not emergency
+                            planned = (
+                                self._c.undo.planned(db_targets, purges_nightly=nightly)
+                                and not emergency
+                            )
+                            if (
+                                not planned
+                                and not emergency
+                                and not skip_backup
+                                and self._c.options[CONF_TARGETED_BACKUP]
+                                and not self._c.options[CONF_BACKUP_BEFORE_DELETE]
+                                and _needs_backup(db_targets, purges_nightly=nightly)
+                            ):
+                                # the rows cannot go into an undo file (outdated rows
+                                # with the nightly purge off) and no full backup is
+                                # wanted instead: stop, as when an undo file fails
+                                raise safety.SafetyError("undo_failed", "purge")
                             safety_result = await self._c.async_safety(
                                 skip_backup=skip_backup or planned or emergency,
                                 delete_bytes=(
@@ -494,8 +512,8 @@ class CleanupService:
                 raise
             finally:
                 self._c.set_busy(None)
-                if self._c.store.data.running is not None:
-                    await self._c.store.async_clear_running()
+                # the running note stays until the entry that replaces it is
+                # logged below: on disk there is always one of them
                 if plan_id is not None and blocked is None:
                     # used up: a second run would delete restored rows again
                     self._plans.pop(plan_id, None)
@@ -524,11 +542,15 @@ class CleanupService:
                     details["undo"] = undo_info
                 if blocked:
                     details["blocked"] = blocked["reason"]
+                # note cleared and entry logged together; one with an Undo or a
+                # backup is written at once
+                self._c.store.data.running = None
                 self._c.store.log("cleanup", freed, details)
-                self._c.store.schedule_save()
                 self._c.async_set_updated_data(
                     {**self._c.data, "freed_total": self._c.store.data.freed_total}
                 )
+            elif self._c.store.data.running is not None:
+                await self._c.store.async_clear_running()
             if failure is not None:
                 raise failure
             return {

@@ -179,10 +179,11 @@ class EventRetention:
                 failure = err
                 raise
             finally:
-                await self._c.store.async_clear_running()
                 info["rows"] = result["rows"]
                 if failure is not None:
                     info["failed"] = str(failure)[:200] or type(failure).__name__
+                # note cleared and entry logged together (one with an Undo at once)
+                self._c.store.data.running = None
                 self._c.store.log("event_retention", estimate, info)
         return result
 

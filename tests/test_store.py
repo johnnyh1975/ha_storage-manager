@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.storage_manager.const import DOMAIN, HISTORY_MAX, PACKAGE_FILE
 from custom_components.storage_manager.store import ManagerData, ManagerStore
@@ -195,13 +196,14 @@ async def test_the_way_back_of_a_change_is_on_disk_at_once(
     """The entry with an Undo file is written without the ten-second delay: the
     running note is already cleared, a crash then would hide the Undo."""
     from homeassistant.util import dt as util
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
     from custom_components.storage_manager.const import STORAGE_KEY
 
     store = ManagerStore(hass)
     await store.async_load()
     store.log("cleanup", 10, {"undo": {"id": "u1"}})
+    # the caller's usual delayed save must not push the write back ten seconds
+    store.schedule_save()
     async_fire_time_changed(hass, util.utcnow())
     await hass.async_block_till_done()
     saved = hass_storage[STORAGE_KEY]["data"]
@@ -243,3 +245,43 @@ def test_a_hand_edited_store_with_wrong_list_items_loads() -> None:
     assert data.history == [{"action": "cleanup"}]
     assert data.db_samples == [[1, 2, 3]]
     assert ManagerData.from_dict({"samples": 7, "history": "x"}).history == []
+    # a text where a list belongs is no list of characters (written into the package file)
+    odd = ManagerData.from_dict(
+        {
+            "excluded": "sensor.a",
+            "stats_off": 5,
+            "freed_total": "lots",
+            "baselines_at": "x",
+            "renamed": [["a", "b", "when"]],
+            "rate_baselines": {"sensor.a": ["x", 1, 2]},
+        }
+    )
+    assert odd.excluded == [] and odd.stats_off == []
+    assert odd.freed_total == 0 and odd.baselines_at == 0
+    assert odd.renamed == [] and odd.rate_baselines == {}
+
+
+async def test_closing_takes_no_write_scheduled_during_the_flush(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """Closed before the flush awaits: a change scheduled meanwhile is not written
+    ten seconds later over what the next instance saved."""
+    from custom_components.storage_manager.const import STORAGE_KEY
+
+    old = ManagerStore(hass)
+    await old.async_load()
+    real = old._store.async_save
+
+    async def slow(data):
+        old.data.retention = {"sensor.late": "1"}
+        old.schedule_save()  # a refresh or a rename event while the flush writes
+        await real(data)
+
+    with (
+        patch.object(old._store, "async_save", slow),
+        patch.object(old._store, "async_delay_save") as delayed,
+    ):
+        await old.async_close()
+    delayed.assert_not_called()  # nothing left to write later
+    await old.async_flush()  # closed: writes nothing
+    assert hass_storage[STORAGE_KEY]["data"]["retention"] == {}

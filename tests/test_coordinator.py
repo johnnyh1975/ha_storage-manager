@@ -738,3 +738,25 @@ async def test_a_failing_background_analysis_is_logged_once(
         await coordinator._async_analysis_quietly()
         await coordinator._async_analysis_quietly()
     assert caplog.text.count("Background analysis failed: bad query") == 1
+
+
+async def test_a_nightly_run_queued_before_the_unload_reports_no_failures(
+    hass: HomeAssistant,
+) -> None:
+    """Queued before the unload, its steps meet a closing lock: no false errors."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await coordinator.lock.acquire()  # a change runs
+    nightly = asyncio.ensure_future(coordinator.async_nightly("schedule"))
+    for _ in range(3):
+        await asyncio.sleep(0)
+    unloading = asyncio.ensure_future(coordinator.async_finish_changes())
+    for _ in range(3):
+        await asyncio.sleep(0)
+    coordinator.lock.release()
+    await unloading
+    summary = await nightly
+    assert summary["errors"] == []
+    assert summary["interrupted"] is True
+    coordinator.reopen_changes()
+    assert await hass.config_entries.async_unload(entry.entry_id)

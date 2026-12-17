@@ -436,7 +436,11 @@ async def test_targeted_backup_off_and_unsupported(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     coordinator = entry.runtime_data
     assert coordinator.undo.planned(["orphans", "events"])
-    assert not coordinator.undo.planned(["orphans", "purge"])
+    # outdated rows the nightly purge deletes anyway need no copy: the rest keeps Undo
+    assert coordinator.undo.planned(["orphans", "purge"])
+    assert not coordinator.undo.planned(["purge"])
+    # with that purge off they need the full backup, and so does the selection
+    assert not coordinator.undo.planned(["orphans", "purge"], purges_nightly=False)
     assert not coordinator.undo.planned([])
     # only orphaned statistics, even when other ids are passed in
     spec = await coordinator.undo.async_spec(["statistics"], None, ["demo:x"], None)
@@ -1123,12 +1127,25 @@ async def test_undo_waits_for_a_purge_still_running(hass: HomeAssistant) -> None
     await async_wait_recording_done(hass)
     before = len(await _query(hass, Q_STATES, "sensor.noisy"))
     await coordinator.async_run_analysis()
-    # many small purge batches, as on a large database, and no wait for them
+    # many small purge batches, each slow as on a large database (longer than the
+    # wait's poll: the next batch is already running when the queue is looked at),
+    # and no wait for them
     get_instance(hass).max_bind_vars = 20
-    with patch.object(database, "PURGE_WAIT_TIMEOUT", 0):
+    from homeassistant.components.recorder import purge as recorder_purge
+
+    real = recorder_purge.purge_entity_data
+
+    def slow(*args, **kwargs):
+        time.sleep(0.3)
+        return real(*args, **kwargs)
+
+    with (
+        patch.object(recorder_purge, "purge_entity_data", slow),
+        patch.object(database, "PURGE_WAIT_TIMEOUT", 0),
+    ):
         result = await coordinator.async_apply_recorder_changes(retention={"sensor.noisy": "drop"})
-    assert result.get("rows_left")
-    await coordinator.async_undo(result["undo"]["id"])
+        assert result.get("rows_left")
+        await coordinator.async_undo(result["undo"]["id"])
     await database.async_wait_idle(hass)
     await async_wait_recording_done(hass)
     assert len(await _query(hass, Q_STATES, "sensor.noisy")) == before

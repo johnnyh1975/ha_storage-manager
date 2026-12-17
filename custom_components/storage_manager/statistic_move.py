@@ -620,7 +620,8 @@ class StatisticMove:
                         written(dict(result))
                     self._c.store.schedule_save()
                     raise
-                await self._c.store.async_clear_running()
+                # cleared with the entry logged below: one write, never neither
+                self._c.store.data.running = None
             finally:
                 self._c.set_busy(None)
         details: dict[str, Any] = {"moved": _moved(result), "rows": int(result["old"]["rows"])}

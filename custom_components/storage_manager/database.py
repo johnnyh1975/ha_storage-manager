@@ -1386,29 +1386,34 @@ async def async_clear_statistics(hass: HomeAssistant, statistic_ids: list[str]) 
 async def async_wait_idle(hass: HomeAssistant, timeout: float = 900) -> bool:
     """Wait until queued recorder work (purges re-queue themselves) is done.
 
-    Recorder services only enqueue tasks. We enqueue a synchronize marker
-    behind them and repeat until the queue is drained. Returns False on timeout.
+    Recorder services only enqueue tasks. A probe runs on the recorder thread
+    and reads the queue there: a purge batch that re-queued itself sits behind
+    the probe and is counted. Read from the event loop afterwards, the
+    recorder may already have taken that batch out of the queue and be running
+    it, and the queue would look empty while the purge goes on. Returns False
+    on timeout.
     """
-    instance = get_instance(hass)
-    try:
-        from homeassistant.components.recorder.tasks import (  # noqa: PLC0415
-            SynchronizeTask,
-        )
-    except ImportError:  # pragma: no cover - recorder internals changed
-        await asyncio.sleep(5)
-        return True
-
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     idle_rounds = 0
+    seen: dict[str, int] = {}
+
+    def probe(rec: Any) -> None:
+        seen["backlog"] = int(rec.backlog)
+
     while loop.time() < deadline:
-        future: asyncio.Future[None] = loop.create_future()
-        instance.queue_task(SynchronizeTask(future))
+        seen.clear()
+
         try:
-            await asyncio.wait_for(future, max(deadline - loop.time(), 1))
+            ran = await asyncio.wait_for(
+                async_run_on_recorder(hass, probe), max(deadline - loop.time(), 1)
+            )
         except TimeoutError:
             return False
-        if instance.backlog == 0:
+        if not ran:  # pragma: no cover - recorder internals changed
+            await asyncio.sleep(5)
+            return True
+        if seen.get("backlog", 0) == 0:
             idle_rounds += 1
             if idle_rounds >= 2:
                 return True

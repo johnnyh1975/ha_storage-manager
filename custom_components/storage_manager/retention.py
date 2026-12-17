@@ -257,10 +257,12 @@ class Retention:
                 failure = err
                 raise
             finally:
-                await self._c.store.async_clear_running()
                 if failure is not None:
                     info["failed"] = str(failure)[:200] or type(failure).__name__
-                # also a purge that failed half way: its Undo must stay reachable
+                # note cleared and entry logged together (one with an Undo is
+                # written at once); also a purge that failed half way: its Undo
+                # must stay reachable
+                self._c.store.data.running = None
                 self._c.store.log(action, estimate, info)
         self._c.adjust_analysis(by_tier)
         self._c.schedule_reanalysis()

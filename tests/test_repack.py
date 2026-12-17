@@ -6,12 +6,13 @@ https://github.com/tonylofgren/aurora-smart-home
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 import sqlite3
 import threading
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -89,23 +90,26 @@ async def test_making_the_file_smaller_deletes_no_history(prepared_hass: HomeAss
 
 
 async def test_wait_idle_timeout(prepared_hass: HomeAssistant) -> None:
-    """A recorder that never drains times out."""
+    """A recorder that never drains times out; so does one that never answers.
+
+    The queue is read by a probe on the recorder thread (a batch that re-queued
+    itself behind it is counted there)."""
     hass = prepared_hass
-    instance = MagicMock()
-    instance.backlog = 5
+    busy = SimpleNamespace(backlog=5)
 
-    def _queue(task):
-        task.future.set_result(None)
+    async def run(_hass, job):
+        job(busy)
+        return True
 
-    instance.queue_task.side_effect = _queue
-    with patch.object(database, "get_instance", return_value=instance):
+    with patch.object(database, "async_run_on_recorder", run):
         assert await database.async_wait_idle(hass, timeout=0.5) is False
+        busy.backlog = 0
+        assert await database.async_wait_idle(hass, timeout=5) is True
 
-    def _never(task):
-        return None
+    async def never(_hass, _job):
+        await asyncio.Event().wait()
 
-    instance.queue_task.side_effect = _never
-    with patch.object(database, "get_instance", return_value=instance):
+    with patch.object(database, "async_run_on_recorder", never):
         assert await database.async_wait_idle(hass, timeout=0.3) is False
 
 
