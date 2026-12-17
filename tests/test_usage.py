@@ -664,6 +664,14 @@ def test_a_fall_that_goes_away_or_goes_on_starts_afresh() -> None:
     assert check_plausible(state, 2, 30.0 + DAY)
 
 
+def test_a_clock_set_back_counts_the_day_afresh() -> None:
+    """A low noted with a clock that ran ahead does not keep the rules waiting for long."""
+    state: dict[str, Any] = {"base": 30, "low": 10, "low_at": 10 * DAY}
+    assert not check_plausible(state, 10, 1.0)
+    assert state["low_at"] == 1.0
+    assert check_plausible(state, 10, 1.0 + DAY)
+
+
 def test_the_stored_state_tolerates_hand_edits() -> None:
     """Damaged values are left out; without a base the check starts afresh."""
     load = ManagerData.from_dict
@@ -732,11 +740,12 @@ async def _enforced(coordinator: Any) -> dict[str, str]:
 
 
 @pytest.mark.usefixtures("prepared_hass")
-async def test_rules_wait_while_far_fewer_entities_are_used(
-    hass: HomeAssistant, freezer: Any
-) -> None:
+async def test_rules_wait_while_far_fewer_entities_are_used(hass: HomeAssistant) -> None:
     """A dashboard that vanishes for a moment does not let a rule cut what it reads."""
     coordinator, ids = await _setup(hass)
+    # the start's analysis may have read the use already: start from no count
+    await hass.async_block_till_done(wait_background_tasks=True)
+    coordinator.store.data.usage_check.clear()
     with patch.object(coordinator.store, "schedule_save") as save:
         assert await _enforced(coordinator) == {ids["voltage"]: "1"}
         save.assert_called_once()  # kept across a restart, when it matters most
@@ -762,7 +771,8 @@ async def test_rules_wait_while_far_fewer_entities_are_used(
     assert preview["waiting"] == sorted(ids.values())
 
     # still gone a day later: the dashboard was deleted on purpose
-    freezer.tick(CONFIRM_SECONDS)
+    # the low was first seen a day ago (no frozen clock: background work keeps running)
+    coordinator.store.data.usage_check["low_at"] -= CONFIRM_SECONDS
     enforced = await _enforced(coordinator)
     assert enforced == dict.fromkeys(ids.values(), "1")
     assert coordinator.store.data.usage_check == {"base": 0}

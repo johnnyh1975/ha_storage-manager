@@ -205,7 +205,7 @@
     },
     "usage_dropped": {
       "title": "Regels wachten: veel minder entiteiten in gebruik dan eerder",
-      "description": "Dashboards, geschiedenis-helpers en het energiedashboard noemen nu {now} entiteiten in plaats van {before}. Meestal kon een dashboard nog niet worden geladen, bijvoorbeeld vlak na een start, of bevat een YAML-bestand een fout.\n\nVoor de zekerheid korten de regels per apparaat, integratie en soort sensor niets in tot dit duidelijk is; er wordt niets verwijderd. Stijgt het aantal weer, dan verdwijnt deze melding vanzelf. Heb je bewust dashboards verwijderd, dan wordt het nieuwe aantal na een dag overgenomen."
+      "description": "Entiteiten die dashboards, helpers en het energiedashboard noemen: nu {now}, eerder {before}. Vaak kon een dashboard nog niet worden geladen, bijvoorbeeld vlak na een start, of een dashboardbestand ontbreekt of bevat een fout.\n\nZolang deze melding staat, korten de regels per apparaat, integratie en soort sensor niets in. Stijgt het aantal weer, dan verdwijnt de melding vanzelf. Is het na een dag nog steeds zo laag, dan geldt het als echt: de melding verdwijnt en de regels korten vanaf de volgende nacht weer in. Herstel een ontbrekend of kapot dashboard dus vóór die tijd. Heb je bewust dashboards verwijderd, dan hoef je niets te doen."
     }
   },
   "exceptions": {

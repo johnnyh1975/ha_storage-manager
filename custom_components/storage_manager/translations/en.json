@@ -205,7 +205,7 @@
     },
     "usage_dropped": {
       "title": "Rules wait: far fewer entities are in use than before",
-      "description": "Dashboards, history helpers and the Energy dashboard now name {now} entities instead of {before}. This often means a dashboard could not be loaded yet, for example right after a start, or a YAML file has an error.\n\nTo be safe, rules per device, integration and kind of sensor shorten nothing until this settles; nothing is deleted. If the number goes back up, this notice disappears by itself. If you deleted dashboards on purpose, the new number is taken over after a day."
+      "description": "Entities named by dashboards, helpers and the Energy dashboard: now {now}, before {before}. Often a dashboard could not be loaded yet, for example right after a start, or a dashboard file is missing or has an error.\n\nWhile this notice shows, the rules per device, integration and kind of sensor shorten nothing. If the number comes back, the notice goes away by itself. If it is still this low after a day, it is taken as real: the notice goes away and the rules shorten again from the next night on. So fix a missing or broken dashboard before then. If you deleted dashboards on purpose, there is nothing to do."
     }
   },
   "exceptions": {

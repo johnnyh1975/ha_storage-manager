@@ -205,7 +205,7 @@
     },
     "usage_dropped": {
       "title": "Regeln warten: Viel weniger Entitäten werden verwendet als zuvor",
-      "description": "Dashboards, Verlaufs-Helfer und das Energie-Dashboard nennen jetzt {now} statt {before} Entitäten. Meist konnte ein Dashboard noch nicht geladen werden, etwa direkt nach einem Start, oder eine YAML-Datei hat einen Fehler.\n\nZur Sicherheit kürzen die Regeln pro Gerät, Integration und Sensorart nichts, bis sich das klärt; es wird nichts gelöscht. Steigt die Zahl wieder, verschwindet dieser Hinweis von selbst. Hast du absichtlich Dashboards gelöscht, wird die neue Zahl nach einem Tag übernommen."
+      "description": "Entitäten, die Dashboards, Helfer und das Energie-Dashboard nennen: jetzt {now}, vorher {before}. Oft konnte ein Dashboard noch nicht geladen werden, etwa direkt nach einem Start, oder eine Dashboard-Datei fehlt oder hat einen Fehler.\n\nSolange dieser Hinweis steht, kürzen die Regeln pro Gerät, Integration und Sensorart nichts. Steigt die Zahl wieder, verschwindet der Hinweis von selbst. Ist sie nach einem Tag noch so niedrig, gilt sie als echt: Der Hinweis verschwindet, und die Regeln kürzen ab der nächsten Nacht wieder. Repariere ein fehlendes oder kaputtes Dashboard also vorher. Hast du Dashboards absichtlich gelöscht, ist nichts zu tun."
     }
   },
   "exceptions": {

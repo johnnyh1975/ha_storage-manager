@@ -14,8 +14,8 @@ Sources:
   domain (states.sensor, expand(), area_entities(), ...), which no scan can
   resolve to single entities
 
-Plausibility check: the number of entities the dashboards, the history
-helpers and the Energy dashboard name is kept. When it falls by more than a
+Plausibility check: the number of entities the dashboards, the helpers
+(UI and YAML) and the Energy dashboard name is kept. When it falls by more than a
 third at once (a dashboard store not loaded yet, a broken YAML file), the use
 counts as unknown and nothing that use protects is cut. A lower number seen
 again a day later is taken as real (dashboards deleted on purpose). A slow
@@ -510,7 +510,8 @@ def check_plausible(state: dict[str, Any], count: int, now: float) -> bool:
         state.clear()
         state["base"] = count
         return True
-    if low is None or low_at is None or count < low * DROP_SHARE:
+    if low is None or low_at is None or count < low * DROP_SHARE or now < low_at:
+        # a clock set back counts the day afresh rather than waiting for the old time
         state["low"], state["low_at"] = count, now
     return False
 
@@ -518,7 +519,7 @@ def check_plausible(state: dict[str, Any], count: int, now: float) -> bool:
 def footprint(
     dashboards: dict[str, Any], mentions: dict[str, Any], helpers: dict[str, Any], energy: set[str]
 ) -> int:
-    """How many entities the dashboards, the helpers and the Energy dashboard name."""
+    """How many entities the dashboards, the helpers (UI and YAML) and the Energy dashboard name."""
     return len({*dashboards, *mentions, *helpers, *energy})
 
 

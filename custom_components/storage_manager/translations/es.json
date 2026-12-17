@@ -205,7 +205,7 @@
     },
     "usage_dropped": {
       "title": "Las reglas esperan: se usan muchas menos entidades que antes",
-      "description": "Los paneles, los ayudantes de historial y el panel de energía nombran ahora {now} entidades en lugar de {before}. Suele significar que un panel aún no se ha podido cargar, por ejemplo justo después de un inicio, o que un archivo YAML tiene un error.\n\nPor seguridad, las reglas por dispositivo, integración y tipo de sensor no acortan nada hasta que esto se aclare; no se borra nada. Si el número vuelve a subir, este aviso desaparece solo. Si borraste paneles a propósito, el nuevo número se adopta pasado un día."
+      "description": "Entidades que nombran los paneles, los ayudantes y el panel de energía: ahora {now}, antes {before}. A menudo un panel aún no se ha podido cargar, por ejemplo justo después de un inicio, o falta un archivo de panel o tiene un error.\n\nMientras se muestre este aviso, las reglas por dispositivo, integración y tipo de sensor no acortan nada. Si el número vuelve a subir, el aviso desaparece solo. Si sigue así de bajo pasado un día, se toma como real: el aviso desaparece y las reglas vuelven a acortar a partir de la noche siguiente. Por eso, repara antes un panel que falte o esté roto. Si borraste paneles a propósito, no hay nada que hacer."
     }
   },
   "exceptions": {

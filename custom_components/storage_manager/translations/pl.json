@@ -205,7 +205,7 @@
     },
     "usage_dropped": {
       "title": "Reguły czekają: używanych jest dużo mniej encji niż wcześniej",
-      "description": "Pulpity, pomocnicy historii i pulpit Energia wskazują teraz {now} encji zamiast {before}. Zwykle oznacza to, że pulpitu nie udało się jeszcze wczytać, na przykład tuż po starcie, albo że plik YAML zawiera błąd.\n\nDla bezpieczeństwa reguły dla urządzeń, integracji i rodzajów czujników niczego nie skracają, dopóki sytuacja się nie wyjaśni; nic nie jest usuwane. Gdy liczba znów wzrośnie, to powiadomienie zniknie samo. Jeśli celowo usunięto pulpity, nowa liczba zostanie przyjęta po jednym dniu."
+      "description": "Liczba encji wskazanych przez pulpity, pomocników i pulpit Energia: teraz {now}, wcześniej {before}. Często pulpitu nie udało się jeszcze wczytać, na przykład tuż po starcie, albo brakuje pliku pulpitu lub zawiera on błąd.\n\nDopóki to powiadomienie jest widoczne, reguły dla urządzeń, integracji i rodzajów czujników niczego nie skracają. Gdy liczba znów wzrośnie, powiadomienie zniknie samo. Jeśli po jednym dniu nadal będzie tak niska, zostanie uznana za prawdziwą: powiadomienie zniknie, a reguły od następnej nocy znów będą skracać. Napraw więc wcześniej brakujący lub uszkodzony pulpit. Jeśli celowo usunięto pulpity, nic nie trzeba robić."
     }
   },
   "exceptions": {
