@@ -24,21 +24,31 @@
           "keep_monthly": "Mantieni mensili",
           "require_offsite": "Elimina solo se salvato altrove",
           "backup_before_delete": "Esegui un backup prima di eliminare dal database",
-          "targeted_backup": "Backup mirato con annullamento invece di un backup completo",
+          "targeted_backup": "Backup mirato con ripristino invece di un backup completo",
           "nightly_run": "Manutenzione notturna alle 04:37",
           "update_interval": "Intervallo di aggiornamento",
           "analysis_hour": "Analisi giornaliera del database alle",
-          "extra_folders": "Altre cartelle per l'esploratore di cartelle"
+          "extra_folders": "Altre cartelle per l'esploratore di cartelle",
+          "notify_services": "Invia notifiche a",
+          "notify_disk": "Avvisa quando il disco è quasi pieno o presto pieno",
+          "notify_backups": "Avvisa quando la protezione dei backup è rossa",
+          "notify_database": "Avvisa quando il database è danneggiato",
+          "notify_test": "Invia una notifica di prova al salvataggio"
         },
         "data_description": {
           "low_space_percent": "Crea un problema di riparazione quando lo spazio libero scende sotto questa quota.",
           "forecast_warning_days": "Giorni prima che il disco sia pieno secondo l'andamento della crescita.",
           "backup_rotation": "Eliminare le copie locali fuori dallo schema giornaliero/settimanale/mensile: ogni notte con la manutenzione notturna (compare nell'attività) e durante una pulizia. L'unica copia di un backup resta finché è richiesta una copia fuori dal dispositivo. Richiede la manutenzione notturna (o l'azione); senza, si sfoltisce solo durante una pulizia.",
           "require_offsite": "Mantiene una copia locale a meno che lo stesso backup esista in un'altra posizione (NAS, cloud).",
-          "backup_before_delete": "Se «Backup mirato con annullamento invece di un backup completo» è disattivato o non riesce a salvare le righe che vanno via (troppe righe, poco spazio), prima viene creato e verificato un backup di Home Assistant con il database. Un backup con il database degli ultimi dieci minuti viene riutilizzato. Se questa opzione è disattivata e quella attiva, un'eliminazione del genere si ferma (una pulizia chiede se continuare senza copia). Con entrambe disattivate, prima di eliminare non viene salvato nulla: l'anteprima lo dice e l'eliminazione avviene dopo la tua conferma.",
+          "backup_before_delete": "Se «Backup mirato con ripristino invece di un backup completo» è disattivato o non riesce a salvare le righe che vanno via (troppe righe, poco spazio), prima viene creato e verificato un backup di Home Assistant con il database. Un backup con il database degli ultimi dieci minuti viene riutilizzato. Se questa opzione è disattivata e quella attiva, un'eliminazione del genere si ferma (una pulizia chiede se continuare senza copia). Con entrambe disattivate, prima di eliminare non viene salvato nulla: l'anteprima lo dice e l'eliminazione avviene dopo la tua conferma.",
           "targeted_backup": "Prima di un'eliminazione nel database (cronologia delle entità eliminate, statistiche, entità morte, eventi, modifiche della conservazione, regole per dispositivo, integrazione e tipo di evento, statistiche a lungo termine per età (la prima esecuzione), statistiche trasferite) vengono salvate solo le righe che vanno via, e l'attività offre Ripristina fino a 14 giorni. Se non è possibile (troppe righe, poco spazio), viene creato invece il backup completo, oppure l'eliminazione si ferma se «Esegui un backup prima di eliminare dal database» è disattivato. Eliminare in una volta tutta la cronologia più vecchia della conservazione (la pulizia propria di Home Assistant) non ha Ripristina: finché la pulizia notturna di Home Assistant è attiva non salva nulla (quella pulizia elimina comunque quelle righe), altrimenti serve il backup completo. Nemmeno le esecuzioni notturne che applicano le regole hanno Ripristina.",
           "nightly_run": "Applica ogni notte la conservazione (per entità, dispositivo, integrazione e tipo di evento) e i limiti delle statistiche a lungo termine, e sfoltisce le copie locali se è attivo. Disattivala per avviare l'azione storage_manager.run_nightly da una tua automazione; senza nessuna delle due, agiscono solo quando le modifichi.",
-          "extra_folders": "Percorsi assoluti di cartelle che l'esploratore può analizzare, ad esempio un disco montato. Sola lettura: nulla viene modificato o eliminato. Le cartelle di sistema come /proc non sono ammesse."
+          "extra_folders": "Percorsi assoluti di cartelle che l'esploratore può analizzare, ad esempio un disco montato. Sola lettura: nulla viene modificato o eliminato. Le cartelle di sistema come /proc non sono ammesse.",
+          "notify_services": "Telefoni (l'app di Home Assistant) o altri servizi di notifica. Vuoto: nessuna notifica; gli avvisi di riparazione e il sensore dei problemi restano. Ogni problema viene segnalato una volta quando inizia, di nuovo solo dopo essere sparito per un giorno, e non di nuovo dopo un riavvio.",
+          "notify_disk": "Spazio libero sotto la soglia di avviso, o pieno entro i giorni impostati sopra.",
+          "notify_backups": "L'ultimo backup automatico non è riuscito, o non c'è nessun backup con il database.",
+          "notify_database": "Il controllo di integrità del database ha trovato danni.",
+          "notify_test": "Al salvataggio invia un messaggio ai servizi scelti sopra; se nessuno lo accetta, le opzioni non vengono salvate."
         }
       }
     },
@@ -46,7 +56,10 @@
       "folder_not_absolute": "Inserisci percorsi assoluti che iniziano con /.",
       "folder_system": "Le cartelle di sistema (/, /proc, /sys, /dev, /run) non possono essere analizzate.",
       "folder_symlink": "Quel percorso è un collegamento simbolico. Inserisci la cartella a cui punta.",
-      "folder_missing": "Quella cartella non esiste o non è visibile a Home Assistant."
+      "folder_missing": "Quella cartella non esiste o non è visibile a Home Assistant.",
+      "notify_no_services": "Scegli almeno un servizio a cui inviare la prova.",
+      "notify_test_failed": "Nessuno dei servizi scelti ha accettato il messaggio di prova. Il motivo è nel registro.",
+      "notify_not_loaded": "Storage Manager non è in esecuzione; la prova non può essere inviata ora."
     }
   },
   "entity": {
@@ -205,7 +218,7 @@
     },
     "usage_dropped": {
       "title": "Le regole attendono: sono in uso molte meno entità di prima",
-      "description": "Entità nominate da dashboard, aiutanti e dashboard energia: ora {now}, prima {before}. Spesso una dashboard non è ancora stata caricata, per esempio subito dopo un avvio, oppure un file di dashboard manca o contiene un errore.\n\nFinché questo avviso è visibile, le regole per dispositivo, integrazione e tipo di sensore non accorciano nulla. Se il numero risale, l'avviso scompare da solo. Se dopo un giorno è ancora così basso, viene considerato reale: questo avviso scompare e un secondo avviso nomina le entità di cui le regole accorceranno la cronologia più vecchia un giorno dopo. Ripara quindi entro un giorno una dashboard mancante o rotta. Se hai eliminato delle dashboard di proposito, non c'è nulla da fare."
+      "description": "Entità nominate da dashboard, aiutanti e dashboard energia: ora {now}, prima {before}. Spesso una dashboard non è ancora stata caricata, per esempio subito dopo un avvio, oppure un file di dashboard manca o contiene un errore.\n\nFinché questo avviso è visibile, le regole per dispositivo, integrazione e tipo di sensore non accorciano nulla. Se il numero risale, l'avviso scompare da solo. Se dopo un giorno è ancora così basso, viene considerato reale: questo avviso scompare e un secondo avviso nomina le entità di cui le regole accorceranno la cronologia più vecchia non prima di un giorno dopo (con l'esecuzione successiva). Ripara quindi entro un giorno una dashboard mancante o rotta. Se hai eliminato delle dashboard di proposito, non c'è nulla da fare."
     },
     "rule_notice": {
       "title": "Una regola accorcerà una cronologia che finora non raggiungeva",
@@ -251,6 +264,45 @@
     },
     "database_unavailable": {
       "message": "Il database non è raggiungibile al momento (Home Assistant si sta avviando o il server del database si riavvia). Non è stato cambiato nulla; riprova tra poco."
+    },
+    "notify_no_services": {
+      "message": "Nelle opzioni di Storage Manager non è scelto nessun servizio di notifica."
+    },
+    "notify_low_space_title": {
+      "message": "Storage Manager: disco quasi pieno"
+    },
+    "notify_low_space": {
+      "message": "Liberi solo {free} ({percent} %)."
+    },
+    "notify_can_free": {
+      "message": "Storage Manager può liberare {reclaimable}: apri Storage Manager → Pulizia."
+    },
+    "notify_open_cleanup": {
+      "message": "Apri Storage Manager → Pulizia per vedere cosa occupa lo spazio."
+    },
+    "notify_disk_forecast_title": {
+      "message": "Storage Manager: disco presto pieno"
+    },
+    "notify_disk_forecast": {
+      "message": "Giorni prima che il disco sia pieno con la crescita attuale: circa {days}."
+    },
+    "notify_backups_title": {
+      "message": "Storage Manager: controlla i backup"
+    },
+    "notify_backups": {
+      "message": "L'ultimo backup automatico non è riuscito, o non c'è nessun backup con il database. Apri Storage Manager → Backup."
+    },
+    "notify_database_damaged_title": {
+      "message": "Storage Manager: database danneggiato"
+    },
+    "notify_database_damaged": {
+      "message": "Il controllo di integrità ha trovato danni nel database. Apri Storage Manager → Database prima di cancellare qualcosa."
+    },
+    "notify_test_title": {
+      "message": "Storage Manager: prova"
+    },
+    "notify_test": {
+      "message": "Questa è una notifica di prova. Storage Manager ti avviserà qui quando il disco è quasi pieno, i backup non riescono o il database è danneggiato."
     }
   },
   "selector": {
@@ -317,6 +369,10 @@
           "description": "Elimina subito la cronologia più vecchia, dopo i passi di sicurezza e con Ripristina, invece che alla prossima esecuzione pianificata."
         }
       }
+    },
+    "send_test_notification": {
+      "name": "Invia una notifica di prova",
+      "description": "Invia un messaggio di prova ai servizi di notifica scelti nelle opzioni di Storage Manager."
     }
   }
 }

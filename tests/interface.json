@@ -6,6 +6,7 @@
       "targets": "optional"
     },
     "run_nightly": {},
+    "send_test_notification": {},
     "set_retention": {
       "entity_id": "required",
       "purge_now": "optional",
@@ -32,13 +33,15 @@
     "open_recommendations",
     "post_disable",
     "problems",
+    "problems_unknown",
     "reclaimable",
     "recorder",
     "retention_potential",
     "switched_off",
     "system_log",
     "unused_statistics",
-    "updated_at"
+    "updated_at",
+    "usage_unknown"
   ],
   "overview": [
     "data",

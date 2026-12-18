@@ -28,7 +28,12 @@
           "nightly_run": "Mantenimiento nocturno a las 04:37",
           "update_interval": "Intervalo de actualización",
           "analysis_hour": "Análisis diario de la base de datos a las",
-          "extra_folders": "Más carpetas para el explorador de carpetas"
+          "extra_folders": "Más carpetas para el explorador de carpetas",
+          "notify_services": "Enviar notificaciones a",
+          "notify_disk": "Avisar cuando el disco esté casi lleno o vaya a llenarse pronto",
+          "notify_backups": "Avisar cuando la protección de copias esté en rojo",
+          "notify_database": "Avisar cuando la base de datos esté dañada",
+          "notify_test": "Enviar una notificación de prueba al guardar"
         },
         "data_description": {
           "low_space_percent": "Crea un problema de reparación cuando el espacio libre baja de esta proporción.",
@@ -38,7 +43,12 @@
           "backup_before_delete": "Si «Copia selectiva con deshacer en lugar de una copia completa» está desactivada o no puede guardar las filas que se van (demasiadas filas, poco espacio), antes se crea y se comprueba una copia de seguridad de Home Assistant con la base de datos. Se reutiliza una copia con la base de datos de los últimos diez minutos. Si esta opción está desactivada y aquella activada, ese borrado se detiene (una limpieza pregunta si seguir sin copia). Con ambas desactivadas, no se guarda nada antes de borrar: la vista previa lo indica y el borrado se ejecuta cuando lo confirma.",
           "targeted_backup": "Antes de borrar en la base de datos (historial de entidades eliminadas, estadísticas, entidades muertas, eventos, cambios de conservación, reglas por dispositivo, integración y tipo de evento, estadísticas a largo plazo por antigüedad (la primera ejecución), estadísticas trasladadas) solo se guardan las filas que se van, y la actividad ofrece Deshacer hasta 14 días. Si no es posible (demasiadas filas, poco espacio), se crea en su lugar la copia completa, o el borrado se detiene si «Hacer copia antes de borrar de la base de datos» está desactivada. Borrar de una vez todo el historial más antiguo que la conservación (la limpieza propia de Home Assistant) no tiene Deshacer: mientras la limpieza nocturna de Home Assistant está activada no guarda nada (esa limpieza borra esas filas de todos modos); si no, necesita la copia completa. Las ejecuciones nocturnas que mantienen las reglas tampoco tienen Deshacer.",
           "nightly_run": "Aplica cada noche la conservación (por entidad, dispositivo, integración y tipo de evento) y los límites de las estadísticas a largo plazo, y aclara las copias locales si está activado. Desactívelo para ejecutar la acción storage_manager.run_nightly desde su propia automatización; sin ninguna de las dos, solo actúan cuando los cambia.",
-          "extra_folders": "Rutas absolutas de carpetas que el explorador también puede analizar, por ejemplo una unidad montada. Solo lectura: no se cambia ni se borra nada en ellas. No se permiten carpetas del sistema como /proc."
+          "extra_folders": "Rutas absolutas de carpetas que el explorador también puede analizar, por ejemplo una unidad montada. Solo lectura: no se cambia ni se borra nada en ellas. No se permiten carpetas del sistema como /proc.",
+          "notify_services": "Móviles (la app de Home Assistant) u otros servicios de notificación. Vacío: sin notificaciones; los avisos de reparación y el sensor de problemas siguen. Cada problema se avisa una vez cuando empieza, otra vez solo después de haber desaparecido durante un día, y no de nuevo tras un reinicio.",
+          "notify_disk": "Espacio libre por debajo del umbral de aviso, o lleno dentro de los días indicados arriba.",
+          "notify_backups": "La última copia automática falló, o no hay ninguna copia con la base de datos.",
+          "notify_database": "La comprobación de integridad de la base de datos encontró daños.",
+          "notify_test": "Al guardar envía un mensaje a los servicios elegidos arriba; si ninguno lo acepta, las opciones no se guardan."
         }
       }
     },
@@ -46,7 +56,10 @@
       "folder_not_absolute": "Introduce rutas absolutas que empiecen por /.",
       "folder_system": "Las carpetas del sistema (/, /proc, /sys, /dev, /run) no se pueden analizar.",
       "folder_symlink": "Esa ruta es un enlace simbólico. Introduce la carpeta a la que apunta.",
-      "folder_missing": "Esa carpeta no existe o Home Assistant no la ve."
+      "folder_missing": "Esa carpeta no existe o Home Assistant no la ve.",
+      "notify_no_services": "Elige al menos un servicio al que enviar la prueba.",
+      "notify_test_failed": "Ninguno de los servicios elegidos aceptó el mensaje de prueba. El motivo está en el registro.",
+      "notify_not_loaded": "Storage Manager no está en marcha; la prueba no se puede enviar ahora."
     }
   },
   "entity": {
@@ -205,7 +218,7 @@
     },
     "usage_dropped": {
       "title": "Las reglas esperan: se usan muchas menos entidades que antes",
-      "description": "Entidades que nombran los paneles, los ayudantes y el panel de energía: ahora {now}, antes {before}. A menudo un panel aún no se ha podido cargar, por ejemplo justo después de un inicio, o un archivo de panel falta o tiene un error.\n\nMientras se muestre este aviso, las reglas por dispositivo, integración y tipo de sensor no acortan nada. Si el número vuelve a subir, el aviso desaparece solo. Si sigue así de bajo pasado un día, se toma como real: este aviso desaparece y un segundo aviso nombra las entidades cuyo historial más antiguo acortarán las reglas un día después. Por eso, repara en menos de un día un panel que falte o esté roto. Si borraste paneles a propósito, no hay nada que hacer."
+      "description": "Entidades que nombran los paneles, los ayudantes y el panel de energía: ahora {now}, antes {before}. A menudo un panel aún no se ha podido cargar, por ejemplo justo después de un inicio, o un archivo de panel falta o tiene un error.\n\nMientras se muestre este aviso, las reglas por dispositivo, integración y tipo de sensor no acortan nada. Si el número vuelve a subir, el aviso desaparece solo. Si sigue así de bajo pasado un día, se toma como real: este aviso desaparece y un segundo aviso nombra las entidades cuyo historial más antiguo acortarán las reglas como pronto un día después (con la siguiente ejecución). Por eso, repara en menos de un día un panel que falte o esté roto. Si borraste paneles a propósito, no hay nada que hacer."
     },
     "rule_notice": {
       "title": "Una regla acortará historial que antes no alcanzaba",
@@ -251,6 +264,45 @@
     },
     "database_unavailable": {
       "message": "No se puede acceder a la base de datos en este momento (Home Assistant se está iniciando o el servidor de la base de datos se reinicia). No se ha cambiado nada; vuelva a intentarlo en un momento."
+    },
+    "notify_no_services": {
+      "message": "No hay ningún servicio de notificación elegido en las opciones de Storage Manager."
+    },
+    "notify_low_space_title": {
+      "message": "Storage Manager: disco casi lleno"
+    },
+    "notify_low_space": {
+      "message": "Solo quedan {free} libres ({percent} %)."
+    },
+    "notify_can_free": {
+      "message": "Storage Manager puede liberar {reclaimable}: abre Storage Manager → Limpieza."
+    },
+    "notify_open_cleanup": {
+      "message": "Abre Storage Manager → Limpieza para ver qué ocupa el espacio."
+    },
+    "notify_disk_forecast_title": {
+      "message": "Storage Manager: disco lleno pronto"
+    },
+    "notify_disk_forecast": {
+      "message": "Días hasta que el disco se llene al ritmo actual: alrededor de {days}."
+    },
+    "notify_backups_title": {
+      "message": "Storage Manager: revisa las copias"
+    },
+    "notify_backups": {
+      "message": "La última copia automática falló, o no hay ninguna copia con la base de datos. Abre Storage Manager → Copias de seguridad."
+    },
+    "notify_database_damaged_title": {
+      "message": "Storage Manager: base de datos dañada"
+    },
+    "notify_database_damaged": {
+      "message": "La comprobación de integridad encontró daños en la base de datos. Abre Storage Manager → Base de datos antes de borrar nada."
+    },
+    "notify_test_title": {
+      "message": "Storage Manager: prueba"
+    },
+    "notify_test": {
+      "message": "Esta es una notificación de prueba. Storage Manager te avisará aquí cuando el disco esté casi lleno, fallen las copias o la base de datos esté dañada."
     }
   },
   "selector": {
@@ -317,6 +369,10 @@
           "description": "Borra el historial más antiguo en el acto, tras los pasos de seguridad y con Deshacer, en lugar de en la próxima ejecución programada."
         }
       }
+    },
+    "send_test_notification": {
+      "name": "Enviar una notificación de prueba",
+      "description": "Envía un mensaje de prueba a los servicios de notificación elegidos en las opciones de Storage Manager."
     }
   }
 }
