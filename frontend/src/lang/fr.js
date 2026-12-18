@@ -61,7 +61,7 @@ export const fr = {
   cl_lock_damaged: "Verrouillé jusqu'à la réparation de la base.",
   cl_lock_emergency: "Verrouillé : pas assez de place pour la sauvegarde préalable.",
   cl_more_title: "Voir chaque partie",
-  cl_usage_unknown: "On ne peut pas lire entièrement pour l'instant où les entités sont utilisées (un tableau de bord ne se charge pas, ou bien moins d'entités sont soudain utilisées). Tant que ce n'est pas rétabli, Storage Manager ne propose ici rien qui pourrait encore être utilisé, comme des statistiques ou des entités mortes, et les règles par appareil et intégration attendent. Règles indique les entités concernées.",
+  cl_usage_unknown: "On ne peut pas lire entièrement pour l'instant où les entités sont utilisées (un tableau de bord ne se charge pas, ou bien moins d'entités sont soudain utilisées). Tant que ce n'est pas rétabli, Storage Manager ne propose ici rien qui pourrait encore être utilisé, comme des statistiques ou des entités mortes, et les règles par appareil, par intégration et par type de capteur attendent. Règles indique les entités concernées.",
   cl_sum_title: "Sélection",
   cl_sum_good: "Du disque, définitif",
   cl_sum_back: "De la base de données, récupérable",

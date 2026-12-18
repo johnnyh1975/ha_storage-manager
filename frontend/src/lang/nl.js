@@ -61,7 +61,7 @@ export const nl = {
   cl_lock_damaged: "Vergrendeld tot de database gerepareerd is.",
   cl_lock_emergency: "Vergrendeld: te weinig ruimte voor de back-up vooraf.",
   cl_more_title: "Elk onderdeel bekijken",
-  cl_usage_unknown: "Waar entiteiten worden gebruikt, is nu niet volledig te lezen (een dashboard laadt niet, of er worden plotseling veel minder entiteiten gebruikt). Tot dat weer lukt, biedt Storage Manager hier niets aan wat nog gebruikt kan worden, zoals statistieken of dode entiteiten, en wachten de regels per apparaat en integratie. Onder Regels staat om welke entiteiten het gaat.",
+  cl_usage_unknown: "Waar entiteiten worden gebruikt, is nu niet volledig te lezen (een dashboard laadt niet, of er worden plotseling veel minder entiteiten gebruikt). Tot dat weer lukt, biedt Storage Manager hier niets aan wat nog gebruikt kan worden, zoals statistieken of dode entiteiten, en wachten de regels per apparaat, integratie en soort sensor. Onder Regels staat om welke entiteiten het gaat.",
   cl_sum_title: "Geselecteerd",
   cl_sum_good: "Van de schijf, definitief",
   cl_sum_back: "Uit de database, terug te halen",

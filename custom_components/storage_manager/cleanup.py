@@ -795,11 +795,10 @@ class CleanupService:
         await database.async_wait_idle(self._c.hass)
         results["dead"] = sum(i["bytes"] for i in items)
         deleted["dead"] = ids
-        self._c.drop_from_analysis(ids)
+        self._c.drop_from_analysis(ids)  # marks the analysis changed
         stats = (self._c.store.data.analysis or {}).get("statistics") or {}
         for entity_id in ids:
             stats.pop(entity_id, None)
-        self._c.store.analysis_changed()
 
     async def _clean_events(
         self,

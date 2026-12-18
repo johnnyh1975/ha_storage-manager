@@ -62,7 +62,7 @@ export const pt = {
   cl_lock_damaged: "Bloqueado até a base de dados ser reparada.",
   cl_lock_emergency: "Bloqueado: sem espaço para a cópia prévia.",
   cl_more_title: "Ver cada parte",
-  cl_usage_unknown: "Agora não é possível ler por completo onde as entidades são usadas (um painel não carrega, ou de repente usam-se muito menos entidades). Até isso voltar a funcionar, o Storage Manager não oferece aqui nada que ainda possa estar em uso, como estatísticas ou entidades mortas, e as regras por dispositivo e integração esperam. Em Regras vê-se que entidades isto afeta.",
+  cl_usage_unknown: "Agora não é possível ler por completo onde as entidades são usadas (um painel não carrega, ou de repente usam-se muito menos entidades). Até isso voltar a funcionar, o Storage Manager não oferece aqui nada que ainda possa estar em uso, como estatísticas ou entidades mortas, e as regras por dispositivo, integração e tipo de sensor esperam. Em Regras vê-se que entidades isto afeta.",
   cl_sum_title: "Selecionado",
   cl_sum_good: "Do disco, definitivo",
   cl_sum_back: "Da base de dados, recuperável",

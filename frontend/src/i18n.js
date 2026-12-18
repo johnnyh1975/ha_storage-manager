@@ -1,5 +1,3 @@
-
-
 const de = {
   title: "Storage Manager",
   ov_disk_title: "Platte",
@@ -60,7 +58,7 @@ const de = {
   cl_lock_damaged: "Gesperrt, bis die Datenbank repariert ist.",
   cl_lock_emergency: "Gesperrt: zu wenig Platz für die Sicherung vorher.",
   cl_more_title: "Einzeln ansehen",
-  cl_usage_unknown: "Wo Entitäten verwendet werden, lässt sich gerade nicht vollständig lesen (ein Dashboard lädt nicht, oder es werden plötzlich viel weniger Entitäten verwendet). Bis das wieder geht, bietet Storage Manager hier nichts an, was noch verwendet werden könnte, etwa Statistiken oder tote Entitäten, und die Regeln pro Gerät und Integration warten. Welche Entitäten betroffen sind, steht unter Regeln.",
+  cl_usage_unknown: "Wo Entitäten verwendet werden, lässt sich gerade nicht vollständig lesen (ein Dashboard lädt nicht, oder es werden plötzlich viel weniger Entitäten verwendet). Bis das wieder geht, bietet Storage Manager hier nichts an, was noch verwendet werden könnte, etwa Statistiken oder tote Entitäten, und die Regeln pro Gerät, Integration und Sensorart warten. Welche Entitäten betroffen sind, steht unter Regeln.",
   cl_sum_title: "Ausgewählt",
   cl_sum_good: "Von der Platte, endgültig",
   cl_sum_back: "Aus der Datenbank, rückholbar",
@@ -1454,7 +1452,7 @@ const en = {
   cl_lock_damaged: "Locked until the database is repaired.",
   cl_lock_emergency: "Locked: not enough space for the backup first.",
   cl_more_title: "Look at each part",
-  cl_usage_unknown: "Where entities are used cannot be read completely right now (a dashboard does not load, or far fewer entities are suddenly in use). Until that works again, Storage Manager offers nothing here that may still be in use, such as statistics or dead entities, and the rules per device and integration wait. Rules shows which entities this concerns.",
+  cl_usage_unknown: "Where entities are used cannot be read completely right now (a dashboard does not load, or far fewer entities are suddenly in use). Until that works again, Storage Manager offers nothing here that may still be in use, such as statistics or dead entities, and the rules per device, integration and kind of sensor wait. Rules shows which entities this concerns.",
   cl_sum_title: "Selected",
   cl_sum_good: "From the disk, for good",
   cl_sum_back: "From the database, can be brought back",
