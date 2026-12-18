@@ -296,7 +296,7 @@ export const DatabaseSection = (Base) =>
         ${ov.gui_recorder && !ov.gui_recorder_imported
           ? html`<div class="banner info"><ha-icon icon="mdi:import"></ha-icon>
               <div class="txt">${t("gui_recorder_banner")}</div>
-              <button class="btn" @click=${this._importGuiRecorder}>${t("gui_recorder_import")}</button></div>`
+              <button class="btn" ?disabled=${!!this._working} @click=${this._importGuiRecorder}>${t("gui_recorder_import")}</button></div>`
           : nothing}
 
         <div class="card db-head">

@@ -917,20 +917,28 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
   async _importGuiRecorder() {
     // first a look at each exclusion: what speaks against taking it over
     let preview;
+    // reading where each entity is used can take a moment on a big setup
+    this._working = "gui_preview";
     try {
       preview = await this._ws("gui_recorder_preview");
     } catch (err) {
       this._showToast(this._errorText(err));
       return;
+    } finally {
+      this._working = undefined;
     }
     const items = preview.items || [];
     const chosen = new Set(items.filter((i) => i.group === "take" || i.group === "unknown").map((i) => i.entity_id));
     const t = (k, v) => this.t(k, v);
     const name = (id) => this.hass?.states?.[id]?.attributes?.friendly_name || id;
     // ticking a box changes the dialog in place: replacing it would move the focus to the top
+    // nothing left to choose (all gone or excluded already): one button hides the notice
+    const choosable = items.some((i) => ["record", "take", "unknown"].includes(i.group));
     const count = () => {
-      d.confirm = t("gui_import_chosen", { n: number(chosen.size, this.lang) });
-      d.disabled = !chosen.size;
+      d.confirm = choosable
+        ? t("gui_import_chosen", { n: number(chosen.size, this.lang) })
+        : t("gui_import_nothing");
+      d.disabled = choosable && !chosen.size;
       this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
     };
     const d = {
@@ -939,10 +947,10 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ${["record", "take", "unknown"].map((group) => {
           const rows = items.filter((i) => i.group === group);
           if (!rows.length) return nothing;
-          return html`<h3 class="sub">${t(`gui_group_${group}`, { n: number(rows.length, this.lang) })}</h3>
+          return html`<h3 class="sub" id=${`gui-${group}`}>${t(`gui_group_${group}`, { n: number(rows.length, this.lang) })}</h3>
             ${group === "record" ? html`<p class="muted small" style="margin-top:0">${t("gui_record_hint")}</p>` : nothing}
             ${group === "unknown" ? html`<p class="muted small" style="margin-top:0">${t("gui_unknown_hint")}</p>` : nothing}
-            <ul class="dead-list gui-list">${rows.map(
+            <ul class="dead-list gui-list" role="group" aria-labelledby=${`gui-${group}`}>${rows.map(
               (i) => html`<li><label class="check-line"><input type="checkbox" .checked=${chosen.has(i.entity_id)}
                 @change=${(e) => {
                   (e.target.checked ? chosen.add : chosen.delete).call(chosen, i.entity_id);
@@ -956,7 +964,8 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ${["gone", "already"].map((group) => {
           const n = items.filter((i) => i.group === group).length;
           return n ? html`<p class="muted small">${t(`gui_group_${group}`, { n: number(n, this.lang) })}</p>` : nothing;
-        })}`,
+        })}
+        <p class="sr-only" aria-live="polite">${choosable ? d.confirm : ""}</p>`,
       action: () => this._runGuiImport([...chosen]),
     };
     count();

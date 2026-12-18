@@ -444,7 +444,7 @@ async def _gui_recorder_preview(hass: HomeAssistant, c: StorageCoordinator, msg:
 
 
 async def _import_gui_recorder(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_import_gui_recorder(msg.get("entity_ids"))
+    return await c.async_import_gui_recorder(msg["entity_ids"])
 
 
 @require_admin
@@ -770,7 +770,7 @@ def async_setup(hass: HomeAssistant) -> None:
         hass,
         {
             "type": f"{DOMAIN}/import_gui_recorder",
-            vol.Optional("entity_ids"): [ENTITY_ID],
+            vol.Required("entity_ids"): [ENTITY_ID],
         },
         _import_gui_recorder,
     )

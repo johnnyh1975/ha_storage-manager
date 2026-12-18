@@ -169,7 +169,7 @@
       "request_id": "optional"
     },
     "storage_manager/import_gui_recorder": {
-      "entity_ids": "optional",
+      "entity_ids": "required",
       "request_id": "optional"
     },
     "storage_manager/include_plan": {

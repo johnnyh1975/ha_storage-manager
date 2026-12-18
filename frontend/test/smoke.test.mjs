@@ -3093,6 +3093,8 @@ describe("2.0: GUI Recorder's exclusions are checked before the import", () => {
       assert.match(await dialog.textContent(), /Entities that no longer exist \(not taken over\): 1/);
       const box = (id) => dialog.locator("label.check-line", { hasText: id }).locator("input");
       assert.equal(await box("sensor.energy_total").isChecked(), false, "not ticked: it is needed");
+      const named = await dialog.locator('ul[role="group"]').evaluateAll((uls) => uls.map((u) => u.getRootNode().getElementById(u.getAttribute("aria-labelledby"))?.textContent));
+      assert.deepEqual(named, ["Better recorded again: 1", "Nothing speaks against it: 1", "Use cannot be read right now: 1"]);
       assert.equal(await box("sensor.noise").isChecked(), true);
       assert.equal(await box("sensor.unread").isChecked(), true, "as GUI Recorder had it");
       const confirm = dialog.locator(".actions .btn.primary");
@@ -3109,6 +3111,23 @@ describe("2.0: GUI Recorder's exclusions are checked before the import", () => {
       await panel.locator(".dialog", { hasText: "GUI Recorder imported" }).waitFor();
       const sent = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/import_gui_recorder"));
       assert.deepEqual(sent.map((c) => c.entity_ids), [["sensor.noise"]]);
+      // each group is a named group for a screen reader
+      await panel.locator(".dialog .actions .btn.primary").click();
+      await page.evaluate(() => {
+        window.__fixtures.gui_recorder_preview = { items: [
+          { entity_id: "sensor.gone", group: "gone", reasons: [] },
+          { entity_id: "sensor.mine", group: "already", reasons: [] },
+        ] };
+        return document.querySelector("storage-manager-panel")._importGuiRecorder();
+      });
+      await panel.locator(".dialog", { hasText: "Check GUI Recorder" }).waitFor();
+      // nothing left to choose: one button hides the notice (imports nothing)
+      const hide = panel.locator(".dialog .actions .btn.primary");
+      assert.equal((await hide.textContent()).trim(), "Hide this notice");
+      assert.equal(await hide.isDisabled(), false);
+      await hide.click();
+      const again = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/import_gui_recorder").map((c) => c.entity_ids));
+      assert.deepEqual(again, [["sensor.noise"], []]);
       assert.deepEqual(errors, []);
     } finally {
       await close();

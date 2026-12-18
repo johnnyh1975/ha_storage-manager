@@ -12,8 +12,7 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.helpers.storage import Store
 
 from . import recorder_config
-from .const import RETENTION_TIERS, TIER_EXCLUDED
-from .group_rules import protects
+from .const import RETENTION_TIERS
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -194,40 +193,45 @@ class RecorderSettings:
         items: list[dict[str, Any]] = []
         for entity_id in excluded:
             used = usage.get(entity_id)
-            reasons: list[str] = []
+            reasons = self._record_reasons(used) if used is not None else []
             if entity_id not in known:
                 group = "gone"
             elif entity_id in data.excluded:
                 group = "already"
+            elif reasons:
+                # what is known to need it counts, also while other use cannot be read
+                group = "record"
             elif used is not None and used.unknown:
                 group = "unknown"
-            elif used is not None and protects(used, TIER_EXCLUDED):
-                group = "record"
-                reasons = [
-                    reason
-                    for reason, applies in (
-                        ("energy", used.energy),
-                        ("statistics", bool(used.statistics_cards)),
-                        ("history", used.min_days > 0),
-                        ("helper", bool(used.history_readers)),
-                        ("custom_card", bool(used.custom_cards)),
-                    )
-                    if applies
-                ]
             else:
                 group = "take"
             items.append({"entity_id": entity_id, "group": group, "reasons": reasons})
         return {"items": items}
 
-    async def async_import_gui_recorder(
-        self, entity_ids: list[str] | None = None
-    ) -> dict[str, Any]:
-        """Take GUI Recorder's exclusions over: all of them, or the ones chosen.
+    @staticmethod
+    def _record_reasons(used: Any) -> list[str]:
+        """Why recording the entity again is better: what needs its history (known use only)."""
+        return [
+            reason
+            for reason, applies in (
+                # an Energy dashboard that cannot be read may need any total
+                ("energy_maybe" if used.energy_unknown else "energy", used.energy),
+                ("statistics", bool(used.statistics_cards)),
+                ("history", used.min_days > 0),
+                ("helper", bool(used.history_readers)),
+                ("custom_card", bool(used.custom_cards)),
+            )
+            if applies
+        ]
+
+    async def async_import_gui_recorder(self, entity_ids: list[str]) -> dict[str, Any]:
+        """Take the chosen ones of GUI Recorder's exclusions over (none: the notice goes).
 
         Only entities GUI Recorder excludes are taken; nothing is deleted.
         """
         excluded = await self._gui_recorder_excluded()
-        chosen = excluded if entity_ids is None else [e for e in excluded if e in set(entity_ids)]
+        wanted = set(entity_ids)
+        chosen = [e for e in excluded if e in wanted]
         result = await self._c.async_apply_recorder_changes(
             excluded={e: True for e in chosen}, purge_now=False
         )
