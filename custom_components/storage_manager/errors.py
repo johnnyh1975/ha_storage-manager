@@ -95,3 +95,11 @@ class ClosingLock(asyncio.Lock):
         """A failed unload: changes may run again."""
         self.closed = False
         self.closing = False
+
+
+def raise_if_busy(lock: ClosingLock) -> None:
+    """A change cannot start now: the entry unloads (not_loaded) or another runs (busy)."""
+    if lock.closed or lock.closing:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
+    if lock.locked():
+        raise HomeAssistantError("Another cleanup is running")

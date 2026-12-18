@@ -221,7 +221,8 @@ class SwitchedOff:
         items = []
         for entity_id, item in found.items():
             used = usage.get(entity_id)
-            if used is not None and used.used:
+            # in use, or its use cannot be read now: not offered
+            if used is not None and (used.used or used.unknown):
                 continue
             item["inactive"] = list(used.inactive) if used is not None else []
             item["bytes"] = int((entities.get(entity_id) or {}).get("est_bytes") or 0) + int(

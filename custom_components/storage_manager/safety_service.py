@@ -26,6 +26,7 @@ from .const import (
     HEALTH_MAX_AGE,
     STATISTICS_CHECK_MAX_AGE,
 )
+from .errors import raise_if_busy
 from .targets import (
     UNDO_SPACE_MARGIN,
 )
@@ -134,8 +135,7 @@ class Safety:
 
     async def async_check_integrity(self) -> dict[str, Any]:
         """Run the integrity check now (from the panel)."""
-        if self._c.lock.locked():
-            raise HomeAssistantError("Another cleanup is running")
+        raise_if_busy(self._c.lock)
         async with self._c.lock:
             self._c.set_busy("safety_integrity")
             try:

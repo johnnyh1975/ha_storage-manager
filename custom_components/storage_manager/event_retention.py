@@ -24,6 +24,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from . import database, safety, undo
 from .const import CONF_TARGETED_BACKUP
+from .errors import raise_if_busy
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -139,8 +140,7 @@ class EventRetention:
         chain passed. The activity gets the entry also when the deletion fails,
         and a restart in the middle keeps the Undo (it is in the running note).
         """
-        if self._c.lock.locked():
-            raise HomeAssistantError("Another cleanup is running")
+        raise_if_busy(self._c.lock)
         if blocked := await self._blocked():
             return {"blocked": blocked}
         result: dict[str, Any] = {"rows": 0, "undo": None, "backup": None}

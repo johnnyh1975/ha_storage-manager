@@ -857,3 +857,28 @@ async def test_a_cleanup_asked_while_the_unload_waits_stops_as_not_loaded(
         coordinator.lock.closing = False
         coordinator.lock.release()
     assert err.value.translation_key == "not_loaded"
+
+
+async def test_changes_asked_for_while_the_entry_unloads_say_so(hass: HomeAssistant) -> None:
+    """Not "another cleanup is running": the entry is going, the panel says it is not loaded."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    calls = [
+        lambda: coordinator.async_check_integrity(),
+        lambda: coordinator.async_purge_now(
+            {1: ["sensor.a"]}, apply=lambda: None, action="test", details={}
+        ),
+        lambda: coordinator.async_clean(["orphans"]),
+    ]
+    coordinator.lock.closing = True
+    try:
+        for call in calls:
+            with pytest.raises(HomeAssistantError) as err:
+                await call()
+            assert err.value.translation_key == "not_loaded"
+    finally:
+        coordinator.lock.closing = False
+    # a change running is still "busy"
+    async with coordinator.lock:
+        for call in calls:
+            with pytest.raises(HomeAssistantError, match="Another cleanup is running"):
+                await call()

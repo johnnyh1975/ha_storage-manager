@@ -33,7 +33,7 @@
           "notify_disk": "Melden als de schijf bijna of binnenkort vol is",
           "notify_backups": "Melden als de back-upbescherming rood is",
           "notify_database": "Melden als de database beschadigd is",
-          "notify_test": "Na het opslaan een testmelding sturen"
+          "notify_test": "Bij het opslaan een testmelding sturen"
         },
         "data_description": {
           "low_space_percent": "Maakt een reparatiemelding aan als de vrije ruimte onder dit aandeel zakt.",
@@ -44,7 +44,7 @@
           "targeted_backup": "Vóór een verwijdering in de database (geschiedenis van verwijderde entiteiten, statistieken, dode entiteiten, gebeurtenissen, gewijzigde bewaartermijn, regels per apparaat, integratie en gebeurtenistype, langetermijnstatistieken op leeftijd (de eerste run), overgezette statistieken) worden alleen de rijen bewaard die gaan, en de activiteit biedt tot 14 dagen Ongedaan maken. Als dat niet kan (te veel rijen, te weinig ruimte), wordt in plaats daarvan de volledige back-up gemaakt, of stopt de verwijdering als ‘Back-up maken voor verwijderen uit de database’ uit staat. Alle geschiedenis ouder dan de bewaartermijn in één keer verwijderen (de eigen opschoning van Home Assistant) heeft geen Ongedaan maken: zolang de nachtelijke opschoning van Home Assistant aan staat, wordt niets bewaard (die opschoning verwijdert die rijen toch), anders is de volledige back-up nodig. De nachtelijke runs die regels handhaven hebben ook geen Ongedaan maken.",
           "nightly_run": "Past elke nacht de bewaartermijn (per entiteit, apparaat, integratie en gebeurtenistype) en de grenzen van de langetermijnstatistieken toe, en dunt lokale back-ups uit als dat aan staat. Zet het uit om de actie storage_manager.run_nightly vanuit je eigen automatisering te starten; zonder een van beide werken ze alleen als je ze wijzigt.",
           "extra_folders": "Absolute paden van mappen die de mapverkenner ook mag scannen, bijvoorbeeld een gekoppelde schijf. Alleen-lezen: er wordt niets in gewijzigd of verwijderd. Systeemmappen zoals /proc zijn niet toegestaan.",
-          "notify_services": "Telefoons (de Home Assistant-app) of andere meldingsdiensten. Leeg: geen meldingen; de reparaties en de probleemsensor blijven. Elk probleem wordt één keer gemeld als het begint, opnieuw pas nadat het weg was, en niet nog eens na een herstart.",
+          "notify_services": "Telefoons (de Home Assistant-app) of andere meldingsdiensten. Leeg: geen meldingen; de reparaties en de probleemsensor blijven. Elk probleem wordt één keer gemeld als het begint, opnieuw pas nadat het een dag weg was, en niet nog eens na een herstart.",
           "notify_disk": "Vrije ruimte onder de waarschuwingsdrempel, of vol binnen het hierboven ingestelde aantal dagen.",
           "notify_backups": "De laatste automatische back-up is mislukt, of er is geen back-up met de database.",
           "notify_database": "De integriteitscontrole van de database heeft schade gevonden.",
@@ -272,13 +272,19 @@
       "message": "Storage Manager: schijf bijna vol"
     },
     "notify_low_space": {
-      "message": "Nog maar {free} vrij ({percent} %). Storage Manager kan {reclaimable} vrijmaken: open Storage Manager → Opruimen."
+      "message": "Nog maar {free} vrij ({percent} %)."
+    },
+    "notify_can_free": {
+      "message": "Storage Manager kan {reclaimable} vrijmaken: open Storage Manager → Opruimen."
+    },
+    "notify_open_cleanup": {
+      "message": "Open Storage Manager → Opruimen om te zien wat de ruimte inneemt."
     },
     "notify_disk_forecast_title": {
       "message": "Storage Manager: schijf binnenkort vol"
     },
     "notify_disk_forecast": {
-      "message": "Bij de huidige groei is de schijf over ongeveer {days} dagen vol. Storage Manager kan {reclaimable} vrijmaken: open Storage Manager → Opruimen."
+      "message": "Dagen tot de schijf vol is bij de huidige groei: ongeveer {days}."
     },
     "notify_backups_title": {
       "message": "Storage Manager: back-ups vragen aandacht"

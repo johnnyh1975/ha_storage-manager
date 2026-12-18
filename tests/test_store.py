@@ -92,6 +92,18 @@ def test_backups_before_changes_in_a_1x_store_are_kept_by_rotation() -> None:
     )
 
 
+def test_store_keeps_the_announced_problems() -> None:
+    """Announced problems and their cool-down survive a save; an old list means still there."""
+    data = ManagerData.from_dict(
+        {"notified": {"low_space": None, "backups": 1700000000, "x": "bad"}}
+    )
+    assert data.notified == {"low_space": None, "backups": 1700000000.0, "x": None}
+    again = ManagerData.from_dict(data.as_dict())
+    assert again.notified == data.notified
+    assert ManagerData.from_dict({"notified": ["backups"]}).notified == {"backups": None}
+    assert ManagerData.from_dict({"notified": 3}).notified == {}
+
+
 def test_store_keeps_only_valid_rules() -> None:
     """Unknown kinds or values from an old or edited store are dropped."""
     data = ManagerData.from_dict(

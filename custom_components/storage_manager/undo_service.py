@@ -25,6 +25,7 @@ from .const import (
     RETENTION_TIERS,
     RULE_TIERS,
 )
+from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
 from .statistic_move import ACTION as ACTION_MOVED
 from .targets import UNDO_SPACE_MARGIN
@@ -515,8 +516,7 @@ class UndoService:
             raise HomeAssistantError("undo_schema")
         if preview["free"] < preview["need"]:
             raise HomeAssistantError("undo_no_space")
-        if self._c.lock.locked():
-            raise HomeAssistantError("Another cleanup is running")
+        raise_if_busy(self._c.lock)
         path = undo.path_for(self._c.hass.config.config_dir, undo_id)
         result: dict[str, Any] = {}
 

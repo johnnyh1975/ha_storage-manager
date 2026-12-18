@@ -48,6 +48,7 @@ from sqlalchemy.orm import Session
 
 from . import database, safety, undo
 from . import usage as usage_mod
+from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
 
 if TYPE_CHECKING:
@@ -507,8 +508,8 @@ class StatisticMove:
             raise HomeAssistantError("move_not_ready")
         if statistic_id in self._c.known_entities():
             raise HomeAssistantError("move_not_orphan")
-        if not dry_run and self._c.lock.locked():
-            raise HomeAssistantError("Another cleanup is running")
+        if not dry_run:
+            raise_if_busy(self._c.lock)
         facts = target_facts(hass.states.get(target))
         now = time.time()
         preview: dict[str, Any] = await database.async_read(

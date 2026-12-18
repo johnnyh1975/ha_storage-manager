@@ -113,7 +113,7 @@ export const CleanupSection = (Base) =>
       return html`<section class="card run ${cut ? "blocked" : run.state}" aria-labelledby="run-title">
         <div class="row">
           ${run.state === "running" ? html`<span class="spinner"></span>` : nothing}
-          <h2 id="run-title" style="margin:0">${title}</h2>
+          <h2 id="run-title" tabindex="-1" style="margin:0">${title}</h2>
           <span class="spacer"></span>
           ${run.state === "running"
             ? nothing
@@ -125,7 +125,7 @@ export const CleanupSection = (Base) =>
           ${steps.map((s) => {
             const st = state(s);
             return html`<li class=${st}><span class="mark" aria-hidden="true">${st === "done" ? "✓" : st === "now" ? "●" : st === "stopped" ? "✕" : st === "unknown" ? "?" : "○"}</span>
-              <span>${t(s.key === "safety" && unsaved ? "run_step_checks" : `run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}<span class="sr-only">: ${t(`run_state_${st}`)}</span></span></li>`;
+              <span>${t(s.key === "safety" && unsaved ? "run_step_checks" : `run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}<span class="sr-only"> (${t(`run_state_${st}`)})</span></span></li>`;
           })}
         </ol>
         </div>

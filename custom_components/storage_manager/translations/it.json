@@ -44,7 +44,7 @@
           "targeted_backup": "Prima di un'eliminazione nel database (cronologia delle entità eliminate, statistiche, entità morte, eventi, modifiche della conservazione, regole per dispositivo, integrazione e tipo di evento, statistiche a lungo termine per età (la prima esecuzione), statistiche trasferite) vengono salvate solo le righe che vanno via, e l'attività offre Ripristina fino a 14 giorni. Se non è possibile (troppe righe, poco spazio), viene creato invece il backup completo, oppure l'eliminazione si ferma se «Esegui un backup prima di eliminare dal database» è disattivato. Eliminare in una volta tutta la cronologia più vecchia della conservazione (la pulizia propria di Home Assistant) non ha Ripristina: finché la pulizia notturna di Home Assistant è attiva non salva nulla (quella pulizia elimina comunque quelle righe), altrimenti serve il backup completo. Nemmeno le esecuzioni notturne che applicano le regole hanno Ripristina.",
           "nightly_run": "Applica ogni notte la conservazione (per entità, dispositivo, integrazione e tipo di evento) e i limiti delle statistiche a lungo termine, e sfoltisce le copie locali se è attivo. Disattivala per avviare l'azione storage_manager.run_nightly da una tua automazione; senza nessuna delle due, agiscono solo quando le modifichi.",
           "extra_folders": "Percorsi assoluti di cartelle che l'esploratore può analizzare, ad esempio un disco montato. Sola lettura: nulla viene modificato o eliminato. Le cartelle di sistema come /proc non sono ammesse.",
-          "notify_services": "Telefoni (l'app di Home Assistant) o altri servizi di notifica. Vuoto: nessuna notifica; gli avvisi di riparazione e il sensore dei problemi restano. Ogni problema viene segnalato una volta quando inizia, di nuovo solo dopo essere sparito, e non di nuovo dopo un riavvio.",
+          "notify_services": "Telefoni (l'app di Home Assistant) o altri servizi di notifica. Vuoto: nessuna notifica; gli avvisi di riparazione e il sensore dei problemi restano. Ogni problema viene segnalato una volta quando inizia, di nuovo solo dopo essere sparito per un giorno, e non di nuovo dopo un riavvio.",
           "notify_disk": "Spazio libero sotto la soglia di avviso, o pieno entro i giorni impostati sopra.",
           "notify_backups": "L'ultimo backup automatico non è riuscito, o non c'è nessun backup con il database.",
           "notify_database": "Il controllo di integrità del database ha trovato danni.",
@@ -272,13 +272,19 @@
       "message": "Storage Manager: disco quasi pieno"
     },
     "notify_low_space": {
-      "message": "Liberi solo {free} ({percent} %). Storage Manager può liberare {reclaimable}: apri Storage Manager → Pulizia."
+      "message": "Liberi solo {free} ({percent} %)."
+    },
+    "notify_can_free": {
+      "message": "Storage Manager può liberare {reclaimable}: apri Storage Manager → Pulizia."
+    },
+    "notify_open_cleanup": {
+      "message": "Apri Storage Manager → Pulizia per vedere cosa occupa lo spazio."
     },
     "notify_disk_forecast_title": {
       "message": "Storage Manager: disco presto pieno"
     },
     "notify_disk_forecast": {
-      "message": "Con la crescita attuale il disco sarà pieno tra circa {days} giorni. Storage Manager può liberare {reclaimable}: apri Storage Manager → Pulizia."
+      "message": "Giorni prima che il disco sia pieno con la crescita attuale: circa {days}."
     },
     "notify_backups_title": {
       "message": "Storage Manager: controlla i backup"

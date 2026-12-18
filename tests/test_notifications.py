@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
+from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 import pytest
 from pytest_homeassistant_custom_component.common import async_mock_service
 
+from custom_components.storage_manager import notifications
 from custom_components.storage_manager.const import DOMAIN
-from custom_components.storage_manager.notifications import Notifier, targets
+from custom_components.storage_manager.notifications import COOL_DOWN, Notifier, targets
 
 from .conftest import setup_entry
 
@@ -18,11 +21,16 @@ pytestmark = pytest.mark.usefixtures("prepared_hass")
 
 
 async def _problems(
-    hass: HomeAssistant, coordinator: Any, *problems: str, days: Any = None
+    hass: HomeAssistant,
+    coordinator: Any,
+    *problems: str,
+    days: Any = None,
+    unknown: tuple[str, ...] = (),
 ) -> None:
     """New data with these problems; the listener announces them in the background."""
     data = dict(coordinator.data)
     data["problems"] = list(problems)
+    data["problems_unknown"] = list(unknown)
     data["forecast"] = {**data["forecast"], "days_until_full": days}
     data["disk"] = {**data["disk"], "free": 2 * 1024**3, "percent_used": 95.0}
     data["reclaimable"] = {**data["reclaimable"], "total": 3 * 1024**3}
@@ -47,11 +55,112 @@ async def test_a_problem_is_announced_once_until_it_was_gone(hass: HomeAssistant
     # still there: not again
     await _problems(hass, coordinator, "low_space")
     assert len(phone) == 1
-    # gone, then back: again
+    # gone and back within a day, as a value wavering at the threshold: not again
+    for _ in range(5):
+        await _problems(hass, coordinator)
+        await _problems(hass, coordinator, "low_space")
+    assert len(phone) == 1
+    # gone: the cool-down starts, and the first time it was seen gone counts
     await _problems(hass, coordinator)
-    assert coordinator.store.data.notified == []
+    gone = coordinator.store.data.notified["low_space"]
+    assert isinstance(gone, float)
+    await _problems(hass, coordinator)
+    assert coordinator.store.data.notified == {"low_space": gone}
+    # gone for a day: forgotten, and a message when it comes back
+    coordinator.store.data.notified["low_space"] = gone - COOL_DOWN
+    await _problems(hass, coordinator)
+    assert coordinator.store.data.notified == {}
+    await coordinator.store.async_save()
+    assert coordinator.store._store._delay_handle is None
     await _problems(hass, coordinator, "low_space")
     assert len(phone) == 2
+    assert coordinator.store.data.notified == {"low_space": None}
+    # written soon, not only at the next unload
+    assert coordinator.store._store._delay_handle is not None
+
+
+async def test_a_problem_not_judged_keeps_its_state(hass: HomeAssistant) -> None:
+    """The backup list not readable is no 'gone': red again later sends nothing new."""
+    phone = async_mock_service(hass, "notify", "mobile_app_phone")
+    entry = await setup_entry(hass, {"notify_services": ["mobile_app_phone"]})
+    coordinator = entry.runtime_data
+    await _problems(hass, coordinator, "backups")
+    assert len(phone) == 1
+    await _problems(hass, coordinator, unknown=("backups",))
+    assert coordinator.store.data.notified == {"backups": None}
+    await _problems(hass, coordinator, "backups")
+    assert len(phone) == 1
+
+
+async def test_checks_never_overlap(hass: HomeAssistant) -> None:
+    """Two updates while a slow phone takes the message: still one message."""
+    release = asyncio.Event()
+    calls: list[ServiceCall] = []
+
+    async def slow(call: ServiceCall) -> None:
+        calls.append(call)
+        await release.wait()
+
+    hass.services.async_register("notify", "mobile_app_slow", slow)
+    entry = await setup_entry(hass, {"notify_services": ["mobile_app_slow"]})
+    coordinator = entry.runtime_data
+    data = {**coordinator.data, "problems": ["low_space"]}
+
+    async def texts(problem: str, placeholders: dict[str, str]) -> tuple[str, str]:
+        return problem, problem
+
+    coordinator.notifier._texts = texts  # the texts come at once: nothing else to wait for
+    coordinator.async_set_updated_data(data)
+    while not calls:
+        await asyncio.sleep(0)
+    coordinator.async_set_updated_data(dict(data))
+    coordinator.async_set_updated_data(dict(data))
+    # the two later checks have every chance to reach the phone before it answers
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert len(calls) == 1
+    release.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(calls) == 1
+    # the check asked for meanwhile ran after the first one
+    assert coordinator.store.data.notified == {"low_space": None}
+
+
+async def test_a_hanging_phone_is_given_up(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A service that never answers does not hold the others or the next check."""
+    never = asyncio.Event()
+
+    async def hang(call: ServiceCall) -> None:
+        await never.wait()
+
+    hass.services.async_register("notify", "mobile_app_hang", hang)
+    good = async_mock_service(hass, "notify", "mobile_app_good")
+    entry = await setup_entry(hass, {"notify_services": ["mobile_app_hang", "mobile_app_good"]})
+    coordinator = entry.runtime_data
+    with patch.object(notifications, "SEND_TIMEOUT", 0.01):
+        await _problems(hass, coordinator, "low_space")
+    assert len(good) == 1
+    assert "Notification to notify.mobile_app_hang failed" in caplog.text
+    assert coordinator.store.data.notified == {"low_space": None}
+
+
+async def test_a_phone_that_comes_late_still_gets_it(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Nothing took the message: not counted as announced, sent once the phone is there."""
+    entry = await setup_entry(hass, {"notify_services": ["mobile_app_late"]})
+    coordinator = entry.runtime_data
+    await _problems(hass, coordinator, "database_damaged")
+    await _problems(hass, coordinator, "database_damaged")
+    assert coordinator.store.data.notified == {}
+    # named in the log once, not at every update
+    assert caplog.text.count("notify.mobile_app_late is missing") == 1
+    phone = async_mock_service(hass, "notify", "mobile_app_late")
+    await _problems(hass, coordinator, "database_damaged")
+    assert len(phone) == 1
+    assert coordinator.store.data.notified == {"database_damaged": None}
 
 
 async def test_a_restart_does_not_repeat_it(hass: HomeAssistant) -> None:
@@ -61,8 +170,16 @@ async def test_a_restart_does_not_repeat_it(hass: HomeAssistant) -> None:
     coordinator = entry.runtime_data
     await _problems(hass, coordinator, "backups", "database_damaged")
     assert len(phone) == 2
-    assert coordinator.store.data.notified == ["backups", "database_damaged"]
+    assert coordinator.store.data.notified == {"backups": None, "database_damaged": None}
     assert await Notifier(coordinator).async_check() == []
+    assert len(phone) == 2
+    # a real restart: the state is written at unload and read again
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data is not coordinator
+    # read back (the start's check may already have seen one of them gone)
+    assert set(entry.runtime_data.store.data.notified) == {"backups", "database_damaged"}
+    await _problems(hass, entry.runtime_data, "backups", "database_damaged")
     assert len(phone) == 2
     titles = {c.data["title"] for c in phone}
     assert titles == {"Storage Manager: backups need a look", "Storage Manager: database damaged"}
@@ -85,7 +202,27 @@ async def test_the_forecast_and_the_switches(hass: HomeAssistant) -> None:
     await _problems(hass, coordinator, "backups", days=9.6)
     assert len(phone) == 1
     assert phone[0].data["title"] == "Storage Manager: disk full soon"
-    assert "in about 10 days" in phone[0].data["message"]
+    assert "full at the current growth: about 10." in phone[0].data["message"]
+    assert "can free 3.0 GB" in phone[0].data["message"]
+
+
+async def test_a_day_and_nothing_to_free_read_right(hass: HomeAssistant) -> None:
+    """One day left reads as a count, never "1 days"; nothing to free points to the tab."""
+    phone = async_mock_service(hass, "notify", "mobile_app_phone")
+    entry = await setup_entry(hass, {"notify_services": ["mobile_app_phone"]})
+    coordinator = entry.runtime_data
+    data = dict(coordinator.data)
+    data["reclaimable"] = {**data["reclaimable"], "total": 0}
+    data["forecast"] = {**data["forecast"], "days_until_full": 0.7}
+    data["problems"] = []
+    coordinator.async_set_updated_data(data)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    message = phone[0].data["message"]
+    assert message == (
+        "Days until the disk is full at the current growth: about 1. "
+        "Open Storage Manager → Cleanup to see what takes the space."
+    )
+    assert "0.0 GB" not in message and "1 days" not in message
 
 
 async def test_nothing_without_services_and_a_failing_phone_does_not_stop_the_others(
@@ -95,7 +232,7 @@ async def test_nothing_without_services_and_a_failing_phone_does_not_stop_the_ot
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     await _problems(hass, coordinator, "low_space")
-    assert coordinator.store.data.notified == []
+    assert coordinator.store.data.notified == {}
 
     def broken(call: ServiceCall) -> None:
         raise RuntimeError("offline")
@@ -111,7 +248,7 @@ async def test_nothing_without_services_and_a_failing_phone_does_not_stop_the_ot
     )
     await hass.async_block_till_done(wait_background_tasks=True)
     coordinator = entry.runtime_data
-    coordinator.store.data.notified = []
+    coordinator.store.data.notified = {}
     await _problems(hass, coordinator, "low_space")
     assert len(good) == 1
     assert "notify.mobile_app_gone is missing" in caplog.text

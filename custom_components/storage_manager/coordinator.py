@@ -392,6 +392,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "post_disable": self.watch.summary(),
             # for the problem sensor: what needs a look now (see problems())
             "problems": problems,
+            # problems that could not be judged this time (notifications keep their state)
+            "problems_unknown": [] if backup_info is not None else ["backups"],
             "system_log": self.system_log_events(),
             "freed_total": self.store.data.freed_total,
             "busy": self.busy,

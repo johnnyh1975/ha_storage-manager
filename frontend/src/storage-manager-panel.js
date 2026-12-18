@@ -237,9 +237,10 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     if (this._dialog && !changed.has("_dialog")) this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
     this._manageFocus(changed, "_dialog", ".dialog label.typed input, .dialog .actions .btn");
     this._manageFocus(changed, "_detail", ".sheet .icon-btn");
+    this._runFocus(changed);
     if (changed.has("_tab") || changed.has("_overview")) {
       // on narrow screens the tab row scrolls: keep the active tab in view
-      const active = this.renderRoot?.querySelector('nav.tabs [aria-selected="true"]');
+      const active = this.renderRoot?.querySelector('nav.tabs [aria-current="page"]');
       const nav = active?.parentElement;
       if (nav && nav.scrollWidth > nav.clientWidth) {
         const left = active.getBoundingClientRect().left - nav.getBoundingClientRect().left + nav.scrollLeft;
@@ -364,6 +365,22 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       const back = this._returnFocus;
       this._returnFocus = undefined;
       if (back?.isConnected) back.focus();
+    }
+  }
+
+  _runFocus(changed) {
+    // a confirmed cleanup shows its steps at the top: the focus goes to them, and back
+    // to where it was (or the open tab) when the card is closed
+    if (!changed.has("_run")) return;
+    const was = changed.get("_run");
+    if (this._run && !was) {
+      const here = this.renderRoot.activeElement;
+      this._runReturn = here && here !== this.renderRoot.host ? here : undefined;
+      this.renderRoot.querySelector("#run-title")?.focus({ preventScroll: false });
+    } else if (!this._run && was) {
+      const back = this._runReturn;
+      this._runReturn = undefined;
+      (back?.isConnected ? back : this.renderRoot.querySelector('nav.tabs [aria-current="page"]'))?.focus();
     }
   }
 
@@ -699,8 +716,12 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
 
   _errorText(err) {
     // known error codes from the backend have a text of their own
-    const key = `err_${err?.message}`;
-    const action = err?.action ? this.t(`action_${err.action}`) : "";
+    // it ran, but a safety step stopped it or a step failed: not "it ran" alone
+    const short = err?.message === "lost_ran" && (err.details?.blocked || err.details?.failed);
+    const key = short ? "err_lost_ran_short" : `err_${err?.message}`;
+    // an Undo that left statistics Home Assistant made anew says so, as in the activity
+    const partly = err?.action === "undo" && err.details?.recreated?.length;
+    const action = err?.action ? this.t(partly ? "action_undo_partly" : `action_${err.action}`) : "";
     const text = this.t(key, { action: action === `action_${err?.action}` ? err.action : action });
     return text !== key ? text : this.t("error", { msg: err?.message });
   }

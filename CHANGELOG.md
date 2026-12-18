@@ -5,7 +5,7 @@
 ## Unreleased
 
 ### New
-- **Notifications on your phone.** Choose phones (the Home Assistant app) or other notify services in the options: they get a message when the disk is almost full or full soon, the backup protection is red or the database is damaged, in Home Assistant's language, with a link that opens Storage Manager on the phone. Each problem is announced once when it starts, again only after it was gone, and not again after a restart; a missing or failing service does not stop the others. Three switches choose the kinds; *Send a test notification after saving* and the action `storage_manager.send_test_notification` check the choice. The idea comes from Storage Monitor.
+- **Notifications on your phone.** Choose phones (the Home Assistant app) or other notify services in the options: they get a message when the disk is almost full or full soon, the backup protection is red or the database is damaged, in Home Assistant's language, with a link that opens Storage Manager on the phone. Each problem is announced once when it starts, again only after it was gone for a day (a value wavering at a threshold sends no stream of messages), and not again after a restart; a problem that cannot be judged for a moment (the backup list not readable) keeps its state. A missing, failing or hanging service does not stop the others, and a phone whose service registers late still gets the message. Three switches choose the kinds; *Send a test notification when saving* and the action `storage_manager.send_test_notification` check the choice. The idea comes from Storage Monitor.
 
 ### Fixed
 - The plausibility check needs a fall by at least 3 entities as well: a tiny setup losing one card is no alarm.
@@ -15,6 +15,14 @@
 - The Undo dialog names 5-minute statistics among what Home Assistant's nightly cleanup deletes again, and the hourly run for *Last hour only*.
 - French: no line break before a colon, semicolon, question or exclamation mark (non-breaking space); French and Italian name the targeted backup's Undo as the panel does.
 - `scripts/check_private_data.py` runs under Python before 3.14 too.
+- Keyboard: after a cleanup is confirmed, the focus goes to its steps, and *Close* gives it back to where it was (or the open page's tab) instead of the top of the page.
+- Screen readers hear each cleanup step with its state in brackets ("Deleting in the database (done)"), not with a stray colon.
+- On a phone the row of pages scrolls the open page into view again (it looked for a marker the tabs no longer carry).
+- Dead entities and switched-off leftovers whose use cannot be read right now (a dashboard unreadable, the plausibility check holding) are no longer offered; a dead one says why.
+- A lost answer after a cleanup a safety step stopped no longer says only "it ran": it says it ran, but not all of it, as the card does; an Undo that left recreated statistics is named as in the activity.
+- French, Spanish, Italian and Portuguese: the state after each cleanup step agrees with the step ("étape terminée").
+- Notification texts: the days until the disk is full read right for any number (also 1, and in Polish), and "can free 0.0 GB" is left out.
+- A change asked for while Storage Manager reloads (after the options were saved) says it is not loaded, not that another cleanup is running.
 
 ### Documentation
 - README: what Undo covers names the rules per device, integration and event type; restored events go again under any rule for their event type; the storage card has one statistics graph per sensor, so each keeps its own unit.

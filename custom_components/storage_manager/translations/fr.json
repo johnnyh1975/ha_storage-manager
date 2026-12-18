@@ -44,7 +44,7 @@
           "targeted_backup": "Avant une suppression dans la base (historique des entités supprimées, statistiques, entités mortes, événements, changements de conservation, règles par appareil, intégration et type d'événement, statistiques à long terme par âge (la première exécution), statistiques transférées), seules les lignes qui partent sont enregistrées, et l'activité propose Restaurer jusqu'à 14 jours. Si ce n'est pas possible (trop de lignes, trop peu d'espace), la sauvegarde complète est créée à la place, ou la suppression s'arrête si « Sauvegarder avant de supprimer dans la base de données » est désactivée. Supprimer en une fois tout l'historique plus ancien que la conservation (le nettoyage propre à Home Assistant) n'a pas de Restaurer : tant que le nettoyage nocturne de Home Assistant est activé, rien n'est enregistré (ce nettoyage supprime ces lignes de toute façon), sinon la sauvegarde complète est nécessaire. Les exécutions nocturnes qui appliquent les règles n'ont pas de Restaurer non plus.",
           "nightly_run": "Applique chaque nuit la conservation (par entité, appareil, intégration et type d'événement) et les limites des statistiques à long terme, et éclaircit les copies locales si c'est activé. Désactivez-la pour lancer l'action storage_manager.run_nightly depuis votre propre automatisation ; sans l'une ni l'autre, elles n'agissent que lorsque vous les modifiez.",
           "extra_folders": "Chemins absolus de dossiers que l'explorateur peut aussi analyser, par exemple un disque monté. Lecture seule : rien n'y est modifié ni supprimé. Les dossiers système comme /proc ne sont pas autorisés.",
-          "notify_services": "Téléphones (l'application Home Assistant) ou autres services de notification. Vide : pas de notifications ; les réparations et le capteur de problème restent. Chaque problème est signalé une fois quand il commence, de nouveau seulement après avoir disparu, et pas une seconde fois après un redémarrage.",
+          "notify_services": "Téléphones (l'application Home Assistant) ou autres services de notification. Vide : pas de notifications ; les réparations et le capteur de problème restent. Chaque problème est signalé une fois quand il commence, de nouveau seulement après avoir disparu pendant un jour, et pas une seconde fois après un redémarrage.",
           "notify_disk": "Espace libre sous le seuil d'alerte, ou plein dans le nombre de jours réglé plus haut.",
           "notify_backups": "La dernière sauvegarde automatique a échoué, ou aucune sauvegarde ne contient la base de données.",
           "notify_database": "La vérification d'intégrité de la base de données a trouvé des dommages.",
@@ -222,7 +222,7 @@
     },
     "rule_notice": {
       "title": "Une règle va raccourcir un historique qu'elle n'atteignait pas",
-      "description": "Des règles d'appareil ou d'intégration atteignent maintenant des entités dont elles n'avaient pas encore raccourci l'historique ancien (entités : {count}) : {entities}\n\nCela arrive quand une entité passe à un appareil doté d'une règle, ou quand un tableau de bord ou un assistant ne la lit plus aussi longtemps. Pour que rien ne disparaisse sans avertissement, ces règles attendent au moins un jour avant de raccourcir. Pour garder l'historique d'une entité, ouvrez Storage Manager → Règles, cherchez-la sous *Pourquoi cette durée s'applique-t-elle ?*, choisissez en dessous *Par défaut (…), même face aux règles* et appuyez sur *Appliquer*. Sinon, il n'y a rien à faire : l'avis disparaît une fois les règles exécutées."
+      "description": "Des règles d'appareil ou d'intégration atteignent maintenant des entités dont elles n'avaient pas encore raccourci l'historique ancien (entités : {count}) : {entities}\n\nCela arrive quand une entité passe à un appareil doté d'une règle, ou quand un tableau de bord ou un assistant ne la lit plus aussi longtemps. Pour que rien ne disparaisse sans avertissement, ces règles attendent au moins un jour avant de raccourcir. Pour garder l'historique d'une entité, ouvrez Storage Manager → Règles, cherchez-la sous *Pourquoi cette durée s'applique-t-elle ?*, choisissez en dessous *Par défaut (…), même face aux règles* et appuyez sur *Appliquer*. Sinon, il n'y a rien à faire : l'avis disparaît une fois les règles exécutées."
     }
   },
   "exceptions": {
@@ -272,13 +272,19 @@
       "message": "Storage Manager : disque presque plein"
     },
     "notify_low_space": {
-      "message": "Plus que {free} libres ({percent} %). Storage Manager peut libérer {reclaimable} : ouvrez Storage Manager → Nettoyage."
+      "message": "Plus que {free} libres ({percent} %)."
+    },
+    "notify_can_free": {
+      "message": "Storage Manager peut libérer {reclaimable} : ouvrez Storage Manager → Nettoyage."
+    },
+    "notify_open_cleanup": {
+      "message": "Ouvrez Storage Manager → Nettoyage pour voir ce qui occupe la place."
     },
     "notify_disk_forecast_title": {
       "message": "Storage Manager : disque bientôt plein"
     },
     "notify_disk_forecast": {
-      "message": "Au rythme actuel, le disque sera plein dans environ {days} jours. Storage Manager peut libérer {reclaimable} : ouvrez Storage Manager → Nettoyage."
+      "message": "Jours avant que le disque soit plein au rythme actuel : environ {days}."
     },
     "notify_backups_title": {
       "message": "Storage Manager : vérifiez les sauvegardes"

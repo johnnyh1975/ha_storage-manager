@@ -26,6 +26,7 @@ from .const import (
     TIER_DROP,
     TIER_STANDARD,
 )
+from .errors import raise_if_busy
 from .targets import (
     LOG_IDS_MAX,
     UNDO_CUTOFF_MARGIN,
@@ -73,8 +74,8 @@ class Retention:
         for tier in retention.values():
             if tier not in ALL_TIERS:
                 raise HomeAssistantError(f"Unknown tier {tier}")
-        if purge_now and self._c.lock.locked():
-            raise HomeAssistantError("Another cleanup is running")
+        if purge_now:
+            raise_if_busy(self._c.lock)
         # what the entities had before: undo puts it back, or the next
         # retention run deletes the restored rows again
         previous_tiers = {e: self.tier_of(e) for e in retention}
@@ -204,8 +205,7 @@ class Retention:
         if not by_tier:
             apply()
             return result
-        if self._c.lock.locked():
-            raise HomeAssistantError("Another cleanup is running")
+        raise_if_busy(self._c.lock)
         estimate = self._estimate_purge(by_tier)
         result["estimate"] = estimate
         async with self._c.lock:

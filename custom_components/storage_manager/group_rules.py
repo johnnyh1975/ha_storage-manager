@@ -340,6 +340,13 @@ class GroupRules:
         an enforced rule (usage protection applied), else the standard. Only
         a shortening deletes anything; ``entities`` limits the comparison to
         those a change can touch (None: every entity a rule reaches).
+
+        With ``strict`` (use not readable) both sides ignore usage protection.
+        That can call a change a lengthening that in fact cuts: undoing 3 -> 1
+        days for an entity a 2-day dashboard reads keeps 3 days instead of the
+        standard. Accepted: the rule restored is one the user confirmed with a
+        preview, the Undo dialog names what goes again, and the rule notice
+        (``rule_watch``) usually holds a first or shorter cut for a day.
         """
         before = self.settings()
         # both judged the same way: with strict, use that cannot be read now

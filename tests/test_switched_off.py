@@ -117,6 +117,11 @@ async def test_left_overs_are_listed(hass: HomeAssistant, hass_ws_client) -> Non
         assert by_id[ids["helper"]]["bytes"] == 120
         assert listed["bytes"] == 3120
         assert listed["items"][0]["entity_id"] == ids["auto_off"]  # biggest first
+        # where it is used cannot be read now: not offered
+        usage[ids["script"]] = EntityUsage(implausible=True)
+        again = await coordinator.async_switched_off()
+        assert ids["script"] not in {i["entity_id"] for i in again["items"]}
+        del usage[ids["script"]]
 
         # the overview counts them and recommends a look
         await coordinator.async_refresh()

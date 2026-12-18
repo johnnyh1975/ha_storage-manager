@@ -79,6 +79,17 @@ def _usage_check(value: Any) -> dict[str, Any]:
     return out
 
 
+def _notified(value: Any) -> dict[str, float | None]:
+    """The announced problems as stored; a plain list (written before the cool-down) means all still there."""
+    if isinstance(value, list):
+        return {str(p): None for p in value}
+    out: dict[str, float | None] = {}
+    for problem, gone in _mapping(value).items():
+        number = isinstance(gone, int | float) and not isinstance(gone, bool)
+        out[str(problem)] = float(gone) if number else None
+    return out
+
+
 def _rule_watch(value: Any) -> dict[str, Any] | None:
     """The rules' notice state as stored; damaged entries are left out, damage as a whole starts afresh."""
     if not isinstance(value, dict):
@@ -162,8 +173,9 @@ class ManagerData:
     rule_watch: dict[str, Any] | None = None
     # entities a "don't record" rule per device or integration excludes in the package file
     rule_excluded: list[str] = field(default_factory=list)
-    # problems already announced to the notify services (notifications.py)
-    notified: list[str] = field(default_factory=list)
+    # problems announced to the notify services (notifications.py): problem -> None while
+    # it lasts, or the time (epoch seconds) it was first seen gone
+    notified: dict[str, float | None] = field(default_factory=dict)
     # entities whose long-term statistics are switched off (state_class removed)
     stats_off: list[str] = field(default_factory=list)
     # entities Storage Manager disabled as dead: entity_id -> ISO time
@@ -269,7 +281,7 @@ class ManagerData:
             usage_check=_usage_check(data.get("usage_check")),
             rule_watch=_rule_watch(data.get("rule_watch")),
             rule_excluded=sorted({str(e) for e in _sequence(data.get("rule_excluded"))}),
-            notified=sorted({str(e) for e in _sequence(data.get("notified"))}),
+            notified=_notified(data.get("notified")),
             stats_off=sorted({str(e) for e in _sequence(data.get("stats_off"))}),
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
             stats_keep_months=_months(data.get("stats_keep_months")),

@@ -44,7 +44,7 @@
           "targeted_backup": "Antes de borrar en la base de datos (historial de entidades eliminadas, estadísticas, entidades muertas, eventos, cambios de conservación, reglas por dispositivo, integración y tipo de evento, estadísticas a largo plazo por antigüedad (la primera ejecución), estadísticas trasladadas) solo se guardan las filas que se van, y la actividad ofrece Deshacer hasta 14 días. Si no es posible (demasiadas filas, poco espacio), se crea en su lugar la copia completa, o el borrado se detiene si «Hacer copia antes de borrar de la base de datos» está desactivada. Borrar de una vez todo el historial más antiguo que la conservación (la limpieza propia de Home Assistant) no tiene Deshacer: mientras la limpieza nocturna de Home Assistant está activada no guarda nada (esa limpieza borra esas filas de todos modos); si no, necesita la copia completa. Las ejecuciones nocturnas que mantienen las reglas tampoco tienen Deshacer.",
           "nightly_run": "Aplica cada noche la conservación (por entidad, dispositivo, integración y tipo de evento) y los límites de las estadísticas a largo plazo, y aclara las copias locales si está activado. Desactívelo para ejecutar la acción storage_manager.run_nightly desde su propia automatización; sin ninguna de las dos, solo actúan cuando los cambia.",
           "extra_folders": "Rutas absolutas de carpetas que el explorador también puede analizar, por ejemplo una unidad montada. Solo lectura: no se cambia ni se borra nada en ellas. No se permiten carpetas del sistema como /proc.",
-          "notify_services": "Móviles (la app de Home Assistant) u otros servicios de notificación. Vacío: sin notificaciones; los avisos de reparación y el sensor de problemas siguen. Cada problema se avisa una vez cuando empieza, otra vez solo después de haber desaparecido, y no de nuevo tras un reinicio.",
+          "notify_services": "Móviles (la app de Home Assistant) u otros servicios de notificación. Vacío: sin notificaciones; los avisos de reparación y el sensor de problemas siguen. Cada problema se avisa una vez cuando empieza, otra vez solo después de haber desaparecido durante un día, y no de nuevo tras un reinicio.",
           "notify_disk": "Espacio libre por debajo del umbral de aviso, o lleno dentro de los días indicados arriba.",
           "notify_backups": "La última copia automática falló, o no hay ninguna copia con la base de datos.",
           "notify_database": "La comprobación de integridad de la base de datos encontró daños.",
@@ -272,13 +272,19 @@
       "message": "Storage Manager: disco casi lleno"
     },
     "notify_low_space": {
-      "message": "Solo quedan {free} libres ({percent} %). Storage Manager puede liberar {reclaimable}: abre Storage Manager → Limpieza."
+      "message": "Solo quedan {free} libres ({percent} %)."
+    },
+    "notify_can_free": {
+      "message": "Storage Manager puede liberar {reclaimable}: abre Storage Manager → Limpieza."
+    },
+    "notify_open_cleanup": {
+      "message": "Abre Storage Manager → Limpieza para ver qué ocupa el espacio."
     },
     "notify_disk_forecast_title": {
       "message": "Storage Manager: disco lleno pronto"
     },
     "notify_disk_forecast": {
-      "message": "Al ritmo actual el disco estará lleno en unos {days} días. Storage Manager puede liberar {reclaimable}: abre Storage Manager → Limpieza."
+      "message": "Días hasta que el disco se llene al ritmo actual: unos {days}."
     },
     "notify_backups_title": {
       "message": "Storage Manager: revisa las copias"

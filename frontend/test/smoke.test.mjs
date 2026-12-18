@@ -280,7 +280,7 @@ describe("2.0: a cleanup whose answer is lost", () => {
       const marks = await card.locator("ol.run-steps li").evaluateAll((els) => els.map((e) => e.className));
       assert.ok(!marks.includes("not") && !marks.includes("stopped"), `nothing claimed as not run: ${marks}`);
       assert.ok(marks.includes("unknown"), `${marks}`);
-      assert.match(await card.locator("ol.run-steps").textContent(), /\S: see the activity/, "no space before the colon");
+      assert.match(await card.locator("ol.run-steps").textContent(), /\S \(see the activity\)/, "the state in brackets after the step");
       await card.locator("button", { hasText: "Close" }).click();
       // answered, but the activity shows a safety step stopped it: not "ran"
       await page.evaluate(async () => {
@@ -290,6 +290,9 @@ describe("2.0: a cleanup whose answer is lost", () => {
       });
       await card.waitFor();
       assert.match(await card.locator("h2").textContent(), /Stopped before deleting/);
+      // the toast says the same: it ran, but not all of it
+      const said = await page.evaluate(() => document.querySelector("storage-manager-panel")._toast || "");
+      assert.match(said, /it ran, but not all of it/, said);
       await card.locator("button", { hasText: "Close" }).click();
       // refused before it began: nothing ran, said in the panel's own words
       const toast = await page.evaluate(async () => {
@@ -1290,6 +1293,15 @@ for (const lang of ["en", "de"]) {
             return p._toast;
           });
           assert.ok(undo.includes(lang === "de" ? "gelaufen" : "it ran"), undo);
+          // an Undo that left recreated statistics is named as in the activity
+          const partly = await page.evaluate(async () => {
+            const p = document.querySelector("storage-manager-panel");
+            window.__loseAnswer = "undo";
+            window.__lostDetails = { recreated: ["sensor.x"] };
+            await p._runUndo("u1");
+            return p._toast;
+          });
+          assert.ok(partly.includes(lang === "de" ? "ohne die inzwischen neu angelegten" : "except statistics"), partly);
 
           // reads while Storage Manager is still starting: sent again
           const reads = await count("overview");
@@ -2348,6 +2360,72 @@ describe("2.0: a cleanup run, step by step", () => {
     for (const sub of window.__subs) if (sub.active) sub.callback({});
   }, busy);
 
+  test("on a phone the tab row scrolls the open page into view", async () => {
+    const { page, panel, errors, close } = await open("de", "phone");
+    try {
+      const seen = async () => panel.evaluate((el) => {
+        const nav = el.shadowRoot.querySelector("nav.tabs");
+        const cur = nav.querySelector('[aria-current="page"]').getBoundingClientRect();
+        const box = nav.getBoundingClientRect();
+        return { wide: nav.scrollWidth > nav.clientWidth, inView: cur.left >= box.left - 1 && cur.right <= box.right + 1 };
+      });
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._setTab("backups"));
+      await page.waitForTimeout(300);
+      const last = await seen();
+      assert.ok(last.wide, "the row is wider than the phone in German");
+      assert.ok(last.inView, "the last page's tab is scrolled into view");
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._setTab("overview"));
+      await page.waitForTimeout(300);
+      assert.ok((await seen()).inView, "and the first one again");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the step states agree with feminine steps in French", async () => {
+    const { page, panel, errors, close } = await open("fr", "desktop");
+    try {
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._clean(["orphans"], { entity_ids: ["sensor.x"] }));
+      const card = panel.locator(".card.run");
+      await card.waitFor();
+      const text = (await card.locator("ol.run-steps").textContent()).replace(/\s+/g, " ");
+      assert.match(text, /Suppression dans la base de données \(étape terminée\)/, text);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a confirmed cleanup takes the focus to its steps, and Close gives it back", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "cleanup");
+      const start = panel.locator(".cl-summary button.primary");
+      await start.focus();
+      await page.keyboard.press("Enter");
+      await panel.locator(".dialog").waitFor();
+      const typed = await page.evaluate(() => document.querySelector("storage-manager-panel")._dialog.typed);
+      if (typed) await panel.locator(".dialog input").fill(String(typed));
+      await panel.locator(".dialog .actions button.primary").focus();
+      await page.keyboard.press("Enter");
+      await panel.locator(".card.run").waitFor();
+      const active = () => panel.evaluate((el) => {
+        const a = el.shadowRoot.activeElement;
+        return a ? (a.id || a.className || a.tagName) : "";
+      });
+      assert.equal(await active(), "run-title", "the keyboard lands on the steps, not at the top of the page");
+      await panel.locator(".card.run button", { hasText: "Close" }).focus();
+      await page.keyboard.press("Enter");
+      await panel.locator(".card.run").waitFor({ state: "detached" });
+      const back = await active();
+      assert.ok(back && back !== "BODY", `the focus stays in the panel: ${back}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("the steps follow the backend and end with what was freed", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
@@ -2376,6 +2454,14 @@ describe("2.0: a cleanup run, step by step", () => {
       await page.evaluate(() => window.__releaseClean());
       await run.locator("h2", { hasText: "freed" }).waitFor();
       assert.deepEqual(await states(), ["done", "done", "done"]);
+      // a screen reader hears each step with its state, without a stray colon
+      const names = await page.evaluate(async () => {
+        const root = document.querySelector("storage-manager-panel").shadowRoot;
+        return [...root.querySelectorAll(".card.run ol.run-steps li")].map((li) => li.textContent.replace(/\s+/g, " ").trim());
+      });
+      assert.ok(names.every((n) => /^\S .+ \(done\)$/.test(n)), names.join(" | "));
+      const snap = await run.locator("ol.run-steps").ariaSnapshot();
+      assert.doesNotMatch(snap, / :/, snap);
       await run.locator("button", { hasText: "Close" }).click();
       assert.equal(await panel.locator(".card.run").count(), 0);
       assert.deepEqual(errors, []);

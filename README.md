@@ -230,7 +230,7 @@ The backup rotation in the options now also thins out local copies every night (
 | Update interval | 15 min | How often the disk is read; backups are read hourly and when one finishes |
 | Daily database analysis at | 3 | The hour of the analysis (always at :05); it also runs on demand |
 | More folders for the folder explorer | none | Absolute paths the folder explorer may also scan, for example a mounted drive. Read-only. `/`, `/proc`, `/sys`, `/dev`, `/run` and symbolic links are refused |
-| Send notifications to | none | Phones (the Home Assistant app) or other notify services that get a message when the disk is almost full or full soon, the backup protection is red or the database is damaged. Each problem is announced once when it starts, again only after it was gone, and not again after a restart; a phone opens Storage Manager from it. Three switches choose which kinds (all on), and *Send a test notification after saving* checks the choice |
+| Send notifications to | none | Phones (the Home Assistant app) or other notify services that get a message when the disk is almost full or full soon, the backup protection is red or the database is damaged. Each problem is announced once when it starts, again only after it was gone for a day, and not again after a restart; a phone opens Storage Manager from it (an administrator's: the panel is for administrators). Three switches choose which kinds (all on), and *Send a test notification when saving* checks the choice |
 
 ### Recorder exclusions and packages
 
