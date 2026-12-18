@@ -158,6 +158,9 @@
       "request_id": "optional",
       "tier": "optional"
     },
+    "storage_manager/gui_recorder_preview": {
+      "request_id": "optional"
+    },
     "storage_manager/health": {
       "force": "optional",
       "request_id": "optional"
@@ -166,6 +169,7 @@
       "request_id": "optional"
     },
     "storage_manager/import_gui_recorder": {
+      "entity_ids": "optional",
       "request_id": "optional"
     },
     "storage_manager/include_plan": {

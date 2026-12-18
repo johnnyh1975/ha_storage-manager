@@ -17,6 +17,7 @@ from custom_components.storage_manager import (
     recorder_config,
 )
 from custom_components.storage_manager.const import DOMAIN, PACKAGE_FILE
+from custom_components.storage_manager.usage import EntityUsage
 
 from .conftest import setup_entry
 from .helpers import _ws
@@ -142,6 +143,78 @@ async def test_import_gui_recorder(hass: HomeAssistant, hass_ws_client, hass_sto
     assert msg["result"]["imported"] == 2
     assert entry.runtime_data.store.data.excluded == ["sensor.a", "sensor.b"]
     assert "gui_recorder" in entry.runtime_data.store.data.migrated_from
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_gui_recorder_exclusions_are_judged_before_the_import(
+    hass: HomeAssistant, hass_ws_client, hass_storage
+) -> None:
+    """Each exclusion gets a group; only the chosen ones are imported."""
+    hass_storage["gui_recorder.data"] = {
+        "version": 1,
+        "key": "gui_recorder.data",
+        "data": {
+            "excluded_entities": [
+                "sensor.noise", "sensor.energy_total", "sensor.chart", "sensor.gone",
+                "sensor.mine", "sensor.unread", "sensor.stat",
+            ]
+        },
+    }  # fmt: skip
+    (Path(hass.config.config_dir) / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n", encoding="utf-8"
+    )
+    for entity_id in (
+        "sensor.noise", "sensor.energy_total", "sensor.chart", "sensor.mine", "sensor.unread",
+        "sensor.stat",
+    ):  # fmt: skip
+        hass.states.async_set(entity_id, "1")
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data
+    coordinator.store.data.excluded = ["sensor.mine"]
+    usage = {
+        "sensor.noise": EntityUsage(automations=["automation.a"]),
+        "sensor.energy_total": EntityUsage(energy=True),
+        "sensor.chart": EntityUsage(dashboards=[{"title": "Home", "days": 2}]),
+        "sensor.unread": EntityUsage(unreadable=["Overview"]),
+        "sensor.stat": EntityUsage(statistics_cards=["Home"], custom_cards=["Home"]),
+    }
+    asked: list[set[str]] = []
+
+    async def fake_usage(ids: set[str]) -> dict[str, EntityUsage]:
+        asked.append(set(ids))
+        return {e: usage[e] for e in ids if e in usage}
+
+    client = await hass_ws_client(hass)
+    with patch.object(coordinator, "async_usage", fake_usage):
+        msg = await _ws(client, {"type": f"{DOMAIN}/gui_recorder_preview"})
+    assert msg["success"], msg
+    preview = msg["result"]
+    groups = {i["entity_id"]: (i["group"], i["reasons"]) for i in preview["items"]}
+    assert groups == {
+        "sensor.chart": ("record", ["history"]),
+        "sensor.energy_total": ("record", ["energy"]),
+        "sensor.gone": ("gone", []),
+        "sensor.mine": ("already", []),
+        "sensor.noise": ("take", []),
+        "sensor.unread": ("unknown", []),
+        "sensor.stat": ("record", ["statistics", "custom_card"]),
+    }
+    # only living entities not yet excluded are looked up
+    assert asked == [
+        {"sensor.noise", "sensor.energy_total", "sensor.chart", "sensor.unread", "sensor.stat"}
+    ]
+    # the import takes only what was chosen, and only what GUI Recorder excludes
+    msg = await _ws(
+        client,
+        {
+            "type": f"{DOMAIN}/import_gui_recorder",
+            "entity_ids": ["sensor.noise", "sensor.unread", "sensor.other"],
+        },
+    )
+    assert msg["success"], msg
+    assert msg["result"]["imported"] == 2
+    assert coordinator.store.data.excluded == ["sensor.mine", "sensor.noise", "sensor.unread"]
+    assert "gui_recorder" in coordinator.store.data.migrated_from
 
 
 def test_packages_detection_and_render(tmp_path: Path) -> None:

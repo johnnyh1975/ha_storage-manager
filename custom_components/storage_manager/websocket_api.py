@@ -20,7 +20,6 @@ from homeassistant.components.websocket_api.messages import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.storage import Store
 import probatio as vol
 from sqlalchemy.exc import (
     DBAPIError,
@@ -440,17 +439,12 @@ async def _refresh(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return {"ok": True}
 
 
+async def _gui_recorder_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_gui_recorder_preview()
+
+
 async def _import_gui_recorder(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    store: Store[dict[str, Any]] = Store(hass, 1, "gui_recorder.data")
-    stored = await store.async_load() or {}
-    entities_list = sorted({str(e) for e in stored.get("excluded_entities") or []})
-    result = await c.async_apply_recorder_changes(
-        excluded={e: True for e in entities_list}, purge_now=False
-    )
-    if "gui_recorder" not in c.store.data.migrated_from:
-        c.store.data.migrated_from.append("gui_recorder")
-        c.store.schedule_save()
-    return {"imported": len(entities_list), **result}
+    return await c.async_import_gui_recorder(msg.get("entity_ids"))
 
 
 @require_admin
@@ -771,5 +765,13 @@ def async_setup(hass: HomeAssistant) -> None:
     _register(hass, {"type": f"{DOMAIN}/backups"}, _backups)
     _register(hass, {"type": f"{DOMAIN}/orphans"}, _orphans)
     _register(hass, {"type": f"{DOMAIN}/refresh"}, _refresh)
-    _register(hass, {"type": f"{DOMAIN}/import_gui_recorder"}, _import_gui_recorder)
+    _register(hass, {"type": f"{DOMAIN}/gui_recorder_preview"}, _gui_recorder_preview)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/import_gui_recorder",
+            vol.Optional("entity_ids"): [ENTITY_ID],
+        },
+        _import_gui_recorder,
+    )
     async_register_command(hass, _subscribe)

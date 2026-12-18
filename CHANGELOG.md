@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **GUI Recorder's exclusions are checked before the import.** *Import* first shows each exclusion in a group: nothing speaks against it (ticked); better recorded again, because the Energy dashboard, a statistics card, a card's history, a history helper or a card of an unknown kind needs it (unticked, with the reason); use not readable right now (ticked, as GUI Recorder had it, no recommendation); no longer existing or already excluded (left out). Only the ticked ones are imported; nothing is deleted. The idea comes from the community forum.
+
 ## 2.0.0b3 – 2026-12-18 (public beta)
 
 ### New

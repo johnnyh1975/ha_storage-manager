@@ -1004,6 +1004,16 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Drop exclusions that match nothing."""
         return await self.recorder_settings.async_remove_exclusion_orphans()
 
+    async def async_gui_recorder_preview(self) -> dict[str, Any]:
+        """GUI Recorder's exclusions, each judged before the import."""
+        return await self.recorder_settings.async_gui_recorder_preview()
+
+    async def async_import_gui_recorder(
+        self, entity_ids: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Take GUI Recorder's exclusions over: all, or the ones chosen."""
+        return await self.recorder_settings.async_import_gui_recorder(entity_ids)
+
     # ---- what CleanupService and UndoService use ---------------------------
 
     @property

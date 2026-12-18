@@ -3066,6 +3066,56 @@ describe("2.0: refusals, lost answers and the emergency server text", () => {
   });
 });
 
+describe("2.0: GUI Recorder's exclusions are checked before the import", () => {
+  test("the preview groups them, ticks the safe ones and imports only what is ticked", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(async () => {
+        const f = window.__fixtures;
+        f.overview.gui_recorder = true;
+        f.overview.gui_recorder_imported = false;
+        f.gui_recorder_preview = { items: [
+          { entity_id: "sensor.energy_total", group: "record", reasons: ["energy"] },
+          { entity_id: "sensor.noise", group: "take", reasons: [] },
+          { entity_id: "sensor.unread", group: "unknown", reasons: [] },
+          { entity_id: "sensor.gone", group: "gone", reasons: [] },
+        ] };
+        f.import_gui_recorder = { imported: 2, restart_required: false };
+        return document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      await tab(page, panel, "database");
+      await panel.locator(".banner button", { hasText: "Import" }).click();
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /Nothing is deleted/);
+      assert.match(await dialog.textContent(), /Better recorded again: 1/);
+      assert.match(await dialog.textContent(), /the Energy dashboard needs it/);
+      assert.match(await dialog.textContent(), /Entities that no longer exist \(not taken over\): 1/);
+      const box = (id) => dialog.locator("label.check-line", { hasText: id }).locator("input");
+      assert.equal(await box("sensor.energy_total").isChecked(), false, "not ticked: it is needed");
+      assert.equal(await box("sensor.noise").isChecked(), true);
+      assert.equal(await box("sensor.unread").isChecked(), true, "as GUI Recorder had it");
+      const confirm = dialog.locator(".actions .btn.primary");
+      assert.equal((await confirm.textContent()).trim(), "Import (2)");
+      // ticking changes the count in place, the focus stays on the box
+      await box("sensor.unread").focus();
+      await page.keyboard.press("Space");
+      assert.equal((await confirm.textContent()).trim(), "Import (1)");
+      assert.equal(await panel.evaluate((el) => el.shadowRoot.activeElement?.closest("label")?.textContent.includes("sensor.unread")), true);
+      await box("sensor.noise").uncheck();
+      assert.equal(await confirm.isDisabled(), true, "nothing ticked: nothing to import");
+      await box("sensor.noise").check();
+      await confirm.click();
+      await panel.locator(".dialog", { hasText: "GUI Recorder imported" }).waitFor();
+      const sent = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/import_gui_recorder"));
+      assert.deepEqual(sent.map((c) => c.entity_ids), [["sensor.noise"]]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("2.0: use that cannot be read", () => {
   test("Cleanup says why it offers less, and only then", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
