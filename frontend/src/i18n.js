@@ -2600,7 +2600,7 @@ const en = {
   dead_blocked_hint: "These entities are dead too, but something still uses them or they cannot be disabled. Clean up the usage first.",
   dead_yaml_hint: "Without a unique_id there is no registry entry to disable. Remove the definition from the YAML configuration.",
   dead_used: "Still used: {list}",
-  dead_use_unknown: "Where it is used cannot be read reliably right now; it can be chosen again once that works.",
+  dead_use_unknown: "Where it is used cannot be read reliably right now; it can be chosen once that works.",
   dead_used_automations: "automations: {n}",
   dead_used_scripts: "scripts: {n}",
   dead_used_helpers: "helpers: {n}",

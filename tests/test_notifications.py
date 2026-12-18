@@ -213,7 +213,7 @@ async def test_a_day_and_nothing_to_free_read_right(hass: HomeAssistant) -> None
     coordinator = entry.runtime_data
     data = dict(coordinator.data)
     data["reclaimable"] = {**data["reclaimable"], "total": 0}
-    data["forecast"] = {**data["forecast"], "days_until_full": 0.7}
+    data["forecast"] = {**data["forecast"], "days_until_full": 0.3}
     data["problems"] = []
     coordinator.async_set_updated_data(data)
     await hass.async_block_till_done(wait_background_tasks=True)

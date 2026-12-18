@@ -284,7 +284,7 @@
       "message": "Storage Manager: disco lleno pronto"
     },
     "notify_disk_forecast": {
-      "message": "Días hasta que el disco se llene al ritmo actual: unos {days}."
+      "message": "Días hasta que el disco se llene al ritmo actual: alrededor de {days}."
     },
     "notify_backups_title": {
       "message": "Storage Manager: revisa las copias"

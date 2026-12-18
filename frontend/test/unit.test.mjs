@@ -215,6 +215,21 @@ test("French guillemets hold their words with a no-break space", () => {
   assert.deepEqual(bad, []);
 });
 
+test("French puts a no-break space before : ; ? ! in the panel and the integration", async () => {
+  const { readFile } = await import("node:fs/promises");
+  // YAML quoted as code keeps its own spaces ("!include")
+  const prose = (v) => v.replace(/ !include/g, "");
+  const bad = Object.entries(fr).filter(([, v]) => typeof v === "string" && / [:;?!]/.test(prose(v))).map(([k]) => k);
+  assert.deepEqual(bad, [], "panel");
+  const strings = [];
+  const walk = (v, path) => {
+    if (typeof v === "string") { if (/ [:;?!]/.test(v.replace(/ !include/g, ""))) strings.push(path); }
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
+  };
+  walk(JSON.parse(await readFile(new URL("../../custom_components/storage_manager/translations/fr.json", import.meta.url), "utf8")), "fr");
+  assert.deepEqual(strings, [], "integration");
+});
+
 test("no language says statistics stay forever", async () => {
   const forever = { de: /für immer/, en: /forever|for good|permanently/, es: /para siempre/, fr: /pour toujours|à jamais/, it: /per sempre/, nl: /voor altijd/, pl: /na zawsze/, pt: /para sempre/ };
   for (const [lang, re] of Object.entries(forever)) {

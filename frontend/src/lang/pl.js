@@ -1305,7 +1305,7 @@ export const pl = {
   facet_used_disabled: "Wyłączona, ale używana",
   lost_waiting: "Połączenie z Home Assistant zostało przerwane. Storage Manager czeka, aż wróci i akcja się zakończy.",
   err_lost_ran: "Połączenie zostało przerwane w trakcie akcji, ale akcja została wykonana: {action}. Wynik jest w aktywności, a widok został ponownie wczytany.",
-  err_lost_ran_short: "Połączenie zerwało się w trakcie akcji; została wykonana, ale nie w całości: {action}. Co się stało, widać w aktywności, a widok został odświeżony.",
+  err_lost_ran_short: "Połączenie zerwało się w trakcie akcji; została wykonana, ale nie w całości: {action}. Co się stało, widać w aktywności, a widok został ponownie wczytany.",
   err_lost_unknown: "Połączenie zostało przerwane, zanim nadeszła odpowiedź, a w aktywności nie ma wpisu dla tej akcji. Widok został ponownie wczytany: sprawdź, czy zmiana dotarła.",
   err_lost_interrupted: "Połączenie zostało przerwane, a Home Assistant uruchomił się ponownie w trakcie akcji. Przerwano: {action}. Historia oznacza ją jako przerwaną; sprawdź, co zmieniła, i w razie potrzeby uruchom ją ponownie.",
   tag_disabled: "wyłączona",

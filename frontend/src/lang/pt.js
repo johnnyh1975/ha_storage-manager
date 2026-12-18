@@ -156,7 +156,7 @@ export const pt = {
   run_step_safety: "Verificações e cópia",
   run_step_delete: "Apagar na base de dados",
   run_step_repack: "Reduzir o ficheiro da base de dados",
-  run_state_done: "passo feito",
+  run_state_done: "passo concluído",
   run_state_now: "em curso",
   run_state_wait: "em espera",
   run_state_stopped: "passo interrompido",

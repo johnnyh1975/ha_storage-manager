@@ -374,8 +374,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     if (!changed.has("_run")) return;
     const was = changed.get("_run");
     if (this._run && !was) {
-      const here = this.renderRoot.activeElement;
-      this._runReturn = here && here !== this.renderRoot.host ? here : undefined;
+      this._runReturn = this.renderRoot.activeElement || undefined;
       this.renderRoot.querySelector("#run-title")?.focus({ preventScroll: false });
     } else if (!this._run && was) {
       const back = this._runReturn;

@@ -378,6 +378,8 @@ export const styles = css`
   #reclaim { scroll-margin-top: calc(var(--header-height, 56px) + 72px); }
   #reclaim:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   section.card:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  #run-title:focus { outline: none; }
+  #run-title:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 4px; }
   .fold-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .fold-head .spacer { flex: 1; }
   h2.fold-title { margin: 0; }

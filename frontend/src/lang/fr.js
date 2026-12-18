@@ -1209,7 +1209,7 @@ export const fr = {
   dead_blocked_hint: "Ces entités sont mortes aussi, mais quelque chose les utilise encore ou elles ne peuvent pas être désactivées. Nettoyez d'abord l'utilisation.",
   dead_yaml_hint: "Sans unique_id, il n'y a pas d'entrée de registre à désactiver. Retirez la définition de la configuration YAML.",
   dead_used: "Encore utilisée : {list}",
-  dead_use_unknown: "L'endroit où elle est utilisée ne peut pas être lu de façon fiable pour l'instant ; elle redeviendra sélectionnable dès que ce sera possible.",
+  dead_use_unknown: "L'endroit où elle est utilisée ne peut pas être lu de façon fiable pour l'instant ; elle sera sélectionnable dès que ce sera possible.",
   dead_used_automations: "automatisations : {n}",
   dead_used_scripts: "scripts : {n}",
   dead_used_helpers: "entrées auxiliaires : {n}",

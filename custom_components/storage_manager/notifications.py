@@ -7,8 +7,9 @@ only after it was gone for a day (COOL_DOWN): a value that wavers at a
 threshold does not send a message every update. A problem that could not be
 judged this time (the backup list not readable) keeps its state. A restart
 does not repeat a message (the announced problems are stored). A problem
-counts as announced only when a service took the message: a phone whose
-service registers late still gets it. A service that fails, hangs (SEND_TIMEOUT)
+counts as announced only when a service took the message: when none did
+(the only chosen phone's service registers late), it is tried again at the
+next update. A service that fails, hangs (SEND_TIMEOUT)
 or is missing does not stop the others. Checks never overlap: one asked for
 while another runs is done right after it, so a problem is never sent twice.
 
@@ -94,7 +95,8 @@ class Notifier:
             }
         days = (data.get("forecast") or {}).get("days_until_full")
         if days is not None and days < float(self._c.options[CONF_FORECAST_DAYS]):
-            found["disk_forecast"] = {"days": f"{days:.0f}", **reclaim}
+            # under half a day reads as "about 1", never "about 0"
+            found["disk_forecast"] = {"days": str(max(1, round(days))), **reclaim}
         if "backups" in problems:
             found["backups"] = {}
         if "database_damaged" in problems:
