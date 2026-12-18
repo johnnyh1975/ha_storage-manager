@@ -28,7 +28,12 @@
           "nightly_run": "Maintenance nocturne à 04:37",
           "update_interval": "Intervalle de mise à jour",
           "analysis_hour": "Analyse quotidienne de la base de données à",
-          "extra_folders": "Autres dossiers pour l'explorateur de dossiers"
+          "extra_folders": "Autres dossiers pour l'explorateur de dossiers",
+          "notify_services": "Envoyer les notifications à",
+          "notify_disk": "Prévenir quand le disque est presque plein ou bientôt plein",
+          "notify_backups": "Prévenir quand la protection des sauvegardes est rouge",
+          "notify_database": "Prévenir quand la base de données est endommagée",
+          "notify_test": "Envoyer une notification de test à l'enregistrement"
         },
         "data_description": {
           "low_space_percent": "Crée un problème de réparation quand l'espace libre passe sous cette part.",
@@ -38,7 +43,12 @@
           "backup_before_delete": "Quand « Sauvegarde ciblée avec annulation au lieu d'une sauvegarde complète » est désactivée ou ne peut pas enregistrer les lignes qui partent (trop de lignes, trop peu d'espace), une sauvegarde de Home Assistant avec la base de données est d'abord créée et vérifiée. Une sauvegarde avec la base de données des dix dernières minutes est réutilisée. Si cette option-ci est désactivée et l'autre activée, une telle suppression s'arrête (un nettoyage demande s'il faut continuer sans copie). Avec les deux désactivées, rien n'est enregistré avant la suppression : l'aperçu le dit, et la suppression a lieu une fois que vous confirmez.",
           "targeted_backup": "Avant une suppression dans la base (historique des entités supprimées, statistiques, entités mortes, événements, changements de conservation, règles par appareil, intégration et type d'événement, statistiques à long terme par âge (la première exécution), statistiques transférées), seules les lignes qui partent sont enregistrées, et l'activité propose Restaurer jusqu'à 14 jours. Si ce n'est pas possible (trop de lignes, trop peu d'espace), la sauvegarde complète est créée à la place, ou la suppression s'arrête si « Sauvegarder avant de supprimer dans la base de données » est désactivée. Supprimer en une fois tout l'historique plus ancien que la conservation (le nettoyage propre à Home Assistant) n'a pas de Restaurer : tant que le nettoyage nocturne de Home Assistant est activé, rien n'est enregistré (ce nettoyage supprime ces lignes de toute façon), sinon la sauvegarde complète est nécessaire. Les exécutions nocturnes qui appliquent les règles n'ont pas de Restaurer non plus.",
           "nightly_run": "Applique chaque nuit la conservation (par entité, appareil, intégration et type d'événement) et les limites des statistiques à long terme, et éclaircit les copies locales si c'est activé. Désactivez-la pour lancer l'action storage_manager.run_nightly depuis votre propre automatisation ; sans l'une ni l'autre, elles n'agissent que lorsque vous les modifiez.",
-          "extra_folders": "Chemins absolus de dossiers que l'explorateur peut aussi analyser, par exemple un disque monté. Lecture seule : rien n'y est modifié ni supprimé. Les dossiers système comme /proc ne sont pas autorisés."
+          "extra_folders": "Chemins absolus de dossiers que l'explorateur peut aussi analyser, par exemple un disque monté. Lecture seule : rien n'y est modifié ni supprimé. Les dossiers système comme /proc ne sont pas autorisés.",
+          "notify_services": "Téléphones (l'application Home Assistant) ou autres services de notification. Vide : pas de notifications ; les réparations et le capteur de problème restent. Chaque problème est signalé une fois quand il commence, de nouveau seulement après avoir disparu, et pas une seconde fois après un redémarrage.",
+          "notify_disk": "Espace libre sous le seuil d'alerte, ou plein dans le nombre de jours réglé plus haut.",
+          "notify_backups": "La dernière sauvegarde automatique a échoué, ou aucune sauvegarde ne contient la base de données.",
+          "notify_database": "La vérification d'intégrité de la base de données a trouvé des dommages.",
+          "notify_test": "Envoie un message aux services choisis plus haut à l'enregistrement ; si aucun ne l'accepte, les options ne sont pas enregistrées."
         }
       }
     },
@@ -46,7 +56,10 @@
       "folder_not_absolute": "Saisissez des chemins absolus qui commencent par /.",
       "folder_system": "Les dossiers système (/, /proc, /sys, /dev, /run) ne peuvent pas être analysés.",
       "folder_symlink": "Ce chemin est un lien symbolique. Saisissez le dossier vers lequel il pointe.",
-      "folder_missing": "Ce dossier n'existe pas ou n'est pas visible pour Home Assistant."
+      "folder_missing": "Ce dossier n'existe pas ou n'est pas visible pour Home Assistant.",
+      "notify_no_services": "Choisissez au moins un service auquel envoyer le test.",
+      "notify_test_failed": "Aucun des services choisis n'a accepté le message de test. La raison figure dans le journal.",
+      "notify_not_loaded": "Storage Manager ne fonctionne pas ; le test ne peut pas être envoyé maintenant."
     }
   },
   "entity": {
@@ -251,6 +264,39 @@
     },
     "database_unavailable": {
       "message": "La base de données n'est pas joignable pour le moment (Home Assistant démarre ou le serveur de base de données redémarre). Rien n'a été modifié ; réessayez dans un instant."
+    },
+    "notify_no_services": {
+      "message": "Aucun service de notification n'est choisi dans les options de Storage Manager."
+    },
+    "notify_low_space_title": {
+      "message": "Storage Manager : disque presque plein"
+    },
+    "notify_low_space": {
+      "message": "Plus que {free} libres ({percent} %). Storage Manager peut libérer {reclaimable} : ouvrez Storage Manager → Nettoyage."
+    },
+    "notify_disk_forecast_title": {
+      "message": "Storage Manager : disque bientôt plein"
+    },
+    "notify_disk_forecast": {
+      "message": "Au rythme actuel, le disque sera plein dans environ {days} jours. Storage Manager peut libérer {reclaimable} : ouvrez Storage Manager → Nettoyage."
+    },
+    "notify_backups_title": {
+      "message": "Storage Manager : vérifiez les sauvegardes"
+    },
+    "notify_backups": {
+      "message": "La dernière sauvegarde automatique a échoué, ou aucune sauvegarde ne contient la base de données. Ouvrez Storage Manager → Sauvegardes."
+    },
+    "notify_database_damaged_title": {
+      "message": "Storage Manager : base de données endommagée"
+    },
+    "notify_database_damaged": {
+      "message": "La vérification d'intégrité a trouvé des dommages dans la base de données. Ouvrez Storage Manager → Base de données avant de supprimer quoi que ce soit."
+    },
+    "notify_test_title": {
+      "message": "Storage Manager : test"
+    },
+    "notify_test": {
+      "message": "Ceci est une notification de test. Storage Manager vous préviendra ici quand le disque sera presque plein, que des sauvegardes échoueront ou que la base de données sera endommagée."
     }
   },
   "selector": {
@@ -317,6 +363,10 @@
           "description": "Supprime l'historique plus ancien immédiatement, après les étapes de sécurité et avec Restaurer, au lieu de la prochaine exécution planifiée."
         }
       }
+    },
+    "send_test_notification": {
+      "name": "Envoyer une notification de test",
+      "description": "Envoie un message de test aux services de notification choisis dans les options de Storage Manager."
     }
   }
 }

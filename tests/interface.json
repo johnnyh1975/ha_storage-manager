@@ -6,6 +6,7 @@
       "targets": "optional"
     },
     "run_nightly": {},
+    "send_test_notification": {},
     "set_retention": {
       "entity_id": "required",
       "purge_now": "optional",

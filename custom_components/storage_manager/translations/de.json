@@ -28,7 +28,12 @@
           "nightly_run": "Nächtliche Wartung um 04:37",
           "update_interval": "Aktualisierungsintervall",
           "analysis_hour": "Tägliche Datenbankanalyse um",
-          "extra_folders": "Weitere Ordner für den Ordner-Explorer"
+          "extra_folders": "Weitere Ordner für den Ordner-Explorer",
+          "notify_services": "Benachrichtigungen senden an",
+          "notify_disk": "Benachrichtigen, wenn die Platte fast oder bald voll ist",
+          "notify_backups": "Benachrichtigen, wenn der Backup-Schutz rot ist",
+          "notify_database": "Benachrichtigen, wenn die Datenbank beschädigt ist",
+          "notify_test": "Nach dem Speichern eine Testbenachrichtigung senden"
         },
         "data_description": {
           "low_space_percent": "Reparaturmeldung, wenn der freie Speicher unter diesen Anteil fällt.",
@@ -38,7 +43,12 @@
           "backup_before_delete": "Ist „Gezielte Sicherung mit Rückgängig statt vollem Backup“ aus oder kann sie die Zeilen, die gehen, nicht sichern (zu viele Zeilen, zu wenig Platz), wird vorher ein Backup von Home Assistant mit Datenbank erstellt und geprüft. Ein Backup mit Datenbank aus den letzten zehn Minuten wird wiederverwendet. Ist diese Option aus und jene an, hält ein solches Löschen stattdessen an (ein Aufräumen fragt, ob es ohne Kopie weitergehen soll). Sind beide aus, wird vor dem Löschen nichts gesichert: Die Vorschau sagt das, und gelöscht wird nach deiner Bestätigung.",
           "targeted_backup": "Vor einem Löschen in der Datenbank (Verlauf gelöschter Entitäten, Statistiken, tote Entitäten, Ereignisse, geänderte Aufbewahrung, Regeln pro Gerät, Integration und Ereignistyp, Langzeitstatistik nach Alter (der erste Lauf), übertragene Statistiken) werden nur die Zeilen gesichert, die gehen, und die Aktivität bietet bis zu 14 Tage „Rückgängig“. Geht das nicht (zu viele Zeilen, zu wenig Platz), wird stattdessen ein volles Backup erstellt, oder das Löschen hält an, wenn „Vor dem Löschen in der Datenbank sichern“ aus ist. Das Löschen allen Verlaufs, der älter als die Aufbewahrung ist, auf einmal (Home Assistants eigenes Bereinigen) hat kein „Rückgängig“: Solange das nächtliche Aufräumen von Home Assistant an ist, sichert es nichts (das löscht diese Zeilen ohnehin), sonst braucht es das volle Backup. Die nächtlichen Läufe, die Regeln einhalten, haben auch kein „Rückgängig“.",
           "nightly_run": "Wendet jede Nacht die Aufbewahrung (pro Entität, Gerät, Integration und Ereignistyp) und die Grenzen der Langzeitstatistik an und dünnt lokale Backups aus, wenn das eingeschaltet ist. Ausschalten, um stattdessen die Aktion storage_manager.run_nightly aus einer eigenen Automation zu starten; ohne beides wirken sie nur, wenn du sie änderst.",
-          "extra_folders": "Absolute Pfade von Ordnern, die der Ordner-Explorer zusätzlich durchsuchen darf, zum Beispiel ein eingebundenes Laufwerk. Nur lesend: Darin wird nichts geändert oder gelöscht. Systemordner wie /proc sind nicht erlaubt."
+          "extra_folders": "Absolute Pfade von Ordnern, die der Ordner-Explorer zusätzlich durchsuchen darf, zum Beispiel ein eingebundenes Laufwerk. Nur lesend: Darin wird nichts geändert oder gelöscht. Systemordner wie /proc sind nicht erlaubt.",
+          "notify_services": "Handys (die Home-Assistant-App) oder andere Benachrichtigungsdienste. Leer: keine Benachrichtigungen; Reparaturhinweise und Problem-Sensor bleiben. Jedes Problem wird einmal gemeldet, wenn es beginnt, erneut erst, nachdem es weg war, und nicht noch einmal nach einem Neustart.",
+          "notify_disk": "Freier Platz unter der Warnschwelle oder voll innerhalb der oben eingestellten Tage.",
+          "notify_backups": "Das letzte automatische Backup ist fehlgeschlagen, oder es gibt kein Backup mit der Datenbank.",
+          "notify_database": "Die Integritätsprüfung der Datenbank hat Schäden gefunden.",
+          "notify_test": "Sendet beim Speichern eine Nachricht an die oben gewählten Dienste; nimmt keiner sie an, werden die Optionen nicht gespeichert."
         }
       }
     },
@@ -46,7 +56,10 @@
       "folder_not_absolute": "Gib absolute Pfade an, die mit / beginnen.",
       "folder_system": "Systemordner (/, /proc, /sys, /dev, /run) können nicht durchsucht werden.",
       "folder_symlink": "Der Pfad ist ein symbolischer Link. Gib den Ordner an, auf den er zeigt.",
-      "folder_missing": "Den Ordner gibt es nicht, oder Home Assistant sieht ihn nicht."
+      "folder_missing": "Den Ordner gibt es nicht, oder Home Assistant sieht ihn nicht.",
+      "notify_no_services": "Wähle mindestens einen Dienst, an den der Test gehen soll.",
+      "notify_test_failed": "Keiner der gewählten Dienste hat die Testnachricht angenommen. Der Grund steht im Protokoll.",
+      "notify_not_loaded": "Storage Manager läuft nicht; der Test kann jetzt nicht gesendet werden."
     }
   },
   "entity": {
@@ -251,6 +264,39 @@
     },
     "database_unavailable": {
       "message": "Die Datenbank ist gerade nicht erreichbar (Home Assistant startet oder der Datenbankserver startet neu). Geändert wurde nichts; versuche es gleich noch einmal."
+    },
+    "notify_no_services": {
+      "message": "In den Optionen von Storage Manager ist kein Benachrichtigungsdienst gewählt."
+    },
+    "notify_low_space_title": {
+      "message": "Storage Manager: Platte fast voll"
+    },
+    "notify_low_space": {
+      "message": "Nur noch {free} frei ({percent} %). Storage Manager kann {reclaimable} freigeben: öffne Storage Manager → Aufräumen."
+    },
+    "notify_disk_forecast_title": {
+      "message": "Storage Manager: Platte bald voll"
+    },
+    "notify_disk_forecast": {
+      "message": "Beim jetzigen Wachstum ist die Platte in etwa {days} Tagen voll. Storage Manager kann {reclaimable} freigeben: öffne Storage Manager → Aufräumen."
+    },
+    "notify_backups_title": {
+      "message": "Storage Manager: Backups brauchen einen Blick"
+    },
+    "notify_backups": {
+      "message": "Das letzte automatische Backup ist fehlgeschlagen, oder es gibt kein Backup mit der Datenbank. Öffne Storage Manager → Backups."
+    },
+    "notify_database_damaged_title": {
+      "message": "Storage Manager: Datenbank beschädigt"
+    },
+    "notify_database_damaged": {
+      "message": "Die Integritätsprüfung hat Schäden in der Datenbank gefunden. Öffne Storage Manager → Datenbank, bevor du etwas löschst."
+    },
+    "notify_test_title": {
+      "message": "Storage Manager: Test"
+    },
+    "notify_test": {
+      "message": "Das ist eine Testbenachrichtigung. Storage Manager meldet sich hier, wenn die Platte fast voll ist, Backups fehlschlagen oder die Datenbank beschädigt ist."
     }
   },
   "selector": {
@@ -317,6 +363,10 @@
           "description": "Älteren Verlauf sofort löschen, nach den Sicherheitsschritten und mit „Rückgängig“, statt beim nächsten geplanten Lauf."
         }
       }
+    },
+    "send_test_notification": {
+      "name": "Testbenachrichtigung senden",
+      "description": "Sendet eine Testnachricht an die in den Optionen von Storage Manager gewählten Benachrichtigungsdienste."
     }
   }
 }

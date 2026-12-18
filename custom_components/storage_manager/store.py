@@ -162,6 +162,8 @@ class ManagerData:
     rule_watch: dict[str, Any] | None = None
     # entities a "don't record" rule per device or integration excludes in the package file
     rule_excluded: list[str] = field(default_factory=list)
+    # problems already announced to the notify services (notifications.py)
+    notified: list[str] = field(default_factory=list)
     # entities whose long-term statistics are switched off (state_class removed)
     stats_off: list[str] = field(default_factory=list)
     # entities Storage Manager disabled as dead: entity_id -> ISO time
@@ -267,6 +269,7 @@ class ManagerData:
             usage_check=_usage_check(data.get("usage_check")),
             rule_watch=_rule_watch(data.get("rule_watch")),
             rule_excluded=sorted({str(e) for e in _sequence(data.get("rule_excluded"))}),
+            notified=sorted({str(e) for e in _sequence(data.get("notified"))}),
             stats_off=sorted({str(e) for e in _sequence(data.get("stats_off"))}),
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
             stats_keep_months=_months(data.get("stats_keep_months")),
@@ -347,6 +350,7 @@ class ManagerData:
             "usage_check": self.usage_check,
             "rule_watch": self.rule_watch,
             "rule_excluded": self.rule_excluded,
+            "notified": self.notified,
             "stats_off": self.stats_off,
             "disabled_dead": self.disabled_dead,
             "stats_keep_months": self.stats_keep_months,

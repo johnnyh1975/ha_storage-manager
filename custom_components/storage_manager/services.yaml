@@ -23,6 +23,7 @@ cleanup:
         boolean:
 analyze_database:
 run_nightly:
+send_test_notification:
 set_retention:
   fields:
     entity_id:

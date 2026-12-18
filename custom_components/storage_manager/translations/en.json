@@ -28,7 +28,12 @@
           "nightly_run": "Nightly maintenance at 04:37",
           "update_interval": "Update interval",
           "analysis_hour": "Daily database analysis at",
-          "extra_folders": "More folders for the folder explorer"
+          "extra_folders": "More folders for the folder explorer",
+          "notify_services": "Send notifications to",
+          "notify_disk": "Notify when the disk is almost full or full soon",
+          "notify_backups": "Notify when the backup protection is red",
+          "notify_database": "Notify when the database is damaged",
+          "notify_test": "Send a test notification after saving"
         },
         "data_description": {
           "low_space_percent": "Create a repair issue when free space drops below this share.",
@@ -38,7 +43,12 @@
           "backup_before_delete": "When “Targeted backup with undo instead of a full backup” is off, or cannot save the rows that go (too many rows, too little space), a backup of Home Assistant with the database is created and verified first. A backup with the database made in the last ten minutes is reused. When this option is off and that one is on, such a deletion stops instead (a cleanup asks whether to go on without a copy). With both off, nothing is saved before deleting: the preview says so, and the deletion runs once you confirm.",
           "targeted_backup": "Before a deletion in the database (history of deleted entities, statistics, dead entities, events, retention changes, rules per device, integration and event type, long-term statistics by age (the first run), moved statistics) only the rows that go are saved, and the activity offers Undo for up to 14 days. If that is not possible (too many rows, too little space), the full backup is created instead, or the deletion stops when “Back up before deleting from the database” is off. Deleting all history older than the retention at once (Home Assistant's own purge) has no Undo: while Home Assistant's nightly cleanup is on it saves nothing (that cleanup deletes those rows anyway), otherwise it needs the full backup. The nightly runs that keep rules in force have no Undo either.",
           "nightly_run": "Applies every night the retention (per entity, device, integration and event type) and the long-term statistics limits, and thins out local backups when that is switched on. Turn it off to run the action storage_manager.run_nightly from your own automation instead; without either, these only act when you change them.",
-          "extra_folders": "Absolute paths of folders the folder explorer may also scan, for example a mounted drive. Read-only: nothing in them is changed or deleted. System folders such as /proc are not allowed."
+          "extra_folders": "Absolute paths of folders the folder explorer may also scan, for example a mounted drive. Read-only: nothing in them is changed or deleted. System folders such as /proc are not allowed.",
+          "notify_services": "Phones (the Home Assistant app) or other notify services. Empty: no notifications; the repair issues and the problem sensor stay. Each problem is announced once when it starts, again only after it was gone, and not again after a restart.",
+          "notify_disk": "Free space below the warning threshold, or full within the days set above.",
+          "notify_backups": "The last automatic backup failed, or there is no backup with the database.",
+          "notify_database": "The integrity check of the database found damage.",
+          "notify_test": "Sends one message to the services chosen above when you save; the options are not saved if none of them takes it."
         }
       }
     },
@@ -46,7 +56,10 @@
       "folder_not_absolute": "Enter absolute paths that start with /.",
       "folder_system": "System folders (/, /proc, /sys, /dev, /run) can't be scanned.",
       "folder_symlink": "That path is a symbolic link. Enter the folder it points to.",
-      "folder_missing": "That folder does not exist or is not visible to Home Assistant."
+      "folder_missing": "That folder does not exist or is not visible to Home Assistant.",
+      "notify_no_services": "Choose at least one service to send the test to.",
+      "notify_test_failed": "None of the chosen services took the test message. See the log for the reason.",
+      "notify_not_loaded": "Storage Manager is not running; the test cannot be sent now."
     }
   },
   "entity": {
@@ -251,6 +264,39 @@
     },
     "database_unavailable": {
       "message": "The database cannot be reached right now (Home Assistant is starting, or the database server is restarting). Nothing was changed; try again in a moment."
+    },
+    "notify_no_services": {
+      "message": "No notify service is chosen in the Storage Manager options."
+    },
+    "notify_low_space_title": {
+      "message": "Storage Manager: disk almost full"
+    },
+    "notify_low_space": {
+      "message": "Only {free} free ({percent} %). Storage Manager can free {reclaimable}: open Storage Manager → Cleanup."
+    },
+    "notify_disk_forecast_title": {
+      "message": "Storage Manager: disk full soon"
+    },
+    "notify_disk_forecast": {
+      "message": "At the current growth the disk is full in about {days} days. Storage Manager can free {reclaimable}: open Storage Manager → Cleanup."
+    },
+    "notify_backups_title": {
+      "message": "Storage Manager: backups need a look"
+    },
+    "notify_backups": {
+      "message": "The last automatic backup failed, or there is no backup with the database. Open Storage Manager → Backups."
+    },
+    "notify_database_damaged_title": {
+      "message": "Storage Manager: database damaged"
+    },
+    "notify_database_damaged": {
+      "message": "The integrity check found damage in the database. Open Storage Manager → Database before you delete anything."
+    },
+    "notify_test_title": {
+      "message": "Storage Manager: test"
+    },
+    "notify_test": {
+      "message": "This is a test notification. Storage Manager will tell you here when the disk is almost full, backups fail or the database is damaged."
     }
   },
   "selector": {
@@ -317,6 +363,10 @@
           "description": "Delete older history right away, after the safety steps and with Undo, instead of at the next scheduled run."
         }
       }
+    },
+    "send_test_notification": {
+      "name": "Send a test notification",
+      "description": "Send one test message to the notify services chosen in the Storage Manager options."
     }
   }
 }

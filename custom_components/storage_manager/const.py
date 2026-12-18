@@ -39,6 +39,13 @@ CONF_NIGHTLY_RUN: Final = "nightly_run"
 # with the rotation on, until the person agrees (repair issue)
 CONF_NIGHTLY_THINNING: Final = "nightly_thinning"
 CONF_EXTRA_FOLDERS: Final = "extra_folders"
+# notifications to phones and other notify services (notifications.py)
+CONF_NOTIFY_SERVICES: Final = "notify_services"
+CONF_NOTIFY_DISK: Final = "notify_disk"
+CONF_NOTIFY_BACKUPS: Final = "notify_backups"
+CONF_NOTIFY_DATABASE: Final = "notify_database"
+# not stored: send a test notification once the options are saved
+CONF_NOTIFY_TEST: Final = "notify_test"
 EVENT_NIGHTLY_RUN: Final = "storage_manager_nightly_run"
 
 DEFAULT_OPTIONS: Final[dict[str, Any]] = {
@@ -55,6 +62,10 @@ DEFAULT_OPTIONS: Final[dict[str, Any]] = {
     CONF_TARGETED_BACKUP: True,
     CONF_NIGHTLY_RUN: True,
     CONF_EXTRA_FOLDERS: [],
+    CONF_NOTIFY_SERVICES: [],
+    CONF_NOTIFY_DISK: True,
+    CONF_NOTIFY_BACKUPS: True,
+    CONF_NOTIFY_DATABASE: True,
 }
 
 

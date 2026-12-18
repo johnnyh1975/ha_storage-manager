@@ -61,6 +61,9 @@
     },
     "run_nightly": {
       "service": "mdi:weather-night"
+    },
+    "send_test_notification": {
+      "service": "mdi:bell-ring"
     }
   }
 }

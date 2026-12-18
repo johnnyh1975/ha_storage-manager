@@ -230,6 +230,7 @@ The backup rotation in the options now also thins out local copies every night (
 | Update interval | 15 min | How often the disk is read; backups are read hourly and when one finishes |
 | Daily database analysis at | 3 | The hour of the analysis (always at :05); it also runs on demand |
 | More folders for the folder explorer | none | Absolute paths the folder explorer may also scan, for example a mounted drive. Read-only. `/`, `/proc`, `/sys`, `/dev`, `/run` and symbolic links are refused |
+| Send notifications to | none | Phones (the Home Assistant app) or other notify services that get a message when the disk is almost full or full soon, the backup protection is red or the database is damaged. Each problem is announced once when it starts, again only after it was gone, and not again after a restart; a phone opens Storage Manager from it. Three switches choose which kinds (all on), and *Send a test notification after saving* checks the choice |
 
 ### Recorder exclusions and packages
 
@@ -250,7 +251,7 @@ If your `configuration.yaml` already has a `homeassistant:` section, add only th
 
 **Sensors**: free space, % used, days until full, growth per day, database size, local backups, reclaimable, open recommendations (with their ids as an attribute) and freed in total. **Buttons**: safe cleanup (the same files as the `cleanup` action without targets and, with the rotation on, local backup copies, without a preview), analyze the database, make the database file smaller (deletes nothing).
 
-**Problem sensor** `binary_sensor.storage_manager_problem` is on while the disk is below the warning threshold, the backup protection is red or the database is damaged; the attribute `problems` says which (`low_space`, `backups`, `database_damaged`). A sensor changing never starts a deletion: the sensors are there to notify you. Only the actions below delete, also when an automation calls them.
+**Problem sensor** `binary_sensor.storage_manager_problem` is on while the disk is below the warning threshold, the backup protection is red or the database is damaged; the attribute `problems` says which (`low_space`, `backups`, `database_damaged`). A sensor changing never starts a deletion: the sensors are there to notify you. For a message on your phone without an automation of your own, choose it under *Send notifications to* in the options. Only the actions below delete, also when an automation calls them.
 
 **Repair issues** for low space and a disk that will be full soon (each with a fix flow that runs the safe cleanup), a damaged database, sudden heavy writers, far fewer entities in use than before (rules wait), a rule about to shorten older history it has not reached before, a needed restart, missing packages, a recorder schema Storage Manager does not know, entities that went down after dead entities were disabled, and, after an update from 1.x with the rotation on, the nightly thinning waiting for your yes.
 
@@ -262,6 +263,7 @@ If your `configuration.yaml` already has a `homeassistant:` section, add only th
 | `storage_manager.analyze_database` | – | Runs the analysis and returns the 20 largest entities; while one runs, waits for it and returns its result |
 | `storage_manager.set_retention` | `entity_id`, `tier`, `purge_now` | Sets `default`, `7`, `3`, `1` or `drop` (*last hour only*) for entities |
 | `storage_manager.run_nightly` | – | Runs the nightly maintenance now and returns what it did |
+| `storage_manager.send_test_notification` | – | Sends one test message to the notify services chosen in the options and returns which took it |
 
 What to know before an automation calls them:
 
@@ -535,6 +537,7 @@ The panel lives in `frontend/src` (Lit, bundled with esbuild): `storage-manager-
 
 - [HA Housekeeper](https://github.com/bertel2020/HA-Housekeeper) (MIT) inspired the safety chain, the attribute insights, the analysis in steps, several backup checks and the statistics check. The code is written for Storage Manager.
 - [GUI Recorder](https://github.com/martinandersen84/gui-recorder) (first published as ideaalab/gui-recorder) showed that recorder exclusions belong in a UI, also for a whole device; Storage Manager can import its settings.
+- [Storage Monitor](https://github.com/MacSiem/ha-storage-monitor) gave the idea for the notifications to phones.
 - [RS DB Hygiene Manager](https://github.com/Raketenschnecke/rs-db-hygiene-manager) (MIT) gave the ideas for the plausibility check of the usage, the notice before a rule first cuts older history, the overridden rules in *Why does this retention apply?* and the forecast in a rule's dialog. The code is written for Storage Manager.
 - Built with the [Home Assistant developer documentation](https://developers.home-assistant.io/).
 

@@ -28,7 +28,12 @@
           "nightly_run": "Manutenção noturna às 04:37",
           "update_interval": "Intervalo de atualização",
           "analysis_hour": "Análise diária da base de dados às",
-          "extra_folders": "Mais pastas para o explorador de pastas"
+          "extra_folders": "Mais pastas para o explorador de pastas",
+          "notify_services": "Enviar notificações para",
+          "notify_disk": "Avisar quando o disco estiver quase cheio ou cheio em breve",
+          "notify_backups": "Avisar quando a proteção das cópias estiver a vermelho",
+          "notify_database": "Avisar quando a base de dados estiver danificada",
+          "notify_test": "Enviar uma notificação de teste ao guardar"
         },
         "data_description": {
           "low_space_percent": "Cria um aviso de reparação quando o espaço livre desce abaixo desta proporção.",
@@ -38,7 +43,12 @@
           "backup_before_delete": "Se «Cópia seletiva com anular em vez de uma cópia completa» estiver desligada ou não conseguir guardar as linhas que saem (demasiadas linhas, pouco espaço), é primeiro criada e verificada uma cópia de segurança do Home Assistant com a base de dados. Uma cópia com a base de dados dos últimos dez minutos é reutilizada. Com esta opção desligada e aquela ligada, essa eliminação para (uma limpeza pergunta se continua sem cópia). Com ambas desligadas, nada é guardado antes de eliminar: a pré-visualização indica-o e a eliminação acontece quando confirmar.",
           "targeted_backup": "Antes de uma eliminação na base de dados (histórico de entidades eliminadas, estatísticas, entidades mortas, eventos, alterações de retenção, regras por dispositivo, integração e tipo de evento, estatísticas de longo prazo por idade (a primeira execução), estatísticas transferidas) só são guardadas as linhas que saem, e a atividade oferece Anular até 14 dias. Se não for possível (demasiadas linhas, pouco espaço), é criada em vez disso a cópia completa, ou a eliminação para se «Fazer cópia antes de eliminar da base de dados» estiver desligada. Eliminar de uma vez todo o histórico mais antigo do que a retenção (a limpeza própria do Home Assistant) não tem Anular: enquanto a limpeza noturna do Home Assistant está ligada não guarda nada (essa limpeza elimina essas linhas de qualquer forma), caso contrário precisa da cópia completa. As execuções noturnas que mantêm as regras também não têm Anular.",
           "nightly_run": "Aplica todas as noites a retenção (por entidade, dispositivo, integração e tipo de evento) e os limites das estatísticas de longo prazo, e desbasta as cópias locais se isso estiver ativado. Desative para executar a ação storage_manager.run_nightly a partir da sua própria automatização; sem nenhuma das duas, só atuam quando as altera.",
-          "extra_folders": "Caminhos absolutos de pastas que o explorador também pode analisar, por exemplo um disco montado. Só leitura: nada nelas é alterado ou eliminado. Pastas de sistema como /proc não são permitidas."
+          "extra_folders": "Caminhos absolutos de pastas que o explorador também pode analisar, por exemplo um disco montado. Só leitura: nada nelas é alterado ou eliminado. Pastas de sistema como /proc não são permitidas.",
+          "notify_services": "Telemóveis (a app do Home Assistant) ou outros serviços de notificação. Vazio: sem notificações; os avisos de reparação e o sensor de problemas mantêm-se. Cada problema é avisado uma vez quando começa, de novo só depois de ter desaparecido, e não outra vez após um reinício.",
+          "notify_disk": "Espaço livre abaixo do limite de aviso, ou cheio dentro dos dias definidos acima.",
+          "notify_backups": "A última cópia automática falhou, ou não há nenhuma cópia com a base de dados.",
+          "notify_database": "A verificação de integridade da base de dados encontrou danos.",
+          "notify_test": "Ao guardar envia uma mensagem aos serviços escolhidos acima; se nenhum a aceitar, as opções não são guardadas."
         }
       }
     },
@@ -46,7 +56,10 @@
       "folder_not_absolute": "Introduza caminhos absolutos que comecem por /.",
       "folder_system": "As pastas de sistema (/, /proc, /sys, /dev, /run) não podem ser analisadas.",
       "folder_symlink": "Esse caminho é uma ligação simbólica. Introduza a pasta para onde aponta.",
-      "folder_missing": "Essa pasta não existe ou não é visível para o Home Assistant."
+      "folder_missing": "Essa pasta não existe ou não é visível para o Home Assistant.",
+      "notify_no_services": "Escolha pelo menos um serviço para onde enviar o teste.",
+      "notify_test_failed": "Nenhum dos serviços escolhidos aceitou a mensagem de teste. O motivo está no registo.",
+      "notify_not_loaded": "O Storage Manager não está em execução; o teste não pode ser enviado agora."
     }
   },
   "entity": {
@@ -251,6 +264,39 @@
     },
     "database_unavailable": {
       "message": "A base de dados não está acessível neste momento (o Home Assistant está a iniciar ou o servidor da base de dados a reiniciar). Nada foi alterado; tente de novo dentro de momentos."
+    },
+    "notify_no_services": {
+      "message": "Não há nenhum serviço de notificação escolhido nas opções do Storage Manager."
+    },
+    "notify_low_space_title": {
+      "message": "Storage Manager: disco quase cheio"
+    },
+    "notify_low_space": {
+      "message": "Só {free} livres ({percent} %). O Storage Manager pode libertar {reclaimable}: abra Storage Manager → Limpeza."
+    },
+    "notify_disk_forecast_title": {
+      "message": "Storage Manager: disco cheio em breve"
+    },
+    "notify_disk_forecast": {
+      "message": "Ao ritmo atual o disco fica cheio dentro de cerca de {days} dias. O Storage Manager pode libertar {reclaimable}: abra Storage Manager → Limpeza."
+    },
+    "notify_backups_title": {
+      "message": "Storage Manager: as cópias precisam de atenção"
+    },
+    "notify_backups": {
+      "message": "A última cópia automática falhou, ou não há nenhuma cópia com a base de dados. Abra Storage Manager → Cópias de segurança."
+    },
+    "notify_database_damaged_title": {
+      "message": "Storage Manager: base de dados danificada"
+    },
+    "notify_database_damaged": {
+      "message": "A verificação de integridade encontrou danos na base de dados. Abra Storage Manager → Base de dados antes de apagar algo."
+    },
+    "notify_test_title": {
+      "message": "Storage Manager: teste"
+    },
+    "notify_test": {
+      "message": "Esta é uma notificação de teste. O Storage Manager avisa aqui quando o disco estiver quase cheio, as cópias falharem ou a base de dados estiver danificada."
     }
   },
   "selector": {
@@ -317,6 +363,10 @@
           "description": "Elimina já o histórico mais antigo, após os passos de segurança e com Anular, em vez de na próxima execução agendada."
         }
       }
+    },
+    "send_test_notification": {
+      "name": "Enviar uma notificação de teste",
+      "description": "Envia uma mensagem de teste aos serviços de notificação escolhidos nas opções do Storage Manager."
     }
   }
 }

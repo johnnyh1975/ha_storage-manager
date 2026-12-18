@@ -31,6 +31,7 @@ SERVICE_CLEANUP = "cleanup"
 SERVICE_ANALYZE = "analyze_database"
 SERVICE_SET_RETENTION = "set_retention"
 SERVICE_RUN_NIGHTLY = "run_nightly"
+SERVICE_TEST_NOTIFICATION = "send_test_notification"
 
 # dead entities need an explicit selection: only the panel offers them
 SERVICE_TARGETS = tuple(t for t in ALL_CLEAN_TARGETS if t not in ("dead", "statistics_age"))
@@ -130,4 +131,16 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async_register_admin_service(
         hass, DOMAIN, SERVICE_RUN_NIGHTLY, _run_nightly, supports_response=SupportsResponse.OPTIONAL
+    )
+
+    async def _test_notification(call: ServiceCall) -> ServiceResponse:
+        sent: list[Any] = list(await _coordinator(hass).async_send_test_notification())
+        return {"sent": sent}
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_TEST_NOTIFICATION,
+        _test_notification,
+        supports_response=SupportsResponse.OPTIONAL,
     )

@@ -71,6 +71,7 @@ from .event_retention import EventRetention
 from .folder_explorer import FolderExplorer
 from .group_rules import GroupRules
 from .lean_templates import LeanTemplates
+from .notifications import Notifier
 from .recorder_settings import RecorderSettings
 from .renames import Renames
 from .retention import Retention
@@ -103,6 +104,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.renames = Renames(self)
         self.thinning = BackupThinning(self)
         self.group_rules = GroupRules(self)
+        self.notifier = Notifier(self)
         self.event_retention = EventRetention(self)
         self.statistic_move = StatisticMove(self)
         self.lean_templates = LeanTemplates(self)
@@ -1009,6 +1011,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
 
     # ---- retention per event type (event_retention.py) ------------------
+
+    async def async_send_test_notification(self) -> list[str]:
+        """Send a test message to the notify services of the options (notifications.py)."""
+        return await self.notifier.async_test()
 
     async def async_set_event_retention(
         self, event_type: str, days: int | None, *, dry_run: bool = False

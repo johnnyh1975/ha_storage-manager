@@ -132,6 +132,19 @@ async def _async_setup_entry(
 
     _update_issues()
     entry.async_on_unload(coordinator.async_add_listener(_update_issues))
+
+    async def _notify_problems() -> None:
+        try:
+            await coordinator.notifier.async_check()
+        except Exception:  # noqa: BLE001 - a notification never stops the integration
+            _LOGGER.warning("Notifications could not be sent", exc_info=True)
+
+    @callback
+    def _schedule_notify() -> None:
+        entry.async_create_background_task(hass, _notify_problems(), f"{DOMAIN}_notify_problems")
+
+    _schedule_notify()
+    entry.async_on_unload(coordinator.async_add_listener(_schedule_notify))
     # every update reaches the panels that subscribed (websocket_api._subscribe)
     entry.async_on_unload(coordinator.async_add_listener(coordinator.notify))
 

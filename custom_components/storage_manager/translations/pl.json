@@ -28,7 +28,12 @@
           "nightly_run": "Nocna konserwacja o 04:37",
           "update_interval": "Interwał aktualizacji",
           "analysis_hour": "Codzienna analiza bazy danych o",
-          "extra_folders": "Więcej folderów dla przeglądarki folderów"
+          "extra_folders": "Więcej folderów dla przeglądarki folderów",
+          "notify_services": "Wysyłaj powiadomienia do",
+          "notify_disk": "Powiadamiaj, gdy dysk jest prawie lub wkrótce pełny",
+          "notify_backups": "Powiadamiaj, gdy ochrona kopii zapasowych jest czerwona",
+          "notify_database": "Powiadamiaj, gdy baza danych jest uszkodzona",
+          "notify_test": "Po zapisaniu wyślij powiadomienie testowe"
         },
         "data_description": {
           "low_space_percent": "Tworzy zgłoszenie naprawy, gdy wolne miejsce spadnie poniżej tego udziału.",
@@ -38,7 +43,12 @@
           "backup_before_delete": "Gdy „Kopia wybranych wierszy z Cofnij zamiast pełnej kopii” jest wyłączona albo nie może zapisać usuwanych wierszy (za dużo wierszy, za mało miejsca), najpierw tworzona i sprawdzana jest kopia zapasowa Home Assistant z bazą danych. Kopia z bazą danych z ostatnich dziesięciu minut jest używana ponownie. Gdy ta opcja jest wyłączona, a tamta włączona, takie usuwanie się zatrzymuje (sprzątanie pyta, czy kontynuować bez kopii). Gdy obie są wyłączone, przed usunięciem nic nie jest zapisywane: podgląd to mówi, a usuwanie następuje po twoim potwierdzeniu.",
           "targeted_backup": "Przed usunięciem w bazie danych (historia usuniętych encji, statystyki, martwe encje, zdarzenia, zmiany przechowywania, reguły dla urządzenia, integracji i typu zdarzenia, statystyki długoterminowe według wieku (pierwsze uruchomienie), przeniesione statystyki) zapisywane są tylko usuwane wiersze, a aktywność oferuje Cofnij do 14 dni. Jeśli to niemożliwe (za dużo wierszy, za mało miejsca), zamiast tego tworzona jest pełna kopia, a gdy „Kopia zapasowa przed usuwaniem z bazy danych” jest wyłączona, usuwanie się zatrzymuje. Jednorazowe usunięcie całej historii starszej niż okres przechowywania (własne czyszczenie Home Assistant) nie ma Cofnij: dopóki nocne czyszczenie Home Assistant jest włączone, nic nie jest zapisywane (to czyszczenie i tak usuwa te wiersze), w przeciwnym razie potrzebna jest pełna kopia. Nocne uruchomienia, które pilnują reguł, również nie mają Cofnij.",
           "nightly_run": "Co noc stosuje przechowywanie (dla encji, urządzenia, integracji i typu zdarzenia) i limity statystyk długoterminowych oraz przerzedza lokalne kopie, jeśli to włączone. Wyłącz, aby uruchamiać akcję storage_manager.run_nightly z własnej automatyzacji; bez żadnego z nich działają tylko wtedy, gdy je zmieniasz.",
-          "extra_folders": "Ścieżki bezwzględne folderów, które przeglądarka folderów może też skanować, na przykład zamontowany dysk. Tylko odczyt: nic w nich nie jest zmieniane ani usuwane. Foldery systemowe, takie jak /proc, są niedozwolone."
+          "extra_folders": "Ścieżki bezwzględne folderów, które przeglądarka folderów może też skanować, na przykład zamontowany dysk. Tylko odczyt: nic w nich nie jest zmieniane ani usuwane. Foldery systemowe, takie jak /proc, są niedozwolone.",
+          "notify_services": "Telefony (aplikacja Home Assistant) lub inne usługi powiadomień. Puste: brak powiadomień; naprawy i czujnik problemu pozostają. Każdy problem jest zgłaszany raz, gdy się zaczyna, ponownie dopiero po tym, jak zniknął, i nie ponownie po ponownym uruchomieniu.",
+          "notify_disk": "Wolne miejsce poniżej progu ostrzeżenia lub dysk pełny w ciągu ustawionej wyżej liczby dni.",
+          "notify_backups": "Ostatnia automatyczna kopia zapasowa się nie powiodła albo nie ma żadnej kopii z bazą danych.",
+          "notify_database": "Sprawdzenie integralności bazy danych wykryło uszkodzenia.",
+          "notify_test": "Przy zapisywaniu wysyła jedną wiadomość do usług wybranych wyżej; jeśli żadna jej nie przyjmie, opcje nie zostaną zapisane."
         }
       }
     },
@@ -46,7 +56,10 @@
       "folder_not_absolute": "Wpisz ścieżki bezwzględne zaczynające się od /.",
       "folder_system": "Folderów systemowych (/, /proc, /sys, /dev, /run) nie można skanować.",
       "folder_symlink": "Ta ścieżka to dowiązanie symboliczne. Wpisz folder, na który wskazuje.",
-      "folder_missing": "Ten folder nie istnieje lub nie jest widoczny dla Home Assistant."
+      "folder_missing": "Ten folder nie istnieje lub nie jest widoczny dla Home Assistant.",
+      "notify_no_services": "Wybierz co najmniej jedną usługę, do której ma trafić test.",
+      "notify_test_failed": "Żadna z wybranych usług nie przyjęła wiadomości testowej. Przyczyna jest w dzienniku.",
+      "notify_not_loaded": "Storage Manager nie działa; testu nie można teraz wysłać."
     }
   },
   "entity": {
@@ -251,6 +264,39 @@
     },
     "database_unavailable": {
       "message": "Baza danych jest teraz niedostępna (Home Assistant się uruchamia lub serwer bazy danych się restartuje). Nic nie zostało zmienione; spróbuj za chwilę."
+    },
+    "notify_no_services": {
+      "message": "W opcjach Storage Manager nie wybrano żadnej usługi powiadomień."
+    },
+    "notify_low_space_title": {
+      "message": "Storage Manager: dysk prawie pełny"
+    },
+    "notify_low_space": {
+      "message": "Wolne: tylko {free} ({percent} %). Storage Manager może zwolnić {reclaimable}: otwórz Storage Manager → Sprzątanie."
+    },
+    "notify_disk_forecast_title": {
+      "message": "Storage Manager: dysk wkrótce pełny"
+    },
+    "notify_disk_forecast": {
+      "message": "Przy obecnym przyroście dysk zapełni się za około {days} dni. Storage Manager może zwolnić {reclaimable}: otwórz Storage Manager → Sprzątanie."
+    },
+    "notify_backups_title": {
+      "message": "Storage Manager: kopie zapasowe wymagają uwagi"
+    },
+    "notify_backups": {
+      "message": "Ostatnia automatyczna kopia zapasowa się nie powiodła albo nie ma żadnej kopii z bazą danych. Otwórz Storage Manager → Kopie zapasowe."
+    },
+    "notify_database_damaged_title": {
+      "message": "Storage Manager: baza danych uszkodzona"
+    },
+    "notify_database_damaged": {
+      "message": "Sprawdzenie integralności wykryło uszkodzenia w bazie danych. Otwórz Storage Manager → Baza danych, zanim cokolwiek usuniesz."
+    },
+    "notify_test_title": {
+      "message": "Storage Manager: test"
+    },
+    "notify_test": {
+      "message": "To jest powiadomienie testowe. Storage Manager odezwie się tutaj, gdy dysk będzie prawie pełny, kopie zapasowe zawiodą lub baza danych będzie uszkodzona."
     }
   },
   "selector": {
@@ -317,6 +363,10 @@
           "description": "Usuń starszą historię od razu, po krokach bezpieczeństwa i z Cofnij, zamiast przy następnym zaplanowanym uruchomieniu."
         }
       }
+    },
+    "send_test_notification": {
+      "name": "Wyślij powiadomienie testowe",
+      "description": "Wysyła jedną wiadomość testową do usług powiadomień wybranych w opcjach Storage Manager."
     }
   }
 }
