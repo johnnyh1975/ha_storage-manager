@@ -176,10 +176,13 @@ async def test_a_recorder_without_connection_keeps_the_database_off(hass: HomeAs
     with (
         patch("custom_components.storage_manager.coordinator.get_instance", return_value=instance),
         patch.object(coordinator, "async_schema", AsyncMock()) as schema,
+        patch.object(coordinator, "async_refresh", AsyncMock()) as refresh,
     ):
         await coordinator.async_start_database()
     assert not coordinator.database_ready
     schema.assert_not_awaited()
+    # the parts outside the database (the file scan) are read right after the start
+    refresh.assert_awaited_once()
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -237,3 +240,31 @@ def test_the_idle_probe_looks_less_often_the_longer_it_waits() -> None:
     assert pauses[0] == 0.2
     assert pauses == sorted(pauses)
     assert pauses[-1] == 2.0
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_idle_probe_waits_by_the_back_off(hass: HomeAssistant) -> None:
+    """The pause between two looks comes from probe_pause, growing while the queue is busy."""
+    queue = SimpleNamespace(backlog=3)
+    looks = 0
+
+    async def run(_hass, job, **_kwargs):
+        nonlocal looks
+        looks += 1
+        if looks > 3:
+            queue.backlog = 0
+        job(queue)
+        return True
+
+    asked: list[int] = []
+
+    def pause(round_: int) -> float:
+        asked.append(round_)
+        return 0
+
+    with (
+        patch.object(database, "async_run_on_recorder", run),
+        patch.object(database, "probe_pause", pause),
+    ):
+        assert await database.async_wait_idle(hass, 30)
+    assert asked == list(range(len(asked))) and len(asked) >= 4

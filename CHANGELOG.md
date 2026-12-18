@@ -28,8 +28,8 @@
 - Cleanup says when it offers less because where entities are used cannot be read right now.
 
 ### Faster
-- The analysis file (it can be megabytes) is written only when the analysis changed, not after every hourly or nightly run.
-- The walk through the config folder waits until Home Assistant has started; the start is not slowed by it.
+- The analysis file (it can be megabytes) is written only when the analysis changed (a new analysis, or entities and statistics a cleanup removed from it), not after every hourly or nightly run.
+- The walk through the config folder waits until Home Assistant has started (also when the recorder has no database connection); the start is not slowed by it.
 - While waiting for a long purge, Storage Manager looks at the recorder's queue without making it commit, and less often the longer it waits.
 
 ### Documentation

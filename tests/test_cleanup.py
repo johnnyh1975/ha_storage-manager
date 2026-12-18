@@ -522,9 +522,12 @@ async def test_orphan_statistics_bytes(hass: HomeAssistant) -> None:
     ):
         preview = await coordinator.async_preview(["statistics"])
         assert preview["statistics"]["bytes"] == 500
+        coordinator.store._analysis()  # written: clean  # noqa: SLF001
         with patch.object(database, "async_clear_statistics", AsyncMock()):
             result = await coordinator.async_clean(["statistics"])
     assert result["results"]["statistics"] == 500
+    # the statistics left the analysis: its file is written again
+    assert coordinator.store._analysis_dirty or coordinator.store._analysis_due is not None  # noqa: SLF001
 
 
 async def test_cleanup_deletes_only_what_the_preview_showed(hass: HomeAssistant) -> None:
@@ -1041,3 +1044,39 @@ async def test_a_cut_in_the_last_refresh_still_logs_the_way_back(hass: HomeAssis
     assert last["details"]["failed"] == "CancelledError"
     assert last["details"]["undo"]["id"] in coordinator.store.data.undo_meta
     assert coordinator.store.data.running is None
+
+
+async def test_every_change_of_the_analysis_is_written(hass: HomeAssistant) -> None:
+    """Deleted entities and statistics leave the analysis file too, not only the memory:
+    after a restart the old analysis would list them again (and the emergency path
+    would count their space as freeable)."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    service = coordinator.cleanup
+    store = coordinator.store
+    store.data.analysis = {"entities": {"sensor.dead_a": {"rows": 1}}, "statistics": {}}
+    sel = cleanup.Selection()
+    sel.dead = [{"entity_id": "sensor.dead_a", "bytes": 10}]
+    sel.unused = [{"statistic_id": "sensor.rssi", "kind": "noise", "bytes": 5}]
+    with (
+        patch.object(coordinator, "disable_entities"),
+        patch.object(database, "async_purge_entities", AsyncMock(return_value=0)),
+        patch.object(database, "async_clear_statistics", AsyncMock()),
+        patch.object(database, "async_wait_idle", AsyncMock(return_value=True)),
+        patch.object(coordinator, "async_sync_package", AsyncMock(return_value=True)),
+    ):
+        for step in (
+            lambda: service._clean_dead(sel, {}, {}),  # noqa: SLF001
+            lambda: service._clean_unused_statistics(sel, {}, {}, []),  # noqa: SLF001
+        ):
+            store._analysis()  # written: clean
+            await step()
+            assert store._analysis_dirty
+    for change in (
+        lambda: coordinator.drop_from_analysis(["sensor.x"]),
+        lambda: coordinator.adjust_analysis({1: ["sensor.x"]}),
+    ):
+        store._analysis()
+        change()
+        assert store._analysis_dirty

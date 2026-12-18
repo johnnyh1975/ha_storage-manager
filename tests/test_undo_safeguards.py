@@ -400,3 +400,12 @@ async def test_a_failing_check_after_a_failed_restore_still_puts_the_settings_ba
         await coordinator.async_undo("ab2")
     assert calls == 2
     assert coordinator.tier_of(x) == "default"
+
+
+async def test_the_start_counts_the_statistics_limits_it_put_back(hass: HomeAssistant) -> None:
+    """Limits that wait for the next confirmed run again count as a setting put back."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    coordinator.store.data.stats_limits_applied = [12, 24]
+    assert await coordinator.undo.async_settings_after_cut({"statistics_limits": True}) == 1
+    assert coordinator.store.data.stats_limits_applied is None
+    assert await coordinator.undo.async_settings_after_cut({"statistics_limits": True}) == 0

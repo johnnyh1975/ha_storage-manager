@@ -207,6 +207,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "The recorder has no database connection; Storage Manager's "
                 "database functions stay off until Home Assistant restarts"
             )
+            # the parts outside the database (the file scan waited for the start)
+            await self.async_refresh()
             return
         self.database_ready = True
         await self.async_schema()
@@ -844,6 +846,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 info["rows_24h"] = min(info["rows_24h"], int(kept))
                 info["est_state_bytes"] = int(state_bytes * share)
                 info["est_bytes"] = info["est_state_bytes"] + stat_bytes
+        self.store.analysis_changed()
         self.store.schedule_save()
 
     def drop_from_analysis(self, entity_ids: list[str]) -> None:
@@ -852,6 +855,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         for entity_id in entity_ids:
             analysis.get("entities", {}).pop(entity_id, None)
+        self.store.analysis_changed()
         self.store.schedule_save()
 
     # ------------------------------------------------------------------

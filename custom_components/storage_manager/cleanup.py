@@ -718,6 +718,7 @@ class CleanupService:
             known = (self._c.store.data.analysis or {}).get("statistics") or {}
             for sid in sel.statistics:
                 known.pop(sid, None)
+            self._c.store.analysis_changed()
         if "purge" in db_targets:
             self._c.set_busy("purge")
             obsolete = (self._c.store.data.analysis or {}).get("obsolete") or {}
@@ -765,6 +766,7 @@ class CleanupService:
         stats = (self._c.store.data.analysis or {}).get("statistics") or {}
         for sid in ids:
             stats.pop(sid, None)
+        self._c.store.analysis_changed()
 
     @staticmethod
     def _note_purge_left(errors: list[str] | None, left: int) -> None:
@@ -797,6 +799,7 @@ class CleanupService:
         stats = (self._c.store.data.analysis or {}).get("statistics") or {}
         for entity_id in ids:
             stats.pop(entity_id, None)
+        self._c.store.analysis_changed()
 
     async def _clean_events(
         self,
