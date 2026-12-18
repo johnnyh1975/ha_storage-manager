@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0b3 – 2026-12-18 (public beta)
 
 ### New
 - **Notifications on your phone.** Choose phones (the Home Assistant app) or other notify services in the options: they get a message when the disk is almost full or full soon, the backup protection is red or the database is damaged, in Home Assistant's language, with a link that opens Storage Manager on the phone. Each problem is announced once when it starts, again only after it was gone for a day (a value wavering at a threshold sends no stream of messages), and not again after a restart; a problem that cannot be judged for a moment (the backup list not readable) keeps its state. A missing, failing or hanging service does not stop the others, and when no chosen service could take a message (a phone's service registering late), it is tried again at the next update. The link in the message opens Storage Manager, which only administrators can use. Three switches choose the kinds; *Send a test notification when saving* and the action `storage_manager.send_test_notification` check the choice. The idea comes from Storage Monitor.
