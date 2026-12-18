@@ -274,7 +274,8 @@ class UndoService:
         info["retention"] = {e: old for e, (old, _new) in back["retention"].items()}
         info["group_rules"] = {k: old for k, (old, _new) in back["group_rules"].items()}
         info["event_retention"] = {k: old for k, (old, _new) in back["event_retention"].items()}
-        info["include"] = list(back["excluded"])
+        # only what Undo records again (an entity the change recorded again stays recorded)
+        info["include"] = [e for e, flag in back["excluded"].items() if flag]
         info["statistics_limits"] = back["statistics_limits"]
         details = (entry or {}).get("details") or {}
         moved = details.get("moved")
@@ -342,6 +343,8 @@ class UndoService:
                 {now_id(e) for e in revert.get("retention") or {}}
                 | {now_id(e) for e in revert.get("excluded") or {}}
             ),
+            # every rule the change set, also one changed again since (counted below)
+            "rule_keys": sorted(k for k in revert.get("group_rules") or {} if isinstance(k, str)),
             "statistics_limits": bool(
                 "statistics_age" in deleted and data.stats_limits_applied is not None
             ),
@@ -394,8 +397,10 @@ class UndoService:
         standard = int(get_instance(self._c.hass).keep_days)
         again = 0
         # a rule's entities too: an Undo of a rule per device or integration
-        # leaves them to what is in force (the rule kept, a rule set since)
-        members = {e for key in _pairs(back.get("group_rules")) for e in self._members(key)}
+        # leaves them to what is in force (the rule kept, a rule set since),
+        # also of a rule changed again since (Undo leaves that one as it is)
+        keys = set(_pairs(back.get("group_rules"))) | _names(back.get("rule_keys"))
+        members = {e for key in keys for e in self._members(key)}
         for entity_id in _names(back.get("entities")) | members:
             if entity_id in view.excluded:
                 continue
@@ -550,7 +555,15 @@ class UndoService:
                 # rows committed before the failure stay: said in the activity
                 # (doing it again is safe, rows already back are skipped), and
                 # the settings that would delete them again go back too
-                checked, _kept, _again = await self.async_without_shortening(back)
+                try:
+                    checked, _kept, _again = await self.async_without_shortening(back)
+                except Exception:  # noqa: BLE001 - the settings as checked before, the failure below
+                    _LOGGER.warning("Checking the settings again failed", exc_info=True)
+                    checked = back
+                except BaseException:
+                    # a stop meanwhile: the settings as checked before, not the change's
+                    self._apply_settings(back)
+                    raise
                 self._apply_settings(checked)
                 try:
                     await self._c.async_sync_package()
@@ -602,7 +615,7 @@ class UndoService:
         # meanwhile stayed
         return {**result, "enabled": preview["enable"], **done}
 
-    async def async_settings_after_cut(self, back: dict[str, Any]) -> None:
+    async def async_settings_after_cut(self, back: dict[str, Any]) -> int:
         """At the start after an Undo a stop cut short: the change's settings back.
 
         The restore may have committed: with the change's settings still on,
@@ -610,11 +623,18 @@ class UndoService:
         again without asking. Putting a setting back deletes nothing, so this
         is safe also when the restore did not commit; the entry is not marked
         undone (doing the Undo again brings back what is missing).
+
+        Returns how many settings were put back (the activity names it).
         """
         checked, _kept, _again = await self.async_without_shortening(back)
-        self._apply_settings(checked)
+        done = self._apply_settings(checked)
         try:
             await self._c.async_sync_package()
         except OSError:
             # the settings are back; the panel shows the file as not written
             _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
+        return (
+            sum(len(done[key]) for key in ("statistics_on", "retention", "include"))
+            + sum(len(done[key]) for key in ("group_rules", "event_retention"))
+            + int(bool(done["statistics_limits"]))
+        )

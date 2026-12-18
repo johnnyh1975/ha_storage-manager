@@ -269,11 +269,16 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         installed = await self.cached(
             "addons", ADDONS_MAX_AGE, lambda: addons.async_installed(hass)
         )
-        files_scan = await self.cached(
-            "files",
-            FILES_MAX_AGE,
-            lambda: hass.async_add_executor_job(files.scan, hass.config.config_dir),
-        )
+        if self._running_since is None and "files" not in self._cache:
+            # the walk through the config folder waits until Home Assistant has
+            # started: it does not slow the start (the panel says "not known yet")
+            files_scan = None
+        else:
+            files_scan = await self.cached(
+                "files",
+                FILES_MAX_AGE,
+                lambda: hass.async_add_executor_job(files.scan, hass.config.config_dir),
+            )
         backup_list = await self.cached(
             "backups", BACKUPS_MAX_AGE, lambda: backup_mod.async_list(hass)
         )
@@ -394,6 +399,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "problems": problems,
             # problems that could not be judged this time (notifications keep their state)
             "problems_unknown": [] if backup_info is not None else ["backups"],
+            # where entities are used cannot all be read now: lists offer less (panel note)
+            "usage_unknown": self.entity_list.usage_unknown(),
             "system_log": self.system_log_events(),
             "freed_total": self.store.data.freed_total,
             "busy": self.busy,
@@ -589,6 +596,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except Exception:  # noqa: BLE001 - an internal report: the own figures stay
                 _LOGGER.debug("Recorder's usage report not taken over", exc_info=True)
             self.store.data.analysis = result
+            self.store.analysis_changed()
             file_bytes = await database.async_database_size(self.hass, result)
             table_sizes = result.get("table_sizes") or {}
             freelist = result.get("freelist_bytes")

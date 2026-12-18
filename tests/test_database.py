@@ -212,3 +212,32 @@ async def test_schema_check_that_fails_does_not_break_setup(hass: HomeAssistant)
     good.assert_awaited_once()
     assert coordinator.schema["ok"]
     assert coordinator.data["database"]["schema"]["ok"]
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_idle_probe_reads_the_queue_without_a_commit(hass: HomeAssistant) -> None:
+    """Waiting for a long purge does not make the recorder commit five times a second."""
+    await setup_entry(hass)
+    from custom_components.storage_manager import recorder_tasks  # noqa: PLC0415
+
+    real = recorder_tasks.async_run_on_recorder
+    seen: list[bool] = []
+
+    async def spy(hass_: HomeAssistant, job, *, commit_before: bool = True) -> bool:
+        seen.append(commit_before)
+        return await real(hass_, job, commit_before=commit_before)
+
+    with patch.object(database, "async_run_on_recorder", spy):
+        assert await database.async_wait_idle(hass, 30)
+    assert seen and not any(seen)
+    task = recorder_tasks._make_task(lambda _i: None, lambda _e: None, commit_before=False)
+    assert task.commit_before is False
+    assert recorder_tasks._make_task(lambda _i: None, lambda _e: None).commit_before is True
+
+
+def test_the_idle_probe_looks_less_often_the_longer_it_waits() -> None:
+    """Soon at first, then every 2 seconds."""
+    pauses = [database.probe_pause(n) for n in range(10)]
+    assert pauses[0] == 0.2
+    assert pauses == sorted(pauses)
+    assert pauses[-1] == 2.0

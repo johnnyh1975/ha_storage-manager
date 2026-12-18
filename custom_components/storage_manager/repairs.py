@@ -210,7 +210,10 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
             translation_key=ISSUE_USAGE_DROPPED,
-            translation_placeholders={"now": str(check["low"]), "before": str(check["base"])},
+            translation_placeholders={
+                "now": str(check.get("last", check["low"])),
+                "before": str(check["base"]),
+            },
         )
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_USAGE_DROPPED)

@@ -1121,3 +1121,39 @@ async def test_a_damaged_undo_note_does_not_stop_every_start(
         # a second start (Home Assistant restarted) loads at least
         await hass.config_entries.async_unload(entry.entry_id)
         assert await hass.config_entries.async_setup(entry.entry_id), "fails on every start"
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_start_after_a_cut_undo_names_the_settings_put_back(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The activity entry of the cut Undo says how many settings the start put back."""
+    hass_storage["storage_manager.data"] = {
+        "version": 1,
+        "key": "storage_manager.data",
+        "data": {
+            "retention": {"sensor.a": "1"},
+            "event_retention": {"noisy_event": 1},
+            "running": {
+                "action": "undo",
+                "started": "x",
+                "details": {
+                    "undo_id": "u1",
+                    "reverts": {
+                        "retention": {"sensor.a": ["7", "1"]},
+                        "event_retention": {"noisy_event": [None, 1]},
+                    },
+                },
+            },
+        },
+    }
+    entry = MockConfigEntry(domain=DOMAIN, title="Storage Manager", data={}, options={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    data = entry.runtime_data.store.data
+    assert data.event_retention == {}
+    cut = next(h for h in data.history if h["action"] == "interrupted")
+    assert cut["details"]["interrupted_action"] == "undo"
+    assert cut["details"]["settings_back"] == 2
+    assert "reverts" not in cut["details"]

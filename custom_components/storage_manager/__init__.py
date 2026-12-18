@@ -102,9 +102,10 @@ async def _async_setup_entry(
     running = store.data.running if isinstance(store.data.running, dict) else None
     details = (running or {}).get("details")
     reverts = details.get(UNDO_REVERTS) if isinstance(details, dict) else None
+    settings_back = 0
     if (running or {}).get("action") == "undo" and isinstance(reverts, dict):
         # before any sweep or purge runs: they would delete the rows put back
-        await coordinator.undo.async_settings_after_cut(reverts)
+        settings_back = await coordinator.undo.async_settings_after_cut(reverts)
     else:
         # a change outside the lock that ended after the last instance closed
         # wrote its settings but not the file
@@ -114,7 +115,9 @@ async def _async_setup_entry(
             # a full disk must not keep the panel away; it shows the file as
             # not written, and the next change writes it again
             _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
-    if (running := store.log_interrupted()) is not None:
+    # the activity says how many settings the start put back
+    extra = {"settings_back": settings_back} if settings_back else None
+    if (running := store.log_interrupted(extra)) is not None:
         _LOGGER.warning(
             "Storage Manager was interrupted during %s (started %s)",
             running.get("action"),

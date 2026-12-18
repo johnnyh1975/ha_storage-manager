@@ -345,6 +345,10 @@ class EntityList:
             ),
         }
 
+    def usage_unknown(self) -> bool:
+        """The last read of the use could not tell everything (a dashboard unreadable, the lock)."""
+        return any(u.unknown for u in self._usage.values())
+
     async def async_usage(self, entity_ids: set[str]) -> dict[str, usage_mod.EntityUsage]:
         """Usage of entities, cached for USAGE_MAX_AGE seconds."""
         missing = entity_ids - set(self._usage)

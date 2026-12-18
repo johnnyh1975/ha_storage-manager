@@ -736,6 +736,7 @@ class CleanupService:
                     "events": 0,
                     "bytes": 0,
                 }
+                self._c.store.analysis_changed()
 
     async def _clean_unused_statistics(
         self,
@@ -822,6 +823,7 @@ class CleanupService:
             analysis["events"] = [
                 e for e in analysis.get("events") or [] if e["event_type"] not in set(types)
             ]
+            self._c.store.analysis_changed()
 
     async def _clean_statistics_age(
         self,
@@ -881,6 +883,7 @@ class CleanupService:
         results["repack"] = max(size_before - (size_after or size_before), 0)
         if self._c.store.data.analysis is not None:
             self._c.store.data.analysis["freelist_bytes"] = 0
+            self._c.store.analysis_changed()
         # new size sample for the effect chart and fresh sizes per entity
         self._c.schedule_reanalysis()
 

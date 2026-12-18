@@ -75,7 +75,24 @@ async function noOverflow(page, where) {
 
 async function tab(page, panel, name) {
   await panel.locator("nav.tabs button").nth(TABS.indexOf(name)).click();
-  await page.waitForTimeout(250);
+  // the page is drawn: no fixed wait
+  await page.waitForFunction(async (want) => {
+    const p = document.querySelector("storage-manager-panel");
+    if (p._tab !== want) return false;
+    await p.updateComplete;
+    return !p.shadowRoot.querySelector("main .center .spinner");
+  }, name);
+}
+
+// a condition that becomes true, looked at until it does (no fixed wait)
+async function until(read, want, what) {
+  let last;
+  for (let i = 0; i < 100; i++) {
+    last = await read();
+    if (JSON.stringify(last) === JSON.stringify(want)) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.deepEqual(last, want, what);
 }
 
 // the languages that are chunks of their own: loaded when the panel opens,
@@ -2441,14 +2458,11 @@ describe("2.0: a cleanup run, step by step", () => {
       const states = () => run.locator("ol.run-steps li").evaluateAll((els) => els.map((e) => e.className));
       assert.deepEqual(await states(), ["wait", "wait", "wait"], "files, checks and backup, deleting");
       await step(page, "files");
-      await page.waitForTimeout(600);
-      assert.deepEqual(await states(), ["now", "wait", "wait"]);
+      await until(states, ["now", "wait", "wait"]);
       await step(page, "safety_space");
-      await page.waitForTimeout(600);
-      assert.deepEqual(await states(), ["done", "now", "wait"]);
+      await until(states, ["done", "now", "wait"]);
       await step(page, "orphans:40");
-      await page.waitForTimeout(600);
-      assert.deepEqual(await states(), ["done", "done", "now"]);
+      await until(states, ["done", "done", "now"]);
       assert.match(await run.textContent(), /Removing history of deleted entities 40 %/);
       await step(page, null);
       await page.evaluate(() => window.__releaseClean());
@@ -3047,6 +3061,46 @@ describe("2.0: refusals, lost answers and the emergency server text", () => {
       const card = panel.locator("section.emergency");
       await card.waitFor();
       assert.match(await card.textContent(), /on another machine or disk: deleting there frees no space here/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: use that cannot be read", () => {
+  test("Cleanup says why it offers less, and only then", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "cleanup");
+      assert.equal(await panel.locator(".banner", { hasText: "cannot be read completely" }).count(), 0);
+      await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        p._overview = { ...p._overview, data: { ...p._overview.data, usage_unknown: true } };
+        await p.updateComplete;
+      });
+      assert.equal(await panel.locator(".banner", { hasText: "cannot be read completely" }).count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: a cut Undo in the activity", () => {
+  test("names how many settings the start put back", async () => {
+    const { page, panel, errors, close } = await open("de", "desktop");
+    try {
+      await page.evaluate(() => {
+        window.__fixtures.overview.history.unshift({
+          time: new Date().toISOString(), action: "interrupted", freed_bytes: 0,
+          details: { interrupted_action: "undo", started: "x", settings_back: 2 },
+        });
+        document.querySelector("storage-manager-panel")._setTab("activity");
+      });
+      const row = panel.locator(".list-row.history-row").first();
+      await row.waitFor();
+      assert.match(await row.textContent(), /Einstellungen zurückgesetzt: 2/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

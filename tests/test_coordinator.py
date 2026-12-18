@@ -909,3 +909,19 @@ async def test_a_backup_list_not_readable_leaves_the_backup_alert_as_it_was(
         await hass.async_block_till_done(wait_background_tasks=True)
     assert coordinator.data["problems_unknown"] == ["backups"]
     assert coordinator.store.data.notified == {"backups": None}
+
+
+async def test_the_file_scan_waits_until_home_assistant_has_started(hass: HomeAssistant) -> None:
+    """No walk through the config folder while Home Assistant starts; right after it, yes."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    coordinator._running_since = None  # noqa: SLF001 - as during a start
+    coordinator._cache.pop("files", None)  # noqa: SLF001
+    with patch.object(files_mod, "scan", return_value={"reclaimable_safe": 0}) as scan:
+        await coordinator.async_refresh()
+        assert scan.call_count == 0
+        assert "files" in coordinator.data["reclaimable"]["unknown"]
+        coordinator.mark_started()
+        await coordinator.async_refresh()
+        assert scan.call_count == 1
+        assert "files" not in coordinator.data["reclaimable"]["unknown"]

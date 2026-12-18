@@ -40,7 +40,8 @@
     "switched_off",
     "system_log",
     "unused_statistics",
-    "updated_at"
+    "updated_at",
+    "usage_unknown"
   ],
   "overview": [
     "data",

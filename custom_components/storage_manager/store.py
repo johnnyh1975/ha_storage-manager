@@ -65,7 +65,7 @@ def _usage_check(value: Any) -> dict[str, Any]:
     """The plausibility state as stored, damaged values left out (a damaged base starts afresh)."""
     raw = _mapping(value)
     out: dict[str, Any] = {}
-    for key in ("base", "low"):
+    for key in ("base", "low", "last"):
         number = raw.get(key)
         if isinstance(number, int) and not isinstance(number, bool) and number >= 0:
             out[key] = number
@@ -74,6 +74,8 @@ def _usage_check(value: Any) -> dict[str, Any]:
         out["low_at"] = float(low_at)
     else:
         out.pop("low", None)
+    if "low" not in out:
+        out.pop("last", None)
     if "base" not in out:
         return {}
     return out
@@ -404,6 +406,8 @@ class ManagerStore:
             hass, STORAGE_VERSION, ANALYSIS_KEY, private=True
         )
         self._analysis_due: float | None = None
+        # the analysis changed since it was written: only then is its (big) file written again
+        self._analysis_dirty = False
         # set by the flush at unload: a late write of this instance would
         # overwrite what the instance after a reload saved
         self._closed = False
@@ -412,10 +416,17 @@ class ManagerStore:
     async def async_load(self) -> ManagerData:
         """Load from disk (an analysis in the main file, from before 1.3, moves on)."""
         self.data = ManagerData.from_dict(await self._store.async_load())
+        # one from the main file (before 1.3) is written to its own file once
+        self._analysis_dirty = self.data.analysis is not None
         stored = await self._analysis_store.async_load()
         if isinstance(stored, dict) and isinstance(stored.get("analysis"), dict):
             self.data.analysis = stored["analysis"]
+            self._analysis_dirty = False
         return self.data
+
+    def analysis_changed(self) -> None:
+        """The analysis was replaced or changed: its file is written with the next save."""
+        self._analysis_dirty = True
 
     def _main(self) -> dict[str, Any]:
         data = self.data.as_dict()
@@ -424,6 +435,7 @@ class ManagerStore:
 
     def _analysis(self) -> dict[str, Any]:
         self._analysis_due = None
+        self._analysis_dirty = False
         return {"analysis": self.data.analysis}
 
     def schedule_save(self) -> None:
@@ -431,6 +443,8 @@ class ManagerStore:
         if self._closed:
             return
         self._store.async_delay_save(self._main, SAVE_DELAY)
+        if not self._analysis_dirty:
+            return  # the hourly and nightly runs change settings, not the analysis
         # a new call would push the delayed write back again and again
         now = time.monotonic()
         if self._analysis_due is None or now > self._analysis_due:
@@ -469,10 +483,6 @@ class ManagerStore:
         """Unloaded: no more writes from this instance."""
         return self._closed
 
-    def reopen(self) -> None:
-        """The unload failed: this instance goes on and saves again."""
-        self._closed = False
-
     async def async_remove(self) -> None:
         """Delete both files (the integration is removed)."""
         await self._store.async_remove()
@@ -494,8 +504,8 @@ class ManagerStore:
         self.data.running = None
         await self.async_save()
 
-    def log_interrupted(self) -> dict[str, Any] | None:
-        """After a start: record a change that a restart cut short."""
+    def log_interrupted(self, extra: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """After a start: record a change that a restart cut short (``extra`` goes in its details)."""
         running = self.data.running
         if not running:
             return None
@@ -510,6 +520,7 @@ class ManagerStore:
                 "interrupted_action": running.get("action"),
                 "started": running.get("started"),
                 **details,
+                **(extra or {}),
             },
             request_id=running.get("request_id"),
         )

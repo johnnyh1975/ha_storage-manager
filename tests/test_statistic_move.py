@@ -693,3 +693,18 @@ async def test_the_backup_before_a_move_is_held_by_the_rotation(hass: HomeAssist
         await coordinator.async_move_statistic(OLD, NEW)
     assert coordinator.store.data.history[-1]["details"]["backup"] == "Before move"
     assert "Before move" in coordinator.store.data.change_backups
+
+
+async def test_the_preview_does_not_wait_for_a_running_change(hass: HomeAssistant) -> None:
+    """A dry run reads only: it works while a change runs; the move itself says busy."""
+    await async_setup_component(hass, "sensor", {})
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _import(hass, OLD, range(4), 10.0)
+    _sensor(hass, "1")
+    async with coordinator.lock:
+        preview = await coordinator.async_move_statistic(OLD, NEW, dry_run=True)
+        assert preview["mode"] == "rename"
+        with pytest.raises(HomeAssistantError, match="Another cleanup is running"):
+            await coordinator.async_move_statistic(
+                OLD, NEW, expect={"mode": "rename", "adjustment": 0}
+            )

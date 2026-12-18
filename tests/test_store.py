@@ -239,9 +239,6 @@ async def test_a_closed_store_writes_nothing(hass: HomeAssistant, hass_storage) 
     await old.async_save()
     await hass.async_block_till_done()
     assert hass_storage[STORAGE_KEY]["data"]["retention"] == {"sensor.a": "1"}
-    old.reopen()  # a failed unload: it saves again
-    await old.async_save()
-    assert hass_storage[STORAGE_KEY]["data"]["retention"] == {}
 
 
 def test_a_hand_edited_store_with_wrong_list_items_loads() -> None:

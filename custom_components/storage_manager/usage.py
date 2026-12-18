@@ -607,7 +607,8 @@ def check_plausible(state: dict[str, Any], count: int, now: float) -> bool:
     """Whether ``count`` named entities is believable against ``state``, which it updates.
 
     ``state``: ``base`` (last accepted number), ``low`` and ``low_at`` (a far
-    lower number and when it was first seen). Growth and small falls are
+    lower number and when it was first seen), ``last`` (the number seen last
+    while it is held). Growth and small falls are
     accepted at once. A fall by more than 30 % is not, until the lower
     number is seen again at least CONFIRM_SECONDS later.
     """
@@ -630,6 +631,8 @@ def check_plausible(state: dict[str, Any], count: int, now: float) -> bool:
     if low is None or low_at is None or count < low * DROP_SHARE or now < low_at:
         # a clock set back counts the day afresh rather than waiting for the old time
         state["low"], state["low_at"] = count, now
+    # the number seen last: the notice names it, not the first low one
+    state["last"] = count
     return False
 
 

@@ -136,6 +136,40 @@ async def test_checks_never_overlap(hass: HomeAssistant) -> None:
     assert coordinator.store.data.notified == {"low_space": None, "database_damaged": None}
 
 
+async def test_a_check_asked_for_during_the_rerun_is_not_lost(hass: HomeAssistant) -> None:
+    """Every request while checks run leads to one more check after them."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    notifier = coordinator.notifier
+    runs: list[int] = []
+    gates = [asyncio.Event() for _ in range(4)]
+
+    async def once() -> list[str]:
+        runs.append(len(runs))
+        await gates[len(runs) - 1].wait()
+        return []
+
+    async def until(count: int) -> None:
+        for _ in range(1000):
+            if len(runs) >= count:
+                return
+            await asyncio.sleep(0)
+        raise AssertionError(f"runs: {runs}")
+
+    notifier._async_check_once = once  # type: ignore[method-assign]
+    first = asyncio.ensure_future(notifier.async_check())
+    await until(1)
+    assert await notifier.async_check() == []  # running: asked for again
+    gates[0].set()
+    await until(2)
+    assert await notifier.async_check() == []  # asked for during the rerun
+    gates[1].set()
+    await until(3)
+    gates[2].set()
+    gates[3].set()
+    await first
+    assert runs == [0, 1, 2]
+
+
 async def test_a_hanging_phone_is_given_up(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -272,6 +306,10 @@ async def test_nothing_without_services_and_a_failing_phone_does_not_stop_the_ot
     await _problems(hass, coordinator)
     await _problems(hass, coordinator, "database_damaged")
     assert caplog.text.count("Notification to notify.mobile_app_broken failed\n") == 1
+    # the missing one comes back broken: its failure is a warning of its own
+    hass.services.async_register("notify", "mobile_app_gone", broken)
+    await _problems(hass, coordinator, "backups")
+    assert "Notification to notify.mobile_app_gone failed\n" in caplog.text
 
 
 async def test_the_test_action_and_the_language(hass: HomeAssistant) -> None:

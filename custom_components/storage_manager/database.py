@@ -1383,6 +1383,11 @@ async def async_clear_statistics(hass: HomeAssistant, statistic_ids: list[str]) 
         get_instance(hass).async_clear_statistics(statistic_ids)
 
 
+def probe_pause(round_: int) -> float:
+    """Seconds between two looks at the recorder's queue: soon at first, then every 2 s."""
+    return float(min(0.2 * 1.5**round_, 2.0))
+
+
 async def async_wait_idle(hass: HomeAssistant, timeout: float = 900) -> bool:
     """Wait until queued recorder work (purges re-queue themselves) is done.
 
@@ -1396,6 +1401,7 @@ async def async_wait_idle(hass: HomeAssistant, timeout: float = 900) -> bool:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
     idle_rounds = 0
+    rounds = 0
     seen: dict[str, int] = {}
 
     def probe(rec: Any) -> None:
@@ -1406,7 +1412,9 @@ async def async_wait_idle(hass: HomeAssistant, timeout: float = 900) -> bool:
 
         try:
             ran = await asyncio.wait_for(
-                async_run_on_recorder(hass, probe), max(deadline - loop.time(), 1)
+                # it only reads the queue: no commit of the recorder's session each time
+                async_run_on_recorder(hass, probe, commit_before=False),
+                max(deadline - loop.time(), 1),
             )
         except TimeoutError:
             return False
@@ -1419,5 +1427,6 @@ async def async_wait_idle(hass: HomeAssistant, timeout: float = 900) -> bool:
                 return True
         else:
             idle_rounds = 0
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(probe_pause(rounds))
+        rounds += 1
     return False

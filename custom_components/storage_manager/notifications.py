@@ -73,8 +73,9 @@ class Notifier:
         self._c = coordinator
         self._lock = asyncio.Lock()
         self._again = False
-        # missing or failing services are named in the log once, until one takes a message
-        self._warned: set[str] = set()
+        # missing and failing services are named in the log once each, until they take a message
+        self._missing: set[str] = set()
+        self._failing: set[str] = set()
 
     def current(self) -> dict[str, dict[str, str]]:
         """The problems that are there now, with the values their message names."""
@@ -164,8 +165,8 @@ class Notifier:
         sent: list[str] = []
         for service in services:
             if not self._c.hass.services.has_service("notify", service):
-                if service not in self._warned:
-                    self._warned.add(service)
+                if service not in self._missing:
+                    self._missing.add(service)
                     _LOGGER.warning("Notify service notify.%s is missing: skipped", service)
                 continue
             payload: dict[str, Any] = {"title": title, "message": message}
@@ -179,13 +180,14 @@ class Notifier:
                     )
             except Exception:  # noqa: BLE001 - one phone (also one that hangs) must not stop the others
                 # tried again at the next update: the reason in full once, then briefly
-                if service in self._warned:
+                if service in self._failing:
                     _LOGGER.debug("Notification to notify.%s failed again", service, exc_info=True)
                 else:
-                    self._warned.add(service)
+                    self._failing.add(service)
                     _LOGGER.warning("Notification to notify.%s failed", service, exc_info=True)
                 continue
-            self._warned.discard(service)
+            self._missing.discard(service)
+            self._failing.discard(service)
             sent.append(service)
         return sent
 

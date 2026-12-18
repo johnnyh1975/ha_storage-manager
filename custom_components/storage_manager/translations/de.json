@@ -218,7 +218,7 @@
     },
     "usage_dropped": {
       "title": "Regeln warten: Viel weniger Entitäten werden verwendet als zuvor",
-      "description": "Entitäten, die Dashboards, Helfer und das Energie-Dashboard nennen: jetzt {now}, vorher {before}. Oft konnte ein Dashboard noch nicht geladen werden, etwa direkt nach einem Start, oder eine Dashboard-Datei fehlt oder hat einen Fehler.\n\nSolange dieser Hinweis steht, kürzen die Regeln pro Gerät, Integration und Sensorart nichts. Steigt die Zahl wieder, verschwindet der Hinweis von selbst. Ist sie nach einem Tag noch so niedrig, gilt sie als echt: Dieser Hinweis verschwindet, und ein zweiter nennt die Entitäten, deren älteren Verlauf die Regeln einen Tag später kürzen. Repariere ein fehlendes oder kaputtes Dashboard also innerhalb eines Tages. Hast du Dashboards absichtlich gelöscht, ist nichts zu tun."
+      "description": "Entitäten, die Dashboards, Helfer und das Energie-Dashboard nennen: jetzt {now}, vorher {before}. Oft konnte ein Dashboard noch nicht geladen werden, etwa direkt nach einem Start, oder eine Dashboard-Datei fehlt oder hat einen Fehler.\n\nSolange dieser Hinweis steht, kürzen die Regeln pro Gerät, Integration und Sensorart nichts. Steigt die Zahl wieder, verschwindet der Hinweis von selbst. Ist sie nach einem Tag noch so niedrig, gilt sie als echt: Dieser Hinweis verschwindet, und ein zweiter nennt die Entitäten, deren älteren Verlauf die Regeln frühestens einen Tag später kürzen (mit dem nächsten nächtlichen Lauf danach). Repariere ein fehlendes oder kaputtes Dashboard also innerhalb eines Tages. Hast du Dashboards absichtlich gelöscht, ist nichts zu tun."
     },
     "rule_notice": {
       "title": "Eine Regel kürzt bald Verlauf, den sie bisher nicht erreicht hat",

@@ -218,7 +218,7 @@
     },
     "usage_dropped": {
       "title": "Las reglas esperan: se usan muchas menos entidades que antes",
-      "description": "Entidades que nombran los paneles, los ayudantes y el panel de energía: ahora {now}, antes {before}. A menudo un panel aún no se ha podido cargar, por ejemplo justo después de un inicio, o un archivo de panel falta o tiene un error.\n\nMientras se muestre este aviso, las reglas por dispositivo, integración y tipo de sensor no acortan nada. Si el número vuelve a subir, el aviso desaparece solo. Si sigue así de bajo pasado un día, se toma como real: este aviso desaparece y un segundo aviso nombra las entidades cuyo historial más antiguo acortarán las reglas un día después. Por eso, repara en menos de un día un panel que falte o esté roto. Si borraste paneles a propósito, no hay nada que hacer."
+      "description": "Entidades que nombran los paneles, los ayudantes y el panel de energía: ahora {now}, antes {before}. A menudo un panel aún no se ha podido cargar, por ejemplo justo después de un inicio, o un archivo de panel falta o tiene un error.\n\nMientras se muestre este aviso, las reglas por dispositivo, integración y tipo de sensor no acortan nada. Si el número vuelve a subir, el aviso desaparece solo. Si sigue así de bajo pasado un día, se toma como real: este aviso desaparece y un segundo aviso nombra las entidades cuyo historial más antiguo acortarán las reglas como pronto un día después (con la siguiente ejecución nocturna). Por eso, repara en menos de un día un panel que falte o esté roto. Si borraste paneles a propósito, no hay nada que hacer."
     },
     "rule_notice": {
       "title": "Una regla acortará historial que antes no alcanzaba",

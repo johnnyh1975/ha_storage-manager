@@ -1147,7 +1147,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     return html`<div class="list-row history-row">
       <div>${this._historyLabel(h)}${this._postDisableTag(h)}<div class="muted small">${dateTime(h.time, this.lang)}${h.details?.interrupted_action
         ? ` · ${t(`action_${h.details.interrupted_action}`)}`
-        : ""}${(h.details?.targets || []).length
+        : ""}${h.details?.settings_back ? ` · ${t("history_settings_back", { n: number(h.details.settings_back, this.lang) })}` : ""}${(h.details?.targets || []).length
         ? ` · ${h.details.targets.map((x) => t(`target_${x}`)).join(", ")}`
         : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div>${this._undoneLine(h)}</div>
       <div>${this._undoCell(h)}</div>

@@ -347,6 +347,7 @@ async def test_analysis_lives_in_its_own_file(hass: HomeAssistant, hass_storage)
     await store.async_load()
     assert set(store.data.analysis["entities"]) == {"sensor.old"}
     assert "analysis" not in store._main()
+    assert store._analysis_dirty  # moved to its own file with the next save
 
     hass_storage[store_mod.ANALYSIS_KEY] = {
         "version": 1,
@@ -357,13 +358,22 @@ async def test_analysis_lives_in_its_own_file(hass: HomeAssistant, hass_storage)
     assert set(loaded.analysis["entities"]) == {"sensor.new"}
     assert store._analysis() == {"analysis": loaded.analysis}
 
-    # many changes in a row do not keep pushing the analysis write back
+    # settings saved (the hourly and nightly runs): the big file is not written again
     with patch.object(store._analysis_store, "async_delay_save") as delayed:
         store._analysis_due = None
+        store.schedule_save()
+        assert delayed.call_count == 0
+        # a new analysis: written; many changes in a row do not keep pushing it back
+        store.analysis_changed()
         store.schedule_save()
         store.schedule_save()
         assert delayed.call_count == 1
         store._analysis_due = time.monotonic() - 1
+        store.schedule_save()
+        assert delayed.call_count == 2
+        # once written, a settings save alone leaves it
+        store._analysis()
+        store._analysis_due = None
         store.schedule_save()
         assert delayed.call_count == 2
 
@@ -383,3 +393,20 @@ async def test_analysis_survives_a_reload(hass: HomeAssistant, hass_storage) -> 
     assert new is not old
     assert set(new.data.analysis["entities"]) == {"sensor.fresh"}
     assert hass_storage[store_mod.ANALYSIS_KEY]["data"]["analysis"] == new.data.analysis
+
+
+async def test_a_new_analysis_is_written_and_a_settings_save_alone_is_not(
+    hass: HomeAssistant,
+) -> None:
+    """The big file is written after an analysis, not after every hourly run."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    store = coordinator.store
+    store._analysis()  # written
+    with patch.object(store._analysis_store, "async_delay_save") as delayed:
+        store._analysis_due = None
+        await coordinator.async_run_retention(include_drop=True, include_daily=False)
+        store.schedule_save()
+        assert delayed.call_count == 0
+        await coordinator.async_run_analysis()
+        assert delayed.call_count == 1

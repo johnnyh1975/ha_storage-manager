@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -342,3 +343,60 @@ async def test_a_damaged_old_value_of_a_rule_with_members_is_skipped(hass: HomeA
         {"group_rules": {"integration:plug": [["x"], "1"]}}
     )
     assert coordinator.store.data.group_rules == {"integration:plug": "1"}
+
+
+async def test_the_count_includes_members_of_a_rule_changed_again_since(
+    hass: HomeAssistant,
+) -> None:
+    """The change set a 3-day rule, a later one made it 1 day: Undo leaves the newer
+    rule, so its member keeps less than the standard and the dialog counts it."""
+    from .test_group_rules import _home, _record
+
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    x = home["loose"]
+    await _record(hass, x)
+    coordinator.store.data.group_rules = {"integration:plug": "1"}
+    entry = {"details": {"revert": {"group_rules": {"integration:plug": [None, "3"]}}}}
+    back = coordinator.undo.settings_back(entry, 0)
+    assert back["group_rules"] == {}  # changed since: Undo leaves it
+    _back, kept, again = await coordinator.undo.async_without_shortening(back)
+    members = set(coordinator.group_rules.members("integration:plug"))
+    assert x in members
+    assert (kept, again) == (0, len(members))
+
+
+@pytest.mark.parametrize("stop", [RuntimeError("usage unreadable"), asyncio.CancelledError()])
+async def test_a_failing_check_after_a_failed_restore_still_puts_the_settings_back(
+    hass: HomeAssistant, stop: BaseException
+) -> None:
+    """The restore fails, and so does checking the settings again (or a stop comes):
+    the settings as checked before go back, never the change's."""
+    from custom_components.storage_manager import undo_service as undo_service_mod
+
+    from .test_group_rules import _undo_preview
+
+    coordinator, x = await _tier_three_with_neighbours(hass)
+    real = coordinator.undo.async_without_shortening
+    calls = 0
+
+    async def second_fails(back):
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            raise stop
+        return await real(back)
+
+    async def restore_fails(*args, **kwargs):
+        raise OSError("disk gone")
+
+    with (
+        patch.object(coordinator.undo, "async_preview", AsyncMock(return_value=_undo_preview())),
+        patch.object(coordinator.undo, "async_without_shortening", second_fails),
+        patch.object(undo_service_mod, "async_run_on_recorder", restore_fails),
+        patch.object(coordinator, "schedule_reanalysis"),
+        pytest.raises((OSError, asyncio.CancelledError)),
+    ):
+        await coordinator.async_undo("ab2")
+    assert calls == 2
+    assert coordinator.tier_of(x) == "default"

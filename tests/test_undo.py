@@ -1714,3 +1714,30 @@ async def test_a_failed_restore_writes_the_package_with_the_settings_back(
     # nothing of ours left in it: the file goes
     assert not package.exists() or "sensor.other" not in package.read_text()
     assert coordinator.recorder_status()["unwritten"] == []
+
+
+async def test_the_preview_counts_only_entities_undo_records_again(hass: HomeAssistant) -> None:
+    """An entity the change recorded again (excluded -> recorded) is not "recorded again" by Undo."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    coordinator.store.data.excluded = ["sensor.a"]
+    coordinator.store.data.history.append(
+        {
+            "time": dt_util.utcnow().isoformat(),
+            "action": "purge_entities",
+            "freed_bytes": 0,
+            "details": {
+                "undo": {"id": "u9"},
+                "revert": {"excluded": {"sensor.a": [False, True], "sensor.b": [True, False]}},
+            },
+        }
+    )
+    described = {"created": time.time(), "bytes": 10, "rows": {}, "schema_ok": True}
+    with (
+        patch.object(undo_service_mod.undo, "path_for", return_value="unused"),
+        patch.object(undo_service_mod.undo, "describe", return_value=described),
+        patch.object(
+            coordinator.undo, "entry", side_effect=lambda _u: coordinator.store.data.history[-1]
+        ),
+    ):
+        preview = await coordinator.async_undo_preview("u9")
+    assert preview["include"] == ["sensor.a"]

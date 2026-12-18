@@ -185,4 +185,4 @@ async def test_a_closed_store_writes_no_package(hass: HomeAssistant) -> None:
         assert await coordinator.async_sync_package() is False
         assert not (Path(hass.config.config_dir) / "packages" / PACKAGE_FILE).exists()
     finally:
-        coordinator.store.reopen()
+        coordinator.store._closed = False  # noqa: SLF001 - the test closed it by hand

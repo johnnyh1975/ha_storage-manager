@@ -23,6 +23,16 @@
 - French, Spanish, Italian and Portuguese: the state after each cleanup step agrees with the step ("étape terminée").
 - Notification texts: the days until the disk is full read right for any number (also 1, and in Polish), and "can free 0.0 GB" is left out.
 - A change asked for while Storage Manager reloads (after the options were saved) says it is not loaded, not that another cleanup is running.
+- After a restart that cut an Undo short, the activity says how many settings the start put back.
+- The Undo dialog counts only entities Undo records again, and counts the entities of a rule the change set that was changed again since among those whose history goes again.
+- When the restore fails and checking the settings again fails too (or Home Assistant stops), the settings as checked before go back, never the change's.
+- The notice "far fewer entities in use" names the number seen last, not the first low one, and says the rules shorten at the earliest a day later, with a nightly run.
+- Cleanup says when it offers less because where entities are used cannot be read right now.
+
+### Faster
+- The analysis file (it can be megabytes) is written only when the analysis changed, not after every hourly or nightly run.
+- The walk through the config folder waits until Home Assistant has started; the start is not slowed by it.
+- While waiting for a long purge, Storage Manager looks at the recorder's queue without making it commit, and less often the longer it waits.
 
 ### Documentation
 - README: what Undo covers names the rules per device, integration and event type; restored events go again under any rule for their event type; the storage card has one statistics graph per sensor, so each keeps its own unit.

@@ -218,7 +218,7 @@
     },
     "usage_dropped": {
       "title": "Le regole attendono: sono in uso molte meno entità di prima",
-      "description": "Entità nominate da dashboard, aiutanti e dashboard energia: ora {now}, prima {before}. Spesso una dashboard non è ancora stata caricata, per esempio subito dopo un avvio, oppure un file di dashboard manca o contiene un errore.\n\nFinché questo avviso è visibile, le regole per dispositivo, integrazione e tipo di sensore non accorciano nulla. Se il numero risale, l'avviso scompare da solo. Se dopo un giorno è ancora così basso, viene considerato reale: questo avviso scompare e un secondo avviso nomina le entità di cui le regole accorceranno la cronologia più vecchia un giorno dopo. Ripara quindi entro un giorno una dashboard mancante o rotta. Se hai eliminato delle dashboard di proposito, non c'è nulla da fare."
+      "description": "Entità nominate da dashboard, aiutanti e dashboard energia: ora {now}, prima {before}. Spesso una dashboard non è ancora stata caricata, per esempio subito dopo un avvio, oppure un file di dashboard manca o contiene un errore.\n\nFinché questo avviso è visibile, le regole per dispositivo, integrazione e tipo di sensore non accorciano nulla. Se il numero risale, l'avviso scompare da solo. Se dopo un giorno è ancora così basso, viene considerato reale: questo avviso scompare e un secondo avviso nomina le entità di cui le regole accorceranno la cronologia più vecchia non prima di un giorno dopo (con l'esecuzione notturna successiva). Ripara quindi entro un giorno una dashboard mancante o rotta. Se hai eliminato delle dashboard di proposito, non c'è nulla da fare."
     },
     "rule_notice": {
       "title": "Una regola accorcerà una cronologia che finora non raggiungeva",
