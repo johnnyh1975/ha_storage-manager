@@ -73,7 +73,7 @@ class Notifier:
         self._c = coordinator
         self._lock = asyncio.Lock()
         self._again = False
-        # missing services are named in the log once, not at every update
+        # missing or failing services are named in the log once, until one takes a message
         self._warned: set[str] = set()
 
     def current(self) -> dict[str, dict[str, str]]:
@@ -168,7 +168,6 @@ class Notifier:
                     self._warned.add(service)
                     _LOGGER.warning("Notify service notify.%s is missing: skipped", service)
                 continue
-            self._warned.discard(service)
             payload: dict[str, Any] = {"title": title, "message": message}
             if service.startswith("mobile_app_"):
                 # the app opens Storage Manager; a later message of the same kind replaces it
@@ -179,8 +178,14 @@ class Notifier:
                         "notify", service, payload, blocking=True
                     )
             except Exception:  # noqa: BLE001 - one phone (also one that hangs) must not stop the others
-                _LOGGER.warning("Notification to notify.%s failed", service, exc_info=True)
+                # tried again at the next update: the reason in full once, then briefly
+                if service in self._warned:
+                    _LOGGER.debug("Notification to notify.%s failed again", service, exc_info=True)
+                else:
+                    self._warned.add(service)
+                    _LOGGER.warning("Notification to notify.%s failed", service, exc_info=True)
                 continue
+            self._warned.discard(service)
             sent.append(service)
         return sent
 

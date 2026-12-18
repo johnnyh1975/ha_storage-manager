@@ -77,6 +77,11 @@ async def test_a_problem_is_announced_once_until_it_was_gone(hass: HomeAssistant
     assert coordinator.store.data.notified == {"low_space": None}
     # written soon, not only at the next unload
     assert coordinator.store._store._delay_handle is not None
+    # a cool-down stamp from the future (the clock went back) does not hold for ever
+    await _problems(hass, coordinator)
+    coordinator.store.data.notified["low_space"] = gone + 10 * COOL_DOWN
+    await _problems(hass, coordinator)
+    assert coordinator.store.data.notified == {}
 
 
 async def test_a_problem_not_judged_keeps_its_state(hass: HomeAssistant) -> None:
@@ -111,8 +116,13 @@ async def test_checks_never_overlap(hass: HomeAssistant) -> None:
 
     coordinator.notifier._texts = texts  # the texts come at once: nothing else to wait for
     coordinator.async_set_updated_data(data)
-    while not calls:
+    for _ in range(1000):
+        if calls:
+            break
         await asyncio.sleep(0)
+    assert len(calls) == 1
+    # meanwhile the database turns out damaged: the check asked for now runs after the first
+    data = {**data, "problems": ["low_space", "database_damaged"]}
     coordinator.async_set_updated_data(dict(data))
     coordinator.async_set_updated_data(dict(data))
     # the two later checks have every chance to reach the phone before it answers
@@ -121,9 +131,9 @@ async def test_checks_never_overlap(hass: HomeAssistant) -> None:
     assert len(calls) == 1
     release.set()
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert len(calls) == 1
-    # the check asked for meanwhile ran after the first one
-    assert coordinator.store.data.notified == {"low_space": None}
+    # the check asked for meanwhile ran after the first one, and only once
+    assert [c.data["title"] for c in calls] == ["low_space", "database_damaged"]
+    assert coordinator.store.data.notified == {"low_space": None, "database_damaged": None}
 
 
 async def test_a_hanging_phone_is_given_up(
@@ -161,6 +171,10 @@ async def test_a_phone_that_comes_late_still_gets_it(
     await _problems(hass, coordinator, "database_damaged")
     assert len(phone) == 1
     assert coordinator.store.data.notified == {"database_damaged": None}
+    # gone again later: named in the log again
+    hass.services.async_remove("notify", "mobile_app_late")
+    await _problems(hass, coordinator, "low_space")
+    assert caplog.text.count("notify.mobile_app_late is missing") == 2
 
 
 async def test_a_restart_does_not_repeat_it(hass: HomeAssistant) -> None:
@@ -254,6 +268,10 @@ async def test_nothing_without_services_and_a_failing_phone_does_not_stop_the_ot
     assert "notify.mobile_app_gone is missing" in caplog.text
     assert "Notification to notify.mobile_app_gone failed" not in caplog.text
     assert "Notification to notify.mobile_app_broken failed" in caplog.text
+    # tried again at the next update, the traceback logged once only
+    await _problems(hass, coordinator)
+    await _problems(hass, coordinator, "database_damaged")
+    assert caplog.text.count("Notification to notify.mobile_app_broken failed\n") == 1
 
 
 async def test_the_test_action_and_the_language(hass: HomeAssistant) -> None:

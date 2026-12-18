@@ -21,6 +21,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import (
     async_capture_events,
     async_fire_time_changed,
+    async_mock_service,
 )
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
@@ -30,6 +31,7 @@ import custom_components.storage_manager as integration
 from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import disk as disk_mod
 from custom_components.storage_manager import files as files_mod
+from custom_components.storage_manager import health as health_mod
 from custom_components.storage_manager.const import (
     DOMAIN,
     EVENT_NIGHTLY_RUN,
@@ -514,7 +516,6 @@ async def test_unknown_is_not_zero(hass: HomeAssistant) -> None:
 @pytest.mark.usefixtures("prepared_hass")
 async def test_problem_sensor_and_open_recommendations(hass: HomeAssistant) -> None:
     """The problem sensor names what needs a look; the counter counts suggestions."""
-    from custom_components.storage_manager import health as health_mod  # noqa: PLC0415
 
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
@@ -882,3 +883,29 @@ async def test_changes_asked_for_while_the_entry_unloads_say_so(hass: HomeAssist
         for call in calls:
             with pytest.raises(HomeAssistantError, match="Another cleanup is running"):
                 await call()
+
+
+async def test_a_backup_list_not_readable_leaves_the_backup_alert_as_it_was(
+    hass: HomeAssistant,
+) -> None:
+    """problems_unknown names the backups when their info cannot be read; the alert stays."""
+    phone = async_mock_service(hass, "notify", "mobile_app_phone")
+    entry = await setup_entry(hass, {"notify_services": ["mobile_app_phone"]})
+    coordinator = entry.runtime_data
+    with (
+        patch.object(health_mod, "async_backup_info", AsyncMock(return_value={"x": 1})),
+        patch.object(health_mod, "backup_checks", return_value=[]),
+        patch.object(health_mod, "summary", return_value=health_mod.ERROR),
+    ):
+        coordinator.invalidate("backup_info")
+        await coordinator.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert "backups" in coordinator.data["problems"]
+    assert coordinator.data["problems_unknown"] == []
+    assert len(phone) == 1
+    with patch.object(health_mod, "async_backup_info", AsyncMock(return_value=None)):
+        coordinator.invalidate("backup_info")
+        await coordinator.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert coordinator.data["problems_unknown"] == ["backups"]
+    assert coordinator.store.data.notified == {"backups": None}
