@@ -322,9 +322,17 @@ cards:
       - type: tile
         entity: sensor.storage_manager_open_recommendations
   - type: statistics-graph
-    title: Database and local backups
+    title: Database
     entities:
       - sensor.storage_manager_database_size
+    days_to_show: 30
+    period: day
+    stat_types:
+      - mean
+    chart_type: line
+  - type: statistics-graph
+    title: Local backups
+    entities:
       - sensor.storage_manager_local_backups
     days_to_show: 30
     period: day
@@ -333,7 +341,7 @@ cards:
     chart_type: line
 ```
 
-Every user sees it (see [Who can use it](#who-can-use-it)). The buttons are left out on purpose: they work for administrators only. The statistics graph also tells Storage Manager to keep these two sensors' long-term statistics.
+Every user sees it (see [Who can use it](#who-can-use-it)). The buttons are left out on purpose: they work for administrators only. The two statistics graphs (one each, so each keeps its own unit) also tell Storage Manager that these sensors' long-term statistics are in use.
 
 To run the nightly maintenance later than 04:37, switch the option off and use:
 
@@ -467,7 +475,7 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
 
 - To undo exclusions, set the entities back to *Standard* in the panel and restart, or delete `packages/storage_manager.yaml` and restart.
 - Removing the integration (Settings → Devices & services → Storage Manager → ⋮ → Delete) deletes the stored settings and empties the package file. Recorder settings you made under **Rules → Recorder settings** (how many days, the commit interval, the nightly cleanup and repack) stay in that file, and a notification says so (with none, the file is deleted; a file edited by hand that cannot be read is left as it is): without them the recorder would fall back to 10 days and delete older history the next night. Delete the file yourself when you want Home Assistant's defaults. Restart so the recorder records the excluded entities again. Entities disabled as dead stay disabled; enable them under Settings → Entities. The `packages:` line in `configuration.yaml` is yours and stays. Lean copies set up from the panel are in that file too: they go with it, so first switch dashboards, helpers or the Energy dashboard that use a copy back to the original, and remove the copies' leftover entries under Settings → Entities. Statistics switched off as *Statistics nobody needs* (their `state_class` removed in that file) are compiled again after the restart. Undo files stay under `.storage/storage_manager/undo/`; delete that folder by hand. Then remove it in the Marketplace or HACS.
-- **What Undo covers.** Deleted history of orphaned entities, dead entities, statistics, events, long-term statistics by age (the first run), retention changes applied at once and moved statistics can be undone from the activity, as long as their file is kept: up to 14 days, and 1 GB for all files together (a file older than 14 days goes first; one inside its days is never pushed out by a new one). There is no Undo for:
+- **What Undo covers.** Deleted history of orphaned entities, dead entities, statistics, events, long-term statistics by age (the first run), retention changes applied at once (also rules per device, integration and event type, and *Don't record* rules) and moved statistics can be undone from the activity, as long as their file is kept: up to 14 days, and 1 GB for all files together (a file older than 14 days goes first; one inside its days is never pushed out by a new one). There is no Undo for:
   - old history beyond the retention (*Clean up now*, or the `purge` target of the action): it is never in an Undo file; while Home Assistant's nightly cleanup is on it gets no copy (Home Assistant would delete it that night), and while it is off the cleanup makes the full backup first, or stops when that is switched off (with both backup options off it goes without a copy),
   - a deletion too large for the targeted backup, or one whose file would push out an earlier change's file inside its 14 days (a change already undone makes room), or with the targeted backup switched off in the options (also the full backup),
   - a statistic move cut short by a restart before it was written,
@@ -476,7 +484,7 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
   - the emergency path,
   - deleted backups and files.
 
-  Rows come back with their old times. While Home Assistant's nightly cleanup is on, history, events and 5-minute statistics older than the recorder's retention (10 days by default) go again with it the next night, so an Undo of history keeps only what the recorder still keeps; the Undo dialog says so. Long-term (hourly) statistics are not touched by that cleanup. Storage Manager's own nightly run does the same for each entity's retention tier or rule as it is then: restored history older than that goes again, also for a tier the Undo left in place because putting it back would hand the entity to a shorter rule set since; set such an entity to *Standard, even against rules* first, or undo newer changes first, to keep its history. The Undo dialog counts the entities this concerns, also those of a rule per device or integration the Undo removes or leaves in place, and an Undo stays offered again while its file is kept. Events work the same way: restored events older than a rule for their event type set since go again with the nightly run; the dialog does not count those.
+  Rows come back with their old times. While Home Assistant's nightly cleanup is on, history, events and 5-minute statistics older than the recorder's retention (10 days by default) go again with it the next night, so an Undo of history keeps only what the recorder still keeps; the Undo dialog says so. Long-term (hourly) statistics are not touched by that cleanup. Storage Manager's own nightly run (the hourly run for *last hour only*) does the same for each entity's retention tier or rule as it is then: restored history older than that goes again, also for a tier the Undo left in place because putting it back would hand the entity to a shorter rule set since; set such an entity to *Standard, even against rules* first, or undo newer changes first, to keep its history. The Undo dialog counts the entities this concerns, also those of a rule per device or integration the Undo removes or leaves in place, and an Undo stays offered again while its file is kept. Events work the same way: restored events older than any rule for their event type in force then go again with the nightly run; the dialog does not count those.
 
   Every cleanup shows a preview first.
 

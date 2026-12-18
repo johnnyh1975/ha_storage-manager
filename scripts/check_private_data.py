@@ -51,7 +51,10 @@ def added_lines(base: str) -> list[tuple[str, str]]:
             try:
                 for line in (ROOT / path).read_text(encoding="utf-8").splitlines():
                     out.append((path, line))
-            except UnicodeDecodeError, FileNotFoundError:
+            # two clauses: the file also runs under Python before 3.14
+            except UnicodeDecodeError:
+                continue
+            except FileNotFoundError:
                 continue
         return out
     diff = subprocess.check_output(["git", "diff", "--unified=0", base, "--"], cwd=ROOT, text=True)

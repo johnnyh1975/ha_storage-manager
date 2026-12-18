@@ -13,9 +13,9 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | DB Storage Manager | 1.1.0 (11 Dec 2026) | [giuliodali/ha-db-storage-manager](https://github.com/giuliodali/ha-db-storage-manager) |
 | RS DB Hygiene Manager | 0.7.3 (11 Dec 2026) | [Raketenschnecke/rs-db-hygiene-manager](https://github.com/Raketenschnecke/rs-db-hygiene-manager) |
 | GUI Recorder | 0.8.43 (14 Dec 2026) | [martinandersen84/gui-recorder](https://github.com/martinandersen84/gui-recorder) (moved from ideaalab/gui-recorder) |
-| HA Housekeeper | 2.5.0 (12 Dec 2026) | [bertel2020/HA-Housekeeper](https://github.com/bertel2020/HA-Housekeeper) |
+| HA Housekeeper | 2.6.0 (16 Dec 2026) | [bertel2020/HA-Housekeeper](https://github.com/bertel2020/HA-Housekeeper) |
 | Recorder Expert | 1.1.0 (20 Mar 2026, no change since) | [doniuuu/ha_recorder_expert](https://github.com/doniuuu/ha_recorder_expert) |
-| Storage Monitor | 5.4.5 (7 Dec 2026) | [MacSiem/ha-storage-monitor](https://github.com/MacSiem/ha-storage-monitor) |
+| Storage Monitor | 5.4.5 (7 Dec 2026), and the unreleased 5.4.6 as of 17 Dec 2026 | [MacSiem/ha-storage-monitor](https://github.com/MacSiem/ha-storage-monitor) |
 | Disk Usage Explorer | 0.3.4 (5 Nov 2026) | [jeromelefeuvre/ha-disk-usage-explorer](https://github.com/jeromelefeuvre/ha-disk-usage-explorer) |
 
 ## Which one for what
@@ -53,7 +53,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | By integration and device | ✓ map, integration → device | – | ✓ treemap | ✓ sunburst, integration → device → entity | ◐ devices with their rows | ◐ share per integration |
 | Over time | ✓ write heatmap (7 days × 24 h), size chart with your changes, who wrote in a period | – | ✓ stacked size history, who wrote in a period | ✓ rows per day over 24 months with zoom | – | ✓ rows per day, busiest hour |
 | Attributes that cost space | ✓ per attribute, how often it changes | – | ◐ attribute JSON in the inspector | ◐ attribute analysis | – | ✓ per attribute key |
-| Forecast | ◐ disk full (range); per rule, the history its entities hold for good before and after (not over years) | – | ◐ what-if for the global retention | ✓ database size per table and rule over years, with and without rules | – | ◐ growth per week |
+| Forecast | ◐ disk full (range); per rule, the history its entities hold in the long run, before and after (not over years) | – | ◐ what-if for the global retention | ✓ database size per table and rule over years, with and without rules | – | ◐ growth per week |
 | Statistics check (unit, state class, missing and duplicate hours) | ✓ | ◐ *Settings → Tools → Statistics* (unit, state class, a sensor that is gone or no longer recorded; no missing or duplicate hours) | – | – | – | ✓ also gaps in the states |
 | Sudden heavy writers | ✓ health check and repair issue | – | – | ◐ rule type "heavy writers" | – | ✓ "storms" |
 
@@ -104,6 +104,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |
 | Emergency path for a full disk | ✓ | – | – | – | – |
 | Dashboard card | ◐ none of its own: its sensors, with a [ready example](../README.md#sensors-actions-and-automations) of Home Assistant's own cards | – | ✓ ten cards | ✓ | ✓ |
+| Notifications to phones | ✓ disk almost full or full soon, backups red, database damaged; once per problem, with a test | ◐ repair issues only | ✓ for new rule violations (off at first) | ✓ disk almost full or full soon, failed backup, with a test (5.4.6, not released when read) | – |
 | View for users who are not administrators | ◐ its sensors on your own dashboards | – | ◐ the numbers on its cards | ◐ a sensor pair an administrator picks | – |
 
 ## Where others are ahead of Storage Manager

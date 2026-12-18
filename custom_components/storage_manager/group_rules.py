@@ -342,7 +342,9 @@ class GroupRules:
         those a change can touch (None: every entity a rule reaches).
         """
         before = self.settings()
-        before_rules = await self.async_enforced(before)
+        # both judged the same way: with strict, use that cannot be read now
+        # protects nothing on either side
+        before_rules = await self.async_enforced(before, strict=strict)
         # strict: use that cannot be read now protects nothing (it would let
         # a shortening through that applies once it can be read again); a
         # dashboard or history helper reading for longer still protects
@@ -490,8 +492,8 @@ class GroupRules:
             ready = self._c.rules_ready()
             for entity_id in reached:
                 used = usage.get(entity_id)
-                if used is None or used.unknown:
-                    continue  # stays as it is
+                if used is None or used.unknown or used.energy_unknown:
+                    continue  # stays as it is: the package file does not flip
                 if protects(used, TIER_EXCLUDED):
                     keep.discard(entity_id)
                 elif ready or entity_id in (previewed or set()):

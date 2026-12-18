@@ -1343,3 +1343,40 @@ async def test_a_failed_package_write_after_a_device_removal_is_logged(
         dr.async_get(hass).async_remove_device(home["device"])
         await hass.async_block_till_done(wait_background_tasks=True)
     assert "Package file not rewritten after a device was removed" in caplog.text
+
+
+async def test_dont_record_does_not_flip_while_the_energy_dashboard_is_unreadable(
+    hass: HomeAssistant,
+) -> None:
+    """A total the unreadable Energy dashboard may read stays as it is, in or out."""
+    coordinator = await _with_packages(hass)
+    home = await _home(hass)
+    coordinator.store.data.group_rules = {f"device:{home['device']}": TIER_EXCLUDED}
+    coordinator.store.data.rule_excluded = [home["energy"]]
+
+    async def energy_unknown(entity_ids: set[str]) -> dict[str, Any]:
+        return {e: EntityUsage(energy=True, energy_unknown=True) for e in entity_ids}
+
+    with patch.object(coordinator, "async_usage", energy_unknown):
+        assert await coordinator.group_rules.async_refresh_excluded() is False
+    assert coordinator.store.data.rule_excluded == [home["energy"]]
+
+
+async def test_undo_of_a_shorter_rule_is_judged_the_same_way_on_both_sides(
+    hass: HomeAssistant,
+) -> None:
+    """Use that cannot be read now: Undo of 3 → 1 day still puts the 3 days back."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    key = f"device:{home['device']}"
+    coordinator.store.data.group_rules = {key: "1"}
+    back = {"group_rules": {key: ["3", "1"]}}
+
+    async def unknown(entity_ids: set[str]) -> dict[str, Any]:
+        return {e: EntityUsage(implausible=True) for e in entity_ids}
+
+    with patch.object(coordinator, "async_usage", unknown):
+        kept_back, kept, _again = await coordinator.undo.async_without_shortening(back)
+    assert kept == 0
+    assert kept_back["group_rules"] == {key: ["3", "1"]}

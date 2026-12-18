@@ -7,6 +7,19 @@
 ### New
 - **Notifications on your phone.** Choose phones (the Home Assistant app) or other notify services in the options: they get a message when the disk is almost full or full soon, the backup protection is red or the database is damaged, in Home Assistant's language, with a link that opens Storage Manager on the phone. Each problem is announced once when it starts, again only after it was gone, and not again after a restart; a missing or failing service does not stop the others. Three switches choose the kinds; *Send a test notification after saving* and the action `storage_manager.send_test_notification` check the choice. The idea comes from Storage Monitor.
 
+### Fixed
+- The plausibility check needs a fall by at least 3 entities as well: a tiny setup losing one card is no alarm.
+- A YAML dashboard whose file is gone counts as unreadable (its entities wait), not as empty.
+- While the Energy dashboard cannot be read, *Don't record* rules neither add nor lift its totals, so the package file does not flip.
+- Undo of a rule change is judged the same way before and after while the use cannot be read: a 3 → 1-day change is put back.
+- The Undo dialog names 5-minute statistics among what Home Assistant's nightly cleanup deletes again, and the hourly run for *Last hour only*.
+- French: no line break before a colon, semicolon, question or exclamation mark (non-breaking space); French and Italian name the targeted backup's Undo as the panel does.
+- `scripts/check_private_data.py` runs under Python before 3.14 too.
+
+### Documentation
+- README: what Undo covers names the rules per device, integration and event type; restored events go again under any rule for their event type; the storage card has one statistics graph per sensor, so each keeps its own unit.
+- Comparison: HA Housekeeper 2.6.0, Storage Monitor's coming notifications, and a row for notifications to phones.
+
 ## 2.0.0b2 – 2026-12-17 (public beta)
 
 ### Safety

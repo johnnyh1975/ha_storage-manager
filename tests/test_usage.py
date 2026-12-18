@@ -1016,3 +1016,49 @@ def test_history_explorer_offsets_widened_starts_and_zero_spans() -> None:
         days(card(type="history-graph", hours_to_show=10**9, entities=["sensor.x"]), "sensor.x")
         == 3650
     )
+
+
+def test_a_tiny_setup_losing_one_card_is_no_alarm() -> None:
+    """A fall by fewer than DROP_MIN entities is taken at once, whatever the share."""
+    state: dict[str, Any] = {"base": 3}
+    assert check_plausible(state, 1, 0.0)  # 2 fewer: below DROP_MIN
+    assert state == {"base": 1}
+    state = {"base": 4}
+    assert not check_plausible(state, 1, 0.0)  # 3 fewer and 75 %
+
+
+async def test_a_yaml_dashboard_without_its_file_is_unreadable(hass: HomeAssistant) -> None:
+    """A YAML dashboard whose file is gone may have shown anything: its use is unknown."""
+
+    class Yaml:
+        mode = "yaml"
+
+        async def async_load(self, force: bool) -> dict[str, Any]:
+            raise ConfigNotFound
+
+    class Storage(Yaml):
+        mode = "storage"
+
+    from homeassistant.components.lovelace.const import (  # noqa: PLC0415
+        LOVELACE_DATA,
+        ConfigNotFound,
+    )
+
+    assert await async_setup_component(hass, "lovelace", {})
+    dashboards = hass.data[LOVELACE_DATA].dashboards
+    dashboards["yaml-gone"] = Yaml()
+    dashboards["auto"] = Storage()
+    found = await usage.async_collect(hass, ["sensor.x"])
+    assert found["sensor.x"].unreadable == ["yaml-gone"]
+
+
+async def test_an_unreadable_energy_dashboard_marks_its_totals(hass: HomeAssistant) -> None:
+    """A total the Energy dashboard may read counts as used, and as not known for sure."""
+    hass.states.async_set("sensor.meter", "1", {"state_class": "total_increasing"})
+    hass.states.async_set("sensor.temp", "1", {"state_class": "measurement"})
+    with patch.object(
+        usage, "async_energy_statistics", side_effect=usage.EnergyUnknownError("broken")
+    ):
+        found = await usage.async_collect(hass, ["sensor.meter", "sensor.temp"])
+    assert found["sensor.meter"].energy and found["sensor.meter"].energy_unknown
+    assert not found["sensor.temp"].energy_unknown
