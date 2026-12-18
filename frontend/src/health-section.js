@@ -72,7 +72,8 @@ export const HealthSection = (Base) =>
       if (!busy) return "";
       const [key, share] = String(busy).split(":");
       const known = this.t(`busy_${key}`);
-      const label = known === `busy_${key}` ? key : known;
+      // a step without a text of its own never shows its internal name
+      const label = known === `busy_${key}` ? this.t("busy_other") : known;
       return share !== undefined ? `${label} ${share} %` : label;
     }
 

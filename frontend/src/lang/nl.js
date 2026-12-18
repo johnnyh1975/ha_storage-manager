@@ -819,6 +819,8 @@ export const nl = {
   busy_apply: "Wijzigingen toepassen",
   busy_analyze: "Database analyseren",
   busy_move_statistic: "Statistiek wordt overgezet",
+  busy_gui_preview: "Uitsluitingen van GUI Recorder worden gecontroleerd",
+  busy_other: "een wijziging",
   phase_states: "Statussen",
   phase_state_attributes: "Attributen",
   phase_statistics: "Statistieken",

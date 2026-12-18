@@ -819,6 +819,8 @@ export const es = {
   busy_apply: "Aplicando cambios",
   busy_analyze: "Analizando la base de datos",
   busy_move_statistic: "Pasando la estadística",
+  busy_gui_preview: "Revisando las exclusiones de GUI Recorder",
+  busy_other: "un cambio",
   phase_states: "Estados",
   phase_state_attributes: "Atributos",
   phase_statistics: "Estadísticas",

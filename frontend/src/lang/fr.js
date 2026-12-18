@@ -819,6 +819,8 @@ export const fr = {
   busy_apply: "Application des modifications",
   busy_analyze: "Analyse de la base de données",
   busy_move_statistic: "Transfert de la statistique",
+  busy_gui_preview: "Vérification des exclusions de GUI Recorder",
+  busy_other: "une modification",
   phase_states: "États",
   phase_state_attributes: "Attributs",
   phase_statistics: "Statistiques",

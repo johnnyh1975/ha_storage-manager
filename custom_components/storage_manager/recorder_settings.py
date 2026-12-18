@@ -16,6 +16,7 @@ from .const import RETENTION_TIERS
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .usage import EntityUsage
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -209,7 +210,7 @@ class RecorderSettings:
         return {"items": items}
 
     @staticmethod
-    def _record_reasons(used: Any) -> list[str]:
+    def _record_reasons(used: EntityUsage) -> list[str]:
         """Why recording the entity again is better: what needs its history (known use only)."""
         return [
             reason

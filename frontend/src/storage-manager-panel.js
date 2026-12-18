@@ -947,10 +947,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ${["record", "take", "unknown"].map((group) => {
           const rows = items.filter((i) => i.group === group);
           if (!rows.length) return nothing;
-          return html`<h3 class="sub" id=${`gui-${group}`}>${t(`gui_group_${group}`, { n: number(rows.length, this.lang) })}</h3>
+          return html`<div role="group" aria-labelledby=${`gui-${group}`}>
+            <h3 class="sub" id=${`gui-${group}`}>${t(`gui_group_${group}`, { n: number(rows.length, this.lang) })}</h3>
             ${group === "record" ? html`<p class="muted small" style="margin-top:0">${t("gui_record_hint")}</p>` : nothing}
             ${group === "unknown" ? html`<p class="muted small" style="margin-top:0">${t("gui_unknown_hint")}</p>` : nothing}
-            <ul class="dead-list gui-list" role="group" aria-labelledby=${`gui-${group}`}>${rows.map(
+            <ul class="dead-list gui-list">${rows.map(
               (i) => html`<li><label class="check-line"><input type="checkbox" .checked=${chosen.has(i.entity_id)}
                 @change=${(e) => {
                   (e.target.checked ? chosen.add : chosen.delete).call(chosen, i.entity_id);
@@ -959,7 +960,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
                 <span>${name(i.entity_id)}<br /><span class="muted small">${i.entity_id}</span>${i.reasons?.length
                   ? html`<br /><span class="small">${i.reasons.map((r) => t(`gui_reason_${r}`)).join(" · ")}</span>`
                   : nothing}</span></label></li>`
-            )}</ul>`;
+            )}</ul></div>`;
         })}
         ${["gone", "already"].map((group) => {
           const n = items.filter((i) => i.group === group).length;
@@ -975,6 +976,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
   async _runGuiImport(entityIds) {
     try {
       const res = await this._ws("import_gui_recorder", { entity_ids: entityIds });
+      // the notice only hidden: nothing to say
+      if (!entityIds.length) {
+        await this._loadOverview();
+        return;
+      }
       // what is left to do keeps the history safe: a message that stays
       this._dialog = {
         title: this.t("gui_recorder_title"),

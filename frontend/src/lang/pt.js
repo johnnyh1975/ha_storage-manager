@@ -820,6 +820,8 @@ export const pt = {
   busy_apply: "A aplicar alterações",
   busy_analyze: "A analisar a base de dados",
   busy_move_statistic: "A passar a estatística",
+  busy_gui_preview: "A verificar as exclusões do GUI Recorder",
+  busy_other: "uma alteração",
   phase_states: "Estados",
   phase_state_attributes: "Atributos",
   phase_statistics: "Estatísticas",

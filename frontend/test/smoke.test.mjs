@@ -3093,12 +3093,26 @@ describe("2.0: GUI Recorder's exclusions are checked before the import", () => {
       assert.match(await dialog.textContent(), /Entities that no longer exist \(not taken over\): 1/);
       const box = (id) => dialog.locator("label.check-line", { hasText: id }).locator("input");
       assert.equal(await box("sensor.energy_total").isChecked(), false, "not ticked: it is needed");
-      const named = await dialog.locator('ul[role="group"]').evaluateAll((uls) => uls.map((u) => u.getRootNode().getElementById(u.getAttribute("aria-labelledby"))?.textContent));
+      const named = await dialog.locator('div[role="group"]').evaluateAll((uls) => uls.map((u) => u.getRootNode().getElementById(u.getAttribute("aria-labelledby"))?.textContent));
       assert.deepEqual(named, ["Better recorded again: 1", "Nothing speaks against it: 1", "Use cannot be read right now: 1"]);
       assert.equal(await box("sensor.noise").isChecked(), true);
       assert.equal(await box("sensor.unread").isChecked(), true, "as GUI Recorder had it");
       const confirm = dialog.locator(".actions .btn.primary");
       assert.equal((await confirm.textContent()).trim(), "Import (2)");
+      // axe on the open dialog
+      await page.addScriptTag({ content: AXE });
+      const found = await page.evaluate(async () => {
+        const box = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".dialog");
+        const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "color-contrast": { enabled: false } } });
+        return result.violations.map((v) => `${v.id}: ${v.nodes.length}`);
+      });
+      assert.deepEqual(found, [], "axe on the import preview");
+      // a step without a text of its own never shows its internal name in the busy line
+      const busy = await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        return [p._busyText("gui_preview"), p._busyText("kinds")];
+      });
+      assert.deepEqual(busy, ["Checking GUI Recorder's exclusions", "a change"]);
       // ticking changes the count in place, the focus stays on the box
       await box("sensor.unread").focus();
       await page.keyboard.press("Space");
@@ -3128,6 +3142,8 @@ describe("2.0: GUI Recorder's exclusions are checked before the import", () => {
       await hide.click();
       const again = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/import_gui_recorder").map((c) => c.entity_ids));
       assert.deepEqual(again, [["sensor.noise"], []]);
+      // only hidden: no "0 imported" message
+      assert.equal(await panel.locator(".dialog").count(), 0);
       assert.deepEqual(errors, []);
     } finally {
       await close();
