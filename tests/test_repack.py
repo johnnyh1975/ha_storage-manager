@@ -97,7 +97,7 @@ async def test_wait_idle_timeout(prepared_hass: HomeAssistant) -> None:
     hass = prepared_hass
     busy = SimpleNamespace(backlog=5)
 
-    async def run(_hass, job):
+    async def run(_hass, job, **_kwargs):
         job(busy)
         return True
 
@@ -106,7 +106,7 @@ async def test_wait_idle_timeout(prepared_hass: HomeAssistant) -> None:
         busy.backlog = 0
         assert await database.async_wait_idle(hass, timeout=5) is True
 
-    async def never(_hass, _job):
+    async def never(_hass, _job, **_kwargs):
         await asyncio.Event().wait()
 
     with patch.object(database, "async_run_on_recorder", never):

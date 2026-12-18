@@ -63,7 +63,7 @@ export const es = {
   cl_lock_damaged: "Bloqueado hasta reparar la base de datos.",
   cl_lock_emergency: "Bloqueado: no hay espacio para la copia previa.",
   cl_more_title: "Ver cada parte",
-  cl_usage_unknown: "Ahora no se puede leer por completo dónde se usan las entidades (un panel no carga, o de repente se usan muchas menos entidades). Hasta que vuelva a funcionar, Storage Manager no ofrece aquí nada que aún pueda usarse, como estadísticas o entidades muertas, y las reglas esperan.",
+  cl_usage_unknown: "Ahora no se puede leer por completo dónde se usan las entidades (un panel no carga, o de repente se usan muchas menos entidades). Hasta que vuelva a funcionar, Storage Manager no ofrece aquí nada que pueda estar en uso, como estadísticas o entidades muertas, y las reglas por dispositivo e integración esperan. En Reglas se ve a qué entidades afecta.",
   cl_sum_title: "Seleccionado",
   cl_sum_good: "Del disco, definitivo",
   cl_sum_back: "De la base de datos, recuperable",

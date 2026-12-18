@@ -63,7 +63,7 @@ export const it = {
   cl_lock_damaged: "Bloccato finché il database non è riparato.",
   cl_lock_emergency: "Bloccato: spazio insufficiente per il backup prima.",
   cl_more_title: "Vedi ogni parte",
-  cl_usage_unknown: "Al momento non si può leggere del tutto dove vengono usate le entità (una dashboard non si carica, o all'improvviso se ne usano molte meno). Finché non torna possibile, Storage Manager qui non propone nulla che potrebbe ancora essere usato, come statistiche o entità morte, e le regole aspettano.",
+  cl_usage_unknown: "Al momento non si può leggere del tutto dove vengono usate le entità (una dashboard non si carica, o all'improvviso se ne usano molte meno). Finché non torna possibile, Storage Manager qui non propone nulla che potrebbe ancora essere usato, come statistiche o entità morte, e le regole per dispositivo e integrazione aspettano. In Regole si vede quali entità riguarda.",
   cl_sum_title: "Selezionato",
   cl_sum_good: "Dal disco, definitivo",
   cl_sum_back: "Dal database, recuperabile",

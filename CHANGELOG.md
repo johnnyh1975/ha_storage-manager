@@ -24,9 +24,9 @@
 - Notification texts: the days until the disk is full read right for any number (also 1, and in Polish), and "can free 0.0 GB" is left out.
 - A change asked for while Storage Manager reloads (after the options were saved) says it is not loaded, not that another cleanup is running.
 - After a restart that cut an Undo short, the activity says how many settings the start put back.
-- The Undo dialog counts only entities Undo records again, and counts the entities of a rule the change set that was changed again since among those whose history goes again.
+- The Undo dialog counts only the entities Undo actually records again. Its count of entities whose history goes again also includes the entities of a rule the change set and that was changed again since (Undo leaves that rule as it is).
 - When the restore fails and checking the settings again fails too (or Home Assistant stops), the settings as checked before go back, never the change's.
-- The notice "far fewer entities in use" names the number seen last, not the first low one, and says the rules shorten at the earliest a day later, with a nightly run.
+- The notice "far fewer entities in use" names the number seen last, not the first low one, and says the rules shorten at the earliest a day later, with the next run.
 - Cleanup says when it offers less because where entities are used cannot be read right now.
 
 ### Faster

@@ -3100,7 +3100,7 @@ describe("2.0: a cut Undo in the activity", () => {
       });
       const row = panel.locator(".list-row.history-row").first();
       await row.waitFor();
-      assert.match(await row.textContent(), /Einstellungen zurückgesetzt: 2/);
+      assert.match(await row.textContent(), /Einstellungen wiederhergestellt: 2/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

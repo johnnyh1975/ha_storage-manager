@@ -218,7 +218,7 @@
     },
     "usage_dropped": {
       "title": "Regels wachten: veel minder entiteiten in gebruik dan eerder",
-      "description": "Entiteiten die dashboards, helpers en het energiedashboard noemen: nu {now}, eerder {before}. Vaak kon een dashboard nog niet worden geladen, bijvoorbeeld vlak na een start, of een dashboardbestand ontbreekt of bevat een fout.\n\nZolang deze melding staat, korten de regels per apparaat, integratie en soort sensor niets in. Stijgt het aantal weer, dan verdwijnt de melding vanzelf. Is het na een dag nog steeds zo laag, dan geldt het als echt: deze melding verdwijnt en een tweede melding noemt de entiteiten waarvan de regels de oudere geschiedenis op zijn vroegst een dag later inkorten (bij de volgende nachtelijke run). Herstel een ontbrekend of kapot dashboard dus binnen een dag. Heb je bewust dashboards verwijderd, dan hoef je niets te doen."
+      "description": "Entiteiten die dashboards, helpers en het energiedashboard noemen: nu {now}, eerder {before}. Vaak kon een dashboard nog niet worden geladen, bijvoorbeeld vlak na een start, of een dashboardbestand ontbreekt of bevat een fout.\n\nZolang deze melding staat, korten de regels per apparaat, integratie en soort sensor niets in. Stijgt het aantal weer, dan verdwijnt de melding vanzelf. Is het na een dag nog steeds zo laag, dan geldt het als echt: deze melding verdwijnt en een tweede melding noemt de entiteiten waarvan de regels de oudere geschiedenis op zijn vroegst een dag later inkorten (bij de volgende run). Herstel een ontbrekend of kapot dashboard dus binnen een dag. Heb je bewust dashboards verwijderd, dan hoef je niets te doen."
     },
     "rule_notice": {
       "title": "Een regel gaat geschiedenis inkorten die hij eerder niet bereikte",

@@ -65,7 +65,7 @@ export const pl = {
   cl_lock_damaged: "Zablokowane do naprawy bazy danych.",
   cl_lock_emergency: "Zablokowane: za mało miejsca na kopię przed usunięciem.",
   cl_more_title: "Zobacz każdą część",
-  cl_usage_unknown: "Nie da się teraz w pełni odczytać, gdzie encje są używane (panel się nie ładuje albo nagle używanych jest znacznie mniej encji). Dopóki to nie wróci, Storage Manager nie proponuje tu niczego, co może być jeszcze używane, np. statystyk czy martwych encji, a reguły czekają.",
+  cl_usage_unknown: "Nie da się teraz w pełni odczytać, gdzie encje są używane (panel się nie ładuje albo nagle używanych jest znacznie mniej encji). Dopóki to się nie zmieni, Storage Manager nie proponuje tu niczego, co może być jeszcze używane, np. statystyk czy martwych encji, a reguły dla urządzeń i integracji czekają. W zakładce Reguły widać, których encji to dotyczy.",
   cl_sum_title: "Wybrane",
   cl_sum_good: "Z dysku, na stałe",
   cl_sum_back: "Z bazy danych, do przywrócenia",
