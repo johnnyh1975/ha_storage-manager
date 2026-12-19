@@ -37,7 +37,7 @@ const READS = new Set([
   "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
   "switched_off", "undo_preview", "unused_statistics", "writers", "write_heatmap",
-  "statistic_successors", "history",
+  "statistic_successors", "history", "gui_recorder_preview",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
 // after a lost answer: up to ten minutes to get back (a slow start), half
@@ -915,8 +915,72 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
   }
 
   async _importGuiRecorder() {
+    // first a look at each exclusion: what speaks against taking it over
+    let preview;
+    // reading where each entity is used can take a moment on a big setup
+    this._working = "gui_preview";
     try {
-      const res = await this._ws("import_gui_recorder");
+      preview = await this._ws("gui_recorder_preview");
+    } catch (err) {
+      this._showToast(this._errorText(err));
+      return;
+    } finally {
+      this._working = undefined;
+    }
+    const items = preview.items || [];
+    const chosen = new Set(items.filter((i) => i.group === "take" || i.group === "unknown").map((i) => i.entity_id));
+    const t = (k, v) => this.t(k, v);
+    const name = (id) => this.hass?.states?.[id]?.attributes?.friendly_name || id;
+    // ticking a box changes the dialog in place: replacing it would move the focus to the top
+    // nothing left to choose (all gone or excluded already): one button hides the notice
+    const choosable = items.some((i) => ["record", "take", "unknown"].includes(i.group));
+    const count = () => {
+      d.confirm = choosable
+        ? t("gui_import_chosen", { n: number(chosen.size, this.lang) })
+        : t("gui_import_nothing");
+      d.disabled = choosable && !chosen.size;
+      this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
+    };
+    const d = {
+      title: t("gui_preview_title"),
+      body: () => html`<p>${t("gui_preview_intro")}</p>
+        ${["record", "take", "unknown"].map((group) => {
+          const rows = items.filter((i) => i.group === group);
+          if (!rows.length) return nothing;
+          return html`<div role="group" aria-labelledby=${`gui-${group}`}>
+            <h3 class="sub" id=${`gui-${group}`}>${t(`gui_group_${group}`, { n: number(rows.length, this.lang) })}</h3>
+            ${group === "record" ? html`<p class="muted small" style="margin-top:0">${t("gui_record_hint")}</p>` : nothing}
+            ${group === "unknown" ? html`<p class="muted small" style="margin-top:0">${t("gui_unknown_hint")}</p>` : nothing}
+            <ul class="dead-list gui-list">${rows.map(
+              (i) => html`<li><label class="check-line"><input type="checkbox" .checked=${chosen.has(i.entity_id)}
+                @change=${(e) => {
+                  (e.target.checked ? chosen.add : chosen.delete).call(chosen, i.entity_id);
+                  count();
+                }} />
+                <span>${name(i.entity_id)}<br /><span class="muted small">${i.entity_id}</span>${i.reasons?.length
+                  ? html`<br /><span class="small">${i.reasons.map((r) => t(`gui_reason_${r}`)).join(" · ")}</span>`
+                  : nothing}</span></label></li>`
+            )}</ul></div>`;
+        })}
+        ${["gone", "already"].map((group) => {
+          const n = items.filter((i) => i.group === group).length;
+          return n ? html`<p class="muted small">${t(`gui_group_${group}`, { n: number(n, this.lang) })}</p>` : nothing;
+        })}
+        <p class="sr-only" aria-live="polite">${choosable ? d.confirm : ""}</p>`,
+      action: () => this._runGuiImport([...chosen]),
+    };
+    count();
+    this._dialog = d;
+  }
+
+  async _runGuiImport(entityIds) {
+    try {
+      const res = await this._ws("import_gui_recorder", { entity_ids: entityIds });
+      // the notice only hidden: nothing to say
+      if (!entityIds.length) {
+        await this._loadOverview();
+        return;
+      }
       // what is left to do keeps the history safe: a message that stays
       this._dialog = {
         title: this.t("gui_recorder_title"),

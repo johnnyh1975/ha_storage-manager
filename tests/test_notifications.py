@@ -27,7 +27,12 @@ async def _problems(
     days: Any = None,
     unknown: tuple[str, ...] = (),
 ) -> None:
-    """New data with these problems; the listener announces them in the background."""
+    """New data with these problems; the listener announces them in the background.
+
+    The background work of the start (analysis, refresh) is done first: it would
+    replace these data with the machine's own (AGENTS rule 15).
+    """
+    await hass.async_block_till_done(wait_background_tasks=True)
     data = dict(coordinator.data)
     data["problems"] = list(problems)
     data["problems_unknown"] = list(unknown)

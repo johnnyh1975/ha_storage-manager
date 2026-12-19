@@ -50,6 +50,19 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture(autouse=True)
+def _a_roomy_disk():
+    """The machine's own disk does not decide a test: plenty of free space.
+
+    A build machine with little free space would otherwise raise "disk almost
+    full" on its own (and send notifications the tests do not expect). Tests
+    about the disk patch disk.local_disk_usage themselves, inside this one.
+    """
+    roomy = {"total": 500 * 1024**3, "used": 200 * 1024**3, "free": 300 * 1024**3}
+    with patch("custom_components.storage_manager.disk.local_disk_usage", return_value=roomy):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _orphans_without_a_quiet_day(request: pytest.FixtureRequest):
     """The tests record an entity and remove it within seconds.
 
