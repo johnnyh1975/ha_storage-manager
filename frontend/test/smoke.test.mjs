@@ -3090,7 +3090,7 @@ describe("2.0: GUI Recorder's exclusions are checked before the import", () => {
       assert.match(await dialog.textContent(), /Nothing is deleted/);
       assert.match(await dialog.textContent(), /Better recorded again: 1/);
       assert.match(await dialog.textContent(), /the Energy dashboard needs it/);
-      assert.match(await dialog.textContent(), /Entities that no longer exist \(not taken over\): 1/);
+      assert.match(await dialog.textContent(), /Entities that no longer exist \(not imported\): 1/);
       const box = (id) => dialog.locator("label.check-line", { hasText: id }).locator("input");
       assert.equal(await box("sensor.energy_total").isChecked(), false, "not ticked: it is needed");
       const named = await dialog.locator('div[role="group"]').evaluateAll((uls) => uls.map((u) => u.getRootNode().getElementById(u.getAttribute("aria-labelledby"))?.textContent));
@@ -3144,6 +3144,170 @@ describe("2.0: GUI Recorder's exclusions are checked before the import", () => {
       assert.deepEqual(again, [["sensor.noise"], []]);
       // only hidden: no "0 imported" message
       assert.equal(await panel.locator(".dialog").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager", () => {
+  test("DB Storage Manager's rules are judged; the ticked ones go through the usual apply preview", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(async () => {
+        const f = window.__fixtures;
+        f.overview.db_storage_manager = true;
+        f.overview.db_storage_imported = false;
+        f.db_storage_preview = {
+          keep_days: 10,
+          statistics: { stats_months: 12, energy_months: null, own: false },
+          items: [
+            { entity_id: "sensor.chart", days: 3, tier: "3", group: "keep", reasons: ["history"] },
+            { entity_id: "sensor.weather_forecast_blob", days: 2, tier: "3", group: "take", reasons: [] },
+            { entity_id: "sensor.month", days: 30, tier: null, group: "longer", reasons: [] },
+          ],
+        };
+        f.import_db_storage = { retention: { "sensor.weather_forecast_blob": "3" }, imported: 1, statistics: false };
+        f.migration_seen = { ok: true };
+        return document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      await tab(page, panel, "database");
+      await panel.locator(".banner", { hasText: "DB Storage Manager is installed" }).locator("button").click();
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      const text = await dialog.textContent();
+      assert.match(text, /rounds each rule up to its next tier/);
+      assert.match(text, /days: 2 → 3 days/);
+      assert.match(text, /a card shows more days/);
+      assert.match(text, /all statistics \(months: 12\), energy statistics \(no limit\)/);
+      assert.match(text, /Longer than 7 days or no shorter than the standard \(not imported\): 1/);
+      const box = (what) => dialog.locator("label.check-line", { hasText: what }).locator("input");
+      assert.equal(await box("sensor.chart").isChecked(), false, "it reads longer: not ticked");
+      assert.equal(await box("sensor.weather_forecast_blob").isChecked(), true);
+      const confirm = dialog.locator(".actions .btn.primary");
+      assert.equal((await confirm.textContent()).trim(), "Import (2)", "one rule and the statistics limits");
+      await page.addScriptTag({ content: AXE });
+      const found = await page.evaluate(async () => {
+        const el = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".dialog");
+        const result = await window.axe.run(el, { resultTypes: ["violations"], rules: { "color-contrast": { enabled: false } } });
+        return result.violations.map((v) => `${v.id}: ${v.nodes.length}`);
+      });
+      assert.deepEqual(found, [], "axe on the preview");
+      await box("Import the limits").uncheck();
+      assert.equal((await confirm.textContent()).trim(), "Import (1)");
+      await confirm.click();
+      // the tier is not set by the import: the usual preview of what goes, with backup and Undo
+      const apply = panel.locator(".dialog", { hasText: "Apply 1 change" });
+      await apply.waitFor();
+      const calls = (what) => page.evaluate((w) => window.__calls.filter((c) => c.type === `storage_manager/${w}`), what);
+      const sent = await calls("import_db_storage");
+      assert.deepEqual(sent.map((c) => [c.entity_ids, c.statistics]), [[["sensor.weather_forecast_blob"], false]]);
+      assert.deepEqual((await calls("apply_preview")).map((c) => c.retention), [{ "sensor.weather_forecast_blob": "3" }]);
+      assert.deepEqual(await calls("migration_seen"), [], "the notice stays until the tiers are applied");
+      await apply.locator(".actions .btn.primary").click();
+      await panel.locator(".dialog", { hasText: "DB Storage Manager imported" }).waitFor();
+      const applied = await calls("apply");
+      assert.equal(applied.length, 1);
+      assert.equal(applied[0].purge_now, true);
+      assert.deepEqual(applied[0].retention, { "sensor.weather_forecast_blob": "3" });
+      assert.deepEqual((await calls("migration_seen")).map((c) => c.source), ["db_storage_manager"]);
+      const busy = await page.evaluate(() => document.querySelector("storage-manager-panel")._busyText("db_storage_preview"));
+      assert.equal(busy, "Checking DB Storage Manager's rules");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("DB Storage Manager: a stopped apply keeps the draft, and another apply does not finish the switch-over", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(async () => {
+        const f = window.__fixtures;
+        f.overview.db_storage_manager = true;
+        f.overview.db_storage_imported = false;
+        f.db_storage_preview = {
+          keep_days: 10,
+          statistics: { stats_months: null, energy_months: null, own: false },
+          items: [
+            { entity_id: "sensor.weather_forecast_blob", days: 2, tier: "3", group: "take", reasons: [] },
+            // not in the entity list (disabled, no state): it still gets its tier
+            { entity_id: "sensor.not_listed", days: 1, tier: "1", group: "take", reasons: [] },
+          ],
+        };
+        f.import_db_storage = { retention: { "sensor.weather_forecast_blob": "3", "sensor.not_listed": "1" }, imported: 2, statistics: false };
+        f.migration_seen = { ok: true };
+        window.__answers.apply = { ...window.__answers.apply, blocked: { reason: "corrupt", detail: "" } };
+        return document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      await tab(page, panel, "database");
+      await panel.locator(".banner", { hasText: "DB Storage Manager is installed" }).locator("button").click();
+      await panel.locator(".dialog .actions .btn.primary").click();
+      const preview = panel.locator(".dialog", { hasText: "Apply 2 changes" });
+      await preview.waitFor();
+      await preview.locator(".actions .btn.primary").click();
+      await page.waitForFunction(() => window.__calls.some((c) => c.type === "storage_manager/apply"));
+      await page.waitForFunction(() => document.querySelector("storage-manager-panel")._working == null);
+      const calls = (what) => page.evaluate((w) => window.__calls.filter((c) => c.type === `storage_manager/${w}`), what);
+      assert.deepEqual((await calls("apply"))[0].retention, { "sensor.weather_forecast_blob": "3", "sensor.not_listed": "1" });
+      const state = () => page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        return { draft: [...p._draft.keys()].sort(), pending: !!p._afterApply };
+      });
+      assert.deepEqual(await state(), { draft: ["sensor.not_listed", "sensor.weather_forecast_blob"], pending: true }, "nothing changed: the draft stays");
+      const toast = await page.evaluate(() => document.querySelector("storage-manager-panel")._toast);
+      assert.match(String(toast), /Nothing was changed/);
+      // an apply without the imported tiers does not finish the switch-over
+      await page.evaluate(async () => {
+        window.__answers.apply = { ...window.__answers.apply, blocked: null };
+        const p = document.querySelector("storage-manager-panel");
+        p._dialog = null;
+        await p._sendApply({ retention: { "sensor.plug_uptime": "7" }, excluded: {}, purge_now: true, expect: [] });
+      });
+      assert.deepEqual(await calls("migration_seen"), []);
+      assert.deepEqual(await state(), { draft: [], pending: false });
+      assert.equal(await panel.locator(".dialog", { hasText: "DB Storage Manager imported" }).count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("RS DB Hygiene Manager: a warning before removing it, until it was read", async () => {
+    const { page, panel, errors, close } = await open("de", "desktop");
+    try {
+      await page.evaluate(async () => {
+        const f = window.__fixtures;
+        f.overview.rs_db_hygiene = true;
+        f.overview.rs_db_hygiene_seen = false;
+        f.overview.data.recorder.effective_settings = { ...f.overview.data.recorder.effective_settings, purge_keep_days: 3650, auto_purge: false };
+        f.migration_seen = { ok: true };
+        return document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      await tab(page, panel, "database");
+      const banner = panel.locator(".banner", { hasText: "RS DB Hygiene Manager ist installiert" });
+      await banner.waitFor();
+      const text = await banner.textContent();
+      assert.match(text, /löscht in der Nacht danach allen älteren Verlauf, ohne Backup \(Langzeitstatistiken bleiben\)/);
+      assert.match(text, /Am sichersten lässt du beide Zeilen stehen/);
+      assert.match(text, /Aufbewahrung, Tage: 3\.650; nächtliches Aufräumen aus/);
+      await page.addScriptTag({ content: AXE });
+      const found = await page.evaluate(async () => {
+        const el = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".rs-banner");
+        const result = await window.axe.run(el, { resultTypes: ["violations"] });
+        return result.violations.map((v) => `${v.id}: ${v.nodes.length}`);
+      });
+      assert.deepEqual(found, [], "axe on the warning, contrast included");
+      // the button leads to the recorder settings on the Rules page, opened
+      await banner.locator("button", { hasText: "Zu den Recorder-Einstellungen" }).click();
+      await panel.locator("#sec-settings").waitFor();
+      assert.equal(await page.evaluate(() => document.querySelector("storage-manager-panel")._tab), "rules");
+      assert.equal(await panel.locator("#sec-settings-body").count(), 1, "the section is open");
+      await tab(page, panel, "database");
+      await banner.locator("button", { hasText: "Verstanden" }).click();
+      const sent = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/migration_seen"));
+      assert.deepEqual(sent.map((c) => c.source), ["rs_db_hygiene"]);
       assert.deepEqual(errors, []);
     } finally {
       await close();

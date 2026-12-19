@@ -59,6 +59,7 @@ from .const import (
     SCHEMA_MAX_AGE,
     SIGNAL_UPDATED,
 )
+from .db_storage_import import DbStorageImport
 from .dead import DeadEntities
 from .emergency import Emergency
 from .entity_list import EntityList
@@ -97,6 +98,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.dead = DeadEntities(self)
         self.statistics_age = StatisticsAge(self)
         self.recorder_settings = RecorderSettings(self)
+        self.db_storage_import = DbStorageImport(self)
         self.renames = Renames(self)
         self.thinning = BackupThinning(self)
         self.group_rules = GroupRules(self)
@@ -1011,6 +1013,20 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_import_gui_recorder(self, entity_ids: list[str]) -> dict[str, Any]:
         """Take the chosen ones of GUI Recorder's exclusions over."""
         return await self.recorder_settings.async_import_gui_recorder(entity_ids)
+
+    async def async_db_storage_preview(self) -> dict[str, Any]:
+        """DB Storage Manager's rules, each judged before the import."""
+        return await self.db_storage_import.async_preview()
+
+    async def async_import_db_storage(
+        self, entity_ids: list[str], statistics: bool
+    ) -> dict[str, Any]:
+        """Take the chosen ones of DB Storage Manager's rules over."""
+        return await self.db_storage_import.async_import(entity_ids, statistics)
+
+    def mark_migration_seen(self, source: str) -> None:
+        """A switch-over notice was read (it does not show again)."""
+        self.recorder_settings.mark_migration_seen(source)
 
     # ---- what CleanupService and UndoService use ---------------------------
 

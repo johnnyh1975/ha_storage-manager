@@ -45,11 +45,15 @@
   ],
   "overview": [
     "data",
+    "db_storage_imported",
+    "db_storage_manager",
     "gui_recorder",
     "gui_recorder_imported",
     "history",
     "options",
     "recommendations",
+    "rs_db_hygiene",
+    "rs_db_hygiene_seen",
     "undo_available"
   ],
   "websocket": {
@@ -103,6 +107,9 @@
       "skip_backup": "optional",
       "statistic_ids": "optional",
       "targets": "required"
+    },
+    "storage_manager/db_storage_preview": {
+      "request_id": "optional"
     },
     "storage_manager/dead_entities": {
       "request_id": "optional"
@@ -168,6 +175,11 @@
     "storage_manager/history": {
       "request_id": "optional"
     },
+    "storage_manager/import_db_storage": {
+      "entity_ids": "required",
+      "request_id": "optional",
+      "statistics": "required"
+    },
     "storage_manager/import_gui_recorder": {
       "entity_ids": "required",
       "request_id": "optional"
@@ -190,6 +202,10 @@
       "entity_id": "required",
       "language": "optional",
       "request_id": "optional"
+    },
+    "storage_manager/migration_seen": {
+      "request_id": "optional",
+      "source": "required"
     },
     "storage_manager/move_statistic": {
       "dry_run": "optional",

@@ -7,6 +7,7 @@ from fnmatch import fnmatch
 import logging
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.core import valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.helpers.storage import Store
@@ -173,8 +174,12 @@ class RecorderSettings:
 
     async def _gui_recorder_excluded(self) -> list[str]:
         store: Store[dict[str, Any]] = Store(self._c.hass, 1, GUI_RECORDER_STORE)
-        stored = await store.async_load() or {}
-        return sorted({str(e) for e in stored.get("excluded_entities") or []})
+        stored = await store.async_load()
+        found = stored.get("excluded_entities") if isinstance(stored, dict) else None
+        # a foreign file: only a list of entity ids counts, never the letters of a string
+        if not isinstance(found, list):
+            return []
+        return sorted({e for e in found if isinstance(e, str) and valid_entity_id(e)})
 
     async def async_gui_recorder_preview(self) -> dict[str, Any]:
         """GUI Recorder's exclusions, each judged before the import.
@@ -241,3 +246,10 @@ class RecorderSettings:
             data.migrated_from.append("gui_recorder")
             self._c.store.schedule_save()
         return {"imported": len(chosen), **result}
+
+    def mark_migration_seen(self, source: str) -> None:
+        """A switch-over notice was read: it does not show again."""
+        data = self._c.store.data
+        if source not in data.migrated_from:
+            data.migrated_from.append(source)
+            self._c.store.schedule_save()
