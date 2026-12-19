@@ -15,9 +15,9 @@ const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
-export const FOLDS = ["health", "dead", "switched_off", "unused", "events"];
+export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings"];
 // sections and the area they live in since 2.0 (the rest is in Database)
-export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", inbox: "rules" };
+export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", inbox: "rules", settings: "rules" };
 const FOLD_KEY = "storage_manager.folds";
 
 /** Whether a row of the entity list has a status of the status filter. */

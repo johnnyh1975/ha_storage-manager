@@ -1031,11 +1031,11 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
             )}</ul></div>`;
         })}
         ${hasStats
-          ? html`<h3 class="sub">${t("dbs_stats_title")}</h3>
+          ? html`<div role="group" aria-labelledby="dbs-stats"><h3 class="sub" id="dbs-stats">${t("dbs_stats_title")}</h3>
             <label class="check-line"><input type="checkbox" .checked=${stats}
               @change=${(e) => { stats = e.target.checked; count(); }} />
               <span>${t("dbs_stats_line", { stats: months(st.stats_months), energy: months(st.energy_months) })}<br />
-              <span class="muted small">${t("dbs_stats_hint")}</span></span></label>`
+              <span class="muted small">${t("dbs_stats_hint")}</span></span></label></div>`
           : st.own
             ? html`<p class="muted small">${t("dbs_stats_own")}</p>`
             : nothing}

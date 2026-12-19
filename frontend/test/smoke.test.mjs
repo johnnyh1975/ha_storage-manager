@@ -3090,7 +3090,7 @@ describe("2.0: GUI Recorder's exclusions are checked before the import", () => {
       assert.match(await dialog.textContent(), /Nothing is deleted/);
       assert.match(await dialog.textContent(), /Better recorded again: 1/);
       assert.match(await dialog.textContent(), /the Energy dashboard needs it/);
-      assert.match(await dialog.textContent(), /Entities that no longer exist \(not taken over\): 1/);
+      assert.match(await dialog.textContent(), /Entities that no longer exist \(not imported\): 1/);
       const box = (id) => dialog.locator("label.check-line", { hasText: id }).locator("input");
       assert.equal(await box("sensor.energy_total").isChecked(), false, "not ticked: it is needed");
       const named = await dialog.locator('div[role="group"]').evaluateAll((uls) => uls.map((u) => u.getRootNode().getElementById(u.getAttribute("aria-labelledby"))?.textContent));
@@ -3222,7 +3222,8 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       const banner = panel.locator(".banner", { hasText: "RS DB Hygiene Manager ist installiert" });
       await banner.waitFor();
       const text = await banner.textContent();
-      assert.match(text, /löscht in der nächsten Nacht allen älteren Verlauf, ohne Backup/);
+      assert.match(text, /löscht in der Nacht danach allen älteren Verlauf, ohne Backup \(Langzeitstatistiken bleiben\)/);
+      assert.match(text, /Am sichersten lässt du beide Zeilen stehen/);
       assert.match(text, /Aufbewahrung, Tage: 3\.650; nächtliches Aufräumen aus/);
       await page.addScriptTag({ content: AXE });
       const found = await page.evaluate(async () => {
@@ -3231,6 +3232,12 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
         return result.violations.map((v) => `${v.id}: ${v.nodes.length}`);
       });
       assert.deepEqual(found, [], "axe on the warning, contrast included");
+      // the button leads to the recorder settings on the Rules page, opened
+      await banner.locator("button", { hasText: "Zu den Recorder-Einstellungen" }).click();
+      await panel.locator("#sec-settings").waitFor();
+      assert.equal(await page.evaluate(() => document.querySelector("storage-manager-panel")._tab), "rules");
+      assert.equal(await panel.locator("#sec-settings-body").count(), 1, "the section is open");
+      await tab(page, panel, "database");
       await banner.locator("button", { hasText: "Verstanden" }).click();
       const sent = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/migration_seen"));
       assert.deepEqual(sent.map((c) => c.source), ["rs_db_hygiene"]);

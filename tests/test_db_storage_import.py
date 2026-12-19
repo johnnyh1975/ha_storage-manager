@@ -188,3 +188,20 @@ async def test_the_rs_db_hygiene_notice_shows_until_it_was_read(
     # only known sources
     msg = await _ws(client, {"type": f"{DOMAIN}/migration_seen", "source": "other"})
     assert not msg["success"]
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_imported_limits_wait_for_their_confirmation(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """Limits applied once and switched off later: the imported ones are not active by that."""
+    entry = await _setup(hass, hass_storage)
+    coordinator = entry.runtime_data
+    data = coordinator.store.data
+    data.stats_limits_applied = [6, 6]
+    coordinator.set_statistics_retention(None, None)
+    assert coordinator.statistics_retention()["active"] is False
+    result = await coordinator.async_import_db_storage([], statistics=True)
+    assert result["statistics"] is True
+    assert (data.stats_keep_months, data.energy_stats_keep_months) == (12, 24)
+    assert coordinator.statistics_retention()["active"] is False

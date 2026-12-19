@@ -156,9 +156,12 @@ class DbStorageImport:
             and not stats["own"]
             and any(stats[k] is not None for k in ("stats_months", "energy_months"))
         )
+        data = self._c.store.data
         if limits:
             self._c.set_statistics_retention(stats["stats_months"], stats["energy_months"])
-        data = self._c.store.data
+            # limits applied once and switched off later would count as confirmed
+            # again: imported ones wait for their own confirmation
+            data.stats_limits_applied = None
         if SOURCE not in data.migrated_from:
             data.migrated_from.append(SOURCE)
         self._c.store.schedule_save()
