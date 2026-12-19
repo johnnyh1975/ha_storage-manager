@@ -1,9 +1,16 @@
 # Changelog
 
-## Unreleased
+## 2.0.0b4 – 2026-12-19 (public beta)
 
 ### New
 - **GUI Recorder's exclusions are checked before the import.** *Import* first shows each exclusion in a group: nothing speaks against it (ticked); better recorded again, because the Energy dashboard, a statistics card, a card's history, a history helper or a card of an unknown kind needs it (unticked, with the reason; what is known to need it counts also while a dashboard cannot be read); use not readable right now (ticked, as GUI Recorder had it, no recommendation); no longer existing or already excluded (left out). Only the ticked ones are imported; nothing is deleted. With nothing left to choose, the dialog only hides the notice. The idea comes from the community forum.
+
+### Fixed
+- The busy line never shows an internal name: a step without a text of its own reads "a change".
+
+### Maintenance
+- Tests no longer depend on the free space of the machine they run on, and the notification tests wait for the start's background work.
+- Dependency updates: CodeQL 4.39.6 (init and analyze together), ruff 0.17.7, playwright 1.66.0, types-pyyaml, home-assistant-frontend.
 
 ## 2.0.0b3 – 2026-12-18 (public beta)
 
