@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0b5 – 2026-12-19 (public beta)
 
 ### New
 - **DB Storage Manager's rules can be imported, each checked first.** Each rule is rounded up to the next tier (1, 3 or 7 days), so never less stays than before. A rule longer than 7 days or no shorter than the standard, an entity with a setting of its own and one that no longer exists are left out; a rule whose tier would cut history a card or a history helper still reads is left unticked, with the reason; with the use not readable, rules stay ticked without a recommendation. The limits for long-term statistics can be imported too (rounded up, applied only once confirmed under Rules). The chosen tiers go through the usual preview of what would be deleted, with backup and Undo, before they apply.
