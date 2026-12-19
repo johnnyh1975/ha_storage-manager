@@ -894,7 +894,7 @@ export const it = {
   continue_without_backup: "Elimina senza backup",
   ok: "OK",
   backup_used: "Backup di sicurezza: {name}.",
-  applied_purge_waits: "Impostazioni salvate. La pulizia immediata è stata fermata; la conservazione notturna le applicherà più tardi.",
+  applied_purge_waits: "Non è stato cambiato nulla: il controllo di sicurezza si è fermato. Le tue modifiche attendono ancora di essere applicate.",
   integrity_ok: "Verifica dell'integrità riuscita.",
   integrity_corrupt: "La verifica dell'integrità ha trovato danni.",
   integrity_timeout: "La verifica dell'integrità ha richiesto troppo tempo ed è stata fermata.",

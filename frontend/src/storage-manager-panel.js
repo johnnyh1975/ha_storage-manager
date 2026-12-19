@@ -1076,13 +1076,17 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     if (!this._entities) await this._loadEntities();
     const draft = new Map(this._draft);
     for (const [entityId, tier] of tiers) {
-      const row = this._rowById(entityId);
-      if (row) draft.set(entityId, { value: tier, row });
+      // an entity the list does not show (disabled, no state) still gets its tier
+      const row = this._rowById(entityId) || { entity_id: entityId, name: entityId, tier: "default", excluded: false };
+      draft.set(entityId, { value: tier, row });
     }
     this._draft = draft;
-    this._afterApply = async () => {
-      await this._ws("migration_seen", { source: "db_storage_manager" });
-      done();
+    this._afterApply = {
+      tiers: Object.fromEntries(tiers),
+      run: async () => {
+        await this._ws("migration_seen", { source: "db_storage_manager" });
+        done();
+      },
     };
     await this._applyDraft();
   }
@@ -1196,18 +1200,21 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     this._working = "apply";
     try {
       const res = await this._ws("apply", payload);
-      this._draft = new Map();
-      this._selected = new Set();
-      // a switch-over waiting for this apply (DB Storage Manager's rules)
-      let after = this._afterApply;
-      this._afterApply = undefined;
+      let after;
       if (res.blocked) {
-        // nothing changed: the switch-over waits for the retry without backup
-        this._afterApply = after;
-        after = undefined;
+        // the safety chain stopped: nothing was changed, so the draft (and a
+        // switch-over waiting for it) stays for another try
         this._showToast(this.t("applied_purge_waits"));
         this._handleBlocked(res.blocked, () => this._sendApply({ ...payload, skip_backup: true }));
       } else {
+        this._draft = new Map();
+        this._selected = new Set();
+        // a switch-over waiting for this apply (DB Storage Manager's rules):
+        // done only when the applied changes hold all of its tiers
+        const pending = this._afterApply;
+        this._afterApply = undefined;
+        const applied = payload.retention || {};
+        if (pending && Object.entries(pending.tiers).every(([id, tier]) => applied[id] === tier)) after = pending.run;
         const parts = [this.t("applied")];
         if (res.backup) parts.push(this.t("backup_used", { name: res.backup.name }));
         // the recorder's purge outlasted the wait: it goes on by itself, the sizes follow later

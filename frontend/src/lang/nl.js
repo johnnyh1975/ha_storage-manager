@@ -894,7 +894,7 @@ export const nl = {
   continue_without_backup: "Verwijderen zonder back-up",
   ok: "OK",
   backup_used: "Veiligheidsback-up: {name}.",
-  applied_purge_waits: "Instellingen opgeslagen. De directe opschoning is gestopt; de nachtelijke bewaartermijn past ze later toe.",
+  applied_purge_waits: "Er is niets gewijzigd: de veiligheidscontrole is gestopt. Je wijzigingen wachten nog om te worden toegepast.",
   integrity_ok: "Integriteitscontrole geslaagd.",
   integrity_corrupt: "De integriteitscontrole heeft schade gevonden.",
   integrity_timeout: "De integriteitscontrole duurde te lang en is gestopt.",

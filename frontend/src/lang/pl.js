@@ -896,7 +896,7 @@ export const pl = {
   continue_without_backup: "Usuń bez kopii zapasowej",
   ok: "OK",
   backup_used: "Kopia bezpieczeństwa: {name}.",
-  applied_purge_waits: "Ustawienia zapisane. Natychmiastowe czyszczenie zostało zatrzymane; nocne przechowywanie zastosuje je później.",
+  applied_purge_waits: "Nic nie zmieniono: kontrola bezpieczeństwa się zatrzymała. Twoje zmiany nadal czekają na zastosowanie.",
   integrity_ok: "Sprawdzenie integralności zakończone powodzeniem.",
   integrity_corrupt: "Sprawdzenie integralności wykryło uszkodzenia.",
   integrity_timeout: "Sprawdzenie integralności trwało zbyt długo i zostało zatrzymane.",

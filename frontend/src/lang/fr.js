@@ -894,7 +894,7 @@ export const fr = {
   continue_without_backup: "Supprimer sans sauvegarde",
   ok: "OK",
   backup_used: "Sauvegarde de sécurité : {name}.",
-  applied_purge_waits: "Réglages enregistrés. La suppression immédiate a été arrêtée ; la conservation nocturne les appliquera plus tard.",
+  applied_purge_waits: "Rien n'a été modifié : la vérification de sécurité s'est arrêtée. Vos modifications attendent toujours d'être appliquées.",
   integrity_ok: "Vérification d'intégrité réussie.",
   integrity_corrupt: "La vérification d'intégrité a détecté des dommages.",
   integrity_timeout: "La vérification d'intégrité a pris trop de temps et a été arrêtée.",

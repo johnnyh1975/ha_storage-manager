@@ -3220,6 +3220,60 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
     }
   });
 
+  test("DB Storage Manager: a stopped apply keeps the draft, and another apply does not finish the switch-over", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(async () => {
+        const f = window.__fixtures;
+        f.overview.db_storage_manager = true;
+        f.overview.db_storage_imported = false;
+        f.db_storage_preview = {
+          keep_days: 10,
+          statistics: { stats_months: null, energy_months: null, own: false },
+          items: [
+            { entity_id: "sensor.weather_forecast_blob", days: 2, tier: "3", group: "take", reasons: [] },
+            // not in the entity list (disabled, no state): it still gets its tier
+            { entity_id: "sensor.not_listed", days: 1, tier: "1", group: "take", reasons: [] },
+          ],
+        };
+        f.import_db_storage = { retention: { "sensor.weather_forecast_blob": "3", "sensor.not_listed": "1" }, imported: 2, statistics: false };
+        f.migration_seen = { ok: true };
+        window.__answers.apply = { ...window.__answers.apply, blocked: { reason: "corrupt", detail: "" } };
+        return document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      await tab(page, panel, "database");
+      await panel.locator(".banner", { hasText: "DB Storage Manager is installed" }).locator("button").click();
+      await panel.locator(".dialog .actions .btn.primary").click();
+      const preview = panel.locator(".dialog", { hasText: "Apply 2 changes" });
+      await preview.waitFor();
+      await preview.locator(".actions .btn.primary").click();
+      await page.waitForFunction(() => window.__calls.some((c) => c.type === "storage_manager/apply"));
+      await page.waitForFunction(() => document.querySelector("storage-manager-panel")._working == null);
+      const calls = (what) => page.evaluate((w) => window.__calls.filter((c) => c.type === `storage_manager/${w}`), what);
+      assert.deepEqual((await calls("apply"))[0].retention, { "sensor.weather_forecast_blob": "3", "sensor.not_listed": "1" });
+      const state = () => page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        return { draft: [...p._draft.keys()].sort(), pending: !!p._afterApply };
+      });
+      assert.deepEqual(await state(), { draft: ["sensor.not_listed", "sensor.weather_forecast_blob"], pending: true }, "nothing changed: the draft stays");
+      const toast = await page.evaluate(() => document.querySelector("storage-manager-panel")._toast);
+      assert.match(String(toast), /Nothing was changed/);
+      // an apply without the imported tiers does not finish the switch-over
+      await page.evaluate(async () => {
+        window.__answers.apply = { ...window.__answers.apply, blocked: null };
+        const p = document.querySelector("storage-manager-panel");
+        p._dialog = null;
+        await p._sendApply({ retention: { "sensor.plug_uptime": "7" }, excluded: {}, purge_now: true, expect: [] });
+      });
+      assert.deepEqual(await calls("migration_seen"), []);
+      assert.deepEqual(await state(), { draft: [], pending: false });
+      assert.equal(await panel.locator(".dialog", { hasText: "DB Storage Manager imported" }).count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("RS DB Hygiene Manager: a warning before removing it, until it was read", async () => {
     const { page, panel, errors, close } = await open("de", "desktop");
     try {

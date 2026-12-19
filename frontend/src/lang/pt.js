@@ -895,7 +895,7 @@ export const pt = {
   continue_without_backup: "Eliminar sem cópia de segurança",
   ok: "OK",
   backup_used: "Cópia de proteção: {name}.",
-  applied_purge_waits: "Definições guardadas. A limpeza imediata foi parada; a retenção noturna aplica-as mais tarde.",
+  applied_purge_waits: "Nada foi alterado: a verificação de segurança parou. As suas alterações continuam à espera de serem aplicadas.",
   integrity_ok: "Verificação de integridade bem-sucedida.",
   integrity_corrupt: "A verificação de integridade encontrou danos.",
   integrity_timeout: "A verificação de integridade demorou demasiado e foi parada.",

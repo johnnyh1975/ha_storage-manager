@@ -894,7 +894,7 @@ export const es = {
   continue_without_backup: "Eliminar sin copia de seguridad",
   ok: "Aceptar",
   backup_used: "Copia de seguridad previa: {name}.",
-  applied_purge_waits: "Ajustes guardados. El borrado inmediato se detuvo; la conservación nocturna los aplicará más tarde.",
+  applied_purge_waits: "No se ha cambiado nada: la comprobación de seguridad se detuvo. Sus cambios siguen esperando a aplicarse.",
   integrity_ok: "Comprobación de integridad correcta.",
   integrity_corrupt: "La comprobación de integridad encontró daños.",
   integrity_timeout: "La comprobación de integridad tardó demasiado y se detuvo.",

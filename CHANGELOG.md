@@ -8,6 +8,7 @@
 
 ### Fixed
 - On the warm warning colour, plain buttons keep the card's background, so their text has enough contrast.
+- When the safety check stops an apply, the panel no longer says the settings were saved: nothing was changed, and the changes stay in the draft for another try.
 - GUI Recorder's file is read with care: only a list of entity ids counts, a single string is no longer split into letters.
 
 ## 2.0.0b4 – 2026-12-19 (public beta)
