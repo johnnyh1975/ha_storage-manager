@@ -241,3 +241,10 @@ class RecorderSettings:
             data.migrated_from.append("gui_recorder")
             self._c.store.schedule_save()
         return {"imported": len(chosen), **result}
+
+    def mark_migration_seen(self, source: str) -> None:
+        """A switch-over notice was read: it does not show again."""
+        data = self._c.store.data
+        if source not in data.migrated_from:
+            data.migrated_from.append(source)
+            self._c.store.schedule_save()

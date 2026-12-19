@@ -176,6 +176,11 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
         "options": c.options,
         "gui_recorder": bool(hass.config_entries.async_entries("gui_recorder")),
         "gui_recorder_imported": "gui_recorder" in c.store.data.migrated_from,
+        # switching over from other integrations (a notice or an import, once)
+        "db_storage_manager": c.db_storage_import.installed(),
+        "db_storage_imported": "db_storage_manager" in c.store.data.migrated_from,
+        "rs_db_hygiene": bool(hass.config_entries.async_entries("rs_db_hygiene")),
+        "rs_db_hygiene_seen": "rs_db_hygiene" in c.store.data.migrated_from,
     }
 
 
@@ -445,6 +450,19 @@ async def _gui_recorder_preview(hass: HomeAssistant, c: StorageCoordinator, msg:
 
 async def _import_gui_recorder(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_import_gui_recorder(msg["entity_ids"])
+
+
+async def _db_storage_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_db_storage_preview()
+
+
+async def _import_db_storage(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_import_db_storage(msg["entity_ids"], msg["statistics"])
+
+
+async def _migration_seen(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    c.mark_migration_seen(msg["source"])
+    return {"ok": True}
 
 
 @require_admin
@@ -766,6 +784,21 @@ def async_setup(hass: HomeAssistant) -> None:
     _register(hass, {"type": f"{DOMAIN}/orphans"}, _orphans)
     _register(hass, {"type": f"{DOMAIN}/refresh"}, _refresh)
     _register(hass, {"type": f"{DOMAIN}/gui_recorder_preview"}, _gui_recorder_preview)
+    _register(hass, {"type": f"{DOMAIN}/db_storage_preview"}, _db_storage_preview)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/import_db_storage",
+            vol.Required("entity_ids"): [ENTITY_ID],
+            vol.Required("statistics"): bool,
+        },
+        _import_db_storage,
+    )
+    _register(
+        hass,
+        {"type": f"{DOMAIN}/migration_seen", vol.Required("source"): vol.In(["rs_db_hygiene"])},
+        _migration_seen,
+    )
     _register(
         hass,
         {

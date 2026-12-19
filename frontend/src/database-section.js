@@ -298,6 +298,21 @@ export const DatabaseSection = (Base) =>
               <div class="txt">${t("gui_recorder_banner")}</div>
               <button class="btn" ?disabled=${!!this._working} @click=${this._importGuiRecorder}>${t("gui_recorder_import")}</button></div>`
           : nothing}
+        ${ov.db_storage_manager && !ov.db_storage_imported
+          ? html`<div class="banner info"><ha-icon icon="mdi:import"></ha-icon>
+              <div class="txt">${t("dbs_banner")}</div>
+              <button class="btn" ?disabled=${!!this._working} @click=${this._importDbStorage}>${t("gui_recorder_import")}</button></div>`
+          : nothing}
+        ${ov.rs_db_hygiene && !ov.rs_db_hygiene_seen
+          ? html`<div class="banner rs-banner"><ha-icon icon="mdi:alert-outline"></ha-icon>
+              <div class="txt">${t("rs_banner")}${rec.effective_settings?.purge_keep_days != null
+                ? html`<br /><span class="small">${t(rec.effective_settings.auto_purge === false ? "rs_now_off" : "rs_now_on", {
+                    days: number(rec.effective_settings.purge_keep_days, this.lang),
+                  })}</span>`
+                : nothing}</div>
+              <button class="btn" @click=${() => this._goTo("settings")}>${t("rs_go")}</button>
+              <button class="btn" @click=${() => this._rsSeen()}>${t("rs_seen")}</button></div>`
+          : nothing}
 
         <div class="card db-head">
           <div>

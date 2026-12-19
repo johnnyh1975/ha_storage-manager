@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **DB Storage Manager's rules can be imported, each checked first.** Each rule is rounded up to the next tier (1, 3 or 7 days), so never less stays than before. A rule longer than 7 days or no shorter than the standard, an entity with a setting of its own and one that no longer exists are left out; a rule whose tier would cut history a card or a history helper still reads is left unticked, with the reason; with the use not readable, rules stay ticked without a recommendation. The limits for long-term statistics can be imported too (rounded up, applied only once confirmed under Rules). Nothing is deleted by the import.
+- **A warning for switching over from RS DB Hygiene Manager:** while it is installed, the Database page says that removing its recommended `purge_keep_days: 3650` and `auto_purge: false` without a replacement brings back 10 days and a nightly purge of all older history, without a backup, shows the values set now and leads to the recorder settings.
+
+### Fixed
+- On the warm warning colour, plain buttons keep the card's background, so their text has enough contrast.
+
 ## 2.0.0b4 – 2026-12-19 (public beta)
 
 ### New

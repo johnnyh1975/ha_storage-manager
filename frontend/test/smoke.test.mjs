@@ -3151,6 +3151,96 @@ describe("2.0: GUI Recorder's exclusions are checked before the import", () => {
   });
 });
 
+describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager", () => {
+  test("DB Storage Manager's rules are judged, and only what is ticked is imported", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(async () => {
+        const f = window.__fixtures;
+        f.overview.db_storage_manager = true;
+        f.overview.db_storage_imported = false;
+        f.db_storage_preview = {
+          keep_days: 10,
+          statistics: { stats_months: 12, energy_months: null, own: false },
+          items: [
+            { entity_id: "sensor.chart", days: 3, tier: "3", group: "keep", reasons: ["history"] },
+            { entity_id: "sensor.noise", days: 2, tier: "3", group: "take", reasons: [] },
+            { entity_id: "sensor.month", days: 30, tier: null, group: "longer", reasons: [] },
+          ],
+        };
+        f.import_db_storage = { imported: 1, statistics: true };
+        return document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      await tab(page, panel, "database");
+      await panel.locator(".banner", { hasText: "DB Storage Manager is installed" }).locator("button").click();
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      const text = await dialog.textContent();
+      assert.match(text, /rounds each rule up to its next tier/);
+      assert.match(text, /days: 2 → 3 days/);
+      assert.match(text, /a card shows more days/);
+      assert.match(text, /all statistics \(months: 12\), energy statistics \(no limit\)/);
+      assert.match(text, /Longer than 7 days or no shorter than the standard \(not imported\): 1/);
+      const box = (what) => dialog.locator("label.check-line", { hasText: what }).locator("input");
+      assert.equal(await box("sensor.chart").isChecked(), false, "it reads longer: not ticked");
+      assert.equal(await box("sensor.noise").isChecked(), true);
+      const confirm = dialog.locator(".actions .btn.primary");
+      assert.equal((await confirm.textContent()).trim(), "Import (2)", "one rule and the statistics limits");
+      await page.addScriptTag({ content: AXE });
+      const found = await page.evaluate(async () => {
+        const el = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".dialog");
+        const result = await window.axe.run(el, { resultTypes: ["violations"], rules: { "color-contrast": { enabled: false } } });
+        return result.violations.map((v) => `${v.id}: ${v.nodes.length}`);
+      });
+      assert.deepEqual(found, [], "axe on the preview");
+      await box("Import the limits").uncheck();
+      assert.equal((await confirm.textContent()).trim(), "Import (1)");
+      await confirm.click();
+      await panel.locator(".dialog", { hasText: "DB Storage Manager imported" }).waitFor();
+      const sent = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/import_db_storage"));
+      assert.deepEqual(sent.map((c) => [c.entity_ids, c.statistics]), [[["sensor.noise"], false]]);
+      const busy = await page.evaluate(() => document.querySelector("storage-manager-panel")._busyText("db_storage_preview"));
+      assert.equal(busy, "Checking DB Storage Manager's rules");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("RS DB Hygiene Manager: a warning before removing it, until it was read", async () => {
+    const { page, panel, errors, close } = await open("de", "desktop");
+    try {
+      await page.evaluate(async () => {
+        const f = window.__fixtures;
+        f.overview.rs_db_hygiene = true;
+        f.overview.rs_db_hygiene_seen = false;
+        f.overview.data.recorder.effective_settings = { ...f.overview.data.recorder.effective_settings, purge_keep_days: 3650, auto_purge: false };
+        f.migration_seen = { ok: true };
+        return document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      await tab(page, panel, "database");
+      const banner = panel.locator(".banner", { hasText: "RS DB Hygiene Manager ist installiert" });
+      await banner.waitFor();
+      const text = await banner.textContent();
+      assert.match(text, /löscht in der nächsten Nacht allen älteren Verlauf, ohne Backup/);
+      assert.match(text, /Aufbewahrung, Tage: 3\.650; nächtliches Aufräumen aus/);
+      await page.addScriptTag({ content: AXE });
+      const found = await page.evaluate(async () => {
+        const el = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".rs-banner");
+        const result = await window.axe.run(el, { resultTypes: ["violations"] });
+        return result.violations.map((v) => `${v.id}: ${v.nodes.length}`);
+      });
+      assert.deepEqual(found, [], "axe on the warning, contrast included");
+      await banner.locator("button", { hasText: "Verstanden" }).click();
+      const sent = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/migration_seen"));
+      assert.deepEqual(sent.map((c) => c.source), ["rs_db_hygiene"]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("2.0: use that cannot be read", () => {
   test("Cleanup says why it offers less, and only then", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");

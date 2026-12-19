@@ -37,7 +37,7 @@ const READS = new Set([
   "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
   "switched_off", "undo_preview", "unused_statistics", "writers", "write_heatmap",
-  "statistic_successors", "history", "gui_recorder_preview",
+  "statistic_successors", "history", "gui_recorder_preview", "db_storage_preview",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
 // after a lost answer: up to ten minutes to get back (a slow start), half
@@ -971,6 +971,101 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     };
     count();
     this._dialog = d;
+  }
+
+  async _rsSeen() {
+    try {
+      await this._ws("migration_seen", { source: "rs_db_hygiene" });
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(this._errorText(err));
+    }
+  }
+
+  async _importDbStorage() {
+    // each rule judged first: what it would become, and what speaks against it
+    let preview;
+    this._working = "db_storage_preview";
+    try {
+      preview = await this._ws("db_storage_preview");
+    } catch (err) {
+      this._showToast(this._errorText(err));
+      return;
+    } finally {
+      this._working = undefined;
+    }
+    const items = preview.items || [];
+    const st = preview.statistics || {};
+    const t = (k, v) => this.t(k, v);
+    const name = (id) => this.hass?.states?.[id]?.attributes?.friendly_name || id;
+    const chosen = new Set(items.filter((i) => i.group === "take" || i.group === "unknown").map((i) => i.entity_id));
+    const hasStats = !st.own && (st.stats_months != null || st.energy_months != null);
+    let stats = hasStats;
+    const choosable = items.some((i) => ["keep", "take", "unknown"].includes(i.group)) || hasStats;
+    const months = (m) => (m == null ? t("dbs_no_limit") : t("dbs_months", { n: number(m, this.lang) }));
+    // ticking changes the dialog in place: replacing it would move the focus to the top
+    const count = () => {
+      d.confirm = choosable ? t("gui_import_chosen", { n: number(chosen.size + (stats ? 1 : 0), this.lang) }) : t("gui_import_nothing");
+      d.disabled = choosable && !chosen.size && !stats;
+      this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
+    };
+    const d = {
+      title: t("dbs_preview_title"),
+      body: () => html`<p>${t("dbs_preview_intro")}</p>
+        ${["keep", "take", "unknown"].map((group) => {
+          const rows = items.filter((i) => i.group === group);
+          if (!rows.length) return nothing;
+          return html`<div role="group" aria-labelledby=${`dbs-${group}`}>
+            <h3 class="sub" id=${`dbs-${group}`}>${t(`dbs_group_${group}`, { n: number(rows.length, this.lang) })}</h3>
+            ${group === "keep" ? html`<p class="muted small" style="margin-top:0">${t("dbs_keep_hint")}</p>` : nothing}
+            ${group === "unknown" ? html`<p class="muted small" style="margin-top:0">${t("dbs_unknown_hint")}</p>` : nothing}
+            <ul class="dead-list gui-list">${rows.map(
+              (i) => html`<li><label class="check-line"><input type="checkbox" .checked=${chosen.has(i.entity_id)}
+                @change=${(e) => {
+                  (e.target.checked ? chosen.add : chosen.delete).call(chosen, i.entity_id);
+                  count();
+                }} />
+                <span>${name(i.entity_id)}<br /><span class="muted small">${i.entity_id} · ${t("dbs_row", { days: number(i.days, this.lang), tier: t(`tier_${i.tier}`) })}</span>${i.reasons?.length
+                  ? html`<br /><span class="small">${i.reasons.map((r) => t(`dbs_reason_${r}`)).join(" · ")}</span>`
+                  : nothing}</span></label></li>`
+            )}</ul></div>`;
+        })}
+        ${hasStats
+          ? html`<h3 class="sub">${t("dbs_stats_title")}</h3>
+            <label class="check-line"><input type="checkbox" .checked=${stats}
+              @change=${(e) => { stats = e.target.checked; count(); }} />
+              <span>${t("dbs_stats_line", { stats: months(st.stats_months), energy: months(st.energy_months) })}<br />
+              <span class="muted small">${t("dbs_stats_hint")}</span></span></label>`
+          : st.own
+            ? html`<p class="muted small">${t("dbs_stats_own")}</p>`
+            : nothing}
+        ${["longer", "own", "gone"].map((group) => {
+          const n = items.filter((i) => i.group === group).length;
+          return n ? html`<p class="muted small">${t(`dbs_group_${group}`, { n: number(n, this.lang) })}</p>` : nothing;
+        })}
+        <p class="sr-only" aria-live="polite">${choosable ? d.confirm : ""}</p>`,
+      action: () => this._runDbStorageImport([...chosen], stats),
+    };
+    count();
+    this._dialog = d;
+  }
+
+  async _runDbStorageImport(entityIds, statistics) {
+    try {
+      const res = await this._ws("import_db_storage", { entity_ids: entityIds, statistics });
+      if (!entityIds.length && !statistics) {
+        await this._loadOverview();
+        return;
+      }
+      this._dialog = {
+        title: this.t("dbs_done_title"),
+        body: html`<p>${this.t(res.statistics ? "dbs_done_stats" : "dbs_done", { n: number(res.imported, this.lang) })}</p>`,
+        info: true,
+      };
+      await Promise.all([this._loadOverview(), this._loadEntities()]);
+    } catch (err) {
+      this._showToast(this._errorText(err));
+    }
   }
 
   async _runGuiImport(entityIds) {
