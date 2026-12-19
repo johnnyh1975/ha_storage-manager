@@ -448,7 +448,7 @@ export const nl = {
   gui_import_nothing: "Deze melding verbergen",
   dbs_banner: "DB Storage Manager is geïnstalleerd. Zijn regels kunnen worden geïmporteerd.",
   dbs_preview_title: "Regels van DB Storage Manager controleren",
-  dbs_preview_intro: "Er wordt nu niets verwijderd. Storage Manager rondt elke regel af naar de volgende trede (1, 3 of 7 dagen), zodat er nooit minder blijft dan eerst; de treden gelden vanaf de volgende nachtelijke run. Wat je niet aanvinkt, volgt de standaard zodra DB Storage Manager is verwijderd. Verwijder DB Storage Manager daarna, anders verwijderen beide.",
+  dbs_preview_intro: "Storage Manager rondt elke regel af naar de volgende trede (1, 3 of 7 dagen), zodat er nooit minder blijft dan eerst. Daarna toont het, zoals bij elke wijziging, wat er zou worden verwijderd, met back-up en ongedaan maken; er geldt niets voordat je dat bevestigt. Wat je niet aanvinkt, volgt de standaard zodra DB Storage Manager is verwijderd. Verwijder DB Storage Manager daarna, anders verwijderen beide.",
   dbs_group_take: "Niets spreekt ertegen: {n}",
   dbs_group_keep: "Iets leest langer dan de trede bewaart: {n}",
   dbs_group_unknown: "Gebruik nu niet te lezen: {n}",

@@ -796,7 +796,10 @@ def async_setup(hass: HomeAssistant) -> None:
     )
     _register(
         hass,
-        {"type": f"{DOMAIN}/migration_seen", vol.Required("source"): vol.In(["rs_db_hygiene"])},
+        {
+            "type": f"{DOMAIN}/migration_seen",
+            vol.Required("source"): vol.In(["rs_db_hygiene", "db_storage_manager"]),
+        },
         _migration_seen,
     )
     _register(

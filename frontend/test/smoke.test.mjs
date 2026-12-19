@@ -3152,7 +3152,7 @@ describe("2.0: GUI Recorder's exclusions are checked before the import", () => {
 });
 
 describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager", () => {
-  test("DB Storage Manager's rules are judged, and only what is ticked is imported", async () => {
+  test("DB Storage Manager's rules are judged; the ticked ones go through the usual apply preview", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await page.evaluate(async () => {
@@ -3164,11 +3164,12 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
           statistics: { stats_months: 12, energy_months: null, own: false },
           items: [
             { entity_id: "sensor.chart", days: 3, tier: "3", group: "keep", reasons: ["history"] },
-            { entity_id: "sensor.noise", days: 2, tier: "3", group: "take", reasons: [] },
+            { entity_id: "sensor.weather_forecast_blob", days: 2, tier: "3", group: "take", reasons: [] },
             { entity_id: "sensor.month", days: 30, tier: null, group: "longer", reasons: [] },
           ],
         };
-        f.import_db_storage = { imported: 1, statistics: true };
+        f.import_db_storage = { retention: { "sensor.weather_forecast_blob": "3" }, imported: 1, statistics: false };
+        f.migration_seen = { ok: true };
         return document.querySelector("storage-manager-panel")._loadOverview();
       });
       await tab(page, panel, "database");
@@ -3183,7 +3184,7 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       assert.match(text, /Longer than 7 days or no shorter than the standard \(not imported\): 1/);
       const box = (what) => dialog.locator("label.check-line", { hasText: what }).locator("input");
       assert.equal(await box("sensor.chart").isChecked(), false, "it reads longer: not ticked");
-      assert.equal(await box("sensor.noise").isChecked(), true);
+      assert.equal(await box("sensor.weather_forecast_blob").isChecked(), true);
       const confirm = dialog.locator(".actions .btn.primary");
       assert.equal((await confirm.textContent()).trim(), "Import (2)", "one rule and the statistics limits");
       await page.addScriptTag({ content: AXE });
@@ -3196,9 +3197,21 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       await box("Import the limits").uncheck();
       assert.equal((await confirm.textContent()).trim(), "Import (1)");
       await confirm.click();
+      // the tier is not set by the import: the usual preview of what goes, with backup and Undo
+      const apply = panel.locator(".dialog", { hasText: "Apply 1 change" });
+      await apply.waitFor();
+      const calls = (what) => page.evaluate((w) => window.__calls.filter((c) => c.type === `storage_manager/${w}`), what);
+      const sent = await calls("import_db_storage");
+      assert.deepEqual(sent.map((c) => [c.entity_ids, c.statistics]), [[["sensor.weather_forecast_blob"], false]]);
+      assert.deepEqual((await calls("apply_preview")).map((c) => c.retention), [{ "sensor.weather_forecast_blob": "3" }]);
+      assert.deepEqual(await calls("migration_seen"), [], "the notice stays until the tiers are applied");
+      await apply.locator(".actions .btn.primary").click();
       await panel.locator(".dialog", { hasText: "DB Storage Manager imported" }).waitFor();
-      const sent = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/import_db_storage"));
-      assert.deepEqual(sent.map((c) => [c.entity_ids, c.statistics]), [[["sensor.noise"], false]]);
+      const applied = await calls("apply");
+      assert.equal(applied.length, 1);
+      assert.equal(applied[0].purge_now, true);
+      assert.deepEqual(applied[0].retention, { "sensor.weather_forecast_blob": "3" });
+      assert.deepEqual((await calls("migration_seen")).map((c) => c.source), ["db_storage_manager"]);
       const busy = await page.evaluate(() => document.querySelector("storage-manager-panel")._busyText("db_storage_preview"));
       assert.equal(busy, "Checking DB Storage Manager's rules");
       assert.deepEqual(errors, []);

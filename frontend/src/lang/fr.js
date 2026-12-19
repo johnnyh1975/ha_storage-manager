@@ -448,7 +448,7 @@ export const fr = {
   gui_import_nothing: "Masquer cet avis",
   dbs_banner: "DB Storage Manager est installé. Ses règles peuvent être importées.",
   dbs_preview_title: "Vérifier les règles de DB Storage Manager",
-  dbs_preview_intro: "Rien n'est supprimé maintenant. Storage Manager arrondit chaque règle au palier supérieur (1, 3 ou 7 jours), pour qu'il ne reste jamais moins qu'avant ; les paliers s'appliquent dès l'exécution nocturne suivante. Ce que vous laissez décoché suit la valeur par défaut une fois DB Storage Manager retiré. Désinstallez ensuite DB Storage Manager, sinon les deux suppriment.",
+  dbs_preview_intro: "Storage Manager arrondit chaque règle au palier supérieur (1, 3 ou 7 jours), pour qu'il ne reste jamais moins qu'avant. Ensuite, comme pour chaque modification, il montre ce qui serait supprimé, avec sauvegarde et annulation ; rien ne s'applique avant votre confirmation. Ce que vous laissez décoché suit la valeur par défaut une fois DB Storage Manager retiré. Désinstallez ensuite DB Storage Manager, sinon les deux suppriment.",
   dbs_group_take: "Rien ne s'y oppose : {n}",
   dbs_group_keep: "Quelque chose lit plus longtemps que le palier ne garde : {n}",
   dbs_group_unknown: "Utilisation illisible pour l'instant : {n}",

@@ -137,11 +137,20 @@ async def test_import_gui_recorder(hass: HomeAssistant, hass_ws_client, hass_sto
     )
     entry = await _setup(hass)
     client = await hass_ws_client(hass)
-    await client.send_json(
-        {"id": 1, "type": f"{DOMAIN}/import_gui_recorder", "entity_ids": ["sensor.a", "sensor.b"]}
-    )
-    msg = await client.receive_json()
+    coordinator = entry.runtime_data
+    real_apply = coordinator.async_apply_recorder_changes
+    with patch.object(coordinator, "async_apply_recorder_changes", side_effect=real_apply) as apply:
+        await client.send_json(
+            {
+                "id": 1,
+                "type": f"{DOMAIN}/import_gui_recorder",
+                "entity_ids": ["sensor.a", "sensor.b"],
+            }
+        )
+        msg = await client.receive_json()
     assert msg["success"], msg
+    # GUI Recorder's exclusions only stop new rows; nothing is deleted by the import
+    assert apply.call_args.kwargs["purge_now"] is False
     assert msg["result"]["imported"] == 2
     assert entry.runtime_data.store.data.excluded == ["sensor.a", "sensor.b"]
     assert "gui_recorder" in entry.runtime_data.store.data.migrated_from
@@ -437,3 +446,26 @@ def test_package_customize(tmp_path: Path) -> None:
         "homeassistant:\n  customize:\n    sensor.y: {friendly_name: Y}\n    sensor.z: x\n"
     )
     assert recorder_config.read_package(info) == {}
+
+
+@pytest.mark.usefixtures("prepared_hass")
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"excluded_entities": "sensor.a"},
+        {"excluded_entities": ["sensor.a", 7, None, "not an id"]},
+        ["sensor.a"],
+    ],
+)
+async def test_gui_recorder_odd_files_give_only_entity_ids(
+    hass: HomeAssistant, hass_storage, stored: object
+) -> None:
+    """A string is not a list of letters, and only entity ids count."""
+    hass_storage["gui_recorder.data"] = {"version": 1, "key": "gui_recorder.data", "data": stored}
+    entry = await _setup(hass)
+    excluded = await entry.runtime_data.recorder_settings._gui_recorder_excluded()
+    assert excluded == (
+        ["sensor.a"]
+        if isinstance(stored, dict) and isinstance(stored["excluded_entities"], list)
+        else []
+    )

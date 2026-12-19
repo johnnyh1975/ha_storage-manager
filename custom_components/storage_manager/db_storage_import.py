@@ -4,17 +4,25 @@ DB Storage Manager keeps a retention in days per entity and limits for
 long-term statistics in months, in Home Assistant's storage folder. Storage
 Manager knows the tiers 1, 3 and 7 days: a rule is rounded up to the next
 tier, so never less stays than before. A rule longer than 7 days, or one that
-keeps at least as long as the standard, has no tier and is left out. Nothing
-is deleted by the import: the tiers apply from the next nightly run, the
-statistics limits only once they are confirmed on the Rules page.
+keeps at least as long as the standard, has no tier and is left out.
+
+The import itself deletes nothing and sets no tier: it hands the chosen tiers
+to the panel, which puts them into its draft and shows the usual preview of
+what goes (count, size, backup, Undo) before anything is applied. The
+statistics limits are stored and apply only once confirmed on the Rules page.
+The foreign files are read as plain JSON: only values DB Storage Manager
+itself writes are taken (days 1 to 3650, months above 0), anything else is
+left out.
 """
 
 from __future__ import annotations
 
+import json
+import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.recorder import get_instance
-from homeassistant.helpers.storage import Store
 
 from .const import RETENTION_TIERS, TIER_DEFAULT
 from .statistics_age import STATS_KEEP_MONTHS
@@ -28,6 +36,29 @@ RETENTION_STORE = "db_storage_manager.retention"
 SETTINGS_STORE = "db_storage_manager.settings"
 # the tiers a rule in days can go to, shortest first
 DAY_TIERS = sorted((days, tier) for tier, days in RETENTION_TIERS.items() if days > 0)
+# what DB Storage Manager itself accepts
+MAX_DAYS = 3650
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _whole(value: Any) -> int | None:
+    """A whole number as DB Storage Manager writes it (not a bool, not text)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def read_store(config_dir: str, key: str) -> dict[str, Any]:
+    """The data of a file in Home Assistant's storage folder; {} when missing or unreadable (blocking)."""
+    path = Path(config_dir) / ".storage" / key
+    try:
+        stored = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as err:
+        _LOGGER.debug("Could not read %s: %s", path, err)
+        return {}
+    data = stored.get("data") if isinstance(stored, dict) else None
+    return data if isinstance(data, dict) else {}
 
 
 def tier_for(days: int) -> str | None:
@@ -35,9 +66,10 @@ def tier_for(days: int) -> str | None:
     return next((tier for limit, tier in DAY_TIERS if limit >= days), None)
 
 
-def months_for(months: int | None) -> int | None:
+def months_for(months: Any) -> int | None:
     """The shortest statistics limit that keeps at least ``months`` (None: no limit)."""
-    if months is None:
+    months = _whole(months)
+    if months is None or months <= 0:
         return None
     return next((m for m in STATS_KEEP_MONTHS if m >= months), None)
 
@@ -55,15 +87,19 @@ class DbStorageImport:
 
     async def _stored(self) -> tuple[dict[str, int], dict[str, Any]]:
         hass = self._c.hass
-        retention = await Store[dict[str, Any]](hass, 1, RETENTION_STORE).async_load() or {}
-        settings = await Store[dict[str, Any]](hass, 1, SETTINGS_STORE).async_load() or {}
+        retention = await hass.async_add_executor_job(
+            read_store, hass.config.config_dir, RETENTION_STORE
+        )
+        settings = await hass.async_add_executor_job(
+            read_store, hass.config.config_dir, SETTINGS_STORE
+        )
+        found = retention.get("rules")
         rules: dict[str, int] = {}
-        for entity_id, days in (retention.get("rules") or {}).items():
-            try:
-                rules[str(entity_id)] = int(days)
-            except TypeError, ValueError:
-                continue
-        return rules, settings if isinstance(settings, dict) else {}
+        for entity_id, value in (found if isinstance(found, dict) else {}).items():
+            days = _whole(value)
+            if isinstance(entity_id, str) and days is not None and 0 < days <= MAX_DAYS:
+                rules[entity_id] = days
+        return rules, settings
 
     @staticmethod
     def _reasons(used: EntityUsage, tier: str) -> list[str]:
@@ -137,7 +173,12 @@ class DbStorageImport:
         return {"items": items, "statistics": stats, "keep_days": keep_days}
 
     async def async_import(self, entity_ids: list[str], statistics: bool) -> dict[str, Any]:
-        """Take the chosen rules (and the statistics limits) over; nothing is deleted now."""
+        """The chosen rules as tiers for the panel's draft, and the statistics limits stored.
+
+        No tier is set here and nothing is deleted: the panel applies the tiers
+        through its usual preview (count, backup, Undo). The notice goes when
+        that apply has run (migration_seen), or here when no tier was chosen.
+        """
         preview = await self.async_preview()
         wanted = set(entity_ids)
         retention = {
@@ -145,11 +186,6 @@ class DbStorageImport:
             for i in preview["items"]
             if i["entity_id"] in wanted and i["group"] in ("take", "keep", "unknown") and i["tier"]
         }
-        result: dict[str, Any] = {}
-        if retention:
-            result = await self._c.async_apply_recorder_changes(
-                retention=retention, purge_now=False
-            )
         stats = preview["statistics"]
         limits = (
             statistics
@@ -162,7 +198,7 @@ class DbStorageImport:
             # limits applied once and switched off later would count as confirmed
             # again: imported ones wait for their own confirmation
             data.stats_limits_applied = None
-        if SOURCE not in data.migrated_from:
-            data.migrated_from.append(SOURCE)
+        if not retention:
+            self._c.mark_migration_seen(SOURCE)
         self._c.store.schedule_save()
-        return {**result, "imported": len(retention), "statistics": bool(limits)}
+        return {"retention": retention, "imported": len(retention), "statistics": bool(limits)}

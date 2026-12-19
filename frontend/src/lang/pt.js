@@ -449,7 +449,7 @@ export const pt = {
   gui_import_nothing: "Ocultar este aviso",
   dbs_banner: "O DB Storage Manager está instalado. As suas regras podem ser importadas.",
   dbs_preview_title: "Verificar as regras do DB Storage Manager",
-  dbs_preview_intro: "Agora nada é apagado. O Storage Manager arredonda cada regra para o nível seguinte (1, 3 ou 7 dias), para que nunca fique menos do que antes; os níveis aplicam-se a partir da execução noturna seguinte. O que deixar por marcar segue o valor predefinido depois de remover o DB Storage Manager. Desinstale depois o DB Storage Manager, senão ambos apagam.",
+  dbs_preview_intro: "O Storage Manager arredonda cada regra para o nível seguinte (1, 3 ou 7 dias), para que nunca fique menos do que antes. Depois, como em cada alteração, mostra o que seria apagado, com cópia de segurança e anular; nada se aplica até o confirmar. O que deixar por marcar segue o valor predefinido depois de remover o DB Storage Manager. Desinstale depois o DB Storage Manager, senão ambos apagam.",
   dbs_group_take: "Nada contra: {n}",
   dbs_group_keep: "Algo lê mais tempo do que o nível guarda: {n}",
   dbs_group_unknown: "Uso ilegível agora: {n}",

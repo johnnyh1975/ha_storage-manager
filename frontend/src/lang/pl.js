@@ -450,7 +450,7 @@ export const pl = {
   gui_import_nothing: "Ukryj to powiadomienie",
   dbs_banner: "DB Storage Manager jest zainstalowany. Jego reguły można zaimportować.",
   dbs_preview_title: "Sprawdź reguły DB Storage Manager",
-  dbs_preview_intro: "Teraz nic nie zostaje usunięte. Storage Manager zaokrągla każdą regułę w górę do najbliższego poziomu (1, 3 lub 7 dni), aby nigdy nie zostało mniej niż wcześniej; poziomy obowiązują od następnego nocnego uruchomienia. To, czego nie zaznaczysz, po usunięciu DB Storage Manager podlega wartości domyślnej. Potem odinstaluj DB Storage Manager, inaczej oba będą usuwać.",
+  dbs_preview_intro: "Storage Manager zaokrągla każdą regułę w górę do najbliższego poziomu (1, 3 lub 7 dni), aby nigdy nie zostało mniej niż wcześniej. Potem, jak przy każdej zmianie, pokazuje, co zostałoby usunięte, z kopią zapasową i cofaniem; nic nie obowiązuje, dopóki tego nie potwierdzisz. To, czego nie zaznaczysz, po usunięciu DB Storage Manager podlega wartości domyślnej. Potem odinstaluj DB Storage Manager, inaczej oba będą usuwać.",
   dbs_group_take: "Nic nie stoi na przeszkodzie: {n}",
   dbs_group_keep: "Coś czyta dłużej, niż poziom przechowuje: {n}",
   dbs_group_unknown: "Użycia nie da się teraz odczytać: {n}",

@@ -1051,21 +1051,40 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
   }
 
   async _runDbStorageImport(entityIds, statistics) {
+    let res;
     try {
-      const res = await this._ws("import_db_storage", { entity_ids: entityIds, statistics });
-      if (!entityIds.length && !statistics) {
-        await this._loadOverview();
-        return;
-      }
+      res = await this._ws("import_db_storage", { entity_ids: entityIds, statistics });
+    } catch (err) {
+      this._showToast(this._errorText(err));
+      return;
+    }
+    const done = () => {
       this._dialog = {
         title: this.t("dbs_done_title"),
         body: html`<p>${this.t(res.statistics ? "dbs_done_stats" : "dbs_done", { n: number(res.imported, this.lang) })}</p>`,
         info: true,
       };
-      await Promise.all([this._loadOverview(), this._loadEntities()]);
-    } catch (err) {
-      this._showToast(this._errorText(err));
+    };
+    const tiers = Object.entries(res.retention || {});
+    if (!tiers.length) {
+      await this._loadOverview();
+      if (res.statistics) done();
+      return;
     }
+    // the tiers go through the usual way: the draft, then the preview of what
+    // goes, with backup and Undo; the notice goes once they are applied
+    if (!this._entities) await this._loadEntities();
+    const draft = new Map(this._draft);
+    for (const [entityId, tier] of tiers) {
+      const row = this._rowById(entityId);
+      if (row) draft.set(entityId, { value: tier, row });
+    }
+    this._draft = draft;
+    this._afterApply = async () => {
+      await this._ws("migration_seen", { source: "db_storage_manager" });
+      done();
+    };
+    await this._applyDraft();
   }
 
   async _runGuiImport(entityIds) {
@@ -1179,7 +1198,13 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
       const res = await this._ws("apply", payload);
       this._draft = new Map();
       this._selected = new Set();
+      // a switch-over waiting for this apply (DB Storage Manager's rules)
+      let after = this._afterApply;
+      this._afterApply = undefined;
       if (res.blocked) {
+        // nothing changed: the switch-over waits for the retry without backup
+        this._afterApply = after;
+        after = undefined;
         this._showToast(this.t("applied_purge_waits"));
         this._handleBlocked(res.blocked, () => this._sendApply({ ...payload, skip_backup: true }));
       } else {
@@ -1189,6 +1214,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         if (res.rows_left) parts.push(this.t("clean_err_purge_running", { n: number(res.rows_left, this.lang), detail: "" }));
         this._showToast(parts.join(" "));
       }
+      if (after) await after();
       await Promise.all([this._loadOverview(), this._loadEntities()]);
       if (res.packages_missing) this._showToast(this.t("packages_banner"));
     } catch (err) {
@@ -1553,7 +1579,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         <div class="txt">${t("draft", { n: this._draft.size })}</div>
         ${estimate > 0 ? html`<div class="muted small">${t("draft_estimate", { bytes: bytes(estimate, this.lang) })}</div>` : nothing}
       </div>
-      <button class="btn" @click=${() => (this._draft = new Map())}>${t("discard")}</button>
+      <button class="btn" @click=${() => { this._draft = new Map(); this._afterApply = undefined; }}>${t("discard")}</button>
       <button class="btn primary" ?disabled=${!!this._working} @click=${this._applyDraft}>${t("apply")}</button>
     </div>`;
   }
