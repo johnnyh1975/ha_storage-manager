@@ -207,7 +207,16 @@ If you choose *Don't record* for an entity and your configuration does not use p
 | Backups: checks and list | **Backups**, with a verdict, the thinning and a timeline |
 | Overview: history with Undo | **Activity**, from the last action in the status line on every page (and *All activity* in the overview) |
 
-The backup rotation in the options now also thins out local copies every night (at 04:37), not only in a cleanup. It counts every local backup, also the ones you made by hand, and deletes those outside the daily, weekly and monthly schedule (with *Only delete if stored elsewhere* on, only those also kept off this device). If the rotation was already on in 1.x, the nightly thinning waits: a repair issue says how many copies it would delete and asks for your yes (switching the rotation off and on again counts too; until then it thins out only in a cleanup, as in 1.x). Look at the timeline on **Backups** first. New installations have the rotation off until you switch it on. See the [changelog](https://github.com/johnnyh1975/ha_storage-manager/blob/main/CHANGELOG.md) for every change.
+The backup rotation in the options now also thins out local copies every night (at 04:37), not only in a cleanup. It counts every local backup, also the ones you made by hand, and deletes those outside the daily, weekly and monthly schedule (with *Only delete if stored elsewhere* on, only those also kept off this device). If the rotation was already on in 1.x, the nightly thinning waits: a repair issue says how many copies it would delete and asks for your yes (switching the rotation off and on again counts too; until then it thins out only in a cleanup, as in 1.x). Look at the timeline on **Backups** first. New installations have the rotation off until you switch it on.
+
+**If automations use Storage Manager's actions or buttons:**
+- `storage_manager.cleanup`, `storage_manager.set_retention` and the cleanup and repack buttons now fail with an error when a safety step stops them (full disk, damaged database, no backup), instead of finishing quietly without deleting. An automation that should carry on regardless needs `continue_on_error: true`.
+- `cleanup` with `targets: [backups]` deletes no backup while the backup rotation is off in the options.
+- `storage_manager.run_nightly` now also applies the retention rules per event type and, once you agreed to it, thins out backups.
+
+**Going back to 1.9.1** is possible in HACS, but 1.9.1 does not know the rules per device, integration and event type, the "Don't record" rules or the renames: once 1.9.1 has saved its settings they are gone, and entities that only a "Don't record" rule kept out are recorded again after the next restart. Nothing is deleted by going back. Coming forward again after the options were saved in 1.9.1, the nightly thinning of backups waits for your yes once more.
+
+See the [changelog](https://github.com/johnnyh1975/ha_storage-manager/blob/main/CHANGELOG.md) for every change.
 
 ---
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- After going back to 1.9.1 and saving the options there, an update to 2.0 again no longer thins out backups every night without your yes: options without the yes count as 1.x options, also when no migration runs.
+- A damaged settings file no longer makes the start write the recorder package without its settings: recorder retention, filters and exclusions that cannot be read are taken from the package file last written. Before, the recorder could fall back to 10 days at the next restart.
+- Waiting for a large purge checks whether a row is left instead of counting all of them every two seconds (about a third faster on PostgreSQL).
+
+### Documentation
+- *Upgrading from 1.x* says what changes for automations that use the actions and buttons, and what going back to 1.9.1 means.
+
+### Maintenance
+- The load test covers the nightly retention, the statistics check and limits, and runs on MariaDB and PostgreSQL too, with 10 million rows and with the CPU throttled to about the speed of a Raspberry Pi 4.
+
 ## 2.0.0b5 – 2026-12-19 (public beta)
 
 ### New

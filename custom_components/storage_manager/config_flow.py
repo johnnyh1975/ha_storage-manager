@@ -115,7 +115,8 @@ def _thinning_after_save(before: Mapping[str, Any], chosen: Mapping[str, Any]) -
     was_on = bool(before.get(CONF_BACKUP_ROTATION))
     if chosen.get(CONF_BACKUP_ROTATION) and not was_on:
         return True  # switched on now, with the text that says what it does
-    return bool(before.get(CONF_NIGHTLY_THINNING, True))
+    # without the key the options come from 1.x: no yes yet (see BackupThinning.paused)
+    return bool(before.get(CONF_NIGHTLY_THINNING, False))
 
 
 class StorageManagerConfigFlow(ConfigFlow, domain=DOMAIN):

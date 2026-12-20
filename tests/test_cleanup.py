@@ -355,16 +355,41 @@ async def test_wait_for_purge(hass: HomeAssistant) -> None:
     """A purge that never finishes is given up after the timeout."""
     with (
         patch.object(database, "PURGE_WAIT_TIMEOUT", 0),
+        patch.object(database, "_any_older", return_value=True),
         patch.object(database, "_rows_older", return_value=5),
     ):
         assert await database.async_purge_entities(hass, ["sensor.x"], 0) == 5
     assert await database.async_purge_entities(hass, ["sensor.x"], 0, wait=False) == 0
     assert await database.async_purge_entities(hass, [], 0) == 0
+    # polled with a cheap check; the rows are counted only for the warning
     with (
         patch.object(database, "PURGE_POLL_INTERVAL", 0),
-        patch.object(database, "_rows_older", side_effect=[3, 0]),
+        patch.object(database, "_any_older", side_effect=[True, False]) as polled,
+        patch.object(database, "_rows_older", side_effect=AssertionError("no count")),
     ):
         assert await database.async_purge_entities(hass, ["sensor.x"], 0) == 0
+    assert polled.call_count == 2
+
+
+async def test_the_purge_poll_finds_what_is_left(hass: HomeAssistant) -> None:
+    """The cheap check and the count agree on recorded rows, chunk by chunk."""
+    entry = await setup_entry(hass)
+    hass.states.async_set("sensor.polled", "1")
+    await async_wait_recording_done(hass)
+    instance = get_instance(hass)
+    later, earlier = time.time() + 60, 0.0
+    many = [f"sensor.other_{i}" for i in range(database._IDS_PER_QUERY)] + ["sensor.polled"]
+    for ids, before, left in (
+        (many, later, True),
+        (many, earlier, False),
+        (["sensor.none"], later, False),
+    ):
+        assert await instance.async_add_executor_job(database._any_older, hass, ids, before) is left
+        assert (
+            bool(await instance.async_add_executor_job(database._rows_older, hass, ids, before))
+            is left
+        )
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_startup_sweep_registered(hass: HomeAssistant) -> None:

@@ -203,3 +203,40 @@ async def test_an_update_from_1x_with_the_rotation_off_changes_nothing(hass: Hom
     await hass.async_block_till_done(wait_background_tasks=True)
     assert "nightly_thinning" not in entry.options
     assert not entry.runtime_data.thinning.paused()
+
+
+async def test_options_saved_by_1x_after_a_round_trip_wait_for_the_yes(
+    hass: HomeAssistant,
+) -> None:
+    """Back to 1.9.1, options saved there, forward again: no thinning without a yes.
+
+    The entry stays at minor version 2, so no migration runs; 1.x wrote its
+    options without the key.
+    """
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Storage Manager",
+        data={},
+        options={"backup_before_delete": False, "backup_rotation": True},
+        minor_version=2,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    coordinator = entry.runtime_data
+    assert coordinator.thinning.paused() is True
+    assert coordinator.thinning.due() == 0
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "nightly_thinning") is not None
+    # saving the options for something else is no yes either
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    values = {
+        key.schema: entry.options.get(key.schema, key.default())
+        for key in result["data_schema"].schema
+        if key.default is not vol.UNDEFINED
+    }
+    await hass.config_entries.options.async_configure(
+        result["flow_id"], {**values, "update_interval": 30}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.options["nightly_thinning"] is False
+    assert entry.runtime_data.thinning.paused() is True

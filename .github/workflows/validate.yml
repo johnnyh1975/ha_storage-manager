@@ -164,10 +164,23 @@ jobs:
         run: python -m pytest tests/ -q -p no:randomly
 
   load:
-    # nightly and on demand: a generated database with two million state rows
-    name: Load Test (2 million rows)
+    # nightly and on demand: a generated SQLite database with ten million
+    # state rows, and two million with the CPU throttled to a quarter of one
+    # core (about a Raspberry Pi 4; the disk is not slowed down)
+    name: Load Test (SQLite, ${{ matrix.label }})
     runs-on: ubuntu-latest
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: 10 million rows
+            rows: 10000000
+            throttle: ""
+          - label: 2 million rows, slow CPU
+            rows: 2000000
+            throttle: "25"
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -177,12 +190,87 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+      - name: Install cpulimit
+        if: matrix.throttle
+        run: sudo apt-get update && sudo apt-get install -y cpulimit
       - name: Install uv
         run: python -m pip install "uv==0.12.18"
       - name: Install pinned test tooling
         run: uv pip install --system -r requirements_test.txt
       - name: Run the load test
-        run: python -m pytest tests/load -q -s -p no:randomly --load-rows=2000000
+        env:
+          ROWS: ${{ matrix.rows }}
+          THROTTLE: ${{ matrix.throttle }}
+        run: |
+          if [ -n "$THROTTLE" ]; then
+            cpulimit -l "$THROTTLE" -m -f -q -- \
+              python -m pytest tests/load -q -s -p no:randomly --load-rows="$ROWS"
+          else
+            python -m pytest tests/load -q -s -p no:randomly --load-rows="$ROWS"
+          fi
+
+  load-engines:
+    # nightly and on demand: two million rows on the server databases; the
+    # nightly retention there is Home Assistant's own purge (see SERVER_LIMITS)
+    name: Load Test (${{ matrix.engine }}, 2 million rows)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: MariaDB 11.4
+            image: mariadb:11.4
+            port: 3306
+            health: healthcheck.sh --connect --innodb_initialized
+            dburl: "mysql://ha:ha@127.0.0.1:3306/sm_load?charset=utf8mb4"
+          - engine: PostgreSQL 17
+            image: postgres:17
+            port: 5432
+            health: pg_isready -U ha
+            dburl: "postgresql://ha:ha@127.0.0.1:5432/sm_load"
+    services:
+      db:
+        image: ${{ matrix.image }}
+        env:
+          MARIADB_ROOT_PASSWORD: ha
+          MARIADB_USER: ha
+          MARIADB_PASSWORD: ha
+          POSTGRES_USER: ha
+          POSTGRES_PASSWORD: ha
+        ports:
+          - ${{ matrix.port }}:${{ matrix.port }}
+        options: >-
+          --health-cmd="${{ matrix.health }}"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the MariaDB client library (for the mysqlclient driver)
+        run: sudo apt-get update && sudo apt-get install -y libmariadb-dev pkg-config
+      - name: Let the test user create databases (MariaDB)
+        if: matrix.port == 3306
+        env:
+          DB: ${{ job.services.db.id }}
+        run: |
+          docker exec "$DB" mariadb -uroot -pha -e "GRANT ALL ON *.* TO 'ha'@'%'; FLUSH PRIVILEGES;"
+      - name: Install uv
+        run: python -m pip install "uv==0.12.18"
+      - name: Install pinned test tooling and drivers
+        run: uv pip install --system -r requirements_test.txt -r requirements_engines.txt
+      - name: Run the load test
+        env:
+          DBURL: ${{ matrix.dburl }}
+        run: >-
+          python -m pytest tests/load -q -s -p no:randomly --load-rows=2000000
+          --dburl="$DBURL" --drop-existing-db
 
   lint:
     name: Lint (ruff)

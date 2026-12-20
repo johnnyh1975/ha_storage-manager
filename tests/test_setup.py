@@ -1153,3 +1153,47 @@ async def test_the_start_after_a_cut_undo_names_the_settings_put_back(
     assert cut["details"]["interrupted_action"] == "undo"
     assert cut["details"]["settings_back"] == 2
     assert "reverts" not in cut["details"]
+
+
+@pytest.mark.usefixtures("prepared_hass")
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"settings": ["not", "a", "mapping"]},
+        {"settings": None, "filters": None, "excluded": None},
+        {"excluded": "sensor.kept", "filters": ["domain"]},
+    ],
+)
+async def test_a_damaged_store_keeps_the_recorder_settings(
+    hass: HomeAssistant, hass_storage, damage: dict
+) -> None:
+    """Recorder fields that cannot be read come from the package file last written.
+
+    Written without them, the next restart would bring the recorder back to its
+    10 days, and its own nightly purge would delete the older history.
+    """
+    config = Path(hass.config.config_dir)
+    (config / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    entry = await setup_entry(hass)
+    data = entry.runtime_data.store.data
+    data.excluded = ["sensor.kept"]
+    data.filters = {"domains": ["camera"]}
+    data.settings = {"purge_keep_days": 3650, "auto_purge": False}
+    data.rule_excluded = ["sensor.by_rule"]
+    await entry.runtime_data.async_sync_package()
+    package = (config / "packages" / PACKAGE_FILE).read_text()
+    assert "purge_keep_days: 3650" in package
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass_storage[STORAGE_KEY]["data"].update(damage)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert (config / "packages" / PACKAGE_FILE).read_text() == package
+    data = entry.runtime_data.store.data
+    assert data.settings == {"purge_keep_days": 3650, "auto_purge": False}
+    assert data.filters["domains"] == ["camera"]
+    # a rule's exclusion stays the rule's, not an own one
+    assert data.excluded == ["sensor.kept"]
+    assert data.unreadable == []
