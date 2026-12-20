@@ -1,0 +1,144 @@
+# What Storage Manager connects to and handles.
+# Format: Barkley's disclosure.yaml, version 1 (https://ha-barkley.github.io/disclosure/).
+# Fields starting with x- are proposals for a later version; Barkley ignores them today.
+version: 1
+
+# Storage Manager opens no network connection of its own. Notifications go
+# through the notify actions you choose (see home_assistant_access); where
+# they travel from there is up to that notify service.
+connections: []
+
+links:
+  - url: https://github.com/johnnyh1975/ha_storage-manager
+    purpose: Documentation and issue links in the panel and the README.
+  - url: https://www.home-assistant.io/integrations/recorder/
+    purpose: The "Learn more" link of the repair issue for a damaged database.
+
+pages:
+  - path: /api/storage_manager/static
+    protection: none
+    purpose: The panel's own JavaScript and language files.
+    note: >-
+      Static files only, the same for every installation. The panel itself
+      (/storage-manager) and every websocket command are for administrators only.
+
+credentials: []
+
+login_tokens:
+  - kind: dashboard_session
+    admin_user: true
+    given_to: []
+    purpose: The panel talks to Storage Manager over Home Assistant's websocket.
+
+home_assistant_access:
+  - uses: storage_files
+    purpose: >-
+      Measures the recorder database, backups and catalogued files under the
+      configuration folder; reads the dashboards, energy settings and YAML
+      files to see where entities are used; writes its own settings, Undo
+      files and the recorder package file.
+  - uses: other_apps_settings
+    purpose: >-
+      Reads the stored settings of GUI Recorder and DB Storage Manager to
+      offer importing their rules (only on request, nothing is changed in
+      them), and notices RS DB Hygiene Manager to warn before it is removed.
+  - uses: secrets_file
+    purpose: >-
+      configuration.yaml is loaded with Home Assistant's own loader, which
+      resolves !secret values, to find recorder settings you set there
+      yourself. Only those recorder keys are used; nothing is stored or sent.
+  - uses: supervisor_api
+    purpose: >-
+      Disk usage, add-on sizes and the Supervisor's own repair (which removes
+      Docker images and containers no longer used) on Home Assistant OS and
+      Supervised.
+  - uses: location_history
+    purpose: >-
+      Reads and deletes recorder history and statistics of the entities you
+      choose or your rules reach; that can include device trackers and zones.
+  - uses: actions
+    actions:
+      - recorder.purge
+      - recorder.purge_entities
+      - homeassistant.restart
+      - template.reload
+      - tts.clear_cache
+      - notify.*
+    purpose: >-
+      Deleting history and repacking the database go through the recorder's
+      own actions. A restart only from a repair you confirm. template.reload
+      after setting up a lean template copy, tts.clear_cache for the
+      text-to-speech cache you choose to clear. notify only to the services
+      you pick in the options; a message names the problem (disk, backups,
+      damaged database), no entity states.
+
+# What Storage Manager deletes, and what can be undone. Undo restores the
+# rows saved in an Undo file before the deletion (on by default), for up to
+# 14 days and 1 GB of files; without a file it falls back to a full backup
+# of Home Assistant, or stops, as the options say.
+x-deletes:
+  - what: >-
+      Recorder history of chosen entities (orphaned, dead, by retention tier
+      or rule applied at once), events by type, long-term statistics nobody
+      uses, long-term statistics older than a limit (the first run), and
+      statistics moved to a successor
+    undo: true
+    who: admin_only
+    note: >-
+      Only while the Undo file is kept (14 days, 1 GB for all files). A
+      deletion too large for an Undo file, or with the Undo file switched
+      off, gets a verified full backup first instead (skipping it needs an
+      explicit confirmation), or does not run.
+  - what: >-
+      The nightly runs: history beyond each entity's tier or rule, long-term
+      statistics beyond the confirmed limits, events beyond their rule; the
+      hourly run for "last hour only"
+    undo: false
+    who: automatic
+    note: Runs only settings you confirmed with a preview first; a rule's first cut waits a day with a repair issue.
+  - what: Old history beyond the recorder's retention ("Clean up now"), and the emergency path when the disk is full
+    undo: false
+    who: admin_only
+    note: >-
+      "Clean up now" makes a full backup first while Home Assistant's own
+      nightly cleanup is off (else Home Assistant would delete that history
+      the same night). The emergency path deletes history of deleted entities
+      and excluded event types in small steps without a backup.
+  - what: Local copies of old backups (rotation)
+    undo: false
+    who: admin_only
+    note: >-
+      Copies kept off this device are never touched. The nightly thinning
+      runs only after you agreed to it; with "Only delete if stored elsewhere"
+      a local copy goes only when another copy exists.
+  - what: >-
+      Catalogued files (ESPHome build folders, text-to-speech cache, rotated
+      logs, damaged database copies, Zigbee2MQTT logs, core dumps), and Docker
+      images and containers no longer used
+    undo: false
+    who: admin_only
+    note: Only the catalogued paths inside the configuration folder, never through a symbolic link.
+  - what: Dead entities disabled in the entity registry
+    undo: false
+    who: admin_only
+    note: >-
+      Disabled, not removed: they can be enabled again in Home Assistant.
+      When the cleanup also deleted their history, its Undo enables them
+      together with the history.
+
+embedded_keys: []
+telemetry: []
+encoded_content: []
+compiled_code:
+  - file: custom_components/storage_manager/frontend/
+    built_by: developer
+    built_from: https://github.com/johnnyh1975/ha_storage-manager/tree/main/frontend
+    note: The panel, bundled from frontend/ and committed; CI rebuilds it and fails when the result differs.
+runtime_downloads: []
+generated_files:
+  - path: packages/storage_manager.yaml
+    note: >-
+      The recorder package file (exclusions, recorder settings, lean template
+      copies), in the packages folder your configuration names.
+  - path: .storage/storage_manager/undo/
+    note: Undo files (gzip), deleted after 14 days or when 1 GB is exceeded.
