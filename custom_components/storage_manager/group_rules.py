@@ -349,6 +349,15 @@ class GroupRules:
         # both judged the same way: with strict, use that cannot be read now
         # protects nothing on either side
         before_rules = await self.async_enforced(before, strict=strict)
+        # a rule's cut that waits for its notice has not cut yet: the entity
+        # still keeps what the last run kept (the standard when it was new to
+        # the rule), so an own tier for it can be a cut too
+        watch = self._c.store.data.rule_watch or {}
+        held = set(watch.get("pending") or {})
+        kept_before: dict[str, int] = {
+            e: int(d) for e, d in (watch.get("seen") or {}).items() if e in held
+        }
+        before_rules = {e: t for e, t in before_rules.items() if e not in held}
         # strict: use that cannot be read now protects nothing (it would let
         # a shortening through that applies once it can be read again); a
         # dashboard or history helper reading for longer still protects
@@ -365,6 +374,8 @@ class GroupRules:
         for entity_id in sorted(scope):
             new = keep(after, after_rules, entity_id)
             old = keep(before, before_rules, entity_id)
+            if old is None:
+                old = kept_before.get(entity_id)
             if new is not None and (old is None or new < old):
                 out.setdefault(new, []).append(entity_id)
         return out

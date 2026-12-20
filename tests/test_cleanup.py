@@ -1105,3 +1105,33 @@ async def test_every_change_of_the_analysis_is_written(hass: HomeAssistant) -> N
         store._analysis()
         change()
         assert store._analysis_dirty
+
+
+async def test_the_undo_preview_names_event_types_a_rule_keeps_shorter(
+    hass: HomeAssistant,
+) -> None:
+    """Restored events of a type with a rule in force go again with the nightly
+    run: the Undo dialog names the type; without such a rule it names none."""
+    entry = await setup_entry(hass, {"backup_before_delete": True})
+    coordinator = entry.runtime_data
+    await _noisy(hass, 4)
+    await coordinator.async_run_analysis()
+    coordinator.store.data.filters = {"event_types": ["noisy_event"]}
+    result = await coordinator.async_clean(["events"], event_types=["noisy_event"])
+    undo_id = result["undo"]["id"]
+    assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == []
+    # a rule for the type, set after the cleanup: the Undo leaves it in force
+    coordinator.store.data.event_retention["noisy_event"] = 1
+    coordinator.store.data.event_retention["other_event"] = 3
+    preview = await coordinator.undo.async_preview(undo_id)
+    assert preview["events_go_again"] == ["noisy_event"]
+    # a rule the Undo itself takes back does not count
+    coordinator.undo.entry(undo_id)["details"].setdefault("revert", {})["event_retention"] = {
+        "noisy_event": [None, 1]
+    }
+    assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == []
+    # one it puts back does
+    coordinator.undo.entry(undo_id)["details"]["revert"]["event_retention"] = {
+        "noisy_event": [7, 1]
+    }
+    assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == ["noisy_event"]

@@ -831,6 +831,39 @@ async def test_undo_of_a_rule_counts_its_entities_whose_history_goes_again(
     assert await _purged_keep(coordinator, home["power"]) == [1]
 
 
+async def test_undo_counts_the_entities_of_a_rule_changed_again_since(
+    hass: HomeAssistant,
+) -> None:
+    """A 3-day integration rule (undoable), changed to one day since: the Undo
+    leaves it as it is now, and the dialog still counts its entities, whose
+    restored history the nightly run deletes again."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    home = await _home(hass)
+    await _record(hass, home["power"], home["energy"], home["loose"])
+    await coordinator.async_run_analysis()
+    with (
+        patch.object(
+            coordinator.undo,
+            "async_protect",
+            AsyncMock(return_value={"id": "abe3", "rows": {"states": 3}}),
+        ),
+        patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
+    ):
+        assert (await coordinator.async_group_rule("integration:plug", "3"))["blocked"] is None
+    with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.async_group_rule("integration:plug", "1")
+    back = coordinator.undo.settings_back(coordinator.undo.entry("abe3"), 0)
+    # changed since: not put back, but still the change's rule
+    assert back["group_rules"] == {}
+    assert back["rule_keys"] == ["integration:plug"]
+    _back, kept, again = await coordinator.undo.async_without_shortening(back)
+    assert kept == 0
+    assert again == 3
+    # without the key the members would go uncounted
+    _back, _kept, again = await coordinator.undo.async_without_shortening({**back, "rule_keys": []})
+    assert again == 0
+
+
 # A day's notice before a rule first cuts older history (idea from RS DB Hygiene Manager)
 
 
@@ -1377,3 +1410,61 @@ async def test_undo_of_a_shorter_rule_is_judged_the_same_way_on_both_sides(
         kept_back, kept, _again = await coordinator.undo.async_without_shortening(back)
     assert kept == 0
     assert kept_back["group_rules"] == {key: ["3", "1"]}
+
+
+async def test_an_own_tier_for_an_entity_held_by_a_notice_is_previewed(
+    hass: HomeAssistant,
+) -> None:
+    """A rule's first cut waits for its notice: the entity still keeps what it
+    kept. An own tier shorter than that cuts at once, so the preview names it
+    (before, it compared with the rule and saw nothing, and the nightly run cut
+    without a preview)."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    _aged(coordinator, home["power"], home["energy"], home["loose"])
+    device = f"device:{home['device']}"
+    coordinator.store.data.group_rules = {device: "3"}
+    coordinator.store.data.rule_watch = None
+    await _due(coordinator)
+    # new to the integration's one-day rule: the loose sensor waits, still at the standard
+    coordinator.store.data.group_rules = {device: "3", "integration:plug": "1"}
+    await _due(coordinator)
+    assert [e for e, _ in coordinator.group_rules.waiting()] == [home["loose"]]
+    preview = await coordinator.async_apply_preview(retention={home["loose"]: "3"}, excluded={})
+    assert preview["entity_ids"] == [home["loose"]]
+    # a member that waits for a shorter tier keeps what the last run kept (3 days)
+    coordinator.store.data.group_rules = {device: "1", "integration:plug": "1"}
+    await _due(coordinator)
+    assert home["power"] in {e for e, _ in coordinator.group_rules.waiting()}
+    same = await coordinator.async_apply_preview(retention={home["power"]: "3"}, excluded={})
+    assert same["entity_ids"] == []
+    shorter = await coordinator.async_apply_preview(retention={home["power"]: "1"}, excluded={})
+    assert shorter["entity_ids"] == [home["power"]]
+
+
+async def test_the_apply_preview_names_own_settings_that_set_a_rule_aside(
+    hass: HomeAssistant,
+) -> None:
+    """An own tier or exclusion comes before every rule, also "Don't record":
+    the confirmation says how many of the draft's settings set one aside."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    home = await _home(hass)
+    coordinator.store.data.group_rules = {
+        f"device:{home['device']}": "excluded",
+        "integration:plug": "7",
+    }
+    preview = await coordinator.async_apply_preview(
+        retention={
+            home["power"]: "3",  # sets "Don't record" aside
+            home["loose"]: "7",  # the same as its rule: nothing aside
+            "sensor.no_rule": "1",
+            home["energy"]: "standard",  # "even against rules" says so itself
+        },
+        excluded={},
+    )
+    assert preview["overrides"] == [home["power"]]
+    own_exclusion = await coordinator.async_apply_preview(
+        retention={}, excluded={home["loose"]: True, home["energy"]: False}
+    )
+    assert own_exclusion["overrides"] == [home["loose"]]

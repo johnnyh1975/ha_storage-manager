@@ -354,6 +354,11 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
       const again = await text({ states: 40, events: 0, statistics: 0 });
       assert.match(again, /Entities whose restored history can go again: 3\./);
       assert.match(again, /set them to “Standard \(10 days\), even against rules”/, "names the option as the list shows it");
+      assert.doesNotMatch(again, /Event types whose restored events/);
+      await page.evaluate(() => { window.__fixtures.undo_preview.events_go_again = ["noisy_event", "zwave_event"]; });
+      const events = await text({ states: 0, events: 40, statistics: 0 });
+      assert.match(events, /Event types whose restored events can go again: 2 \(noisy_event, zwave_event\)\./);
+      await page.evaluate(() => { window.__fixtures.undo_preview.events_go_again = []; });
       // undone, its file still there: Undo again stays offered
       const id = await page.evaluate(() => {
         const h = window.__fixtures.overview.history.find((e) => e.details?.undo && e.details.undo.id);
@@ -3170,6 +3175,7 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
         };
         f.import_db_storage = { retention: { "sensor.weather_forecast_blob": "3" }, imported: 1, statistics: false };
         f.migration_seen = { ok: true };
+        f.apply_preview = { ...f.apply_preview, overrides: ["sensor.weather_forecast_blob"] };
         return document.querySelector("storage-manager-panel")._loadOverview();
       });
       await tab(page, panel, "database");
@@ -3200,6 +3206,7 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       // the tier is not set by the import: the usual preview of what goes, with backup and Undo
       const apply = panel.locator(".dialog", { hasText: "Apply 1 change" });
       await apply.waitFor();
+      assert.match(await apply.textContent(), /Of these, 1 set aside a rule per device or integration/);
       const calls = (what) => page.evaluate((w) => window.__calls.filter((c) => c.type === `storage_manager/${w}`), what);
       const sent = await calls("import_db_storage");
       assert.deepEqual(sent.map((c) => [c.entity_ids, c.statistics]), [[["sensor.weather_forecast_blob"], false]]);

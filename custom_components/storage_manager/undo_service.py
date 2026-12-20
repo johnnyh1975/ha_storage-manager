@@ -271,9 +271,22 @@ class UndoService:
         info["retention"] = {e: old for e, (old, _new) in back["retention"].items()}
         info["group_rules"] = {k: old for k, (old, _new) in back["group_rules"].items()}
         info["event_retention"] = {k: old for k, (old, _new) in back["event_retention"].items()}
-        # only what Undo records again (an entity the change recorded again stays recorded)
-        info["include"] = [e for e, flag in back["excluded"].items() if flag]
+        # only what Undo records again (an entity the change recorded again stays
+        # recorded, and one a "Don't record" rule kept since stays out)
+        reverted = {e for key in back["group_rules"] for e in self._members(key)}
+        held = set(self._c.store.data.rule_excluded) - reverted
+        info["include"] = [e for e, flag in back["excluded"].items() if flag and e not in held]
         info["statistics_limits"] = back["statistics_limits"]
+        # restored events of a type a rule keeps shorter (a rule set or changed
+        # since, which the Undo leaves): the nightly run deletes the older ones again
+        rules = dict(self._c.store.data.event_retention)
+        for event_type, (old, _new) in back["event_retention"].items():
+            if old is None:
+                rules.pop(event_type, None)
+            else:
+                rules[event_type] = old
+        restored = (info.get("spec") or {}).get("event_types") or []
+        info["events_go_again"] = sorted({t for t in restored if isinstance(t, str) and t in rules})
         details = (entry or {}).get("details") or {}
         moved = details.get("moved")
         if not isinstance(moved, dict) and ACTION_MOVED in (
