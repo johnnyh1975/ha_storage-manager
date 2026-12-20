@@ -328,6 +328,10 @@ class ManagerData:
             for key, kind in (("excluded", list), ("filters", dict), ("settings", dict))
             if key in data and not isinstance(data[key], kind)
         ]
+        filters = data.get("filters")
+        if isinstance(filters, dict) and any(not isinstance(v, list) for v in filters.values()):
+            # one filter as text: left out, more would be recorded
+            loaded.unreadable.append("filters")
         if "change_backups" not in data:
             # stored by 1.x: the backups made before a change are only in the
             # history; rotation must keep them for the Undo window all the same.

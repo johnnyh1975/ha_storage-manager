@@ -196,14 +196,23 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             data.package_written = dict(current)
             self.lean_templates.adopt(current)
-        if data.unreadable and data.package_written:
+        try:
+            # types and ranges only: a setting locked in YAML since is no damage
+            recorder_config.validate_settings(data.settings, set())
+        except ValueError:
+            # a value the recorder would refuse: it would not load at all
+            if "settings" not in data.unreadable:
+                data.unreadable.append("settings")
+        written = current or data.package_written
+        if data.unreadable and written:
             # a damaged store: the recorder keeps what the file says (above
-            # all its retention) instead of losing it with the next write
+            # all its retention) instead of losing it with the next write; the
+            # file as found at the start, which also holds when the stored copy
+            # of it is damaged too
             _LOGGER.warning(
                 "Stored %s could not be read; taken from the recorder package file",
                 ", ".join(data.unreadable),
             )
-            written = data.package_written
             if "excluded" in data.unreadable:
                 rules = set(data.rule_excluded)
                 data.excluded = [

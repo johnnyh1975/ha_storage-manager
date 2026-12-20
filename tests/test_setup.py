@@ -1162,6 +1162,12 @@ async def test_the_start_after_a_cut_undo_names_the_settings_put_back(
         {"settings": ["not", "a", "mapping"]},
         {"settings": None, "filters": None, "excluded": None},
         {"excluded": "sensor.kept", "filters": ["domain"]},
+        # readable, but a value the recorder would refuse (it would not load)
+        {"settings": {"purge_keep_days": "x", "auto_purge": False}},
+        # one filter as text: it would be left out, more would be recorded
+        {"filters": {"domains": "camera"}},
+        # the stored copy of the file is damaged too: the file itself counts
+        {"settings": None, "package_written": ["damaged"]},
     ],
 )
 async def test_a_damaged_store_keeps_the_recorder_settings(
