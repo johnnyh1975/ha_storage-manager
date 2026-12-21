@@ -330,6 +330,56 @@ describe("2.0: a cleanup whose answer is lost", () => {
   });
 });
 
+describe("2.0: the new lines in the Apply and Undo dialogs", () => {
+  for (const theme of ["light", "dark"]) {
+    test(`have no serious accessibility findings (${theme} theme)`, async () => {
+      const { page, panel, errors, close } = await open("en", "desktop", `&theme=${theme}`);
+      try {
+        await page.addScriptTag({ content: AXE });
+        const axe = () =>
+          page.evaluate(async () => {
+            const box = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".dialog");
+            const result = await window.axe.run(box, { resultTypes: ["violations"] });
+            return result.violations
+              .filter((v) => v.impact === "serious" || v.impact === "critical")
+              .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`);
+          });
+        // Undo: event types going again, entities going again, settings kept
+        await page.evaluate(async () => {
+          Object.assign(window.__fixtures.undo_preview, {
+            rows: { states: 40, events: 40, statistics: 0 },
+            go_again: 3,
+            kept_shorter: 1,
+            events_go_again: ["noisy_event"],
+          });
+          await document.querySelector("storage-manager-panel")._previewUndo("u1");
+        });
+        const undo = panel.locator(".dialog");
+        await undo.waitFor();
+        assert.match(await undo.textContent(), /Event types whose restored events can go again: 1 \(noisy_event\)/);
+        assert.deepEqual(await axe(), [], "axe on the Undo dialog");
+        await undo.locator(".actions .btn:not(.primary)").click();
+        // Apply: own settings that set a rule aside
+        await page.evaluate(async () => {
+          window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, overrides: ["a", "b"] };
+          const p = document.querySelector("storage-manager-panel");
+          await p._loadEntities?.();
+          const row = p._entities?.rows?.[0];
+          p._draft = new Map([[row.entity_id, { value: "3", row }]]);
+          await p._applyDraft();
+        });
+        const apply = panel.locator(".dialog");
+        await apply.waitFor();
+        assert.match(await apply.textContent(), /Of these, 2 set aside a rule per device or integration/);
+        assert.deepEqual(await axe(), [], "axe on the Apply dialog");
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+  }
+});
+
 describe("2.0: Undo and the recorder's own nightly cleanup", () => {
   test("says that rows older than the retention go again tonight, only for history and events", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
