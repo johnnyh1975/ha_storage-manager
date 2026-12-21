@@ -1,6 +1,9 @@
 # Pinned test tooling. Dependabot keeps these current.
 # pytest-homeassistant-custom-component 0.13.375 = Home Assistant 2026.10.4
 pytest-homeassistant-custom-component==0.13.375
+# its bluetooth fixture patches habluetooth.util.recover_adapter, which
+# habluetooth 10 (21 Dec 2026) removed: every test errors with it
+habluetooth<10
 # frontend package required by the frontend/panel_custom dependencies of the integration
 home-assistant-frontend==20261125.6
 mypy==2.4.1
