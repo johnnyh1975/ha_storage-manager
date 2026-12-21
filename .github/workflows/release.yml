@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to package and release (e.g. v0.2.0). The tag is created on the selected branch if it does not exist."
+        description: "Tag to package and release (e.g. v0.2.0). Start it on main: the tag is created on the selected branch if it does not exist, and a commit outside main is refused."
         required: true
         type: string
 
@@ -35,6 +35,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # the whole history, so the check below can see main
+          fetch-depth: 0
+
+      # Releases come from main only: a tag pushed elsewhere, or a manual
+      # start on another branch (which would create the tag there), stops here.
+      - name: Refuse a tag that isn't on main
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$TAG is not on main"; exit 1; }
 
       # The tag reaches the shell through the environment, never spelled
       # into the script, and must look like a version.
