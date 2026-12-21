@@ -204,8 +204,9 @@ jobs:
         run: |
           if [ -n "$THROTTLE" ]; then
             # cpulimit always exits 0: the test's own exit code decides
+            # the inner shell expands $ROWS and $?, hence the escapes
             cpulimit -l "$THROTTLE" -m -f -q -- sh -c \
-              'python -m pytest tests/load -q -s -p no:randomly --load-rows="$ROWS"; echo $? > "$RUNNER_TEMP/load-rc"'
+              "python -m pytest tests/load -q -s -p no:randomly --load-rows=\"\$ROWS\"; echo \$? > \"\$RUNNER_TEMP/load-rc\""
             exit "$(cat "$RUNNER_TEMP/load-rc")"
           else
             python -m pytest tests/load -q -s -p no:randomly --load-rows="$ROWS"
