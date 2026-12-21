@@ -375,10 +375,12 @@ class GroupRules:
         for entity_id in sorted(scope):
             new = keep(after, after_rules, entity_id)
             old = keep(before, before_rules, entity_id)
+            # not for an Undo (strict): it puts back a setting confirmed with a
+            # preview, compared with the rule in force (see above)
             if (
-                entity_id in held
-                and entity_id not in before.retention
-                and entity_id not in before.excluded
+                not strict
+                and entity_id in held
+                and entity_id not in before.own()
                 and (entity_id in after.retention or entity_id in after.excluded)
             ):
                 old = kept_before.get(entity_id)
