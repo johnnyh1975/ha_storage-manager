@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0rc1 – 2026-12-21 (release candidate)
 
 ### Fixed
 - After going back to 1.9.1 and saving the options there, an update to 2.0 again no longer thins out backups every night without your yes: options without the yes count as 1.x options, also when no migration runs.
@@ -15,6 +15,9 @@
 
 ### Maintenance
 - The load test covers the nightly retention, the statistics check and limits, and runs on MariaDB and PostgreSQL too, with 10 million rows and with the CPU throttled to about the speed of a Raspberry Pi 4.
+- `disclosure.yaml` (Barkley format) says what Storage Manager reads, writes and deletes, and what Undo covers.
+- The release workflow refuses a tag that is not on `main`.
+- The test tooling keeps habluetooth below 10, whose removal of a function broke the test fixtures of Home Assistant's test package.
 
 ## 2.0.0b5 – 2026-12-19 (public beta)
 
