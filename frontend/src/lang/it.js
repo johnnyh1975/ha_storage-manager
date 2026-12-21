@@ -541,6 +541,7 @@ export const it = {
   apply_deletes_one: "Accorciata subito per 1 entità: circa {bytes}.",
   apply_no_delete: "Non viene eliminato niente, cambiano solo le impostazioni.",
   apply_overrides: "Di questi, {n} mettono da parte una regola per dispositivo o integrazione: l'impostazione propria di un'entità viene sempre prima, anche prima di «Non registrare». «Perché vale questa durata?» in Regole mostra la regola.",
+  apply_overrides_one: "Di questi, 1 mette da parte una regola per dispositivo o integrazione: l'impostazione propria di un'entità viene sempre prima, anche prima di «Non registrare». «Perché vale questa durata?» in Regole mostra la regola.",
   apply_many: "Le modifiche riguardano {n} entità.",
   action_interrupted: "Interrotto (riavvio)",
   stats_ret_title: "Conservare le statistiche a lungo termine",

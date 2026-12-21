@@ -542,6 +542,7 @@ export const pt = {
   apply_deletes_one: "Encurtado de imediato para 1 entidade: cerca de {bytes}.",
   apply_no_delete: "Nada é eliminado, só mudam as definições.",
   apply_overrides: "Destas, {n} põem de lado uma regra por dispositivo ou integração: a definição própria de uma entidade vem sempre primeiro, também antes de «Não registar». «Porque se aplica este prazo?» em Regras mostra a regra.",
+  apply_overrides_one: "Destas, 1 põe de lado uma regra por dispositivo ou integração: a definição própria de uma entidade vem sempre primeiro, também antes de «Não registar». «Porque se aplica este prazo?» em Regras mostra a regra.",
   apply_many: "As alterações afetam {n} entidades.",
   action_interrupted: "Interrompido (reinício)",
   stats_ret_title: "Manter estatísticas de longo prazo",

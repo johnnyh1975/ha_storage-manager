@@ -541,6 +541,7 @@ export const nl = {
   apply_deletes_one: "Meteen ingekort voor 1 entiteit: ongeveer {bytes}.",
   apply_no_delete: "Er wordt niets verwijderd, alleen de instellingen veranderen.",
   apply_overrides: "Hiervan zetten er {n} een regel per apparaat of integratie opzij: de eigen instelling van een entiteit gaat altijd voor, ook voor ‘Niet vastleggen’. ‘Waarom geldt deze termijn?’ onder Regels toont de regel.",
+  apply_overrides_one: "Hiervan zet er 1 een regel per apparaat of integratie opzij: de eigen instelling van een entiteit gaat altijd voor, ook voor ‘Niet vastleggen’. ‘Waarom geldt deze termijn?’ onder Regels toont de regel.",
   apply_many: "De wijzigingen betreffen {n} entiteiten.",
   action_interrupted: "Onderbroken (herstart)",
   stats_ret_title: "Langetermijnstatistieken bewaren",

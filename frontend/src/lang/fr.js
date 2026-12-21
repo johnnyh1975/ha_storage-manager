@@ -541,6 +541,7 @@ export const fr = {
   apply_deletes_one: "Raccourci immédiatement pour 1 entité : environ {bytes}.",
   apply_no_delete: "Rien n'est supprimé, seuls les réglages changent.",
   apply_overrides: "Parmi eux, {n} écartent une règle par appareil ou intégration : le réglage propre d'une entité passe toujours en premier, aussi avant « Ne pas enregistrer ». « Pourquoi cette durée s'applique-t-elle ? » dans Règles montre la règle.",
+  apply_overrides_one: "Parmi eux, 1 écarte une règle par appareil ou intégration : le réglage propre d'une entité passe toujours en premier, aussi avant « Ne pas enregistrer ». « Pourquoi cette durée s'applique-t-elle ? » dans Règles montre la règle.",
   apply_many: "Les modifications concernent {n} entités.",
   action_interrupted: "Interrompu (redémarrage)",
   stats_ret_title: "Conserver les statistiques à long terme",

@@ -10,7 +10,7 @@ connections: []
 
 links:
   - url: https://github.com/johnnyh1975/ha_storage-manager
-    purpose: Documentation and issue links in the panel and the README.
+    purpose: Documentation and issue links (manifest and README).
   - url: https://www.home-assistant.io/integrations/recorder/
     purpose: The "Learn more" link of the repair issue for a damaged database.
 
@@ -106,11 +106,12 @@ x-deletes:
       and excluded event types in small steps without a backup.
   - what: Local copies of old backups (rotation)
     undo: false
-    who: admin_only
+    who: automatic
     note: >-
       Copies kept off this device are never touched. The nightly thinning
-      runs only after you agreed to it; with "Only delete if stored elsewhere"
-      a local copy goes only when another copy exists.
+      runs only after you agreed to it (a cleanup you start also thins);
+      with "Only delete if stored elsewhere" a local copy goes only when
+      another copy exists.
   - what: >-
       Catalogued files (ESPHome build folders, text-to-speech cache, rotated
       logs, damaged database copies, Zigbee2MQTT logs, core dumps), and Docker

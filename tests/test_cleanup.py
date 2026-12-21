@@ -1135,3 +1135,9 @@ async def test_the_undo_preview_names_event_types_a_rule_keeps_shorter(
         "noisy_event": [7, 1]
     }
     assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == ["noisy_event"]
+    # also when the change had removed it and no rule is in force now
+    coordinator.store.data.event_retention.pop("noisy_event")
+    coordinator.undo.entry(undo_id)["details"]["revert"]["event_retention"] = {
+        "noisy_event": [7, None]
+    }
+    assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == ["noisy_event"]

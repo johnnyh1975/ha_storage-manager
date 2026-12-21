@@ -543,6 +543,7 @@ export const pl = {
   apply_deletes_one: "Od razu skrócone dla 1 encji: około {bytes}.",
   apply_no_delete: "Nic nie jest usuwane, zmieniają się tylko ustawienia.",
   apply_overrides: "Spośród nich ustawienia własne odsuwają na bok regułę dla urządzenia lub integracji (liczba: {n}): własne ustawienie encji zawsze ma pierwszeństwo, także przed „Nie zapisuj”. „Dlaczego obowiązuje ten okres?” w Regułach pokazuje regułę.",
+  apply_overrides_one: "Spośród nich ustawienia własne odsuwają na bok regułę dla urządzenia lub integracji (liczba: 1): własne ustawienie encji zawsze ma pierwszeństwo, także przed „Nie zapisuj”. „Dlaczego obowiązuje ten okres?” w Regułach pokazuje regułę.",
   apply_many: "Zmiany dotyczą encji w liczbie {n}.",
   action_interrupted: "Przerwane (ponowne uruchomienie)",
   stats_ret_title: "Przechowywanie statystyk długoterminowych",

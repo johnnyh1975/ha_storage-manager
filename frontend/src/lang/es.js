@@ -541,6 +541,7 @@ export const es = {
   apply_deletes_one: "Se acorta al instante para 1 entidad: unos {bytes}.",
   apply_no_delete: "No se elimina nada, solo cambian los ajustes.",
   apply_overrides: "De ellos, {n} dejan sin efecto una regla por dispositivo o integración: el ajuste propio de una entidad siempre va primero, también antes de «No registrar». «¿Por qué se aplica este plazo?» en Reglas muestra la regla.",
+  apply_overrides_one: "De ellos, 1 deja sin efecto una regla por dispositivo o integración: el ajuste propio de una entidad siempre va primero, también antes de «No registrar». «¿Por qué se aplica este plazo?» en Reglas muestra la regla.",
   apply_many: "Los cambios afectan a {n} entidades.",
   action_interrupted: "Interrumpido (reinicio)",
   stats_ret_title: "Conservar estadísticas a largo plazo",

@@ -203,8 +203,10 @@ jobs:
           THROTTLE: ${{ matrix.throttle }}
         run: |
           if [ -n "$THROTTLE" ]; then
-            cpulimit -l "$THROTTLE" -m -f -q -- \
-              python -m pytest tests/load -q -s -p no:randomly --load-rows="$ROWS"
+            # cpulimit always exits 0: the test's own exit code decides
+            cpulimit -l "$THROTTLE" -m -f -q -- sh -c \
+              'python -m pytest tests/load -q -s -p no:randomly --load-rows="$ROWS"; echo $? > "$RUNNER_TEMP/load-rc"'
+            exit "$(cat "$RUNNER_TEMP/load-rc")"
           else
             python -m pytest tests/load -q -s -p no:randomly --load-rows="$ROWS"
           fi

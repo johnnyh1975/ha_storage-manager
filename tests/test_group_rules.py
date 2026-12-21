@@ -1441,6 +1441,40 @@ async def test_an_own_tier_for_an_entity_held_by_a_notice_is_previewed(
     assert same["entity_ids"] == []
     shorter = await coordinator.async_apply_preview(retention={home["power"]: "1"}, excluded={})
     assert shorter["entity_ids"] == [home["power"]]
+    # set to "Standard, even against rules" as the notice advises, then to 7
+    # days: a cut from the standard, previewed (it keeps the standard now)
+    coordinator.store.data.retention[home["loose"]] = "standard"
+    from_standard = await coordinator.async_apply_preview(
+        retention={home["loose"]: "7"}, excluded={}
+    )
+    assert from_standard["entity_ids"] == [home["loose"]]
+    del coordinator.store.data.retention[home["loose"]]
+    # the same for a member that waits for a shorter tier: "Standard" now, 3
+    # days after the change, is a cut (not compared with the 3 days it kept)
+    coordinator.store.data.retention[home["power"]] = "standard"
+    standard_to_3 = await coordinator.async_apply_preview(
+        retention={home["power"]: "3"}, excluded={}
+    )
+    assert standard_to_3["entity_ids"] == [home["power"]]
+    del coordinator.store.data.retention[home["power"]]
+    # excluded now, recorded with one day after: nothing that exists goes
+    coordinator.store.data.excluded = [home["power"]]
+    recorded_again = await coordinator.async_apply_preview(
+        retention={home["power"]: "1"}, excluded={home["power"]: False}
+    )
+    assert recorded_again["entity_ids"] == []
+    coordinator.store.data.excluded = []
+    # a rule's tier still waits for the notice: put back to 7 days (as an Undo
+    # would), the rule is longer than the 1-day rule in force, no shortening
+    # (it was compared with the standard the waiting entity still keeps)
+    longer = coordinator.group_rules.settings().with_rule("integration:plug", "7")
+    assert await coordinator.group_rules.async_shortened(longer, strict=True) == {}
+    shorter_rule = coordinator.group_rules.settings().with_rule("integration:plug", "drop")
+    assert home["loose"] in {
+        e
+        for ids in (await coordinator.group_rules.async_shortened(shorter_rule)).values()
+        for e in ids
+    }
 
 
 async def test_the_apply_preview_names_own_settings_that_set_a_rule_aside(
@@ -1468,3 +1502,7 @@ async def test_the_apply_preview_names_own_settings_that_set_a_rule_aside(
         retention={}, excluded={home["loose"]: True, home["energy"]: False}
     )
     assert own_exclusion["overrides"] == [home["loose"]]
+    # an entity with an own setting already: the rule it sets aside still counts
+    coordinator.store.data.retention[home["loose"]] = "3"
+    changed = await coordinator.async_apply_preview(retention={home["loose"]: "1"}, excluded={})
+    assert changed["overrides"] == [home["loose"]]

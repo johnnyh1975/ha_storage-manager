@@ -3206,7 +3206,7 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       // the tier is not set by the import: the usual preview of what goes, with backup and Undo
       const apply = panel.locator(".dialog", { hasText: "Apply 1 change" });
       await apply.waitFor();
-      assert.match(await apply.textContent(), /Of these, 1 set aside a rule per device or integration/);
+      assert.match(await apply.textContent(), /Of these, 1 sets aside a rule per device or integration/);
       const calls = (what) => page.evaluate((w) => window.__calls.filter((c) => c.type === `storage_manager/${w}`), what);
       const sent = await calls("import_db_storage");
       assert.deepEqual(sent.map((c) => [c.entity_ids, c.statistics]), [[["sensor.weather_forecast_blob"], false]]);
