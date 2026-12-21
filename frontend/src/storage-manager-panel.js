@@ -534,6 +534,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ${p.go_again
           ? html`<p>${t("undo_go_again", { n: number(p.go_again, this.lang), standard: this._tierLabel("standard") })}</p>`
           : nothing}
+        ${p.events_go_again?.length
+          ? html`<p>${t("undo_events_go_again", { n: number(p.events_go_again.length, this.lang), types: p.events_go_again.join(", ") })}</p>`
+          : nothing}
         ${!p.moved && (p.rows?.states || p.rows?.events) && purge?.auto_purge !== false && purge?.purge_keep_days
           ? html`<p class="muted small">${t("undo_purge_note", { days: number(purge.purge_keep_days, this.lang) })}</p>`
           : nothing}
@@ -1181,6 +1184,9 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         <ul class="changes">${shown.map(
           (c) => html`<li>${c.name}: ${this._beforeLabel(c.row, c.before)} → <b>${this._tierLabel(c.after)}</b></li>`
         )}${changes.length > shown.length ? html`<li class="muted">${t("apply_more", { n: changes.length - shown.length })}</li>` : nothing}</ul>
+        ${preview.overrides?.length
+          ? html`<p class="muted small">${t("apply_overrides", { n: number(preview.overrides.length, this.lang) })}</p>`
+          : nothing}
         ${preview.entities
           ? html`<p><b>${t("apply_deletes", { n: preview.entities, bytes: bytes(preview.bytes, this.lang) })}</b></p>
               ${preview.entity_ids?.length

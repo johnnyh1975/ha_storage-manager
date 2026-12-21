@@ -881,6 +881,24 @@ def _rows_older(hass: HomeAssistant, entity_ids: list[str], before: float) -> in
     return total
 
 
+def _any_older(hass: HomeAssistant, entity_ids: list[str], before: float) -> bool:
+    """Whether a state row of these entities older than ``before`` is left (blocking).
+
+    One index seek per chunk, not a count: polled every few seconds while a
+    large purge runs, a count would read every row still to go each time.
+    """
+    query = text(
+        "SELECT 1 FROM states s JOIN states_meta m ON m.metadata_id = s.metadata_id "
+        "WHERE m.entity_id IN :ids AND s.last_updated_ts < :before LIMIT 1"
+    ).bindparams(bindparam("ids", expanding=True))
+    with session_scope(hass=hass, read_only=True) as session:
+        for i in range(0, len(entity_ids), _IDS_PER_QUERY):
+            chunk = entity_ids[i : i + _IDS_PER_QUERY]
+            if session.execute(query, {"ids": chunk, "before": before}).first() is not None:
+                return True
+    return False
+
+
 def _read(hass: HomeAssistant, job: Callable[[Session], Any]) -> Any:
     with session_scope(hass=hass, read_only=True) as session:
         return job(session)
@@ -1087,8 +1105,10 @@ async def async_purge_entities(
     loop = asyncio.get_running_loop()
     deadline = loop.time() + PURGE_WAIT_TIMEOUT
     while True:
-        left = await instance.async_add_executor_job(_rows_older, hass, ids, before)
-        if left == 0 or loop.time() >= deadline:
+        if not await instance.async_add_executor_job(_any_older, hass, ids, before):
+            return 0
+        if loop.time() >= deadline:
+            left = await instance.async_add_executor_job(_rows_older, hass, ids, before)
             if left:
                 _LOGGER.warning(
                     "Purge of %s entities still has %s rows left after %s s",

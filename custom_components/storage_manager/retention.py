@@ -20,6 +20,7 @@ from .const import (
     RETENTION_TIERS,
     TIER_DEFAULT,
     TIER_DROP,
+    TIER_EXCLUDED,
     TIER_STANDARD,
 )
 from .errors import raise_if_busy
@@ -277,7 +278,16 @@ class Retention:
         estimate = self._estimate_purge(by_tier)
         entities = sorted({e for ids in by_tier.values() for e in ids})
         planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
+        # an own setting comes before every rule per device or integration
+        # (also "Don't record"): the dialog says which ones it sets aside
+        reached = self._c.group_rules.resolve(own_too=True)
+        own = {
+            **{e: t for e, t in retention.items() if t not in (TIER_DEFAULT, TIER_STANDARD)},
+            **{e: TIER_EXCLUDED for e, flag in excluded.items() if flag},
+        }
+        overrides = sorted(e for e, t in own.items() if e in reached and reached[e]["tier"] != t)
         return {
+            "overrides": overrides,
             "entities": len(entities),
             # which ones lose rows at once: named in the confirmation
             "entity_ids": entities,

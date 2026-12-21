@@ -1153,3 +1153,128 @@ async def test_the_start_after_a_cut_undo_names_the_settings_put_back(
     assert cut["details"]["interrupted_action"] == "undo"
     assert cut["details"]["settings_back"] == 2
     assert "reverts" not in cut["details"]
+
+
+@pytest.mark.usefixtures("prepared_hass")
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"settings": ["not", "a", "mapping"]},
+        {"settings": None, "filters": None, "excluded": None},
+        {"excluded": "sensor.kept", "filters": ["domain"]},
+        # readable, but a value the recorder would refuse (it would not load)
+        {"settings": {"purge_keep_days": "x", "auto_purge": False}},
+        # one filter as text: it would be left out, more would be recorded
+        {"filters": {"domains": "camera"}},
+        # the stored copy of the file is damaged too: the file itself counts
+        {"settings": None, "package_written": ["damaged"]},
+    ],
+)
+async def test_a_damaged_store_keeps_the_recorder_settings(
+    hass: HomeAssistant, hass_storage, damage: dict
+) -> None:
+    """Recorder fields that cannot be read come from the package file last written.
+
+    Written without them, the next restart would bring the recorder back to its
+    10 days, and its own nightly purge would delete the older history.
+    """
+    config = Path(hass.config.config_dir)
+    (config / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    entry = await setup_entry(hass)
+    data = entry.runtime_data.store.data
+    data.excluded = ["sensor.kept"]
+    data.filters = {"domains": ["camera"]}
+    data.settings = {"purge_keep_days": 3650, "auto_purge": False}
+    data.rule_excluded = ["sensor.by_rule"]
+    await entry.runtime_data.async_sync_package()
+    package = (config / "packages" / PACKAGE_FILE).read_text()
+    assert "purge_keep_days: 3650" in package
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass_storage[STORAGE_KEY]["data"].update(damage)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert (config / "packages" / PACKAGE_FILE).read_text() == package
+    data = entry.runtime_data.store.data
+    assert data.settings == {"purge_keep_days": 3650, "auto_purge": False}
+    assert data.filters["domains"] == ["camera"]
+    # a rule's exclusion stays the rule's, not an own one
+    assert data.excluded == ["sensor.kept"]
+    assert data.unreadable == []
+
+
+async def _damaged_restart(
+    hass: HomeAssistant, hass_storage, damage: dict, *, lose_file=False, rule_in_file=False
+):
+    """Set recorder settings, damage the store, start again (helper)."""
+    config = Path(hass.config.config_dir)
+    (config / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    entry = await setup_entry(hass)
+    data = entry.runtime_data.store.data
+    data.excluded = ["sensor.kept"]
+    data.settings = {"purge_keep_days": 3650, "auto_purge": False}
+    data.rule_excluded = ["sensor.by_rule"]
+    await entry.runtime_data.async_sync_package()
+    package = config / "packages" / PACKAGE_FILE
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass_storage[STORAGE_KEY]["data"].update(damage)
+    if lose_file:
+        package.unlink()
+    if rule_in_file:
+        # as a "Don't record" rule writes it: next to the own exclusions
+        text = package.read_text()
+        package.write_text(
+            text.replace("    - sensor.kept\n", "    - sensor.by_rule\n    - sensor.kept\n")
+        )
+        assert "sensor.by_rule" in package.read_text()
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    return entry, package
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_damaged_store_restores_own_exclusions_without_the_rules(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The package file holds own and rule exclusions alike: only the own ones
+    come back as own (a rule's would outlive the rule)."""
+    entry, package = await _damaged_restart(
+        hass,
+        hass_storage,
+        {"excluded": None, "rule_excluded": ["sensor.by_rule"]},
+        rule_in_file=True,
+    )
+    assert entry.runtime_data.store.data.excluded == ["sensor.kept"]
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_a_damaged_store_without_the_file_uses_the_stored_copy(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The package file is gone too: the copy stored with it still holds the
+    retention, and the next write of the file carries it."""
+    entry, package = await _damaged_restart(hass, hass_storage, {"settings": None}, lose_file=True)
+    data = entry.runtime_data.store.data
+    assert data.settings == {"purge_keep_days": 3650, "auto_purge": False}
+    data.excluded = ["sensor.kept", "sensor.more"]
+    await entry.runtime_data.async_sync_package()
+    assert "purge_keep_days: 3650" in package.read_text()
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_restored_recorder_settings_are_saved(
+    hass: HomeAssistant, hass_storage, freezer
+) -> None:
+    """What came back from the file is saved, not only held in memory."""
+    await _damaged_restart(hass, hass_storage, {"settings": ["damaged"]})
+    freezer.tick(timedelta(minutes=5))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass_storage[STORAGE_KEY]["data"]["settings"] == {
+        "purge_keep_days": 3650,
+        "auto_purge": False,
+    }

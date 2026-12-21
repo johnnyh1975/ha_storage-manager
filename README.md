@@ -1,7 +1,7 @@
 # Storage Manager for Home Assistant
 
 [![Marketplace](https://img.shields.io/badge/Marketplace-custom%20repository-orange.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=johnnyh1975&repository=ha_storage-manager&category=integration)
-[![Version](https://img.shields.io/badge/version-2.0.0b5-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
+[![Version](https://img.shields.io/badge/version-2.0.0rc1-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.10%2B-blue.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/johnnyh1975/ha_storage-manager/blob/main/LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/johnnyh1975/ha_storage-manager/total?label=downloads)](https://github.com/johnnyh1975/ha_storage-manager/releases)
@@ -207,7 +207,16 @@ If you choose *Don't record* for an entity and your configuration does not use p
 | Backups: checks and list | **Backups**, with a verdict, the thinning and a timeline |
 | Overview: history with Undo | **Activity**, from the last action in the status line on every page (and *All activity* in the overview) |
 
-The backup rotation in the options now also thins out local copies every night (at 04:37), not only in a cleanup. It counts every local backup, also the ones you made by hand, and deletes those outside the daily, weekly and monthly schedule (with *Only delete if stored elsewhere* on, only those also kept off this device). If the rotation was already on in 1.x, the nightly thinning waits: a repair issue says how many copies it would delete and asks for your yes (switching the rotation off and on again counts too; until then it thins out only in a cleanup, as in 1.x). Look at the timeline on **Backups** first. New installations have the rotation off until you switch it on. See the [changelog](https://github.com/johnnyh1975/ha_storage-manager/blob/main/CHANGELOG.md) for every change.
+The backup rotation in the options now also thins out local copies every night (at 04:37), not only in a cleanup. It counts every local backup, also the ones you made by hand, and deletes those outside the daily, weekly and monthly schedule (with *Only delete if stored elsewhere* on, only those also kept off this device). If the rotation was already on in 1.x, the nightly thinning waits: a repair issue says how many copies it would delete and asks for your yes (switching the rotation off and on again counts too; until then it thins out only in a cleanup, as in 1.x). Look at the timeline on **Backups** first. New installations have the rotation off until you switch it on.
+
+**If automations use Storage Manager's actions or buttons:**
+- `storage_manager.cleanup`, `storage_manager.set_retention` and the cleanup and repack buttons now fail with an error when a safety step stops them (full disk, damaged database, no backup), instead of finishing quietly without deleting. An automation that should carry on regardless needs `continue_on_error: true`.
+- `cleanup` with `targets: [backups]` deletes no backup while the backup rotation is off in the options.
+- `storage_manager.run_nightly` now also applies the retention rules per event type and, once you agreed to it, thins out backups.
+
+**Going back to 1.9.1** is possible in HACS, but 1.9.1 does not know the rules per device, integration and event type, the "Don't record" rules or the renames: once 1.9.1 has saved its settings they are gone, and entities that only a "Don't record" rule kept out are recorded again after the next restart. Nothing is deleted by going back. Coming forward again after the options were saved in 1.9.1, the nightly thinning of backups waits for your yes once more.
+
+See the [changelog](https://github.com/johnnyh1975/ha_storage-manager/blob/main/CHANGELOG.md) for every change.
 
 ---
 
@@ -484,7 +493,7 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
   - the emergency path,
   - deleted backups and files.
 
-  Rows come back with their old times. While Home Assistant's nightly cleanup is on, history, events and 5-minute statistics older than the recorder's retention (10 days by default) go again with it the next night, so an Undo of history keeps only what the recorder still keeps; the Undo dialog says so. Long-term (hourly) statistics are not touched by that cleanup. Storage Manager's own nightly run (the hourly run for *last hour only*) does the same for each entity's retention tier or rule as it is then: restored history older than that goes again, also for a tier the Undo left in place because putting it back would hand the entity to a shorter rule set since; set such an entity to *Standard, even against rules* first, or undo newer changes first, to keep its history. The Undo dialog counts the entities this concerns, also those of a rule per device or integration the Undo removes or leaves in place, and an Undo stays offered again while its file is kept. Events work the same way: restored events older than any rule for their event type in force then go again with the nightly run; the dialog does not count those.
+  Rows come back with their old times. While Home Assistant's nightly cleanup is on, history, events and 5-minute statistics older than the recorder's retention (10 days by default) go again with it the next night, so an Undo of history keeps only what the recorder still keeps; the Undo dialog says so. Long-term (hourly) statistics are not touched by that cleanup. Storage Manager's own nightly run (the hourly run for *last hour only*) does the same for each entity's retention tier or rule as it is then: restored history older than that goes again, also for a tier the Undo left in place because putting it back would hand the entity to a shorter rule set since; set such an entity to *Standard, even against rules* first, or undo newer changes first, to keep its history. The Undo dialog counts the entities this concerns, also those of a rule per device or integration the Undo removes or leaves in place, and an Undo stays offered again while its file is kept. Events work the same way: restored events older than any rule for their event type in force then go again with the nightly run; the dialog names those event types.
 
   Every cleanup shows a preview first.
 
@@ -500,7 +509,7 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
 | Undo with a targeted backup, long-term statistics by age, folder explorer, who wrote when | ✅ Shipped (1.0–1.2) |
 | MariaDB, MySQL and PostgreSQL tested, emergency path, schema guard, load tests | ✅ Shipped (1.5–1.8) |
 | Add-ons one by one, include assistant, six more languages, problem sensor | ✅ Shipped (1.6–1.9) |
-| Five pages by question; database map; retention per device, integration and event type; automatic backup thinning; backup timeline; statistics check per statistic; statistics to a successor; write heatmap; Home Assistant's own database report | 🧪 Public beta (2.0.0b5) |
+| Five pages by question; database map; retention per device, integration and event type; automatic backup thinning; backup timeline; statistics check per statistic; statistics to a successor; write heatmap; Home Assistant's own database report | 🧪 Release candidate (2.0.0rc1) |
 | Home Assistant's native per-entity recording option instead of the package file | ⏳ Once Home Assistant can write it ([architecture#1276](https://github.com/home-assistant/architecture/discussions/1276)) |
 | Database migration SQLite → MariaDB/PostgreSQL | ❌ Not planned |
 

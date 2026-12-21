@@ -355,16 +355,41 @@ async def test_wait_for_purge(hass: HomeAssistant) -> None:
     """A purge that never finishes is given up after the timeout."""
     with (
         patch.object(database, "PURGE_WAIT_TIMEOUT", 0),
+        patch.object(database, "_any_older", return_value=True),
         patch.object(database, "_rows_older", return_value=5),
     ):
         assert await database.async_purge_entities(hass, ["sensor.x"], 0) == 5
     assert await database.async_purge_entities(hass, ["sensor.x"], 0, wait=False) == 0
     assert await database.async_purge_entities(hass, [], 0) == 0
+    # polled with a cheap check; the rows are counted only for the warning
     with (
         patch.object(database, "PURGE_POLL_INTERVAL", 0),
-        patch.object(database, "_rows_older", side_effect=[3, 0]),
+        patch.object(database, "_any_older", side_effect=[True, False]) as polled,
+        patch.object(database, "_rows_older", side_effect=AssertionError("no count")),
     ):
         assert await database.async_purge_entities(hass, ["sensor.x"], 0) == 0
+    assert polled.call_count == 2
+
+
+async def test_the_purge_poll_finds_what_is_left(hass: HomeAssistant) -> None:
+    """The cheap check and the count agree on recorded rows, chunk by chunk."""
+    entry = await setup_entry(hass)
+    hass.states.async_set("sensor.polled", "1")
+    await async_wait_recording_done(hass)
+    instance = get_instance(hass)
+    later, earlier = time.time() + 60, 0.0
+    many = [f"sensor.other_{i}" for i in range(database._IDS_PER_QUERY)] + ["sensor.polled"]
+    for ids, before, left in (
+        (many, later, True),
+        (many, earlier, False),
+        (["sensor.none"], later, False),
+    ):
+        assert await instance.async_add_executor_job(database._any_older, hass, ids, before) is left
+        assert (
+            bool(await instance.async_add_executor_job(database._rows_older, hass, ids, before))
+            is left
+        )
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_startup_sweep_registered(hass: HomeAssistant) -> None:
@@ -1080,3 +1105,39 @@ async def test_every_change_of_the_analysis_is_written(hass: HomeAssistant) -> N
         store._analysis()
         change()
         assert store._analysis_dirty
+
+
+async def test_the_undo_preview_names_event_types_a_rule_keeps_shorter(
+    hass: HomeAssistant,
+) -> None:
+    """Restored events of a type with a rule in force go again with the nightly
+    run: the Undo dialog names the type; without such a rule it names none."""
+    entry = await setup_entry(hass, {"backup_before_delete": True})
+    coordinator = entry.runtime_data
+    await _noisy(hass, 4)
+    await coordinator.async_run_analysis()
+    coordinator.store.data.filters = {"event_types": ["noisy_event"]}
+    result = await coordinator.async_clean(["events"], event_types=["noisy_event"])
+    undo_id = result["undo"]["id"]
+    assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == []
+    # a rule for the type, set after the cleanup: the Undo leaves it in force
+    coordinator.store.data.event_retention["noisy_event"] = 1
+    coordinator.store.data.event_retention["other_event"] = 3
+    preview = await coordinator.undo.async_preview(undo_id)
+    assert preview["events_go_again"] == ["noisy_event"]
+    # a rule the Undo itself takes back does not count
+    coordinator.undo.entry(undo_id)["details"].setdefault("revert", {})["event_retention"] = {
+        "noisy_event": [None, 1]
+    }
+    assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == []
+    # one it puts back does
+    coordinator.undo.entry(undo_id)["details"]["revert"]["event_retention"] = {
+        "noisy_event": [7, 1]
+    }
+    assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == ["noisy_event"]
+    # also when the change had removed it and no rule is in force now
+    coordinator.store.data.event_retention.pop("noisy_event")
+    coordinator.undo.entry(undo_id)["details"]["revert"]["event_retention"] = {
+        "noisy_event": [7, None]
+    }
+    assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == ["noisy_event"]

@@ -27,9 +27,14 @@ class BackupThinning:
 
     def paused(self) -> bool:
         """The rotation is on from 1.x, where it ran only in a cleanup: not every night
-        until the person agrees (the repair issue, or switching the rotation off and on)."""
+        until the person agrees (the repair issue, or switching the rotation off and on).
+
+        Without the key the options were written by 1.x: every way 2.0 switches the
+        rotation on writes it. That holds after a round trip too (back to 1.9.1,
+        options saved there, forward again), when no migration runs any more.
+        """
         return bool(self._c.options[CONF_BACKUP_ROTATION]) and not self._c.options.get(
-            CONF_NIGHTLY_THINNING, True
+            CONF_NIGHTLY_THINNING, False
         )
 
     def due_if_on(self) -> int:

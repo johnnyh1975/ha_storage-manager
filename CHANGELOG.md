@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.0rc1 – 2026-12-21 (release candidate)
+
+### Fixed
+- After going back to 1.9.1 and saving the options there, an update to 2.0 again no longer thins out backups every night without your yes: options without the yes count as 1.x options, also when no migration runs.
+- A damaged settings file no longer makes the start write the recorder package without its settings: recorder retention, filters and exclusions that cannot be read, or a setting the recorder would refuse, are taken from the package file as read at setup or reload. Before, the recorder could fall back to 10 days at the next restart.
+- An own tier for an entity whose rule waits for its day's notice is a cut, and the preview now names it: before, it compared with the rule that had not cut yet, saw nothing, and the nightly run then deleted without a preview or backup.
+- The Undo dialog names event types whose restored events go again because a rule for their type stays in force, and no longer counts an entity as "recorded again" when a *Don't record* rule set since keeps it out.
+- The confirmation of a draft says how many own settings set a rule per device or integration aside (an own setting always comes first, also before *Don't record*).
+- Waiting for a large purge checks whether a row is left instead of counting all of them every two seconds (in our load test on PostgreSQL the nightly run took 32 instead of 45 seconds).
+
+### Documentation
+- *Upgrading from 1.x* says what changes for automations that use the actions and buttons, and what going back to 1.9.1 means.
+
+### Maintenance
+- The load test covers the nightly retention, the statistics check and limits, and runs on MariaDB and PostgreSQL too, with 10 million rows and with the CPU throttled to about the speed of a Raspberry Pi 4.
+- `disclosure.yaml` (Barkley format) says what Storage Manager reads, writes and deletes, and what Undo covers.
+- The release workflow refuses a tag that is not on `main`.
+- The test tooling keeps habluetooth below 10, whose removal of a function broke the test fixtures of Home Assistant's test package.
+
 ## 2.0.0b5 – 2026-12-19 (public beta)
 
 ### New

@@ -1322,6 +1322,35 @@ async def test_an_undo_cut_by_a_stop_gets_its_settings_back_at_the_start(
     assert not started.undo.entry(undo_id)["details"].get("undone")
 
 
+async def test_a_stop_late_in_the_tail_keeps_the_settings_back(hass: HomeAssistant) -> None:
+    """A stop after the tail's check (writing the package file): the settings are
+    back in memory at once, and the next start, finding the note, keeps them so
+    (no run in between deletes the rows put back)."""
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    with (
+        patch.object(
+            coordinator, "async_sync_package", AsyncMock(side_effect=asyncio.CancelledError)
+        ),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await coordinator.async_undo(undo_id)
+    rows = len(await _query(hass, Q_STATES, "sensor.noisy"))
+    assert rows >= 3
+    assert coordinator.tier_of("sensor.noisy") != "drop"
+    assert coordinator.store.data.running is not None
+    await coordinator.async_run_retention(include_drop=True, include_daily=False)
+    assert len(await _query(hass, Q_STATES, "sensor.noisy")) == rows
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    started = entry.runtime_data
+    assert started.tier_of("sensor.noisy") != "drop"
+    assert started.store.data.running is None
+    assert started.store.data.history[-1]["details"]["interrupted_action"] == "undo"
+    await started.async_run_retention(include_drop=True, include_daily=False)
+    assert len(await _query(hass, Q_STATES, "sensor.noisy")) == rows
+
+
 async def test_a_failing_tail_still_puts_the_settings_back(hass: HomeAssistant) -> None:
     """The first step of the tail fails (writing the package file): the tier,
     which would delete the rows again, is back all the same (in memory first)."""
@@ -1736,4 +1765,14 @@ async def test_the_preview_counts_only_entities_undo_records_again(hass: HomeAss
         ),
     ):
         preview = await coordinator.async_undo_preview("u9")
-    assert preview["include"] == ["sensor.a"]
+        assert preview["include"] == ["sensor.a"]
+        # a "Don't record" rule set since keeps it out: not counted as recorded again
+        coordinator.store.data.rule_excluded = ["sensor.a"]
+        assert (await coordinator.async_undo_preview("u9"))["include"] == []
+        # unless the Undo also takes that rule back
+        coordinator.store.data.history[-1]["details"]["revert"]["group_rules"] = {
+            "integration:demo": [None, "excluded"]
+        }
+        coordinator.store.data.group_rules["integration:demo"] = "excluded"
+        with patch.object(coordinator.undo, "_members", return_value={"sensor.a"}):
+            assert (await coordinator.async_undo_preview("u9"))["include"] == ["sensor.a"]

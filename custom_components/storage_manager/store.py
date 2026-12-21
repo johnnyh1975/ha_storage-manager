@@ -194,6 +194,10 @@ class ManagerData:
     post_disable: list[dict[str, Any]] = field(default_factory=list)
     # automations seen turned off: entity_id -> first seen off (see switched_off.py)
     seen_off: dict[str, float] = field(default_factory=dict)
+    # not stored: recorder fields the file held in a shape that could not be
+    # read (a hand edit, a damaged file); the start takes them from the
+    # package file last written instead of writing it without them
+    unreadable: list[str] = field(default_factory=list, compare=False)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ManagerData:
@@ -318,6 +322,16 @@ class ManagerData:
                 else None
             ),
         )
+        # present but not readable: different from a field never set
+        loaded.unreadable = [
+            key
+            for key, kind in (("excluded", list), ("filters", dict), ("settings", dict))
+            if key in data and not isinstance(data[key], kind)
+        ]
+        filters = data.get("filters")
+        if isinstance(filters, dict) and any(not isinstance(v, list) for v in filters.values()):
+            # one filter as text: left out, more would be recorded
+            loaded.unreadable.append("filters")
         if "change_backups" not in data:
             # stored by 1.x: the backups made before a change are only in the
             # history; rotation must keep them for the Undo window all the same.

@@ -155,7 +155,13 @@ async def setup_entry(
         domain=DOMAIN,
         title="Storage Manager",
         data={},
-        options={"backup_before_delete": False, **(options or {})},
+        # rotation switched on in 2.0 comes with the nightly thinning's yes
+        # (the options flow writes both); a test of 1.x options leaves it out
+        options={
+            "backup_before_delete": False,
+            **({"nightly_thinning": True} if (options or {}).get("backup_rotation") else {}),
+            **(options or {}),
+        },
         # set up with 2.0; an update from 1.x is tested on its own (test_thinning)
         minor_version=2,
     )

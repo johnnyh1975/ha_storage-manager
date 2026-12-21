@@ -1,18 +1,23 @@
-"""Load tests: analysis, undo export and deletions on a large recorder database.
+"""Load tests: analysis, the nightly runs, undo export and deletions on a large database.
 
-Run with ``pytest tests/load --load-rows=10000000 -s``. The database is
-generated on the recorder thread straight into the recorder's own tables:
-500 entities, one entity that no longer exists (5 % of the rows), 50
-attribute variants and one noisy event type (10 % of the rows).
+Run with ``pytest tests/load --load-rows=10000000 -s`` (add ``--dburl=...``
+for MariaDB, MySQL or PostgreSQL). The database is generated on the recorder
+thread straight into the recorder's own tables: 500 entities over nine days,
+one entity that no longer exists (5 % of the rows), 50 attribute variants,
+one noisy event type (10 % of the rows) and 200 long-term statistics with
+hourly rows over several weeks (10 % of the rows).
 
 Each phase has a time limit per million rows and a limit for how much the
 process's peak memory may grow, so a change that reads a whole table into
-memory, or a quadratic loop, fails here.
+memory, or a quadratic loop, fails here. The nightly job also runs the test
+with the CPU throttled to a quarter of one core, about the speed of a
+Raspberry Pi 4; the limits must hold there too.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
+from itertools import islice
 import json
 import random
 import resource
@@ -20,7 +25,7 @@ import time
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.recorder import session_scope
+from homeassistant.helpers.recorder import get_instance, session_scope
 import pytest
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
@@ -34,9 +39,17 @@ from ..conftest import setup_entry
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
 ENTITIES = 500
+# the nightly retention keeps three days for half of them
+RULED = ENTITIES // 2
+KEEP_DAYS = 3
+SPAN_DAYS = 9
+STATISTICS = 200
 ORPHAN = "sensor.load_orphan"
 EVENT = "load_noise"
 MB = 1024 * 1024
+# the hash columns are 32-bit unsigned on MariaDB and MySQL: the generated rows
+# take the top of that range and are found again by hash and content
+HASH_BASE = 2**32 - 1000
 
 # limits: seconds per million rows, and MB of Python memory at the peak
 LIMITS = {
@@ -48,33 +61,76 @@ LIMITS = {
     "last_values": (2.0, 64),
     "undo_export": (60.0, 128),
     "purge_orphan": (240.0, 256),
+    # the nightly run: two thirds of the rows of half the entities go, through
+    # Home Assistant's own purge_entities (its peak grew by 226 MB at ten
+    # million rows on SQLite, by 280 MB at two million on PostgreSQL)
+    "retention_run": (240.0, 384),
+    # the statistics check and limits: a grouped scan of the statistics table
+    "statistics_plan": (30.0, 64),
+    "statistics_delete": (240.0, 128),
+    "unused_statistics": (30.0, 64),
     "delete_events": (60.0, 256),
 }
+# on MariaDB Home Assistant's purge took about 230 s per million rows (the
+# same when the service is called directly)
+SERVER_LIMITS = {"retention_run": (360.0, 384)}
 
 
-def _generate(instance: Any, rows: int) -> dict[str, int]:
+def _batched(rows: Iterable[tuple[Any, ...]], size: int) -> Iterator[list[tuple[Any, ...]]]:
+    it = iter(rows)
+    while chunk := list(islice(it, size)):
+        yield chunk
+
+
+class _Writer:
+    """Bulk inserts with the driver of whichever engine the recorder uses.
+
+    The ids are left to the database (no explicit ids: PostgreSQL's
+    sequences would not move on and Home Assistant's next row would clash).
+    """
+
+    def __init__(self, session: Any) -> None:
+        self.dialect = session.get_bind().dialect.name
+        self.conn = session.connection().connection.driver_connection
+        self.cur = self.conn.cursor()
+        self.mark = "?" if self.dialect == "sqlite" else "%s"
+
+    def insert(self, table: str, cols: tuple[str, ...], rows: Iterable[tuple[Any, ...]]) -> None:
+        head = f"INSERT INTO {table} ({', '.join(cols)}) VALUES "
+        for chunk in _batched(rows, 20000):
+            if self.dialect == "postgresql":
+                from psycopg2.extras import execute_values  # noqa: PLC0415
+
+                execute_values(self.cur, head + "%s", chunk, page_size=5000)
+            else:
+                # mysqlclient turns this into multi-row statements itself
+                self.cur.executemany(head + f"({', '.join([self.mark] * len(cols))})", chunk)
+
+    def rows(self, sql: str, *args: Any) -> list[tuple[Any, ...]]:
+        if self.mark == "%s":
+            # pyformat drivers read every "%": a LIKE pattern's one is doubled
+            sql = sql.replace("%", "%%")
+        self.cur.execute(sql.replace("?", self.mark), args)
+        return list(self.cur.fetchall())
+
+
+def _generate(instance: Any, rows: int) -> dict[str, Any]:
     """Fill the recorder tables (recorder thread)."""
     rng = random.Random(4)
     now = time.time()
-    span = 9 * 86400
+    span = SPAN_DAYS * 86400
     orphan_rows = rows // 20
     event_rows = rows // 10
     per_entity = (rows - orphan_rows) // ENTITIES
+    hours = max(rows // 10 // STATISTICS, 24)
     with session_scope(session=instance.get_session()) as session:
-        conn = session.connection().connection.driver_connection
-        cur = conn.cursor()
-        # after what Home Assistant has written since the start
-        attr0 = cur.execute(
-            "SELECT COALESCE(MAX(attributes_id), 0) FROM state_attributes"
-        ).fetchone()[0]
-        meta0 = cur.execute("SELECT COALESCE(MAX(metadata_id), 0) FROM states_meta").fetchone()[0]
-        data0 = cur.execute("SELECT COALESCE(MAX(data_id), 0) FROM event_data").fetchone()[0]
-        cur.executemany(
-            "INSERT INTO state_attributes (attributes_id, hash, shared_attrs) VALUES (?, ?, ?)",
+        w = _Writer(session)
+        w.insert(
+            "state_attributes",
+            ("hash", "shared_attrs"),
             [
                 (
-                    attr0 + i,
-                    i,
+                    HASH_BASE + i,
                     json.dumps(
                         {
                             "unit_of_measurement": "W",
@@ -86,48 +142,115 @@ def _generate(instance: Any, rows: int) -> dict[str, int]:
                 for i in range(1, 51)
             ],
         )
+        attrs = [
+            a
+            for (a,) in w.rows(
+                "SELECT attributes_id FROM state_attributes WHERE hash > ? "
+                'AND shared_attrs LIKE \'{"unit_of_measurement": "W", "friendly_name": "Load %\'',
+                HASH_BASE,
+            )
+        ]
         names = [f"sensor.load_{i}" for i in range(ENTITIES)] + [ORPHAN]
-        cur.executemany(
-            "INSERT INTO states_meta (metadata_id, entity_id) VALUES (?, ?)",
-            [(meta0 + i + 1, name) for i, name in enumerate(names)],
+        w.insert("states_meta", ("entity_id",), [(n,) for n in names])
+        meta = dict(
+            w.rows(
+                "SELECT entity_id, metadata_id FROM states_meta WHERE entity_id LIKE 'sensor.load_%'"
+            )
         )
 
-        def states() -> Any:
-            for meta in range(meta0 + 1, meta0 + ENTITIES + 1):
+        def states() -> Iterator[tuple[Any, ...]]:
+            for name in names[:-1]:
                 for n in range(per_entity):
                     ts = now - span + n * span / per_entity
-                    yield (str(n % 100), attr0 + rng.randint(1, 50), meta, ts, ts, 0)
+                    yield (str(n % 100), rng.choice(attrs), meta[name], ts, ts, 0)
             for n in range(orphan_rows):
                 ts = now - span + n * span / orphan_rows
-                yield ("1", attr0 + rng.randint(1, 50), meta0 + ENTITIES + 1, ts, ts, 0)
+                yield ("1", rng.choice(attrs), meta[ORPHAN], ts, ts, 0)
 
-        cur.executemany(
-            "INSERT INTO states (state, attributes_id, metadata_id, last_updated_ts, "
-            "last_changed_ts, origin_idx) VALUES (?, ?, ?, ?, ?, ?)",
+        w.insert(
+            "states",
+            (
+                "state",
+                "attributes_id",
+                "metadata_id",
+                "last_updated_ts",
+                "last_changed_ts",
+                "origin_idx",
+            ),
             states(),
         )
-        cur.execute("INSERT INTO event_types (event_type) VALUES (?)", (EVENT,))
-        type_id = cur.lastrowid
-        cur.executemany(
-            "INSERT INTO event_data (data_id, hash, shared_data) VALUES (?, ?, ?)",
-            [(data0 + i, i, json.dumps({"n": i})) for i in range(1, 101)],
+        w.insert("event_types", ("event_type",), [(EVENT,)])
+        ((type_id,),) = w.rows("SELECT event_type_id FROM event_types WHERE event_type = ?", EVENT)
+        w.insert(
+            "event_data",
+            ("hash", "shared_data"),
+            [(HASH_BASE + i, json.dumps({"n": i})) for i in range(1, 101)],
         )
-        cur.executemany(
-            "INSERT INTO events (event_type_id, data_id, time_fired_ts, origin_idx) "
-            "VALUES (?, ?, ?, 0)",
+        data = [
+            d
+            for (d,) in w.rows(
+                "SELECT data_id FROM event_data WHERE hash > ? AND shared_data LIKE '{\"n\": %'",
+                HASH_BASE,
+            )
+        ]
+        w.insert(
+            "events",
+            ("event_type_id", "data_id", "time_fired_ts", "origin_idx"),
             (
-                (type_id, data0 + rng.randint(1, 100), now - span + n * span / event_rows)
+                (type_id, rng.choice(data), now - span + n * span / event_rows, 0)
                 for n in range(event_rows)
             ),
         )
+        w.insert(
+            "statistics_meta",
+            (
+                "statistic_id",
+                "source",
+                "unit_of_measurement",
+                "has_mean",
+                "has_sum",
+                "name",
+                "mean_type",
+            ),
+            [
+                (f"sensor.load_{i}", "recorder", "W", True, False, None, 1)
+                for i in range(STATISTICS)
+            ],
+        )
+        stat_ids = [
+            m
+            for (m,) in w.rows(
+                "SELECT id FROM statistics_meta WHERE statistic_id LIKE 'sensor.load_%' "
+                "AND source = 'recorder'"
+            )
+        ]
+        first_hour = (int(now) // 3600 - hours) * 3600
+
+        def statistics() -> Iterator[tuple[Any, ...]]:
+            for metadata_id in stat_ids:
+                for h in range(hours):
+                    value = float(h % 50)
+                    yield (now, metadata_id, first_hour + h * 3600, value, value, value + 1)
+
+        w.insert(
+            "statistics",
+            ("created_ts", "metadata_id", "start_ts", "mean", "min", "max"),
+            statistics(),
+        )
     return {
         "states": per_entity * ENTITIES + orphan_rows,
+        "per_entity": per_entity,
         "orphan_rows": orphan_rows,
         "events": event_rows,
+        "statistics": hours * len(stat_ids),
+        "statistic_hours": hours,
+        "statistic_ids": len(stat_ids),
     }
 
 
-async def _measure(name: str, rows: int, job: Callable[[], Awaitable[Any]]) -> tuple[Any, dict]:
+async def _measure(
+    name: str, rows: int, job: Callable[[], Awaitable[Any]], *, server: bool = False
+) -> tuple[Any, dict]:
     """Time and growth of the process's peak memory for one phase.
 
     The peak (ru_maxrss) covers Python and SQLite alike; it only grows, so a
@@ -138,7 +261,7 @@ async def _measure(name: str, rows: int, job: Callable[[], Awaitable[Any]]) -> t
     result = await job()
     seconds = time.monotonic() - started
     growth_mb = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - rss_before) / 1024
-    per_million, max_mb = LIMITS[name]
+    per_million, max_mb = (SERVER_LIMITS if server else {}).get(name, LIMITS[name])
     stats = {
         "phase": name,
         "rows": rows,
@@ -151,11 +274,26 @@ async def _measure(name: str, rows: int, job: Callable[[], Awaitable[Any]]) -> t
     return result, stats
 
 
-async def test_large_database(hass: HomeAssistant, load_rows: int, tmp_path) -> None:
-    """Analysis, undo export, purge and event deletion stay within their limits."""
-    await setup_entry(hass)
+async def _count(hass: HomeAssistant, sql: str, **params: Any) -> int:
+    return int(
+        await database.async_read(hass, lambda s: s.execute(database.text(sql), params).scalar())
+        or 0
+    )
+
+
+async def _settled(hass: HomeAssistant) -> None:
+    await database.async_wait_idle(hass)
     await async_wait_recording_done(hass)
-    made: dict[str, int] = {}
+
+
+# ten million rows take longer than the suite's five minutes per test
+@pytest.mark.timeout(3600)
+async def test_large_database(hass: HomeAssistant, load_rows: int, tmp_path) -> None:
+    """Analysis, the nightly runs, undo export and deletions stay within their limits."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await async_wait_recording_done(hass)
+    made: dict[str, Any] = {}
 
     def generate(instance: Any) -> None:
         made.update(_generate(instance, load_rows))
@@ -164,8 +302,6 @@ async def test_large_database(hass: HomeAssistant, load_rows: int, tmp_path) -> 
     assert await async_run_on_recorder(hass, generate)
     await async_wait_recording_done(hass)
     print(json.dumps({"generated": made, "seconds": round(time.monotonic() - started, 1)}))
-    size = await database.async_database_size(hass, None)
-    print(json.dumps({"database_mb": round((size or 0) / MB, 1)}))
 
     analysis, _ = await _measure(
         "analysis",
@@ -174,6 +310,9 @@ async def test_large_database(hass: HomeAssistant, load_rows: int, tmp_path) -> 
     )
     entities = analysis["entities"]
     assert len(entities) >= ENTITIES + 1
+    coordinator.store.data.analysis = analysis
+    size = await database.async_database_size(hass, analysis)
+    print(json.dumps({"database_mb": round((size or 0) / MB, 1)}))
 
     heat, _ = await _measure("write_heatmap", load_rows, lambda: write_heatmap.async_heatmap(hass))
     # the generated rows span nine days: the last seven local days hold most of them
@@ -199,21 +338,62 @@ async def test_large_database(hass: HomeAssistant, load_rows: int, tmp_path) -> 
 
     async def purge() -> None:
         await database.async_purge_entities(hass, [ORPHAN], 0)
-        await database.async_wait_idle(hass)
-        await async_wait_recording_done(hass)
+        await _settled(hass)
 
     await _measure("purge_orphan", made["orphan_rows"], purge)
-    remaining = await database.async_read(
-        hass,
-        lambda s: s.execute(
-            database.text(
-                "SELECT COUNT(*) FROM states s JOIN states_meta m ON m.metadata_id = s.metadata_id "
-                "WHERE m.entity_id = :e"
-            ),
-            {"e": ORPHAN},
-        ).scalar(),
+    of_entity = (
+        "SELECT COUNT(*) FROM states s JOIN states_meta m ON m.metadata_id = s.metadata_id "
+        "WHERE m.entity_id = :e"
     )
-    assert remaining == 0
+    assert await _count(hass, of_entity, e=ORPHAN) == 0
+
+    # the nightly retention: three days for half of the entities
+    ruled = [f"sensor.load_{i}" for i in range(RULED)]
+    coordinator.store.data.retention = dict.fromkeys(ruled, str(KEEP_DAYS))
+    going = made["per_entity"] * RULED * (SPAN_DAYS - KEEP_DAYS) // SPAN_DAYS
+
+    async def nightly() -> int:
+        purged = await coordinator.retention.async_run_retention(
+            include_drop=False, include_daily=True
+        )
+        await _settled(hass)
+        return purged
+
+    server = get_instance(hass).dialect_name != "sqlite"
+    purged, _ = await _measure("retention_run", going, nightly, server=server)
+    assert purged == RULED
+    cutoff = time.time() - KEEP_DAYS * 86400 - 3600
+    older = of_entity + " AND s.last_updated_ts < :c"
+    assert await _count(hass, older, e=ruled[0], c=cutoff) == 0
+    assert await _count(hass, older, e=ruled[-1], c=cutoff) == 0
+    # the entities without a rule keep everything
+    assert await _count(hass, of_entity, e=f"sensor.load_{ENTITIES - 1}") == made["per_entity"]
+
+    # the statistics check and a limit that reaches half of the hourly rows
+    months = made["statistic_hours"] / 2 / 24 / 30.4375
+    plan, _ = await _measure(
+        "statistics_plan",
+        made["statistics"],
+        lambda: coordinator.statistics_age.async_plan(months, None),  # type: ignore[arg-type]
+    )
+    assert plan["groups"]["other"]["statistics"] == made["statistic_ids"]
+    old_rows = plan["rows"]
+    assert made["statistics"] * 0.4 < old_rows < made["statistics"] * 0.6
+    deleted, _ = await _measure(
+        "statistics_delete", old_rows, lambda: coordinator.statistics_age.async_delete(plan)
+    )
+    assert deleted == old_rows
+    left = await _count(
+        hass,
+        "SELECT COUNT(*) FROM statistics s JOIN statistics_meta m ON m.id = s.metadata_id "
+        "WHERE m.statistic_id LIKE 'sensor.load_%'",
+    )
+    assert left == made["statistics"] - old_rows
+
+    unused, _ = await _measure(
+        "unused_statistics", made["statistics"], coordinator.unused.async_unused_statistics
+    )
+    assert isinstance(unused, dict)
 
     deleted, _ = await _measure(
         "delete_events", made["events"], lambda: database.async_delete_events(hass, [EVENT])
