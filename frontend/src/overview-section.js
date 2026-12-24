@@ -334,12 +334,12 @@ export const OverviewSection = (Base) =>
       const r = data.reclaimable;
       // files and backups go for good; in the database, deleted history can be brought back
       const disk = r.files + r.backups;
-      const db = (r.orphans || 0) + (r.repack || 0);
+      const db = (r.orphans || 0) + (r.unused_attributes || 0) + (r.repack || 0);
       const retention = data.retention_potential?.bytes || 0;
       if (!r.total && !retention) return nothing;
       const parts = [];
       // deleted history only comes back when the targeted backup saves it first
-      const back = this._overview.options.targeted_backup ? "" : "_plain";
+      const back = this._overview.options.targeted_backup && r.orphans ? "" : "_plain";
       if (disk && db) parts.push(t(`act_split${back}`, { disk: bytes(disk, this.lang), db: bytes(db, this.lang) }));
       else if (disk) parts.push(t("act_disk", { disk: bytes(disk, this.lang) }));
       else if (db) parts.push(t(`act_db${back}`, { db: bytes(db, this.lang) }));

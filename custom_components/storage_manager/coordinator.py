@@ -323,6 +323,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         backup_deletable = plan_deletable if self.options[CONF_BACKUP_ROTATION] else 0
         file_safe = int((files_scan or {}).get("reclaimable_safe", 0))
         orphans = self.orphans()
+        # attribute rows no state uses: nothing of Home Assistant removes them
+        totals = (analysis or {}).get("totals") or {}
+        unused_attributes = int(totals.get("loose_attribute_bytes") or 0)
         freelist = int((analysis or {}).get("freelist_bytes") or 0)
         repack_plan = await repack.async_plan(hass, database.sqlite_path(hass), usage["free"])
         if repack_plan is not None:
@@ -335,6 +338,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ("backups", backup_list is not None),
                 ("files", files_scan is not None),
                 ("orphans", analysis is not None),
+                ("unused_attributes", analysis is not None),
                 ("repack", repack_plan is not None or analysis is not None),
             )
             if not known
@@ -382,6 +386,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "orphan_statistics": len(orphans["statistics"]) if analysis else None,
                 "orphan_statistic_bytes": orphans["statistic_bytes"] if analysis else None,
                 "obsolete": (analysis or {}).get("obsolete"),
+                "unused_attribute_rows": (
+                    int(totals.get("loose_attribute_rows") or 0) if analysis else None
+                ),
                 "repack": repack_plan,
                 "integrity": self.store.data.integrity,
             },
@@ -404,8 +411,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "backups": backup_deletable,
                 "files": file_safe,
                 "orphans": orphans["entity_bytes"],
+                "unused_attributes": unused_attributes,
                 "repack": freelist,
-                "total": backup_deletable + file_safe + orphans["entity_bytes"] + freelist,
+                "total": (
+                    backup_deletable
+                    + file_safe
+                    + orphans["entity_bytes"]
+                    + unused_attributes
+                    + freelist
+                ),
                 "unknown": unknown,
             },
             "recorder": self.recorder_status(),
@@ -667,7 +681,12 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ------------------------------------------------------------------
 
     def schedule_reanalysis(self) -> None:
-        """Measure the effect once the queued purges are done."""
+        """Measure the effect once the queued purges are done.
+
+        With fresh table sizes: the ones kept for a day still hold what was
+        deleted, and would be spread over the entities that are left.
+        """
+        self._forget_table_sizes()
 
         async def _run() -> None:
             await database.async_wait_idle(self.hass)
@@ -675,12 +694,20 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # wait for it, then measure again (two changes share that run)
             if (running := self._analysis_task) is not None and not running.done():
                 await asyncio.wait({running})
+                self._forget_table_sizes()
             if self.analysis_paused(after_change=True):
                 # stopped (or Home Assistant stopping): a Stop holds for this too
                 return
             await self._async_analysis_quietly()
 
         self.config_entry.async_create_background_task(self.hass, _run(), f"{DOMAIN}_reanalysis")
+
+    def _forget_table_sizes(self) -> None:
+        """The next analysis measures the table sizes again, also after a restart."""
+        analysis = self.store.data.analysis
+        if analysis is not None and analysis.get("table_sizes_at"):
+            analysis["table_sizes_at"] = 0
+            self.store.analysis_changed()
 
     def analysis_paused(self, *, after_change: bool = False) -> bool:
         """No analysis on its own now: stopped or failed lately, the database

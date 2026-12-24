@@ -259,6 +259,9 @@
     "recorder_stopped": {
       "message": "Le recorder de Home Assistant s'est arrêté. Plus rien n'est modifié dans la base de données ; redémarrez Home Assistant."
     },
+    "recorder_stuck": {
+      "message": "Le recorder de Home Assistant ne peut pas enregistrer ses dernières valeurs. Plus rien n'est modifié dans la base de données ; redémarrez Home Assistant. Son journal en donne la raison."
+    },
     "removed_package_unreadable": {
       "message": "Storage Manager a été supprimé. {file} n'a pas pu être lu (modifié à la main ?), il reste donc tel quel{settings}. Vérifiez-le, puis supprimez-le vous-même et redémarrez quand vous n'en avez plus besoin."
     },
@@ -315,6 +318,7 @@
         "purge": "Supprimer maintenant l'historique plus ancien que la conservation",
         "unused_statistics": "Statistiques dont personne n'a besoin",
         "events": "Événements des types exclus",
+        "unused_attributes": "Attributs orphelins",
         "repack": "Réduire le fichier de la base de données",
         "docker": "Images Docker inutilisées (Supervisor)"
       }

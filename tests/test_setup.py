@@ -876,6 +876,9 @@ def test_known_errors_become_sentences() -> None:
     with pytest.raises(HomeAssistantError) as err, errors.for_people():
         raise HomeAssistantError("recorder_stopped")
     assert err.value.translation_key == "recorder_stopped"
+    with pytest.raises(HomeAssistantError) as err, errors.for_people():
+        raise HomeAssistantError("recorder_stuck")
+    assert err.value.translation_key == "recorder_stuck"
     with pytest.raises(RuntimeError), errors.for_people():
         raise RuntimeError("something else")
 

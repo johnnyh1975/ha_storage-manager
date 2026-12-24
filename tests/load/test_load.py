@@ -31,7 +31,12 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.storage_manager import database, undo, write_heatmap
+from custom_components.storage_manager import (
+    database,
+    undo,
+    unused_attributes,
+    write_heatmap,
+)
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from ..conftest import setup_entry
@@ -70,6 +75,8 @@ LIMITS = {
     "statistics_delete": (240.0, 128),
     "unused_statistics": (30.0, 64),
     "delete_events": (60.0, 256),
+    # attribute rows without a state, among those still used
+    "unused_attributes": (120.0, 128),
 }
 # on MariaDB Home Assistant's purge took about 230 s per million rows (the
 # same when the service is called directly)
@@ -399,3 +406,28 @@ async def test_large_database(hass: HomeAssistant, load_rows: int, tmp_path) -> 
         "delete_events", made["events"], lambda: database.async_delete_events(hass, [EVENT])
     )
     assert deleted >= made["events"]
+
+    # attribute rows an external tool left behind, a fifth as many as states
+    loose = load_rows // 5
+
+    def leave(instance: Any) -> None:
+        with session_scope(session=instance.get_session()) as session:
+            _Writer(session).insert(
+                "state_attributes",
+                ("hash", "shared_attrs"),
+                ((1000 + i, json.dumps({"left": i, "v": "x" * 400})) for i in range(loose)),
+            )
+
+    assert await async_run_on_recorder(hass, leave)
+    done, _ = await _measure(
+        "unused_attributes", loose, lambda: unused_attributes.async_delete_unused(hass)
+    )
+    assert done["rows"] >= loose
+    assert (
+        await _count(
+            hass,
+            "SELECT COUNT(*) FROM states s WHERE s.attributes_id IS NOT NULL AND NOT EXISTS "
+            "(SELECT 1 FROM state_attributes a WHERE a.attributes_id = s.attributes_id)",
+        )
+        == 0
+    )

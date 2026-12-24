@@ -259,6 +259,9 @@
     "recorder_stopped": {
       "message": "The recorder of Home Assistant has stopped. Nothing more is changed in the database; restart Home Assistant."
     },
+    "recorder_stuck": {
+      "message": "The recorder of Home Assistant cannot save its latest values. Nothing more is changed in the database; restart Home Assistant. Its log names the reason."
+    },
     "removed_package_unreadable": {
       "message": "Storage Manager was removed. {file} could not be read (changed by hand?), so it was left as it is{settings}. Check it, then delete it yourself and restart when you no longer need it."
     },
@@ -315,6 +318,7 @@
         "purge": "Delete history older than the retention now",
         "unused_statistics": "Statistics nobody needs",
         "events": "Events of excluded types",
+        "unused_attributes": "Leftover attributes",
         "repack": "Make database file smaller",
         "docker": "Unused Docker images (Supervisor)"
       }

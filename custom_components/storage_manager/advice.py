@@ -248,6 +248,16 @@ class Advice:
                     "targets": ["statistics"],
                 }
             )
+        if rec["unused_attributes"] >= 1024 * 1024:
+            recs.append(
+                {
+                    "id": "unused_attributes",
+                    "bytes": rec["unused_attributes"],
+                    "count": db["unused_attribute_rows"],
+                    "action": "clean",
+                    "targets": ["unused_attributes"],
+                }
+            )
         if rec["repack"] > 50 * 1024 * 1024:
             recs.append(
                 {

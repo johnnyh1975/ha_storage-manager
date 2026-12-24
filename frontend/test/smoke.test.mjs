@@ -2207,6 +2207,70 @@ describe("2.0: Cleanup", () => {
     }
   });
 
+  test("attributes no entry uses are a group of their own: no history, no backup, no Undo", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await patch(page, () => {
+        const host = document.querySelector("storage-manager-panel");
+        const o = host._overview;
+        const r = { id: "unused_attributes", bytes: 1006 * 1024 ** 2, count: 812345, action: "clean", targets: ["unused_attributes"] };
+        host._overview = { ...o, recommendations: [r, ...o.recommendations] };
+        const ws = host._ws.bind(host);
+        host._ws = async (type, msg) => {
+          const res = await ws(type, msg);
+          if (type !== "preview" || !msg.targets.includes("unused_attributes")) return res;
+          const only = msg.targets.length === 1;
+          return {
+            ...res,
+            unused_attributes: { bytes: r.bytes, rows: r.count },
+            safety: only ? { ...res.safety, backup: { action: "not_needed" } } : res.safety,
+          };
+        };
+      });
+      // the overview promises no way back when only leftovers are in the database
+      await patch(page, () => {
+        const host = document.querySelector("storage-manager-panel");
+        const o = host._overview;
+        const reclaimable = { ...o.data.reclaimable, orphans: 0, repack: 0, unused_attributes: 1006 * 1024 ** 2 };
+        host._overview = { ...o, data: { ...o.data, reclaimable } };
+      });
+      const band = await panel.locator(".card.action").textContent();
+      assert.match(band, /1,006 MB in the database/);
+      assert.doesNotMatch(band, /brought back/);
+      await tab(page, panel, "cleanup");
+      const group = panel.locator(".cl-group.left");
+      assert.match(await group.locator("h2").textContent(), /Leftovers in the database · no history affected/);
+      assert.match(await group.textContent(), /812,345 attribute rows .*Without a known entity or statistic/s);
+      assert.equal(await group.locator("input[type=checkbox]").isChecked(), true, "nothing is lost: ticked");
+      const summary = panel.locator(".cl-summary");
+      assert.match(await summary.textContent(), /Leftovers in the database\s*1,006 MB/);
+      assert.match(await summary.locator(".total dt").textContent(), /steps: 3/);
+      assert.match(await summary.textContent(), /only reaches the disk when the file is made smaller/);
+
+      // with history: that comes back, the leftovers are listed apart
+      await summary.locator("button.primary").click();
+      await panel.locator(".dialog").waitFor();
+      let dialog = await panel.locator(".dialog").textContent();
+      assert.match(dialog, /can be brought back[\s\S]*From the database, no Undo:[\s\S]*Leftover attributes, no history affected: 812,345/);
+      assert.doesNotMatch(dialog, /No backup needed/);
+      await page.keyboard.press("Escape");
+      await panel.locator(".dialog").waitFor({ state: "detached" });
+
+      // alone: no backup, and the reason is theirs, not the nightly purge's
+      for (const label of ["History of deleted entities", "Caches and old logs"]) {
+        await panel.locator(".cl-group label", { hasText: label }).click();
+      }
+      await summary.locator("button.primary").click();
+      await panel.locator(".dialog").waitFor();
+      dialog = await panel.locator(".dialog").textContent();
+      assert.match(dialog, /no history hangs on the leftover attributes/);
+      assert.doesNotMatch(dialog, /every night anyway/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a damaged database locks its steps and the backups; files can still go", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {

@@ -96,6 +96,12 @@ x-deletes:
     undo: false
     who: automatic
     note: Runs only settings you confirmed with a preview first; a rule's first cut waits a day with a repair issue.
+  - what: Leftover attribute rows of the recorder that no state uses any more
+    undo: false
+    who: admin_only
+    note: >-
+      No history hangs on them, so no backup is made. Whether a row is unused
+      is checked right before it is deleted.
   - what: Old history beyond the recorder's retention ("Clean up now"), and the emergency path when the disk is full
     undo: false
     who: admin_only

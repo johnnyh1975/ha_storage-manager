@@ -110,7 +110,7 @@ export const HealthSection = (Base) =>
       return t(`repack_plan_${plan.method}`, vars);
     }
 
-    _safetyItems(safety) {
+    _safetyItems(safety, targets = []) {
       if (!safety) return nothing;
       const t = this.t;
       const items = [];
@@ -132,7 +132,9 @@ export const HealthSection = (Base) =>
       }
       if (safety.integrity !== "unsupported") items.push(html`<li>${t(`safety_integrity_${safety.integrity}`)}</li>`);
       const b = safety.backup;
-      items.push(html`<li class=${b.action === "unavailable" || b.action === "without_database" || b.action === "stop_no_copy" ? "bad" : ""}>${t(`safety_backup_${b.action}`, {
+      const leftovers = b.action === "not_needed" && targets.includes("unused_attributes");
+      if (leftovers) items.push(html`<li>${t("safety_backup_not_needed_left")}</li>`);
+      if (!leftovers || targets.includes("purge")) items.push(html`<li class=${b.action === "unavailable" || b.action === "without_database" || b.action === "stop_no_copy" ? "bad" : ""}>${t(`safety_backup_${b.action}`, {
         name: b.name || "",
         date: b.date ? dateTime(b.date, this.lang) : "",
         agents: (b.agents || []).map((a) => this._agentName(a)).join(", "),
