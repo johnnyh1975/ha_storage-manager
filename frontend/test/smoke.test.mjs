@@ -2227,6 +2227,16 @@ describe("2.0: Cleanup", () => {
           };
         };
       });
+      // the overview promises no way back when only leftovers are in the database
+      await patch(page, () => {
+        const host = document.querySelector("storage-manager-panel");
+        const o = host._overview;
+        const reclaimable = { ...o.data.reclaimable, orphans: 0, repack: 0, unused_attributes: 1006 * 1024 ** 2 };
+        host._overview = { ...o, data: { ...o.data, reclaimable } };
+      });
+      const band = await panel.locator(".card.action").textContent();
+      assert.match(band, /1,006 MB in the database/);
+      assert.doesNotMatch(band, /brought back/);
       await tab(page, panel, "cleanup");
       const group = panel.locator(".cl-group.left");
       assert.match(await group.locator("h2").textContent(), /Leftovers in the database · no history affected/);

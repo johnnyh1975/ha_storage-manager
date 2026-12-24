@@ -77,6 +77,17 @@ class Selection:
 EMERGENCY_TARGETS = frozenset({Target.ORPHANS, Target.EVENTS})
 
 
+def _freed(results: dict[str, Any]) -> int:
+    """What the steps freed, each byte once.
+
+    Making the file smaller gives back what the database steps just deleted:
+    the larger of the two counts, not their sum.
+    """
+    outside = sum(int(results.get(t) or 0) for t in ("files", "backups", "docker"))
+    repacked = int(results.get("repack") or 0)
+    return outside + max(sum(int(v or 0) for v in results.values()) - outside - repacked, repacked)
+
+
 def _largest_step(sel: Selection) -> int:
     """Bytes of the largest single item (capped at a batch by the caller)."""
     sizes = [*sel.orphan_sizes.values()]
@@ -508,7 +519,7 @@ class CleanupService:
                 if undo_info and blocked is None:
                     cut["undo"] = undo_info
                 self._c.store.data.running = None
-                self._c.store.log("cleanup", sum(int(v or 0) for v in results.values()), cut)
+                self._c.store.log("cleanup", _freed(results), cut)
                 self._c.store.schedule_save()
                 raise
             finally:
@@ -520,7 +531,7 @@ class CleanupService:
                     self._plans.pop(plan_id, None)
 
             backup_info = (safety_result or {}).get("backup")
-            reported = sum(int(v or 0) for v in results.values())
+            reported = _freed(results)
             details: dict[str, Any] = {"targets": targets, "results": results, "errors": errors}
             if failure is not None:
                 details["failed"] = str(failure)[:200] or type(failure).__name__
@@ -865,22 +876,24 @@ class CleanupService:
         """Delete attribute rows no state uses; which ones is decided while deleting."""
         self._c.set_busy("unused_attributes")
         known = self._unused_attributes()
-        done = await unused_attributes.async_delete_unused(
-            self._c.hass,
-            on_progress=lambda share: self._c.set_busy(f"unused_attributes:{int(share * 100)}"),
-        )
         # the analysis measured what such a row takes in the file; without it
-        # (none yet, or new rows since) the length of the attributes counts
+        # (none yet) the length of the attributes counts
         per_row = known["bytes"] / known["rows"] if known["rows"] else 0
-        results["unused_attributes"] = (
-            int(done["rows"] * per_row) if per_row else int(done["length"])
-        )
-        deleted["unused_attribute_rows"] = done["rows"]
-        totals = (self._c.store.data.analysis or {}).get("totals")
-        if totals:
-            totals["loose_attribute_rows"] = 0
-            totals["loose_attribute_bytes"] = 0
-            self._c.store.analysis_changed()
+
+        def on_chunk(done: dict[str, int], share: float) -> None:
+            # after every chunk: a later one that fails leaves the right numbers
+            results["unused_attributes"] = (
+                int(done["rows"] * per_row) if per_row else done["length"]
+            )
+            deleted["unused_attribute_rows"] = done["rows"]
+            left = 0 if share >= 1 else max(known["rows"] - done["rows"], 0)
+            if totals := (self._c.store.data.analysis or {}).get("totals"):
+                totals["loose_attribute_rows"] = left
+                totals["loose_attribute_bytes"] = int(left * per_row)
+                self._c.store.analysis_changed()
+            self._c.set_busy(f"unused_attributes:{int(share * 100)}")
+
+        await unused_attributes.async_delete_unused(self._c.hass, on_chunk=on_chunk)
 
     async def _clean_repack(
         self,

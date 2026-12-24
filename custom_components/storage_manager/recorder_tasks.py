@@ -62,6 +62,10 @@ def _make_task(
     return _StorageManagerTask()
 
 
+class _Dropped(Exception):
+    """The recorder skipped the job: the commit before it failed."""
+
+
 RECORDER_ALIVE_CHECK = 30  # seconds between looks at the recorder thread
 
 
@@ -74,7 +78,26 @@ def _alive(instance: Any) -> bool:
 async def async_run_on_recorder(
     hass: HomeAssistant, job: Callable[[Any], None], *, commit_before: bool = True
 ) -> bool:
-    """Run ``job`` on the recorder thread. False if that is not possible."""
+    """Run ``job`` on the recorder thread. False if that is not possible.
+
+    When the commit before the job fails, the recorder drops the job without a
+    word (it logs the error and starts a new session). A second task behind it,
+    which needs no commit, notices that: the job did not run then, so it is
+    queued once more, and after that the caller gets an error.
+    """
+    for _ in range(2):
+        ran = await _async_queue(hass, job, commit_before=commit_before)
+        if ran is not None:
+            return ran
+    # Home Assistant keeps some of what it failed to save (when an entity last
+    # reported) and fails on it again at every commit until a restart
+    raise HomeAssistantError("recorder_stuck")
+
+
+async def _async_queue(
+    hass: HomeAssistant, job: Callable[[Any], None], *, commit_before: bool
+) -> bool | None:
+    """Queue the job once and wait for it. None if the recorder dropped it."""
     loop = hass.loop
     future: Any = loop.create_future()
 
@@ -92,6 +115,11 @@ async def async_run_on_recorder(
     if not _alive(instance):
         raise HomeAssistantError("recorder_stopped")
     instance.queue_task(task)
+    if commit_before:
+        # answers only when the job in front of it did not
+        instance.queue_task(
+            _make_task(lambda _instance: None, lambda _err: done(_Dropped()), commit_before=False)
+        )
     # a long job is fine; a recorder thread that ended never answers, and
     # the lock the caller holds would stay taken for good
     while True:
@@ -101,6 +129,8 @@ async def async_run_on_recorder(
         except TimeoutError:
             if not _alive(instance):
                 raise HomeAssistantError("recorder_stopped") from None
+    if isinstance(error, _Dropped):
+        return None
     if error is not None:
         raise HomeAssistantError(f"Recorder task failed: {error}") from error
     return True

@@ -472,7 +472,13 @@ async def test_unknown_is_not_zero(hass: HomeAssistant) -> None:
         await coordinator.async_refresh()
         await hass.async_block_till_done()
     data = coordinator.data
-    assert data["reclaimable"]["unknown"] == ["backups", "files", "orphans", "repack"]
+    assert data["reclaimable"]["unknown"] == [
+        "backups",
+        "files",
+        "orphans",
+        "unused_attributes",
+        "repack",
+    ]
     assert data["database"]["orphan_entities"] is None
     assert data["database"]["orphan_entity_bytes"] is None
     assert data["database"]["orphan_statistics"] is None

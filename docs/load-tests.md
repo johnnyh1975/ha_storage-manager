@@ -1,6 +1,6 @@
 # Load tests
 
-`tests/load/test_load.py` generates a recorder database straight into the recorder's own SQLite tables and runs the paths that touch many rows: the analysis, the heatmap, the dead-entity look-up, the targeted backup for undo, the purge of a deleted entity and the deletion of events. Each phase has a time limit per million rows and a limit for how much the process's peak memory may grow, so a change that reads a whole table into memory, or a quadratic loop, fails there.
+`tests/load/test_load.py` generates a recorder database straight into the recorder's own tables and runs the paths that touch many rows: the analysis, the heatmap, the dead-entity look-up, the targeted backup for undo, the purge of a deleted entity, the nightly runs and the deletion of events and leftover attributes. Each phase has a time limit per million rows and a limit for how much the process's peak memory may grow, so a change that reads a whole table into memory, or a quadratic loop, fails there.
 
 ```bash
 python -m pytest tests/load -q -s --load-rows=10000000

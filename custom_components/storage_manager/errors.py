@@ -25,6 +25,7 @@ KNOWN = {
     "emergency_not_needed": "emergency_not_needed",
     "orphans_not_ready": "orphans_not_ready",
     "recorder_stopped": "recorder_stopped",
+    "recorder_stuck": "recorder_stuck",
 }
 
 

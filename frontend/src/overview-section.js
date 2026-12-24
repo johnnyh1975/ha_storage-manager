@@ -339,7 +339,7 @@ export const OverviewSection = (Base) =>
       if (!r.total && !retention) return nothing;
       const parts = [];
       // deleted history only comes back when the targeted backup saves it first
-      const back = this._overview.options.targeted_backup ? "" : "_plain";
+      const back = this._overview.options.targeted_backup && r.orphans ? "" : "_plain";
       if (disk && db) parts.push(t(`act_split${back}`, { disk: bytes(disk, this.lang), db: bytes(db, this.lang) }));
       else if (disk) parts.push(t("act_disk", { disk: bytes(disk, this.lang) }));
       else if (db) parts.push(t(`act_db${back}`, { db: bytes(db, this.lang) }));

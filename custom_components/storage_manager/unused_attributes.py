@@ -51,21 +51,21 @@ Q_DELETE = text("DELETE FROM state_attributes WHERE attributes_id IN :ids").bind
 
 
 def delete_chunk(
-    session: Session, after: int, last: int, limit: int
-) -> tuple[int | None, set[int], int]:
+    session: Session, after: int, last: int, limit: int, ids: set[int]
+) -> tuple[int | None, int]:
     """Delete the unused rows among the next ``limit`` attribute rows.
 
-    Returns the last id looked at (None: no rows left), the deleted ids and
-    the length of their attributes.
+    Fills ``ids`` with the ids it deletes, before it deletes them. Returns the
+    last id looked at (None: no rows left) and the length of the attributes.
     """
     upto = session.execute(Q_CHUNK_END, {"after": after, "last": last, "n": limit}).scalar()
     if upto is None:
-        return None, set(), 0
+        return None, 0
     rows = session.execute(Q_UNUSED, {"after": after, "upto": int(upto)}).all()
-    ids = {int(attributes_id) for attributes_id, _ in rows}
+    ids.update(int(attributes_id) for attributes_id, _ in rows)
     if ids:
         session.execute(Q_DELETE, {"ids": sorted(ids)})
-    return int(upto), ids, sum(int(length or 0) for _, length in rows)
+    return int(upto), sum(int(length or 0) for _, length in rows)
 
 
 def evict(instance: Any, ids: set[int]) -> None:
@@ -88,12 +88,13 @@ async def async_delete_unused(
     hass: HomeAssistant,
     *,
     chunk: int = CHUNK,
-    on_progress: Callable[[float], None] | None = None,
+    on_chunk: Callable[[dict[str, int], float], None] | None = None,
 ) -> dict[str, int]:
     """Delete every attribute row no state uses, in chunks on the recorder thread.
 
     Rows written after the start are not looked at. Returns the number of
-    rows deleted and the length of their attributes.
+    rows deleted and the length of their attributes; ``on_chunk`` gets the same
+    so far, with the share done, after every chunk.
     """
     bounds: list[tuple[int, int]] = []
 
@@ -114,9 +115,14 @@ async def async_delete_unused(
         done: list[tuple[int | None, int, int]] = []
 
         def job(instance: Any, start: int = after, out: list[Any] = done) -> None:
-            with session_scope(session=instance.get_session()) as session:
-                upto, ids, length = delete_chunk(session, start, last, chunk)
-            evict(instance, ids)
+            ids: set[int] = set()
+            try:
+                with session_scope(session=instance.get_session()) as session:
+                    upto, length = delete_chunk(session, start, last, chunk, ids)
+            finally:
+                # also when the commit reports an error: it may have gone
+                # through, and forgetting a row that is still there is harmless
+                evict(instance, ids)
             out.append((upto, len(ids), length))
 
         if not await async_run_on_recorder(hass, job):  # pragma: no cover
@@ -124,9 +130,10 @@ async def async_delete_unused(
         upto, rows, length = done[0]
         total["rows"] += rows
         total["length"] += length
-        if upto is None or upto >= last:
+        # no rows left counts as the end
+        after = last if upto is None else upto
+        if on_chunk is not None:
+            on_chunk(total, (after - first + 1) / (last - first + 1))
+        if after >= last:
             return total
-        after = upto
-        if on_progress is not None:
-            on_progress((upto - first + 1) / (last - first + 1))
         await asyncio.sleep(0)

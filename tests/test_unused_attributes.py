@@ -2,20 +2,29 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.recorder import get_instance, session_scope
 import pytest
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 from sqlalchemy import text
+from sqlalchemy.orm.exc import StaleDataError
 
-from custom_components.storage_manager import database, safety, unused_attributes
+from custom_components.storage_manager import (
+    cleanup,
+    database,
+    recorder_tasks,
+    safety,
+    unused_attributes,
+)
 from custom_components.storage_manager.targets import needs_backup
 
 from .conftest import setup_entry
@@ -103,16 +112,19 @@ async def test_only_unused_rows_go(hass: HomeAssistant, chunk: int) -> None:
     # the test instance's own rows count too: whatever has no state goes
     loose = await _one(hass, Q_LOOSE)
     assert loose >= 10
-    shares: list[float] = []
-    done = await unused_attributes.async_delete_unused(hass, chunk=chunk, on_progress=shares.append)
+    seen: list[tuple[int, float]] = []
+    done = await unused_attributes.async_delete_unused(
+        hass, chunk=chunk, on_chunk=lambda total, share: seen.append((total["rows"], share))
+    )
     assert done["rows"] == loose
     assert done["length"] > loose * 50
     assert await _one(hass, Q_LOOSE) == 0
     assert await _one(hass, Q_BROKEN) == 0
     assert await _one(hass, Q_ROWS) == before - loose
-    assert shares == sorted(shares)
-    assert all(0 < share <= 1 for share in shares)
-    assert bool(shares) == (chunk < before)
+    assert seen == sorted(seen)
+    assert all(0 < share <= 1 for _, share in seen)
+    assert seen[-1] == (loose, 1.0)
+    assert len(seen) == -(-before // chunk)
 
 
 async def test_nothing_to_delete(hass: HomeAssistant) -> None:
@@ -203,7 +215,7 @@ async def test_cleanup_with_preview(hass: HomeAssistant, hass_ws_client) -> None
     totals = analysis["totals"]
     assert totals["loose_attribute_rows"] >= 40
     # enough to be worth a recommendation, on every database engine
-    totals["loose_attribute_bytes"] = 3 * 1024**2
+    totals["loose_attribute_bytes"] = 1024**2
     await coordinator.async_refresh()
     data = coordinator.data
     assert data["reclaimable"]["unused_attributes"] == totals["loose_attribute_bytes"]
@@ -221,6 +233,12 @@ async def test_cleanup_with_preview(hass: HomeAssistant, hass_ws_client) -> None
         "rows": totals["loose_attribute_rows"],
     }
     assert preview["safety"]["backup"]["action"] == "not_needed"
+    # their size counts for the free space the run needs
+    with patch.object(
+        coordinator, "async_safety_plan", wraps=coordinator.async_safety_plan
+    ) as plan:
+        await coordinator.async_preview(["unused_attributes"])
+    assert plan.await_args.kwargs["delete_bytes"] == 1024**2
     assert await _one(hass, Q_LOOSE) >= 40
 
     expected = totals["loose_attribute_rows"]
@@ -323,3 +341,186 @@ def test_no_backup_for_them() -> None:
     assert not needs_backup(["unused_attributes", "purge"], purges_nightly=True)
     assert needs_backup(["unused_attributes", "purge"], purges_nightly=False)
     assert needs_backup(["unused_attributes", "orphans"], purges_nightly=True)
+
+
+async def _pending_between(hass: HomeAssistant, wanted: int, act: Any) -> Any:
+    """Patch: run ``act`` in the event loop right before the n-th recorder job."""
+    real = recorder_tasks.async_run_on_recorder
+    calls = 0
+
+    async def spy(hass_: HomeAssistant, job: Any, **kwargs: Any) -> bool:
+        nonlocal calls
+        calls += 1
+        if calls == wanted:
+            act()
+        return await real(hass_, job, **kwargs)
+
+    return patch.object(unused_attributes, "async_run_on_recorder", spy)
+
+
+async def test_a_state_written_right_before_a_chunk_keeps_its_row(hass: HomeAssistant) -> None:
+    """Each deleting job commits first: not only the one that reads the bounds."""
+    await setup_entry(hass)
+    await _record(hass)
+    attributes = {"unit": "W", "only": "here"}
+    hass.states.async_set("sensor.gone", "1", attributes)
+    await async_wait_recording_done(hass)
+    await _drop_states(hass, "sensor.gone")
+    with (
+        patch.object(get_instance(hass), "commit_interval", 3600),
+        await _pending_between(
+            hass, 2, lambda: hass.states.async_set("sensor.pending", "1", attributes)
+        ),
+    ):
+        await unused_attributes.async_delete_unused(hass)
+    await async_wait_recording_done(hass)
+    assert await _one(hass, Q_BROKEN) == 0
+    assert (
+        await _one(hass, "SELECT COUNT(*) FROM state_attributes WHERE shared_attrs LIKE '%here%'")
+        == 1
+    )
+
+
+async def test_rows_after_the_start_are_left(hass: HomeAssistant) -> None:
+    """The run ends at the last row it saw at its start."""
+    await setup_entry(hass)
+    await _insert_loose(hass, 3)
+    real = unused_attributes.delete_chunk
+    added = False
+
+    def late(session: Any, *args: Any) -> Any:
+        nonlocal added
+        if not added:
+            added = True
+            session.execute(
+                text("INSERT INTO state_attributes (hash, shared_attrs) VALUES (1, '{}')")
+            )
+        return real(session, *args)
+
+    with patch.object(unused_attributes, "delete_chunk", late):
+        await unused_attributes.async_delete_unused(hass, chunk=1)
+    assert await _one(hass, Q_LOOSE) == 1
+
+
+async def test_a_failed_chunk_forgets_and_reports(hass: HomeAssistant) -> None:
+    """An error in a later chunk: what went is logged, the rest is still offered."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _insert_loose(hass, 6)
+    await coordinator.async_run_analysis()
+    before = coordinator.store.data.analysis["totals"]["loose_attribute_rows"]
+    real = unused_attributes.delete_chunk
+    gone: list[int] = []
+
+    def failing(session: Any, after: int, last: int, limit: int, ids: set[int]) -> Any:
+        found = real(session, after, last, limit, ids)
+        if ids and gone:
+            raise RuntimeError("connection lost")
+        gone.extend(ids)
+        return found
+
+    delete = unused_attributes.async_delete_unused
+
+    async def small(hass_: HomeAssistant, **kwargs: Any) -> Any:
+        return await delete(hass_, chunk=2, **kwargs)
+
+    evicted: list[set[int]] = []
+    with (
+        patch.object(unused_attributes, "delete_chunk", failing),
+        patch.object(unused_attributes, "async_delete_unused", small),
+        patch.object(unused_attributes, "evict", lambda _i, ids: evicted.append(set(ids))),
+        patch.object(coordinator, "schedule_reanalysis"),
+        pytest.raises(HomeAssistantError, match="connection lost"),
+    ):
+        await coordinator.async_clean(["unused_attributes"])
+    assert gone
+    # forgotten also for the chunk whose end is not known
+    assert sum(1 for ids in evicted if ids) == 2
+    log = coordinator.store.data.history[-1]
+    assert log["details"]["deleted"] == {"unused_attribute_rows": len(gone)}
+    assert log["details"]["failed"]
+    totals = coordinator.store.data.analysis["totals"]
+    assert totals["loose_attribute_rows"] == before - len(gone)
+
+
+async def test_their_space_is_not_charged_to_the_rest(hass: HomeAssistant) -> None:
+    """After the run the table sizes are measured again, not taken from the last day."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _record(hass)
+    await _insert_loose(hass, 300, length=5000)
+    await coordinator.async_run_analysis(force_sizes=True)
+    before = coordinator.store.data.analysis["entities"]["sensor.kept"]["est_bytes"]
+    forced: list[Any] = []
+    real = database._table_sizes
+
+    def sizes(*args: Any) -> Any:
+        forced.append(1)
+        return real(*args)
+
+    with patch.object(database, "_table_sizes", sizes):
+        await coordinator.async_clean(["unused_attributes"])
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert forced
+    if get_instance(hass).dialect_name == "sqlite":
+        after = coordinator.store.data.analysis["entities"]["sensor.kept"]["est_bytes"]
+        assert after < before * 3
+
+
+async def test_a_dropped_job_is_queued_again(hass: HomeAssistant) -> None:
+    """The recorder drops a job when the commit before it fails: no endless wait."""
+    await setup_entry(hass)
+    instance = get_instance(hass)
+    real = instance._commit_event_session_or_retry
+    fail = 1
+
+    def commit() -> None:
+        nonlocal fail
+        if fail:
+            fail -= 1
+            raise StaleDataError("UPDATE statement on table 'states' expected to update 1 row(s)")
+        real()
+
+    ran: list[int] = []
+    with patch.object(instance, "_commit_event_session_or_retry", commit):
+        async with asyncio.timeout(10):
+            assert await recorder_tasks.async_run_on_recorder(hass, lambda _i: ran.append(1))
+        assert ran == [1]
+        # and with an error when it stays that way
+        fail = 5
+        with pytest.raises(HomeAssistantError, match="recorder_stuck"):
+            async with asyncio.timeout(10):
+                await recorder_tasks.async_run_on_recorder(hass, lambda _i: ran.append(1))
+        assert ran == [1]
+        fail = 0
+    await async_wait_recording_done(hass)
+
+
+async def test_states_deleted_outside_meanwhile(hass: HomeAssistant) -> None:
+    """The real case: another tool deletes a state the recorder is about to update.
+
+    Home Assistant then fails at every commit until its restart. The cleanup
+    says so instead of waiting for ever, and the next one can start.
+    """
+    entry = await setup_entry(hass)
+    await _record(hass)
+    await _insert_loose(hass, 3)
+    with patch.object(get_instance(hass), "commit_interval", 3600):
+        await _drop_states(hass, "sensor.kept")
+        hass.states.async_set("sensor.kept", "5", {"step": 5}, force_update=False)
+        hass.states.async_set("sensor.kept", "new", {"step": 6})
+        for _ in range(2):
+            with pytest.raises(HomeAssistantError, match="recorder_stuck"):
+                async with asyncio.timeout(20):
+                    await entry.runtime_data.async_clean(["unused_attributes"])
+    assert await _one(hass, Q_LOOSE) >= 3
+
+
+def test_freed_counts_each_byte_once() -> None:
+    """Making the file smaller gives back what was just deleted."""
+    freed = cleanup._freed
+    assert freed({}) == 0
+    assert freed({"files": 5, "orphans": 10, "unused_attributes": 20}) == 35
+    assert freed({"files": 5, "orphans": 10, "unused_attributes": 20, "repack": 70}) == 75
+    assert freed({"orphans": 10, "repack": 3}) == 10
+    assert freed({"backups": None, "repack": 0}) == 0
