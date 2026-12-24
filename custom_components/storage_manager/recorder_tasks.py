@@ -89,8 +89,9 @@ async def async_run_on_recorder(
         ran = await _async_queue(hass, job, commit_before=commit_before)
         if ran is not None:
             return ran
-    # Home Assistant keeps some of what it failed to save (when an entity last
-    # reported) and fails on it again at every commit until a restart
+    # Home Assistant 2026.10 keeps some of what it failed to save (when an
+    # entity last reported) and fails on it again at every commit until a
+    # restart; 2026.12 drops it, there the second try goes through
     raise HomeAssistantError("recorder_stuck")
 
 

@@ -429,11 +429,12 @@ async def test_a_failed_chunk_forgets_and_reports(hass: HomeAssistant) -> None:
         patch.object(unused_attributes, "delete_chunk", failing),
         patch.object(unused_attributes, "async_delete_unused", small),
         patch.object(unused_attributes, "evict", lambda _i, ids: evicted.append(set(ids))),
-        patch.object(coordinator, "schedule_reanalysis"),
+        patch.object(coordinator, "schedule_reanalysis") as again,
         pytest.raises(HomeAssistantError, match="connection lost"),
     ):
         await coordinator.async_clean(["unused_attributes"])
     assert gone
+    again.assert_called_once()
     # forgotten also for the chunk whose end is not known
     assert sum(1 for ids in evicted if ids) == 2
     log = coordinator.store.data.history[-1]
@@ -471,36 +472,46 @@ async def test_a_dropped_job_is_queued_again(hass: HomeAssistant) -> None:
     """The recorder drops a job when the commit before it fails: no endless wait."""
     await setup_entry(hass)
     instance = get_instance(hass)
-    real = instance._commit_event_session_or_retry
-    fail = 1
+    real_commit = instance._commit_event_session_or_retry
+    real_queue = recorder_tasks._async_queue
+    tries = 0
+    failing_tries = 1
+
+    async def queue(*args: Any, **kwargs: Any) -> bool | None:
+        nonlocal tries
+        tries += 1
+        return await real_queue(*args, **kwargs)
 
     def commit() -> None:
-        nonlocal fail
-        if fail:
-            fail -= 1
+        # every commit of the failing tries: no other task can use the error up
+        if 0 < tries <= failing_tries:
             raise StaleDataError("UPDATE statement on table 'states' expected to update 1 row(s)")
-        real()
+        real_commit()
 
     ran: list[int] = []
-    with patch.object(instance, "_commit_event_session_or_retry", commit):
+    with (
+        patch.object(instance, "_commit_event_session_or_retry", commit),
+        patch.object(recorder_tasks, "_async_queue", queue),
+    ):
         async with asyncio.timeout(10):
             assert await recorder_tasks.async_run_on_recorder(hass, lambda _i: ran.append(1))
-        assert ran == [1]
+        assert (ran, tries) == ([1], 2)
         # and with an error when it stays that way
-        fail = 5
+        tries, failing_tries = 0, 2
         with pytest.raises(HomeAssistantError, match="recorder_stuck"):
             async with asyncio.timeout(10):
                 await recorder_tasks.async_run_on_recorder(hass, lambda _i: ran.append(1))
-        assert ran == [1]
-        fail = 0
+        assert (ran, tries) == ([1], 2)
+        failing_tries = 0
     await async_wait_recording_done(hass)
 
 
 async def test_states_deleted_outside_meanwhile(hass: HomeAssistant) -> None:
     """The real case: another tool deletes a state the recorder is about to update.
 
-    Home Assistant then fails at every commit until its restart. The cleanup
-    says so instead of waiting for ever, and the next one can start.
+    Home Assistant 2026.10 then fails at every commit until its restart: the
+    cleanup says so instead of waiting for ever, and the next one can start.
+    From 2026.12 it recovers, and the second try goes through.
     """
     entry = await setup_entry(hass)
     await _record(hass)
@@ -510,10 +521,31 @@ async def test_states_deleted_outside_meanwhile(hass: HomeAssistant) -> None:
         hass.states.async_set("sensor.kept", "5", {"step": 5}, force_update=False)
         hass.states.async_set("sensor.kept", "new", {"step": 6})
         for _ in range(2):
-            with pytest.raises(HomeAssistantError, match="recorder_stuck"):
-                async with asyncio.timeout(20):
+            stuck = False
+            async with asyncio.timeout(20):
+                try:
                     await entry.runtime_data.async_clean(["unused_attributes"])
-    assert await _one(hass, Q_LOOSE) >= 3
+                except HomeAssistantError as err:
+                    assert str(err) == "recorder_stuck"
+                    stuck = True
+            left = await _one(hass, Q_LOOSE)
+            assert left >= 3 if stuck else left == 0
+
+
+async def test_the_result_counts_each_byte_once(hass: HomeAssistant) -> None:
+    """The run itself uses that count, in its result and in the activity."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _insert_loose(hass, 5)
+
+    async def repacked(_method: Any, _convert: Any, results: dict[str, Any], _errors: Any) -> None:
+        results["repack"] = 10**12
+
+    with patch.object(coordinator.cleanup, "_clean_repack", repacked):
+        result = await coordinator.async_clean(["unused_attributes", "repack"])
+    assert result["results"]["unused_attributes"] > 0
+    assert result["freed"] == 10**12
+    assert coordinator.store.data.history[-1]["freed_bytes"] == 10**12
 
 
 def test_freed_counts_each_byte_once() -> None:

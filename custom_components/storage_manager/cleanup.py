@@ -507,6 +507,9 @@ class CleanupService:
                 # what was deleted until here, and the backup for undo, must
                 # stay in the history
                 failure = err
+                if deleted or any(t in results for t in DB_DELETE_TARGETS):
+                    # the sizes shown follow what went before the error
+                    self._c.schedule_reanalysis()
             except BaseException as err:
                 # cancelled (Home Assistant stops): no more awaiting, but the
                 # entry with its Undo is written before the running note goes
