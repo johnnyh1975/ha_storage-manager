@@ -506,6 +506,17 @@ async def test_a_dropped_job_is_queued_again(hass: HomeAssistant) -> None:
     await async_wait_recording_done(hass)
 
 
+async def _clean_or_stuck(coordinator: Any) -> str:
+    """One cleanup: "done", or "stuck" with that error; never an endless wait."""
+    async with asyncio.timeout(20):
+        try:
+            await coordinator.async_clean(["unused_attributes"])
+        except HomeAssistantError as err:
+            assert str(err) == "recorder_stuck"
+            return "stuck"
+    return "done"
+
+
 async def test_states_deleted_outside_meanwhile(hass: HomeAssistant) -> None:
     """The real case: another tool deletes a state the recorder is about to update.
 
@@ -520,16 +531,17 @@ async def test_states_deleted_outside_meanwhile(hass: HomeAssistant) -> None:
         await _drop_states(hass, "sensor.kept")
         hass.states.async_set("sensor.kept", "5", {"step": 5}, force_update=False)
         hass.states.async_set("sensor.kept", "new", {"step": 6})
-        for _ in range(2):
-            stuck = False
-            async with asyncio.timeout(20):
-                try:
-                    await entry.runtime_data.async_clean(["unused_attributes"])
-                except HomeAssistantError as err:
-                    assert str(err) == "recorder_stuck"
-                    stuck = True
-            left = await _one(hass, Q_LOOSE)
-            assert left >= 3 if stuck else left == 0
+        first = await _clean_or_stuck(entry.runtime_data)
+    # commits as usual again: the in-memory test database has one connection,
+    # which an uncommitted recorder session would hold
+    second = await _clean_or_stuck(entry.runtime_data)
+    assert second == first
+    if first == "done":
+        await async_wait_recording_done(hass)
+        assert await _one(hass, Q_LOOSE) == 0
+        assert await _one(hass, Q_BROKEN) == 0
+    else:
+        assert await _one(hass, Q_LOOSE) >= 3
 
 
 async def test_the_result_counts_each_byte_once(hass: HomeAssistant) -> None:
