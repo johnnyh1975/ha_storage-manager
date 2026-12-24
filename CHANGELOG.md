@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 – 2026-12-24
+The panel ordered by the question you have, in five pages (Overview, Cleanup, Database, Rules, Backups). Retention per device, integration and event type, backups that thin out on their own once you agree, statistics that move to their successor, notifications to your phone, and imports from GUI Recorder and DB Storage Manager. Coming from 1.x, read *Upgrading from 1.x* in the README first.
+
+Everything new since 1.9.1 is in the sections 2.0.0b1 to 2.0.0rc1 below; this section lists what came after the release candidate.
 
 ### New
 - **Leftover attributes can be deleted.** Home Assistant stores an entity's attributes apart from its states and deletes them only together with the last state that used them. Attributes that lost their states another way (deleted by an external tool, for example) stay for good: neither the nightly cleanup nor a repack removes them, and Home Assistant 2026.12 counts them under "Without a known entity or statistic". Storage Manager's analysis measures them, *Cleanup* offers them from 1 MB on in a group of their own, and the `cleanup` action has the target `unused_attributes`. No history hangs on them, so there is no backup and no Undo; the free space and the integrity are checked as always, and whether a row is really unused is decided right before it goes.

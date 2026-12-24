@@ -6,7 +6,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 
 | Tool | Version read | Source |
 |---|---|---|
-| Storage Manager | 2.0 (beta) | [johnnyh1975/ha_storage-manager](https://github.com/johnnyh1975/ha_storage-manager) |
+| Storage Manager | 2.0.0 (24 Dec 2026) | [johnnyh1975/ha_storage-manager](https://github.com/johnnyh1975/ha_storage-manager) |
 | Home Assistant | 2026.12 (Database card on the Storage page) | [release notes](https://www.home-assistant.io/blog/2026/12/02/release-202612/) |
 | DB Storage Manager | 1.1.0 (11 Dec 2026) | [giuliodali/ha-db-storage-manager](https://github.com/giuliodali/ha-db-storage-manager) |
 | RS DB Hygiene Manager | 0.7.3 (11 Dec 2026) | [Raketenschnecke/rs-db-hygiene-manager](https://github.com/Raketenschnecke/rs-db-hygiene-manager) |
