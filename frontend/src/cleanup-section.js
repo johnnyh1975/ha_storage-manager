@@ -23,14 +23,16 @@ const OFF_BY_DEFAULT = new Set(["statistics"]);
 // targets whose rows the targeted backup exports, so the activity can bring them back
 const COMES_BACK = new Set(["orphans", "statistics", "unused_statistics", "events", "dead", "statistics_age"]);
 const FOR_GOOD = new Set(["files", "backups", "docker"]);
+// rows of the database no history hangs on: nothing to bring back
+const LEFTOVER = new Set(["unused_attributes"]);
 // how long an undo file is kept (undo.KEEP_DAYS)
 const UNDO_DAYS = 14;
 
 // the steps of a cleanup run, in the order the backend runs them, with the busy keys of each
 const RUN_STEPS = [
   { key: "outside", targets: ["files", "backups", "docker"], busy: ["files", "backups", "docker"] },
-  { key: "safety", targets: [...COMES_BACK, "purge"], busy: ["safety_", "undo_export"] },
-  { key: "delete", targets: [...COMES_BACK, "purge"], busy: ["orphans", "statistics", "purge", "unused_statistics", "dead", "events", "statistics_age"] },
+  { key: "safety", targets: [...COMES_BACK, ...LEFTOVER, "purge"], busy: ["safety_", "undo_export"] },
+  { key: "delete", targets: [...COMES_BACK, ...LEFTOVER, "purge"], busy: ["orphans", "statistics", "purge", "unused_statistics", "dead", "events", "statistics_age", "unused_attributes"] },
   { key: "repack", targets: ["repack"], busy: ["repack"] },
 ];
 const stepOf = (busy) => {
@@ -157,7 +159,7 @@ export const CleanupSection = (Base) =>
       // without space for the backup first only the database steps wait:
       // files, caches and backups need no backup and free space at once
       if (this._emergency?.active && r.targets.some((x) => !FOR_GOOD.has(x))) return "emergency";
-      if (this._dbDamaged() && r.targets.some((x) => COMES_BACK.has(x) || x === "backups" || x === "repack")) return "damaged";
+      if (this._dbDamaged() && r.targets.some((x) => COMES_BACK.has(x) || LEFTOVER.has(x) || x === "backups" || x === "repack")) return "damaged";
       return null;
     }
 
@@ -167,6 +169,7 @@ export const CleanupSection = (Base) =>
       return {
         back: clean.filter((r) => r.targets.every((x) => COMES_BACK.has(x))),
         good: clean.filter((r) => r.targets.some((x) => FOR_GOOD.has(x))),
+        left: clean.filter((r) => r.targets.every((x) => LEFTOVER.has(x))),
         repack: clean.filter((r) => r.targets.includes("repack")),
         decide: recs.filter((r) => r.action !== "clean"),
       };
@@ -174,10 +177,10 @@ export const CleanupSection = (Base) =>
 
     /** The chosen steps: all that can go, except those the person unticked. */
     _cleanChosen() {
-      const { back, good, repack } = this._cleanGroups();
+      const { back, left, good, repack } = this._cleanGroups();
       const off = this._cleanOff || new Set();
       const on = this._cleanOn || new Set();
-      return [...back, ...good, ...repack].filter(
+      return [...back, ...left, ...good, ...repack].filter(
         (r) => !this._cleanLock(r) && !off.has(r.id) && (!OFF_BY_DEFAULT.has(r.id) || on.has(r.id))
       );
     }
@@ -200,8 +203,8 @@ export const CleanupSection = (Base) =>
       const t = this.t;
       const { data } = this._overview;
       const ent = this._entities;
-      const { back, good, repack, decide } = this._cleanGroups();
-      const nothingToDo = !back.length && !good.length && !repack.length;
+      const { back, left, good, repack, decide } = this._cleanGroups();
+      const nothingToDo = !back.length && !left.length && !good.length && !repack.length;
       const unknownParts = data.reclaimable.unknown || [];
       return html`
         <h1 class="page-title">${t("tab_cleanup")}</h1>
@@ -220,6 +223,7 @@ export const CleanupSection = (Base) =>
               ? html`<div class="card"><p class="muted" style="margin:0">${t(unknownParts.length ? "reclaim_pending" : "reclaim_none")}</p></div>`
               : nothing}
             ${back.length ? this._renderCleanGroup("back", back) : nothing}
+            ${left.length ? this._renderCleanGroup("left", left) : nothing}
             ${good.length ? this._renderCleanGroup("good", good) : nothing}
             ${repack.length ? this._renderCleanGroup("repack", repack) : nothing}
             ${decide.length
@@ -289,12 +293,13 @@ export const CleanupSection = (Base) =>
       const sum = (pred) => chosen.filter(pred).reduce((a, r) => a + (r.bytes || 0), 0);
       const good = sum((r) => r.targets.some((x) => FOR_GOOD.has(x)));
       const back = sum((r) => r.targets.every((x) => COMES_BACK.has(x)));
+      const left = sum((r) => r.targets.every((x) => LEFTOVER.has(x)));
       const repack = sum((r) => r.targets.includes("repack"));
-      const total = good + back + repack;
+      const total = good + back + left + repack;
       // what reaches the disk now: files and backups, and the database's share once the file is made smaller
       const withRepack = chosen.some((r) => r.targets.includes("repack"));
       const free = data.disk.free;
-      const after = free + good + repack + (withRepack ? back : 0);
+      const after = free + good + repack + (withRepack ? back + left : 0);
       const disk = { total: Math.max(data.disk.total || 1, after) };
       const o = this._overview.options;
       const targeted = !!o.targeted_backup;
@@ -312,6 +317,7 @@ export const CleanupSection = (Base) =>
         <dl>
           <div><dt>${t("cl_sum_good")}</dt><dd>${bytes(good, this.lang)}</dd></div>
           <div><dt>${t(targeted ? "cl_sum_back" : "cl_sum_db")}</dt><dd>${bytes(back, this.lang)}</dd></div>
+          ${left ? html`<div><dt>${t("cl_sum_left")}</dt><dd>${bytes(left, this.lang)}</dd></div>` : nothing}
           ${repack ? html`<div><dt>${t("cl_sum_repack")}</dt><dd>${bytes(repack, this.lang)}</dd></div>` : nothing}
           <div class="total" aria-live="polite"><dt>${t("cl_sum_total", { n: chosen.length })}</dt><dd>${bytes(total, this.lang)}</dd></div>
         </dl>
@@ -327,7 +333,7 @@ export const CleanupSection = (Base) =>
             <span><i class="key free"></i>${t("cl_free_now", { before: bytes(free, this.lang), after: bytes(after, this.lang) })}</span>
           </div>
         </div>
-        ${back && !withRepack ? html`<p class="muted small">${t("cl_after_note")}</p>` : nothing}
+        ${(back || left) && !withRepack ? html`<p class="muted small">${t("cl_after_note")}</p>` : nothing}
         ${safety || backups === "warning" || backups === "error"
           ? html`<div class="cl-safety ${(safety && !targeted && !o.backup_before_delete) || backups === "warning" || backups === "error" ? "warn" : ""}">
               ${safety ? html`<div>${safety}</div>` : nothing}

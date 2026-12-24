@@ -315,6 +315,7 @@
         "purge": "Elimina ora la cronologia più vecchia della conservazione",
         "unused_statistics": "Statistiche che nessuno usa",
         "events": "Eventi dei tipi esclusi",
+        "unused_attributes": "Attributi rimasti",
         "repack": "Riduci il file del database",
         "docker": "Immagini Docker inutilizzate (Supervisor)"
       }

@@ -315,6 +315,7 @@
         "purge": "Usuń teraz historię starszą niż okres przechowywania",
         "unused_statistics": "Statystyki, których nikt nie potrzebuje",
         "events": "Zdarzenia wykluczonych typów",
+        "unused_attributes": "Pozostałe atrybuty",
         "repack": "Zmniejsz plik bazy danych",
         "docker": "Nieużywane obrazy Dockera (Supervisor)"
       }

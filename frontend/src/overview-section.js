@@ -334,7 +334,7 @@ export const OverviewSection = (Base) =>
       const r = data.reclaimable;
       // files and backups go for good; in the database, deleted history can be brought back
       const disk = r.files + r.backups;
-      const db = (r.orphans || 0) + (r.repack || 0);
+      const db = (r.orphans || 0) + (r.unused_attributes || 0) + (r.repack || 0);
       const retention = data.retention_potential?.bytes || 0;
       if (!r.total && !retention) return nothing;
       const parts = [];

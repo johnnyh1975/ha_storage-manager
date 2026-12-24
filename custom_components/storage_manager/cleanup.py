@@ -14,7 +14,7 @@ from homeassistant.helpers.hassio import is_hassio
 from homeassistant.helpers.recorder import get_instance
 
 from . import backups as backup_mod
-from . import database, disk, files, repack, safety
+from . import database, disk, files, repack, safety, unused_attributes
 from .const import CONF_BACKUP_BEFORE_DELETE, CONF_BACKUP_ROTATION, CONF_TARGETED_BACKUP
 from .errors import raise_if_busy
 from .recorder_tasks import tasks_available
@@ -300,6 +300,8 @@ class CleanupService:
                 "bytes": int(obsolete.get("bytes") or 0),
                 "rows": int(obsolete.get("states") or 0) + int(obsolete.get("events") or 0),
             }
+        if "unused_attributes" in targets:
+            preview["unused_attributes"] = self._unused_attributes()
         if "repack" in targets:
             preview["repack"] = {
                 "bytes": data["reclaimable"]["repack"],
@@ -483,6 +485,8 @@ class CleanupService:
                         await self._clean_dead(sel, results, deleted, errors)
                     if "statistics_age" in db_targets:
                         await self._clean_statistics_age(results, deleted, sel.age)
+                    if "unused_attributes" in db_targets:
+                        await self._clean_unused_attributes(results, deleted)
                     if db_targets:
                         # a fresh sample for the effect chart and fresh sizes
                         self._c.schedule_reanalysis()
@@ -589,7 +593,17 @@ class CleanupService:
         if "purge" in db_targets:
             obsolete = (self._c.store.data.analysis or {}).get("obsolete") or {}
             total += int(obsolete.get("bytes") or 0)
+        if "unused_attributes" in db_targets:
+            total += self._unused_attributes()["bytes"]
         return total
+
+    def _unused_attributes(self) -> dict[str, int]:
+        """Attribute rows no state uses, as the last analysis measured them."""
+        totals = (self._c.store.data.analysis or {}).get("totals") or {}
+        return {
+            "bytes": int(totals.get("loose_attribute_bytes") or 0),
+            "rows": int(totals.get("loose_attribute_rows") or 0),
+        }
 
     async def _clean_outside_database(
         self,
@@ -844,6 +858,29 @@ class CleanupService:
             "stats_months": data.stats_keep_months,
             "energy_months": data.energy_stats_keep_months,
         }
+
+    async def _clean_unused_attributes(
+        self, results: dict[str, Any], deleted: dict[str, Any]
+    ) -> None:
+        """Delete attribute rows no state uses; which ones is decided while deleting."""
+        self._c.set_busy("unused_attributes")
+        known = self._unused_attributes()
+        done = await unused_attributes.async_delete_unused(
+            self._c.hass,
+            on_progress=lambda share: self._c.set_busy(f"unused_attributes:{int(share * 100)}"),
+        )
+        # the analysis measured what such a row takes in the file; without it
+        # (none yet, or new rows since) the length of the attributes counts
+        per_row = known["bytes"] / known["rows"] if known["rows"] else 0
+        results["unused_attributes"] = (
+            int(done["rows"] * per_row) if per_row else int(done["length"])
+        )
+        deleted["unused_attribute_rows"] = done["rows"]
+        totals = (self._c.store.data.analysis or {}).get("totals")
+        if totals:
+            totals["loose_attribute_rows"] = 0
+            totals["loose_attribute_bytes"] = 0
+            self._c.store.analysis_changed()
 
     async def _clean_repack(
         self,

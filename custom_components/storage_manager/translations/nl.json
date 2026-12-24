@@ -315,6 +315,7 @@
         "purge": "Geschiedenis ouder dan de bewaartermijn nu verwijderen",
         "unused_statistics": "Statistieken die niemand nodig heeft",
         "events": "Gebeurtenissen van uitgesloten typen",
+        "unused_attributes": "Overgebleven attributen",
         "repack": "Databasebestand verkleinen",
         "docker": "Ongebruikte Docker-images (Supervisor)"
       }

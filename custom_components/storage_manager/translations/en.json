@@ -315,6 +315,7 @@
         "purge": "Delete history older than the retention now",
         "unused_statistics": "Statistics nobody needs",
         "events": "Events of excluded types",
+        "unused_attributes": "Leftover attributes",
         "repack": "Make database file smaller",
         "docker": "Unused Docker images (Supervisor)"
       }

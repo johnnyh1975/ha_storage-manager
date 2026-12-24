@@ -323,6 +323,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         backup_deletable = plan_deletable if self.options[CONF_BACKUP_ROTATION] else 0
         file_safe = int((files_scan or {}).get("reclaimable_safe", 0))
         orphans = self.orphans()
+        # attribute rows no state uses: nothing of Home Assistant removes them
+        totals = (analysis or {}).get("totals") or {}
+        unused_attributes = int(totals.get("loose_attribute_bytes") or 0)
         freelist = int((analysis or {}).get("freelist_bytes") or 0)
         repack_plan = await repack.async_plan(hass, database.sqlite_path(hass), usage["free"])
         if repack_plan is not None:
@@ -382,6 +385,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "orphan_statistics": len(orphans["statistics"]) if analysis else None,
                 "orphan_statistic_bytes": orphans["statistic_bytes"] if analysis else None,
                 "obsolete": (analysis or {}).get("obsolete"),
+                "unused_attribute_rows": (
+                    int(totals.get("loose_attribute_rows") or 0) if analysis else None
+                ),
                 "repack": repack_plan,
                 "integrity": self.store.data.integrity,
             },
@@ -404,8 +410,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "backups": backup_deletable,
                 "files": file_safe,
                 "orphans": orphans["entity_bytes"],
+                "unused_attributes": unused_attributes,
                 "repack": freelist,
-                "total": backup_deletable + file_safe + orphans["entity_bytes"] + freelist,
+                "total": (
+                    backup_deletable
+                    + file_safe
+                    + orphans["entity_bytes"]
+                    + unused_attributes
+                    + freelist
+                ),
                 "unknown": unknown,
             },
             "recorder": self.recorder_status(),

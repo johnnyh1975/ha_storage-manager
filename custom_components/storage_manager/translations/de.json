@@ -315,6 +315,7 @@
         "purge": "Verlauf älter als die Aufbewahrung jetzt löschen",
         "unused_statistics": "Statistiken, die niemand braucht",
         "events": "Ereignisse ausgeschlossener Typen",
+        "unused_attributes": "Übrig gebliebene Attribute",
         "repack": "Datenbankdatei verkleinern",
         "docker": "Ungenutzte Docker-Images (Supervisor)"
       }

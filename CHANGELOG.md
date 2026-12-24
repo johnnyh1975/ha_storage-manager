@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Leftover attributes can be deleted.** Home Assistant stores an entity's attributes apart from its states and deletes them only together with the last state that used them. Attributes that lost their states another way (deleted by an external tool, for example) stay for good: neither the nightly cleanup nor a repack removes them, and Home Assistant 2026.12 counts them under "Without a known entity or statistic". Storage Manager's analysis measures them, *Cleanup* offers them from 1 MB on in a group of their own, and the `cleanup` action has the target `unused_attributes`. No history hangs on them, so there is no backup and no Undo; the free space and the integrity are checked as always, and whether a row is really unused is decided right before it goes.
+
 ## 2.0.0rc1 – 2026-12-21 (release candidate)
 
 ### Fixed

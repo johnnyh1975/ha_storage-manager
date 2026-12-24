@@ -315,6 +315,7 @@
         "purge": "Eliminar agora o histórico mais antigo do que a retenção",
         "unused_statistics": "Estatísticas de que ninguém precisa",
         "events": "Eventos dos tipos excluídos",
+        "unused_attributes": "Atributos que sobraram",
         "repack": "Reduzir o ficheiro da base de dados",
         "docker": "Imagens Docker não usadas (Supervisor)"
       }

@@ -34,4 +34,6 @@ Since 2.0 a phase checks the heatmap *When is data written?*: one grouped count 
 | History of the deleted entity | 100,000 | 4.2 s | 7 MB |
 | Events of one type | 200,000 | 1.1 s | 18 MB |
 
-MariaDB and PostgreSQL run the regular test suite in CI; the load test generates SQLite only.
+A phase deletes leftover attribute rows (a fifth as many as states, without a state) in steps of 4,000 rows, so the recorder keeps writing in between (limit 120 s per million rows, 128 MB). For 200,000 rows beside one million states it took 1.2 s on SQLite, 5.3 s on PostgreSQL and 12.5 s on MariaDB, with at most 28 MB.
+
+The load test also runs on MariaDB and PostgreSQL, in CI and with `--dburl`.

@@ -56,6 +56,7 @@ const REC_ICONS = {
   orphans: "mdi:ghost-outline",
   statistics: "mdi:chart-box-outline",
   repack: "mdi:database-refresh",
+  unused_attributes: "mdi:tag-off-outline",
   top_entities: "mdi:database-alert",
   unused_statistics: "mdi:chart-line-variant",
   dead_entities: "mdi:power-plug-off-outline",
@@ -766,7 +767,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         ? "good"
         : target === "repack"
           ? "other"
-          : undoPlanned && target !== "purge"
+          : undoPlanned && target !== "purge" && target !== "unused_attributes"
             ? "back"
             : "db";
     for (const target of targets) {
@@ -786,6 +787,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
         if (p.items.length > 10) items.push(this.t("apply_more", { n: p.items.length - 10 }));
       }
       else if (target === "purge") items.push(this.t("obsolete_preview_item", { n: number(p.rows, this.lang), bytes: bytes(p.bytes, this.lang) }));
+      else if (target === "unused_attributes") items.push(this.t("left_attrs_preview_item", { n: number(p.rows, this.lang), bytes: bytes(p.bytes, this.lang) }));
       else if (target === "repack") items.push(`${this.t("rec_repack")} · ${bytes(p.bytes, this.lang)} – ${this._repackPlanText(p.plan)}`);
       else if (target === "docker") items.push(this.t("docker_title"));
       else if (target === "unused_statistics") {
@@ -842,7 +844,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
           : preview.total
             ? html`<p><b>${this.t("confirm_total", { bytes: bytes(preview.total, this.lang) })}</b></p>`
             : nothing}
-        ${this._safetyItems(preview.safety)}
+        ${this._safetyItems(preview.safety, targets)}
         ${canConvert
           ? html`<label class="check-line"><input type="checkbox" .checked=${this._repackConvert}
               @change=${(e) => (this._repackConvert = e.target.checked)} />

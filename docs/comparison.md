@@ -77,6 +77,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Dead entities (disable, delete history, check afterwards) | ✓ | – | ✓ | – | – | ✓ with a 14-day quarantine |
 | Statistic to its successor after a device swap | ✓ | – | – | – | – | ✓ (merging meters marked experimental) |
 | Repair meter outliers | – | ◐ adjust a sum, or delete the bad time range, in *Settings → Tools → Statistics* | – | – | – | ✓ |
+| Attributes no history uses any more (a purge leaves them) | ✓ | – | – | ◐ those its own attribute rules set free | – | – |
 | Make the database file smaller (repack) | ✓ on demand, also in small steps with little space | ✓ monthly, and with `recorder.purge` | ✓ after every nightly run | ◐ a sensor for the potential, repack by your own automation | ✓ optional after a purge | – |
 | Keeps Home Assistant's nightly purge on | ✓ | ✓ | ✓ | – asks to switch it off and to keep everything 10 years | ✓ | ✓ |
 

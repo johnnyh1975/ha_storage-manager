@@ -20,6 +20,7 @@ class Target(StrEnum):
     EVENTS = "events"
     DEAD = "dead"
     STATISTICS_AGE = "statistics_age"
+    UNUSED_ATTRIBUTES = "unused_attributes"
 
 
 SAFE_CLEAN_TARGETS = (Target.BACKUPS, Target.FILES)
@@ -33,6 +34,7 @@ DB_DELETE_TARGETS = (
     Target.DEAD,
     Target.STATISTICS_AGE,
     Target.PURGE,
+    Target.UNUSED_ATTRIBUTES,
 )
 
 LOG_IDS_MAX = 200
@@ -51,8 +53,12 @@ def chosen(given: list[str] | None, valid: list[str]) -> list[str]:
 
 def needs_backup(db_targets: list[str], *, purges_nightly: bool = True) -> bool:
     """Outdated rows go anyway in Home Assistant's nightly purge: no backup for
-    those. With that purge off they would stay, so they get one too."""
-    return any(t != Target.PURGE or not purges_nightly for t in db_targets)
+    those. With that purge off they would stay, so they get one too. Attribute
+    rows no state uses hold nobody's history: nothing to save."""
+    return any(
+        t != Target.UNUSED_ATTRIBUTES and (t != Target.PURGE or not purges_nightly)
+        for t in db_targets
+    )
 
 
 CHANGE_ACTIONS = (

@@ -13,6 +13,7 @@ cleanup:
             - purge
             - unused_statistics
             - events
+            - unused_attributes
             - repack
             - docker
     dry_run:

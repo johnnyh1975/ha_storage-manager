@@ -64,7 +64,8 @@ Q_ATTRS_CHUNK = text(
     """
 )
 
-# attribute rows no state points at any more (removed by the next purge)
+# attribute rows no state points at any more: no purge of Home Assistant looks
+# at them again (see unused_attributes.py)
 Q_LOOSE_ATTRS_CHUNK = text(
     """
     SELECT COUNT(*), COALESCE(SUM(LENGTH(sa.shared_attrs)), 0)

@@ -70,9 +70,14 @@ class UndoService:
         Outdated rows (``purge``) are never in an undo file. While Home
         Assistant's nightly purge would delete them anyway they need no copy,
         so the other targets keep their Undo; with that purge off they need
-        the full backup, and so does the whole selection.
+        the full backup, and so does the whole selection. Attribute rows no
+        state uses belong to nobody's history: nothing to bring back.
         """
-        saved = [t for t in db_targets if not (t == "purge" and purges_nightly)]
+        saved = [
+            t
+            for t in db_targets
+            if t != "unused_attributes" and not (t == "purge" and purges_nightly)
+        ]
         return (
             undo.AVAILABLE
             and bool(self._c.options[CONF_TARGETED_BACKUP])
