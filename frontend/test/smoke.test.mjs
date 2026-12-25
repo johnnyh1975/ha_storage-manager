@@ -3382,7 +3382,7 @@ describe("2.0: backups on a timeline", () => {
       const svgEl = panel.locator(".bk-timeline svg");
       await svgEl.waitFor();
       // the rotation is off in these options: the plan shows what it would do
-      assert.match(await svgEl.getAttribute("aria-label"), /Backups: 19\. The rotation is off: all stay\. With it, going locally: 3\./);
+      assert.match(await svgEl.getAttribute("aria-label"), /Backups: 19\. Thinning is off: all stay\. With it, going locally: 3\./);
       assert.match(await svgEl.locator("text.lane").nth(1).textContent(), /^would go$/);
       assert.match(await panel.locator("ul.bk-legend").textContent(), /would go locally/);
       assert.equal(await svgEl.locator("circle.dot").count(), 19);
