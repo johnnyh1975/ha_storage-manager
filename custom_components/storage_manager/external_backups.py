@@ -12,6 +12,11 @@ Two ways to see them:
 A sensor posted by an app is gone after a restart of Home Assistant until the
 app posts it again, so what it said last is kept in the store. Its dates age
 like all others: when the tool stops, the checks warn again.
+
+Auto Backup is a case of its own (``auto_backup``): an integration whose
+actions make ordinary Home Assistant backups, so their dates are known. Its
+sensors add who made them, and the reason when one failed. They survive a
+restart, so nothing is stored.
 """
 
 from __future__ import annotations
@@ -22,7 +27,9 @@ from statistics import median_low
 import time
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 if TYPE_CHECKING:
@@ -41,6 +48,9 @@ RHYTHM_SPREAD = 2.5
 # several backups within this time are one (a full one and a partial one, say)
 RHYTHM_SAME = timedelta(hours=3)
 RHYTHM_GRACE = timedelta(hours=12)
+
+AUTO_BACKUP = "auto_backup"
+ERROR_LENGTH = 200
 
 
 def _date(value: Any) -> str | None:
@@ -127,7 +137,7 @@ def read(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
     for tool, (entity_ids, reader) in READERS.items():
         for entity_id in entity_ids:
             state = hass.states.get(entity_id)
-            if state is None or state.state in ("unavailable", "unknown"):
+            if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
                 continue
             if (report := reader(state.state, state.attributes)) is not None:
                 found[tool] = report
@@ -152,6 +162,39 @@ def current(hass: HomeAssistant, data: ManagerData) -> tuple[list[dict[str, Any]
     tools = [{"tool": t, **r} for t, r in known.items() if t in READERS and _date(r.get("last"))]
     tools.sort(key=lambda r: _when(r["last"]), reverse=True)
     return tools, changed
+
+
+def auto_backup(hass: HomeAssistant) -> dict[str, Any] | None:
+    """What Auto Backup (jcwillox/hass-auto-backup) reports; None without it.
+
+    ``last`` is its last backup, ``failed`` and ``error`` its last failure when
+    no backup worked since, ``expiring`` how many backups it will delete on
+    their date (0 when that is switched off in its options).
+    """
+    entries = hass.config_entries.async_loaded_entries(AUTO_BACKUP)
+    if not entries:
+        return None
+    registry = er.async_get(hass)
+
+    def sensor(key: str) -> State | None:
+        entity_id = registry.async_get_entity_id("sensor", AUTO_BACKUP, key)
+        return hass.states.get(entity_id) if entity_id else None
+
+    success, failure, monitored = (
+        sensor(key) for key in ("last-success", "last-failure", "monitored")
+    )
+    last = _date(success.state) if success else None
+    failed = _date(failure.state) if failure else None
+    if failed and last and _when(failed) <= _when(last):
+        failed = None
+    error = failure.attributes.get("error") if failure and failed else None
+    purges = entries[0].options.get("auto_purge", True)
+    return {
+        "last": last,
+        "failed": failed,
+        "error": str(error)[:ERROR_LENGTH] if error else None,
+        "expiring": _count(monitored.state) if monitored and purges else 0,
+    }
 
 
 def rhythm(dates: list[datetime]) -> timedelta | None:

@@ -65,7 +65,14 @@ ATTESTATIONS = ("emergency_kit", "restore_test")
 
 # warnings a person can answer with "I know, and it is fine": decisions, or
 # things Storage Manager cannot see. Never a missing or failed backup.
-HIDEABLE = ("schedule", "offsite", "encryption", "database_included", "restore_test")
+HIDEABLE = (
+    "schedule",
+    "offsite",
+    "encryption",
+    "database_included",
+    "restore_test",
+    "cleaners",
+)
 
 
 def _check(key: str, status: str, **values: Any) -> dict[str, Any]:
@@ -337,11 +344,15 @@ def backup_checks(
     attestations: dict[str, str],
     now: datetime,
     external: list[dict[str, Any]] | None = None,
+    auto: dict[str, Any] | None = None,
+    rotation: bool = False,
 ) -> list[dict[str, Any]]:
     """Checks for the backup setup.
 
     ``external`` are the tools that make backups past Home Assistant's own
-    schedule and report it (external_backups.current), newest first.
+    schedule and report it (external_backups.current), newest first. ``auto``
+    is what Auto Backup reports (external_backups.auto_backup), ``rotation``
+    whether Storage Manager thins out the local backups every night.
     """
     if info is None:
         return [_check("backup_integration", UNKNOWN)]
@@ -362,12 +373,17 @@ def backup_checks(
     tool = external[0] if unscheduled and external else None
     tool_last = _parse(tool["last"]) if tool else None
     regular = False
+    by_auto = False
     if unscheduled:
         others = [w for w, b in with_db if not b["automatic"] and b.get("routine", True)]
         usual = external_backups.rhythm(others)
         if usual is not None:
             limit = min(max(external_backups.due_after(usual), BACKUP_MAX_AGE_DAILY), limit)
             regular = now - others[0] <= limit
+            auto_last = _parse(auto["last"]) if auto else None
+            by_auto = (
+                regular and auto_last is not None and abs(auto_last - others[0]) < TOOL_SAME_BACKUP
+            )
     if not unscheduled:
         checks.append(_check("schedule", OK, recurrence=recurrence))
     elif tool is not None:
@@ -383,7 +399,14 @@ def backup_checks(
         )
     elif regular:
         checks.append(
-            _check("schedule", OK, recurrence=recurrence, regular=True, date=others[0].isoformat())
+            _check(
+                "schedule",
+                OK,
+                recurrence=recurrence,
+                regular=True,
+                date=others[0].isoformat(),
+                **({"tool": external_backups.AUTO_BACKUP} if by_auto else {}),
+            )
         )
     else:
         checks.append(_check("schedule", WARNING, recurrence=recurrence))
@@ -424,7 +447,26 @@ def backup_checks(
         # the schedule was turned off since, and another tool took over
         later = with_db[0][0] if with_db else tool_last
         failed = later is None or later <= attempted
-    if tool is not None and not failed:
+    auto_failed = _parse(auto["failed"]) if auto else None
+    if auto is not None and auto_failed is not None and now - auto_failed > BACKUP_MAX_AGE_CUSTOM:
+        # not used any more: the age of the backups says the rest
+        auto_failed = None
+    if not failed and auto is not None and auto_failed is not None:
+        checks.append(
+            _check(
+                "last_attempt",
+                WARNING,
+                tool=external_backups.AUTO_BACKUP,
+                failed=True,
+                date=auto["failed"],
+                error=auto["error"],
+            )
+        )
+    elif by_auto and auto is not None and tool is None and not failed:
+        checks.append(
+            _check("last_attempt", OK, tool=external_backups.AUTO_BACKUP, date=auto["last"])
+        )
+    elif tool is not None and not failed:
         checks.append(
             _check(
                 "last_attempt",
@@ -520,6 +562,17 @@ def backup_checks(
         set(info["agent_errors"]) | set(items[0][1]["failed_agent_ids"] if items else [])
     )
     checks.append(_check("agents", WARNING if failed_agents else OK, agents=failed_agents))
+
+    if rotation and auto is not None and auto["expiring"]:
+        # each deletes copies the other would keep
+        checks.append(
+            _check(
+                "cleaners",
+                WARNING,
+                tool=external_backups.AUTO_BACKUP,
+                count=auto["expiring"],
+            )
+        )
 
     kit = attestations.get("emergency_kit")
     checks.append(_check("emergency_kit", OK if kit else INFO, date=kit))

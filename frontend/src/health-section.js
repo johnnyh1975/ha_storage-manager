@@ -22,15 +22,17 @@ const BACKUP_TOOLS = {
   google_drive_backup: "Google Drive Backup",
   samba_backup: "Samba Backup",
   onedrive_backup: "OneDrive Backup",
+  auto_backup: "Auto Backup",
 };
 // a warning a person may have good reasons for (health.HIDEABLE)
-const HIDEABLE = new Set(["schedule", "offsite", "encryption", "database_included", "restore_test"]);
+const HIDEABLE = new Set(["schedule", "offsite", "encryption", "database_included", "restore_test", "cleaners"]);
 const BACKUP_PLACES = {
   schedule: ["backup_set_schedule", "/config/backup/settings"],
   database_included: ["backup_open_settings", "/config/backup/settings"],
   offsite: ["backup_add_location", "/config/backup/locations"],
   encryption: ["backup_open_locations", "/config/backup/locations"],
   agents: ["backup_open_locations", "/config/backup/locations"],
+  cleaners: ["bk_thin_change", "/config/integrations/integration/storage_manager"],
 };
 
 export const HealthSection = (Base) =>
@@ -201,7 +203,7 @@ export const HealthSection = (Base) =>
       if (typeof v.count === "number") v.count = number(v.count, this.lang);
       for (const [key, value] of Object.entries(v)) if (value === null || value === undefined) v[key] = t("value_unavailable");
       // who made the backup when it was not Home Assistant's own schedule
-      const by = v.tool ? "_tool" : v.regular ? "_regular" : v.unscheduled ? "_unscheduled" : "";
+      const by = v.failed ? "_failed" : v.tool ? "_tool" : v.regular ? "_regular" : v.unscheduled ? "_unscheduled" : "";
       if (v.tool) v.tool = BACKUP_TOOLS[v.tool] || v.tool;
       return html`<div class="check ${check.hidden ? "hidden-note" : check.status}">
         <ha-icon icon=${STATUS_ICONS[check.status] || STATUS_ICONS.unknown}></ha-icon>
