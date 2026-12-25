@@ -867,7 +867,7 @@ export const pl = {
   taken_days: "Historia: ustawiona liczba dni to {wanted}, ale recorder działa z {running}.",
   taken_entities: "Wykluczone encje nadal są zapisywane (liczba: {n}).",
   taken_entities_one: "1 wykluczona encja nadal jest zapisywana.",
-  taken_why: "Zwykle twój własny YAML ustawia to samo albo ta wersja Home Assistant trzyma to gdzie indziej. Poszukaj w logu „storage_manager”. Aby do tego czasu nic nie zginęło, ustaw liczbę dni bezpośrednio w Home Assistant.",
+  taken_why: "Zwykle twój własny YAML ustawia to samo, brakowało pliku pakietu albo ta wersja Home Assistant trzyma to gdzie indziej. Jeśli ponowne uruchomienie nie pomoże, poszukaj w logu „storage_manager”. Nie usuwaj w tym celu linii z „purge_keep_days”: bez niej zostaje tylko 10 dni.",
   taken_restart: "Czeka jeszcze ponowne uruchomienie. Często to rozwiązuje problem.",
   status_taken: "Ustawienia recordera nie działają",
   exc_pick_many: "Pasuje kilka encji (liczba: {n}). Wpisz więcej z nazwy albo wybierz z listy.",

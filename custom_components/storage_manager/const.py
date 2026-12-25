@@ -136,6 +136,8 @@ PACKAGE_NAME: Final = "storage_manager"
 PACKAGE_FILE: Final = "storage_manager.yaml"
 # hass.data: the package file as Home Assistant started with it (kept across reloads)
 PACKAGE_AT_START: Final = "storage_manager_package_at_start"
+# the same, or what was written last when the file is gone
+PACKAGE_EXPECTED: Final = "storage_manager_package_expected"
 
 SIGNAL_UPDATED: Final = f"{DOMAIN}_updated"
 

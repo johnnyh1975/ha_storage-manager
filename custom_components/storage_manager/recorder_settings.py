@@ -53,14 +53,14 @@ class RecorderSettings:
         )
 
     def not_taken_over(self) -> dict[str, Any] | None:
-        """What stood in the package file at the start and is not in force; None: all is well.
+        """What should be in force since the start and is not; None: all is well.
 
-        Home Assistant drops the recorder part of the file when the user's own
-        YAML sets the same key, and a future version may keep these settings
-        somewhere else. Without a word the entities kept longer would then lose
+        Home Assistant drops the recorder part of the package file when the
+        user's own YAML sets the same key, the file or the packages line can be
+        gone, and a future version may keep these settings somewhere else. Without a word the entities kept longer would then lose
         their history, and excluded ones would be recorded.
         """
-        block, instance = self._c.package_at_start, get_instance(self._c.hass)
+        block, instance = self._c.package_expected, get_instance(self._c.hass)
         out: dict[str, Any] = {}
         wanted = recorder_config.block_settings(block).get("purge_keep_days")
         if wanted is not None and int(wanted) != int(instance.keep_days):
@@ -68,7 +68,8 @@ class RecorderSettings:
         # an entity the user's own YAML includes by name is recorded all the same
         own = set((self._c.yaml_filters.get("include") or {}).get("entities") or [])
         excluded = [e for e in recorder_config.block_entities(block) if e not in own]
-        recorded = instance.entity_filter
+        # without the attribute (a later Home Assistant) this cannot be checked
+        recorded = getattr(instance, "entity_filter", lambda _entity_id: False)
         still = [e for e in excluded if recorded is None or recorded(e)]
         if still:
             out["entities"] = len(still)

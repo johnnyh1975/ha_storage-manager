@@ -322,7 +322,10 @@ def summarize_filters(recorder_conf: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(block, dict):
             continue
         filters = {
-            key: sorted(str(v) for v in (block.get(key) or []))
+            # one value may stand without a list, as Home Assistant takes it too
+            key: sorted(
+                str(v) for v in ([block[key]] if isinstance(block[key], str) else block[key])
+            )
             for key in ("domains", "entity_globs", "entities", "event_types")
             if block.get(key)
         }

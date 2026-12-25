@@ -27,6 +27,7 @@ from custom_components.storage_manager import database, keep_longer, recorder_co
 from custom_components.storage_manager.const import (
     DOMAIN,
     PACKAGE_AT_START,
+    PACKAGE_EXPECTED,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
@@ -356,6 +357,7 @@ async def _start(
     """A restart as far as this integration sees it: the recorder's number, the package as found."""
     get_instance(hass).keep_days = days
     hass.data[PACKAGE_AT_START] = _block(hass)
+    hass.data.pop(PACKAGE_EXPECTED, None)
     entry = coordinator.config_entry
     assert entry is not None
     await hass.config_entries.async_reload(entry.entry_id)
@@ -513,6 +515,17 @@ async def test_a_line_removed_without_opening_the_panel(
     coordinator = await _start(hass, coordinator, 10)
     assert coordinator.store.data.settings == {"purge_keep_days": 60}
     assert _block(hass)["purge_keep_days"] == 365
+
+
+async def test_a_line_removed_and_reloaded(hass: HomeAssistant) -> None:
+    """Deleted, reloaded, restarted without the panel: 100 days go on, not the 30 of one entity."""
+    get_instance(hass).keep_days = 100
+    coordinator = await _coordinator(hass, _yaml(100))
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "30"})
+    _write_config(hass, PACKAGES_YAML)
+    coordinator = await _start(hass, coordinator, 100)
+    assert _block(hass)["purge_keep_days"] == 100
 
 
 async def test_an_own_line_beside_a_number_set_here(hass: HomeAssistant) -> None:

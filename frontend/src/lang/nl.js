@@ -865,7 +865,7 @@ export const nl = {
   taken_days: "Geschiedenis: ingesteld zijn {wanted} dagen, maar de recorder draait met {running}.",
   taken_entities: "{n} uitgesloten entiteiten worden nog opgenomen.",
   taken_entities_one: "1 uitgesloten entiteit wordt nog opgenomen.",
-  taken_why: "Meestal stelt je eigen YAML hetzelfde in, of bewaart deze versie van Home Assistant het ergens anders. Zoek in het logboek naar ‘storage_manager’. Stel de dagen zolang in Home Assistant zelf in, zodat er niets verloren gaat.",
+  taken_why: "Meestal stelt je eigen YAML hetzelfde in, ontbrak het pakketbestand, of bewaart deze versie van Home Assistant het ergens anders. Helpt een herstart niet, zoek dan in het logboek naar ‘storage_manager’. Verwijder hiervoor geen regel met ‘purge_keep_days’: zonder die regel blijven er maar 10 dagen over.",
   taken_restart: "Er staat nog een herstart open. Die lost dit vaak op.",
   status_taken: "Recorder-instellingen werken niet",
   exc_pick_many: "{n} entiteiten passen. Typ meer van de naam of kies uit de lijst.",

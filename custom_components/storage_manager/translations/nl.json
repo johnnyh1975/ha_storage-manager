@@ -178,7 +178,7 @@
     },
     "settings_not_taken_over": {
       "title": "Home Assistant gebruikt de recorder-instellingen van Storage Manager niet",
-      "description": "Het pakketbestand van Storage Manager bevatte deze instellingen bij de laatste start, maar de recorder draait zonder. Entiteiten die je langer wilt bewaren kunnen 's nachts geschiedenis verliezen, en uitgesloten entiteiten worden mogelijk nog opgenomen.\n\nDe gebruikelijke redenen:\n- je eigen YAML stelt dezelfde recorder-instelling in, dus slaat Home Assistant het bestand over (het logboek noemt `storage_manager`)\n- deze versie van Home Assistant bewaart recorder-instellingen ergens anders\n\nStaat er nog een herstart open, herstart dan eerst. Blijft de melding, open dan Storage Manager → Regels: daar staat wat er ontbreekt."
+      "description": "Het pakketbestand van Storage Manager bevatte deze instellingen bij de laatste start, maar de recorder draait zonder. Entiteiten die je langer wilt bewaren kunnen 's nachts geschiedenis verliezen, en uitgesloten entiteiten worden mogelijk nog opgenomen.\n\nDe gebruikelijke redenen:\n- je eigen YAML stelt dezelfde recorder-instelling in, dus slaat Home Assistant het bestand over (het logboek noemt `storage_manager`)\n- het pakketbestand of de packages-regel ontbrak (Storage Manager schrijft het bestand opnieuw)\n- deze versie van Home Assistant bewaart recorder-instellingen ergens anders\n\nStaat er nog een herstart open, herstart dan eerst. Blijft de melding, open dan Storage Manager → Regels: daar staat wat er ontbreekt."
     },
     "heavy_writers": {
       "title": "Entiteiten schrijven plots veel meer geschiedenis",

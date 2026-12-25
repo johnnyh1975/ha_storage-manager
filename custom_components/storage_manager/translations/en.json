@@ -178,7 +178,7 @@
     },
     "settings_not_taken_over": {
       "title": "Home Assistant does not use the recorder settings of Storage Manager",
-      "description": "Storage Manager's package file held these settings at the last start, but the recorder runs without them. Entities you want to keep longer can lose history at night, and excluded entities may still be recorded.\n\nThe usual reasons:\n- your own YAML sets the same recorder setting, so Home Assistant skips the file (the log names `storage_manager`)\n- this version of Home Assistant keeps recorder settings somewhere else\n\nIf a restart is pending, restart first. If this message stays, open Storage Manager → Rules: it says what is missing."
+      "description": "Storage Manager's package file held these settings at the last start, but the recorder runs without them. Entities you want to keep longer can lose history at night, and excluded entities may still be recorded.\n\nThe usual reasons:\n- your own YAML sets the same recorder setting, so Home Assistant skips the file (the log names `storage_manager`)\n- the package file or the packages line was missing (Storage Manager writes the file again)\n- this version of Home Assistant keeps recorder settings somewhere else\n\nIf a restart is pending, restart first. If this message stays, open Storage Manager → Rules: it says what is missing."
     },
     "heavy_writers": {
       "title": "Entities suddenly write far more history",

@@ -865,7 +865,7 @@ export const fr = {
   taken_days: "Historique : {wanted} jours sont réglés, mais le recorder fonctionne avec {running}.",
   taken_entities: "{n} entités exclues sont encore enregistrées.",
   taken_entities_one: "1 entité exclue est encore enregistrée.",
-  taken_why: "Le plus souvent, votre propre YAML définit la même chose, ou cette version de Home Assistant la garde ailleurs. Cherchez « storage_manager » dans le journal. Pour ne rien perdre d'ici là, réglez les jours directement dans Home Assistant.",
+  taken_why: "Le plus souvent, votre propre YAML définit la même chose, le fichier de package manquait ou cette version de Home Assistant la garde ailleurs. Si un redémarrage n'aide pas, cherchez « storage_manager » dans le journal. Ne supprimez pour cela aucune ligne « purge_keep_days » : sans elle, il ne reste que 10 jours.",
   taken_restart: "Un redémarrage est encore en attente. Il règle souvent le problème.",
   status_taken: "Réglages du recorder sans effet",
   exc_pick_many: "{n} entités correspondent. Saisissez davantage du nom ou choisissez dans la liste.",

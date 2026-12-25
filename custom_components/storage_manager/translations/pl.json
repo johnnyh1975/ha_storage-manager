@@ -178,7 +178,7 @@
     },
     "settings_not_taken_over": {
       "title": "Home Assistant nie używa ustawień recordera ze Storage Manager",
-      "description": "Plik pakietu Storage Manager zawierał te ustawienia przy ostatnim starcie, ale recorder działa bez nich. Encje, które mają być przechowywane dłużej, mogą w nocy stracić historię, a wykluczone mogą być nadal zapisywane.\n\nTypowe przyczyny:\n- twój własny YAML ustawia to samo dla recordera, więc Home Assistant pomija plik (w logu widać `storage_manager`)\n- ta wersja Home Assistant trzyma ustawienia recordera gdzie indziej\n\nJeśli czeka ponowne uruchomienie, najpierw je wykonaj. Jeśli komunikat zostanie, otwórz Storage Manager → Reguły: tam widać, czego brakuje."
+      "description": "Plik pakietu Storage Manager zawierał te ustawienia przy ostatnim starcie, ale recorder działa bez nich. Encje, które mają być przechowywane dłużej, mogą w nocy stracić historię, a wykluczone mogą być nadal zapisywane.\n\nTypowe przyczyny:\n- twój własny YAML ustawia to samo dla recordera, więc Home Assistant pomija plik (w logu widać `storage_manager`)\n- brakowało pliku pakietu albo linii packages (Storage Manager zapisuje plik ponownie)\n- ta wersja Home Assistant trzyma ustawienia recordera gdzie indziej\n\nJeśli czeka ponowne uruchomienie, najpierw je wykonaj. Jeśli komunikat zostanie, otwórz Storage Manager → Reguły: tam widać, czego brakuje."
     },
     "heavy_writers": {
       "title": "Encje nagle zapisują znacznie więcej historii",

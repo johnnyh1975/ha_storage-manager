@@ -56,6 +56,7 @@ from .const import (
     EVENT_NIGHTLY_RUN,
     FILES_MAX_AGE,
     PACKAGE_AT_START,
+    PACKAGE_EXPECTED,
     RULES_START_GRACE,
     SAMPLE_INTERVAL_MIN,
     SCHEMA_MAX_AGE,
@@ -139,6 +140,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.packages = recorder_config.PackagesInfo(mode=None, directory=None, file=None)
         self.excluded_at_start: list[str] = []
         self.package_at_start: dict[str, Any] = {}
+        self.package_expected: dict[str, Any] = {}
         self.locked_settings: dict[str, Any] = {}
         self.core_entity_options = recorder_config.core_entity_options()
         self.yaml_filters: dict[str, Any] = {}
@@ -236,6 +238,16 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 data.settings["purge_keep_days"] = kept
             data.unreadable = []
             self.store.schedule_save()
+        # what should have been in force since the start, also when the file is gone
+        self.package_expected = hass.data.setdefault(
+            PACKAGE_EXPECTED, current or dict(data.package_written)
+        )
+        if not current and data.package_written:
+            # deleted, or not restored with a backup: what is stored as written is
+            # not there, so the next write brings the file back
+            _LOGGER.warning("The recorder package file is missing or empty; it is written again")
+            data.package_written = {}
+            self.store.schedule_save()
         data.excluded_written = recorder_config.block_entities(data.package_written)
         self.yaml_filters = recorder_config.summarize_filters(
             await recorder_config.async_yaml_recorder_config(self.hass)
@@ -254,6 +266,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         self.database_ready = True
         self.keep_longer.settle()
+        try:
+            await self.async_sync_package()  # the standard it took over
+        except OSError:
+            # a full disk: the panel shows the file as not written
+            _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
         await self.async_schema()
         # directly, not through the debouncer: in its cool-down the refresh
         # (and the analysis it starts) would come seconds later, unawaited
