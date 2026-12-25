@@ -504,9 +504,26 @@ window.hass = {
         if (setup.fail) throw { code: "home_assistant_error", message: setup.fail };
         Object.assign(setup.config.schedule, msg.schedule || {});
         Object.assign(setup.config.create_backup, msg.create_backup || {});
+        if (msg.retention) setup.config.retention = msg.retention;
         for (const [id, change] of Object.entries(msg.agents || {})) setup.config.agents = { ...setup.config.agents, [id]: { ...setup.config.agents?.[id], ...change } };
         return {};
       }
+    }
+    // thinning out the local copies (backup-plan.js)
+    if (type === "thinning_preview") {
+      if (window.__thinHold) await window.__thinHold;
+      const n = Math.max(0, 9 - msg.keep_daily);
+      return {
+        count: n, bytes: n * 1e9, only_here: msg.require_offsite ? 0 : Math.min(n, 2), held: false,
+        backups: Array.from({ length: n }, (_, i) => ({ name: "Backup " + (i + 1), date: "2026-11-01T03:00:00+00:00" })),
+      };
+    }
+    if (type === "thinning_set") {
+      const { data, options } = fixtures.overview;
+      data.backups.rotation_enabled = options.backup_rotation = msg.on;
+      if (msg.on) data.backups.thinning_paused = false;
+      for (const key of ["keep_daily", "keep_weekly", "keep_monthly", "require_offsite"]) if (key in msg) options[key] = msg[key];
+      return { count: 0, bytes: 0, only_here: 0, held: false, backups: [] };
     }
     // small backups in between (small-backups.js)
     if (type.startsWith("small_backups")) {

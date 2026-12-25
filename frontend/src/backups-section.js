@@ -1,9 +1,8 @@
-// The Backups page: whether the backups protect, the room they take here,
-// the nightly thinning, and every backup with what the plan does with it.
+// The Backups page, one question after the other: do they protect, what is the
+// plan (backup-plan.js), which ones are there, and the room they take here.
 import { html, svg, nothing } from "lit";
 import { bytes, number, dateTime } from "./format.js";
 
-const DOMAIN = "storage_manager";
 const SHOWN = 8; // backups listed before "show all"
 const HELD = ["only_local", "db_damaged", "before_change"]; // reasons a copy is held against the schedule
 
@@ -19,14 +18,10 @@ export const BackupsSection = (Base) =>
       return html`
         <h1 class="page-title">${t("tab_backups")}</h1>
         ${this._renderProtection()}
-        <div class="ov-grid">
-          ${this._renderBackupSpace(summary)}
-          ${this._renderThinning(summary)}
-          ${this._renderSmall()}
-          ${this._renderRetention()}
-        </div>
+        ${this._renderPlan(summary)}
         ${this._renderBackupTimeline()}
-        ${this._renderBackupList()}`;
+        ${this._renderBackupList()}
+        ${this._renderBackupSpace(summary)}`;
     }
 
     /**
@@ -53,6 +48,7 @@ export const BackupsSection = (Base) =>
       const maxSize = Math.max(...plan.map((b) => b.local_size || 0), 1);
       const color = (b) => {
         if (b.action === "delete_local") return "var(--error-color, #db4437)";
+        if (b.reason === "small") return "var(--sm-c7)";
         if (b.reason === "weekly") return "var(--sm-c3)";
         if (b.reason === "monthly") return "var(--sm-c5)";
         if (HELD.includes(b.reason)) return "var(--warning-color, #ffa600)";
@@ -92,6 +88,7 @@ export const BackupsSection = (Base) =>
           <li><span class="key" style="background:var(--sm-c1)"></span>${t("bk_tl_leg_daily")}</li>
           <li><span class="key" style="background:var(--sm-c3)"></span>${t("bk_tl_leg_weekly")}</li>
           <li><span class="key" style="background:var(--sm-c5)"></span>${t("bk_tl_leg_monthly")}</li>
+          ${plan.some((b) => b.reason === "small") ? html`<li><span class="key" style="background:var(--sm-c7)"></span>${t("plan_leg_small")}</li>` : nothing}
           <li><span class="key" style="background:var(--warning-color, #ffa600)"></span>${t("bk_tl_leg_held")}</li>
           <li><span class="key" style="background:var(--error-color, #db4437)"></span>${t(off ? "bk_tl_go_off" : "bk_tl_go")}</li>
           <li><span class="key filled"></span>${t("bk_tl_leg_filled")}</li>
@@ -161,39 +158,13 @@ export const BackupsSection = (Base) =>
       return history.find((h) => h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups"));
     }
 
-    _renderThinning(summary) {
-      const t = this.t;
-      const o = this._overview.options;
-      const on = !!summary.rotation_enabled;
-      const last = on ? this._lastThinning() : null;
-      const damaged = this._dbDamaged?.();
-      // one state: what actually happens tonight
-      const state = !on ? "off" : summary.thinning_paused ? "paused" : damaged ? "held" : o.nightly_run === false ? "cleanup" : "on";
-      return html`<section class="card bk-thin" aria-labelledby="bk-thin">
-        <div class="row"><h2 id="bk-thin" style="margin:0">${t("bk_thin_title")}</h2><span class="spacer"></span>
-          <span class="tag ${state === "on" ? "ok" : state === "off" ? "" : "warn"}">${t(`bk_thin_state_${state}`)}</span></div>
-        <p>${on ? t("bk_thin_on", { d: o.keep_daily, w: o.keep_weekly, m: o.keep_monthly }) : t("bk_thin_off")}</p>
-        ${on
-          ? html`<p class="muted small">${t("bk_thin_note")}${o.require_offsite ? ` ${t("bk_thin_offsite")}` : ""}</p>
-              ${o.nightly_run === false ? html`<p class="small warn-text">${t("bk_thin_no_nightly")}</p>` : nothing}
-              ${damaged ? html`<p class="small warn-text">${t("bk_thin_held")}</p>` : nothing}
-              ${summary.thinning_paused ? html`<p class="small warn-text">${t("bk_thin_paused")}</p>` : nothing}
-              ${last
-                ? html`<p class="small">${t("bk_thin_last", { date: dateTime(last.time, this.lang), bytes: bytes(last.freed_bytes, this.lang) })}</p>`
-                : nothing}`
-          : nothing}
-        <div class="row">
-          <button class="btn wrap" @click=${() => this._navigate(`/config/integrations/integration/${DOMAIN}`)}>${t(on ? "bk_thin_change" : "bk_rotation_enable")}</button>
-          ${on && summary.deletable_count
-            ? html`<button class="btn" ?disabled=${!!this._working || damaged} @click=${() => this._previewAndClean(["backups"])}>${t("bk_apply")}</button>`
-            : nothing}
-        </div>
-      </section>`;
-    }
-
     _renderBackupList() {
       const t = this.t;
-      const plan = this._backups?.plan;
+      const every = this._backups?.plan;
+      // a dozen small ones would push the full ones out of sight
+      const small = (every || []).filter((b) => b.reason === "small");
+      const withSmall = this._foldOpen("backups:small", false) || small.some((b) => b.backup_id === this._bkPick);
+      const plan = every && !withSmall ? every.filter((b) => b.reason !== "small") : every;
       const rotation = !!this._overview?.data?.backups?.rotation_enabled;
       const all = this._foldOpen("backups:all", false);
       const shown = plan ? (all ? plan : plan.slice(0, SHOWN)) : [];
@@ -201,7 +172,7 @@ export const BackupsSection = (Base) =>
         <h2 id="bk-list">${t("bk_list_title")}</h2>
         ${!plan
           ? html`<div class="center"><span class="spinner"></span></div>`
-          : plan.length === 0
+          : every.length === 0
           ? html`<p class="muted">${t("bk_none")}</p>`
           : html`<ul>${shown.map((b) => html`<li id=${`bk-${b.backup_id}`} class=${this._bkPick === b.backup_id ? "picked" : ""}>
                 <div class="name"><div>${b.name}</div><div class="muted small">${dateTime(b.date, this.lang)}</div></div>
@@ -214,6 +185,9 @@ export const BackupsSection = (Base) =>
               ${plan.length > SHOWN
                 ? html`<button class="linklike" @click=${() => this._setFold("backups:all", !all)}>${all ? t("exc_fewer") : t("exc_all", { n: plan.length })}</button>`
                 : nothing}`}
+        ${small.length
+          ? html`<div><button class="linklike" @click=${() => { this._bkPick = null; this._setFold("backups:small", !withSmall); }}>${withSmall ? t("plan_small_hide") : t("plan_small_show", { n: small.length })}</button></div>`
+          : nothing}
       </section>`;
     }
   };

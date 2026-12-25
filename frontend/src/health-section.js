@@ -28,11 +28,10 @@ const BACKUP_TOOLS = {
 const HIDEABLE = new Set(["schedule", "offsite", "encryption", "database_included", "restore_test", "cleaners"]);
 const BACKUP_PLACES = {
   schedule: ["backup_set_schedule", "/config/backup/settings"],
-  database_included: ["backup_open_settings", "/config/backup/settings"],
+  database_included: ["backup_shownsettings", "/config/backup/settings"],
   offsite: ["backup_add_location", "/config/backup/locations"],
-  encryption: ["backup_open_locations", "/config/backup/locations"],
-  agents: ["backup_open_locations", "/config/backup/locations"],
-  cleaners: ["bk_thin_change", "/config/integrations/integration/storage_manager"],
+  encryption: ["backup_shownlocations", "/config/backup/locations"],
+  agents: ["backup_shownlocations", "/config/backup/locations"],
 };
 
 export const HealthSection = (Base) =>
@@ -190,6 +189,10 @@ export const HealthSection = (Base) =>
 
     // -------------------------------------------------------------- cards
 
+    _toolName(tool) {
+      return BACKUP_TOOLS[tool] || tool;
+    }
+
     _checkRow(check, extra = nothing) {
       const t = this.t;
       const v = { ...(check.values || {}) };
@@ -204,7 +207,7 @@ export const HealthSection = (Base) =>
       for (const [key, value] of Object.entries(v)) if (value === null || value === undefined) v[key] = t("value_unavailable");
       // who made the backup when it was not Home Assistant's own schedule
       const by = v.failed ? "_failed" : v.tool ? "_tool" : v.regular ? "_regular" : v.unscheduled ? "_unscheduled" : "";
-      if (v.tool) v.tool = BACKUP_TOOLS[v.tool] || v.tool;
+      if (v.tool) v.tool = this._toolName(v.tool);
       return html`<div class="check ${check.hidden ? "hidden-note" : check.status}">
         <ha-icon icon=${STATUS_ICONS[check.status] || STATUS_ICONS.unknown}></ha-icon>
         <div class="txt">
@@ -369,9 +372,13 @@ export const HealthSection = (Base) =>
     _sortedChecks(kind, checks) {
       const hidden = checks.filter((c) => c.hidden);
       const sorted = checks.filter((c) => !c.hidden).sort((a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3));
-      const look = sorted.filter((c) => NEEDS_LOOK.has(c.status));
-      const rest = sorted.filter((c) => !NEEDS_LOOK.has(c.status));
-      if (!look.length || !rest.length)
+      // on the Backups page the plan comes next: with nothing wrong only what is
+      // left to do stays open, not a screen full of green ticks
+      const left = kind === "backups" && !sorted.some((c) => NEEDS_LOOK.has(c.status));
+      const shown = (c) => (left ? c.status === "info" : NEEDS_LOOK.has(c.status));
+      const look = sorted.filter(shown);
+      const rest = sorted.filter((c) => !shown(c));
+      if ((!look.length && !left) || !rest.length)
         return html`${sorted.map((c) => this._checkRow(c, this._checkAction(c)))}${this._hiddenChecks(hidden)}`;
       const open = this._okOpen === kind;
       return html`${look.map((c) => this._checkRow(c, this._checkAction(c)))}
@@ -495,7 +502,9 @@ export const HealthSection = (Base) =>
       if (check.key === "small")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._runSmall()}>${t("small_run")}</button>`;
       const place = BACKUP_PLACES[check.key];
-      const fix = this._setupAction?.(check);
+      const fix = check.key === "cleaners"
+        ? html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._editThin()}>${t("plan_thin_open")}</button>`
+        : this._setupAction?.(check);
       const go = fix ? fix : place ? html`<button class="btn" @click=${() => this._navigate(place[1])}>${t(place[0])}</button>` : nothing;
       const hide = HIDEABLE.has(check.key)
         ? html`<button class="linklike small hide-check" aria-label=${t("action_for", { action: t("check_hide"), what: t(`check_${check.key}`) })}

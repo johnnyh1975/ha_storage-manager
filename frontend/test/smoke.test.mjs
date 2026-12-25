@@ -1603,10 +1603,9 @@ describe("statistics lead to actions (1.9)", () => {
       await panel.locator(".toast", { hasText: "Automatic backups have no location yet" }).waitFor();
       assert.match(page.url(), /\/config\/backup\/settings$/);
       await page.evaluate(() => (window.__noBackupAgents = false));
-      // rotation is off: the button turns it on instead of a locked red one
-      assert.equal(await panel.locator(".bk-thin .btn", { hasText: "Thin out now" }).count(), 0);
-      await panel.locator(".bk-thin .btn", { hasText: "Rotate local backups" }).click();
-      assert.match(page.url(), /\/config\/integrations\/integration\/storage_manager$/);
+      // thinning is off: it is switched on right here, after a preview
+      await panel.locator(".plan-thin .btn", { hasText: "Switch on" }).click();
+      assert.equal(await panel.locator(".dialog .btn", { hasText: "Thin out now" }).count(), 0);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2422,8 +2421,34 @@ describe("2.0: Backups", () => {
       assert.match(await head.getAttribute("class"), /\bwarning\b/);
       assert.match(await head.locator("h2").textContent(), /Please have a look/);
       assert.match(await head.textContent(), /2 notes; the most important/);
-      assert.equal(await panel.locator(".bk-thin .tag").textContent(), "off");
+      assert.match(await panel.locator(".plan-thin").textContent(), /Off: local copies stay/);
+      // one question after the other: protected? the plan? which ones? how much room?
+      const cards = await panel.locator("section.card").evaluateAll((els) => els.map((e) => e.className.match(/bk-\w+/)?.[0]));
+      assert.deepEqual(cards, ["bk-protect", "bk-plan", "bk-timeline", "bk-list", "bk-space"]);
       assert.equal(await panel.locator(".bk-list li").count(), 2);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("with nothing wrong the green checks fold away, so the plan is in sight", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "backups");
+      const set = (statuses) => page.evaluate((statuses) => {
+        const host = document.querySelector("storage-manager-panel");
+        const checks = Object.entries(statuses).map(([key, status]) => ({ key, status, values: {} }));
+        host._health = { ...host._health, backups: { status: "ok", checks } };
+      }, statuses);
+      const rows = panel.locator(".bk-protect .check");
+      await set({ schedule: "ok", agents: "ok", restore_test: "info" });
+      assert.equal(await rows.count(), 1);
+      assert.match(await rows.textContent(), /Restore test/);
+      await set({ schedule: "ok", agents: "ok" });
+      assert.equal(await rows.count(), 0);
+      await panel.locator(".bk-protect .checks-more").click();
+      assert.equal(await rows.count(), 2);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2542,9 +2567,8 @@ describe("2.0: Backups", () => {
       assert.equal(await row("Two tools delete backups").locator(".hide-check").count(), 1);
       await card.locator(".checks-more").first().click();
       assert.match(await row("Automatic backups").textContent(), /Made by Auto Backup, last on /);
-      if (process.env.SHOT) await card.screenshot({ path: process.env.SHOT });
-      await row("Two tools delete backups").locator("button.btn").click();
-      assert.match(page.url(), /\/config\/integrations\/integration\/storage_manager$/);
+      await row("Two tools delete backups").locator("button.btn", { hasText: "Look at the thinning" }).click();
+      assert.match(await panel.locator(".dialog").textContent(), /Thin out local copies/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2556,7 +2580,7 @@ describe("2.0: Backups", () => {
     const sent = () => page.evaluate(() => window.__calls.filter((c) => c.type.includes("small_backups_")).map(({ request_id, ...c }) => c));
     try {
       await tab(page, panel, "backups");
-      const card = panel.locator(".bk-small");
+      const card = panel.locator(".plan-small");
       const dialog = panel.locator(".dialog");
       await card.locator("button", { hasText: "Switch on" }).click();
       assert.match(await dialog.textContent(), /back about 2 days[\s\S]*shows after the first[\s\S]*deleted without asking/);
@@ -2574,10 +2598,12 @@ describe("2.0: Backups", () => {
         { type: "storage_manager/small_backups_set", on: true, every: 2, keep: 12, database: false, agents: ["hassio.local"] },
         { type: "storage_manager/small_backups_run" },
       ]);
-      assert.match(await card.textContent(), /One every 2 hours, the last 12 stay[\s\S]*without history[\s\S]*Last on/);
+      assert.match(await card.textContent(), /A small one every 2 hours[\s\S]*without history[\s\S]*the last 12[\s\S]*Last on/);
 
+      assert.match(await panel.locator(".bk-plan .reach").textContent(), /Configuration: 24 hours, one every 2 hours/);
       await page.evaluate(() => (window.__smallFail = "failed"));
-      await card.locator("button", { hasText: "Make one now" }).click();
+      await card.locator("button", { hasText: "Change" }).click();
+      await dialog.locator("button", { hasText: "Make one now" }).click();
       await card.locator(".warn-text", { hasText: "Failed: disk on fire" }).waitFor();
       if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}-2.png` });
 
@@ -2586,8 +2612,8 @@ describe("2.0: Backups", () => {
       assert.match(await dialog.textContent(), /Together about 286 MB/);
       await dialog.locator(".setup-daily input").check();
       assert.match(await dialog.textContent(), /shows after the first/, "one with the database is larger");
-      await page.keyboard.press("Escape");
-      await card.locator("button", { hasText: "Switch off" }).click();
+      await dialog.locator("button", { hasText: "Switch off" }).click();
+      assert.match(await dialog.textContent(), /The existing ones stay/);
       await dialog.locator("button.primary").click();
       await card.locator("button", { hasText: "Switch on" }).waitFor();
       assert.deepEqual((await sent()).at(-1), { type: "storage_manager/small_backups_set", on: false });
@@ -2607,31 +2633,52 @@ describe("2.0: Backups", () => {
     }
   });
 
-  test("each location keeps its own number of automatic backups", async () => {
+  test("the daily backup in the plan: how far back, and its own number per location", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
       await tab(page, panel, "backups");
-      const card = panel.locator(".bk-retention");
+      const plan = panel.locator(".bk-plan");
+      const daily = plan.locator(".plan-daily");
       const dialog = panel.locator(".dialog");
-      const load = (used) => page.evaluate((used) => {
+      const load = (used, change = {}) => page.evaluate(({ used, change }) => {
         window.__backup = {
           agents: [{ agent_id: "hassio.local", name: "local" }, { agent_id: "webdav.01ABC", name: "cloud.example" }],
           config: {
             automatic_backups_configured: true, schedule: { recurrence: "daily" },
             create_backup: { agent_ids: used, include_database: true, password: "SECRET-KEY" },
-            retention: { copies: 7, days: null }, agents: { "webdav.01ABC": { protected: true, retention: null } },
+            retention: { copies: 7, days: null }, agents: { "webdav.01ABC": { protected: true, retention: null } }, ...change,
           },
         };
         return document.querySelector("storage-manager-panel")._loadRetention();
-      }, used);
-      await load(["hassio.local"]);
-      assert.equal(await card.count(), 0, "one location: Home Assistant's own setting is enough");
+      }, { used, change });
+      const updates = () => page.evaluate(() => window.__calls.filter((c) => c.type === "backup/config/update").map(({ type, ...c }) => c));
+      // not readable, not set up, off
+      assert.match(await daily.textContent(), /could not be read/);
+      await load(["hassio.local"], { automatic_backups_configured: false });
+      assert.match(await plan.textContent(), /No backup is made by itself yet/);
+      await load(["hassio.local"], { schedule: { recurrence: "never" } });
+      await daily.locator("button", { hasText: "Switch on" }).click();
+      assert.match(await dialog.textContent(), /every night/);
+      await page.keyboard.press("Escape");
+
+      // one location: the common rule is its rule
+      await load(["hassio.local"], { retention: { copies: null, days: null } });
+      assert.match(await plan.locator(".reach").textContent(), /Everything: one every day, none is deleted/);
+      const change = async (place) => {
+        await daily.locator("button").click();
+        await dialog.locator(".places li", { hasText: place }).locator("button").click();
+      };
+      await change("Local");
+      assert.doesNotMatch(await dialog.textContent(), /Like the others/);
+      await dialog.locator("label", { hasText: "A number of its own" }).click();
+      await dialog.locator("input[type=number]").fill("5");
+      await dialog.locator("button.primary").click();
+      await daily.locator("text=the last 5").waitFor();
+      assert.deepEqual((await updates()).at(-1), { retention: { copies: 5, days: null } });
+
       await load(["hassio.local", "webdav.01ABC"]);
-      const row = card.locator("li", { hasText: "cloud.example" });
-      assert.match(await row.textContent(), /the last 7/);
-      const change = row.locator("button");
-      assert.equal(await change.getAttribute("aria-label"), "Change: Webdav (cloud.example)");
-      await change.click();
+      assert.match(await daily.textContent(), /Local: the last 7 · Webdav \(cloud\.example\): the last 7/);
+      await change("cloud.example");
       assert.match(await dialog.textContent(), /Like the others: the last 7[\s\S]*deletes automatic backups beyond that, without asking/);
       await dialog.locator("label", { hasText: "A number of its own" }).click();
       const number = dialog.locator("input[type=number]");
@@ -2639,24 +2686,100 @@ describe("2.0: Backups", () => {
         await number.fill(value);
         assert.equal(await dialog.locator("button.primary").isDisabled(), off, `"${value}"`);
       }
-      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-1.png` });
       await dialog.locator("button.primary").click();
-      await card.locator("li", { hasText: "the last 14 · own rule" }).waitFor();
-      if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}-2.png` });
-      await change.click();
+      await daily.locator("text=the last 14").waitFor();
+      // the location that keeps the most decides
+      assert.match(await plan.locator(".reach").textContent(), /Everything: 14 days, one every day/);
+      await change("cloud.example");
       await dialog.locator("label", { hasText: "Keep all" }).click();
+      assert.doesNotMatch(await dialog.textContent(), /without asking/);
       await dialog.locator("button.primary").click();
-      await card.locator("li", { hasText: "all · own rule" }).waitFor();
-      await change.click();
+      await daily.locator("text=(cloud.example): all").waitFor();
+      await change("cloud.example");
       await dialog.locator("label", { hasText: "Like the others" }).click();
       await dialog.locator("button.primary").click();
-      await card.locator("li", { hasText: "own rule" }).waitFor({ state: "detached" });
+      await daily.locator("text=(cloud.example): the last 7").waitFor();
       const id = "webdav.01ABC";
-      assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c.type === "backup/config/update").map((c) => c.agents)), [
-        { [id]: { retention: { copies: 14, days: null } } },
-        { [id]: { retention: { copies: null, days: null } } },
-        { [id]: { retention: null } },
+      assert.deepEqual((await updates()).slice(-3), [
+        { agents: { [id]: { retention: { copies: 14, days: null } } } },
+        { agents: { [id]: { retention: { copies: null, days: null } } } },
+        { agents: { [id]: { retention: null } } },
       ]);
+
+      // somebody else makes them: named, and nothing to switch on
+      await load(["hassio.local"], { schedule: { recurrence: "never" } });
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const checks = [{ key: "schedule", status: "ok", values: { tool: "auto_backup", date: new Date().toISOString() } }];
+        host._health = { ...host._health, backups: { status: "ok", checks } };
+      });
+      assert.match(await daily.textContent(), /by another tool[\s\S]*Auto Backup/);
+      assert.equal(await daily.locator("button").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("thinning is switched on after a preview of what goes, and off again", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    const sent = () => page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/thinning_set").map(({ request_id, type, ...c }) => c));
+    try {
+      await tab(page, panel, "backups");
+      const row = panel.locator(".plan-thin");
+      const dialog = panel.locator(".dialog");
+      const yes = dialog.locator("button.primary");
+      // no yes before the preview is there
+      await page.evaluate(() => { window.__thinHold = new Promise((done) => (window.__thinGo = done)); });
+      await row.locator("button").click();
+      assert.equal(await yes.isDisabled(), true);
+      await page.evaluate(() => { window.__thinGo(); window.__thinHold = null; });
+      await dialog.locator("text=This would be deleted: 2 local copies").waitFor();
+      const days = dialog.locator("input[type=number]").first();
+      await days.fill("");
+      assert.equal(await yes.isDisabled(), true);
+      assert.match(await dialog.textContent(), /whole numbers/);
+      await days.fill("2");
+      await dialog.locator("text=7 local copies").waitFor();
+      assert.match(await dialog.textContent(), /Backup 5[\s\S]*and 2 more/);
+      assert.doesNotMatch(await dialog.textContent(), /nowhere else/);
+      await dialog.locator("input[type=checkbox]").uncheck();
+      await dialog.locator("text=2 of them are stored nowhere else").waitFor();
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-1.png` });
+      await dialog.locator("input[type=checkbox]").check();
+      await dialog.locator("text=nowhere else").waitFor({ state: "detached" });
+      await yes.click();
+      await row.locator("text=Keeps local copies: 2 daily, 4 weekly, 6 monthly").waitFor();
+      await row.locator("button", { hasText: "Change" }).click();
+      await dialog.locator("button", { hasText: "Switch off" }).click();
+      await row.locator("text=Off: local copies stay").waitFor();
+      assert.deepEqual(await sent(), [{ on: true, keep_daily: 2, keep_weekly: 4, keep_monthly: 6, require_offsite: true }, { on: false }]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("small backups fold away in the list and have their own colour on the time axis", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "backups");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const small = Array.from({ length: 12 }, (_, i) => ({ ...host._backups.plan[0], backup_id: `s${i}`, name: `small ${i}`, date: new Date(Date.now() - i * 144e5).toISOString(), action: "keep", reason: "small" }));
+        host._backups = { ...host._backups, plan: [...small, ...host._backups.plan] };
+      });
+      const list = panel.locator(".bk-list li");
+      assert.equal(await list.count(), 2, "the full ones stay in sight");
+      assert.match(await panel.locator(".bk-legend").textContent(), /small, own number/);
+      await panel.locator(".bk-list button", { hasText: "Show small backups (12)" }).click();
+      assert.ok((await list.count()) > 2);
+      await panel.locator(".bk-list button", { hasText: "Hide small backups" }).click();
+      assert.equal(await list.count(), 2);
+      // a dot on the axis leads to its row, also a small one
+      await panel.locator(".bk-timeline .dot").nth(3).focus();
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._showBackupRow("s11"));
+      await panel.locator("#bk-s11").waitFor();
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2756,10 +2879,8 @@ describe("2.0: Backups", () => {
       // the activity names the automatic run
       assert.match(await panel.locator(".card.latest").textContent(), /Backups thinned out automatically/);
       await tab(page, panel, "backups");
-      const card = panel.locator(".bk-thin");
-      assert.equal(await card.locator(".tag").textContent(), "on");
+      const card = panel.locator(".plan-thin");
       assert.match(await card.textContent(), /Keeps local copies: 7 daily, 4 weekly, 6 monthly/);
-      assert.match(await card.textContent(), /Runs every night/);
       assert.match(await card.textContent(), /Last automatic run: .+ · [\d.,]+ GB/);
       assert.deepEqual(errors, []);
     } finally {
@@ -2797,9 +2918,13 @@ describe("the nightly thinning after an update from 1.x", () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&rotation=1&paused=1");
     try {
       await tab(page, panel, "backups");
-      const card = panel.locator(".bk-thin");
-      assert.equal(await card.locator(".tag").textContent(), "waits for your yes");
-      assert.match(await card.textContent(), /Settings → Repairs/);
+      const card = panel.locator(".plan-thin");
+      assert.match(await card.locator(".warn-text").textContent(), /waits for your yes/);
+      await card.locator("button").click();
+      const yes = panel.locator(".dialog button.primary");
+      assert.equal((await yes.textContent()).trim(), "Switch on");
+      await yes.click();
+      await card.locator(".warn-text").waitFor({ state: "detached" });
       assert.deepEqual(errors, []);
     } finally {
       await close();

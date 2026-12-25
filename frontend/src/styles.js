@@ -451,11 +451,10 @@ export const styles = css`
   .bk-protect.warning .bk-dot { background: var(--warning-color, #ffa600); }
   .bk-protect.error .bk-dot { background: var(--error-color, #db4437); }
   .bk-checks { padding: 0 16px 12px; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
-  .card.bk-space, .card.bk-thin { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+  .card.bk-space { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
   .card.bk-space h2 { margin: 0; }
   .card.bk-space .kpis { width: 100%; }
-  .card.bk-space p, .card.bk-thin p { margin: 0; }
-  .card.bk-thin > .row:first-child { width: 100%; }
+  .card.bk-space p { margin: 0; }
   .card.bk-list h2 { margin: 0 0 8px; }
   .card.bk-list ul { list-style: none; margin: 0; padding: 0; }
   .card.bk-list li { display: flex; gap: 6px 16px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); font-size: 14px; }
@@ -1063,8 +1062,18 @@ export const styles = css`
   fieldset.move-pick legend { padding: 0; margin-bottom: 4px; }
   fieldset.move-pick label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
   fieldset.move-pick input { margin-top: 3px; }
-  .bk-retention ul { list-style: none; margin: 8px 0 0; padding: 0; }
-  .bk-retention li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3)); }
+  .card.bk-plan h2 { margin: 0 0 8px; }
+  .card.bk-plan p { margin: 0 0 4px; }
+  .bk-plan ul, .dialog ul.places { list-style: none; margin: 0; padding: 0; }
+  .bk-plan ul.reach { margin-bottom: 12px; }
+  .bk-plan ul.reach li { margin: 2px 0; font-weight: 500; }
+  .bk-plan .rows > li, .dialog ul.places > li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3)); }
+  .bk-plan .rows .txt, .dialog ul.places .txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .bk-plan .rows .btn, .dialog ul.places .btn { flex: none; }
+  .bk-plan ha-icon { flex: none; align-self: flex-start; color: var(--secondary-text-color, #727272); }
+  .dialog-links { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 0 -12px; }
+  .thin-preview { min-height: 48px; }
+  .thin-preview ul { margin: 4px 0; padding-inline-start: 18px; }
   .small-field input[type="number"] { width: 90px; }
   .small-field { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; }
   .setup-daily { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; margin: 8px 0; }

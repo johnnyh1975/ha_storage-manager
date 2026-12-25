@@ -57,7 +57,7 @@ export const BackupSetup = (Base) =>
 
     _setupAgentName(agent) {
       const kind = this._agentName(agent.id);
-      return !agent.name || agent.name.toLowerCase() === kind.toLowerCase() ? kind : `${kind} (${agent.name})`;
+      return LOCAL.has(agent.id) || !agent.name || agent.name.toLowerCase() === kind.toLowerCase() ? kind : `${kind} (${agent.name})`;
     }
 
     /** The button that settles a finding here, or null for the link to Home Assistant's page. */
@@ -93,13 +93,13 @@ export const BackupSetup = (Base) =>
       } finally {
         this._working = null;
       }
-      await this._loadHealth(true);
+      await Promise.all([this._loadHealth(true), this._loadRetention()]);
       if (thenBackup) this._confirmBackupNow();
     }
 
     _askDaily() {
       const t = this.t;
-      const s = this._backupSetup;
+      const s = this._backupSetup || this._retention;
       const names = s.used.map((id) => this._setupAgentName(s.agents.find((a) => a.id === id) || { id })).join(", ");
       this._dialog = {
         title: t("setup_daily"),
@@ -127,7 +127,7 @@ export const BackupSetup = (Base) =>
 
     _askUsePlace(free) {
       const t = this.t;
-      const off = this._backupSetup.recurrence === "never";
+      const off = (this._backupSetup || this._retention).recurrence === "never";
       this._setupPick = free[0].id;
       // daily backups by default only when nothing else makes backups
       this._setupDaily = off && (this._health?.backups?.checks || []).some((c) => c.key === "schedule" && c.status === "warning");
@@ -178,28 +178,14 @@ export const BackupSetup = (Base) =>
       return this.t("ret_all");
     }
 
-    /** How many automatic backups each location keeps: only with more than one location. */
-    _renderRetention() {
-      const s = this._retention;
-      if (!s?.configured || s.used.length < 2) return nothing;
-      const t = this.t;
-      const name = (id) => this._setupAgentName(s.agents.find((a) => a.id === id) || { id });
-      return html`<section class="card bk-retention" aria-labelledby="bk-retention">
-        <h2 id="bk-retention">${t("ret_title")}</h2>
-        <p class="muted small">${t("ret_text")}</p>
-        <ul>${s.used.map((id) => html`<li>
-          <div class="txt"><div>${name(id)}</div>
-            <div class="muted small">${this._retentionText(s.own[id] || s.retention)}${s.own[id] ? ` · ${t("ret_own")}` : ""}</div></div>
-          <button class="btn" ?disabled=${!!this._working} aria-label=${t("action_for", { action: t("ret_change"), what: name(id) })}
-            @click=${() => this._askRetention(id, name(id))}>${t("ret_change")}</button></li>`)}</ul>
-      </section>`;
-    }
-
     _askRetention(id, name) {
       const t = this.t;
       const s = this._retention;
       const own = s.own[id];
-      this._retentionPick = { kind: !own ? "same" : own.copies || own.days ? "number" : "all", copies: own?.copies || s.retention?.copies || 7 };
+      // with one location there are no others to be like: the common rule is its rule
+      const alone = s.used.length === 1 && !own;
+      const rule = own || (alone ? s.retention : null);
+      this._retentionPick = { kind: !rule && !alone ? "same" : rule?.copies || rule?.days ? "number" : "all", copies: rule?.copies || s.retention?.copies || 7 };
       const set = (change) => {
         this._retentionPick = { ...this._retentionPick, ...change };
         const { kind, copies } = this._retentionPick;
@@ -212,7 +198,7 @@ export const BackupSetup = (Base) =>
         title: name,
         body: () => html`<fieldset class="move-pick">
             <legend class="small">${t("ret_title")}</legend>
-            ${option("same", t("ret_same", { rule: this._retentionText(s.retention) }))}
+            ${alone ? nothing : option("same", t("ret_same", { rule: this._retentionText(s.retention) }))}
             ${option("number", t("ret_number"))}
             ${option("all", t("ret_keep_all"))}
           </fieldset>
@@ -227,8 +213,7 @@ export const BackupSetup = (Base) =>
         action: async () => {
           const { kind, copies } = this._retentionPick;
           const retention = kind === "same" ? null : { copies: kind === "number" ? copies : null, days: null };
-          await this._applyBackupSetup({ agents: { [id]: { retention } } }, "ret_done");
-          await this._loadRetention();
+          await this._applyBackupSetup(alone ? { retention } : { agents: { [id]: { retention } } }, "ret_done");
         },
       };
     }
