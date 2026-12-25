@@ -64,7 +64,6 @@ import{a as M}from"./chunk-O2XFH626.js";var ve=globalThis,$e=ve.ShadowRoot&&(ve.
         ${this._renderHeatmap()}
         ${this._window.renderResult()}
         ${a?.analysis_at?this._renderExplorer(a):d}
-        ${this._renderDetailSheet()}
       `}_renderDetailSheet(){let e=this._detail,t=e?this._rowById(e.entity_id):void 0;return i`<sm-detail-sheet .host=${this} .hass=${this.hass} .detail=${e} .row=${t}
         .value=${t?this._effective(t):"default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl}
         .setUp=${e?this._overview?.data?.lean_templates?.[e.entity_id]:void 0}
@@ -2392,6 +2391,7 @@ import{a as M}from"./chunk-O2XFH626.js";var ve=globalThis,$e=ve.ShadowRoot&&(ve.
       </main>
       ${this._renderDraftBar()}
       <div class="live" role="status" aria-live="polite">${this._toast?i`<div class="toast ${this._draft?.size?"over-draft":""}">${this._toast}</div>`:d}</div>
+      ${this._renderDetailSheet()}
       <sm-dialog .host=${this} .dialog=${this._dialog} @close=${()=>this._dialog=void 0}></sm-dialog>
     `}_busyBanner(){if(this._run)return this._renderRun();let e=this._overview?.data?.busy||(this._working&&this._working!=="refresh"?this._working:null);return e?i`<div class="banner info"><span class="spinner"></span><div class="txt">${this.t("busy",{what:this._busyText(e)})}</div></div>`:d}_renderTab(){switch(this._tab){case"cleanup":return this._renderCleanup();case"database":return this._renderDatabase();case"rules":return this._renderRulesTab();case"backups":return this._renderBackups();case"activity":return this._renderActivity();default:return this._renderOverview()}}_renderStatusLine(){let e=this.t,{data:t,history:s}=this._overview,n=t.recorder,a=this._health?.backups?.status,r=this._health?.database?.status==="error",o=s[0],l=100-t.disk.percent_used<this._overview.options.low_space_percent;return i`<div class="statusline">
       ${r?i`<button class="status bad" @click=${()=>this._goTo("health")}><i class="dot" style="background:var(--error-color,#db4437)"></i>${e("status_db_error")}</button>`:d}

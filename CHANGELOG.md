@@ -19,6 +19,13 @@
 - With Home Assistant's own backup schedule switched off, the encryption check no longer judges the settings of that schedule. It looks at the newest copy off this device instead.
 - An automatic backup that failed before the schedule was switched off no longer keeps the backup protection red once a newer backup exists.
 
+## 2.0.1 – 2026-12-25
+Two corrections to 2.0.0.
+
+### Fixed
+- An entity's name opens its detail sheet on every page. In 2.0.0 the names under *Rules* and *Cleanup* were links that did nothing; the sheet opened only on *Database*.
+- The README no longer names deleting `packages/storage_manager.yaml` as a way to undo exclusions. The file also holds the number of days set in the panel; without it Home Assistant keeps 10 days and deletes everything older the next night. If you deleted it, change the number of days under *Rules → Recorder settings* by one and save; that writes the whole file again. Then restart before the night.
+
 ## 2.0.0 – 2026-12-24
 The panel ordered by the question you have, in five pages (Overview, Cleanup, Database, Rules, Backups). Retention per device, integration and event type, backups that thin out on their own once you agree, statistics that move to their successor, notifications to your phone, and imports from GUI Recorder and DB Storage Manager. Coming from 1.x, read *Upgrading from 1.x* in the README first.
 
