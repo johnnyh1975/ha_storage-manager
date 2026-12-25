@@ -6,13 +6,20 @@ from datetime import datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.storage_manager import external_backups, health
-from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.const import (
+    CONF_BACKUP_ROTATION,
+    CONF_NIGHTLY_THINNING,
+    DOMAIN,
+)
 from custom_components.storage_manager.store import ManagerData
 
 from .conftest import setup_entry
@@ -67,9 +74,11 @@ def _tool(name: str = "google_drive_backup", **kwargs: Any) -> dict[str, Any]:
     }
 
 
-def _checks(info: dict[str, Any], external: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def _checks(
+    info: dict[str, Any], external: list[dict[str, Any]] | None = None, **kwargs: Any
+) -> dict[str, Any]:
     checks = health.backup_checks(
-        info, disk_free=10**12, attestations={}, now=NOW, external=external
+        info, disk_free=10**12, attestations={}, now=NOW, external=external, **kwargs
     )
     return {c["key"]: c for c in checks}
 
@@ -296,6 +305,123 @@ def test_regular_backups_of_any_tool() -> None:
     ):
         checks = _checks(_info([_backup(5 + 24 * i, **other) for i in range(4)]))
         assert checks["schedule"]["status"] == health.WARNING, other
+
+
+async def test_auto_backup_is_read(hass: HomeAssistant) -> None:
+    """Its sensors are found by their unique id, whatever they are called."""
+    assert external_backups.auto_backup(hass) is None
+    entry = MockConfigEntry(domain="auto_backup", options={"auto_purge": True})
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    ids = {
+        key: registry.async_get_or_create(
+            "sensor", "auto_backup", key, suggested_object_id=f"renamed_{key}", config_entry=entry
+        ).entity_id
+        for key in ("last-success", "last-failure", "monitored")
+    }
+    assert external_backups.auto_backup(hass) is None, "installed, but not running"
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    nothing = {"last": None, "failed": None, "error": None, "expiring": 0}
+    assert external_backups.auto_backup(hass) == nothing
+
+    hass.states.async_set(ids["last-success"], _ago(hours=2))
+    hass.states.async_set(ids["last-failure"], _ago(hours=5), {"error": "busy"})
+    hass.states.async_set(ids["monitored"], "7")
+    works = {"last": _ago(hours=2), "failed": None, "error": None, "expiring": 7}
+    assert external_backups.auto_backup(hass) == works, "a backup worked since the failure"
+
+    hass.states.async_set(ids["last-failure"], _ago(hours=1), {"error": "x" * 999})
+    report = external_backups.auto_backup(hass)
+    assert report is not None
+    assert report["failed"] == _ago(hours=1)
+    assert report["error"] == "x" * external_backups.ERROR_LENGTH
+
+    hass.config_entries.async_update_entry(entry, options={"auto_purge": False})
+    hass.states.async_set(ids["last-success"], "unknown")
+    report = external_backups.auto_backup(hass)
+    assert report is not None
+    assert (report["last"], report["expiring"]) == (None, 0), "it deletes only when asked"
+
+
+def test_auto_backup_makes_them() -> None:
+    """Named when its backups arrive in a rhythm; one backup is no schedule."""
+    auto = {"last": _ago(hours=5), "failed": None, "error": None, "expiring": 0}
+    daily = _info([_backup(5 + 24 * i) for i in range(4)])
+    checks = _checks(daily, auto=auto)
+    assert checks["schedule"]["status"] == health.OK
+    assert checks["schedule"]["values"]["tool"] == "auto_backup"
+    assert checks["last_attempt"]["status"] == health.OK
+    assert checks["last_attempt"]["values"]["tool"] == "auto_backup"
+
+    # started by hand once, or something else makes the regular ones
+    assert _checks(_info([_backup(5)]), auto=auto)["schedule"]["status"] == health.WARNING
+    other = _checks(daily, auto={**auto, "last": _ago(days=20)})
+    assert "tool" not in other["schedule"]["values"]
+    assert other["last_attempt"]["status"] == health.UNKNOWN
+    # an app next to it keeps its own problem
+    both = _checks(daily, [_tool(problem=True)], auto=auto)
+    assert both["last_attempt"]["status"] == health.WARNING
+
+
+def test_auto_backup_failed() -> None:
+    """The failure and its reason are shown, also next to Home Assistant's schedule."""
+    auto = {"last": _ago(days=2), "failed": _ago(hours=3), "error": "No space", "expiring": 0}
+    own = {"last_attempted": _ago(hours=8), "last_completed": _ago(hours=8)}
+    daily = [_backup(8 + 24 * i) for i in range(4)]
+    for info in (_info(daily), _info(daily, recurrence="daily", **own)):
+        check = _checks(info, auto=auto)["last_attempt"]
+        assert check["status"] == health.WARNING
+        assert check["values"]["error"] == "No space"
+        assert check["values"]["failed"] is True
+        # given up days ago
+        old = _checks(info, auto={**auto, "last": _ago(days=30), "failed": _ago(days=9)})
+        assert old["last_attempt"]["status"] != health.WARNING
+    # a failure of Home Assistant's own schedule comes first
+    broken = _info(daily, recurrence="daily", last_attempted=_ago(hours=8))
+    assert _checks(broken, auto=auto)["last_attempt"]["status"] == health.ERROR
+
+
+def test_two_tools_delete_backups() -> None:
+    """Only a warning when both delete, and it can be hidden."""
+    auto = {"last": _ago(hours=5), "failed": None, "error": None, "expiring": 3}
+    info = _info([_backup(5 + 24 * i) for i in range(4)])
+    assert "cleaners" not in _checks(info, auto=auto)
+    assert "cleaners" not in _checks(info, auto={**auto, "expiring": 0}, rotation=True)
+    checks = _checks(info, auto=auto, rotation=True)
+    assert checks["cleaners"]["status"] == health.WARNING
+    assert checks["cleaners"]["values"] == {"tool": "auto_backup", "count": 3}
+    hidden: dict[str, str] = {}
+    assert health.hide(list(checks.values()), "cleaners", hidden)
+    # one backup more is the same situation
+    more = _checks(info, auto={**auto, "expiring": 4}, rotation=True)
+    assert not health.mark_hidden(list(more.values()), hidden)
+    assert more["cleaners"]["hidden"] is True
+
+
+@pytest.mark.parametrize(
+    ("options", "warned"),
+    [
+        ({CONF_BACKUP_ROTATION: False}, False),
+        ({CONF_BACKUP_ROTATION: True, CONF_NIGHTLY_THINNING: True}, True),
+        # the rotation from 1.x that waits for a yes deletes nothing yet
+        ({CONF_BACKUP_ROTATION: True}, False),
+    ],
+)
+async def test_two_tools_in_the_health(
+    hass: HomeAssistant, options: dict[str, Any], warned: bool
+) -> None:
+    """The health takes the rotation from the options and Auto Backup from its sensors."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    report = {"last": None, "failed": None, "error": None, "expiring": 2}
+    kept = {k: v for k, v in coordinator.options.items() if k != CONF_NIGHTLY_THINNING}
+    with (
+        patch.object(coordinator, "options", {**kept, **options}),
+        patch.object(health, "async_backup_info", AsyncMock(return_value=_info([]))),
+        patch.object(external_backups, "auto_backup", return_value=report),
+    ):
+        checks = (await coordinator.async_health(force=True))["backups"]["checks"]
+    assert ("cleaners" in {c["key"] for c in checks}) is warned
 
 
 def test_next_to_home_assistants_schedule() -> None:

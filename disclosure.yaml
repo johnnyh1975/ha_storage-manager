@@ -42,6 +42,7 @@ home_assistant_access:
       Reads the stored settings of GUI Recorder and DB Storage Manager to
       offer importing their rules (only on request, nothing is changed in
       them), and notices RS DB Hygiene Manager to warn before it is removed.
+      Reads whether Auto Backup deletes expired backups.
       Reads the settings of Home Assistant's backups, and changes them only
       when you confirm it on the Backups page: adds a location to the
       automatic backups, switches on daily backups or includes the database.

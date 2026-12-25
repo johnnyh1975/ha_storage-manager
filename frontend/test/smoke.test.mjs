@@ -2518,6 +2518,39 @@ describe("2.0: Backups", () => {
     }, { warn, configured, recurrence, used, database, away, fail });
   const updates = (page) => page.evaluate(() => window.__calls.filter((c) => c.type === "backup/config/update"));
 
+  test("Auto Backup: the reason of a failure, and a note when both delete backups", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const date = new Date().toISOString();
+        const checks = [
+          { key: "schedule", status: "ok", values: { recurrence: "never", regular: true, tool: "auto_backup", date } },
+          { key: "last_attempt", status: "warning", values: { tool: "auto_backup", failed: true, date, error: "No space left" } },
+          { key: "cleaners", status: "warning", values: { tool: "auto_backup", count: 7 } },
+        ];
+        const health = () => ({ ...host._health, backups: { status: "warning", checks } });
+        const ws = host._ws.bind(host);
+        host._ws = async (type, msg) => (type === "health" ? health() : ws(type, msg));
+        return host._loadHealth(true);
+      });
+      const card = panel.locator(".bk-protect");
+      const row = (name) => card.locator(".check", { hasText: name });
+      assert.match(await row("Last automatic attempt").textContent(), /Auto Backup failed on .+: No space left/);
+      assert.match(await row("Two tools delete backups").textContent(), /Auto Backup deletes backups on their expiry date \(number: 7\)/);
+      assert.equal(await row("Two tools delete backups").locator(".hide-check").count(), 1);
+      await card.locator(".checks-more").first().click();
+      assert.match(await row("Automatic backups").textContent(), /Made by Auto Backup, last on /);
+      if (process.env.SHOT) await card.screenshot({ path: process.env.SHOT });
+      await row("Two tools delete backups").locator("button.btn").click();
+      assert.match(page.url(), /\/config\/integrations\/integration\/storage_manager$/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a place off this device is set up in Home Assistant, then used with one click", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {

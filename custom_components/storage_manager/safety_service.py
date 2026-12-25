@@ -10,6 +10,7 @@ from homeassistant.util import dt as dt_util
 
 from . import (
     database,
+    external_backups,
     health,
     safety,
     statistics_check,
@@ -189,6 +190,8 @@ class Safety:
             attestations=self._c.store.data.attestations,
             now=dt_util.utcnow(),
             external=self._c.external_backups(),
+            auto=external_backups.auto_backup(self._c.hass),
+            rotation=bool(self._c.options[CONF_BACKUP_ROTATION]) and not self._c.thinning.paused(),
         )
         if health.mark_hidden(backup_checks, self._c.store.data.hidden_checks):
             self._c.store.schedule_save()
