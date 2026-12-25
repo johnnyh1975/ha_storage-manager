@@ -1,7 +1,7 @@
-// Small backups between the daily ones (small_backups.py): the card on the
-// Backups page and the dialog with their settings.
+// Small backups between the daily ones (small_backups.py): the dialog with
+// their settings. Their row is part of the plan (backup-plan.js).
 import { html, nothing } from "lit";
-import { bytes, dateTime } from "./format.js";
+import { bytes } from "./format.js";
 
 const EVERY = [1, 2, 3, 4, 6, 8, 12];
 const KEEP = [4, 8, 12, 16, 24, 48];
@@ -22,34 +22,6 @@ export const SmallBackups = (Base) =>
       return this.t(`small_err_${REASONS.has(reason) ? reason : "failed"}`, {
         detail: reason === "location" ? (detail || "").split(", ").map((a) => this._agentName(a)).join(", ") : detail || "–",
       });
-    }
-
-    _renderSmall() {
-      const s = this._small;
-      if (!s?.available) return nothing;
-      const t = this.t;
-      const working = this._working === "small";
-      const state = !s.on ? "off" : s.error ? "error" : "on";
-      const places = s.agents.map((a) => this._agentName(a)).join(", ");
-      return html`<section class="card bk-small" aria-labelledby="bk-small">
-        <div class="row"><h2 id="bk-small" style="margin:0">${t("small_title")}</h2><span class="spacer"></span>
-          <span class="tag ${state === "on" ? "ok" : state === "error" ? "warn" : ""}">${t(`small_state_${state}`)}</span></div>
-        <p>${s.on ? t("small_on", { n: s.every, keep: s.keep }) : t("small_off")}</p>
-        ${s.on
-          ? html`<p class="muted small">${t(s.database ? "small_with_db" : "small_without_db")} ${t("small_places", { places })}</p>
-              ${s.error ? html`<p class="small warn-text">${this._smallReason(s.error, s.detail)}</p>` : nothing}
-              ${s.last
-                ? html`<p class="small">${t("small_last", { date: dateTime(s.last, this.lang), bytes: bytes(s.size, this.lang) })}</p>`
-                : nothing}`
-          : nothing}
-        <div class="row">
-          <button class="btn" ?disabled=${!!this._working} @click=${() => this._editSmall()}>${t(s.on ? "small_change" : "small_enable")}</button>
-          ${s.on
-            ? html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._runSmall()}>${working ? html`<span class="spinner"></span>` : nothing}${t("small_run")}</button>
-                <button class="btn" ?disabled=${!!this._working} @click=${() => this._stopSmall()}>${t("small_disable")}</button>`
-            : nothing}
-        </div>
-      </section>`;
     }
 
     _editSmall() {
@@ -84,7 +56,12 @@ export const SmallBackups = (Base) =>
                   @change=${(e) => set({ agents: e.target.checked ? [...this._smallDraft.agents, p.id] : this._smallDraft.agents.filter((a) => a !== p.id) })} />
                 <span>${this._setupAgentName(p)}</span></label>`)}
             </fieldset>
-            <p class="muted small">${t("small_consent")}</p>`;
+            <p class="muted small">${t("small_consent")}</p>
+            ${s.on
+              ? html`<div class="dialog-links">
+                  <button class="btn" @click=${() => { this._dialog = undefined; this._runSmall(); }}>${t("small_run")}</button>
+                  <button class="btn" @click=${() => this._stopSmall()}>${t("small_disable")}</button></div>`
+              : nothing}`;
         },
         confirm: t(s.on ? "settings_save" : "small_enable"),
         disabled: !this._smallDraft.agents.length,

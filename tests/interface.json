@@ -302,6 +302,21 @@
     "storage_manager/switched_off": {
       "request_id": "optional"
     },
+    "storage_manager/thinning_preview": {
+      "keep_daily": "optional",
+      "keep_monthly": "optional",
+      "keep_weekly": "optional",
+      "request_id": "optional",
+      "require_offsite": "optional"
+    },
+    "storage_manager/thinning_set": {
+      "keep_daily": "optional",
+      "keep_monthly": "optional",
+      "keep_weekly": "optional",
+      "on": "required",
+      "request_id": "optional",
+      "require_offsite": "optional"
+    },
     "storage_manager/undo": {
       "request_id": "optional",
       "undo_id": "required"

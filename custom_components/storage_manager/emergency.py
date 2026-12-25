@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -130,17 +131,22 @@ class Emergency:
             "statistic_bytes": sum(int(stats[s].get("est_bytes") or 0) for s in orphan_stats),
         }
 
-    def backup_plan(self, backup_list: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        """Rotation plan for local backup copies."""
+    def backup_plan(
+        self,
+        backup_list: dict[str, Any] | None = None,
+        options: Mapping[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Rotation plan for local backup copies, with other ``options`` for a preview."""
+        options = {**self._c.options, **(options or {})}
         backup_list = backup_list if backup_list is not None else self._c.cached_value("backups")
         if not backup_list:
             return []
         return backup_mod.plan_rotation(
             backup_list["backups"],
-            keep_daily=int(self._c.options[CONF_KEEP_DAILY]),
-            keep_weekly=int(self._c.options[CONF_KEEP_WEEKLY]),
-            keep_monthly=int(self._c.options[CONF_KEEP_MONTHLY]),
-            require_offsite=bool(self._c.options[CONF_REQUIRE_OFFSITE]),
+            keep_daily=int(options[CONF_KEEP_DAILY]),
+            keep_weekly=int(options[CONF_KEEP_WEEKLY]),
+            keep_monthly=int(options[CONF_KEEP_MONTHLY]),
+            require_offsite=bool(options[CONF_REQUIRE_OFFSITE]),
             hold="db_damaged" if self._database_damaged() else None,
             recent=self._backups_before_changes(),
             small_on=self._c.small_backups.on,

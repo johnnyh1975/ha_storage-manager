@@ -266,7 +266,7 @@ async def _async_setup_entry(
 
     async def _small_backup(now: datetime) -> None:
         try:
-            made = await coordinator.small_backups.async_tick(now)
+            made = await coordinator.async_small_backup_tick(now)
         except Exception:  # noqa: BLE001 - logged once an hour, the next hour tries again
             _LOGGER.warning("Small backup failed", exc_info=True)
         else:

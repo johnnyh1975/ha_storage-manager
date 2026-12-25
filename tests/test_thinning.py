@@ -18,6 +18,7 @@ from custom_components.storage_manager import repairs
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
+from .helpers import _ws
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -240,3 +241,49 @@ async def test_options_saved_by_1x_after_a_round_trip_wait_for_the_yes(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.options["nightly_thinning"] is False
     assert entry.runtime_data.thinning.paused() is True
+
+
+async def test_switched_on_from_the_panel_after_a_preview(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """The preview counts without changing anything; the yes switches it on for every night."""
+    entry = await setup_entry(hass, {"low_space_percent": 9})
+    coordinator = entry.runtime_data
+    here = {**_backup(29), "remote_agents": []}
+    listing = {**LISTING, "backups": [*LISTING["backups"][:-1], here]}
+    client = await hass_ws_client(hass)
+    rule = {"keep_daily": 3, "keep_weekly": 0, "keep_monthly": 0}
+
+    async def ask(command: str, **data) -> dict:
+        return await _ws(client, {"type": f"{DOMAIN}/{command}", **data})
+
+    with patch.object(backup_mod, "async_list", AsyncMock(return_value=listing)):
+        coordinator._cache["backups"] = listing
+        shown = (await ask("thinning_preview", **rule))["result"]
+        # 30 minus the newest three and the one that is stored only here
+        assert (shown["count"], shown["bytes"], shown["only_here"]) == (26, 2600, 0)
+        assert shown["backups"][0]["name"] == "Backup 3"
+        every = (await ask("thinning_preview", **rule, require_offsite=False))["result"]
+        assert (every["count"], every["only_here"]) == (27, 1)
+        assert coordinator.options["backup_rotation"] is False
+        assert "keep_daily" not in entry.options
+        for wrong in ({"keep_daily": 0}, {"keep_weekly": 53}, {"keep_monthly": "x"}):
+            assert not (await ask("thinning_preview", **wrong))["success"], wrong
+
+        set_to = (await ask("thinning_set", on=True, **rule))["result"]
+        assert set_to["count"] == 26
+        await hass.async_block_till_done()
+        assert coordinator.options["backup_rotation"] is True
+        assert coordinator.options["keep_daily"] == 3
+        assert coordinator.options["low_space_percent"] == 9, "the other options stay"
+        assert not coordinator.thinning.paused()
+        assert coordinator.thinning.due() == 26
+
+        await ask("thinning_set", on=False)
+        await hass.async_block_till_done()
+        assert coordinator.thinning.due() == 0
+        assert coordinator.options["keep_daily"] == 3
+
+        coordinator.store.data.integrity = {"result": "corrupt", "at": 0}
+        held = (await ask("thinning_preview", **rule))["result"]
+        assert (held["count"], held["held"]) == (0, True)

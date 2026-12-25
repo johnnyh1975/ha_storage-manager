@@ -33,6 +33,10 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from . import advisor, database, files, include_assistant
 from .const import (
     ALL_TIERS,
+    CONF_KEEP_DAILY,
+    CONF_KEEP_MONTHLY,
+    CONF_KEEP_WEEKLY,
+    CONF_REQUIRE_OFFSITE,
     DOMAIN,
     RULE_TIERS,
     SIGNAL_UPDATED,
@@ -51,6 +55,15 @@ from .targets import ALL_CLEAN_TARGETS
 _LOGGER = logging.getLogger(__name__)
 
 ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
+
+# the rotation of local backups, with the limits of the options (config_flow.py)
+THINNING_OPTIONS = (CONF_KEEP_DAILY, CONF_KEEP_WEEKLY, CONF_KEEP_MONTHLY, CONF_REQUIRE_OFFSITE)
+THINNING_OPTIONS_SCHEMA = {
+    vol.Optional(CONF_KEEP_DAILY): vol.All(int, vol.Range(min=1, max=60)),
+    vol.Optional(CONF_KEEP_WEEKLY): vol.All(int, vol.Range(min=0, max=52)),
+    vol.Optional(CONF_KEEP_MONTHLY): vol.All(int, vol.Range(min=0, max=36)),
+    vol.Optional(CONF_REQUIRE_OFFSITE): bool,
+}
 
 type Msg = dict[str, Any]
 type Command = Callable[[HomeAssistant, StorageCoordinator, Msg], Awaitable[Any]]
@@ -433,18 +446,30 @@ async def _hide_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> M
     return await c.async_hide_check(msg["key"], msg["hidden"])
 
 
+def _thinning_options(msg: Msg) -> dict[str, Any]:
+    return {k: msg[k] for k in THINNING_OPTIONS if k in msg}
+
+
+async def _thinning_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return c.thinning_preview(_thinning_options(msg))
+
+
+async def _thinning_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_configure_thinning(msg["on"], _thinning_options(msg))
+
+
 async def _small_backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return c.small_backups.status()
+    return c.small_backups_status()
 
 
 async def _small_backups_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return c.small_backups.configure({k: msg[k] for k in SMALL_DEFAULTS if k in msg})
+    return c.configure_small_backups({k: msg[k] for k in SMALL_DEFAULTS if k in msg})
 
 
 async def _small_backups_run(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    await c.small_backups.async_run()
+    await c.async_run_small_backup()
     await c.async_refresh()
-    return c.small_backups.status()
+    return c.small_backups_status()
 
 
 async def _emergency_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -817,6 +842,18 @@ def async_setup(hass: HomeAssistant) -> None:
         _hide_check,
     )
     _register(hass, {"type": f"{DOMAIN}/backups"}, _backups)
+    _register(
+        hass, {"type": f"{DOMAIN}/thinning_preview", **THINNING_OPTIONS_SCHEMA}, _thinning_preview
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/thinning_set",
+            vol.Required("on"): bool,
+            **THINNING_OPTIONS_SCHEMA,
+        },
+        _thinning_set,
+    )
     _register(hass, {"type": f"{DOMAIN}/small_backups"}, _small_backups)
     _register(
         hass,

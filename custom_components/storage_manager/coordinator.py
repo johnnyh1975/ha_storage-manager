@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 import time
 from typing import Any
@@ -836,6 +836,30 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_folder_scan(self, root: str) -> dict[str, Any]:
         """Scan one of the allowed roots (read-only) and show its top level."""
         return await self.folders.async_scan(root)
+
+    def thinning_preview(self, options: dict[str, Any]) -> dict[str, Any]:
+        """What the thinning would delete with these settings."""
+        return self.thinning.preview(options)
+
+    async def async_configure_thinning(self, on: bool, options: dict[str, Any]) -> dict[str, Any]:
+        """Switch the thinning of local backups on, change it or switch it off."""
+        return await self.thinning.async_configure(on, options)
+
+    def small_backups_status(self) -> dict[str, Any]:
+        """Settings and last result of the small backups in between."""
+        return self.small_backups.status()
+
+    def configure_small_backups(self, changes: dict[str, Any]) -> dict[str, Any]:
+        """Change the settings of the small backups."""
+        return self.small_backups.configure(changes)
+
+    async def async_run_small_backup(self) -> dict[str, Any]:
+        """Make a small backup now."""
+        return await self.small_backups.async_run()
+
+    async def async_small_backup_tick(self, now: datetime) -> bool:
+        """Once an hour: make a small backup when one is due."""
+        return await self.small_backups.async_tick(now)
 
     def thinning_paused(self) -> bool:
         """Nightly thinning waits for a yes (rotation on since 1.x)."""

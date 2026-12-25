@@ -192,7 +192,7 @@ class Safety:
             external=self._c.external_backups(),
             auto=external_backups.auto_backup(self._c.hass),
             rotation=bool(self._c.options[CONF_BACKUP_ROTATION]) and not self._c.thinning.paused(),
-            small=self._c.small_backups.status() if self._c.small_backups.on else None,
+            small=self._c.small_backups_status() if self._c.small_backups.on else None,
         )
         if health.mark_hidden(backup_checks, self._c.store.data.hidden_checks):
             self._c.store.schedule_save()
