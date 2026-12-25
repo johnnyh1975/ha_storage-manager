@@ -57,6 +57,10 @@ async def test_rules_follow_a_rename(hass: HomeAssistant) -> None:
     assert data.retention == {new: "3"}
     assert data.excluded == [new]
     assert data.stats_off == [new]
+    # the old id stays until an analysis shows that nothing is left under it
+    assert data.stats_forever == [old, new]
+    data.analysis = {"statistics": {new: {}}}
+    coordinator.statistics_age.forget_gone()
     assert data.stats_forever == [new]
     assert data.dismissed == {new: "tier"}
     assert data.auto_applied == [new]
@@ -184,3 +188,38 @@ async def test_a_closed_store_writes_no_package(hass: HomeAssistant) -> None:
         assert not (Path(hass.config.config_dir) / "packages" / PACKAGE_FILE).exists()
     finally:
         coordinator.store._closed = False  # noqa: SLF001 - the test closed it by hand
+
+
+@pytest.mark.parametrize("kept", ["longer", "forever"])
+async def test_renamed_while_not_loaded(hass: HomeAssistant, kept: str) -> None:
+    """Disabled or failing to load: the next start finds the new id by its registry entry."""
+    entry, reg, old = await _setup(hass)
+    coordinator = entry.runtime_data
+    if kept == "longer":
+        await coordinator.async_apply_recorder_changes(retention={old: "365"})
+    else:
+        coordinator.statistics_age.set_forever(old, True)
+    await hass.config_entries.async_unload(entry.entry_id)
+    new = "sensor.washing_machine_power"
+    await _rename(hass, reg, old, new)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    data = entry.runtime_data.store.data
+    if kept == "longer":
+        assert data.retention == {old: "365", new: "365"}
+    else:
+        assert new in data.stats_forever
+    assert set(data.entity_refs) == {new}
+
+
+async def test_an_old_id_kept_forever_stays_while_it_has_rows(hass: HomeAssistant) -> None:
+    """The new id had statistics of its own, so Home Assistant left the old rows where they were."""
+    entry, reg, old = await _setup(hass)
+    coordinator = entry.runtime_data
+    coordinator.statistics_age.set_forever(old, True)
+    new = "sensor.washing_machine_power"
+    await _rename(hass, reg, old, new)
+    data = coordinator.store.data
+    data.analysis = {"statistics": {old: {}, new: {}}}
+    coordinator.statistics_age.forget_gone()
+    assert sorted(data.stats_forever) == sorted([old, new])

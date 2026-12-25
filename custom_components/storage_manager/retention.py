@@ -189,6 +189,7 @@ class Retention:
             data.retention[entity_id] = tier
         data.group_optout = sorted(optout)
         self._c.keep_longer.note()
+        self._c.renames.remember()
 
     def estimate_purge(self, by_tier: dict[int, list[str]]) -> int:
         """Rough bytes freed when purging entities down to keep_days."""

@@ -557,7 +557,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         ${p.events_go_again?.length
           ? html`<p>${t("undo_events_go_again", { n: number(p.events_go_again.length, this.lang), types: p.events_go_again.join(", ") })}</p>`
           : nothing}
-        ${!p.moved && (p.rows?.states || p.rows?.events) && purge?.auto_purge !== false && purge?.purge_keep_days
+        ${longer === nothing && !p.moved && (p.rows?.states || p.rows?.events) && purge?.auto_purge !== false && purge?.purge_keep_days
           ? html`<p class="muted small">${t("undo_purge_note", { days: number(purge.purge_keep_days, this.lang) })}</p>`
           : nothing}
         ${p.undone ? html`<p class="muted small">${t("undo_again")}</p>` : nothing}

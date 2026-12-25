@@ -18,7 +18,7 @@ const PLACES = [
   { key: "link", name: "Home Assistant Link", icon: "mdi:home-assistant", path: "/config/cloud", needs: "cloud" },
   { key: "webdav", icon: "mdi:server-network", path: add("webdav") },
   { key: "sftp", name: "SFTP", icon: "mdi:console-network-outline", path: add("sftp_storage") },
-  { key: "other", icon: "mdi:dots-horizontal", path: "/config/backup/locations" },
+  { key: "other", icon: "mdi:dots-horizontal", path: "/config/backup/settings" },
 ];
 const LOCAL = new Set(["hassio.local", "backup.local"]);
 const FIXED_HERE = new Set(["schedule", "offsite", "database_included"]);
@@ -82,7 +82,7 @@ export const BackupSetup = (Base) =>
       // no emergency kit yet: that belongs to its page
       if (!s?.configured) return null;
       if (check.key === "schedule") return button("setup_daily", () => this._askDaily());
-      if (check.key === "database_included") return button("setup_database", () => this._askDatabase());
+      if (check.key === "database_included") return check.values?.elsewhere ? null : button("setup_database", () => this._askDatabase(check.values?.addon));
       return null;
     }
 
@@ -104,16 +104,18 @@ export const BackupSetup = (Base) =>
     _askDaily() {
       const t = this.t;
       const s = this._backupSetup || this._retention;
+      const { database_possible: possible, database_addon: addon } = this._small || {};
+      const has = possible === false || (addon ? s.allApps || s.apps.includes(addon) : s.database);
       const names = s.used.map((id) => this._setupAgentName(s.agents.find((a) => a.id === id) || { id })).join(", ");
       this._dialog = {
         title: t("setup_daily"),
         body: html`<p>${t("setup_daily_text")}</p>
           <p>${names ? t("setup_daily_places", { places: names }) : html`<span class="warn-text">${t("setup_daily_no_place")}</span>`}</p>
-          ${s.database ? nothing : html`<p>${t("setup_daily_database")}</p>`}`,
+          ${has ? nothing : html`<p>${t("setup_daily_database")}</p>`}`,
         confirm: t("setup_daily_confirm"),
         disabled: !names,
         action: () => this._applyBackupSetup(
-          { schedule: { recurrence: "daily" }, ...(s.database ? {} : { create_backup: { include_database: true } }) },
+          { schedule: { recurrence: "daily" }, ...(has ? {} : { create_backup: this._databaseChange(addon, s) }) },
           "setup_daily_done"
         ),
       };
@@ -130,13 +132,18 @@ export const BackupSetup = (Base) =>
       };
     }
 
-    _askDatabase() {
+    /** Home Assistant's switch for its own database file; a database app is in as an app. */
+    _databaseChange(addon, s) {
+      return addon ? { include_addons: [...new Set([...(s?.apps || []), addon])] } : { include_database: true };
+    }
+
+    _askDatabase(addon) {
       const t = this.t;
       this._dialog = {
         title: t("setup_database"),
         body: html`<p>${t("setup_database_text")}</p>`,
         confirm: t("setup_database"),
-        action: () => this._applyBackupSetup({ create_backup: { include_database: true } }, "setup_database_done"),
+        action: () => this._applyBackupSetup({ create_backup: this._databaseChange(addon, this._backupSetup) }, "setup_database_done"),
       };
     }
 

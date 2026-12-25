@@ -29,6 +29,7 @@ import uuid
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import instance_id
+from homeassistant.helpers.hassio import is_hassio
 from homeassistant.util import dt as dt_util
 
 from . import addons as addons_mod
@@ -60,9 +61,6 @@ SPACE_FACTOR = 2
 ERROR_LENGTH = 200
 
 META_ID = "storage_manager.id"
-META_SERIES = "storage_manager.series"
-# Home Assistant writes it into every backup
-META_INSTANCE = "instance_id"
 # the action's names -> the Supervisor's; it always adds "ssl" itself
 FOLDERS = {"share": "share", "media": "media", "local_addons": "addons/local"}
 
@@ -108,7 +106,7 @@ async def async_create(
             extra_metadata={
                 safety.BACKUP_META_KEY: kind,
                 META_ID: mark,
-                **({META_SERIES: series} if series else {}),
+                **({backup_mod.META_SERIES: series} if series else {}),
             },
             include_addons=addons or None,
             include_all_addons=False,
@@ -126,7 +124,7 @@ async def async_create(
             continue
         failed = sorted(set(getattr(backup, "failed_agent_ids", None) or []))
         stored = sorted(set(backup.agents) - set(failed))
-        got = {str(getattr(a, "slug", "")) for a in getattr(backup, "addons", None) or []}
+        got = _slugs(backup)
         if stored and backup.homeassistant_included and (backup.database_included or not database):
             return {
                 "backup_id": backup.backup_id,
@@ -170,6 +168,7 @@ async def async_thin(
     made: dict[str, Any],
     *,
     damaged: bool,
+    lost: Iterable[str] = (),
 ) -> tuple[list[str], int]:
     """Per location that got the new one: the copies beyond ``keep`` go.
 
@@ -178,7 +177,9 @@ async def async_thin(
     Only backups this installation made that ``match`` count and go: another
     Home Assistant may store its own in the same place. The one just ``made``
     always stays, also beside older ones with a date in the future. With a damaged database those
-    that hold it stay: an older one may be the last healthy one.
+    that hold it stay: an older one may be the last healthy one. ``lost`` are
+    add-ons that no new backup holds any more (removed since): the newest
+    copy of each stays.
     """
     manager = backup_mod.backup_manager(hass)
     if manager is None:
@@ -191,17 +192,22 @@ async def async_thin(
         (when, b)
         for b in listed.values()
         if b.backup_id != made["backup_id"]
-        and (b.extra_metadata or {}).get(META_INSTANCE) == own
+        and (b.extra_metadata or {}).get(backup_mod.META_INSTANCE) == own
         and match(b)
         and (when := dt_util.parse_datetime(str(b.date))) is not None
     ]
     ours.sort(key=lambda item: item[0], reverse=True)
     with_database = _holds_database(hass)
+    stays: set[str] = set()
+    for slug in lost:
+        holds = (b for _when, b in ours if slug in _slugs(b))
+        if (last := next(holds, None)) is not None:
+            stays.add(last.backup_id)
     gone: dict[str, list[str]] = {}
     for agent_id in made["locations"]:
         here = [b for _when, b in ours if agent_id in b.agents]
         for backup in here[max(0, keep - 1) :]:
-            if damaged and with_database(backup):
+            if backup.backup_id in stays or (damaged and with_database(backup)):
                 continue
             gone.setdefault(backup.backup_id, []).append(agent_id)
     deleted: list[str] = []
@@ -216,12 +222,16 @@ async def async_thin(
     return deleted, freed
 
 
+def _slugs(backup: Any) -> set[str]:
+    return {str(getattr(a, "slug", "")) for a in getattr(backup, "addons", None) or []}
+
+
 def _holds_database(hass: HomeAssistant) -> Callable[[Any], bool]:
     """Whether a backup holds the recorder's data: as a file, or as its add-on."""
     addon = database.database_addon(hass)
     if addon is None:
         return lambda b: bool(b.database_included)
-    return lambda b: addon in {str(getattr(a, "slug", "")) for a in b.addons or []}
+    return lambda b: addon in _slugs(b)
 
 
 class SmallBackups:
@@ -265,7 +275,10 @@ class SmallBackups:
             # a database elsewhere is in no backup of Home Assistant
             "database_possible": possible,
             "database_addon": database.database_addon(self._c.hass),
-            **{k: stored.get(k) for k in ("last", "size", "error", "detail", "failed_at")},
+            **{
+                k: stored.get(k)
+                for k in ("last", "size", "error", "detail", "failed_at", "gone_addons")
+            },
         }
 
     def _agents(self, manager: Any) -> list[str]:
@@ -288,6 +301,9 @@ class SmallBackups:
             known = set(getattr(manager, "backup_agents", None) or {})
             if not agents or set(agents) - known:
                 raise BackupError("no_location")
+        if changes.get("on") and not self.on:
+            # a new start: failures from before are not its own
+            changes = {**changes, "error": None, "detail": None, "failed_at": None, "failures": 0}
         self._c.store.data.small_backups.update(changes)
         self._c.store.schedule_save()
         self._c.invalidate("backups", "backup_info", "health")
@@ -351,7 +367,7 @@ class SmallBackups:
             )
             raise
         else:
-            stored.update(last=made["date"], size=made["size"])
+            stored.update(last=made["date"], size=made["size"], gone_addons=made["gone_addons"])
             if missing := made["missing_addons"] or made["failed_locations"]:
                 # made, but without an app, or not everywhere it should be
                 stored.update(
@@ -362,13 +378,16 @@ class SmallBackups:
                 )
             else:
                 stored.update(error=None, detail=None, failed_at=None, failures=0)
-            if not made["missing_addons"]:  # no complete one goes for one that is not
+            # no complete one goes for one that is not, and none after a reload meanwhile:
+            # nobody would write down what went
+            if not made["missing_addons"] and not self._c.lock.closed:
                 deleted, freed = await async_thin(
                     self._c.hass,
                     is_small,
                     self.settings["keep"],
                     made,
-                    damaged=damaged(self._c),
+                    damaged=await async_damaged(self._c),
+                    lost=made["gone_addons"],
                 )
                 if deleted:
                     self._c.store.log_daily("small_backups", freed, len(deleted))
@@ -391,23 +410,37 @@ class SmallBackups:
         with_database = self.settings["database"] and database.in_backup(hass)
         if with_database and (addon := database.database_addon(hass)):
             wanted.add(addon)
+        gone: set[str] = set()
         if wanted and (installed := await addons_mod.async_installed(hass)) is not None:
             # an add-on removed since must not end the backups
-            wanted &= {a["slug"] for a in installed}
-        return await async_create(
+            gone = wanted - {a["slug"] for a in installed}
+        agent_ids = self._agents(manager)
+        made = await async_create(
             hass,
-            agent_ids=self._agents(manager),
+            agent_ids=agent_ids,
             name=f"{NAME} small {now.strftime('%Y-%m-%d %H:%M')}",
             kind=backup_mod.SMALL,
             database=with_database,
-            password=safety.backup_targets(manager)[1],
-            addons=sorted(wanted),
+            password=safety.backup_password(manager),
+            addons=sorted(wanted - gone),
         )
+        # a chosen place that is not there now (signed out, a share offline) got none
+        away = set(self.settings["agents"]) - set(agent_ids)
+        return {
+            **made,
+            "failed_locations": sorted({*made["failed_locations"], *away}),
+            "gone_addons": sorted(gone),
+        }
 
 
-def damaged(coordinator: StorageCoordinator) -> bool:
-    """The last integrity check found damage: older backups may be the healthy copy."""
-    return (coordinator.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
+async def async_damaged(coordinator: StorageCoordinator) -> bool:
+    """Whether the database is damaged: older backups may be the healthy copy then.
+
+    Asked right before older ones go; a clean result of the last days counts.
+    """
+    hass = coordinator.hass
+    found = await safety.async_integrity(hass, database.sqlite_path(hass), coordinator.store)
+    return bool(found["result"] == safety.RESULT_CORRUPT)
 
 
 # ----------------------------------------------------------------------
@@ -458,7 +491,8 @@ async def async_create_from_action(
     What is excluded or listed but not there is reported in the answer
     instead of stopping the backup: an add-on removed last week must not end
     the backups. Nothing is deleted, except older backups of the same
-    ``series`` when ``keep`` says how many stay.
+    ``series`` when ``keep`` says how many stay, and none while an add-on
+    that should be in it was not found.
     """
     hass = coordinator.hass
     keep, series = data.get("keep"), data.get("series")
@@ -472,6 +506,7 @@ async def async_create_from_action(
     installed = await addons_mod.async_installed(hass)
     chosen_addons: list[str] = []
     chosen_folders: list[str] = []
+    lost: list[str] = []
     asked = any(
         data.get(k)
         for k in ("include_addons", "include_folders", "exclude_addons", "exclude_folders")
@@ -484,8 +519,8 @@ async def async_create_from_action(
         # the add-on with the database follows include_database, unless it is named
         follows = {a for a in picked if a == database_addon}
         if only:
-            picked, missing = pick(data.get("include_addons", []), installed)
-            not_found += missing
+            picked, lost = pick(data.get("include_addons", []), installed)
+            not_found += lost
             if with_database:
                 picked |= follows
         elif not with_database:
@@ -495,6 +530,10 @@ async def async_create_from_action(
         chosen_addons = sorted(picked - out)
         folders = data.get("include_folders", [] if only else list(FOLDERS))
         chosen_folders = [f for f in folders if f not in data.get("exclude_folders", [])]
+    elif is_hassio(hass):
+        # the Supervisor does not answer: a backup without the add-ons would look
+        # complete, and older complete ones would go for it
+        raise BackupError("supervisor")
     elif asked:
         raise BackupError("no_supervisor")
     if database_addon is not None:
@@ -508,21 +547,22 @@ async def async_create_from_action(
         hass,
         agent_ids=agent_ids,
         name=data.get("name") or f"Backup {dt_util.now().strftime('%Y-%m-%d %H:%M')}",
-        kind="action",
+        kind=backup_mod.CHOSEN,
         database=data["include_database"],
-        password=safety.backup_targets(manager)[1],
+        password=safety.backup_password(manager),
         addons=chosen_addons,
         folders=chosen_folders,
         series=series,
     )
     deleted: list[str] = []
-    if keep is not None and not made["missing_addons"] and not made["missing_folders"]:
+    # no complete one goes for one that is not
+    if keep is not None and not (made["missing_addons"] or made["missing_folders"] or lost):
         deleted, freed = await async_thin(
             hass,
-            lambda b: (b.extra_metadata or {}).get(META_SERIES) == series,
+            lambda b: (b.extra_metadata or {}).get(backup_mod.META_SERIES) == series,
             keep,
             made,
-            damaged=damaged(coordinator),
+            damaged=await async_damaged(coordinator),
         )
         if deleted:
             coordinator.store.log_daily("backup_series", freed, len(deleted), series=series)

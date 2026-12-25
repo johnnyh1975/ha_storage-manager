@@ -12,6 +12,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.helpers import entity_registry as er
+
 from .const import LONG_TIERS
 
 if TYPE_CHECKING:
@@ -71,7 +73,11 @@ class Renames:
         del data.renamed[:-RENAMES_KEPT]
         self._c.store.schedule_save()
         move_item(data.stats_off, "stats_off")
-        move_item(data.stats_forever, "stats_forever")
+        if old in data.stats_forever and new not in data.stats_forever:
+            # the old id stays too: its rows do when the new one has statistics
+            # already. Forgotten once nothing is left (statistics_age.forget_gone)
+            data.stats_forever.append(new)
+            moved.append("stats_forever")
         move_item(data.auto_applied, "auto_applied")
         for copy in data.lean_templates.values():
             ids = copy.get("entity_ids") or []
@@ -79,6 +85,7 @@ class Renames:
                 copy["entity_ids"] = [new if item == old else item for item in ids]
                 moved.append("lean_copy")
 
+        self.remember()
         if not moved:
             return []
         _LOGGER.info("Rules of %s moved to %s: %s", old, new, ", ".join(moved))
@@ -91,3 +98,26 @@ class Renames:
         self._c.invalidate_usage()
         await self._c.async_request_refresh()
         return moved
+
+    def remember(self) -> None:
+        """Note the registry id of every entity kept longer or forever."""
+        data = self._c.store.data
+        registry = er.async_get(self._c.hass)
+        kept = {e for e, tier in data.retention.items() if tier in LONG_TIERS}
+        refs = {
+            entity_id: entry.id
+            for entity_id in sorted({*kept, *data.stats_forever})
+            if (entry := registry.async_get(entity_id)) is not None
+        }
+        if refs != data.entity_refs:
+            data.entity_refs = refs
+            self._c.store.schedule_save()
+
+    async def async_catch_up(self) -> None:
+        """At the start, before any run: renames made while Storage Manager was not loaded."""
+        registry = er.async_get(self._c.hass)
+        for old, ref in list(self._c.store.data.entity_refs.items()):
+            entry = registry.entities.get_entry(ref)
+            if entry is not None and entry.entity_id != old:
+                await self.async_follow(old, entry.entity_id)
+        self.remember()

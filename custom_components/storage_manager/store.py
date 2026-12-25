@@ -214,6 +214,8 @@ class ManagerData:
     disabled_dead: dict[str, str] = field(default_factory=dict)
     # the global retention before entities kept longer raised it (keep_longer.py); None: not raised
     standard_days: int | None = None
+    # the number the recorder ran with at the last start
+    ran_with: int | None = None
     # numbers of days the user was asked to write into configuration.yaml for it
     standard_asked: list[int] = field(default_factory=list)
     # statistics kept forever although a limit applies (statistics_age.py)
@@ -223,6 +225,9 @@ class ManagerData:
     energy_stats_keep_months: int | None = None
     # the limits last applied from the panel; the nightly run only follows these
     stats_limits_applied: list[int | None] | None = None
+    # entity id -> its registry id, for what is kept longer or forever: a rename
+    # while Storage Manager was not loaded is found by it (renames.py)
+    entity_refs: dict[str, str] = field(default_factory=dict)
     # a database change in progress; still set after a restart = interrupted
     running: dict[str, Any] | None = None
     # what Undo needs per undo file, kept as long as the file (not the history)
@@ -302,6 +307,7 @@ class ManagerData:
                 for r in _sequence(data.get("renamed"))
                 if isinstance(r, list) and len(r) == 3 and isinstance(r[2], int | float)
             ],
+            entity_refs={str(k): str(v) for k, v in _mapping(data.get("entity_refs")).items()},
             group_rules={
                 str(k): str(v)
                 for k, v in _mapping(data.get("group_rules")).items()
@@ -334,6 +340,7 @@ class ManagerData:
             stats_off=sorted({str(e) for e in _sequence(data.get("stats_off"))}),
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
             standard_days=_months(data.get("standard_days")),
+            ran_with=_months(data.get("ran_with")),
             standard_asked=[n for v in _sequence(data.get("standard_asked")) if (n := _months(v))],
             stats_forever=sorted({str(e) for e in _sequence(data.get("stats_forever"))}),
             stats_keep_months=_months(data.get("stats_keep_months")),
@@ -366,9 +373,12 @@ class ManagerData:
                 if isinstance(v, int | float)
             },
             stats_limits_applied=(
-                [_months(v) for v in data["stats_limits_applied"]]
-                if isinstance(data.get("stats_limits_applied"), list)
-                and len(data["stats_limits_applied"]) == 2
+                [_months(v) for v in limits]
+                if isinstance(
+                    limits := data.get("stats_limits_confirmed", data.get("stats_limits_applied")),
+                    list,
+                )
+                and len(limits) == 2
                 else None
             ),
         )
@@ -443,10 +453,15 @@ class ManagerData:
             "disabled_dead": self.disabled_dead,
             "standard_days": self.standard_days,
             "standard_asked": self.standard_asked,
+            "ran_with": self.ran_with,
             "stats_forever": self.stats_forever,
             "stats_keep_months": self.stats_keep_months,
             "energy_stats_keep_months": self.energy_stats_keep_months,
-            "stats_limits_applied": self.stats_limits_applied,
+            # 2.0 knows no statistic kept forever and would cut it to the limit the
+            # first night after going back: for it, no limit is confirmed then
+            "stats_limits_applied": None if self.stats_forever else self.stats_limits_applied,
+            "stats_limits_confirmed": self.stats_limits_applied,
+            "entity_refs": self.entity_refs,
             "running": self.running,
             "undo_meta": self.undo_meta,
             "lean_templates": self.lean_templates,

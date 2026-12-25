@@ -216,6 +216,24 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
         await coordinator.async_disable_dead([])
 
 
+@pytest.mark.parametrize("kept", ["longer", "forever"])
+async def test_kept_on_purpose_is_not_offered(hass: HomeAssistant, kept: str) -> None:
+    """The history of a device that broke, kept for years: listed, but not to be deleted here."""
+    coordinator, ids, values, usage = await _dead_setup(hass)
+    if kept == "longer":
+        coordinator.store.data.retention = {ids["free"]: "730"}
+    else:
+        coordinator.store.data.stats_forever = [ids["free"]]
+    with (
+        patch.object(database, "async_last_values", AsyncMock(return_value=values)),
+        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
+    ):
+        dead = await coordinator.async_dead_entities()
+    by_id = {i["entity_id"]: i for i in dead["items"]}
+    assert (by_id[ids["free"]]["kept"], by_id[ids["free"]]["selectable"]) == (True, False)
+    assert (by_id[ids["old"]]["kept"], by_id[ids["old"]]["selectable"]) == (False, True)
+
+
 async def test_gone_waits_after_start(hass: HomeAssistant) -> None:
     """Right after a start a placeholder may still be discovered again."""
     coordinator, ids, values, usage = await _dead_setup(hass)

@@ -677,6 +677,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.debug("Recorder's usage report not taken over", exc_info=True)
             self.store.data.analysis = result
             self.store.analysis_changed()
+            self.statistics_age.forget_gone()
             file_bytes = await database.async_database_size(self.hass, result)
             table_sizes = result.get("table_sizes") or {}
             freelist = result.get("freelist_bytes")

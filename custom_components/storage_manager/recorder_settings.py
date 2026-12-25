@@ -65,6 +65,8 @@ class RecorderSettings:
         wanted = recorder_config.block_settings(block).get("purge_keep_days")
         if wanted is not None and int(wanted) != int(instance.keep_days):
             out["days"] = {"wanted": int(wanted), "running": int(instance.keep_days)}
+        elif dropped := self._c.keep_longer.dropped():
+            out["days"] = dropped
         # an entity the user's own YAML includes by name is recorded all the same
         own = set((self._c.yaml_filters.get("include") or {}).get("entities") or [])
         excluded = [e for e in recorder_config.block_entities(block) if e not in own]

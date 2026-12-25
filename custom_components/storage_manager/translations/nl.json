@@ -335,6 +335,9 @@
     "backup_no_supervisor": {
       "message": "Apps en mappen zijn alleen te kiezen met Home Assistant OS en Supervised."
     },
+    "backup_supervisor": {
+      "message": "De Supervisor antwoordt niet, dus de apps kunnen nu niet worden meegenomen. Er is geen back-up gemaakt."
+    },
     "backup_no_series": {
       "message": "Geef de back-ups een naam bij series, zodat keep alleen die telt en verwijdert."
     },
@@ -342,7 +345,7 @@
       "message": "Storage Manager: kleine back-ups mislukken"
     },
     "notify_small_backups": {
-      "message": "De kleine back-ups zijn meerdere keren achter elkaar mislukt. Er is niets verwijderd. Open Storage Manager → Back-ups voor de reden."
+      "message": "De kleine back-ups zijn meerdere keren achter elkaar mislukt. Waar de nieuwe ontbreekt, is niets verwijderd. Open Storage Manager → Back-ups voor de reden."
     }
   },
   "selector": {

@@ -172,6 +172,10 @@ export class SmDetailSheet extends LightElement {
 
       <h3 id="detail-retention">${t("col_retention")} <span class="muted small">· ${row?.name || d.entity_id}</span></h3>
       ${row ? this.host._tierSelect(row, (v) => this.host._setValue([row], v)) : nothing}
+      ${this.host._draft?.has(d.entity_id)
+        ? html`<div class="draft-note"><b>${t("draft_open")}</b>
+            <button class="btn primary" ?disabled=${!!this.host._working} @click=${() => this.host._applyDraft()}>${t("apply")}</button></div>`
+        : nothing}
       <p class="small">${this.host._isLonger(value)
         ? t("impact_longer", { tier: this.host._tierLabel(value), days: d.keep_days })
         : t(`impact_${value in LONG_DAYS ? "30" : value}`, { days: LONG_DAYS[value] ?? TIER_DAYS[value] ?? d.keep_days })}</p>

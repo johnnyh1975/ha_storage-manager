@@ -82,9 +82,21 @@ class StatisticsAge:
             # its old rows would go in the night without a preview: the run
             # waits for a confirmed one, as after a shorter limit
             data.stats_limits_applied = None
+        self._c.renames.remember()
         self._c.store.schedule_save()
         self._c.store.log("statistics_forever", 0, {"statistic_id": statistic_id, "on": on})
         return self.status()
+
+    def forget_gone(self) -> None:
+        """After an analysis: ids kept forever that have neither rows nor an entity.
+
+        A rename leaves the old id behind (renames.py) for the case that its
+        rows stayed there.
+        """
+        data = self._c.store.data
+        there = {*((data.analysis or {}).get("statistics") or {}), *self._c.known_entities()}
+        if there:
+            data.stats_forever = [s for s in data.stats_forever if s in there]
 
     def row_bytes(self) -> float:
         stats = (self._c.store.data.analysis or {}).get("statistics") or {}

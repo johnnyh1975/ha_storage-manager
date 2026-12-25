@@ -13,6 +13,7 @@ import logging
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import instance_id
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, LOCAL_BACKUP_AGENTS
@@ -21,6 +22,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # marks a backup of the small schedule (small_backups.py) in its metadata
 SMALL = "small"
+# and one of the action create_backup
+CHOSEN = "action"
 
 
 def backup_manager(hass: HomeAssistant) -> Any | None:
@@ -34,6 +37,24 @@ def backup_manager(hass: HomeAssistant) -> Any | None:
     except Exception as err:  # noqa: BLE001 - backup integration not loaded
         _LOGGER.debug("Backup manager not available: %s", err)
         return None
+
+
+# Home Assistant writes the id of the installation into every backup
+META_INSTANCE = "instance_id"
+# the name the action create_backup was given for a row of backups
+META_SERIES = "storage_manager.series"
+
+
+async def async_own(hass: HomeAssistant) -> Callable[[Any], bool]:
+    """Whether a backup may be this installation's: not one with another's id.
+
+    Several Home Assistants may store on the same share. Another one's backup
+    protects nothing here, and nothing here may be deleted for it.
+    """
+    own = await instance_id.async_get(hass)
+    return lambda backup: (
+        (getattr(backup, "extra_metadata", None) or {}).get(META_INSTANCE) in (None, own)
+    )
 
 
 def local_agent_ids(manager: Any) -> set[str]:
@@ -63,6 +84,8 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
                 "date": backup.date,
                 "automatic": bool(backup.with_automatic_settings),
                 "small": (getattr(backup, "extra_metadata", None) or {}).get(DOMAIN) == SMALL,
+                # made by the action create_backup: with what the caller chose
+                "chosen": (getattr(backup, "extra_metadata", None) or {}).get(DOMAIN) == CHOSEN,
                 "local_agents": local,
                 "remote_agents": remote,
                 "local_size": int(local_size),
@@ -105,11 +128,15 @@ def plan_rotation(
     local = [b for b in backups if b["local_agents"]]
     local.sort(key=_newest_first)
     planned = [b for b in local if not b.get("small")]
-    # full backups, partial ones (an add-on update) and small ones each keep
-    # their own schedule: none of the lesser ones takes the day of a full one
+    # full backups, partial ones (an add-on update), those of the action (which
+    # may lack apps) and small ones each keep their own schedule: none of the
+    # lesser ones takes the day of a full one
+    chosen = [b for b in planned if b.get("chosen")]
+    others = [b for b in planned if not b.get("chosen")]
     groups = [
-        [b for b in planned if b.get("full", True)],
-        [b for b in planned if not b.get("full", True)],
+        [b for b in others if b.get("full", True)],
+        [b for b in others if not b.get("full", True)],
+        chosen,
         [] if small_on else [b for b in local if b.get("small")],
     ]
 
