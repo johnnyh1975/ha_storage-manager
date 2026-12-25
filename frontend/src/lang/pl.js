@@ -529,6 +529,7 @@ export const pl = {
   hog_tts_cache: "Pamięć podręczna syntezy mowy",
   hog_rotated_logs: "Stare pliki logów",
   hog_corrupt_databases: "Uszkodzone kopie bazy danych",
+  hog_corrupt_hint: "Mogą nadal zawierać historię i statystyki sprzed uszkodzenia. Home Assistant rozpoczął potem nową bazę danych.",
   hog_zigbee2mqtt_logs: "Logi Zigbee2MQTT",
   hog_core_dumps: "Zrzuty awaryjne",
   typed_confirm: "Dotyczy to elementów w liczbie {n}. Wpisz liczbę {n}, aby potwierdzić:",

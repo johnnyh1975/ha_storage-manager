@@ -527,6 +527,7 @@ export const fr = {
   hog_tts_cache: "Cache de synthèse vocale",
   hog_rotated_logs: "Anciens fichiers journaux",
   hog_corrupt_databases: "Copies de base de données corrompues",
+  hog_corrupt_hint: "Elles peuvent encore contenir l'historique et les statistiques d'avant l'incident. Home Assistant a ensuite commencé une nouvelle base de données.",
   hog_zigbee2mqtt_logs: "Journaux Zigbee2MQTT",
   hog_core_dumps: "Vidages après plantage",
   typed_confirm: "Cela concerne {n} éléments. Saisissez le nombre {n} pour confirmer :",

@@ -173,7 +173,7 @@ Light and dark follow your Home Assistant theme:
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=johnnyh1975&repository=ha_storage-manager&category=integration)
 
-1. Click the button, or in HACS open the menu → **Custom repositories** and add `https://github.com/johnnyh1975/ha_storage-manager` as **Integration**.
+1. Click the button, or search for **Storage Manager** in HACS.
 2. Download **Storage Manager** and restart Home Assistant.
 
 ### Manual
@@ -472,6 +472,7 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
 - The emergency kit and the restore test can't be detected; you confirm them yourself in the panel.
 - Deleting long-term statistics by age removes the older periods from statistics cards and the Energy dashboard for good. Undo covers only the first run; what the nightly run deletes afterwards does not come back.
 - The folder explorer reads up to 200,000 entries per scan and shows sizes as the file system reports them (logical size, not the space on disk).
+- Imported long-term statistics (such as the old years of a meter) are told from the remains of a deleted sensor by their name, which Home Assistant never writes for a sensor. One imported without a name looks like the remains of a deleted sensor and is offered for deletion; import it once more with a `name` to protect it.
 - Usage detection does not see templates that build entity ids, or anything outside Home Assistant (Node-RED, Grafana); check those before shortening a history they read.
 - History cards Storage Manager recognises: history graph, sensor, logbook, map, the trend graph on a tile card, statistics graph and statistic, and the custom mini-graph, ApexCharts and history-explorer cards, with their time span including months, years and a shift back in time (ApexCharts offsets and span start, history-explorer's default time offset); a span Storage Manager cannot read protects the entity from every rule. Another custom card, or a custom feature on a tile, keeps its entities out of a *Don't record* rule (it may draw history), but not out of a shorter retention: check it first. Dashboards that Home Assistant generates by itself (strategies) are not read, nor ApexCharts templates (`config_templates`), wildcard entities or entities added in the history-explorer card's own interface, nor cards inside auto-entities or decluttering cards. For an entity that is not recorded, the history in its more-info dialog, on the History page and in the Logbook stays empty too.
 - Dead entities only count `unavailable`; entities that stay `unknown` are not listed, because many are `unknown` on purpose. Home Assistant shows entities disabled as dead as *disabled by the user*: it has no separate marker for an integration doing it.

@@ -4729,4 +4729,27 @@ describe("2.1: full review", () => {
       await close();
     }
   });
+
+  test("copies of a damaged database say what they may still hold", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "cleanup");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const hog = { key: "corrupt_databases", safety: "review", size_bytes: 3e9, paths: ["home-assistant_v2.db.corrupt.2026-01-02"], path_count: 1 };
+        const other = { key: "rotated_logs", safety: "review", size_bytes: 1e6, paths: ["home-assistant.log.1"], path_count: 1 };
+        host._overview = { ...host._overview, data: { ...host._overview.data, files: { ...host._overview.data.files, hogs: [hog, other] } } };
+      });
+      const toggle = panel.locator("#sec-files .fold-toggle");
+      if ((await toggle.count()) && (await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      const row = panel.locator("#sec-files .list-row", { hasText: "Corrupt database copies" });
+      assert.match(await row.textContent(), /can still hold history and statistics from before the damage/);
+      assert.doesNotMatch(await panel.locator("#sec-files .list-row", { hasText: "Old log files" }).textContent(), /before the damage/);
+      await row.locator("button.danger").click();
+      assert.match(await panel.locator(".dialog").textContent(), /can still hold history and statistics from before the damage/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
 });

@@ -528,6 +528,7 @@ export const pt = {
   hog_tts_cache: "Cache de texto para voz",
   hog_rotated_logs: "Ficheiros de registo antigos",
   hog_corrupt_databases: "Cópias de base de dados danificadas",
+  hog_corrupt_hint: "Ainda podem conter histórico e estatísticas de antes do dano. Depois disso o Home Assistant começou uma nova base de dados.",
   hog_zigbee2mqtt_logs: "Registos do Zigbee2MQTT",
   hog_core_dumps: "Despejos de falhas",
   typed_confirm: "Isto afeta {n} itens. Escreva o número {n} para confirmar:",

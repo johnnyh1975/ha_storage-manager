@@ -527,6 +527,7 @@ export const es = {
   hog_tts_cache: "Caché de texto a voz",
   hog_rotated_logs: "Archivos de registro antiguos",
   hog_corrupt_databases: "Copias de base de datos dañadas",
+  hog_corrupt_hint: "Aún pueden contener historial y estadísticas de antes del daño. Home Assistant empezó después una base de datos nueva.",
   hog_zigbee2mqtt_logs: "Registros de Zigbee2MQTT",
   hog_core_dumps: "Volcados de fallos",
   typed_confirm: "Esto afecta a {n} elementos. Escriba el número {n} para confirmar:",

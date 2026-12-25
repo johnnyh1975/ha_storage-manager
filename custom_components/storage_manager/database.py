@@ -193,7 +193,7 @@ SCHEMA_NEEDS: dict[str, tuple[str, ...]] = {
     "state_attributes": ("attributes_id", "shared_attrs"),
     "statistics": ("id", "metadata_id", "start_ts", "mean", "min", "max", "sum", "state"),
     "statistics_short_term": ("id", "metadata_id", "start_ts"),
-    "statistics_meta": ("id", "statistic_id", "source", "unit_of_measurement", "has_sum"),
+    "statistics_meta": ("id", "statistic_id", "source", "unit_of_measurement", "has_sum", "name"),
     "events": ("event_id", "event_type_id", "data_id", "time_fired_ts"),
     "event_types": ("event_type_id", "event_type"),
     "event_data": ("data_id", "shared_data"),
@@ -513,9 +513,9 @@ def _analyze(
             for m, e in session.execute(text("SELECT metadata_id, entity_id FROM states_meta"))
         }
         stat_meta = {
-            int(i): (str(sid), str(source))
-            for i, sid, source in session.execute(
-                text("SELECT id, statistic_id, source FROM statistics_meta")
+            int(i): (str(sid), str(source), bool(name))
+            for i, sid, source, name in session.execute(
+                text("SELECT id, statistic_id, source, name FROM statistics_meta")
             )
         }
         type_names = {
@@ -561,9 +561,12 @@ def _analyze(
         known = stat_meta.get(meta)
         if known is None:
             continue
-        statistic_id, source = known
+        statistic_id, source, named = known
         item = statistics.setdefault(statistic_id, {"source": source, "rows": 0, "last": None})
         item["rows"] += cnt
+        if named:
+            # a sensor's statistic never has a name: this one was imported
+            item["imported"] = True
         if meta in stat_last:
             item["last"] = max(item["last"] or 0.0, stat_last[meta])
 
@@ -1448,6 +1451,27 @@ async def async_delete_old_statistics(
                 break
             await asyncio.sleep(0)
     return total
+
+
+async def async_named_statistics(hass: HomeAssistant, statistic_ids: list[str]) -> set[str]:
+    """Those of the ids whose statistic carries a name, read from the database now.
+
+    Home Assistant writes none for a sensor's statistic; an import brings one.
+    """
+    if not statistic_ids:
+        return set()
+
+    def read() -> set[str]:
+        with session_scope(hass=hass, read_only=True) as session:
+            return {
+                str(sid)
+                for sid, name in session.execute(
+                    text("SELECT statistic_id, name FROM statistics_meta")
+                )
+                if name
+            }
+
+    return set(statistic_ids) & await get_instance(hass).async_add_executor_job(read)
 
 
 async def async_clear_statistics(hass: HomeAssistant, statistic_ids: list[str]) -> None:

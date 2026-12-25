@@ -1720,6 +1720,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
               (h) => html`<div class="list-row">
                 <div>
                   <div>${t(`hog_${h.key}`)} <span class=${h.safety === "safe" ? "tag ok" : "tag warn"}>${t(`safety_${h.safety}`)}</span></div>
+                  ${h.key === "corrupt_databases" ? html`<div class="muted small">${t("hog_corrupt_hint")}</div>` : nothing}
                   ${this._hogSummary(h)}
                 </div>
                 <div class="num"><b>${bytes(h.size_bytes, this.lang)}</b></div>
@@ -1803,7 +1804,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     const seenAt = this._overview?.data?.files?.scanned_at;
     this._dialog = {
       title: t(`hog_${h.key}`),
-      body: html`<p>${t("confirm_cleanup")}</p><p class="confirm-group"><b>${t("confirm_group_good")}</b></p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}${(h.path_count || 0) > h.paths.length
+      body: html`${h.key === "corrupt_databases" ? html`<p class="warn-text">${t("hog_corrupt_hint")}</p>` : nothing}<p>${t("confirm_cleanup")}</p><p class="confirm-group"><b>${t("confirm_group_good")}</b></p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}${(h.path_count || 0) > h.paths.length
           ? html`<li>${t("apply_more", { n: number(h.path_count - h.paths.length, this.lang) })}</li>`
           : nothing}</ul>
         <p><b>${t("confirm_total", { bytes: bytes(h.size_bytes, this.lang) })}</b></p>`,
