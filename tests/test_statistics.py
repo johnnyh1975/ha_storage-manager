@@ -137,10 +137,12 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
         assert unused["packages"] is False
         # without packages a diagnostic value cannot be switched off
         preview = await coordinator.async_preview(["unused_statistics"])
-        assert {i["statistic_id"] for i in preview["unused_statistics"]["items"]} == {
-            off.entity_id,
-            "tibber:old",
-        }
+        # and the action (no ids) takes no import: it may be the old years of a meter
+        assert {i["statistic_id"] for i in preview["unused_statistics"]["items"]} == {off.entity_id}
+        preview = await coordinator.async_preview(
+            ["unused_statistics"], statistic_ids=["tibber:old"]
+        )
+        assert [i["statistic_id"] for i in preview["unused_statistics"]["items"]] == ["tibber:old"]
         await coordinator.async_refresh()
         assert coordinator.data["unused_statistics"]["count"] == 2
         assert any(r["id"] == "unused_statistics" for r in coordinator.recommendations())
