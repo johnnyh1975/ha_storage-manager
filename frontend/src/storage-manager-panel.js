@@ -1295,6 +1295,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       </main>
       ${this._renderDraftBar()}
       <div class="live" role="status" aria-live="polite">${this._toast ? html`<div class="toast ${this._draft?.size ? "over-draft" : ""}">${this._toast}</div>` : nothing}</div>
+      ${this._renderDetailSheet()}
       <sm-dialog .host=${this} .dialog=${this._dialog} @close=${() => (this._dialog = undefined)}></sm-dialog>
     `;
   }

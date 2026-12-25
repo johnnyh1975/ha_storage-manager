@@ -358,7 +358,6 @@ export const DatabaseSection = (Base) =>
         ${this._renderHeatmap()}
         ${this._window.renderResult()}
         ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
-        ${this._renderDetailSheet()}
       `;
     }
 
