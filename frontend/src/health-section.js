@@ -40,6 +40,7 @@ export const HealthSection = (Base) =>
     async _loadHealth(force = false) {
       try {
         this._health = await this._ws("health", { force });
+        await this._loadBackupSetup?.();
       } catch (err) {
         this._showToast(this._errorText(err));
       }
@@ -488,7 +489,8 @@ export const HealthSection = (Base) =>
       if (check.key === "newest" || check.key === "last_attempt")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._confirmBackupNow()}>${t("backup_now")}</button>`;
       const place = BACKUP_PLACES[check.key];
-      const go = place ? html`<button class="btn" @click=${() => this._navigate(place[1])}>${t(place[0])}</button>` : nothing;
+      const fix = this._setupAction?.(check);
+      const go = fix ? fix : place ? html`<button class="btn" @click=${() => this._navigate(place[1])}>${t(place[0])}</button>` : nothing;
       const hide = HIDEABLE.has(check.key)
         ? html`<button class="linklike small hide-check" aria-label=${t("action_for", { action: t("check_hide"), what: t(`check_${check.key}`) })}
             @click=${() => this._hideCheck(check.key, true)}>${t("check_hide")}</button>`

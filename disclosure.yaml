@@ -42,6 +42,9 @@ home_assistant_access:
       Reads the stored settings of GUI Recorder and DB Storage Manager to
       offer importing their rules (only on request, nothing is changed in
       them), and notices RS DB Hygiene Manager to warn before it is removed.
+      Reads the settings of Home Assistant's backups, and changes them only
+      when you confirm it on the Backups page: adds a location to the
+      automatic backups, switches on daily backups or includes the database.
   - uses: secrets_file
     purpose: >-
       configuration.yaml is loaded with Home Assistant's own loader, which
@@ -52,6 +55,13 @@ home_assistant_access:
       Disk usage, add-on sizes and the Supervisor's own repair (which removes
       Docker images and containers no longer used) on Home Assistant OS and
       Supervised.
+  - uses: other_apps_credentials
+    purpose: >-
+      The encryption key of Home Assistant's backups. A safety backup made
+      before a deletion is handed over with that key, so it is encrypted like
+      the automatic ones, and the panel receives the key along with the backup
+      settings when it offers to set up a missing location or schedule. It is
+      never stored, shown, logged or sent anywhere.
   - uses: location_history
     purpose: >-
       Reads and deletes recorder history and statistics of the entities you
@@ -63,14 +73,14 @@ home_assistant_access:
       - homeassistant.restart
       - template.reload
       - tts.clear_cache
-      - notify.*
+      - notify.notify
     purpose: >-
       Deleting history and repacking the database go through the recorder's
       own actions. A restart only from a repair you confirm. template.reload
       after setting up a lean template copy, tts.clear_cache for the
-      text-to-speech cache you choose to clear. notify only to the services
-      you pick in the options; a message names the problem (disk, backups,
-      damaged database), no entity states.
+      text-to-speech cache you choose to clear. notify stands for every
+      notify action you pick in the options (a phone, for example); a message
+      names the problem (disk, backups, damaged database), no entity states.
 
 # What Storage Manager deletes, and what can be undone. Undo restores the
 # rows saved in an Undo file before the deletion (on by default), for up to
