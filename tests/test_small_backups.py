@@ -13,8 +13,16 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
+import voluptuous as vol
 
-from custom_components.storage_manager import addons, backups, health, safety, small_backups
+from custom_components.storage_manager import (
+    addons,
+    backups,
+    database,
+    health,
+    safety,
+    small_backups,
+)
 from custom_components.storage_manager.const import CONF_BACKUP_ROTATION, DOMAIN
 from custom_components.storage_manager.small_backups import BackupError
 from custom_components.storage_manager.store import ManagerData
@@ -39,6 +47,11 @@ class _Backup:
     homeassistant_included: bool = True
     with_automatic_settings: bool = False
     failed_agent_ids: list[str] = field(default_factory=list)
+    addons: list[Any] = field(default_factory=list)
+
+
+def _addons(*slugs: str) -> list[Any]:
+    return [SimpleNamespace(slug=s) for s in slugs]
 
 
 class _Manager:
@@ -59,6 +72,7 @@ class _Manager:
         self.key = "KEY"
         self.fail: Exception | None = None
         self.lose = False
+        self.unsaved: set[str] = set()
         self.now = NOW
         for name, value in kwargs.items():
             setattr(self, name, value)
@@ -93,6 +107,7 @@ class _Manager:
             kwargs["name"],
             kwargs["include_database"],
             failed_agent_ids=[a for a in kwargs["agent_ids"] if a in self.down],
+            addons=_addons(*(set(kwargs["include_addons"] or []) - self.unsaved)),
         )
 
     async def async_get_backups(self) -> tuple[dict[str, _Backup], dict[str, Any]]:
@@ -112,7 +127,7 @@ class _Manager:
             name,
             (NOW - timedelta(hours=hours)).isoformat(),
             {a: SimpleNamespace(size=100, protected=True) for a in agents},
-            {DOMAIN: backups.SMALL} if small else {},
+            kwargs.pop("meta", {DOMAIN: backups.SMALL} if small else {}),
             name,
             **kwargs,
         )
@@ -231,6 +246,36 @@ async def test_only_its_own_go(hass: HomeAssistant, manager: _Manager) -> None:
     assert await c.small_backups.async_tick(NOW)
     # the new one and the two before it stay
     assert sorted(manager.deleted) == [("s2", [HERE]), ("s3", [HERE]), ("s4", [HERE])]
+
+
+async def test_what_went_is_in_the_activity_once_a_day(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """Deleted without asking, so it is listed; one line a day, with the room it made here."""
+    c = await _setup(hass, manager, keep=2, agents=[HERE, NAS])
+    c.store.data.history.clear()
+    c.store.data.freed_total = 0
+    for i in range(3):
+        manager.add(f"s{i}", 4 * i + 4, agents=[HERE, NAS])
+    today = dt_util.now().replace(hour=12)
+    with patch.object(dt_util, "utcnow", return_value=dt_util.as_utc(today)):
+        await c.small_backups.async_run()  # s1 and s2 go
+        c.store.log("rename_followed", 0)
+        manager.now = NOW + timedelta(hours=4)
+        await c.small_backups.async_run()  # s0 goes
+        await _call(hass, series="daily", keep=1)
+        manager.now = NOW + timedelta(hours=5)
+        await _call(hass, series="daily", keep=1)
+    entries = [h for h in c.store.data.history if h["action"] != "rename_followed"]
+    assert [(h["action"], h["freed_bytes"], h["details"]) for h in entries] == [
+        ("small_backups", 300, {"count": 3, "automatic": True}),
+        ("backup_series", 100, {"count": 1, "automatic": True, "series": "daily"}),
+    ]
+    assert c.store.data.freed_total == 400
+    # the next day starts a new line
+    with patch.object(dt_util, "now", return_value=today + timedelta(days=1)):
+        c.store.log_daily("small_backups", 10, 1)
+    assert [h["details"].get("count") for h in c.store.data.history][-1] == 1
 
 
 async def test_a_place_that_missed_it_keeps_all(hass: HomeAssistant, manager: _Manager) -> None:
@@ -458,6 +503,127 @@ async def test_action_errors(hass: HomeAssistant, manager: _Manager) -> None:
         pytest.raises(BackupError, match="not available"),
     ):
         await _call(hass)
+
+
+async def test_action_keeps_a_number_of_its_series(hass: HomeAssistant, manager: _Manager) -> None:
+    """Only its own series goes, only after a complete new one; without a number nothing."""
+    await setup_entry(hass)
+    key = small_backups.META_SERIES
+    for i in range(4):
+        manager.add(f"d{i}", 24 * i + 1, meta={DOMAIN: "action", key: "daily"})
+        manager.add(f"m{i}", 24 * i + 1, meta={DOMAIN: "action", key: "monthly"})
+        manager.add(f"s{i}", 24 * i + 1)
+        manager.add(f"o{i}", 24 * i + 1, small=False)
+    with pytest.raises(BackupError, match="name in series"):
+        await _call(hass, keep=2)
+    assert not manager.created
+    assert (await _call(hass, series="daily"))["deleted"] == []
+
+    manager.fail = RuntimeError("no")
+    with pytest.raises(BackupError):
+        await _call(hass, series="daily", keep=1)
+    assert manager.deleted == []
+    manager.fail = None
+
+    # the one before and the new one stay
+    answer = await _call(hass, series="daily", keep="2")
+    assert sorted(answer["deleted"]) == ["d0", "d1", "d2", "d3"]
+    assert {b for b, _ in manager.deleted} == {"d0", "d1", "d2", "d3"}
+    # an app is missing in the new one: no complete one goes for it
+    manager.unsaved = {"core_mariadb"}
+    with patch.object(addons, "async_installed", AsyncMock(return_value=INSTALLED)):
+        answer = await _call(hass, series="monthly", keep=1)
+    assert (answer["missing_addons"], answer["deleted"]) == (["core_mariadb"], [])
+    for wrong in ({"keep": 0, "series": "x"}, {"series": ""}):
+        with pytest.raises(vol.Invalid):
+            await _call(hass, **wrong)
+
+
+# ----------------------------------------------------------------------
+# a database that is not a file in the configuration folder
+# ----------------------------------------------------------------------
+
+
+async def test_the_database_addon_comes_along(hass: HomeAssistant, manager: _Manager) -> None:
+    """With the MariaDB add-on "with the database" means the add-on."""
+    c = await _setup(hass, manager, database=True, keep=2, addons=["core_mosquitto", "gone"])
+    c.store.data.integrity = {"result": safety.RESULT_CORRUPT, "at": 0}
+    manager.add("s0", 4)
+    manager.add("with", 8, database_included=True, addons=_addons("core_mariadb"))
+    manager.add("without", 12, database_included=True)
+    with (
+        patch.object(database, "database_addon", return_value="core_mariadb"),
+        patch.object(database, "in_backup", return_value=True),
+        patch.object(addons, "async_installed", AsyncMock(return_value=INSTALLED)),
+    ):
+        assert c.small_backups.status()["database_addon"] == "core_mariadb"
+        assert await c.small_backups.async_tick(NOW)
+        assert manager.created[-1]["include_addons"] == ["core_mariadb", "core_mosquitto"]
+        # damaged: only the one that really holds the database is kept
+        assert manager.deleted == [("without", [HERE])]
+
+        # the action: left out with include_database off, unless it is named
+        answer = await _call(hass)
+        assert (answer["database"], "core_mariadb" in answer["addons"]) == (True, True)
+        answer = await _call(hass, include_database=False)
+        assert (answer["database"], "core_mariadb" in answer["addons"]) == (False, False)
+        answer = await _call(hass, include_addons=["Grafana"])
+        assert answer["addons"] == ["a0d7b954_grafana", "core_mariadb"]
+        answer = await _call(hass, include_addons=["MariaDB"], include_database=False)
+        assert answer["addons"] == ["core_mariadb"]
+        manager.unsaved = {"core_mariadb"}
+        assert (await _call(hass))["database"] is False
+
+
+async def test_a_database_elsewhere_is_never_claimed(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """A server of its own: no backup of Home Assistant holds the history."""
+    c = await _setup(hass, manager, database=True)
+    with patch.object(database, "in_backup", return_value=False):
+        status = c.small_backups.status()
+        assert (status["database"], status["database_possible"]) == (False, False)
+        assert await c.small_backups.async_tick(NOW)
+        assert manager.created[-1]["include_database"] is False
+        assert (await _call(hass))["database"] is False
+
+
+# ----------------------------------------------------------------------
+# apps, and failures in a row
+# ----------------------------------------------------------------------
+
+
+async def test_an_app_that_was_not_saved(hass: HomeAssistant, manager: _Manager) -> None:
+    """Home Assistant goes on without it: said, and the complete older ones stay."""
+    c = await _setup(hass, manager, keep=2, addons=["core_mosquitto"])
+    for i in range(3):
+        manager.add(f"s{i}", 4 * i + 4)
+    manager.unsaved = {"core_mosquitto"}
+    with patch.object(addons, "async_installed", AsyncMock(return_value=INSTALLED)):
+        assert await c.small_backups.async_tick(NOW)
+    stored = c.store.data.small_backups
+    assert (stored["error"], stored["detail"]) == ("apps", "core_mosquitto")
+    assert manager.deleted == []
+
+
+async def test_several_failures_are_a_problem(hass: HomeAssistant, manager: _Manager) -> None:
+    """Not the first one; the problem sensor and the notifications name it, a success ends it."""
+    c = await _setup(hass, manager)
+    manager.fail = RuntimeError("no")
+    for expected in (False, False, True):
+        assert not await c.small_backups.async_tick(NOW)
+        assert ("small_backups" in c.problems(10, 10**12, None)) is expected
+    c.data = {**c.data, "problems": ["small_backups"]}
+    assert c.notifier.current() == {"small_backups": {}}
+    title, message = await c.notifier._texts("small_backups", {})
+    assert "small backups fail" in title
+    assert "Nothing was deleted" in message
+    c.store.data.small_backups["on"] = False
+    assert c.problems(10, 10**12, None) == []
+    c.store.data.small_backups["on"] = True
+    manager.fail = None
+    assert await c.small_backups.async_tick(NOW)
+    assert c.problems(10, 10**12, None) == []
 
 
 # ----------------------------------------------------------------------

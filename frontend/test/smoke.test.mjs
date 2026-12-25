@@ -660,11 +660,11 @@ describe("backups that may be the only copy", () => {
       await page.waitForTimeout(100);
       const off = await panel.locator("section.emergency ol.emergency-steps > li").first().textContent();
       assert.doesNotMatch(off, /local backup copies (that|outside)/);
-      assert.match(off, /Local backup copies stay: the backup rotation is off/);
+      assert.match(off, /Local backup copies stay: thinning is off/);
       // and the backup page: copies with no other location may go, they do not "stay"
       await tab(page, panel, "backups");
       const space = await panel.locator("section, .card", { hasText: "Only local, without an off-device copy" }).first().textContent();
-      assert.match(space, /the rotation may delete them/);
+      assert.match(space, /the thinning may delete them/);
       assert.doesNotMatch(space, /They stay while/);
       // with the rotation off nothing deletes them: the page says so, as the option card does
       await page.evaluate(() => {
@@ -673,7 +673,7 @@ describe("backups that may be the only copy", () => {
       });
       await page.waitForTimeout(100);
       const off2 = await panel.locator("section, .card", { hasText: "Only local, without an off-device copy" }).first().textContent();
-      assert.match(off2, /The rotation is off: they stay until you delete them/);
+      assert.match(off2, /Thinning is off: they stay until you delete them/);
       assert.doesNotMatch(off2, /may delete them/);
       assert.deepEqual(errors, []);
     } finally {
@@ -2583,7 +2583,7 @@ describe("2.0: Backups", () => {
       const card = panel.locator(".plan-small");
       const dialog = panel.locator(".dialog");
       await card.locator("button", { hasText: "Switch on" }).click();
-      assert.match(await dialog.textContent(), /back about 2 days[\s\S]*shows after the first[\s\S]*deleted without asking/);
+      assert.match(await dialog.textContent(), /back about 2 days[\s\S]*shows after the first[\s\S]*deleted for good, without asking/);
       await dialog.locator("select").first().selectOption("2");
       assert.match(await dialog.textContent(), /back about 24 hours/);
       if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-1.png` });
@@ -2595,7 +2595,7 @@ describe("2.0: Backups", () => {
       await dialog.locator("button.primary").click();
       await panel.locator(".toast", { hasText: /Small backup done: 23\.8 MB/ }).waitFor();
       assert.deepEqual(await sent(), [
-        { type: "storage_manager/small_backups_set", on: true, every: 2, keep: 12, database: false, agents: ["hassio.local"] },
+        { type: "storage_manager/small_backups_set", on: true, every: 2, keep: 12, database: false, agents: ["hassio.local"], addons: [] },
         { type: "storage_manager/small_backups_run" },
       ]);
       assert.match(await card.textContent(), /A small one every 2 hours[\s\S]*without history[\s\S]*the last 12[\s\S]*Last on/);
@@ -2606,6 +2606,22 @@ describe("2.0: Backups", () => {
       await dialog.locator("button", { hasText: "Make one now" }).click();
       await card.locator(".warn-text", { hasText: "Failed: disk on fire" }).waitFor();
       if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}-2.png` });
+
+      // fewer than there are: how many go
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const small = Array.from({ length: 12 }, (_, i) => ({ ...host._backups.plan[0], backup_id: `s${i}`, reason: "small" }));
+        host._backups = { ...host._backups, plan: [...small, ...host._backups.plan] };
+      });
+      await card.locator("button", { hasText: "Change" }).click();
+      await dialog.locator("select").nth(1).selectOption("4");
+      assert.match(await dialog.textContent(), /After the next one, 9 of the existing ones are deleted[\s\S]*deleted for good, without asking/);
+      await page.keyboard.press("Escape");
+      // one location only: nothing to choose
+      await page.evaluate(() => { const h = document.querySelector("storage-manager-panel"); h._small = { ...h._small, places: h._small.places.slice(0, 1) }; });
+      await card.locator("button", { hasText: "Change" }).click();
+      assert.equal(await dialog.locator("fieldset").count(), 0);
+      await page.keyboard.press("Escape");
 
       // the size of one is known now
       await card.locator("button", { hasText: "Change" }).click();
@@ -2633,6 +2649,59 @@ describe("2.0: Backups", () => {
     }
   });
 
+  test("small backups with apps, and a database that is an app or stored elsewhere", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const setup = (small, daily) => page.evaluate(({ small, daily }) => {
+        const host = document.querySelector("storage-manager-panel");
+        const items = [["core_mariadb", "MariaDB"], ["core_mosquitto", "Mosquitto broker"], ["x_grafana", "Grafana"]].map(([slug, name]) => ({ slug, name, total: 1 }));
+        window.__fixtures.overview.data.addons = { ...host._overview.data.addons, items, leftovers: [] };
+        host._overview = { ...host._overview, data: { ...host._overview.data, addons: window.__fixtures.overview.data.addons } };
+        window.__small = { ...host._small, ...small };
+        window.__backup = {
+          agents: [{ agent_id: "hassio.local", name: "local" }],
+          config: { automatic_backups_configured: true, schedule: { recurrence: "daily" }, retention: { copies: 7, days: null }, agents: {},
+            create_backup: { agent_ids: ["hassio.local"], include_database: true, include_all_addons: false, include_addons: null, ...daily } },
+        };
+        return Promise.all([host._loadSmall(), host._loadRetention()]);
+      }, { small, daily });
+      await tab(page, panel, "backups");
+      await setup({ database_addon: "core_mariadb" }, {});
+      const plan = panel.locator(".bk-plan");
+      const row = panel.locator(".plan-small");
+      const dialog = panel.locator(".dialog");
+      // the history is in an app that the daily backup leaves out
+      assert.match(await plan.textContent(), /Everything except the history: 7 days[\s\S]*without the database/);
+      await setup({}, { include_addons: ["core_mariadb"] });
+      assert.match(await plan.textContent(), /Everything: 7 days/);
+      await setup({}, { include_all_addons: true });
+      assert.match(await plan.textContent(), /Everything: 7 days/);
+
+      await row.locator("button").click();
+      await dialog.locator("summary").click();
+      const names = await dialog.locator(".small-apps label").allInnerTexts();
+      assert.deepEqual(names.map((n) => n.trim()), ["Grafana", "Mosquitto broker"], "the database has a choice of its own");
+      await dialog.locator("label", { hasText: "Mosquitto" }).click();
+      assert.match(await dialog.locator("summary").textContent(), /1 chosen/);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-1.png` });
+      await dialog.locator("button.primary").click();
+      await row.locator("text=Configuration. Apps: Mosquitto broker.").waitFor();
+      assert.deepEqual(await page.evaluate(() => window.__calls.find((c) => c.type.endsWith("small_backups_set")).addons), ["core_mosquitto"]);
+
+      await setup({ error: "apps", detail: "core_mosquitto" }, {});
+      assert.match(await row.locator(".warn-text").textContent(), /without: Mosquitto broker\. So no older backups were deleted/);
+
+      await setup({ error: null, database_possible: false, database_addon: null }, { include_all_addons: true });
+      assert.match(await plan.textContent(), /Everything except the history[\s\S]*stored outside Home Assistant/);
+      await row.locator("button").click();
+      assert.match(await dialog.textContent(), /No backup here holds it/);
+      assert.equal(await dialog.locator(".setup-daily").count(), 0, "nothing is offered that does not work");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("the daily backup in the plan: how far back, and its own number per location", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
@@ -2648,6 +2717,7 @@ describe("2.0: Backups", () => {
             create_backup: { agent_ids: used, include_database: true, password: "SECRET-KEY" },
             retention: { copies: 7, days: null }, agents: { "webdav.01ABC": { protected: true, retention: null } }, ...change,
           },
+          list: Array.from({ length: 12 }, (_, i) => ({ date: new Date(Date.now() - i * 864e5).toISOString(), with_automatic_settings: i !== 5, agents: i === 6 ? { "hassio.local": {} } : { "webdav.01ABC": {}, "hassio.local": {} } })),
         };
         return document.querySelector("storage-manager-panel")._loadRetention();
       }, { used, change });
@@ -2679,9 +2749,14 @@ describe("2.0: Backups", () => {
       await load(["hassio.local", "webdav.01ABC"]);
       assert.match(await daily.textContent(), /Local: the last 7 · Webdav \(cloud\.example\): the last 7/);
       await change("cloud.example");
-      assert.match(await dialog.textContent(), /Like the others: the last 7[\s\S]*deletes automatic backups beyond that, without asking/);
+      assert.match(await dialog.textContent(), /Like the others: the last 7[\s\S]*deletes automatic backups beyond that for good, without asking/);
       await dialog.locator("label", { hasText: "A number of its own" }).click();
       const number = dialog.locator("input[type=number]");
+      // how many go: only automatic ones at this location count
+      await number.fill("3");
+      await dialog.locator("text=After the next backup, 8 go at this location").waitFor();
+      await number.fill("10");
+      await dialog.locator("text=After the next backup, 1 goes at this location").waitFor();
       for (const [value, off] of [["0", true], ["", true], ["2.5", true], ["14", false]]) {
         await number.fill(value);
         assert.equal(await dialog.locator("button.primary").isDisabled(), off, `"${value}"`);
@@ -2743,6 +2818,7 @@ describe("2.0: Backups", () => {
       await dialog.locator("text=7 local copies").waitFor();
       assert.match(await dialog.textContent(), /Backup 5[\s\S]*and 2 more/);
       assert.doesNotMatch(await dialog.textContent(), /nowhere else/);
+      assert.match(await dialog.textContent(), /gone for good; there is no Undo/);
       await dialog.locator("input[type=checkbox]").uncheck();
       await dialog.locator("text=2 of them are stored nowhere else").waitFor();
       if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-1.png` });
@@ -2754,6 +2830,19 @@ describe("2.0: Backups", () => {
       await dialog.locator("button", { hasText: "Switch off" }).click();
       await row.locator("text=Off: local copies stay").waitFor();
       assert.deepEqual(await sent(), [{ on: true, keep_daily: 2, keep_weekly: 4, keep_monthly: 6, require_offsite: true }, { on: false }]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("what went on its own is in the activity", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const label = (entry) => page.evaluate((e) => document.querySelector("storage-manager-panel")._historyLabel(e), entry);
+      assert.equal(await label({ action: "small_backups", details: { count: 3 } }), "Old small backups deleted: 3");
+      assert.equal(await label({ action: "backup_series", details: { count: 1, series: "daily" } }), "Old backups of the series “daily” deleted: 1");
+      assert.ok(await panel.isVisible());
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -3293,7 +3382,7 @@ describe("2.0: backups on a timeline", () => {
       const svgEl = panel.locator(".bk-timeline svg");
       await svgEl.waitFor();
       // the rotation is off in these options: the plan shows what it would do
-      assert.match(await svgEl.getAttribute("aria-label"), /Backups: 19\. The rotation is off: all stay\. With it, going locally: 3\./);
+      assert.match(await svgEl.getAttribute("aria-label"), /Backups: 19\. Thinning is off: all stay\. With it, going locally: 3\./);
       assert.match(await svgEl.locator("text.lane").nth(1).textContent(), /^would go$/);
       assert.match(await panel.locator("ul.bk-legend").textContent(), /would go locally/);
       assert.equal(await svgEl.locator("circle.dot").count(), 19);

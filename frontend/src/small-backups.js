@@ -5,7 +5,7 @@ import { bytes } from "./format.js";
 
 const EVERY = [1, 2, 3, 4, 6, 8, 12];
 const KEEP = [4, 8, 12, 16, 24, 48];
-const REASONS = new Set(["busy", "failed", "location", "no_location", "no_space", "not_verified", "unavailable"]);
+const REASONS = new Set(["apps", "busy", "failed", "location", "no_location", "no_space", "not_verified", "unavailable"]);
 
 export const SmallBackups = (Base) =>
   class extends Base {
@@ -20,14 +20,23 @@ export const SmallBackups = (Base) =>
     /** Why the last one was not made, in the panel's language. */
     _smallReason(reason, detail) {
       return this.t(`small_err_${REASONS.has(reason) ? reason : "failed"}`, {
-        detail: reason === "location" ? (detail || "").split(", ").map((a) => this._agentName(a)).join(", ") : detail || "–",
+        detail: reason === "apps" ? this._appNames((detail || "").split(", ")) : reason === "location" ? (detail || "").split(", ").map((a) => this._agentName(a)).join(", ") : detail || "–",
       });
+    }
+
+    /** Names of apps by their slug, as the overview knows them. */
+    _appNames(slugs) {
+      const items = this._overview?.data?.addons?.items || [];
+      return slugs.map((slug) => items.find((a) => a.slug === slug)?.name || slug).join(", ");
     }
 
     _editSmall() {
       const t = this.t;
       const s = this._small;
-      this._smallDraft = { every: s.every, keep: s.keep, database: s.database, agents: [...s.agents] };
+      this._smallDraft = { every: s.every, keep: s.keep, database: s.database, agents: [...s.agents], addons: [...(s.addons || [])] };
+      // the database add-on has a choice of its own
+      const apps = (this._overview?.data?.addons?.items || []).filter((a) => a.slug !== s.database_addon).sort((a, b) => a.name.localeCompare(b.name));
+      const there = s.on ? (this._backups?.plan || []).filter((b) => b.reason === "small").length : 0;
       const set = (change) => {
         this._smallDraft = { ...this._smallDraft, ...change };
         this._dialog = { ...this._dialog, disabled: !this._smallDraft.agents.length };
@@ -41,21 +50,35 @@ export const SmallBackups = (Base) =>
         body: () => {
           const d = this._smallDraft;
           const hours = d.every * d.keep;
-          const known = s.size && d.database === s.database;
+          // the new one takes a place: of those here, what is beyond the number goes
+          const goes = Math.max(0, there + 1 - d.keep);
+          const known = s.size && d.database === s.database && d.addons.length === (s.addons || []).length && d.addons.every((a) => s.addons.includes(a));
           return html`<p>${t("small_dialog")}</p>
             ${select("every", EVERY, t("small_every"))}
             ${select("keep", KEEP, t("small_keep"))}
             <p class="small" aria-live="polite">${hours < 48 ? t("small_reach_hours", { n: hours }) : t("small_reach_days", { n: Math.round(hours / 24) })}
               ${known ? t("small_total", { bytes: bytes(s.size * d.keep, this.lang) }) : t("small_total_unknown")}</p>
-            <label class="setup-daily"><input type="checkbox" .checked=${d.database} @change=${(e) => set({ database: e.target.checked })} />
-              <span>${t("small_database")}</span></label>
-            <fieldset class="move-pick">
+            ${s.database_possible === false
+              ? html`<p class="muted small">${t("plan_db_elsewhere")}</p>`
+              : html`<label class="setup-daily"><input type="checkbox" .checked=${d.database} @change=${(e) => set({ database: e.target.checked })} />
+                  <span>${t("small_database")}</span></label>`}
+            ${apps.length
+              ? html`<details class="small-apps" ?open=${s.addons?.length > 0}><summary>${t("small_apps", { n: d.addons.length })}</summary>
+                  <p class="muted small">${t("small_apps_text")}</p>
+                  <fieldset class="move-pick"><legend class="sr-only">${t("small_apps", { n: d.addons.length })}</legend>
+                    ${apps.map((a) => html`<label>
+                      <input type="checkbox" .checked=${d.addons.includes(a.slug)}
+                        @change=${(e) => set({ addons: e.target.checked ? [...this._smallDraft.addons, a.slug] : this._smallDraft.addons.filter((x) => x !== a.slug) })} />
+                      <span>${a.name}</span></label>`)}</fieldset></details>`
+              : nothing}
+            ${s.places.length < 2 && d.agents.length ? nothing : html`<fieldset class="move-pick">
               <legend class="small">${t("small_where")}</legend>
               ${s.places.map((p) => html`<label>
                 <input type="checkbox" .checked=${d.agents.includes(p.id)}
                   @change=${(e) => set({ agents: e.target.checked ? [...this._smallDraft.agents, p.id] : this._smallDraft.agents.filter((a) => a !== p.id) })} />
                 <span>${this._setupAgentName(p)}</span></label>`)}
-            </fieldset>
+            </fieldset>`}
+            ${goes ? html`<p class="small"><b>${t("small_goes", { n: goes })}</b></p>` : nothing}
             <p class="muted small">${t("small_consent")}</p>
             ${s.on
               ? html`<div class="dialog-links">

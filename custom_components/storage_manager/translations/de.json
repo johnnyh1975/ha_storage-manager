@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Warnen unter freiem Speicher",
           "forecast_warning_days": "Warnen, wenn voll in weniger als",
-          "backup_rotation": "Lokale Backups rotieren",
+          "backup_rotation": "Lokale Kopien ausdünnen",
           "keep_daily": "Tägliche behalten",
           "keep_weekly": "Wöchentliche behalten",
           "keep_monthly": "Monatliche behalten",
@@ -46,7 +46,7 @@
           "extra_folders": "Absolute Pfade von Ordnern, die der Ordner-Explorer zusätzlich durchsuchen darf, zum Beispiel ein eingebundenes Laufwerk. Nur lesend: Darin wird nichts geändert oder gelöscht. Systemordner wie /proc sind nicht erlaubt.",
           "notify_services": "Handys (die Home-Assistant-App) oder andere Benachrichtigungsdienste. Leer: keine Benachrichtigungen; Reparaturhinweise und Problem-Sensor bleiben. Jedes Problem wird einmal gemeldet, wenn es beginnt, erneut erst, nachdem es einen Tag lang weg war, und nicht noch einmal nach einem Neustart.",
           "notify_disk": "Freier Platz unter der Warnschwelle oder voll innerhalb der oben eingestellten Tage.",
-          "notify_backups": "Das letzte automatische Backup ist fehlgeschlagen, oder es gibt kein Backup mit der Datenbank.",
+          "notify_backups": "Das letzte automatische Backup ist fehlgeschlagen, oder es gibt kein Backup mit der Datenbank. Oder die kleinen Backups scheitern mehrmals hintereinander.",
           "notify_database": "Die Integritätsprüfung der Datenbank hat Schäden gefunden.",
           "notify_test": "Sendet beim Speichern eine Nachricht an die oben gewählten Dienste; nimmt keiner sie an, werden die Optionen nicht gespeichert."
         }
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Jede Nacht ausdünnen",
-            "description": "Seit Version 2.0 läuft die Rotation lokaler Backups auch jede Nacht, nicht nur bei einer Bereinigung. Deine Rotation war schon eingeschaltet, darum wartet das nächtliche Ausdünnen auf dein Ja.\n\nEs würde jetzt {count} lokale Kopien löschen: jedes lokale Backup außerhalb des täglichen, wöchentlichen und monatlichen Plans, auch die von Hand erstellten (mit „Nur löschen, wenn extern vorhanden“ nur die, die auch außerhalb dieses Geräts liegen). Sieh dir vorher den Zeitstrahl unter Backups in [Storage Manager]({panel}) an.\n\nBestätige, um jede Nacht auszudünnen. Bis dahin dünnt die Rotation nur beim Aufräumen aus, wie in 1.x; schaltest du die Rotation in den Optionen aus, auch dort nicht mehr."
+            "description": "Seit Version 2.0 werden lokale Backups auch jede Nacht ausgedünnt, nicht nur beim Aufräumen. Das Ausdünnen war schon eingeschaltet, darum wartet der nächtliche Lauf auf dein Ja.\n\nEs würde jetzt {count} lokale Kopien löschen: jedes lokale Backup außerhalb des täglichen, wöchentlichen und monatlichen Plans, auch die von Hand erstellten (mit „Nur löschen, wenn extern vorhanden“ nur die, die auch außerhalb dieses Geräts liegen). Sieh dir vorher den Zeitstrahl unter Backups in [Storage Manager]({panel}) an.\n\nBestätige, um jede Nacht auszudünnen. Bis dahin wird nur beim Aufräumen ausgedünnt, wie in 1.x; schaltest du das Ausdünnen aus, auch dort nicht mehr."
           }
         },
         "abort": {
@@ -327,12 +327,21 @@
     },
     "backup_no_supervisor": {
       "message": "Apps und Ordner lassen sich nur mit Home Assistant OS und Supervised auswählen."
+    },
+    "backup_no_series": {
+      "message": "Gib den Backups bei series einen Namen, damit keep nur diese zählt und löscht."
+    },
+    "notify_small_backups_title": {
+      "message": "Storage Manager: Kleine Backups scheitern"
+    },
+    "notify_small_backups": {
+      "message": "Die kleinen Backups zwischendurch sind mehrmals hintereinander gescheitert. Gelöscht wurde nichts. Den Grund siehst du unter Storage Manager → Backups."
     }
   },
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Lokale Backups (Rotation)",
+        "backups": "Lokale Backups (Ausdünnen)",
         "files": "Caches und alte Logs",
         "orphans": "Verlauf gelöschter Entitäten",
         "statistics": "Statistiken gelöschter Entitäten",
@@ -408,7 +417,7 @@
     },
     "create_backup": {
       "name": "Backup erstellen",
-      "description": "Erstellt ein Backup von allem außer dem, was du ausschließt, an einem oder mehreren Orten, auch in der Cloud. Nutzt den Schlüssel der automatischen Backups von Home Assistant, wenn es einen gibt. Löscht nichts.",
+      "description": "Erstellt ein Backup von allem außer dem, was du ausschließt, an einem oder mehreren Orten, auch in der Cloud. Nutzt den Schlüssel der automatischen Backups von Home Assistant, wenn es einen gibt. Löscht nichts, außer du gibst eine Anzahl an.",
       "fields": {
         "name": {
           "name": "Name",
@@ -437,6 +446,14 @@
         "include_folders": {
           "name": "Nur diese Ordner",
           "description": "Nur diese Ordner statt aller. Apps dann nur, wenn sie oben gewählt sind."
+        },
+        "series": {
+          "name": "Reihe",
+          "description": "Ein Name für die Backups, die zusammengehören, zum Beispiel täglich. Nötig für die Anzahl."
+        },
+        "keep": {
+          "name": "Behalten",
+          "description": "Wie viele Backups dieser Reihe je Ort bleiben. Ältere der Reihe werden endgültig gelöscht, nachdem dieses dort liegt. Ohne Zahl wird nichts gelöscht."
         }
       }
     }

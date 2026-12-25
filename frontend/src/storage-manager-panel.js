@@ -112,6 +112,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     _small: { state: true },
     _retention: { state: true },
     _retentionPick: { state: true },
+    _retentionList: { state: true },
     _thinDraft: { state: true },
     _thinShown: { state: true },
     _smallDraft: { state: true },
@@ -1393,6 +1394,8 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
   /** The history line: what happened, with the entity where it says which. */
   _historyLabel(h) {
     const t = this.t;
+    if (h.action === "small_backups" || h.action === "backup_series")
+      return t(`action_${h.action}`, { n: h.details?.count ?? 0, series: h.details?.series || "" });
     if (h.action === "lean_template" && typeof h.details?.set_up === "boolean") {
       const id = h.details.entity_id;
       const name = this.hass.states[id]?.attributes?.friendly_name || id;

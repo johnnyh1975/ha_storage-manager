@@ -27,7 +27,7 @@ class StorageProblem(StorageEntity, BinarySensorEntity):
     """On while something needs a look: for automations that notify.
 
     The reasons (attribute ``problems``): low_space, backups,
-    database_damaged. Storage Manager never deletes from an automation; the
+    database_damaged, small_backups. Storage Manager never deletes from an automation; the
     sensor only says that the panel or a repair issue has something to do.
     """
 

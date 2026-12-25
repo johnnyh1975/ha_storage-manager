@@ -75,6 +75,17 @@ create_backup:
       selector:
         text:
           multiple: true
+    series:
+      example: daily
+      selector:
+        text:
+    keep:
+      example: 7
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
     include_addons:
       advanced: true
       example: '["Mosquitto broker"]'

@@ -60,6 +60,8 @@ BACKUP_SCHEMA = vol.Schema(
         vol.Optional("exclude_folders"): _FOLDERS,
         vol.Optional("include_database", default=True): cv.boolean,
         vol.Optional("locations"): _NAMES,
+        vol.Optional("series"): vol.All(cv.string, vol.Length(min=1, max=100)),
+        vol.Optional("keep"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
     }
 )
 
@@ -147,8 +149,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
 
     async def _create_backup(call: ServiceCall) -> ServiceResponse:
-        _coordinator(hass)  # not after Storage Manager was unloaded
-        return await async_create_from_action(hass, dict(call.data))
+        return await async_create_from_action(_coordinator(hass), dict(call.data))
 
     async_register_admin_service(
         hass,

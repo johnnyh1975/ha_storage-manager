@@ -123,9 +123,11 @@ def _small_backups(value: Any) -> dict[str, Any]:
         number = stored.get(key)
         if isinstance(number, int) and not isinstance(number, bool) and number in allowed:
             kept[key] = number
-    kept["agents"] = [a for a in _sequence(stored.get("agents")) if isinstance(a, str)]
-    size = stored.get("size")
-    kept["size"] = size if isinstance(size, int) and not isinstance(size, bool) else 0
+    for key in ("agents", "addons"):
+        kept[key] = [a for a in _sequence(stored.get(key)) if isinstance(a, str)]
+    for key in ("size", "failures"):
+        count = stored.get(key)
+        kept[key] = count if isinstance(count, int) and not isinstance(count, bool) else 0
     for key in ("last", "error", "detail", "failed_at"):
         if isinstance(stored.get(key), str):
             kept[key] = stored[key]
@@ -629,6 +631,27 @@ class ManagerStore:
                 seen.add(undo_id)
         out.sort(key=lambda e: str(e.get("time") or ""), reverse=True)
         return out
+
+    def log_daily(self, action: str, freed: int, count: int, **details: Any) -> None:
+        """Record something that repeats on its own: one entry a day, counted up.
+
+        Otherwise a dozen small deletions a day would push everything else
+        out of the activity.
+        """
+        today = dt_util.now().date()
+        for index in range(len(self.data.history) - 1, -1, -1):
+            entry = self.data.history[index]
+            when = dt_util.parse_datetime(str(entry.get("time") or ""))
+            if when is None or dt_util.as_local(when).date() != today:
+                break
+            known = entry.get("details") or {}
+            if entry.get("action") == action and all(known.get(k) == v for k, v in details.items()):
+                del self.data.history[index]
+                self.data.freed_total -= int(entry.get("freed_bytes") or 0)
+                freed += int(entry.get("freed_bytes") or 0)
+                count += int(known.get("count") or 0)
+                break
+        self.log(action, freed, {"count": count, "automatic": True, **details})
 
     def log(
         self,

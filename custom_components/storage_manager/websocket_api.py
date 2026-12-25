@@ -864,6 +864,7 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Optional("keep"): vol.All(int, vol.Range(min=SMALL_KEEP_MIN, max=SMALL_KEEP_MAX)),
             vol.Optional("database"): bool,
             vol.Optional("agents"): [str],
+            vol.Optional("addons"): [str],
         },
         _small_backups_set,
     )

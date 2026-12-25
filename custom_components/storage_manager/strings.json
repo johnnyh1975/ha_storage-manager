@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Warn below free space",
           "forecast_warning_days": "Warn when full within",
-          "backup_rotation": "Rotate local backups",
+          "backup_rotation": "Thin out local copies",
           "keep_daily": "Keep daily",
           "keep_weekly": "Keep weekly",
           "keep_monthly": "Keep monthly",
@@ -46,7 +46,7 @@
           "extra_folders": "Absolute paths of folders the folder explorer may also scan, for example a mounted drive. Read-only: nothing in them is changed or deleted. System folders such as /proc are not allowed.",
           "notify_services": "Phones (the Home Assistant app) or other notify services. Empty: no notifications; the repair issues and the problem sensor stay. Each problem is announced once when it starts, again only after it was gone for a day, and not again after a restart.",
           "notify_disk": "Free space below the warning threshold, or full within the days set above.",
-          "notify_backups": "The last automatic backup failed, or there is no backup with the database.",
+          "notify_backups": "The last automatic backup failed, or there is no backup with the database. Or the small backups fail several times in a row.",
           "notify_database": "The integrity check of the database found damage.",
           "notify_test": "Sends one message to the services chosen above when you save; the options are not saved if none of them takes it."
         }
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Thin out every night",
-            "description": "Since version 2.0 the rotation of local backups also runs every night, not only in a cleanup. Your rotation was already on, so the nightly thinning waits for your yes.\n\nIt would delete {count} local copies now: every local backup outside the daily, weekly and monthly schedule, also the ones you made by hand (with *Only delete if stored elsewhere* on, only those also kept off this device). Look at the timeline under Backups in [Storage Manager]({panel}) first.\n\nConfirm to thin out every night. Until you do, the rotation thins out only when a cleanup runs, as in 1.x; switching the rotation off in the options stops it in a cleanup too."
+            "description": "Since version 2.0 local backups are also thinned out every night, not only in a cleanup. The thinning was already on, so the nightly run waits for your yes.\n\nIt would delete {count} local copies now: every local backup outside the daily, weekly and monthly schedule, also the ones you made by hand (with *Only delete if stored elsewhere* on, only those also kept off this device). Look at the timeline under Backups in [Storage Manager]({panel}) first.\n\nConfirm to thin out every night. Until you do, it thins out only when a cleanup runs, as in 1.x; switching it off stops it in a cleanup too."
           }
         },
         "abort": {
@@ -327,12 +327,21 @@
     },
     "backup_no_supervisor": {
       "message": "Apps and folders can be chosen only on Home Assistant OS and Supervised."
+    },
+    "backup_no_series": {
+      "message": "Give the backups a name in series, so that keep counts and deletes only those."
+    },
+    "notify_small_backups_title": {
+      "message": "Storage Manager: small backups fail"
+    },
+    "notify_small_backups": {
+      "message": "The small backups in between failed several times in a row. Nothing was deleted. Open Storage Manager → Backups to see the reason."
     }
   },
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Local backups (rotation)",
+        "backups": "Local backups (thinning)",
         "files": "Caches and old logs",
         "orphans": "History of deleted entities",
         "statistics": "Statistics of deleted entities",
@@ -408,7 +417,7 @@
     },
     "create_backup": {
       "name": "Create a backup",
-      "description": "Create a backup of everything, minus what you exclude, at one or more locations, also in the cloud. Uses the encryption key of Home Assistant's automatic backups when there is one. Deletes nothing.",
+      "description": "Create a backup of everything, minus what you exclude, at one or more locations, also in the cloud. Uses the encryption key of Home Assistant's automatic backups when there is one. Deletes nothing unless you give a number to keep.",
       "fields": {
         "name": {
           "name": "Name",
@@ -437,6 +446,14 @@
         "include_folders": {
           "name": "Only these folders",
           "description": "Take only these folders instead of all. Apps then only when chosen above."
+        },
+        "series": {
+          "name": "Series",
+          "description": "A name for the backups that belong together, such as daily. Needed for the number to keep."
+        },
+        "keep": {
+          "name": "Keep",
+          "description": "How many backups of this series stay at each location. Older ones of the series are deleted for good after this one is stored there. Without a number nothing is deleted."
         }
       }
     }

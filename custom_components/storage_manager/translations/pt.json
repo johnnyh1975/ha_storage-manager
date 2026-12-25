@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Avisar abaixo deste espaço livre",
           "forecast_warning_days": "Avisar se ficar cheio dentro de",
-          "backup_rotation": "Rodar as cópias locais",
+          "backup_rotation": "Reduzir as cópias locais",
           "keep_daily": "Manter diárias",
           "keep_weekly": "Manter semanais",
           "keep_monthly": "Manter mensais",
@@ -46,7 +46,7 @@
           "extra_folders": "Caminhos absolutos de pastas que o explorador também pode analisar, por exemplo um disco montado. Só leitura: nada nelas é alterado ou eliminado. Pastas de sistema como /proc não são permitidas.",
           "notify_services": "Telemóveis (a app do Home Assistant) ou outros serviços de notificação. Vazio: sem notificações; os avisos de reparação e o sensor de problemas mantêm-se. Cada problema é avisado uma vez quando começa, de novo só depois de ter desaparecido durante um dia, e não outra vez após um reinício.",
           "notify_disk": "Espaço livre abaixo do limite de aviso, ou cheio dentro dos dias definidos acima.",
-          "notify_backups": "A última cópia automática falhou, ou não há nenhuma cópia com a base de dados.",
+          "notify_backups": "A última cópia automática falhou, ou não há nenhuma cópia com a base de dados. Ou as cópias pequenas falham várias vezes seguidas.",
           "notify_database": "A verificação de integridade da base de dados encontrou danos.",
           "notify_test": "Ao guardar envia uma mensagem aos serviços escolhidos acima; se nenhum a aceitar, as opções não são guardadas."
         }
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Reduzir todas as noites",
-            "description": "Desde a versão 2.0, a rotação das cópias locais também corre todas as noites, não só numa limpeza. A sua rotação já estava ligada, por isso a redução noturna aguarda a sua confirmação.\n\nAgora eliminaria {count} cópias locais: cada cópia local fora do plano diário, semanal e mensal, também as feitas à mão (com «Só eliminar se guardada noutro local», só as que também existem fora deste dispositivo). Veja primeiro a linha temporal em Cópias de segurança no [Storage Manager]({panel}).\n\nConfirme para reduzir todas as noites. Até lá, a rotação só reduz quando corre uma limpeza, como no 1.x; desligá-la nas opções para-a também aí."
+            "description": "Desde a versão 2.0, as cópias locais também são reduzidas todas as noites, não só numa limpeza. A redução já estava ligada, por isso a noturna aguarda a sua confirmação.\n\nAgora eliminaria {count} cópias locais: cada cópia local fora do plano diário, semanal e mensal, também as feitas à mão (com «Só eliminar se guardada noutro local», só as que também existem fora deste dispositivo). Veja primeiro a linha temporal em Cópias de segurança no [Storage Manager]({panel}).\n\nConfirme para reduzir todas as noites. Até lá, só são reduzidas quando corre uma limpeza, como no 1.x; desligar a redução para-a também aí."
           }
         },
         "abort": {
@@ -327,12 +327,21 @@
     },
     "backup_no_supervisor": {
       "message": "As aplicações e pastas só podem ser escolhidas no Home Assistant OS e Supervised."
+    },
+    "backup_no_series": {
+      "message": "Dê um nome às cópias em series, para que keep conte e elimine só essas."
+    },
+    "notify_small_backups_title": {
+      "message": "Storage Manager: as cópias pequenas falham"
+    },
+    "notify_small_backups": {
+      "message": "As cópias pequenas falharam várias vezes seguidas. Nada foi eliminado. Abra Storage Manager → Cópias para ver o motivo."
     }
   },
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Cópias locais (rotação)",
+        "backups": "Cópias locais (redução)",
         "files": "Caches e registos antigos",
         "orphans": "Histórico de entidades eliminadas",
         "statistics": "Estatísticas de entidades eliminadas",
@@ -408,7 +417,7 @@
     },
     "create_backup": {
       "name": "Criar uma cópia de segurança",
-      "description": "Cria uma cópia de tudo, menos o que excluir, num ou mais locais, também na nuvem. Usa a chave de encriptação das cópias automáticas do Home Assistant, se existir. Não elimina nada.",
+      "description": "Cria uma cópia de tudo, menos o que excluir, num ou mais locais, também na nuvem. Usa a chave de encriptação das cópias automáticas do Home Assistant, se existir. Não elimina nada, a menos que indique um número a conservar.",
       "fields": {
         "name": {
           "name": "Nome",
@@ -437,6 +446,14 @@
         "include_folders": {
           "name": "Só estas pastas",
           "description": "Só estas pastas em vez de todas. As aplicações só se forem escolhidas acima."
+        },
+        "series": {
+          "name": "Série",
+          "description": "Um nome para as cópias que pertencem juntas, por exemplo diária. Necessário para o número a conservar."
+        },
+        "keep": {
+          "name": "Conservar",
+          "description": "Quantas cópias desta série ficam em cada local. As mais antigas da série são eliminadas definitivamente depois de esta ser guardada lá. Sem número nada é eliminado."
         }
       }
     }

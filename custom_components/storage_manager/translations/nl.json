@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Waarschuwen onder vrije ruimte",
           "forecast_warning_days": "Waarschuwen als vol binnen",
-          "backup_rotation": "Lokale back-ups roteren",
+          "backup_rotation": "Lokale kopieën uitdunnen",
           "keep_daily": "Dagelijkse bewaren",
           "keep_weekly": "Wekelijkse bewaren",
           "keep_monthly": "Maandelijkse bewaren",
@@ -46,7 +46,7 @@
           "extra_folders": "Absolute paden van mappen die de mapverkenner ook mag scannen, bijvoorbeeld een gekoppelde schijf. Alleen-lezen: er wordt niets in gewijzigd of verwijderd. Systeemmappen zoals /proc zijn niet toegestaan.",
           "notify_services": "Telefoons (de Home Assistant-app) of andere meldingsdiensten. Leeg: geen meldingen; de reparaties en de probleemsensor blijven. Elk probleem wordt één keer gemeld als het begint, opnieuw pas nadat het een dag weg was, en niet nog eens na een herstart.",
           "notify_disk": "Vrije ruimte onder de waarschuwingsdrempel, of vol binnen het hierboven ingestelde aantal dagen.",
-          "notify_backups": "De laatste automatische back-up is mislukt, of er is geen back-up met de database.",
+          "notify_backups": "De laatste automatische back-up is mislukt, of er is geen back-up met de database. Of de kleine back-ups mislukken meerdere keren achter elkaar.",
           "notify_database": "De integriteitscontrole van de database heeft schade gevonden.",
           "notify_test": "Stuurt bij het opslaan één bericht naar de hierboven gekozen diensten; neemt geen enkele het aan, dan worden de opties niet opgeslagen."
         }
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Elke nacht uitdunnen",
-            "description": "Sinds versie 2.0 loopt de rotatie van lokale back-ups ook elke nacht, niet alleen bij een opruiming. Je rotatie stond al aan, dus het nachtelijke uitdunnen wacht op je akkoord.\n\nHet zou nu {count} lokale kopieën verwijderen: elke lokale back-up buiten het dagelijkse, wekelijkse en maandelijkse schema, ook de handmatig gemaakte (met „Alleen verwijderen als elders opgeslagen” alleen die ook buiten dit apparaat staan). Bekijk eerst de tijdlijn onder Back-ups in [Storage Manager]({panel}).\n\nBevestig om elke nacht uit te dunnen. Tot dan dunt de rotatie alleen uit bij een opschoning, zoals in 1.x; zet je de rotatie uit in de opties, dan ook daar niet meer."
+            "description": "Sinds versie 2.0 worden lokale back-ups ook elke nacht uitgedund, niet alleen bij een opruiming. Het uitdunnen stond al aan, dus de nachtelijke run wacht op je akkoord.\n\nHet zou nu {count} lokale kopieën verwijderen: elke lokale back-up buiten het dagelijkse, wekelijkse en maandelijkse schema, ook de handmatig gemaakte (met „Alleen verwijderen als elders opgeslagen” alleen die ook buiten dit apparaat staan). Bekijk eerst de tijdlijn onder Back-ups in [Storage Manager]({panel}).\n\nBevestig om elke nacht uit te dunnen. Tot dan wordt alleen bij een opschoning uitgedund, zoals in 1.x; zet je het uitdunnen uit, dan ook daar niet meer."
           }
         },
         "abort": {
@@ -327,12 +327,21 @@
     },
     "backup_no_supervisor": {
       "message": "Apps en mappen zijn alleen te kiezen met Home Assistant OS en Supervised."
+    },
+    "backup_no_series": {
+      "message": "Geef de back-ups een naam bij series, zodat keep alleen die telt en verwijdert."
+    },
+    "notify_small_backups_title": {
+      "message": "Storage Manager: kleine back-ups mislukken"
+    },
+    "notify_small_backups": {
+      "message": "De kleine back-ups zijn meerdere keren achter elkaar mislukt. Er is niets verwijderd. Open Storage Manager → Back-ups voor de reden."
     }
   },
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Lokale back-ups (rotatie)",
+        "backups": "Lokale back-ups (uitdunnen)",
         "files": "Caches en oude logboeken",
         "orphans": "Geschiedenis van verwijderde entiteiten",
         "statistics": "Statistieken van verwijderde entiteiten",
@@ -408,7 +417,7 @@
     },
     "create_backup": {
       "name": "Back-up maken",
-      "description": "Maakt een back-up van alles behalve wat je uitsluit, op een of meer locaties, ook in de cloud. Gebruikt de sleutel van de automatische back-ups van Home Assistant als die er is. Verwijdert niets.",
+      "description": "Maakt een back-up van alles behalve wat je uitsluit, op een of meer locaties, ook in de cloud. Gebruikt de sleutel van de automatische back-ups van Home Assistant als die er is. Verwijdert niets, tenzij u een aantal opgeeft.",
       "fields": {
         "name": {
           "name": "Naam",
@@ -437,6 +446,14 @@
         "include_folders": {
           "name": "Alleen deze mappen",
           "description": "Alleen deze mappen in plaats van alle. Apps dan alleen als ze hierboven gekozen zijn."
+        },
+        "series": {
+          "name": "Reeks",
+          "description": "Een naam voor back-ups die bij elkaar horen, zoals dagelijks. Nodig voor het aantal om te bewaren."
+        },
+        "keep": {
+          "name": "Bewaren",
+          "description": "Hoeveel back-ups van deze reeks per locatie blijven. Oudere van de reeks worden definitief verwijderd nadat deze daar is opgeslagen. Zonder aantal wordt niets verwijderd."
         }
       }
     }

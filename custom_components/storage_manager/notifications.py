@@ -1,7 +1,7 @@
 """Notifications to phones and other notify services when something needs a look.
 
 The disk almost full or full soon, the backup protection red, the database
-damaged: each is announced once when it starts, to the notify services
+damaged, the small backups failing: each is announced once when it starts, to the notify services
 chosen in the options, in Home Assistant's language. It is announced again
 only after it was gone for a day (COOL_DOWN): a value that wavers at a
 threshold does not send a message every update. A problem that could not be
@@ -47,6 +47,7 @@ PROBLEMS: dict[str, str] = {
     "disk_forecast": CONF_NOTIFY_DISK,
     "backups": CONF_NOTIFY_BACKUPS,
     "database_damaged": CONF_NOTIFY_DATABASE,
+    "small_backups": CONF_NOTIFY_BACKUPS,
 }
 # a problem gone for this long is announced again when it comes back
 COOL_DOWN = 24 * 3600
@@ -99,6 +100,8 @@ class Notifier:
             found["backups"] = {}
         if "database_damaged" in problems:
             found["database_damaged"] = {}
+        if "small_backups" in problems:
+            found["small_backups"] = {}
         return found
 
     async def async_check(self) -> list[str]:
