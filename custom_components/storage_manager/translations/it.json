@@ -90,6 +90,9 @@
       },
       "freed_total": {
         "name": "Liberato in totale"
+      },
+      "last_small_backup": {
+        "name": "Ultimo backup piccolo"
       }
     },
     "binary_sensor": {

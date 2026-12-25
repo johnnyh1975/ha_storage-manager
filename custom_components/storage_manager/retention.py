@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -17,10 +17,11 @@ from . import (
 from .const import (
     ALL_TIERS,
     CONF_TARGETED_BACKUP,
-    RETENTION_TIERS,
+    LONG_TIERS,
     TIER_DEFAULT,
     TIER_DROP,
     TIER_EXCLUDED,
+    TIER_KEEPS,
     TIER_STANDARD,
 )
 from .errors import raise_if_busy
@@ -41,6 +42,21 @@ class Retention:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass, store and the shared data come from it."""
         self._c = coordinator
+
+    async def _check_tiers(self, tiers: Iterable[str]) -> None:
+        tiers = set(tiers)
+        if tiers & set(LONG_TIERS) or self._c.keep_longer.by_hand:
+            await self._c.async_refresh_locked()
+        for tier in tiers:
+            self._check_tier(tier)
+
+    def _check_tier(self, tier: str) -> None:
+        if tier not in ALL_TIERS:
+            raise HomeAssistantError(f"Unknown tier {tier}")
+        if LONG_TIERS.get(tier, 0) > self._c.standard_days() and (
+            reason := self._c.keep_longer.unavailable()
+        ):
+            raise HomeAssistantError(f"keep_longer_{reason}")
 
     async def async_apply_recorder_changes(
         self,
@@ -68,9 +84,7 @@ class Retention:
         data = self._c.store.data
         retention = retention or {}
         excluded = excluded or {}
-        for tier in retention.values():
-            if tier not in ALL_TIERS:
-                raise HomeAssistantError(f"Unknown tier {tier}")
+        await self._check_tiers(retention.values())
         if purge_now:
             raise_if_busy(self._c.lock)
         # what the entities had before: undo puts it back, or the next
@@ -174,6 +188,7 @@ class Retention:
         elif tier != TIER_DEFAULT:
             data.retention[entity_id] = tier
         data.group_optout = sorted(optout)
+        self._c.keep_longer.note()
 
     def estimate_purge(self, by_tier: dict[int, list[str]]) -> int:
         """Rough bytes freed when purging entities down to keep_days."""
@@ -271,9 +286,7 @@ class Retention:
         self, *, retention: dict[str, str], excluded: dict[str, bool]
     ) -> dict[str, Any]:
         """What applying a draft deletes right away, and the safety chain before it."""
-        for tier in retention.values():
-            if tier not in ALL_TIERS:
-                raise HomeAssistantError(f"Unknown tier {tier}")
+        await self._check_tiers(retention.values())
         by_tier = await self._shortened(retention, excluded)
         estimate = self._estimate_purge(by_tier)
         entities = sorted({e for ids in by_tier.values() for e in ids})
@@ -360,7 +373,7 @@ class Retention:
                 enforced = {}
             groups: dict[int, list[str]] = {}
             for entity_id, tier in {**enforced, **self._c.store.data.retention}.items():
-                keep = RETENTION_TIERS.get(tier)
+                keep = TIER_KEEPS.get(tier)
                 if keep is None:
                     continue
                 if tier == TIER_DROP and not include_drop:

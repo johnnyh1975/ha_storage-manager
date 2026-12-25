@@ -6,6 +6,7 @@ import { bytes, dateTime } from "./format.js";
 
 const SETTINGS = "/config/backup/settings";
 const NAMES_SHOWN = 5;
+const LOCAL = new Set(["hassio.local", "backup.local"]);
 
 export const BackupPlan = (Base) =>
   class extends Base {
@@ -31,6 +32,34 @@ export const BackupPlan = (Base) =>
       return app ? s.allApps || s.apps.includes(app) : s.database;
     }
 
+    /** What Home Assistant's backup holds, in words; and what is not in it. */
+    _dailyContent() {
+      const t = this.t;
+      const s = this._retention;
+      const { database_addon: database } = this._small || {};
+      const supervised = (this.hass?.config?.components || []).includes("hassio");
+      const apps = (this._overview?.data?.addons?.items || []).filter((a) => a.slug !== database);
+      const without = s.allApps || !supervised ? 0 : apps.filter((a) => !s.apps.includes(a.slug)).length;
+      const history = this._dailyHoldsHistory();
+      const all = supervised && !without && (s.allApps || apps.length > 0);
+      const folders = supervised ? ["media", "share"].filter((f) => !s.folders.includes(f)) : [];
+      return {
+        what: t(history ? (all ? "plan_what_all" : "plan_what_history") : all ? "plan_what_apps" : "plan_what_config"),
+        without,
+        folders: folders.map((f) => t(`plan_folder_${f}`)).join(", "),
+      };
+    }
+
+    /** Whether the thinning deletes copies of a daily backup that no other place keeps for good. */
+    _thinsDaily() {
+      const { rotation_enabled: on, thinning_paused: paused } = this._overview?.data?.backups || {};
+      if (!on || paused) return false;
+      const s = this._retention;
+      const all = s.used.filter((id) => { const r = s.own[id] || s.retention; return !r?.copies && !r?.days; });
+      // without a copy elsewhere the thinning only deletes when the user allowed it
+      return all.every((id) => LOCAL.has(id)) && (this._overview.options.require_offsite === false || s.used.some((id) => !LOCAL.has(id)));
+    }
+
     /** One line per kind of backup: how far back, and how close together. */
     _planReach() {
       const t = this.t;
@@ -41,12 +70,14 @@ export const BackupPlan = (Base) =>
       const s = this._retention;
       const state = this._dailyState();
       if (state === "on") {
+        const { what } = this._dailyContent();
         if (s.recurrence === "daily") {
           // the location that keeps the most decides how far back it goes
           const days = Math.max(...s.used.map((id) => { const r = s.own[id] || s.retention; return r?.copies || r?.days || Infinity; }), 0);
-          const kind = this._dailyHoldsHistory() ? "" : "_nodb";
-          lines.push(days === Infinity ? t(`plan_reach_daily${kind}_all`) : t(`plan_reach_daily${kind}`, { span: t("plan_days", { n: days }) }));
-        } else lines.push(t("plan_reach_custom"));
+          lines.push(days !== Infinity
+            ? t("plan_reach_daily", { what, span: t("plan_days", { n: days }) })
+            : t(this._thinsDaily() ? "plan_reach_daily_thin" : "plan_reach_daily_all", { what }));
+        } else lines.push(t("plan_reach_custom", { what }));
       } else if (state === "other") lines.push(t("plan_reach_other"));
       return lines;
     }
@@ -88,11 +119,14 @@ export const BackupPlan = (Base) =>
       }
       if (state === "off")
         return this._planRow({ ...row, text: t("plan_daily_off"), action: s.configured ? () => this._askDaily() : open, label: t("plan_enable") });
+      const { without, folders } = this._dailyContent();
       return this._planRow({
         ...row,
         title: t(s.recurrence === "daily" ? "plan_daily" : "plan_custom"),
         text: [s.used.map((id) => `${this._placeName(id)}: ${this._retentionText(s.own[id] || s.retention)}`).join(" · "),
-          this._small?.database_possible === false ? t("plan_db_elsewhere") : this._dailyHoldsHistory() ? null : t("plan_no_database")],
+          this._small?.database_possible === false ? t("plan_db_elsewhere") : this._dailyHoldsHistory() ? null : t("plan_no_database"),
+          folders ? t("plan_no_folders", { folders }) : null],
+        warn: without ? t("plan_no_apps", { n: without }) : null,
         action: () => this._showDaily(),
         label: t("plan_change"),
       });
@@ -126,7 +160,7 @@ export const BackupPlan = (Base) =>
       const warn = !on ? null
         : summary.thinning_paused ? t("bk_thin_paused")
         : this._dbDamaged?.() ? t("bk_thin_held")
-        : o.nightly_run === false ? t("bk_thin_no_nightly") : null;
+        : o.nightly_run === false ? t("bk_thin_no_nightly") : this._thinTooShort(o);
       return this._planRow({
         key: "thin",
         icon: "mdi:broom",
@@ -138,6 +172,19 @@ export const BackupPlan = (Base) =>
         action: () => this._editThin(),
         label: t(on ? "plan_change" : "plan_enable"),
       });
+    }
+
+    /** Home Assistant deletes here before a week or a month is over: those copies never come. */
+    _thinTooShort(o) {
+      const s = this._retention;
+      if (this._dailyState() !== "on") return null;
+      const id = s.used.find((a) => LOCAL.has(a));
+      const rule = id && (s.own[id] || s.retention);
+      // a number of backups only says how far back it goes when there is one every day
+      const kept = rule?.days || (s.recurrence === "daily" ? rule?.copies : null);
+      if (!kept) return null;
+      const key = kept <= 7 && o.keep_weekly ? "plan_thin_short" : kept <= 31 && o.keep_monthly ? "plan_thin_short_month" : null;
+      return key && this.t(key, { rule: this._retentionText(rule) });
     }
 
     _placeName(id) {
@@ -220,6 +267,7 @@ export const BackupPlan = (Base) =>
             ${number("keep_monthly", t("plan_keep_monthly"))}
             <label class="setup-daily"><input type="checkbox" .checked=${this._thinDraft.require_offsite} @change=${(e) => set({ require_offsite: e.target.checked })} />
               <span>${t("plan_thin_offsite")}</span></label>
+            ${valid() && this._thinTooShort(this._thinDraft) ? html`<p class="small warn-text">${this._thinTooShort(this._thinDraft)}</p>` : nothing}
             <div class="thin-preview" aria-live="polite">${!valid()
               ? html`<p class="small warn-text">${t("plan_thin_invalid")}</p>`
               : !p ? html`<p class="small muted">${t("plan_thin_wait")}</p>`

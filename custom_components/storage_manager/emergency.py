@@ -111,15 +111,23 @@ class Emergency:
         def quiet(last: Any) -> bool:
             return not isinstance(last, int | float) or last < lately
 
+        # kept on purpose, also after the entity is gone: not offered
+        longer = self._c.keep_longer.days()
+        forever = set(self._c.store.data.stats_forever)
         entities = analysis.get("entities") or {}
         orphan_entities = sorted(
-            e for e, info in entities.items() if e not in known and quiet(info.get("newest"))
+            e
+            for e, info in entities.items()
+            if e not in known and e not in longer and quiet(info.get("newest"))
         )
         stats = analysis.get("statistics") or {}
         orphan_stats = sorted(
             s
             for s, info in stats.items()
-            if info.get("source") == "recorder" and s not in known and quiet(info.get("last"))
+            if info.get("source") == "recorder"
+            and s not in known
+            and s not in forever
+            and quiet(info.get("last"))
         )
         return {
             "entities": orphan_entities,

@@ -2503,8 +2503,12 @@ describe("2.0: Backups", () => {
       assert.match(await card.locator(".checks-hidden").textContent(), /2 hidden notes/);
       await page.evaluate(() => window.__fix());
       await page.waitForTimeout(50);
-      assert.match(await card.getAttribute("class"), /\bok\b/);
-      assert.match(await card.locator(".bk-head").textContent(), /No open notes. Hidden by you: 2/);
+      // hidden warnings are no protection: neither here nor in the line on every page
+      assert.match(await card.getAttribute("class"), /\bquiet\b/);
+      assert.match(await card.locator(".bk-head").textContent(), /No open notes\s+Hidden by you: 2\. Whether the backups protect you depends on them/);
+      assert.doesNotMatch(await card.textContent(), /protected/);
+      assert.match(await panel.locator(".statusline").textContent(), /Backups: 2 notes hidden/);
+      assert.equal(await panel.locator(".statusline .dot.hidden").count(), 1);
 
       await card.locator(".checks-hidden").click();
       const back = row("Copy off this device").locator("button", { hasText: "Show again" });
@@ -2658,6 +2662,7 @@ describe("2.0: Backups", () => {
         window.__fixtures.overview.data.addons = { ...host._overview.data.addons, items, leftovers: [] };
         host._overview = { ...host._overview, data: { ...host._overview.data, addons: window.__fixtures.overview.data.addons } };
         window.__small = { ...host._small, ...small };
+        host.hass = { ...host.hass, config: { ...host.hass.config, components: ["hassio"] } };
         window.__backup = {
           agents: [{ agent_id: "hassio.local", name: "local" }],
           config: { automatic_backups_configured: true, schedule: { recurrence: "daily" }, retention: { copies: 7, days: null }, agents: {},
@@ -2671,11 +2676,12 @@ describe("2.0: Backups", () => {
       const row = panel.locator(".plan-small");
       const dialog = panel.locator(".dialog");
       // the history is in an app that the daily backup leaves out
-      assert.match(await plan.textContent(), /Everything except the history: 7 days[\s\S]*without the database/);
+      assert.match(await plan.textContent(), /Configuration: 7 days[\s\S]*without the database[\s\S]*Not in it: the media folder, the “share” folder\.[\s\S]*Not in it: apps \(2\)/);
       await setup({}, { include_addons: ["core_mariadb"] });
-      assert.match(await plan.textContent(), /Everything: 7 days/);
-      await setup({}, { include_all_addons: true });
-      assert.match(await plan.textContent(), /Everything: 7 days/);
+      assert.match(await plan.textContent(), /Configuration and history: 7 days[\s\S]*Not in it: apps \(2\)/);
+      await setup({}, { include_all_addons: true, include_folders: ["media", "share"] });
+      assert.match(await plan.textContent(), /Configuration, history and all apps: 7 days/);
+      assert.doesNotMatch(await plan.textContent(), /Not in it/);
 
       await row.locator("button").click();
       await dialog.locator("summary").click();
@@ -2692,7 +2698,7 @@ describe("2.0: Backups", () => {
       assert.match(await row.locator(".warn-text").textContent(), /without: Mosquitto broker\. So no older backups were deleted/);
 
       await setup({ error: null, database_possible: false, database_addon: null }, { include_all_addons: true });
-      assert.match(await plan.textContent(), /Everything except the history[\s\S]*stored outside Home Assistant/);
+      assert.match(await plan.textContent(), /Configuration and all apps[\s\S]*stored outside Home Assistant/);
       await row.locator("button").click();
       assert.match(await dialog.textContent(), /No backup here holds it/);
       assert.equal(await dialog.locator(".setup-daily").count(), 0, "nothing is offered that does not work");
@@ -2733,7 +2739,7 @@ describe("2.0: Backups", () => {
 
       // one location: the common rule is its rule
       await load(["hassio.local"], { retention: { copies: null, days: null } });
-      assert.match(await plan.locator(".reach").textContent(), /Everything: one every day, none is deleted/);
+      assert.match(await plan.locator(".reach").textContent(), /Configuration and history: one every day, none is deleted/);
       const change = async (place) => {
         await daily.locator("button").click();
         await dialog.locator(".places li", { hasText: place }).locator("button").click();
@@ -2764,7 +2770,7 @@ describe("2.0: Backups", () => {
       await dialog.locator("button.primary").click();
       await daily.locator("text=the last 14").waitFor();
       // the location that keeps the most decides
-      assert.match(await plan.locator(".reach").textContent(), /Everything: 14 days, one every day/);
+      assert.match(await plan.locator(".reach").textContent(), /Configuration and history: 14 days, one every day/);
       await change("cloud.example");
       await dialog.locator("label", { hasText: "Keep all" }).click();
       assert.doesNotMatch(await dialog.textContent(), /without asking/);
@@ -4039,6 +4045,234 @@ describe("2.0: activity rows on a phone", () => {
   });
 });
 
+describe("2.1: keep what matters longer", () => {
+  const ID = "sensor.weather_forecast_blob";
+
+  test("one choice in the usual place; the dialog says what happens to the rest", async () => {
+    for (const [lang, viewport] of [["de", "phone"], ["en", "desktop"]]) {
+      const { page, panel, errors, close } = await open(lang, viewport);
+      try {
+        await tab(page, panel, "rules");
+        await panel.locator("#sec-exceptions .exc-list").waitFor();
+        await page.evaluate((id) => {
+          window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, safety: null, overrides: [] };
+          return document.querySelector("storage-manager-panel")._openDetail(id);
+        }, ID);
+        const sheet = panel.locator("sm-detail-sheet");
+        const select = sheet.locator("select").last();
+        await select.waitFor();
+        const groups = await select.locator("optgroup").evaluateAll((els) => els.map((g) => [g.label, [...g.children].map((o) => o.value)]));
+        assert.deepEqual(groups.map((g) => g[1]), [["30", "90", "365", "730"], ["7", "3", "1", "drop", "excluded"]]);
+        assert.equal(groups[0][0], lang === "de" ? "Länger behalten" : "Keep longer");
+        await select.selectOption("365");
+        assert.match(await sheet.textContent(), lang === "de" ? /bleibt 1 Jahr\. Alles andere bleibt beim Standard \(10 Tage\)/ : /stays for 1 year\. Everything else keeps the standard \(10 days\)/);
+        await noOverflow(page, `detail ${lang}`);
+        await page.evaluate(() => document.querySelector("storage-manager-panel")._applyDraft());
+        const dialog = panel.locator(".dialog");
+        await dialog.waitFor();
+        const text = await dialog.textContent();
+        assert.match(text, lang === "de" ? /Länger behalten: 1 Entität\. Alles andere löscht Storage Manager weiter nach 10 Tagen/ : /Kept longer: 1 entity\. Storage Manager still deletes everything else after 10 days/);
+        assert.match(text, lang === "de" ? /nach und nach etwa [\d.,]+ (MB|GB) dazu/ : /adds about [\d.,]+ (MB|GB)/);
+        assert.equal(await dialog.locator(".btn.danger").count(), 0, "nothing is deleted: no red button");
+        await dialog.locator(".actions .btn.primary").click();
+        await until(() => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/apply")).map((c) => c.retention)), [{ [ID]: "365" }], "apply");
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+
+  test("where it cannot work the choice is off and the reason is there", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      await page.evaluate(async (id) => {
+        window.__fixtures.entities.keep_longer = { unavailable: "purge_off", raised: false };
+        const p = document.querySelector("storage-manager-panel");
+        await p._loadEntities();
+        await p._openDetail(id);
+      }, ID);
+      const sheet = panel.locator("sm-detail-sheet");
+      const select = sheet.locator("select").last();
+      await select.waitFor();
+      assert.equal(await select.locator('option[value="365"]').isDisabled(), true);
+      assert.equal(await select.locator('option[value="7"]').isDisabled(), false);
+      assert.match(await sheet.textContent(), /nightly purge is off/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the number in the user's own YAML: what to change is there, before and after", async () => {
+    for (const [lang, viewport] of [["de", "phone"], ["en", "desktop"]]) {
+      const { page, panel, errors, close } = await open(lang, viewport);
+      try {
+        await tab(page, panel, "rules");
+        const set = (state) => page.evaluate(async (state) => {
+          window.__fixtures.entities.keep_days = 60;
+          window.__fixtures.entities.keep_longer = { unavailable: null, raised: false, recorder: 60, by_hand: true, line: 60, longest: 0, step: null, ...state };
+          await document.querySelector("storage-manager-panel")._loadEntities();
+        }, state);
+        const openAt = async (tier) => {
+          await page.evaluate((id) => document.querySelector("storage-manager-panel")._openDetail(id), ID);
+          const select = panel.locator("sm-detail-sheet select").last();
+          await select.waitFor();
+          await select.selectOption(tier);
+          return panel.locator("sm-detail-sheet .hand-step");
+        };
+        await set({});
+        const change = lang === "de" ? /„purge_keep_days“ von 60 auf 365/ : /“purge_keep_days” from 60 to 365/;
+        // still a draft: first apply, or the number in the file would count for everything
+        await openAt("365");
+        const sheet = panel.locator("sm-detail-sheet");
+        assert.equal(await sheet.locator(".hand-step").count(), 0);
+        assert.match(await sheet.locator(".hand-next").textContent(), lang === "de" ? /Tippe zuerst auf „Anwenden“/ : /Tap “Apply” first/);
+        await noOverflow(page, `hand next ${lang}`);
+        await page.evaluate(() => { window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, safety: null, overrides: [] }; return document.querySelector("storage-manager-panel")._applyDraft(); });
+        const dialog = panel.locator(".dialog");
+        await dialog.waitFor();
+        assert.match(await dialog.textContent(), lang === "de" ? /Danach zeigt dir Storage Manager noch einen Schritt/ : /After this, Storage Manager shows one more step/);
+        assert.equal(await dialog.locator(".hand-step").count(), 0);
+        // applied: now the step itself, in a message that stays
+        const wait = { do: "change", now: 60, set: 365, standard: 60 };
+        await page.evaluate((step) => { window.__fixtures.entities.keep_longer = { ...window.__fixtures.entities.keep_longer, longest: 365, asked: [365], step }; }, wait);
+        await dialog.locator(".actions .btn.primary").click();
+        const step = dialog.locator(".hand-step");
+        await step.waitFor();
+        assert.match(await step.textContent(), change);
+        assert.equal(await step.locator("pre").textContent(), "recorder:\n  purge_keep_days: 365");
+        assert.match(await step.textContent(), lang === "de" ? /weiter bei 60 Tagen.*Lösche die Zeile auch später nicht/ : /at 60 days.*Do not simply delete the line/);
+        await noOverflow(page, `hand step ${lang}`);
+        await dialog.locator(".btn").last().click();
+
+        // an entity that has its longer time already: the step is in its sheet too
+        const forEntity = (days) => page.evaluate((days) => { const s = document.querySelector("storage-manager-panel"); return s._renderHandStep(s._handStepFor(days))?.values?.length ? s._handStepFor(days) : null; }, days);
+        await page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); p._draft = new Map(); p._detail = undefined; });
+
+        // one entity already needs more: the larger number is named; the line is there: only the restart
+        await set({ longest: 730, asked: [730] });
+        assert.deepEqual(await forEntity(90), { do: "change", now: 60, set: 730, standard: 60 });
+        await set({ line: 730, longest: 730, asked: [730] });
+        assert.equal((await forEntity(365)).do, "restart");
+        await set({ line: 1000, longest: 730, asked: [730] });
+        assert.equal(await forEntity(365), null, "a number of the user's own is not called right");
+        await set({ line: 730, longest: 730, asked: [730], recorder: 730, raised: true });
+        assert.equal(await forEntity(365), null, "in force: nothing to do");
+
+        // applied, and the step waits: on the page and on every other one
+        const banner = panel.locator("main .banner .hand-step");
+        const status = panel.locator(".statusline .status", { hasText: lang === "de" ? "noch ein Schritt" : "one more step" });
+        await set({ longest: 365, step: { do: "change", now: 60, set: 365, standard: 60 } });
+        assert.match(await banner.textContent(), change);
+        await tab(page, panel, "overview");
+        await status.click();
+        await banner.waitFor();
+        await set({ line: 365, longest: 365, step: { do: "restart", now: 365, set: 365, standard: 60 } });
+        assert.equal(await panel.locator("main .banner .btn", { hasText: lang === "de" ? "Neu starten" : "Restart" }).count(), 1);
+        await set({ line: null, longest: 365, step: { do: "add", now: null, set: 365, standard: 10 } });
+        assert.match(await banner.textContent(), lang === "de" ? /Trage das ein/ : /Add this/);
+        await set({ line: 365, recorder: 365, raised: true, step: { do: "lower", now: 365, set: 60, standard: 60 } });
+        assert.match(await banner.textContent(), lang === "de" ? /von 365 auf 60/ : /from 365 to 60/);
+        assert.equal(await status.count(), 0, "putting it back is no open step");
+        await set({ line: 365, longest: 365, recorder: 365, raised: true });
+        assert.equal(await banner.count(), 0);
+        await noOverflow(page, `rules ${lang}`);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+
+  test("a standard of 90 days: 30 days is a shorter choice", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      await page.evaluate(async (id) => {
+        window.__fixtures.entities.keep_days = 90;
+        const p = document.querySelector("storage-manager-panel");
+        await p._loadEntities();
+        await p._openDetail(id);
+      }, ID);
+      const select = panel.locator("sm-detail-sheet select").last();
+      await select.waitFor();
+      const groups = await select.locator("optgroup").evaluateAll((els) => els.map((g) => [...g.children].map((o) => o.value)));
+      assert.deepEqual(groups, [["365", "730"], ["90", "30", "7", "3", "1", "drop", "excluded"]]);
+      await select.selectOption("30");
+      assert.match(await panel.locator("sm-detail-sheet").textContent(), /show only 30 days/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the ladder shows it, and one sentence says where the size goes", async () => {
+    const { page, panel, errors, close } = await open("de", "phone");
+    try {
+      await page.evaluate(() => {
+        const row = window.__fixtures.entities.rows.find((r) => r.entity_id === "sensor.weather_forecast_blob");
+        row.tier = "365";
+        window.__fixtures.statistics_retention.forever = ["sensor.a", "sensor.b"];
+      });
+      await tab(page, panel, "rules");
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._loadEntities());
+      const ladder = panel.locator(".card.ladder");
+      await ladder.locator(".outlook").waitFor();
+      const text = (await ladder.textContent()).replace(/\s+/g, " ");
+      assert.match(text, /Entitäten: 1 1 Jahr/);
+      assert.match(text, /Statistiken ohne Grenze: 2 Für immer/);
+      assert.match(text, /in einem Jahr etwa 1,2 GB groß \(heute 700 MB\)\. Mit den Empfehlungen wären es etwa 590 MB\./);
+      await noOverflow(page, "rules with a longer entity");
+      // no real difference: no second sentence; no estimate: none at all
+      await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        window.__fixtures.outlook = { outlook: { now: 1e9, year: 1e9, year_advised: 0.99e9, statistics: 0 } };
+        await p._loadOutlook();
+        await p.updateComplete;
+      });
+      assert.doesNotMatch(await ladder.textContent(), /Mit den Empfehlungen/);
+      await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        window.__fixtures.outlook = { outlook: null };
+        await p._loadOutlook();
+        await p.updateComplete;
+      });
+      assert.equal(await ladder.locator(".outlook").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("one statistic is kept forever from its sheet, also opened on another page", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const id = ID;
+      await tab(page, panel, "database");
+      await page.evaluate(async (e) => {
+        window.__fixtures.entities.rows.find((r) => r.entity_id === e).stat_rows = 100;
+        const p = document.querySelector("storage-manager-panel");
+        await p._loadEntities();
+        await p._openDetail(e);
+      }, id);
+      const box = panel.locator("sm-detail-sheet .stats-forever input");
+      await box.waitFor();
+      assert.equal(await box.isChecked(), false);
+      await box.check();
+      await until(() => box.isChecked(), true, "ticked");
+      await box.uncheck();
+      await panel.locator(".toast", { hasText: "Nothing is deleted until you apply it once more" }).waitFor();
+      const calls = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/statistic_forever")).map((c) => [c.statistic_id, c.on]));
+      assert.deepEqual(calls, [[id, true], [id, false]]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("2.0: the detail sheet on every page", () => {
   test("an entity's name opens its sheet, also from Rules and Cleanup", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
@@ -4057,6 +4291,205 @@ describe("2.0: the detail sheet on every page", () => {
         await page.keyboard.press("Escape");
         await sheet.waitFor({ state: "detached" });
       }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.1: the backup plan says what is true", () => {
+  const load = (page, { options = {}, backups = {}, retention = { copies: 3, days: null }, configured = true, agents = [], checks, used, own } = {}) =>
+    page.evaluate(({ options, backups, retention, configured, agents, checks, used, own }) => {
+      const host = document.querySelector("storage-manager-panel");
+      const o = host._overview;
+      host._overview = { ...o, options: { ...o.options, ...options }, data: { ...o.data, backups: { ...o.data.backups, ...backups } } };
+      window.__backup = {
+        agents: [{ agent_id: "hassio.local", name: "local" }, ...agents],
+        config: { automatic_backups_configured: configured, schedule: { recurrence: configured ? "daily" : "never" }, retention, agents: Object.fromEntries(Object.entries(own || {}).map(([id, r]) => [id, { protected: true, retention: r }])),
+          create_backup: { agent_ids: used || (configured ? ["hassio.local"] : []), include_database: true, include_all_addons: true } },
+      };
+      if (checks) host._health = { ...host._health, backups: { status: "warning", checks } };
+      return Promise.all([host._loadRetention(), host._loadBackupSetup()]);
+    }, { options, backups, retention, configured, agents, checks, used, own });
+
+  test("weekly copies that never come, and older ones that are thinned", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      const on = { backup_rotation: true, keep_daily: 7, keep_weekly: 4, keep_monthly: 6, require_offsite: true, nightly_run: true };
+      const rotation = { rotation_enabled: true, thinning_paused: false };
+      const thin = panel.locator(".plan-thin");
+      await load(page, { options: on, backups: rotation });
+      assert.match(await thin.locator(".warn-text").textContent(), /keeps here: the last 3\. Weekly and monthly copies do not build up/);
+      await thin.locator("button").click();
+      const dialog = panel.locator(".dialog");
+      assert.match(await dialog.textContent(), /keeps here: the last 3/);
+      await dialog.locator("input[type=number]").nth(1).fill("0");
+      await dialog.locator("input[type=number]").nth(2).fill("0");
+      await until(async () => /keeps here: the last 3/.test(await dialog.textContent()), false, "only daily ones wanted");
+      await page.keyboard.press("Escape");
+
+      // two weeks here: weekly ones come, monthly ones do not
+      await load(page, { options: on, backups: rotation, retention: { copies: 14, days: null } });
+      assert.match(await thin.locator(".warn-text").textContent(), /keeps here: the last 14\. Monthly copies do not build up/);
+      await load(page, { options: { ...on, keep_monthly: 0 }, backups: rotation, retention: { copies: 14, days: null } });
+      assert.equal(await thin.locator(".warn-text").count(), 0);
+
+      const all = { copies: null, days: null };
+      await load(page, { options: on, backups: rotation, retention: all });
+      assert.equal(await thin.locator(".warn-text").count(), 0);
+      assert.match(await panel.locator(".reach").textContent(), /none is deleted/);
+      await load(page, { options: { ...on, require_offsite: false }, backups: rotation, retention: all });
+      assert.match(await panel.locator(".reach").textContent(), /Storage Manager thins out the older ones/);
+      // the cloud keeps 7: with a copy there the older ones here are thinned, and nowhere else
+      const cloud = { agents: [{ agent_id: "google_drive.01", name: "me" }], used: ["hassio.local", "google_drive.01"] };
+      await load(page, { options: on, backups: rotation, retention: all, ...cloud, own: { "google_drive.01": { copies: 7, days: null } } });
+      assert.match(await panel.locator(".reach").textContent(), /Storage Manager thins out the older ones/);
+      await load(page, { options: on, backups: rotation, retention: all, ...cloud });
+      assert.match(await panel.locator(".reach").textContent(), /none is deleted/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a place is there, but Home Assistant's first setup is not done: no circle", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      await load(page, {
+        configured: false, agents: [{ agent_id: "google_drive.01", name: "me" }],
+        checks: [{ key: "offsite", status: "warning", values: {} }],
+      });
+      await panel.locator(".bk-protect .check", { hasText: "Copy off this device" }).locator("button.btn", { hasText: "Finish the setup" }).click();
+      const dialog = panel.locator(".dialog");
+      assert.match(await dialog.textContent(), /Found: Google Drive.*takes you through its backup setup once/);
+      await dialog.locator(".btn.primary").click();
+      assert.equal(await page.evaluate(() => location.pathname), "/config/backup");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("\"Make one now\" uses what the dialog shows", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      await page.evaluate(() => {
+        window.__small = { ...document.querySelector("storage-manager-panel")._small, on: true };
+        return document.querySelector("storage-manager-panel")._loadSmall();
+      });
+      await panel.locator(".plan-small button").click();
+      const dialog = panel.locator(".dialog");
+      await dialog.locator("select").first().selectOption("2");
+      await dialog.locator("button", { hasText: "Make one now" }).click();
+      await panel.locator(".plan-small", { hasText: "every 2 hours" }).waitFor();
+      const calls = await page.evaluate(() => window.__calls.map((c) => c.type.split("/")[1]).filter((c) => c === "small_backups_set" || c === "small_backups_run"));
+      assert.deepEqual(calls, ["small_backups_set", "small_backups_run"]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.1: longer retention, found and brought back", () => {
+  test("typing a name opens nothing by itself; what does not match is said", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "rules");
+      const box = panel.locator("#sec-exceptions input[type=search]");
+      const note = panel.locator("#sec-exceptions .pick-note");
+      const sheet = panel.locator("sm-detail-sheet");
+      const type = (value, inputType) => box.evaluate((el, [value, inputType]) => {
+        el.value = value;
+        el.dispatchEvent(new InputEvent("input", { inputType, bubbles: true }));
+      }, [value, inputType]);
+      // a phone composes the word: the full id is there for a moment
+      for (const kind of ["insertCompositionText", "insertText", "insertFromPaste"]) await type("sensor.weather_forecast_blob", kind);
+      await page.waitForTimeout(200);
+      assert.equal(await page.evaluate(() => document.querySelector("storage-manager-panel")._detail), undefined);
+      await box.fill("no such thing");
+      await box.press("Enter");
+      await until(async () => (await note.textContent()).trim(), "No entity found with this name.", "nothing found");
+      await box.fill("sensor.");
+      assert.equal((await note.textContent()).trim(), "", "typing on clears the note");
+      await box.press("Enter");
+      await until(async () => /^\d+ entities match\. Type more/.test((await note.textContent()).trim()), true, "several");
+      await box.fill("WEATHER_forecast_bl");
+      await box.press("Enter");
+      await sheet.locator("select").last().waitFor();
+      assert.match(await sheet.locator("#detail-retention").textContent(), /·\s*\S+/, "whose retention it is");
+      await page.evaluate(() => { document.querySelector("storage-manager-panel")._detail = undefined; });
+      await type("sensor.weather_forecast_blob", "insertReplacementText");
+      await sheet.locator("select").last().waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("one entity by name from the exceptions opens at its retention", async () => {
+    const { page, panel, errors, close } = await open("de", "phone");
+    try {
+      await tab(page, panel, "rules");
+      const box = panel.locator("#sec-exceptions input[type=search]");
+      await panel.locator("#sec-exceptions label", { hasText: "Eine einzelne Entität länger oder kürzer behalten" }).waitFor();
+      await box.fill("sensor.weather_forecast_blob");
+      await box.press("Enter");
+      const select = panel.locator("sm-detail-sheet select").last();
+      await select.waitFor();
+      await until(() => select.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }), true, "the retention is in view");
+      assert.equal(await box.inputValue(), "");
+      await noOverflow(page, "rules with the entity picker");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("an Undo that needs a restart before the night says so, before and after", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const id = await page.evaluate(() => {
+        window.__fixtures.undo_preview.retention = { "sensor.a": "365" };
+        window.__fixtures.undo = { ...(window.__fixtures.undo || {}), added: { states: 3 }, skipped: {}, retention: { "sensor.a": "365" } };
+        return document.querySelector("storage-manager-panel")._loadEntities().then(() => "x");
+      });
+      assert.equal(id, "x");
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._previewUndo("0-1"));
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /Restart Home Assistant afterwards, before 4 in the morning/);
+      await dialog.locator(".btn.primary, .btn.danger").last().click();
+      await until(async () => /Restart Home Assistant afterwards/.test(await dialog.textContent()) && (await dialog.locator(".btn").count()) === 1, true, "the reminder stays");
+      // already raised: nothing to restart for
+      await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        window.__fixtures.entities.keep_longer.raised = true;
+        window.__fixtures.entities.keep_longer.recorder = 365;
+        await p._loadEntities();
+        await p._previewUndo("0-1");
+      });
+      assert.doesNotMatch(await dialog.textContent(), /Restart Home Assistant/);
+      // raised, but only as far as a shorter time
+      await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        window.__fixtures.entities.keep_longer.recorder = 90;
+        await p._loadEntities();
+        await p._previewUndo("0-1");
+      });
+      assert.match(await dialog.textContent(), /Restart Home Assistant/);
+      // the number is the user's to write: the Undo names it too
+      await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        window.__fixtures.entities.keep_longer = { unavailable: null, raised: false, recorder: 10, by_hand: true, line: 10, longest: 0, step: null };
+        await p._loadEntities();
+        await p._previewUndo("0-1");
+      });
+      assert.match(await dialog.textContent(), /Restart Home Assistant/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

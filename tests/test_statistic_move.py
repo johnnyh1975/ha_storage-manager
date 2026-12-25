@@ -145,6 +145,7 @@ async def test_rename_runs_the_meter_on_and_undo_gives_it_back(hass: HomeAssista
     coordinator = entry.runtime_data
     await _import(hass, OLD, range(4), 10.0)
     _sensor(hass, "1")
+    coordinator.set_statistic_forever(OLD, True)
     preview = await coordinator.async_move_statistic(OLD, NEW, dry_run=True)
     assert preview["mode"] == "rename" and preview["blocked"] is None
     assert preview["old"]["rows"] == 4
@@ -154,6 +155,8 @@ async def test_rename_runs_the_meter_on_and_undo_gives_it_back(hass: HomeAssista
     )
     await async_wait_recording_done(hass)
     assert result["done"] is True
+    # "keep forever" goes along
+    assert coordinator.store.data.stats_forever == sorted([OLD, NEW])
     assert _sums(await _rows(hass, NEW)) == [10.0, 11.0, 12.0, 13.0]
     assert await _rows(hass, OLD) == []
     logged = coordinator.store.data.history[-1]

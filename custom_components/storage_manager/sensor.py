@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -18,7 +19,7 @@ from homeassistant.const import (
     UnitOfInformation,
     UnitOfTime,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import StorageConfigEntry
@@ -143,6 +144,20 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     async_add_entities(StorageSensor(coordinator, description) for description in SENSORS)
 
+    added = False
+
+    @callback
+    def _small_backups() -> None:
+        # only once the small backups are in use: else it would stay unknown
+        nonlocal added
+        small = coordinator.small_backups
+        if not added and (small.on or small.last is not None):
+            added = True
+            async_add_entities([LastSmallBackup(coordinator)])
+
+    _small_backups()
+    entry.async_on_unload(coordinator.async_add_listener(_small_backups))
+
 
 class StorageSensor(StorageEntity, SensorEntity):
     """A Storage Manager sensor."""
@@ -184,3 +199,24 @@ class StorageSensor(StorageEntity, SensorEntity):
         if self.entity_description.attrs_fn is None:
             return None
         return self.entity_description.attrs_fn(self.coordinator.data)
+
+
+class LastSmallBackup(StorageEntity, SensorEntity):
+    """When the last small backup was made."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: StorageCoordinator) -> None:
+        """Initialize."""
+        super().__init__(coordinator, "last_small_backup")
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Time of the last one that was stored."""
+        return self.coordinator.small_backups.last
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Its size, and when one failed since."""
+        stored = self.coordinator.store.data.small_backups
+        return {"size_bytes": stored.get("size"), "failed_at": stored.get("failed_at")}

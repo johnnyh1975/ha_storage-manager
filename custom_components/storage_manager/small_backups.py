@@ -28,6 +28,7 @@ import uuid
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import instance_id
 from homeassistant.util import dt as dt_util
 
 from . import addons as addons_mod
@@ -60,6 +61,8 @@ ERROR_LENGTH = 200
 
 META_ID = "storage_manager.id"
 META_SERIES = "storage_manager.series"
+# Home Assistant writes it into every backup
+META_INSTANCE = "instance_id"
 # the action's names -> the Supervisor's; it always adds "ssl" itself
 FOLDERS = {"share": "share", "media": "media", "local_addons": "addons/local"}
 
@@ -134,6 +137,7 @@ async def async_create(
                 "failed_locations": sorted(set(failed) | (set(agent_ids) - set(stored))),
                 # Home Assistant goes on when an add-on could not be saved
                 "missing_addons": sorted(set(addons or []) - got),
+                "missing_folders": _names(getattr(backup, "failed_folders", None) or []),
             }
     raise BackupError("not_verified")
 
@@ -146,6 +150,13 @@ def _folders(names: list[str] | None) -> list[Any] | None:
     return [Folder(FOLDERS[n]) for n in names]
 
 
+def _names(folders: Iterable[Any]) -> list[str]:
+    """The Supervisor's folders by the action's names."""
+    values = {str(getattr(f, "value", f)) for f in folders}
+    known = {value: name for name, value in FOLDERS.items()}
+    return sorted(known.get(value, value) for value in values)
+
+
 def is_small(backup: Any) -> bool:
     """Made by the small schedule."""
     meta = getattr(backup, "extra_metadata", None) or {}
@@ -156,7 +167,7 @@ async def async_thin(
     hass: HomeAssistant,
     match: Callable[[Any], bool],
     keep: int,
-    locations: list[str],
+    made: dict[str, Any],
     *,
     damaged: bool,
 ) -> tuple[list[str], int]:
@@ -164,7 +175,9 @@ async def async_thin(
 
     Returns their names and the bytes that frees on this device.
 
-    Only backups that ``match`` count and go. With a damaged database those
+    Only backups this installation made that ``match`` count and go: another
+    Home Assistant may store its own in the same place. The one just ``made``
+    always stays, also beside older ones with a date in the future. With a damaged database those
     that hold it stay: an older one may be the last healthy one.
     """
     manager = backup_mod.backup_manager(hass)
@@ -173,17 +186,21 @@ async def async_thin(
     local = backup_mod.local_agent_ids(manager)
     freed = 0
     listed, _errors = await manager.async_get_backups()
+    own = await instance_id.async_get(hass)
     ours = [
         (when, b)
         for b in listed.values()
-        if match(b) and (when := dt_util.parse_datetime(str(b.date))) is not None
+        if b.backup_id != made["backup_id"]
+        and (b.extra_metadata or {}).get(META_INSTANCE) == own
+        and match(b)
+        and (when := dt_util.parse_datetime(str(b.date))) is not None
     ]
     ours.sort(key=lambda item: item[0], reverse=True)
     with_database = _holds_database(hass)
     gone: dict[str, list[str]] = {}
-    for agent_id in locations:
+    for agent_id in made["locations"]:
         here = [b for _when, b in ours if agent_id in b.agents]
-        for backup in here[keep:]:
+        for backup in here[max(0, keep - 1) :]:
             if damaged and with_database(backup):
                 continue
             gone.setdefault(backup.backup_id, []).append(agent_id)
@@ -282,9 +299,19 @@ class SmallBackups:
         failures = int(self._c.store.data.small_backups.get("failures") or 0)
         return self.on and failures >= FAILURES_TO_REPORT
 
+    @property
+    def last(self) -> datetime | None:
+        """When the last one was stored."""
+        return dt_util.parse_datetime(self._c.store.data.small_backups.get("last") or "")
+
     def _due(self, now: datetime) -> bool:
-        last = dt_util.parse_datetime(self._c.store.data.small_backups.get("last") or "")
-        return last is None or now - last >= timedelta(hours=self.settings["every"]) - SLACK
+        last = self.last
+        # a time ahead: the clock was set back
+        return (
+            last is None
+            or last > now + SLACK
+            or now - last >= timedelta(hours=self.settings["every"]) - SLACK
+        )
 
     def _waits(self, manager: Any, now: datetime) -> bool:
         """Something else needs the backup manager now or soon; the next hour will do."""
@@ -340,7 +367,7 @@ class SmallBackups:
                     self._c.hass,
                     is_small,
                     self.settings["keep"],
-                    made["locations"],
+                    made,
                     damaged=damaged(self._c),
                 )
                 if deleted:
@@ -489,12 +516,12 @@ async def async_create_from_action(
         series=series,
     )
     deleted: list[str] = []
-    if keep is not None and not made["missing_addons"]:
+    if keep is not None and not made["missing_addons"] and not made["missing_folders"]:
         deleted, freed = await async_thin(
             hass,
             lambda b: (b.extra_metadata or {}).get(META_SERIES) == series,
             keep,
-            made["locations"],
+            made,
             damaged=damaged(coordinator),
         )
         if deleted:
@@ -506,7 +533,7 @@ async def async_create_from_action(
         # false: the recorder's history is not in it (left out, or stored elsewhere)
         "database": with_database and database_addon not in made["missing_addons"],
         "addons": chosen_addons,
-        "folders": chosen_folders,
+        "folders": [f for f in chosen_folders if f not in made["missing_folders"]],
         "not_found": not_found,
         "deleted": deleted,
     }

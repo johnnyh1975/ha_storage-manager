@@ -1,6 +1,6 @@
 // Storage Manager sidebar panel.
 import { LitElement, html, nothing } from "lit";
-import { DatabaseSection, FIRST, TIER_DAYS } from "./database-section.js";
+import { DatabaseSection, FIRST, LONG_DAYS, TIER_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
 import { OverviewSection } from "./overview-section.js";
 import { CleanupSection, REC_JUMPS } from "./cleanup-section.js";
@@ -120,6 +120,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     _statsRet: { state: true },
     _statsDraft: { state: true },
     _statsPlan: { state: true },
+    _outlook: { state: true },
     _includePlan: { state: true },
     _facets: { state: true },
     _facetsOpen: { state: true },
@@ -159,6 +160,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     _measure: { state: true },
     _onlyAdvice: { state: true },
     _settingsDraft: { state: true },
+    _pickNote: { state: true },
     _toast: { state: true },
     _working: { state: true },
     _error: { state: true },
@@ -533,6 +535,8 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     const rows = Object.entries(p.rows).filter(([, n]) => n);
     // rows come back with their old times: what the recorder keeps no longer goes again tonight
     const purge = this._overview?.data?.recorder?.effective_settings;
+    // kept longer again: the recorder only knows after a restart
+    const longer = this._restartAfterUndo(p.retention, true);
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
     this._dialog = {
       title: t("undo_title"),
@@ -543,6 +547,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         ${p.enable.length ? html`<p>${t("undo_enable", { n: p.enable.length })}</p>` : nothing}
         ${p.statistics_on.length ? html`<p>${t("undo_statistics_on", { n: p.statistics_on.length })}</p>` : nothing}
         ${Object.keys(p.retention || {}).length ? html`<p>${t("undo_retention", { n: Object.keys(p.retention).length })}</p>` : nothing}
+        ${longer}
         ${(p.include || []).length ? html`<p>${t("undo_include", { n: p.include.length })}</p>` : nothing}
         ${p.statistics_limits ? html`<p>${t("undo_statistics_limits")}</p>` : nothing}
         ${p.kept_shorter ? html`<p>${t("undo_kept_shorter", { n: number(p.kept_shorter, this.lang) })}</p>` : nothing}
@@ -565,6 +570,18 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     };
   }
 
+  /**
+   * What an Undo needs that sets an entity back to a longer tier than the recorder
+   * runs with now; retention: {entity: tier} or {entity: [old, new]}.
+   */
+  _restartAfterUndo(retention, before = false) {
+    const days = Math.max(0, ...Object.values(retention || {}).map((v) => LONG_DAYS[[v].flat()[0]] || 0));
+    const { recorder = 0 } = this._keepLonger();
+    if (days <= recorder || !this._isLonger(String(days))) return nothing;
+    const step = this._handStepFor(days);
+    return html`${step ? (before ? html`<p>${this.t("hand_next")}</p>` : this._renderHandStep(step)) : nothing}<p><b>${this.t("undo_restart")}</b></p>`;
+  }
+
   async _runUndo(undoId) {
     const t = this.t;
     this._working = "undo";
@@ -573,11 +590,13 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       const added = Object.values(res.added || {}).reduce((a, b) => a + b, 0);
       const skipped = Object.values(res.skipped || {}).reduce((a, b) => a + b, 0);
       const recreated = res.recreated || [];
-      if (skipped || recreated.length) {
+      const restart = this._restartAfterUndo(res.retention);
+      if (skipped || recreated.length || restart !== nothing) {
         // not everything came back: say what and why, in a message that stays
         this._dialog = {
-          title: t("undo_partial_title"),
+          title: t(skipped || recreated.length ? "undo_partial_title" : "undo_title"),
           body: html`<p>${t("undo_success", { n: number(added, this.lang) })}</p>
+            ${restart}
             ${skipped ? html`<p>${t("undo_skipped", { n: number(skipped, this.lang) })}</p>` : nothing}
             ${recreated.length
               ? html`<p>${t("undo_recreated")}</p><ul>${recreated.slice(0, 20).map((s) => html`<li><code>${s}</code></li>`)}</ul>`
@@ -636,7 +655,10 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       this._loadDead();
       this._loadSwitchedOff();
     }
-    if (tab === "rules") this._loadStatsRetention();
+    if (tab === "rules") {
+      this._loadStatsRetention();
+      this._loadOutlook();
+    }
     if (tab === "activity") this._loadHistory();
     // the explorer asks for the roots on every visit, also when the overview is chosen again
     if (tab === "overview") this.updateComplete.then(() => this.renderRoot.querySelector("sm-folder-explorer")?.reload());
@@ -658,6 +680,29 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       await this._loadStatsPlan();
     } catch (err) {
       this._statsRet = null;
+    }
+  }
+
+  /** The size in a year (Rules): only a sentence, so a failure leaves it out. */
+  async _loadOutlook() {
+    try {
+      this._outlook = (await this._ws("outlook")).outlook;
+    } catch (err) {
+      this._outlook = null;
+    }
+  }
+
+  async _setStatisticForever(statisticId, on) {
+    this._working = "statistic_forever";
+    const limited = this._statsRet?.active;
+    try {
+      this._statsRet = await this._ws("statistic_forever", { statistic_id: statisticId, on });
+      this._showToast(this.t(!on && limited ? "stats_forever_off" : "stats_ret_saved"));
+      this._loadStatsPlan();
+    } catch (err) {
+      this._showToast(this._errorText(err));
+    } finally {
+      this._working = null;
     }
   }
 
@@ -1195,6 +1240,12 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       return;
     }
     const shown = changes.slice(0, 8);
+    const longer = changes.filter((c) => this._isLonger(c.after));
+    // at today's rate, once the longer time has passed
+    const more = longer.reduce((sum, { row, after }) => {
+      const per = row.rows ? row.est_state_bytes / row.rows : 0;
+      return sum + per * (row.rows_24h || 0) * (LONG_DAYS[after] - (this._entities?.keep_days ?? 0));
+    }, 0);
     this._dialog = {
       title: t("confirm_title"),
       body: html`<p>${t("apply_summary", { n: count })}</p>
@@ -1203,6 +1254,11 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         )}${changes.length > shown.length ? html`<li class="muted">${t("apply_more", { n: changes.length - shown.length })}</li>` : nothing}</ul>
         ${preview.overrides?.length
           ? html`<p class="muted small">${t("apply_overrides", { n: number(preview.overrides.length, this.lang) })}</p>`
+          : nothing}
+        ${longer.length
+          ? html`<p>${t("apply_longer", { n: number(longer.length, this.lang), days: this._entities?.keep_days })}
+              ${more >= 1024 * 1024 ? t("apply_longer_size", { bytes: bytes(more, this.lang) }) : nothing}</p>
+              ${this._handStepFor(Math.max(...longer.map((c) => LONG_DAYS[c.after]))) ? html`<p>${t("hand_next")}</p>` : nothing}`
           : nothing}
         ${preview.entities
           ? html`<p><b>${t("apply_deletes", { n: preview.entities, bytes: bytes(preview.bytes, this.lang) })}</b></p>
@@ -1246,7 +1302,13 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       }
       if (after) await after();
       await Promise.all([this._loadOverview(), this._loadEntities()]);
+      if (this._tab === "rules") this._loadOutlook();
       if (res.packages_missing) this._showToast(this.t("packages_banner"));
+      const { step } = this._keepLonger();
+      if (!res.blocked && !this._dialog && step && step.do !== "lower" && Object.values(payload.retention || {}).some((v) => this._isLonger(v))) {
+        // the file comes after the apply: only then the number counts as asked for
+        this._dialog = { title: this.t("status_hand"), body: this._renderHandStep(step), info: true };
+      }
     } catch (err) {
       this._showToast(this._errorText(err));
     } finally {
@@ -1330,7 +1392,9 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     const t = this.t;
     const { data, history } = this._overview;
     const rec = data.recorder;
-    const backups = this._health?.backups?.status;
+    const hidden = (this._health?.backups?.checks || []).filter((c) => c.hidden).length;
+    // warnings the user hid are no protection
+    const backups = this._health?.backups?.status === "ok" && hidden ? "hidden" : this._health?.backups?.status;
     const dbBad = this._health?.database?.status === "error";
     const last = history[0];
     const lowSpace = 100 - data.disk.percent_used < this._overview.options.low_space_percent;
@@ -1340,11 +1404,14 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         : nothing}
       <button class="status ${lowSpace ? "bad" : ""}" @click=${() => this._setTab("overview")}>${t("status_free", { free: bytes(data.disk.free, this.lang) })}</button>
       ${backups && backups !== "unknown"
-        ? html`<button class="status" @click=${() => this._setTab("backups")}><i class="dot ${backups}"></i>${t(`status_backups_${backups}`)}</button>`
+        ? html`<button class="status" @click=${() => this._setTab("backups")}><i class="dot ${backups}"></i>${t(`status_backups_${backups}`, { n: hidden })}</button>`
         : nothing}
       ${rec.restart_required
         ? html`<span class="status warn">${t("status_restart", { n: changeCount(rec.pending_restart) })}
             <button class="btn" @click=${this._confirmRestart}>${t("restart")}</button></span>`
+        : nothing}
+      ${["add", "change", "restart"].includes(this._keepLonger().step?.do)
+        ? html`<button class="status warn" @click=${() => this._setTab("rules")}>${t("status_hand")} <span aria-hidden="true">›</span></button>`
         : nothing}
       <span class="spacer"></span>
       <button class="status muted activity-link" aria-current=${this._tab === "activity" ? "page" : "false"}

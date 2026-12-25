@@ -212,7 +212,11 @@ class CleanupService:
         if sel.age is not None:
             data = self._c.store.data
             kept["statistics_age"] = {
-                "limits": [data.stats_keep_months, data.energy_stats_keep_months],
+                "limits": [
+                    data.stats_keep_months,
+                    data.energy_stats_keep_months,
+                    list(data.stats_forever),
+                ],
                 "cutoffs": {i["statistic_id"]: i["cutoff"] for i in sel.age.get("items") or []},
             }
         self._plans[plan_id] = (now, frozenset(targets), kept)
@@ -239,6 +243,7 @@ class CleanupService:
             != [
                 data.stats_keep_months,
                 data.energy_stats_keep_months,
+                data.stats_forever,
             ]
         ):
             # the limits changed since the preview: what it showed no longer holds

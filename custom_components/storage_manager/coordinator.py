@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta
+from functools import partial
 import logging
 import time
 from typing import Any
@@ -68,8 +69,10 @@ from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
 from .folder_explorer import FolderExplorer
 from .group_rules import GroupRules
+from .keep_longer import KeepLonger
 from .lean_templates import LeanTemplates
 from .notifications import Notifier
+from .outlook import Outlook
 from .recorder_settings import RecorderSettings
 from .renames import Renames
 from .retention import Retention
@@ -107,6 +110,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.group_rules = GroupRules(self)
         self.notifier = Notifier(self)
         self.event_retention = EventRetention(self)
+        self.keep_longer = KeepLonger(self)
+        self.outlook = Outlook(self)
         self.statistic_move = StatisticMove(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
@@ -225,6 +230,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 data.filters = recorder_config.block_filters(written)
             if "settings" in data.unreadable:
                 data.settings = recorder_config.block_settings(written)
+            kept = recorder_config.block_settings(written).get("purge_keep_days")
+            if "retention" in data.unreadable and kept:
+                # who is kept longer is not known: the raised number stays for everyone
+                data.settings["purge_keep_days"] = kept
             data.unreadable = []
             self.store.schedule_save()
         data.excluded_written = recorder_config.block_entities(data.package_written)
@@ -244,6 +253,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self.async_refresh()
             return
         self.database_ready = True
+        self.keep_longer.settle()
         await self.async_schema()
         # directly, not through the debouncer: in its cool-down the refresh
         # (and the analysis it starts) would come seconds later, unawaited
@@ -378,7 +388,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "dialect": (analysis or {}).get("dialect"),
                 "engine": database.engine(hass),
                 "schema": self.schema,
-                "keep_days": get_instance(hass).keep_days,
+                "keep_days": self.standard_days(),
                 "analysis_at": (analysis or {}).get("generated_at"),
                 "analysis_running": self.analysis_running,
                 "analysis_progress": self.analysis_progress,
@@ -840,6 +850,39 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Scan one of the allowed roots (read-only) and show its top level."""
         return await self.folders.async_scan(root)
 
+    async def async_outlook(self) -> dict[str, Any] | None:
+        """The size of the database in a year, as things are and with the recommendations."""
+        return await self.outlook.async_get()
+
+    async def async_refresh_locked(self) -> None:
+        """Read again which recorder settings the user's own YAML sets.
+
+        A line removed there frees the setting before the restart: entities kept
+        longer then need the number in the package file, or the recorder would
+        come back with its default.
+        """
+        before, standard = "purge_keep_days" in self.locked_settings, self.standard_days()
+        try:
+            self.locked_settings = await self.hass.async_add_executor_job(
+                partial(
+                    recorder_config.user_locked_settings, self.hass.config.config_dir, strict=True
+                )
+            )
+        except Exception:  # noqa: BLE001 - being edited: what was read before holds
+            _LOGGER.debug("configuration.yaml not readable now", exc_info=True)
+            return
+        if before and "purge_keep_days" not in self.locked_settings:
+            self.keep_longer.take_over(standard)
+            await self.async_sync_package()
+
+    def standard_days(self) -> int:
+        """Days of history kept by what has no setting of its own (keep_longer.py)."""
+        return self.keep_longer.standard()
+
+    async def async_keep_standard(self) -> int:
+        """Delete what the standard no longer keeps while single entities are kept longer."""
+        return await self.keep_longer.async_run()
+
     def thinning_preview(self, options: dict[str, Any]) -> dict[str, Any]:
         """What the thinning would delete with these settings."""
         return self.thinning.preview(options)
@@ -1038,6 +1081,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> dict[str, Any]:
         """Save the limits; nothing is deleted until they are applied once."""
         return self.statistics_age.set_limits(stats_months, energy_months)
+
+    def set_statistic_forever(self, statistic_id: str, on: bool) -> dict[str, Any]:
+        """Keep one statistic forever, whatever the limits say."""
+        return self.statistics_age.set_forever(statistic_id, on)
 
     async def async_statistics_age_plan(
         self, stats_months: int | None, energy_months: int | None

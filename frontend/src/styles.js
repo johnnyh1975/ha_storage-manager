@@ -135,6 +135,7 @@ export const styles = css`
   .statusline .status.muted { color: var(--secondary-text-color); }
   .statusline .status .btn { min-height: 28px; padding: 0 10px; }
   .statusline .dot.ok { background: var(--success-color, #43a047); }
+  .statusline .dot.hidden { background: var(--secondary-text-color, #727272); }
   .statusline .dot.warning { background: var(--warning-color, #ffa600); }
   .statusline .dot.error { background: var(--error-color, #db4437); }
   .page-title { margin: 0 0 4px; font-size: 22px; font-weight: 400; }
@@ -482,6 +483,8 @@ export const styles = css`
   svg.folder-map .tm-sub { font-size: 13px; }
   /* 2.0 rules */
   .card.ladder h2 { margin: 0 0 4px; }
+  .outlook { margin: 14px 0 0; }
+  .stats-forever { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; }
   .ladder-rows { display: flex; flex-direction: column; gap: 6px; }
   .ladder-row, .ladder-axis { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) minmax(90px, 140px); gap: 12px; align-items: center; }
   .ladder-row .name { text-align: left; font-size: 14px; }
@@ -966,6 +969,7 @@ export const styles = css`
   .check.error ha-icon { color: var(--error-color, #db4437); }
   .check.info ha-icon, .check.unknown ha-icon { color: var(--secondary-text-color); }
   .check .btn, .check .hide-check { flex: none; }
+  .check .hide-check { min-height: 40px; padding: 0 8px; }
   .check.hidden-note ha-icon { color: var(--secondary-text-color); }
   /* on a phone the action goes under the text, which keeps its width */
   @media (max-width: 600px) {
@@ -1013,6 +1017,9 @@ export const styles = css`
   .include-row .num { text-align: right; }
   @media (max-width: 600px) { .include-row { grid-template-columns: minmax(0, 1fr) 7.5em; } .include-row code { grid-column: 1 / -1; grid-row: 2; } }
   .include-notes li { margin: 3px 0; }
+  .hand-step p { margin: 0 0 8px; }
+  .hand-step p:last-child { margin-bottom: 0; }
+  .hand-step pre { overflow: auto; background: var(--secondary-background-color, #f5f5f5); padding: 8px; border-radius: 6px; font-size: 13px; margin: 0 0 8px; user-select: all; }
   .include-yaml pre { max-height: 240px; overflow: auto; background: var(--secondary-background-color, #f5f5f5); padding: 8px; border-radius: 6px; font-size: 12px; }
   .tpl-direct { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--divider-color, #e0e0e0); }
   .tpl-out pre {
@@ -1074,7 +1081,7 @@ export const styles = css`
   .dialog-links { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 0 -12px; }
   .thin-preview { min-height: 48px; }
   .thin-preview ul { margin: 4px 0; padding-inline-start: 18px; }
-  .small-field input[type="number"] { width: 90px; }
+  .small-field input[type="number"] { width: 90px; min-height: 40px; box-sizing: border-box; }
   .small-apps { margin: 8px 0; }
   .small-apps summary { cursor: pointer; padding: 6px 0; }
   .small-field { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; }

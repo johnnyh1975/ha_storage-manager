@@ -26,15 +26,16 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import undo
 from .const import (
     CONF_TARGETED_BACKUP,
+    LONG_TIERS,
     RETENTION_TIERS,
     RULE_TIERS,
     TIER_EXCLUDED,
+    TIER_KEEPS,
     TIER_STANDARD,
 )
 
@@ -81,7 +82,7 @@ class Settings:
             optout.discard(entity_id)
             if tier == TIER_STANDARD:
                 optout.add(entity_id)
-            elif tier in RETENTION_TIERS:
+            elif tier in TIER_KEEPS:
                 retention[entity_id] = tier
         out = set(self.excluded)
         for entity_id, flag in excluded.items():
@@ -98,7 +99,7 @@ def _split(key: str) -> tuple[str, str]:
 
 def rule_days(tier: str) -> int | None:
     """Days of history a tier keeps ("don't record" keeps none); None for no tier at all."""
-    return 0 if tier == TIER_EXCLUDED else RETENTION_TIERS.get(tier)
+    return 0 if tier == TIER_EXCLUDED else TIER_KEEPS.get(tier)
 
 
 def protects(used: EntityUsage, tier: str) -> bool:
@@ -371,6 +372,7 @@ class GroupRules:
             return rule_days(tier) if tier else None
 
         scope = entities if entities is not None else {*before_rules, *after_rules}
+        standard = self._c.standard_days()
         out: dict[int, list[str]] = {}
         for entity_id in sorted(scope):
             new = keep(after, after_rules, entity_id)
@@ -384,6 +386,15 @@ class GroupRules:
                 and (entity_id in after.retention or entity_id in after.excluded)
             ):
                 old = kept_before.get(entity_id)
+            if (
+                new is None
+                and old is not None
+                and old > standard
+                and self._c.keep_longer.enforced()
+            ):
+                new = standard  # back from a longer tier: the rest goes now
+            if new is not None and new > standard and old is None:
+                continue  # kept longer than before
             if new is not None and (old is None or new < old):
                 out.setdefault(new, []).append(entity_id)
         return out
@@ -400,7 +411,7 @@ class GroupRules:
         entities = (self._c.store.data.analysis or {}).get("entities") or {}
         if not entities:
             return None
-        standard = float(get_instance(self._c.hass).keep_days)
+        standard = float(self._c.standard_days())
         before = self.settings()
         rules_before = await self.async_enforced(before)
         rules_after = await self.async_enforced(after)
@@ -414,6 +425,8 @@ class GroupRules:
             # "last hour only" keeps one hour; no tier keeps more than the standard
             if tier == TIER_EXCLUDED:
                 return 0.0
+            if tier in LONG_TIERS:
+                return float(LONG_TIERS[tier])
             days = RETENTION_TIERS.get(tier)
             if days is None:  # "standard" against rules, or a hand-edited value
                 return standard

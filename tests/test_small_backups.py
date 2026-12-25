@@ -47,6 +47,7 @@ class _Backup:
     homeassistant_included: bool = True
     with_automatic_settings: bool = False
     failed_agent_ids: list[str] = field(default_factory=list)
+    failed_folders: list[str] = field(default_factory=list)
     addons: list[Any] = field(default_factory=list)
 
 
@@ -74,6 +75,7 @@ class _Manager:
         self.lose = False
         self.unsaved: set[str] = set()
         self.now = NOW
+        self.instance = "HERE"
         for name, value in kwargs.items():
             setattr(self, name, value)
 
@@ -103,7 +105,7 @@ class _Manager:
             n,
             self.now.isoformat(),
             {a: SimpleNamespace(size=100, protected=True) for a in up},
-            kwargs["extra_metadata"],
+            {"instance_id": self.instance, **kwargs["extra_metadata"]},
             kwargs["name"],
             kwargs["include_database"],
             failed_agent_ids=[a for a in kwargs["agent_ids"] if a in self.down],
@@ -127,7 +129,10 @@ class _Manager:
             name,
             (NOW - timedelta(hours=hours)).isoformat(),
             {a: SimpleNamespace(size=100, protected=True) for a in agents},
-            kwargs.pop("meta", {DOMAIN: backups.SMALL} if small else {}),
+            {
+                "instance_id": self.instance,
+                **kwargs.pop("meta", {DOMAIN: backups.SMALL} if small else {}),
+            },
             name,
             **kwargs,
         )
@@ -145,7 +150,10 @@ async def _setup(hass: HomeAssistant, manager: _Manager, **settings: Any) -> Any
 def manager() -> Any:
     """A backup manager in place of Home Assistant's."""
     fake = _Manager()
-    with patch.object(backups, "backup_manager", return_value=fake):
+    with (
+        patch.object(backups, "backup_manager", return_value=fake),
+        patch.object(small_backups.instance_id, "async_get", AsyncMock(return_value="HERE")),
+    ):
         yield fake
 
 
@@ -646,3 +654,106 @@ async def test_with_the_real_manager(hass: HomeAssistant) -> None:
     left = {b["backup_id"]: b["small"] for b in listed["backups"]}
     assert left == {names[1]: True, names[2]: True, answer["backup_id"]: False}
     assert small_backups.is_small(backups.backup_manager(hass)) is False
+
+
+async def test_sensor_of_the_last_one(hass: HomeAssistant) -> None:
+    """The sensor appears once small backups are in use, and names the time of the last one."""
+    entity_id = "sensor.storage_manager_last_small_backup"
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(entity_id) is None
+    coordinator.store.data.small_backups = {"on": True}
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "unknown"
+    coordinator.store.data.small_backups.update(
+        last="2026-12-25T10:52:00+00:00", size=25_000_000, failed_at=None
+    )
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    state = hass.states.get(entity_id)
+    assert state.state == "2026-12-25T10:52:00+00:00"
+    assert state.attributes["device_class"] == "timestamp"
+    assert state.attributes["size_bytes"] == 25_000_000
+
+
+async def test_backups_of_another_installation_stay(hass: HomeAssistant, manager: _Manager) -> None:
+    """Two Home Assistants store in one place: each lets only its own go."""
+    coordinator = await _setup(hass, manager, keep=2)
+    series = {DOMAIN: "action", small_backups.META_SERIES: "daily"}
+    for name, hours, meta in (
+        ("theirs1", 30, {DOMAIN: backups.SMALL}),
+        ("theirs2", 20, {DOMAIN: backups.SMALL}),
+        ("series1", 30, series),
+    ):
+        manager.add(name, hours, meta={**meta, "instance_id": "THE OTHER HOUSE"})
+    manager.add("nobodys", 40, meta={DOMAIN: backups.SMALL, "instance_id": None})
+    manager.add("ours1", 25)
+    manager.add("ours2", 15)
+    await coordinator.small_backups.async_run()
+    assert manager.deleted == [("ours1", [HERE])]
+    answer = await _call(hass, series="daily", keep=1)
+    assert answer["deleted"] == []
+
+
+async def test_clock_set_back(hass: HomeAssistant, manager: _Manager) -> None:
+    """The one just made never goes, and a last one in the future does not end them."""
+    coordinator = await _setup(hass, manager, keep=2, last=(NOW + timedelta(days=400)).isoformat())
+    manager.add("ahead1", -1000)
+    manager.add("ahead2", -2000)
+    assert await coordinator.small_backups.async_tick(NOW) is True
+    assert "new1" in manager.items
+    assert manager.deleted == [("ahead1", [HERE])]
+
+
+async def test_a_folder_that_failed_keeps_the_older_ones(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """Home Assistant goes on without a folder: reported, and nothing older goes for it."""
+    await setup_entry(hass)
+    manager.add("good", 24, meta={DOMAIN: "action", small_backups.META_SERIES: "daily"})
+    make = manager.async_create_backup
+
+    async def partly(**kwargs: Any) -> None:
+        await make(**kwargs)
+        manager.items["new1"].failed_folders = ["media", "ssl"]
+
+    with (
+        patch.object(manager, "async_create_backup", partly),
+        patch.object(addons, "async_installed", AsyncMock(return_value=[])),
+    ):
+        answer = await _call(hass, series="daily", keep=1)
+    assert answer["missing_folders"] == ["media", "ssl"]
+    assert "media" not in answer["folders"] and "share" in answer["folders"]
+    assert answer["deleted"] == [] and manager.deleted == []
+
+
+@pytest.mark.parametrize("small_on", [True, False])
+def test_small_ones_never_take_the_place_of_a_full_one(small_on: bool) -> None:
+    """Also switched off, and with the database in them: the full ones keep their own days."""
+
+    def item(name: str, hours: float, small: bool) -> dict[str, Any]:
+        return {
+            "backup_id": name,
+            "name": name,
+            "date": (NOW - timedelta(hours=hours)).isoformat(),
+            "local_agents": [HERE],
+            "remote_agents": [],
+            "full": True,
+            "small": small,
+        }
+
+    listed = [item(f"full{n}", 24 * n + 8, False) for n in range(3)]
+    listed += [item(f"small{n}", 4 * n, True) for n in range(18)]
+    plan = backups.plan_rotation(
+        listed,
+        keep_daily=3,
+        keep_weekly=0,
+        keep_monthly=0,
+        require_offsite=False,
+        small_on=small_on,
+    )
+    kept = {p["name"] for p in plan if p["action"] == "keep"}
+    assert {"full0", "full1", "full2"} <= kept
+    # switched off, the small ones are thinned by their own days
+    assert len({n for n in kept if n.startswith("small")}) == (18 if small_on else 3)

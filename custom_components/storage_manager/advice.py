@@ -10,7 +10,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
     entity_registry as er,
 )
-from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import (
@@ -128,7 +127,7 @@ class Advice:
         candidates = {e for e in entities if e in known}
         usage = await self._c.async_usage(candidates)
         total = int(sum(i.get("est_bytes", 0) for i in entities.values()))
-        keep_days = int(get_instance(self._c.hass).keep_days)
+        keep_days = self._c.standard_days()
         advice: dict[str, dict[str, Any]] = {}
         all_facts = {e: self.facts(e, entities[e]) for e in candidates}
         policy = self._c.store.data.kind_rules
@@ -405,7 +404,7 @@ class Advice:
         """Estimated change in state history for other global retention values."""
         data = self._c.store.data
         entities = (data.analysis or {}).get("entities") or {}
-        keep_days = int(get_instance(self._c.hass).keep_days)
+        keep_days = self._c.standard_days()
         return [
             advisor.retention_whatif(
                 entities,
@@ -466,7 +465,7 @@ class Advice:
         if not found:
             return []
         usage = await self._c.async_usage(set(found))
-        keep_days = int(get_instance(self._c.hass).keep_days)
+        keep_days = self._c.standard_days()
         retention: dict[str, str] = {}
         excluded: dict[str, bool] = {}
         for entity_id, facts in found.items():

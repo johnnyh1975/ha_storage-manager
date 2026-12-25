@@ -46,6 +46,8 @@ class StatisticsAge:
             and data.stats_limits_applied is not None
             and _limits_cover(data.stats_limits_applied, current),
             "applied": data.stats_limits_applied,
+            # statistics no limit reaches
+            "forever": list(data.stats_forever),
         }
 
     def set_limits(self, stats_months: int | None, energy_months: int | None) -> dict[str, Any]:
@@ -68,6 +70,22 @@ class StatisticsAge:
         )
         return self.status()
 
+    def set_forever(self, statistic_id: str, on: bool) -> dict[str, Any]:
+        """Keep one statistic forever, whatever the limits say, or treat it like the others again."""
+        data = self._c.store.data
+        if on == (statistic_id in data.stats_forever):
+            return self.status()
+        if on:
+            data.stats_forever = sorted({*data.stats_forever, statistic_id})
+        else:
+            data.stats_forever = [s for s in data.stats_forever if s != statistic_id]
+            # its old rows would go in the night without a preview: the run
+            # waits for a confirmed one, as after a shorter limit
+            data.stats_limits_applied = None
+        self._c.store.schedule_save()
+        self._c.store.log("statistics_forever", 0, {"statistic_id": statistic_id, "on": on})
+        return self.status()
+
     def row_bytes(self) -> float:
         stats = (self._c.store.data.analysis or {}).get("statistics") or {}
         rows = sum(int(v.get("rows") or 0) for v in stats.values())
@@ -80,6 +98,7 @@ class StatisticsAge:
         """Long-term rows the limits would delete, split into energy dashboard and other."""
         now = time.time()
         energy = await usage_mod.async_energy_statistics(self._c.hass)
+        forever = set(self._c.store.data.stats_forever)
         per_row = self.row_bytes()
         groups: dict[str, dict[str, Any]] = {}
         items: list[dict[str, Any]] = []
@@ -94,7 +113,7 @@ class StatisticsAge:
             for statistic_id, metadata_id, rows, first in await database.async_old_statistics(
                 self._c.hass, cutoff
             ):
-                if (statistic_id in energy) != (group == "energy"):
+                if statistic_id in forever or (statistic_id in energy) != (group == "energy"):
                     continue
                 info["statistics"] += 1
                 info["rows"] += rows

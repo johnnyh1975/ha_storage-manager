@@ -53,11 +53,15 @@ class UnusedStatistics:
         entities: dict[str, dict[str, Any]] = analysis.get("entities") or {}
         ent_reg = er.async_get(self._c.hass)
         now = time.time()
+        # switched off already, or kept forever on purpose
         off = set(data.stats_off)
+        skip = {*off, *data.stats_forever}
         found: list[dict[str, Any]] = []
         candidates: dict[str, dict[str, Any]] = {}
         recorded = getattr(get_instance(self._c.hass), "entity_filter", None)
         for sid, info in stats.items():
+            if sid in skip:
+                continue
             item = {
                 "statistic_id": sid,
                 "bytes": int(info.get("est_bytes") or 0),
@@ -68,8 +72,6 @@ class UnusedStatistics:
                 last = info.get("last")
                 if last is not None and now - float(last) > STALE_IMPORT_DAYS * 86400:
                     candidates[sid] = {**item, "kind": "stale_import", "source": info.get("source")}
-                continue
-            if sid in off:
                 continue
             entry = ent_reg.async_get(sid)
             if entry is not None and entry.disabled_by is not None:

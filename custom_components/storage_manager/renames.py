@@ -12,6 +12,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from .const import LONG_TIERS
+
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
 
@@ -46,7 +48,15 @@ class Renames:
                 items[:] = list(dict.fromkeys(new if item == old else item for item in items))
                 moved.append(name)
 
-        move_key(data.retention, "retention")
+        longer = LONG_TIERS.get(data.retention.get(old, ""), 0)
+        if longer > LONG_TIERS.get(data.retention.get(new, ""), 0):
+            # kept longer: that wins over a tier the new id still has. The old id
+            # keeps it too: its rows stay there when the new id has rows already.
+            # The daily run forgets it once nothing is left (keep_longer.py)
+            data.retention[new] = data.retention[old]
+            moved.append("retention")
+        elif not longer:
+            move_key(data.retention, "retention")
         move_key(data.dismissed, "dismissed")
         move_key(data.rate_baselines, "rate_baselines")
         move_key(data.disabled_dead, "disabled_dead")
@@ -61,6 +71,7 @@ class Renames:
         del data.renamed[:-RENAMES_KEPT]
         self._c.store.schedule_save()
         move_item(data.stats_off, "stats_off")
+        move_item(data.stats_forever, "stats_forever")
         move_item(data.auto_applied, "auto_applied")
         for copy in data.lean_templates.values():
             ids = copy.get("entity_ids") or []

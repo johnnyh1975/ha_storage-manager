@@ -262,17 +262,20 @@ def validate_settings(settings: dict[str, Any], locked: set[str]) -> dict[str, A
     return clean
 
 
-def user_locked_settings(config_dir: str) -> dict[str, Any]:
+def user_locked_settings(config_dir: str, *, strict: bool = False) -> dict[str, Any]:
     """Recorder settings the user defines in YAML outside our package (blocking).
 
     These must not be written by Storage Manager: a duplicate key makes Home
-    Assistant reject the whole package.
+    Assistant reject the whole package. ``strict`` raises when the file cannot
+    be read, instead of locking nothing.
     """
     try:
         from homeassistant.util.yaml import Secrets, load_yaml_dict  # noqa: PLC0415
 
         config = load_yaml_dict(Path(config_dir) / "configuration.yaml", Secrets(Path(config_dir)))
     except Exception as err:  # noqa: BLE001 - broken YAML: lock nothing, HA will complain
+        if strict:
+            raise
         _LOGGER.debug("Could not read configuration.yaml: %s", err)
         return {}
     blocks: list[Any] = [config.get("recorder")]

@@ -232,7 +232,12 @@ async def _async_setup_entry(
 
     async def _daily(_now: datetime) -> None:
         # one failing step must not keep the others (the nightly run) from running
-        for step in (coordinator.async_sweep_statistics_off, coordinator.async_prune_undo):
+        for step in (
+            coordinator.async_sweep_statistics_off,
+            coordinator.async_prune_undo,
+            # Home Assistant's own job while its number is raised: also without the nightly run
+            coordinator.async_keep_standard,
+        ):
             try:
                 await step()
             except Exception as err:  # noqa: BLE001 - logged, the next step still runs

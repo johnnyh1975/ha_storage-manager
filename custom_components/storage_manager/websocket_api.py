@@ -285,6 +285,10 @@ async def _whatif(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return {"results": c.retention_whatif(msg["days"])}
 
 
+async def _outlook(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return {"outlook": await c.async_outlook()}
+
+
 async def _ack_writers(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     count = c.acknowledge_writers()
     await c.async_refresh()
@@ -364,6 +368,10 @@ async def _statistics_retention(hass: HomeAssistant, c: StorageCoordinator, msg:
             msg.get("energy_months", data.energy_stats_keep_months),
         )
     return c.statistics_retention()
+
+
+async def _statistic_forever(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return c.set_statistic_forever(msg["statistic_id"], msg["on"])
 
 
 async def _statistics_age_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -606,6 +614,7 @@ def async_setup(hass: HomeAssistant) -> None:
         },
         _whatif,
     )
+    _register(hass, {"type": f"{DOMAIN}/outlook"}, _outlook)
     _register(hass, {"type": f"{DOMAIN}/ack_writers"}, _ack_writers)
     _register(
         hass,
@@ -727,6 +736,15 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Optional("energy_months"): months,
         },
         _statistics_retention,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/statistic_forever",
+            vol.Required("statistic_id"): vol.All(str, vol.Length(min=1, max=255)),
+            vol.Required("on"): bool,
+        },
+        _statistic_forever,
     )
     _register(
         hass,

@@ -10,12 +10,21 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
+from .const import LONG_TIERS
 from .usage import EntityUsage
 
 EXCLUDED = "excluded"
 # strictness: higher keeps less history
-STRICTNESS = {"default": 0, "7": 1, "3": 2, "1": 3, "drop": 4, EXCLUDED: 5}
-TIER_DAYS = {"7": 7, "3": 3, "1": 1, "drop": 0, EXCLUDED: 0}
+STRICTNESS = {
+    **dict.fromkeys(LONG_TIERS, -1),
+    "default": 0,
+    "7": 1,
+    "3": 2,
+    "1": 3,
+    "drop": 4,
+    EXCLUDED: 5,
+}
+TIER_DAYS = {**LONG_TIERS, "7": 7, "3": 3, "1": 1, "drop": 0, EXCLUDED: 0}
 
 # object ids that are almost always technical noise
 NOISE_RE = re.compile(
@@ -335,8 +344,8 @@ def recommend(
 
     if TIER_DAYS.get(action, 0) >= keep_days and action != EXCLUDED:
         return result  # would not shorten anything
-    if STRICTNESS[facts.current] >= STRICTNESS[action]:
-        return result  # already at least as strict
+    if facts.current in LONG_TIERS or STRICTNESS[facts.current] >= STRICTNESS[action]:
+        return result  # kept longer on purpose, or already at least as strict
     if dismissed == action:
         result["dismissed"] = True
         return result
@@ -391,8 +400,11 @@ def retention_whatif(
         if not rows or not size:
             continue
         own = TIER_DAYS.get(tiers.get(entity_id, ""))
-        now_window = keep_days if own is None else min(own, keep_days)
-        new_window = days if own is None else min(own, days)
+        longer = (
+            own is not None and own > keep_days
+        )  # kept longer than the standard, whatever it is
+        now_window = keep_days if own is None else own if longer else min(own, keep_days)
+        new_window = days if own is None else own if longer else min(own, days)
         if new_window == now_window:
             continue
         if new_window < now_window:

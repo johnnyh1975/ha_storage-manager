@@ -12,7 +12,7 @@ import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
 import { bytes, number, percent, relativeTime, dateTime, hourClock } from "../format.js";
 import { rate, inactiveName } from "../util.js";
-import { TIER_DAYS } from "../database-section.js";
+import { LONG_DAYS, TIER_DAYS } from "../database-section.js";
 import { LightElement } from "./light-element.js";
 
 export class SmDetailSheet extends LightElement {
@@ -24,6 +24,7 @@ export class SmDetailSheet extends LightElement {
     setUp: { attribute: false },
     hass: { attribute: false },
     raw: { attribute: false },
+    limits: { attribute: false },
     tpl: { attribute: false },
   };
 
@@ -169,9 +170,22 @@ export class SmDetailSheet extends LightElement {
 
       ${this._renderTemplate(d, advice)}
 
-      <h3>${t("col_retention")}</h3>
+      <h3 id="detail-retention">${t("col_retention")} <span class="muted small">· ${row?.name || d.entity_id}</span></h3>
       ${row ? this.host._tierSelect(row, (v) => this.host._setValue([row], v)) : nothing}
-      <p class="small">${t(`impact_${value}`, { days: TIER_DAYS[value] ?? d.keep_days })}</p>
+      <p class="small">${this.host._isLonger(value)
+        ? t("impact_longer", { tier: this.host._tierLabel(value), days: d.keep_days })
+        : t(`impact_${value in LONG_DAYS ? "30" : value}`, { days: LONG_DAYS[value] ?? TIER_DAYS[value] ?? d.keep_days })}</p>
+      ${this.host._keepLonger().unavailable
+        ? html`<p class="muted small">${t(`err_keep_longer_${this.host._keepLonger().unavailable}`)}</p>`
+        : !this.host._handStepFor(LONG_DAYS[value] || 0) ? nothing
+        : this.host._draft?.has(d.entity_id) ? html`<p class="small hand-next">${t("hand_first")}</p>`
+        : this.host._renderHandStep(this.host._handStepFor(LONG_DAYS[value]))}
+      ${(row?.stat_rows || 0) > 0 && this.limits
+        ? html`<label class="small stats-forever"><input type="checkbox" .checked=${live((this.limits.forever || []).includes(d.entity_id))}
+              ?disabled=${!!this.host._working} @change=${(e) => this.host._setStatisticForever(d.entity_id, e.target.checked)} />
+            ${t("stats_forever")}</label>
+            <p class="muted small" style="margin-top:0">${t("stats_forever_hint")}</p>`
+        : nothing}
       ${this._renderInspector(d.entity_id)}
     `;
   }

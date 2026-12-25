@@ -43,8 +43,13 @@ class RecorderSettings:
         ]
         # own exclusions and those of "don't record" rules per device or integration
         excluded = sorted({*data.excluded, *data.rule_excluded})
+        # what the user's own YAML sets is theirs: twice the same key breaks the configuration
+        settings = {k: v for k, v in data.settings.items() if k not in self._c.locked_settings}
+        if longest := self._c.keep_longer.recorder_setting():
+            # entities kept longer: Home Assistant's purge must not take their history
+            settings["purge_keep_days"] = max(longest, int(settings.get("purge_keep_days") or 0))
         return recorder_config.build_block(
-            excluded, data.filters, data.settings, data.stats_off, templates
+            excluded, data.filters, settings, data.stats_off, templates
         )
 
     def status(self) -> dict[str, Any]:
@@ -64,14 +69,15 @@ class RecorderSettings:
             "pending_restart": sorted(written ^ at_start),
             "unwritten": sorted(desired ^ written),
             "yaml_filters": self._c.yaml_filters,
-            "keep_days": instance.keep_days,
+            "keep_days": self._c.standard_days(),
             "tiers": dict(RETENTION_TIERS),
             "filters": {k: data.filters.get(k, []) for k in recorder_config.FILTER_KEYS},
             "exclusion_orphans": self.exclusion_orphans(),
             "settings": data.settings,
-            "locked_settings": self._c.locked_settings,
+            "locked_settings": self._c.keep_longer.locked_settings(),
+            "keep_longer": self._c.keep_longer.status(),
             "effective_settings": {
-                "purge_keep_days": instance.keep_days,
+                "purge_keep_days": self._c.standard_days(),
                 "commit_interval": instance.commit_interval,
                 "auto_purge": instance.auto_purge,
                 "auto_repack": instance.auto_repack,
@@ -118,21 +124,38 @@ class RecorderSettings:
     ) -> dict[str, Any]:
         """Change exclusion filters and/or global recorder settings."""
         data = self._c.store.data
+        if filters is not None and (unknown := set(filters) - set(recorder_config.FILTER_KEYS)):
+            raise HomeAssistantError(f"Unknown filter {', '.join(sorted(unknown))}")
+        before = data.settings.get("purge_keep_days")
+        standard = None
+        if settings is not None:
+            # all of it is checked before any of it changes
+            try:
+                settings, standard = self._c.keep_longer.split_standard(settings)
+                if (
+                    before
+                    and "purge_keep_days" not in settings
+                    and "purge_keep_days" not in self._c.locked_settings
+                ):
+                    # a form opened before the number was stored here: not cleared (that is None)
+                    settings = {**settings, "purge_keep_days": before}
+                settings = recorder_config.validate_settings(settings, set(self._c.locked_settings))
+            except ValueError as err:
+                raise HomeAssistantError(str(err)) from err
         if filters is not None:
-            unknown = set(filters) - set(recorder_config.FILTER_KEYS)
-            if unknown:
-                raise HomeAssistantError(f"Unknown filter {', '.join(sorted(unknown))}")
             data.filters = {
                 key: sorted({str(v).strip() for v in values if str(v).strip()})
                 for key, values in filters.items()
             }
         if settings is not None:
-            try:
-                data.settings = recorder_config.validate_settings(
-                    settings, set(self._c.locked_settings)
-                )
-            except ValueError as err:
-                raise HomeAssistantError(str(err)) from err
+            data.settings = settings
+            if standard is not None:
+                self._c.keep_longer.set_standard(standard)
+            elif "purge_keep_days" in self._c.locked_settings:
+                pass  # not set here: the standard is not this setting
+            elif data.settings.get("purge_keep_days") != before:
+                # only a change of this number, not every save, moves the standard
+                self._c.keep_longer.set_standard(data.settings.get("purge_keep_days"))
         self._c.store.schedule_save()
         written = await self.async_sync_package()
         self._c.store.log("recorder_changes", 0, {"settings": True})

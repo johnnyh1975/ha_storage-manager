@@ -212,6 +212,12 @@ class ManagerData:
     stats_off: list[str] = field(default_factory=list)
     # entities Storage Manager disabled as dead: entity_id -> ISO time
     disabled_dead: dict[str, str] = field(default_factory=dict)
+    # the global retention before entities kept longer raised it (keep_longer.py); None: not raised
+    standard_days: int | None = None
+    # numbers of days the user was asked to write into configuration.yaml for it
+    standard_asked: list[int] = field(default_factory=list)
+    # statistics kept forever although a limit applies (statistics_age.py)
+    stats_forever: list[str] = field(default_factory=list)
     # months of long-term statistics to keep (None = forever): other / energy dashboard
     stats_keep_months: int | None = None
     energy_stats_keep_months: int | None = None
@@ -327,6 +333,9 @@ class ManagerData:
             notified=_notified(data.get("notified")),
             stats_off=sorted({str(e) for e in _sequence(data.get("stats_off"))}),
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
+            standard_days=_months(data.get("standard_days")),
+            standard_asked=[n for v in _sequence(data.get("standard_asked")) if (n := _months(v))],
+            stats_forever=sorted({str(e) for e in _sequence(data.get("stats_forever"))}),
             stats_keep_months=_months(data.get("stats_keep_months")),
             energy_stats_keep_months=_months(data.get("energy_stats_keep_months")),
             running=data.get("running") if isinstance(data.get("running"), dict) else None,
@@ -363,12 +372,23 @@ class ManagerData:
                 else None
             ),
         )
+        unknown_tiers = False
+        stored = data.get("retention")
+        if stored is not None and (
+            not isinstance(stored, dict) or any(str(v) not in ALL_TIERS for v in stored.values())
+        ):
+            # which entities are kept longer is not certain any more: nothing is
+            # cut to the standard then (keep_longer.py), everything stays longer
+            loaded.standard_days = None
+            unknown_tiers = True
         # present but not readable: different from a field never set
         loaded.unreadable = [
             key
             for key, kind in (("excluded", list), ("filters", dict), ("settings", dict))
             if key in data and not isinstance(data[key], kind)
         ]
+        if unknown_tiers:
+            loaded.unreadable.append("retention")
         filters = data.get("filters")
         if isinstance(filters, dict) and any(not isinstance(v, list) for v in filters.values()):
             # one filter as text: left out, more would be recorded
@@ -421,6 +441,9 @@ class ManagerData:
             "notified": self.notified,
             "stats_off": self.stats_off,
             "disabled_dead": self.disabled_dead,
+            "standard_days": self.standard_days,
+            "standard_asked": self.standard_asked,
+            "stats_forever": self.stats_forever,
             "stats_keep_months": self.stats_keep_months,
             "energy_stats_keep_months": self.energy_stats_keep_months,
             "stats_limits_applied": self.stats_limits_applied,
@@ -433,6 +456,7 @@ class ManagerData:
 
 
 def _months(value: Any) -> int | None:
+    """A positive number of months (or days); None for anything else."""
     try:
         months = int(value)
     except TypeError, ValueError:

@@ -112,12 +112,14 @@ export const BackupsSection = (Base) =>
       const hidden = (h?.checks || []).filter((c) => c.hidden).length;
       // the two checks only the user can do (emergency kit, restore test) are not "passed" while open
       const open = (h?.checks || []).filter((c) => c.status === "info").length;
-      return html`<section class="card bk-protect ${status}" aria-labelledby="bk-verdict">
+      // nothing open because the user hid it: that is no protection
+      const quiet = status === "ok" && hidden > 0;
+      return html`<section class="card bk-protect ${quiet ? "quiet" : status}" aria-labelledby="bk-verdict">
         <div class="bk-head">
           <span class="bk-dot" aria-hidden="true"></span>
           <div class="txt">
-            <h2 id="bk-verdict">${t(`bk_verdict_${status}`)}</h2>
-            <div class="small">${h ? (notes ? t("bk_verdict_notes", { n: notes }) : open ? t("bk_verdict_clean_open", { n: open }) : hidden ? t("bk_verdict_hidden", { n: hidden }) : t("bk_verdict_clean")) : t("bk_verdict_wait")}</div>
+            <h2 id="bk-verdict">${t(`bk_verdict_${quiet ? "quiet" : status}`)}</h2>
+            <div class="small">${h ? (notes ? t("bk_verdict_notes", { n: notes }) : quiet ? t("bk_verdict_hidden", { n: hidden }) : open ? t("bk_verdict_clean_open", { n: open }) : t("bk_verdict_clean")) : t("bk_verdict_wait")}</div>
           </div>
           <div class="row">
             <button class="btn" @click=${() => this._navigate("/config/backup/settings")}>${t("backup_settings")}</button>
