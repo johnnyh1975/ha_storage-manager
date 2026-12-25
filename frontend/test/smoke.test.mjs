@@ -3712,3 +3712,28 @@ describe("2.0: activity rows on a phone", () => {
     }
   });
 });
+
+describe("2.0: the detail sheet on every page", () => {
+  test("an entity's name opens its sheet, also from Rules and Cleanup", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const sheet = panel.locator("sm-detail-sheet select").first();
+      await tab(page, panel, "rules");
+      await panel.locator("#sec-exceptions .exc-list button.linklike").first().click();
+      await sheet.waitFor();
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+      for (const name of ["overview", "cleanup", "database"]) {
+        await tab(page, panel, name);
+        await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
+        await sheet.waitFor();
+        assert.equal(await panel.locator("sm-detail-sheet").count(), 1, name);
+        await page.keyboard.press("Escape");
+        await sheet.waitFor({ state: "detached" });
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
