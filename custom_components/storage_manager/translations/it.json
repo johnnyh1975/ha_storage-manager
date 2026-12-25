@@ -306,6 +306,27 @@
     },
     "notify_test": {
       "message": "Questa è una notifica di prova. Storage Manager ti avviserà qui quando il disco è quasi pieno, i backup non riescono o il database è danneggiato."
+    },
+    "backup_unavailable": {
+      "message": "L'integrazione dei backup di Home Assistant non è disponibile."
+    },
+    "backup_no_location": {
+      "message": "Nessuna delle posizioni di backup è disponibile."
+    },
+    "backup_busy": {
+      "message": "Home Assistant sta già creando o ripristinando un backup. Riprova quando ha finito."
+    },
+    "backup_failed": {
+      "message": "Il backup non è riuscito: {detail}"
+    },
+    "backup_not_verified": {
+      "message": "Il backup è stato avviato, ma non è nell'elenco dei backup o ne manca una parte."
+    },
+    "backup_no_space": {
+      "message": "Lo spazio libero non basta per un backup."
+    },
+    "backup_no_supervisor": {
+      "message": "App e cartelle si possono scegliere solo con Home Assistant OS e Supervised."
     }
   },
   "selector": {
@@ -330,6 +351,13 @@
         "3": "3 giorni",
         "1": "1 giorno",
         "drop": "Solo l'ultima ora"
+      }
+    },
+    "backup_folders": {
+      "options": {
+        "share": "Share",
+        "media": "File multimediali",
+        "local_addons": "App locali"
       }
     }
   },
@@ -377,6 +405,40 @@
     "send_test_notification": {
       "name": "Invia una notifica di prova",
       "description": "Invia un messaggio di prova ai servizi di notifica scelti nelle opzioni di Storage Manager."
+    },
+    "create_backup": {
+      "name": "Crea un backup",
+      "description": "Crea un backup di tutto, tranne ciò che escludi, in una o più posizioni, anche nel cloud. Usa la chiave di crittografia dei backup automatici di Home Assistant, se esiste. Non elimina nulla.",
+      "fields": {
+        "name": {
+          "name": "Nome",
+          "description": "Nome del backup. Se manca, riceve data e ora."
+        },
+        "exclude_addons": {
+          "name": "Escludi app",
+          "description": "Nomi o identificativi delle app (componenti aggiuntivi), anche con * come jolly."
+        },
+        "exclude_folders": {
+          "name": "Escludi cartelle",
+          "description": "Cartelle che non finiscono nel backup."
+        },
+        "include_database": {
+          "name": "Con il database",
+          "description": "Senza, il backup è molto più piccolo ma non contiene la cronologia."
+        },
+        "locations": {
+          "name": "Posizioni",
+          "description": "Nomi o ID delle posizioni. Se mancano, va dove vanno i backup automatici."
+        },
+        "include_addons": {
+          "name": "Solo queste app",
+          "description": "Solo queste app invece di tutte. Le cartelle solo se scelte qui sotto."
+        },
+        "include_folders": {
+          "name": "Solo queste cartelle",
+          "description": "Solo queste cartelle invece di tutte. Le app solo se scelte qui sopra."
+        }
+      }
     }
   }
 }

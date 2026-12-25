@@ -59,7 +59,8 @@ home_assistant_access:
   - uses: other_apps_credentials
     purpose: >-
       The encryption key of Home Assistant's backups. A safety backup made
-      before a deletion is handed over with that key, so it is encrypted like
+      before a deletion, a small backup in between and one made by the action
+      create_backup are handed over with that key, so they are encrypted like
       the automatic ones, and the panel receives the key along with the backup
       settings when it offers to set up a missing location or schedule. It is
       never stored, shown, logged or sent anywhere.

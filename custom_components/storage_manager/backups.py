@@ -15,9 +15,12 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .const import LOCAL_BACKUP_AGENTS
+from .const import DOMAIN, LOCAL_BACKUP_AGENTS
 
 _LOGGER = logging.getLogger(__name__)
+
+# marks a backup of the small schedule (small_backups.py) in its metadata
+SMALL = "small"
 
 
 def backup_manager(hass: HomeAssistant) -> Any | None:
@@ -59,6 +62,7 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
                 "name": backup.name,
                 "date": backup.date,
                 "automatic": bool(backup.with_automatic_settings),
+                "small": (getattr(backup, "extra_metadata", None) or {}).get(DOMAIN) == SMALL,
                 "local_agents": local,
                 "remote_agents": remote,
                 "local_size": int(local_size),
@@ -87,6 +91,7 @@ def plan_rotation(
     require_offsite: bool,
     hold: str | None = None,
     recent: frozenset[str] = frozenset(),
+    small_on: bool = False,
 ) -> list[dict[str, Any]]:
     """Decide for each local copy whether it stays and why (pure function).
 
@@ -94,14 +99,17 @@ def plan_rotation(
     (``db_damaged``: an older backup may hold the last healthy database).
     ``recent`` names backups made before a change of the last days: such a
     copy may be the only way back from it, so it stays (``before_change``).
+    With the small schedule on, its backups follow their own number and take
+    no place here; switched off, what is left of them is thinned out too.
     """
     local = [b for b in backups if b["local_agents"]]
     local.sort(key=_newest_first)
+    planned = [b for b in local if not (small_on and b.get("small"))]
     # full backups and partial ones (an add-on update) each keep their own
     # schedule: a partial backup never takes the day of a full one
     groups = [
-        [b for b in local if b.get("full", True)],
-        [b for b in local if not b.get("full", True)],
+        [b for b in planned if b.get("full", True)],
+        [b for b in planned if not b.get("full", True)],
     ]
 
     keep_reason: dict[str, str] = {}
@@ -141,6 +149,8 @@ def plan_rotation(
     for item in local:
         reason = keep_reason.get(item["backup_id"])
         action = "keep"
+        if small_on and item.get("small"):
+            reason = SMALL
         if reason is None and item["name"] in recent:
             reason = "before_change"
         if reason is None:

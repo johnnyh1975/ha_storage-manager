@@ -306,6 +306,27 @@
     },
     "notify_test": {
       "message": "Ceci est une notification de test. Storage Manager vous préviendra ici quand le disque sera presque plein, que des sauvegardes échoueront ou que la base de données sera endommagée."
+    },
+    "backup_unavailable": {
+      "message": "L’intégration de sauvegarde de Home Assistant n’est pas disponible."
+    },
+    "backup_no_location": {
+      "message": "Aucun des emplacements de sauvegarde n’est disponible."
+    },
+    "backup_busy": {
+      "message": "Home Assistant crée ou restaure déjà une sauvegarde. Réessayez ensuite."
+    },
+    "backup_failed": {
+      "message": "La sauvegarde a échoué : {detail}"
+    },
+    "backup_not_verified": {
+      "message": "La sauvegarde a été lancée, mais elle n’est pas dans la liste ou il en manque une partie."
+    },
+    "backup_no_space": {
+      "message": "L’espace libre ne suffit pas pour une sauvegarde."
+    },
+    "backup_no_supervisor": {
+      "message": "Les applications et les dossiers ne peuvent être choisis qu’avec Home Assistant OS et Supervised."
     }
   },
   "selector": {
@@ -330,6 +351,13 @@
         "3": "3 jours",
         "1": "1 jour",
         "drop": "Dernière heure seulement"
+      }
+    },
+    "backup_folders": {
+      "options": {
+        "share": "Share",
+        "media": "Médias",
+        "local_addons": "Applications locales"
       }
     }
   },
@@ -377,6 +405,40 @@
     "send_test_notification": {
       "name": "Envoyer une notification de test",
       "description": "Envoie un message de test aux services de notification choisis dans les options de Storage Manager."
+    },
+    "create_backup": {
+      "name": "Créer une sauvegarde",
+      "description": "Crée une sauvegarde de tout, sauf ce que vous excluez, à un ou plusieurs emplacements, y compris dans le cloud. Utilise la clé de chiffrement des sauvegardes automatiques de Home Assistant s’il y en a une. Ne supprime rien.",
+      "fields": {
+        "name": {
+          "name": "Nom",
+          "description": "Nom de la sauvegarde. Sans nom, elle reçoit la date et l’heure."
+        },
+        "exclude_addons": {
+          "name": "Exclure des applications",
+          "description": "Noms ou identifiants d’applications (modules complémentaires), aussi avec * comme joker."
+        },
+        "exclude_folders": {
+          "name": "Exclure des dossiers",
+          "description": "Dossiers qui ne vont pas dans la sauvegarde."
+        },
+        "include_database": {
+          "name": "Avec la base de données",
+          "description": "Sans elle, la sauvegarde est bien plus petite, mais ne contient pas l’historique."
+        },
+        "locations": {
+          "name": "Emplacements",
+          "description": "Noms ou identifiants d’emplacements. Sans eux, elle va là où vont les sauvegardes automatiques."
+        },
+        "include_addons": {
+          "name": "Seulement ces applications",
+          "description": "Seulement ces applications au lieu de toutes. Les dossiers uniquement s’ils sont choisis ci-dessous."
+        },
+        "include_folders": {
+          "name": "Seulement ces dossiers",
+          "description": "Seulement ces dossiers au lieu de tous. Les applications uniquement si elles sont choisies ci-dessus."
+        }
+      }
     }
   }
 }

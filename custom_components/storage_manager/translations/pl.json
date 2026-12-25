@@ -306,6 +306,27 @@
     },
     "notify_test": {
       "message": "To jest powiadomienie testowe. Storage Manager odezwie się tutaj, gdy dysk będzie prawie pełny, kopie zapasowe zawiodą lub baza danych będzie uszkodzona."
+    },
+    "backup_unavailable": {
+      "message": "Integracja kopii zapasowych Home Assistant jest niedostępna."
+    },
+    "backup_no_location": {
+      "message": "Żadna z lokalizacji kopii nie jest dostępna."
+    },
+    "backup_busy": {
+      "message": "Home Assistant już tworzy lub przywraca kopię. Spróbuj ponownie po zakończeniu."
+    },
+    "backup_failed": {
+      "message": "Tworzenie kopii nie powiodło się: {detail}"
+    },
+    "backup_not_verified": {
+      "message": "Kopia została rozpoczęta, ale nie ma jej na liście lub brakuje jej części."
+    },
+    "backup_no_space": {
+      "message": "Za mało wolnego miejsca na kopię."
+    },
+    "backup_no_supervisor": {
+      "message": "Aplikacje i foldery można wybrać tylko w Home Assistant OS i Supervised."
     }
   },
   "selector": {
@@ -330,6 +351,13 @@
         "3": "3 dni",
         "1": "1 dzień",
         "drop": "Tylko ostatnia godzina"
+      }
+    },
+    "backup_folders": {
+      "options": {
+        "share": "Share",
+        "media": "Multimedia",
+        "local_addons": "Aplikacje lokalne"
       }
     }
   },
@@ -377,6 +405,40 @@
     "send_test_notification": {
       "name": "Wyślij powiadomienie testowe",
       "description": "Wysyła jedną wiadomość testową do usług powiadomień wybranych w opcjach Storage Manager."
+    },
+    "create_backup": {
+      "name": "Utwórz kopię zapasową",
+      "description": "Tworzy kopię wszystkiego poza tym, co wykluczysz, w jednej lub kilku lokalizacjach, także w chmurze. Używa klucza szyfrowania automatycznych kopii Home Assistant, jeśli istnieje. Niczego nie usuwa.",
+      "fields": {
+        "name": {
+          "name": "Nazwa",
+          "description": "Nazwa kopii. Bez niej otrzyma datę i godzinę."
+        },
+        "exclude_addons": {
+          "name": "Pomiń aplikacje",
+          "description": "Nazwy lub identyfikatory aplikacji (dodatków), także z * jako symbolem zastępczym."
+        },
+        "exclude_folders": {
+          "name": "Pomiń foldery",
+          "description": "Foldery, które nie trafią do kopii."
+        },
+        "include_database": {
+          "name": "Z bazą danych",
+          "description": "Bez niej kopia jest dużo mniejsza, ale nie zawiera historii."
+        },
+        "locations": {
+          "name": "Lokalizacje",
+          "description": "Nazwy lub identyfikatory lokalizacji. Bez nich trafia tam, gdzie kopie automatyczne."
+        },
+        "include_addons": {
+          "name": "Tylko te aplikacje",
+          "description": "Tylko te aplikacje zamiast wszystkich. Foldery tylko wtedy, gdy wybrano je poniżej."
+        },
+        "include_folders": {
+          "name": "Tylko te foldery",
+          "description": "Tylko te foldery zamiast wszystkich. Aplikacje tylko wtedy, gdy wybrano je powyżej."
+        }
+      }
     }
   }
 }

@@ -191,6 +191,11 @@ def _usable(backup: Any, addon: str | None = None) -> bool:
     )
 
 
+def _small(backup: Any) -> bool:
+    meta = getattr(backup, "extra_metadata", None) or {}
+    return bool(meta.get(BACKUP_META_KEY) == backup_mod.SMALL)
+
+
 def _when(backup: Any) -> datetime | None:
     return dt_util.parse_datetime(str(getattr(backup, "date", "")))
 
@@ -219,7 +224,8 @@ async def async_recent_backup(
     best: tuple[datetime, Any] | None = None
     for backup in backups.values():
         when = _when(backup)
-        if when is None or when < limit or not _usable(backup, addon):
+        # one of the small schedule may be deleted by its next one
+        if when is None or when < limit or not _usable(backup, addon) or _small(backup):
             continue
         if best is None or when > best[0]:
             best = (when, backup)
@@ -234,7 +240,9 @@ async def async_backup_size(hass: HomeAssistant, fallback: int) -> tuple[int, st
         dated = [
             (when, b)
             for b in backups.values()
-            if getattr(b, "database_included", False) and (when := _when(b)) is not None
+            if getattr(b, "database_included", False)
+            and not _small(b)
+            and (when := _when(b)) is not None
         ]
         if dated:
             newest = max(dated, key=lambda item: item[0])[1]

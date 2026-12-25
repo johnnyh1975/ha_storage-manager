@@ -306,6 +306,27 @@
     },
     "notify_test": {
       "message": "Esta es una notificación de prueba. Storage Manager te avisará aquí cuando el disco esté casi lleno, fallen las copias o la base de datos esté dañada."
+    },
+    "backup_unavailable": {
+      "message": "La integración de copias de seguridad de Home Assistant no está disponible."
+    },
+    "backup_no_location": {
+      "message": "Ninguna de las ubicaciones de copia está disponible."
+    },
+    "backup_busy": {
+      "message": "Home Assistant ya está creando o restaurando una copia. Inténtelo de nuevo cuando termine."
+    },
+    "backup_failed": {
+      "message": "La copia de seguridad falló: {detail}"
+    },
+    "backup_not_verified": {
+      "message": "La copia se inició, pero no aparece en la lista de copias o le falta una parte."
+    },
+    "backup_no_space": {
+      "message": "No hay suficiente espacio libre para una copia."
+    },
+    "backup_no_supervisor": {
+      "message": "Las aplicaciones y carpetas solo se pueden elegir en Home Assistant OS y Supervised."
     }
   },
   "selector": {
@@ -330,6 +351,13 @@
         "3": "3 días",
         "1": "1 día",
         "drop": "Solo la última hora"
+      }
+    },
+    "backup_folders": {
+      "options": {
+        "share": "Share",
+        "media": "Medios",
+        "local_addons": "Aplicaciones locales"
       }
     }
   },
@@ -377,6 +405,40 @@
     "send_test_notification": {
       "name": "Enviar una notificación de prueba",
       "description": "Envía un mensaje de prueba a los servicios de notificación elegidos en las opciones de Storage Manager."
+    },
+    "create_backup": {
+      "name": "Crear una copia de seguridad",
+      "description": "Crea una copia de todo, menos lo que excluya, en una o varias ubicaciones, también en la nube. Usa la clave de cifrado de las copias automáticas de Home Assistant si existe. No elimina nada.",
+      "fields": {
+        "name": {
+          "name": "Nombre",
+          "description": "Nombre de la copia. Sin él, recibe la fecha y la hora."
+        },
+        "exclude_addons": {
+          "name": "Omitir aplicaciones",
+          "description": "Nombres o identificadores de aplicaciones (complementos), también con * como comodín."
+        },
+        "exclude_folders": {
+          "name": "Omitir carpetas",
+          "description": "Carpetas que no van en la copia."
+        },
+        "include_database": {
+          "name": "Con la base de datos",
+          "description": "Sin ella la copia es mucho más pequeña, pero no contiene historial."
+        },
+        "locations": {
+          "name": "Ubicaciones",
+          "description": "Nombres o identificadores de ubicaciones. Sin ellos va adonde van las copias automáticas."
+        },
+        "include_addons": {
+          "name": "Solo estas aplicaciones",
+          "description": "Solo estas aplicaciones en lugar de todas. Las carpetas, solo si se eligen abajo."
+        },
+        "include_folders": {
+          "name": "Solo estas carpetas",
+          "description": "Solo estas carpetas en lugar de todas. Las aplicaciones, solo si se eligen arriba."
+        }
+      }
     }
   }
 }

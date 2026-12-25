@@ -211,7 +211,9 @@ export const HealthSection = (Base) =>
           <div>${t(`check_${check.key}`)}</div>
           <div class="muted small">${check.key === "statistics" && check.status === "warning" && !check.values?.count
             ? t("stat_duplicates", { count: number(check.values?.duplicates || 0, this.lang) })
-            : t(`check_${check.key}_${check.status}${by}`, v)}</div>
+            : check.key === "small" && check.values?.reason
+              ? this._smallReason(check.values.reason, check.values.detail)
+              : t(`check_${check.key}_${check.status}${by}`, v)}</div>
           ${/* the statistics list can be long: its action stays at the top, by its summary */ ""}
           ${check.key === "statistics" && extra !== nothing ? html`<div class="check-act">${extra}</div>` : nothing}
           ${check.key === "statistics" ? this._statisticsDetail(check.values || {}) : nothing}
@@ -490,6 +492,8 @@ export const HealthSection = (Base) =>
       if (!NEEDS_LOOK.has(check.status)) return nothing;
       if (check.key === "newest" || check.key === "last_attempt")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._confirmBackupNow()}>${t("backup_now")}</button>`;
+      if (check.key === "small")
+        return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._runSmall()}>${t("small_run")}</button>`;
       const place = BACKUP_PLACES[check.key];
       const fix = this._setupAction?.(check);
       const go = fix ? fix : place ? html`<button class="btn" @click=${() => this._navigate(place[1])}>${t(place[0])}</button>` : nothing;

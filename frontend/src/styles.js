@@ -1063,6 +1063,7 @@ export const styles = css`
   fieldset.move-pick legend { padding: 0; margin-bottom: 4px; }
   fieldset.move-pick label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
   fieldset.move-pick input { margin-top: 3px; }
+  .small-field { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; }
   .setup-daily { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; margin: 8px 0; }
   .dialog ul.setup-places { list-style: none; margin: 12px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
   .setup-places .btn { width: 100%; justify-content: flex-start; gap: 8px; border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3)); }

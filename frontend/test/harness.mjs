@@ -507,6 +507,25 @@ window.hass = {
         return {};
       }
     }
+    // small backups in between (small-backups.js)
+    if (type.startsWith("small_backups")) {
+      const small = (window.__small ??= {
+        available: true, on: false, every: 4, keep: 12, database: false, agents: ["hassio.local"],
+        places: [{ id: "hassio.local", name: "local", local: true }, { id: "hassio.nas", name: "nas", local: false }],
+        last: null, size: null, error: null, detail: null, failed_at: null,
+      });
+      if (type === "small_backups_set") {
+        for (const key of ["on", "every", "keep", "database", "agents"]) if (key in msg) small[key] = msg[key];
+      }
+      if (type === "small_backups_run") {
+        if (window.__smallFail) {
+          Object.assign(small, { error: window.__smallFail, detail: "disk on fire", failed_at: new Date().toISOString() });
+          throw { code: "home_assistant_error", message: "The backup failed" };
+        }
+        Object.assign(small, { last: new Date().toISOString(), size: 25e6, error: null, detail: null });
+      }
+      return structuredClone(small);
+    }
     // retention per event type
     if (type === "event_retention") {
       const ent = fixtures.entities;

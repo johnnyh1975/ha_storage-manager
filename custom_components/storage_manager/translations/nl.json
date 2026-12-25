@@ -306,6 +306,27 @@
     },
     "notify_test": {
       "message": "Dit is een testmelding. Storage Manager meldt zich hier als de schijf bijna vol is, back-ups mislukken of de database beschadigd is."
+    },
+    "backup_unavailable": {
+      "message": "De back-upintegratie van Home Assistant is niet beschikbaar."
+    },
+    "backup_no_location": {
+      "message": "Geen van de back-uplocaties is beschikbaar."
+    },
+    "backup_busy": {
+      "message": "Home Assistant maakt of herstelt al een back-up. Probeer het daarna opnieuw."
+    },
+    "backup_failed": {
+      "message": "De back-up is mislukt: {detail}"
+    },
+    "backup_not_verified": {
+      "message": "De back-up is gestart, maar staat niet in de lijst of mist een deel."
+    },
+    "backup_no_space": {
+      "message": "Er is te weinig vrije ruimte voor een back-up."
+    },
+    "backup_no_supervisor": {
+      "message": "Apps en mappen zijn alleen te kiezen met Home Assistant OS en Supervised."
     }
   },
   "selector": {
@@ -330,6 +351,13 @@
         "3": "3 dagen",
         "1": "1 dag",
         "drop": "Alleen het laatste uur"
+      }
+    },
+    "backup_folders": {
+      "options": {
+        "share": "Share",
+        "media": "Media",
+        "local_addons": "Lokale apps"
       }
     }
   },
@@ -377,6 +405,40 @@
     "send_test_notification": {
       "name": "Testmelding sturen",
       "description": "Stuurt één testbericht naar de meldingsdiensten die in de opties van Storage Manager gekozen zijn."
+    },
+    "create_backup": {
+      "name": "Back-up maken",
+      "description": "Maakt een back-up van alles behalve wat je uitsluit, op een of meer locaties, ook in de cloud. Gebruikt de sleutel van de automatische back-ups van Home Assistant als die er is. Verwijdert niets.",
+      "fields": {
+        "name": {
+          "name": "Naam",
+          "description": "Naam van de back-up. Zonder naam krijgt hij datum en tijd."
+        },
+        "exclude_addons": {
+          "name": "Apps weglaten",
+          "description": "Namen of slugs van apps (add-ons), ook met * als jokerteken."
+        },
+        "exclude_folders": {
+          "name": "Mappen weglaten",
+          "description": "Mappen die niet in de back-up komen."
+        },
+        "include_database": {
+          "name": "Met de database",
+          "description": "Zonder is de back-up veel kleiner, maar zonder geschiedenis."
+        },
+        "locations": {
+          "name": "Locaties",
+          "description": "Namen of id's van back-uplocaties. Zonder gaat hij naar de locaties van de automatische back-ups."
+        },
+        "include_addons": {
+          "name": "Alleen deze apps",
+          "description": "Alleen deze apps in plaats van alle. Mappen dan alleen als ze hieronder gekozen zijn."
+        },
+        "include_folders": {
+          "name": "Alleen deze mappen",
+          "description": "Alleen deze mappen in plaats van alle. Apps dan alleen als ze hierboven gekozen zijn."
+        }
+      }
     }
   }
 }

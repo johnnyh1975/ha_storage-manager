@@ -2551,6 +2551,62 @@ describe("2.0: Backups", () => {
     }
   });
 
+  test("small backups in between: switched on with a first one, changed, failed, switched off", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    const sent = () => page.evaluate(() => window.__calls.filter((c) => c.type.includes("small_backups_")).map(({ request_id, ...c }) => c));
+    try {
+      await tab(page, panel, "backups");
+      const card = panel.locator(".bk-small");
+      const dialog = panel.locator(".dialog");
+      await card.locator("button", { hasText: "Switch on" }).click();
+      assert.match(await dialog.textContent(), /back about 2 days[\s\S]*shows after the first[\s\S]*deleted without asking/);
+      await dialog.locator("select").first().selectOption("2");
+      assert.match(await dialog.textContent(), /back about 24 hours/);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-1.png` });
+      // no place: nothing to confirm
+      const here = dialog.locator("fieldset input").first();
+      await here.uncheck();
+      assert.equal(await dialog.locator("button.primary").isDisabled(), true);
+      await here.check();
+      await dialog.locator("button.primary").click();
+      await panel.locator(".toast", { hasText: /Small backup done: 23\.8 MB/ }).waitFor();
+      assert.deepEqual(await sent(), [
+        { type: "storage_manager/small_backups_set", on: true, every: 2, keep: 12, database: false, agents: ["hassio.local"] },
+        { type: "storage_manager/small_backups_run" },
+      ]);
+      assert.match(await card.textContent(), /One every 2 hours, the last 12 stay[\s\S]*without history[\s\S]*Last on/);
+
+      await page.evaluate(() => (window.__smallFail = "failed"));
+      await card.locator("button", { hasText: "Make one now" }).click();
+      await card.locator(".warn-text", { hasText: "Failed: disk on fire" }).waitFor();
+      if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}-2.png` });
+
+      // the size of one is known now
+      await card.locator("button", { hasText: "Change" }).click();
+      assert.match(await dialog.textContent(), /Together about 286 MB/);
+      await dialog.locator(".setup-daily input").check();
+      assert.match(await dialog.textContent(), /shows after the first/, "one with the database is larger");
+      await page.keyboard.press("Escape");
+      await card.locator("button", { hasText: "Switch off" }).click();
+      await dialog.locator("button.primary").click();
+      await card.locator("button", { hasText: "Switch on" }).waitFor();
+      assert.deepEqual((await sent()).at(-1), { type: "storage_manager/small_backups_set", on: false });
+
+      // its check names the reason and offers another try
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const checks = [{ key: "small", status: "warning", values: { reason: "location", detail: "hassio.nas", date: null } }];
+        host._health = { ...host._health, backups: { status: "warning", checks } };
+      });
+      const row = panel.locator(".bk-protect .check", { hasText: "Small backups in between" });
+      assert.match(await row.textContent(), /not stored everywhere[\s\S]*Nothing was deleted there/);
+      assert.equal(await row.locator("button", { hasText: "Make one now" }).count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a place off this device is set up in Home Assistant, then used with one click", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {

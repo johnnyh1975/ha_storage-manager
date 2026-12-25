@@ -17,7 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
 from . import external_backups
-from .const import NAME
+from .const import DOMAIN, NAME
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,6 +58,8 @@ SIZE_HIGH = 2.0
 SIZE_HISTORY = 5
 SPACE_FACTOR = 1.5
 RESTORE_TEST_MAX_AGE = timedelta(days=180)
+# the small schedule waits for other backups and changes: late only after that
+SMALL_GRACE = timedelta(hours=3)
 # a listed backup this close to the time a tool reports is the same one
 TOOL_SAME_BACKUP = timedelta(hours=3)
 
@@ -329,6 +331,9 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
                 "routine": _routine(b),
             }
             for b in backups.values()
+            # the small schedule has a check of its own: they say nothing
+            # about the full ones (size, copy elsewhere, database)
+            if (getattr(b, "extra_metadata", None) or {}).get(DOMAIN) != backup_mod.SMALL
         ],
     }
 
@@ -346,13 +351,15 @@ def backup_checks(
     external: list[dict[str, Any]] | None = None,
     auto: dict[str, Any] | None = None,
     rotation: bool = False,
+    small: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Checks for the backup setup.
 
     ``external`` are the tools that make backups past Home Assistant's own
     schedule and report it (external_backups.current), newest first. ``auto``
     is what Auto Backup reports (external_backups.auto_backup), ``rotation``
-    whether Storage Manager thins out the local backups every night.
+    whether Storage Manager thins out the local backups every night, ``small``
+    the state of the small schedule when it is on (small_backups.status).
     """
     if info is None:
         return [_check("backup_integration", UNKNOWN)]
@@ -574,6 +581,9 @@ def backup_checks(
             )
         )
 
+    if small is not None:
+        checks.append(_small_check(small, now))
+
     kit = attestations.get("emergency_kit")
     checks.append(_check("emergency_kit", OK if kit else INFO, date=kit))
     tested = _parse(attestations.get("restore_test"))
@@ -585,6 +595,19 @@ def backup_checks(
         status = OK
     checks.append(_check("restore_test", status, date=attestations.get("restore_test")))
     return checks
+
+
+def _small_check(small: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """The backups between the daily ones: made in time, or why not."""
+    last = _parse(small["last"])
+    if small["error"]:
+        reason = str(small["error"])
+        detail = small["detail"]
+        return _check("small", WARNING, reason=reason, detail=detail, date=small["failed_at"])
+    if last is None:
+        return _check("small", INFO, every=small["every"])
+    late = now - last > timedelta(hours=2 * small["every"]) + SMALL_GRACE
+    return _check("small", WARNING if late else OK, date=small["last"], every=small["every"])
 
 
 def _situation(check: dict[str, Any]) -> str:

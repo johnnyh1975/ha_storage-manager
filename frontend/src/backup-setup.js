@@ -55,7 +55,7 @@ export const BackupSetup = (Base) =>
 
     _setupAgentName(agent) {
       const kind = this._agentName(agent.id);
-      return !agent.name || agent.name === kind ? kind : `${kind} (${agent.name})`;
+      return !agent.name || agent.name.toLowerCase() === kind.toLowerCase() ? kind : `${kind} (${agent.name})`;
     }
 
     /** The button that settles a finding here, or null for the link to Home Assistant's page. */

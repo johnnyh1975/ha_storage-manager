@@ -5,6 +5,15 @@
       "dry_run": "optional",
       "targets": "optional"
     },
+    "create_backup": {
+      "exclude_addons": "optional",
+      "exclude_folders": "optional",
+      "include_addons": "optional",
+      "include_database": "optional",
+      "include_folders": "optional",
+      "locations": "optional",
+      "name": "optional"
+    },
     "run_nightly": {},
     "send_test_notification": {},
     "set_retention": {
@@ -253,6 +262,20 @@
       "filters": "optional",
       "request_id": "optional",
       "settings": "optional"
+    },
+    "storage_manager/small_backups": {
+      "request_id": "optional"
+    },
+    "storage_manager/small_backups_run": {
+      "request_id": "optional"
+    },
+    "storage_manager/small_backups_set": {
+      "agents": "optional",
+      "database": "optional",
+      "every": "optional",
+      "keep": "optional",
+      "on": "optional",
+      "request_id": "optional"
     },
     "storage_manager/statistic_successors": {
       "request_id": "optional",
