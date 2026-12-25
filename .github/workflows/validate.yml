@@ -38,7 +38,7 @@ jobs:
         env:
           COVERAGE_CORE: sysmon
         run: |
-          python -m pytest tests/ -q -p no:randomly \
+          python -m pytest tests/ -q -n auto -p no:randomly \
             --cov=custom_components/storage_manager --cov-branch \
             --cov-report=term-missing --cov-report=xml
       - name: Check 95 % line coverage in every module
@@ -136,7 +136,7 @@ jobs:
       - name: Run full test suite
         env:
           DBURL: ${{ matrix.dburl }}
-        run: python -m pytest tests/ -q -p no:randomly --dburl="$DBURL" --drop-existing-db
+        run: python -m pytest tests/ -q -n auto -p no:randomly --dburl="$DBURL" --drop-existing-db
 
   beta:
     # an early warning: the next Home Assistant (beta or dev) may change the
@@ -161,7 +161,7 @@ jobs:
           uv pip install --system --prerelease=allow -r /tmp/req.txt pytest-homeassistant-custom-component
           python -c "import homeassistant.const as c; print('Home Assistant', c.__version__)"
       - name: Run full test suite
-        run: python -m pytest tests/ -q -p no:randomly
+        run: python -m pytest tests/ -q -n auto -p no:randomly
 
   load:
     # nightly and on demand: a generated SQLite database with ten million

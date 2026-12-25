@@ -564,7 +564,7 @@ bash scripts/check_all.sh   # ruff, mypy --strict, translations, versions and li
                             # panel build, panel unit and browser tests (needs Chrome)
 
 # the same tests on MariaDB or PostgreSQL (drivers: requirements_engines.txt)
-python -m pytest tests --dburl="postgresql://user@localhost/sm_test" --drop-existing-db
+python -m pytest tests -n auto --dburl="postgresql://user@localhost/sm_test" --drop-existing-db
 # load tests on a generated database (see docs/load-tests.md)
 python -m pytest tests/load -s --load-rows=2000000
 ```

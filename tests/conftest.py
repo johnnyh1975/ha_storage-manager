@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 import contextlib
+import logging
+import os
 from typing import Any
 from unittest.mock import patch
 
@@ -29,7 +31,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Register the marker for tests of SQLite-only behaviour."""
+    """Register the markers, and make the suite ready for several processes."""
+    # Home Assistant's test package logs every SQL statement: nobody reads it,
+    # and it took a third of the time (set to INFO again to debug SQL)
+    logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    dburl = str(config.getoption("dburl", "sqlite://"))
+    if worker and not dburl.startswith("sqlite"):
+        # each process creates and drops a database of its own on the server
+        config.option.dburl = f"{dburl}_{worker}"
     config.addinivalue_line("markers", "sqlite_only: the behaviour exists only on SQLite")
     config.addinivalue_line(
         "markers", "orphan_quiet_day: keep the real quiet day before an entity counts as deleted"
