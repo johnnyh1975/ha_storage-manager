@@ -306,6 +306,27 @@
     },
     "notify_test": {
       "message": "This is a test notification. Storage Manager will tell you here when the disk is almost full, backups fail or the database is damaged."
+    },
+    "backup_unavailable": {
+      "message": "Home Assistant's backup integration is not available."
+    },
+    "backup_no_location": {
+      "message": "None of the backup locations is available."
+    },
+    "backup_busy": {
+      "message": "Home Assistant is already making or restoring a backup. Try again when it is done."
+    },
+    "backup_failed": {
+      "message": "The backup failed: {detail}"
+    },
+    "backup_not_verified": {
+      "message": "The backup was started, but it is not in the list of backups or misses a part."
+    },
+    "backup_no_space": {
+      "message": "There is too little free space for a backup."
+    },
+    "backup_no_supervisor": {
+      "message": "Apps and folders can be chosen only on Home Assistant OS and Supervised."
     }
   },
   "selector": {
@@ -330,6 +351,13 @@
         "3": "3 days",
         "1": "1 day",
         "drop": "Last hour only"
+      }
+    },
+    "backup_folders": {
+      "options": {
+        "share": "Share",
+        "media": "Media",
+        "local_addons": "Local apps"
       }
     }
   },
@@ -377,6 +405,40 @@
     "send_test_notification": {
       "name": "Send a test notification",
       "description": "Send one test message to the notify services chosen in the Storage Manager options."
+    },
+    "create_backup": {
+      "name": "Create a backup",
+      "description": "Create a backup of everything, minus what you exclude, at one or more locations, also in the cloud. Uses the encryption key of Home Assistant's automatic backups when there is one. Deletes nothing.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "Name of the backup. Without one it gets the date and time."
+        },
+        "exclude_addons": {
+          "name": "Leave out apps",
+          "description": "Names or slugs of apps (add-ons), also with * as a placeholder."
+        },
+        "exclude_folders": {
+          "name": "Leave out folders",
+          "description": "Folders that do not go into the backup."
+        },
+        "include_database": {
+          "name": "With the database",
+          "description": "Without it the backup is much smaller, but holds no history."
+        },
+        "locations": {
+          "name": "Locations",
+          "description": "Names or ids of backup locations. Without them it goes where the automatic backups go."
+        },
+        "include_addons": {
+          "name": "Only these apps",
+          "description": "Take only these apps instead of all. Folders then only when chosen below."
+        },
+        "include_folders": {
+          "name": "Only these folders",
+          "description": "Take only these folders instead of all. Apps then only when chosen above."
+        }
+      }
     }
   }
 }

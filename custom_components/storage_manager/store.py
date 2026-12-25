@@ -17,6 +17,9 @@ from .const import (
     HISTORY_MAX,
     RULE_TIERS,
     SAMPLE_MAX_AGE_DAYS,
+    SMALL_EVERY,
+    SMALL_KEEP_MAX,
+    SMALL_KEEP_MIN,
     STORAGE_KEY,
     STORAGE_VERSION,
     TIER_DEFAULT,
@@ -106,6 +109,29 @@ def _rule_watch(value: Any) -> dict[str, Any] | None:
     }
 
 
+def _small_backups(value: Any) -> dict[str, Any]:
+    """The small schedule as stored; a value of the wrong shape falls back to its default."""
+    stored = _mapping(value)
+    kept: dict[str, Any] = {}
+    for key in ("on", "database"):
+        if isinstance(stored.get(key), bool):
+            kept[key] = stored[key]
+    for key, allowed in (
+        ("every", SMALL_EVERY),
+        ("keep", range(SMALL_KEEP_MIN, SMALL_KEEP_MAX + 1)),
+    ):
+        number = stored.get(key)
+        if isinstance(number, int) and not isinstance(number, bool) and number in allowed:
+            kept[key] = number
+    kept["agents"] = [a for a in _sequence(stored.get("agents")) if isinstance(a, str)]
+    size = stored.get("size")
+    kept["size"] = size if isinstance(size, int) and not isinstance(size, bool) else 0
+    for key in ("last", "error", "detail", "failed_at"):
+        if isinstance(stored.get(key), str):
+            kept[key] = stored[key]
+    return kept
+
+
 def _sequence(value: Any) -> list[Any]:
     """A stored list, or empty when the stored value is something else."""
     return value if isinstance(value, list) else []
@@ -147,6 +173,8 @@ class ManagerData:
     hidden_checks: dict[str, str] = field(default_factory=dict)
     # what backup tools with a sensor of their own said last (external_backups.py)
     external_backups: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # the small schedule: settings and last result (small_backups.py)
+    small_backups: dict[str, Any] = field(default_factory=dict)
     # kind of sensor -> tier or "off" (see advisor.KINDS); missing = built-in rule
     kind_rules: dict[str, str] = field(default_factory=dict)
     # event_type -> days kept (see event_retention.py)
@@ -249,6 +277,7 @@ class ManagerData:
                 for k, v in _mapping(data.get("external_backups")).items()
                 if isinstance(v, dict) and isinstance(v.get("seen"), int | float)
             },
+            small_backups=_small_backups(data.get("small_backups")),
             event_retention={
                 str(k): int(v)
                 for k, v in _mapping(data.get("event_retention")).items()
@@ -372,6 +401,7 @@ class ManagerData:
             "attestations": self.attestations,
             "hidden_checks": self.hidden_checks,
             "external_backups": self.external_backups,
+            "small_backups": self.small_backups,
             "kind_rules": self.kind_rules,
             "group_rules": self.group_rules,
             "group_optout": self.group_optout,

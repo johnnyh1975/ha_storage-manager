@@ -143,6 +143,7 @@ class Emergency:
             require_offsite=bool(self._c.options[CONF_REQUIRE_OFFSITE]),
             hold="db_damaged" if self._database_damaged() else None,
             recent=self._backups_before_changes(),
+            small_on=self._c.small_backups.on,
         )
 
     def _backups_before_changes(self) -> frozenset[str]:

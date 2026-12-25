@@ -22,6 +22,7 @@ export const BackupsSection = (Base) =>
         <div class="ov-grid">
           ${this._renderBackupSpace(summary)}
           ${this._renderThinning(summary)}
+          ${this._renderSmall()}
         </div>
         ${this._renderBackupTimeline()}
         ${this._renderBackupList()}`;

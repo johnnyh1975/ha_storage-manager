@@ -46,3 +46,48 @@ set_retention:
       default: true
       selector:
         boolean:
+create_backup:
+  fields:
+    name:
+      example: Before the renovation
+      selector:
+        text:
+    exclude_addons:
+      example: '["MariaDB", "core_*"]'
+      selector:
+        text:
+          multiple: true
+    exclude_folders:
+      selector:
+        select:
+          multiple: true
+          translation_key: backup_folders
+          options:
+            - share
+            - media
+            - local_addons
+    include_database:
+      default: true
+      selector:
+        boolean:
+    locations:
+      example: '["hassio.local", "Nextcloud"]'
+      selector:
+        text:
+          multiple: true
+    include_addons:
+      advanced: true
+      example: '["Mosquitto broker"]'
+      selector:
+        text:
+          multiple: true
+    include_folders:
+      advanced: true
+      selector:
+        select:
+          multiple: true
+          translation_key: backup_folders
+          options:
+            - share
+            - media
+            - local_addons

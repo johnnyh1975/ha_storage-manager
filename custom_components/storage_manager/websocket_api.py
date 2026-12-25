@@ -31,11 +31,20 @@ from sqlalchemy.exc import (
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from . import advisor, database, files, include_assistant
-from .const import ALL_TIERS, DOMAIN, RULE_TIERS, SIGNAL_UPDATED
+from .const import (
+    ALL_TIERS,
+    DOMAIN,
+    RULE_TIERS,
+    SIGNAL_UPDATED,
+    SMALL_EVERY,
+    SMALL_KEEP_MAX,
+    SMALL_KEEP_MIN,
+)
 from .coordinator import StorageCoordinator
 from .errors import KNOWN
 from .health import ATTESTATIONS, HIDEABLE
 from .repack import REPACK_METHODS
+from .small_backups import DEFAULTS as SMALL_DEFAULTS
 from .store import REQUEST_ID
 from .targets import ALL_CLEAN_TARGETS
 
@@ -424,6 +433,20 @@ async def _hide_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> M
     return await c.async_hide_check(msg["key"], msg["hidden"])
 
 
+async def _small_backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return c.small_backups.status()
+
+
+async def _small_backups_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return c.small_backups.configure({k: msg[k] for k in SMALL_DEFAULTS if k in msg})
+
+
+async def _small_backups_run(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    await c.small_backups.async_run()
+    await c.async_refresh()
+    return c.small_backups.status()
+
+
 async def _emergency_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_emergency_plan()
 
@@ -794,6 +817,20 @@ def async_setup(hass: HomeAssistant) -> None:
         _hide_check,
     )
     _register(hass, {"type": f"{DOMAIN}/backups"}, _backups)
+    _register(hass, {"type": f"{DOMAIN}/small_backups"}, _small_backups)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/small_backups_set",
+            vol.Optional("on"): bool,
+            vol.Optional("every"): vol.In(SMALL_EVERY),
+            vol.Optional("keep"): vol.All(int, vol.Range(min=SMALL_KEEP_MIN, max=SMALL_KEEP_MAX)),
+            vol.Optional("database"): bool,
+            vol.Optional("agents"): [str],
+        },
+        _small_backups_set,
+    )
+    _register(hass, {"type": f"{DOMAIN}/small_backups_run"}, _small_backups_run)
     _register(hass, {"type": f"{DOMAIN}/orphans"}, _orphans)
     _register(hass, {"type": f"{DOMAIN}/refresh"}, _refresh)
     _register(hass, {"type": f"{DOMAIN}/gui_recorder_preview"}, _gui_recorder_preview)

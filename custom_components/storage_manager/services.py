@@ -19,6 +19,7 @@ import probatio as vol
 from . import errors
 from .const import ACTION_TIERS, DOMAIN
 from .coordinator import StorageCoordinator
+from .small_backups import FOLDERS, async_create_from_action
 from .targets import ALL_CLEAN_TARGETS
 
 ENSURE_LIST = vol.EnsureList() if hasattr(vol, "EnsureList") else cv.ensure_list
@@ -28,6 +29,7 @@ SERVICE_ANALYZE = "analyze_database"
 SERVICE_SET_RETENTION = "set_retention"
 SERVICE_RUN_NIGHTLY = "run_nightly"
 SERVICE_TEST_NOTIFICATION = "send_test_notification"
+SERVICE_CREATE_BACKUP = "create_backup"
 
 # dead entities need an explicit selection: only the panel offers them
 SERVICE_TARGETS = tuple(t for t in ALL_CLEAN_TARGETS if t not in ("dead", "statistics_age"))
@@ -43,6 +45,21 @@ RETENTION_SCHEMA = vol.Schema(
         vol.Required("entity_id"): cv.entity_ids,
         vol.Required("tier"): vol.In(ACTION_TIERS),
         vol.Optional("purge_now", default=True): cv.boolean,
+    }
+)
+
+
+_NAMES = vol.All(ENSURE_LIST, [cv.string])
+_FOLDERS = vol.All(ENSURE_LIST, [vol.In(list(FOLDERS))])
+BACKUP_SCHEMA = vol.Schema(
+    {
+        vol.Optional("name"): cv.string,
+        vol.Optional("include_addons"): _NAMES,
+        vol.Optional("include_folders"): _FOLDERS,
+        vol.Optional("exclude_addons"): _NAMES,
+        vol.Optional("exclude_folders"): _FOLDERS,
+        vol.Optional("include_database", default=True): cv.boolean,
+        vol.Optional("locations"): _NAMES,
     }
 )
 
@@ -106,7 +123,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             # nothing was changed: an automation must not take this for done
             raise errors.blocked(blocked["reason"], what="retention_blocked")
 
-    # every action deletes or rewrites data: administrators only
+    # every action deletes, rewrites or copies data: administrators only
     async_register_admin_service(
         hass,
         DOMAIN,
@@ -127,6 +144,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async_register_admin_service(
         hass, DOMAIN, SERVICE_RUN_NIGHTLY, _run_nightly, supports_response=SupportsResponse.OPTIONAL
+    )
+
+    async def _create_backup(call: ServiceCall) -> ServiceResponse:
+        _coordinator(hass)  # not after Storage Manager was unloaded
+        return await async_create_from_action(hass, dict(call.data))
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_CREATE_BACKUP,
+        _create_backup,
+        schema=BACKUP_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
     async def _test_notification(call: ServiceCall) -> ServiceResponse:

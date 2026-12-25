@@ -264,6 +264,17 @@ async def _async_setup_entry(
     async def _analysis(_now: datetime) -> None:
         coordinator.schedule_daily_analysis()
 
+    async def _small_backup(now: datetime) -> None:
+        try:
+            made = await coordinator.small_backups.async_tick(now)
+        except Exception:  # noqa: BLE001 - logged once an hour, the next hour tries again
+            _LOGGER.warning("Small backup failed", exc_info=True)
+        else:
+            if made:
+                await coordinator.async_request_refresh()
+
+    # between Home Assistant's nightly purge, its own backup and the runs below
+    entry.async_on_unload(async_track_time_change(hass, _small_backup, minute=52, second=0))
     # Hourly for "keep nothing", daily after HA's own nightly purge (04:12)
     entry.async_on_unload(async_track_time_change(hass, _hourly, minute=17, second=0))
     entry.async_on_unload(async_track_time_change(hass, _daily, hour=4, minute=37, second=0))

@@ -46,6 +46,9 @@ async def async_get_config_entry_diagnostics(
         "dismissed": coordinator.store.data.dismissed,
         "hidden_checks": sorted(coordinator.store.data.hidden_checks),
         "external_backups": sorted(coordinator.store.data.external_backups),
+        "small_backups": {
+            k: v for k, v in coordinator.store.data.small_backups.items() if k != "detail"
+        },
         "db_samples": coordinator.store.data.db_samples[-10:],
         "analysis": {
             "generated_at": analysis.get("generated_at"),

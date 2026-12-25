@@ -306,6 +306,27 @@
     },
     "notify_test": {
       "message": "Esta é uma notificação de teste. O Storage Manager avisa aqui quando o disco estiver quase cheio, as cópias falharem ou a base de dados estiver danificada."
+    },
+    "backup_unavailable": {
+      "message": "A integração de cópias de segurança do Home Assistant não está disponível."
+    },
+    "backup_no_location": {
+      "message": "Nenhum dos locais de cópia está disponível."
+    },
+    "backup_busy": {
+      "message": "O Home Assistant já está a criar ou a restaurar uma cópia. Tente de novo quando terminar."
+    },
+    "backup_failed": {
+      "message": "A cópia de segurança falhou: {detail}"
+    },
+    "backup_not_verified": {
+      "message": "A cópia foi iniciada, mas não está na lista ou falta-lhe uma parte."
+    },
+    "backup_no_space": {
+      "message": "Não há espaço livre suficiente para uma cópia."
+    },
+    "backup_no_supervisor": {
+      "message": "As aplicações e pastas só podem ser escolhidas no Home Assistant OS e Supervised."
     }
   },
   "selector": {
@@ -330,6 +351,13 @@
         "3": "3 dias",
         "1": "1 dia",
         "drop": "Só a última hora"
+      }
+    },
+    "backup_folders": {
+      "options": {
+        "share": "Share",
+        "media": "Multimédia",
+        "local_addons": "Aplicações locais"
       }
     }
   },
@@ -377,6 +405,40 @@
     "send_test_notification": {
       "name": "Enviar uma notificação de teste",
       "description": "Envia uma mensagem de teste aos serviços de notificação escolhidos nas opções do Storage Manager."
+    },
+    "create_backup": {
+      "name": "Criar uma cópia de segurança",
+      "description": "Cria uma cópia de tudo, menos o que excluir, num ou mais locais, também na nuvem. Usa a chave de encriptação das cópias automáticas do Home Assistant, se existir. Não elimina nada.",
+      "fields": {
+        "name": {
+          "name": "Nome",
+          "description": "Nome da cópia. Sem nome, recebe a data e a hora."
+        },
+        "exclude_addons": {
+          "name": "Deixar de fora aplicações",
+          "description": "Nomes ou identificadores de aplicações (add-ons), também com * como curinga."
+        },
+        "exclude_folders": {
+          "name": "Deixar de fora pastas",
+          "description": "Pastas que não entram na cópia."
+        },
+        "include_database": {
+          "name": "Com a base de dados",
+          "description": "Sem ela a cópia é muito mais pequena, mas não tem histórico."
+        },
+        "locations": {
+          "name": "Locais",
+          "description": "Nomes ou ids de locais. Sem eles vai para onde vão as cópias automáticas."
+        },
+        "include_addons": {
+          "name": "Só estas aplicações",
+          "description": "Só estas aplicações em vez de todas. As pastas só se forem escolhidas abaixo."
+        },
+        "include_folders": {
+          "name": "Só estas pastas",
+          "description": "Só estas pastas em vez de todas. As aplicações só se forem escolhidas acima."
+        }
+      }
     }
   }
 }

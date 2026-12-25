@@ -64,6 +64,9 @@
     },
     "send_test_notification": {
       "service": "mdi:bell-ring"
+    },
+    "create_backup": {
+      "service": "mdi:archive-plus"
     }
   }
 }

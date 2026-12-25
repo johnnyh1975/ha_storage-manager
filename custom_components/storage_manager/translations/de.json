@@ -306,6 +306,27 @@
     },
     "notify_test": {
       "message": "Das ist eine Testbenachrichtigung. Storage Manager meldet sich hier, wenn die Platte fast voll ist, Backups fehlschlagen oder die Datenbank beschädigt ist."
+    },
+    "backup_unavailable": {
+      "message": "Die Backup-Integration von Home Assistant ist nicht verfügbar."
+    },
+    "backup_no_location": {
+      "message": "Keiner der Backup-Orte ist verfügbar."
+    },
+    "backup_busy": {
+      "message": "Home Assistant erstellt oder stellt gerade ein Backup wieder her. Versuch es danach noch einmal."
+    },
+    "backup_failed": {
+      "message": "Das Backup ist gescheitert: {detail}"
+    },
+    "backup_not_verified": {
+      "message": "Das Backup wurde gestartet, steht aber nicht in der Liste der Backups oder ist unvollständig."
+    },
+    "backup_no_space": {
+      "message": "Für ein Backup ist zu wenig Platz frei."
+    },
+    "backup_no_supervisor": {
+      "message": "Apps und Ordner lassen sich nur mit Home Assistant OS und Supervised auswählen."
     }
   },
   "selector": {
@@ -330,6 +351,13 @@
         "3": "3 Tage",
         "1": "1 Tag",
         "drop": "Nur letzte Stunde"
+      }
+    },
+    "backup_folders": {
+      "options": {
+        "share": "Share",
+        "media": "Medien",
+        "local_addons": "Lokale Apps"
       }
     }
   },
@@ -377,6 +405,40 @@
     "send_test_notification": {
       "name": "Testbenachrichtigung senden",
       "description": "Sendet eine Testnachricht an die in den Optionen von Storage Manager gewählten Benachrichtigungsdienste."
+    },
+    "create_backup": {
+      "name": "Backup erstellen",
+      "description": "Erstellt ein Backup von allem außer dem, was du ausschließt, an einem oder mehreren Orten, auch in der Cloud. Nutzt den Schlüssel der automatischen Backups von Home Assistant, wenn es einen gibt. Löscht nichts.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "Name des Backups. Ohne Angabe Datum und Uhrzeit."
+        },
+        "exclude_addons": {
+          "name": "Apps auslassen",
+          "description": "Namen oder Kürzel von Apps (Add-ons), auch mit * als Platzhalter."
+        },
+        "exclude_folders": {
+          "name": "Ordner auslassen",
+          "description": "Ordner, die nicht ins Backup kommen."
+        },
+        "include_database": {
+          "name": "Mit Datenbank",
+          "description": "Ohne sie ist das Backup viel kleiner, enthält aber keinen Verlauf."
+        },
+        "locations": {
+          "name": "Orte",
+          "description": "Namen oder IDs von Backup-Orten. Ohne Angabe dorthin, wo die automatischen Backups liegen."
+        },
+        "include_addons": {
+          "name": "Nur diese Apps",
+          "description": "Nur diese Apps statt aller. Ordner dann nur, wenn sie unten gewählt sind."
+        },
+        "include_folders": {
+          "name": "Nur diese Ordner",
+          "description": "Nur diese Ordner statt aller. Apps dann nur, wenn sie oben gewählt sind."
+        }
+      }
     }
   }
 }

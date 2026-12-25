@@ -44,6 +44,11 @@ CONF_NOTIFY_DATABASE: Final = "notify_database"
 CONF_NOTIFY_TEST: Final = "notify_test"
 EVENT_NIGHTLY_RUN: Final = "storage_manager_nightly_run"
 
+# the small schedule (small_backups.py): hours between two, copies kept
+SMALL_EVERY: Final = (1, 2, 3, 4, 6, 8, 12)
+SMALL_KEEP_MIN: Final = 2
+SMALL_KEEP_MAX: Final = 48
+
 DEFAULT_OPTIONS: Final[dict[str, Any]] = {
     CONF_UPDATE_INTERVAL: 15,
     CONF_LOW_SPACE_PERCENT: 15,

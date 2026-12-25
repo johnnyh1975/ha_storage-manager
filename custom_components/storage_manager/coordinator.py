@@ -74,6 +74,7 @@ from .recorder_settings import RecorderSettings
 from .renames import Renames
 from .retention import Retention
 from .safety_service import Safety
+from .small_backups import SmallBackups
 from .statistic_move import StatisticMove
 from .statistics_age import StatisticsAge
 from .store import ManagerStore
@@ -102,6 +103,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.db_storage_import = DbStorageImport(self)
         self.renames = Renames(self)
         self.thinning = BackupThinning(self)
+        self.small_backups = SmallBackups(self)
         self.group_rules = GroupRules(self)
         self.notifier = Notifier(self)
         self.event_retention = EventRetention(self)
