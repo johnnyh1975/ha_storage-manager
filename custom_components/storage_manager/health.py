@@ -16,6 +16,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
+from . import external_backups
+from .const import NAME
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,8 +58,14 @@ SIZE_HIGH = 2.0
 SIZE_HISTORY = 5
 SPACE_FACTOR = 1.5
 RESTORE_TEST_MAX_AGE = timedelta(days=180)
+# a listed backup this close to the time a tool reports is the same one
+TOOL_SAME_BACKUP = timedelta(hours=3)
 
 ATTESTATIONS = ("emergency_kit", "restore_test")
+
+# warnings a person can answer with "I know, and it is fine": decisions, or
+# things Storage Manager cannot see. Never a missing or failed backup.
+HIDEABLE = ("schedule", "offsite", "encryption", "database_included", "restore_test")
 
 
 def _check(key: str, status: str, **values: Any) -> dict[str, Any]:
@@ -273,6 +281,14 @@ def _creating(manager: Any) -> bool:
     return str(getattr(getattr(manager, "last_event", None), "state", "")) != "failed"
 
 
+def _routine(backup: Any) -> bool:
+    """False for backups made for an occasion: before an update or a cleanup here."""
+    if str(getattr(backup, "name", "") or "").startswith(f"{NAME} "):
+        return False
+    # Home Assistant marks the ones before an app update ("supervisor.addon_update")
+    return not any("update" in str(k) for k in getattr(backup, "extra_metadata", None) or {})
+
+
 async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
     """Plain facts about the backup setup; None without the backup integration."""
     manager = backup_mod.backup_manager(hass)
@@ -303,6 +319,7 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
                 "agents": {k: bool(v.protected) for k, v in b.agents.items()},
                 "failed_agent_ids": list(b.failed_agent_ids or []),
                 "automatic": bool(b.with_automatic_settings),
+                "routine": _routine(b),
             }
             for b in backups.values()
         ],
@@ -319,15 +336,18 @@ def backup_checks(
     disk_free: int,
     attestations: dict[str, str],
     now: datetime,
+    external: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Checks for the backup setup."""
+    """Checks for the backup setup.
+
+    ``external`` are the tools that make backups past Home Assistant's own
+    schedule and report it (external_backups.current), newest first.
+    """
     if info is None:
         return [_check("backup_integration", UNKNOWN)]
     checks: list[dict[str, Any]] = []
     recurrence = info["recurrence"]
-    checks.append(
-        _check("schedule", WARNING if recurrence == "never" else OK, recurrence=recurrence)
-    )
+    unscheduled = recurrence == "never"
 
     items = []
     for backup in info["backups"]:
@@ -338,7 +358,48 @@ def backup_checks(
     with_db = [(w, b) for w, b in items if b["database_included"]]
 
     limit = BACKUP_MAX_AGE_DAILY if recurrence == "daily" else BACKUP_MAX_AGE_CUSTOM
-    if not with_db:
+    # who makes the backups when Home Assistant's schedule is off
+    tool = external[0] if unscheduled and external else None
+    tool_last = _parse(tool["last"]) if tool else None
+    regular = False
+    if unscheduled:
+        others = [w for w, b in with_db if not b["automatic"] and b.get("routine", True)]
+        usual = external_backups.rhythm(others)
+        if usual is not None:
+            limit = min(max(external_backups.due_after(usual), BACKUP_MAX_AGE_DAILY), limit)
+            regular = now - others[0] <= limit
+    if not unscheduled:
+        checks.append(_check("schedule", OK, recurrence=recurrence))
+    elif tool is not None:
+        stopped = tool_last is None or now - tool_last > BACKUP_MAX_AGE_CUSTOM
+        checks.append(
+            _check(
+                "schedule",
+                WARNING if stopped else OK,
+                recurrence=recurrence,
+                tool=tool["tool"],
+                date=tool["last"],
+            )
+        )
+    elif regular:
+        checks.append(
+            _check("schedule", OK, recurrence=recurrence, regular=True, date=others[0].isoformat())
+        )
+    else:
+        checks.append(_check("schedule", WARNING, recurrence=recurrence))
+
+    # the tool deletes its copy here after the upload: Home Assistant lists
+    # nothing from that time, so what is in it cannot be seen
+    unseen = (
+        tool is not None
+        and tool_last is not None
+        and now - tool_last <= BACKUP_MAX_AGE_CUSTOM
+        and not any(abs(when - tool_last) < TOOL_SAME_BACKUP for when, _ in items)
+        and (not with_db or now - with_db[0][0] > limit)
+    )
+    if unseen and tool is not None:
+        checks.append(_check("newest", INFO, date=tool["last"], tool=tool["tool"]))
+    elif not with_db:
         checks.append(_check("newest", ERROR))
     else:
         age = now - with_db[0][0]
@@ -359,27 +420,49 @@ def backup_checks(
         and (completed is None or attempted - completed > ATTEMPT_GRACE)
         and not (info.get("creating") and now - attempted < CREATING_MAX)
     )
-    checks.append(
-        _check(
-            "last_attempt",
-            ERROR if failed else (OK if attempted else UNKNOWN),
-            attempted=info["last_attempted"],
-            completed=info["last_completed"],
+    if failed and unscheduled and attempted is not None:
+        # the schedule was turned off since, and another tool took over
+        later = with_db[0][0] if with_db else tool_last
+        failed = later is None or later <= attempted
+    if tool is not None and not failed:
+        checks.append(
+            _check(
+                "last_attempt",
+                WARNING if tool["problem"] else OK,
+                tool=tool["tool"],
+                date=tool["last"],
+            )
         )
-    )
+    else:
+        checks.append(
+            _check(
+                "last_attempt",
+                ERROR if failed else (OK if attempted else UNKNOWN),
+                attempted=info["last_attempted"],
+                completed=info["last_completed"],
+            )
+        )
 
     local_ids = set(info["local_ids"])
     offsite = [(w, b) for w, b in items if set(b["agents"]) - local_ids]
-    if not offsite:
+    # copies elsewhere: those Home Assistant knows, and those a tool reports
+    # (also next to Home Assistant's own schedule)
+    copies: list[tuple[datetime, str | None]] = [(offsite[0][0], None)] if offsite else []
+    for report in external or []:
+        if (uploaded := _parse(report["offsite"])) is not None:
+            copies.append((uploaded, report["tool"]))
+    if not copies:
         checks.append(_check("offsite", WARNING))
     else:
-        days = int((now - offsite[0][0]).total_seconds() // DAY)
+        when, by = max(copies, key=lambda c: c[0])
+        days = int((now - when).total_seconds() // DAY)
         checks.append(
             _check(
                 "offsite",
                 WARNING if timedelta(days=days) > BACKUP_MAX_AGE_CUSTOM else OK,
-                date=offsite[0][1]["date"],
+                date=when.isoformat(),
                 days=days,
+                **({"tool": by} if by else {}),
             )
         )
 
@@ -400,16 +483,25 @@ def backup_checks(
     else:
         checks.append(_check("size", UNKNOWN))
 
-    remote_agents = [a for a in info["agent_ids"] if a not in local_ids]
-    unprotected = sorted(a for a in remote_agents if not info["protected"].get(a, True))
+    if unscheduled:
+        # the settings of a schedule that is off say nothing: look at the
+        # newest copy elsewhere instead
+        copy = offsite[0][1]["agents"] if offsite else {}
+        remote_agents = [a for a in copy if a not in local_ids]
+        unprotected = sorted(a for a in remote_agents if not copy[a])
+    else:
+        remote_agents = [a for a in info["agent_ids"] if a not in local_ids]
+        unprotected = sorted(a for a in remote_agents if not info["protected"].get(a, True))
     if not remote_agents:
-        checks.append(_check("encryption", UNKNOWN, agents=[]))
+        checks.append(_check("encryption", UNKNOWN, agents=[], unscheduled=unscheduled))
     else:
         checks.append(_check("encryption", WARNING if unprotected else OK, agents=unprotected))
 
-    if recurrence == "never":
-        # no automatic backups: the setting says nothing yet
-        checks.append(_check("database_included", INFO, scheduled=False))
+    if unscheduled:
+        # no automatic backups: the setting says nothing yet, and nothing at
+        # all when another tool makes them
+        if tool is None and not regular:
+            checks.append(_check("database_included", INFO, scheduled=False))
     else:
         checks.append(_check("database_included", OK if info["include_database"] else WARNING))
 
@@ -442,9 +534,50 @@ def backup_checks(
     return checks
 
 
+def _situation(check: dict[str, Any]) -> str:
+    """What a hidden warning was about; another situation shows it again."""
+    values = check["values"]
+    if check["key"] == "encryption":
+        return ",".join(values.get("agents") or [])
+    if check["key"] == "offsite":
+        return "old" if values.get("date") else "none"
+    if check["key"] == "restore_test":
+        return str(values.get("date") or "")
+    # a tool that stopped is not the same as no schedule at all
+    return str(values.get("tool") or "on")
+
+
+def mark_hidden(checks: list[dict[str, Any]], hidden: dict[str, str]) -> bool:
+    """Mark the warnings a person hid; True when ``hidden`` changed.
+
+    A warning that went away or is about something else now is no longer
+    hidden, so the next one is seen.
+    """
+    changed = False
+    for check in checks:
+        key = check["key"]
+        if key not in hidden:
+            continue
+        if check["status"] == WARNING and hidden[key] == _situation(check):
+            check["hidden"] = True
+        elif check["status"] != UNKNOWN:
+            del hidden[key]
+            changed = True
+    return changed
+
+
+def hide(checks: list[dict[str, Any]], key: str, hidden: dict[str, str]) -> bool:
+    """Hide a warning. False when it is not one that can be hidden now."""
+    check = next((c for c in checks if c["key"] == key), None)
+    if key not in HIDEABLE or check is None or check["status"] != WARNING:
+        return False
+    hidden[key] = _situation(check)
+    return True
+
+
 def summary(checks: list[dict[str, Any]]) -> str:
-    """Worst status of a list of checks (unknown and info count as ok)."""
-    statuses = {c["status"] for c in checks}
+    """Worst status of a list of checks (unknown, info and hidden ones count as ok)."""
+    statuses = {c["status"] for c in checks if not c.get("hidden")}
     if ERROR in statuses:
         return ERROR
     if WARNING in statuses:

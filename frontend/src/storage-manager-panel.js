@@ -102,6 +102,7 @@ class StorageManagerPanel extends BackupsSection(RulesSection(CleanupSection(Ove
     _dead: { state: true },
     _switched: { state: true },
     _okOpen: { state: true },
+    _hiddenOpen: { state: true },
     _deadSel: { state: true },
     _statsRet: { state: true },
     _statsDraft: { state: true },

@@ -143,6 +143,10 @@ class ManagerData:
     integrity: dict[str, Any] | None = None
     # user confirmations for backup protection {key: iso date}
     attestations: dict[str, str] = field(default_factory=dict)
+    # backup warnings a person hid {check: what it was about} (health.mark_hidden)
+    hidden_checks: dict[str, str] = field(default_factory=dict)
+    # what backup tools with a sensor of their own said last (external_backups.py)
+    external_backups: dict[str, dict[str, Any]] = field(default_factory=dict)
     # kind of sensor -> tier or "off" (see advisor.KINDS); missing = built-in rule
     kind_rules: dict[str, str] = field(default_factory=dict)
     # event_type -> days kept (see event_retention.py)
@@ -239,6 +243,12 @@ class ManagerData:
             ],
             integrity=data.get("integrity"),
             attestations={str(k): str(v) for k, v in _mapping(data.get("attestations")).items()},
+            hidden_checks={str(k): str(v) for k, v in _mapping(data.get("hidden_checks")).items()},
+            external_backups={
+                str(k): dict(v)
+                for k, v in _mapping(data.get("external_backups")).items()
+                if isinstance(v, dict) and isinstance(v.get("seen"), int | float)
+            },
             event_retention={
                 str(k): int(v)
                 for k, v in _mapping(data.get("event_retention")).items()
@@ -360,6 +370,8 @@ class ManagerData:
             "db_samples": self.db_samples,
             "integrity": self.integrity,
             "attestations": self.attestations,
+            "hidden_checks": self.hidden_checks,
+            "external_backups": self.external_backups,
             "kind_rules": self.kind_rules,
             "group_rules": self.group_rules,
             "group_optout": self.group_optout,
