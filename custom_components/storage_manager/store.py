@@ -369,6 +369,13 @@ class ManagerData:
                 else None
             ),
         )
+        stored = data.get("retention")
+        if stored is not None and (
+            not isinstance(stored, dict) or any(str(v) not in ALL_TIERS for v in stored.values())
+        ):
+            # which entities are kept longer is not certain any more: nothing is
+            # cut to the standard then (keep_longer.py), everything stays longer
+            loaded.standard_days = None
         # present but not readable: different from a field never set
         loaded.unreadable = [
             key

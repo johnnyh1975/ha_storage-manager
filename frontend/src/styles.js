@@ -135,6 +135,7 @@ export const styles = css`
   .statusline .status.muted { color: var(--secondary-text-color); }
   .statusline .status .btn { min-height: 28px; padding: 0 10px; }
   .statusline .dot.ok { background: var(--success-color, #43a047); }
+  .statusline .dot.hidden { background: var(--secondary-text-color, #727272); }
   .statusline .dot.warning { background: var(--warning-color, #ffa600); }
   .statusline .dot.error { background: var(--error-color, #db4437); }
   .page-title { margin: 0 0 4px; font-size: 22px; font-weight: 400; }
@@ -968,6 +969,7 @@ export const styles = css`
   .check.error ha-icon { color: var(--error-color, #db4437); }
   .check.info ha-icon, .check.unknown ha-icon { color: var(--secondary-text-color); }
   .check .btn, .check .hide-check { flex: none; }
+  .check .hide-check { min-height: 40px; padding: 0 8px; }
   .check.hidden-note ha-icon { color: var(--secondary-text-color); }
   /* on a phone the action goes under the text, which keeps its width */
   @media (max-width: 600px) {
@@ -1076,7 +1078,7 @@ export const styles = css`
   .dialog-links { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 0 -12px; }
   .thin-preview { min-height: 48px; }
   .thin-preview ul { margin: 4px 0; padding-inline-start: 18px; }
-  .small-field input[type="number"] { width: 90px; }
+  .small-field input[type="number"] { width: 90px; min-height: 40px; box-sizing: border-box; }
   .small-apps { margin: 8px 0; }
   .small-apps summary { cursor: pointer; padding: 6px 0; }
   .small-field { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; }

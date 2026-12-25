@@ -104,12 +104,13 @@ def plan_rotation(
     """
     local = [b for b in backups if b["local_agents"]]
     local.sort(key=_newest_first)
-    planned = [b for b in local if not (small_on and b.get("small"))]
-    # full backups and partial ones (an add-on update) each keep their own
-    # schedule: a partial backup never takes the day of a full one
+    planned = [b for b in local if not b.get("small")]
+    # full backups, partial ones (an add-on update) and small ones each keep
+    # their own schedule: none of the lesser ones takes the day of a full one
     groups = [
         [b for b in planned if b.get("full", True)],
         [b for b in planned if not b.get("full", True)],
+        [] if small_on else [b for b in local if b.get("small")],
     ]
 
     keep_reason: dict[str, str] = {}

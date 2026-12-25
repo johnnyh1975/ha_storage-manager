@@ -40,6 +40,7 @@ export const BackupSetup = (Base) =>
           database: config.create_backup.include_database === true,
           allApps: config.create_backup.include_all_addons === true,
           apps: config.create_backup.include_addons || [],
+          folders: config.create_backup.include_folders || [],
           agents: agents.map((a) => ({ id: a.agent_id, name: a.name })),
           retention: config.retention || null,
           own: Object.fromEntries(Object.entries(config.agents || {}).map(([id, a]) => [id, a.retention || null])),
@@ -74,6 +75,7 @@ export const BackupSetup = (Base) =>
         if (s?.configured && free.length) return button("setup_use_place", () => this._askUsePlace(free));
         // a place is in use: what is missing is a backup there
         if (s?.configured && s.recurrence !== "never" && away.length) return button("backup_now", () => this._confirmBackupNow());
+        if (s && !s.configured && away.length) return button("setup_first", () => this._askFirstSetup(away));
         return button("setup_place", () => this._showPlaces());
       }
       // without Home Assistant's own first setup there is no encryption key and
@@ -114,6 +116,17 @@ export const BackupSetup = (Base) =>
           { schedule: { recurrence: "daily" }, ...(s.database ? {} : { create_backup: { include_database: true } }) },
           "setup_daily_done"
         ),
+      };
+    }
+
+    /** A place is there, but Home Assistant's own first setup (key, emergency kit) is not done. */
+    _askFirstSetup(away) {
+      const t = this.t;
+      this._dialog = {
+        title: t("setup_first"),
+        body: html`<p>${t("setup_first_text", { place: away.map((a) => this._setupAgentName(a)).join(", ") })}</p>`,
+        confirm: t("setup_open"),
+        action: () => this._navigate("/config/backup"),
       };
     }
 

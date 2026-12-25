@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -43,6 +43,13 @@ class Retention:
         """Keep the coordinator: hass, store and the shared data come from it."""
         self._c = coordinator
 
+    async def _check_tiers(self, tiers: Iterable[str]) -> None:
+        tiers = set(tiers)
+        if tiers & set(LONG_TIERS):
+            await self._c.async_refresh_locked()
+        for tier in tiers:
+            self._check_tier(tier)
+
     def _check_tier(self, tier: str) -> None:
         if tier not in ALL_TIERS:
             raise HomeAssistantError(f"Unknown tier {tier}")
@@ -77,8 +84,7 @@ class Retention:
         data = self._c.store.data
         retention = retention or {}
         excluded = excluded or {}
-        for tier in retention.values():
-            self._check_tier(tier)
+        await self._check_tiers(retention.values())
         if purge_now:
             raise_if_busy(self._c.lock)
         # what the entities had before: undo puts it back, or the next
@@ -280,8 +286,7 @@ class Retention:
         self, *, retention: dict[str, str], excluded: dict[str, bool]
     ) -> dict[str, Any]:
         """What applying a draft deletes right away, and the safety chain before it."""
-        for tier in retention.values():
-            self._check_tier(tier)
+        await self._check_tiers(retention.values())
         by_tier = await self._shortened(retention, excluded)
         estimate = self._estimate_purge(by_tier)
         entities = sorted({e for ids in by_tier.values() for e in ids})

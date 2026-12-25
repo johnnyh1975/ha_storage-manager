@@ -386,7 +386,12 @@ class GroupRules:
                 and (entity_id in after.retention or entity_id in after.excluded)
             ):
                 old = kept_before.get(entity_id)
-            if new is None and old is not None and old > standard and self._c.keep_longer.raised():
+            if (
+                new is None
+                and old is not None
+                and old > standard
+                and self._c.keep_longer.enforced()
+            ):
                 new = standard  # back from a longer tier: the rest goes now
             if new is not None and new > standard and old is None:
                 continue  # kept longer than before

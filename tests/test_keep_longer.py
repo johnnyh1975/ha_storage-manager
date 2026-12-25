@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import timedelta
 from pathlib import Path
 import time
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance, session_scope
+from homeassistant.util import dt as dt_util
 import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 from sqlalchemy import text
 
-from custom_components.storage_manager import recorder_config, safety
+from custom_components.storage_manager import database, recorder_config, safety
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.store import ManagerData
 
@@ -63,12 +68,18 @@ async def _old_rows(hass: HomeAssistant, days: int) -> None:
         hass.states.async_set("sensor.other", str(n))
     hass.bus.async_fire("noisy_event", {"n": 1})
     await async_wait_recording_done(hass)
+    hass.bus.async_fire("noisy_event", {"n": 2})  # this one stays young
+    await async_wait_recording_done(hass)
+    young = await database.async_max_event_id(hass)
     then = time.time() - days * DAY
 
     def job() -> None:
         with session_scope(hass=hass) as session:
             session.execute(text("UPDATE states SET last_updated_ts = :t"), {"t": then})
-            session.execute(text("UPDATE events SET time_fired_ts = :t"), {"t": then})
+            session.execute(
+                text("UPDATE events SET time_fired_ts = :t WHERE event_id != :young"),
+                {"t": then, "young": young},
+            )
             session.execute(
                 text(
                     "INSERT INTO statistics_meta (statistic_id, source, has_sum, mean_type) "
@@ -145,7 +156,7 @@ async def test_daily_run_keeps_the_standard_for_the_rest(hass: HomeAssistant) ->
         "GROUP BY t.event_type",
         "all",
     )
-    assert not events
+    assert events == [("noisy_event", 1)], "the young event stays"
     short = await _query(hass, "SELECT COUNT(*) FROM statistics_short_term", "all")
     assert short[0][0] == 1
 
@@ -266,3 +277,176 @@ async def test_standard_survives_a_restart_and_odd_data(hass: HomeAssistant) -> 
     assert ManagerData.from_dict(data.as_dict()).standard_days == 10
     assert data.retention == {"sensor.a": "365"}
     assert ManagerData.from_dict({"standard_days": "x", "excluded": []}).standard_days is None
+
+
+async def test_nothing_goes_while_the_nightly_purge_is_off(hass: HomeAssistant) -> None:
+    """Switched off later to keep everything: the daily run keeps everything too."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    await _old_rows(hass, 20)
+    before = await _counts(hass)
+    with _restarted(coordinator, 365):
+        get_instance(hass).auto_purge = False
+        assert await coordinator.async_keep_standard() == 0
+        assert await coordinator.retention._shortened({"sensor.keep": "default"}, {}) == {}
+        assert await _counts(hass) == before
+        # switched off while the run waits for its turn
+        get_instance(hass).auto_purge = True
+        async with coordinator.lock:
+            run = hass.async_create_task(coordinator.async_keep_standard())
+            while not coordinator.lock._waiters:
+                await asyncio.sleep(0)
+            get_instance(hass).auto_purge = False
+        assert await run == 0
+        assert await _counts(hass) == before
+
+
+async def test_a_tier_set_while_the_run_waits_counts(hass: HomeAssistant) -> None:
+    """The entities to spare are read once it is the run's turn."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    await _old_rows(hass, 20)
+    with _restarted(coordinator, 365):
+        async with coordinator.lock:
+            run = hass.async_create_task(coordinator.async_keep_standard())
+            while not coordinator.lock._waiters:
+                await asyncio.sleep(0)
+            coordinator.store.data.retention["sensor.other"] = "365"
+        await run
+    await async_wait_recording_done(hass)
+    assert (await _counts(hass))["sensor.other"] == 3
+
+
+async def test_the_daily_step_runs_it(hass: HomeAssistant) -> None:
+    """At 04:37, also with the nightly maintenance switched off."""
+    coordinator = await _coordinator(hass)
+    coordinator.options = {**coordinator.options, "nightly_run": False}
+    at = dt_util.now().replace(hour=4, minute=37, second=0) + timedelta(days=1)
+    with (
+        patch.object(coordinator.keep_longer, "async_run", AsyncMock(return_value=0)) as run,
+        patch.object(coordinator, "async_nightly", AsyncMock()) as nightly,
+    ):
+        async_fire_time_changed(hass, at)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    run.assert_awaited_once()
+    nightly.assert_not_called()
+
+
+async def test_takes_over_the_number_of_a_removed_line(hass: HomeAssistant) -> None:
+    """The line leaves configuration.yaml, a longer tier is chosen, then one restart: 60 days stay."""
+    coordinator = await _coordinator(hass, PACKAGES_YAML + "recorder:\n  purge_keep_days: 60\n")
+    with patch.object(get_instance(hass), "keep_days", 60):
+        assert (await coordinator.async_entity_rows())["keep_longer"]["unavailable"] == "yaml"
+        # half edited: what was read before holds
+        _write_config(hass, PACKAGES_YAML + "recorder:\n  purge_keep_days: [\n")
+        assert (await coordinator.async_entity_rows())["keep_longer"]["unavailable"] == "yaml"
+        _write_config(hass, PACKAGES_YAML)
+        assert (await coordinator.async_entity_rows())["keep_longer"]["unavailable"] is None
+        await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+        assert coordinator.store.data.standard_days == 60
+        assert _block(hass)["purge_keep_days"] == 365
+    await _old_rows(hass, 20)
+    with _restarted(coordinator, 365):
+        assert coordinator.standard_days() == 60
+        # another setting saved: the standard is not touched
+        await coordinator.async_apply_settings(
+            settings={**coordinator.store.data.settings, "commit_interval": 10}
+        )
+        assert coordinator.standard_days() == 60
+        # also when only the standard itself was remembered
+        coordinator.store.data.settings = {}
+        await coordinator.async_apply_settings(settings={"commit_interval": 5})
+        assert coordinator.standard_days() == 60
+        coordinator.store.data.settings = {"purge_keep_days": 60}
+        await coordinator.async_keep_standard()
+        assert (await _counts(hass))["sensor.other"] == 3
+        # back to the standard: the number stays, not the recorder's default
+        await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "default"})
+        assert _block(hass)["purge_keep_days"] == 60
+
+
+async def test_a_line_added_again_is_seen_before_a_choice(hass: HomeAssistant) -> None:
+    """The user's YAML is read again when a longer tier is chosen: no duplicate key is written."""
+    coordinator = await _coordinator(hass)
+    _write_config(hass, PACKAGES_YAML + "recorder:\n  purge_keep_days: 40\n")
+    with pytest.raises(HomeAssistantError, match="keep_longer_yaml"):
+        await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    assert "purge_keep_days" not in _block(hass)
+
+
+async def test_a_retention_that_waits_for_its_restart_is_the_standard(hass: HomeAssistant) -> None:
+    """30 days set in the panel, not restarted yet: the rest keeps 30, not 10."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_settings(settings={"purge_keep_days": 30})
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    with _restarted(coordinator, 365):
+        assert coordinator.standard_days() == 30
+
+
+@pytest.mark.parametrize("left_over", [None, "7", "90"])
+async def test_a_rename_keeps_the_longer_history(
+    hass: HomeAssistant, left_over: str | None
+) -> None:
+    """The new id has rows or a tier of its own: the old rows stay under the old id."""
+    coordinator = await _coordinator(hass)
+    registry = er.async_get(hass)
+    registry.async_get_or_create("sensor", "demo", "keep", suggested_object_id="keep")
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    await _old_rows(hass, 20)
+    if left_over:
+        coordinator.store.data.retention["sensor.other"] = left_over
+    hass.states.async_remove("sensor.other")
+    await async_wait_recording_done(hass)
+    registry.async_update_entity("sensor.keep", new_entity_id="sensor.other")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await async_wait_recording_done(hass)
+    data = coordinator.store.data
+    assert data.retention == {"sensor.keep": "365", "sensor.other": "365"}
+    names = ("sensor.keep", "sensor.other")
+    counts = await _counts(hass)
+    total = sum(counts.get(e, 0) for e in names)
+    with _restarted(coordinator, 365):
+        await coordinator.async_keep_standard()
+        await coordinator.async_run_retention(include_drop=True, include_daily=True)
+    await async_wait_recording_done(hass)
+    counts = await _counts(hass)
+    assert sum(counts.get(e, 0) for e in names) == total
+
+
+async def test_an_old_id_is_forgotten_once_nothing_is_left(hass: HomeAssistant) -> None:
+    """After a rename the old id keeps its tier only while it has rows."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_recorder_changes(
+        retention={"sensor.keep": "365", "sensor.gone": "365", "sensor.short": "7"}
+    )
+    await _old_rows(hass, 20)
+    with _restarted(coordinator, 365):
+        await coordinator.async_keep_standard()
+    assert coordinator.store.data.retention == {"sensor.keep": "365", "sensor.short": "7"}
+
+
+@pytest.mark.parametrize("retention", ["x", {"sensor.keep": "9999"}])
+def test_damaged_tiers_stop_the_run(retention: object) -> None:
+    """Which entities are kept longer is not known any more: nothing is cut to the standard."""
+    data = ManagerData.from_dict({"standard_days": 10, "retention": retention})
+    assert data.standard_days is None
+    fine = ManagerData.from_dict({"standard_days": 10, "retention": {"sensor.keep": "365"}})
+    assert fine.standard_days == 10
+
+
+async def test_cleanup_leaves_what_is_kept_on_purpose(hass: HomeAssistant) -> None:
+    """A gone entity kept longer and a statistic kept forever are no orphans to clean."""
+    coordinator = await _coordinator(hass)
+    old = time.time() - 40 * DAY
+    entity = {"rows": 1, "newest": old, "est_state_bytes": 1, "est_bytes": 1}
+    statistic = {"source": "recorder", "last": old, "est_bytes": 1, "rows": 1}
+    coordinator.store.data.analysis = {
+        "generated_at": time.time(),
+        "entities": {"sensor.kept": entity, "sensor.gone": entity},
+        "statistics": {"sensor.meter": statistic, "sensor.gone": statistic},
+    }
+    coordinator.store.data.retention = {"sensor.kept": "365"}
+    coordinator.store.data.stats_forever = ["sensor.meter"]
+    found = coordinator.orphans()
+    assert found["entities"] == ["sensor.gone"]
+    assert found["statistics"] == ["sensor.gone"]

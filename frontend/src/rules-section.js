@@ -153,6 +153,7 @@ export const RulesSection = (Base) =>
         "exceptions",
         { title: t("exc_title"), meta: html`<span class="muted small">${t("exc_count", { n: all.length })}</span>` },
         () => html`<p class="muted small" style="margin-top:0">${t("exc_hint")}</p>
+          ${this._renderPickEntity(ent)}
           ${all.length === 0
             ? html`<p class="muted">${t("exc_none")}</p>`
             : html`<ul class="exc-list">${shown.map((x) => html`<li>
@@ -173,6 +174,21 @@ export const RulesSection = (Base) =>
                 : nothing}`}
           ${this._renderNewGroupRule(ent)}`
       );
+    }
+
+    /** One entity by name: its sheet opens at the retention, with the longer choices. */
+    _renderPickEntity(ent) {
+      const t = this.t;
+      const pick = (e) => {
+        const q = e.target.value.trim();
+        const row = ent.rows.find((r) => !r.orphan && (r.entity_id === q || r.name === q));
+        if (!row) return;
+        e.target.value = "";
+        this._openDetail(row.entity_id, { at: "retention" });
+      };
+      return html`<div class="new-rule"><label class="why-pick"><span class="muted small">${t("exc_pick")}</span>
+        <input type="search" list="pick-names" placeholder=${t("why_placeholder")} @change=${pick} @input=${(e) => { if (e.inputType !== "insertText") pick(e); }} /></label>
+        <datalist id="pick-names">${ent.rows.filter((r) => !r.orphan).map((r) => html`<option value=${r.entity_id}>${r.name}</option>`)}</datalist></div>`;
     }
 
     /** A new rule for a device or an integration, picked by name. */

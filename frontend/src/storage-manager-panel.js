@@ -534,6 +534,8 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     const rows = Object.entries(p.rows).filter(([, n]) => n);
     // rows come back with their old times: what the recorder keeps no longer goes again tonight
     const purge = this._overview?.data?.recorder?.effective_settings;
+    // kept longer again: the recorder only knows after a restart
+    const longer = !this._entities?.keep_longer?.raised && this._bringsLonger(p.retention);
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
     this._dialog = {
       title: t("undo_title"),
@@ -544,6 +546,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         ${p.enable.length ? html`<p>${t("undo_enable", { n: p.enable.length })}</p>` : nothing}
         ${p.statistics_on.length ? html`<p>${t("undo_statistics_on", { n: p.statistics_on.length })}</p>` : nothing}
         ${Object.keys(p.retention || {}).length ? html`<p>${t("undo_retention", { n: Object.keys(p.retention).length })}</p>` : nothing}
+        ${longer ? html`<p><b>${t("undo_restart")}</b></p>` : nothing}
         ${(p.include || []).length ? html`<p>${t("undo_include", { n: p.include.length })}</p>` : nothing}
         ${p.statistics_limits ? html`<p>${t("undo_statistics_limits")}</p>` : nothing}
         ${p.kept_shorter ? html`<p>${t("undo_kept_shorter", { n: number(p.kept_shorter, this.lang) })}</p>` : nothing}
@@ -566,6 +569,11 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     };
   }
 
+  /** Whether an Undo sets an entity back to a longer tier: {entity: tier} or {entity: [old, new]}. */
+  _bringsLonger(retention) {
+    return Object.values(retention || {}).some((v) => this._isLonger([v].flat()[0]));
+  }
+
   async _runUndo(undoId) {
     const t = this.t;
     this._working = "undo";
@@ -574,11 +582,13 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       const added = Object.values(res.added || {}).reduce((a, b) => a + b, 0);
       const skipped = Object.values(res.skipped || {}).reduce((a, b) => a + b, 0);
       const recreated = res.recreated || [];
-      if (skipped || recreated.length) {
+      const restart = this._bringsLonger(res.retention) && !this._entities?.keep_longer?.raised;
+      if (skipped || recreated.length || restart) {
         // not everything came back: say what and why, in a message that stays
         this._dialog = {
-          title: t("undo_partial_title"),
+          title: t(skipped || recreated.length ? "undo_partial_title" : "undo_title"),
           body: html`<p>${t("undo_success", { n: number(added, this.lang) })}</p>
+            ${restart ? html`<p><b>${t("undo_restart")}</b></p>` : nothing}
             ${skipped ? html`<p>${t("undo_skipped", { n: number(skipped, this.lang) })}</p>` : nothing}
             ${recreated.length
               ? html`<p>${t("undo_recreated")}</p><ul>${recreated.slice(0, 20).map((s) => html`<li><code>${s}</code></li>`)}</ul>`
@@ -1368,7 +1378,9 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     const t = this.t;
     const { data, history } = this._overview;
     const rec = data.recorder;
-    const backups = this._health?.backups?.status;
+    const hidden = (this._health?.backups?.checks || []).filter((c) => c.hidden).length;
+    // warnings the user hid are no protection
+    const backups = this._health?.backups?.status === "ok" && hidden ? "hidden" : this._health?.backups?.status;
     const dbBad = this._health?.database?.status === "error";
     const last = history[0];
     const lowSpace = 100 - data.disk.percent_used < this._overview.options.low_space_percent;
@@ -1378,7 +1390,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         : nothing}
       <button class="status ${lowSpace ? "bad" : ""}" @click=${() => this._setTab("overview")}>${t("status_free", { free: bytes(data.disk.free, this.lang) })}</button>
       ${backups && backups !== "unknown"
-        ? html`<button class="status" @click=${() => this._setTab("backups")}><i class="dot ${backups}"></i>${t(`status_backups_${backups}`)}</button>`
+        ? html`<button class="status" @click=${() => this._setTab("backups")}><i class="dot ${backups}"></i>${t(`status_backups_${backups}`, { n: hidden })}</button>`
         : nothing}
       ${rec.restart_required
         ? html`<span class="status warn">${t("status_restart", { n: changeCount(rec.pending_restart) })}

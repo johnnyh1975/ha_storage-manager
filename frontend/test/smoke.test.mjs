@@ -2503,8 +2503,12 @@ describe("2.0: Backups", () => {
       assert.match(await card.locator(".checks-hidden").textContent(), /2 hidden notes/);
       await page.evaluate(() => window.__fix());
       await page.waitForTimeout(50);
-      assert.match(await card.getAttribute("class"), /\bok\b/);
-      assert.match(await card.locator(".bk-head").textContent(), /No open notes. Hidden by you: 2/);
+      // hidden warnings are no protection: neither here nor in the line on every page
+      assert.match(await card.getAttribute("class"), /\bquiet\b/);
+      assert.match(await card.locator(".bk-head").textContent(), /No open notes\s+Hidden by you: 2\. Whether the backups protect you depends on them/);
+      assert.doesNotMatch(await card.textContent(), /protected/);
+      assert.match(await panel.locator(".statusline").textContent(), /Backups: 2 notes hidden/);
+      assert.equal(await panel.locator(".statusline .dot.hidden").count(), 1);
 
       await card.locator(".checks-hidden").click();
       const back = row("Copy off this device").locator("button", { hasText: "Show again" });
@@ -2658,6 +2662,7 @@ describe("2.0: Backups", () => {
         window.__fixtures.overview.data.addons = { ...host._overview.data.addons, items, leftovers: [] };
         host._overview = { ...host._overview, data: { ...host._overview.data, addons: window.__fixtures.overview.data.addons } };
         window.__small = { ...host._small, ...small };
+        host.hass = { ...host.hass, config: { ...host.hass.config, components: ["hassio"] } };
         window.__backup = {
           agents: [{ agent_id: "hassio.local", name: "local" }],
           config: { automatic_backups_configured: true, schedule: { recurrence: "daily" }, retention: { copies: 7, days: null }, agents: {},
@@ -2671,11 +2676,12 @@ describe("2.0: Backups", () => {
       const row = panel.locator(".plan-small");
       const dialog = panel.locator(".dialog");
       // the history is in an app that the daily backup leaves out
-      assert.match(await plan.textContent(), /Everything except the history: 7 days[\s\S]*without the database/);
+      assert.match(await plan.textContent(), /Configuration: 7 days[\s\S]*without the database[\s\S]*Not in it: the media folder, the “share” folder\.[\s\S]*Not in it: apps \(2\)/);
       await setup({}, { include_addons: ["core_mariadb"] });
-      assert.match(await plan.textContent(), /Everything: 7 days/);
-      await setup({}, { include_all_addons: true });
-      assert.match(await plan.textContent(), /Everything: 7 days/);
+      assert.match(await plan.textContent(), /Configuration and history: 7 days[\s\S]*Not in it: apps \(2\)/);
+      await setup({}, { include_all_addons: true, include_folders: ["media", "share"] });
+      assert.match(await plan.textContent(), /Configuration, history and all apps: 7 days/);
+      assert.doesNotMatch(await plan.textContent(), /Not in it/);
 
       await row.locator("button").click();
       await dialog.locator("summary").click();
@@ -2692,7 +2698,7 @@ describe("2.0: Backups", () => {
       assert.match(await row.locator(".warn-text").textContent(), /without: Mosquitto broker\. So no older backups were deleted/);
 
       await setup({ error: null, database_possible: false, database_addon: null }, { include_all_addons: true });
-      assert.match(await plan.textContent(), /Everything except the history[\s\S]*stored outside Home Assistant/);
+      assert.match(await plan.textContent(), /Configuration and all apps[\s\S]*stored outside Home Assistant/);
       await row.locator("button").click();
       assert.match(await dialog.textContent(), /No backup here holds it/);
       assert.equal(await dialog.locator(".setup-daily").count(), 0, "nothing is offered that does not work");
@@ -2733,7 +2739,7 @@ describe("2.0: Backups", () => {
 
       // one location: the common rule is its rule
       await load(["hassio.local"], { retention: { copies: null, days: null } });
-      assert.match(await plan.locator(".reach").textContent(), /Everything: one every day, none is deleted/);
+      assert.match(await plan.locator(".reach").textContent(), /Configuration and history: one every day, none is deleted/);
       const change = async (place) => {
         await daily.locator("button").click();
         await dialog.locator(".places li", { hasText: place }).locator("button").click();
@@ -2764,7 +2770,7 @@ describe("2.0: Backups", () => {
       await dialog.locator("button.primary").click();
       await daily.locator("text=the last 14").waitFor();
       // the location that keeps the most decides
-      assert.match(await plan.locator(".reach").textContent(), /Everything: 14 days, one every day/);
+      assert.match(await plan.locator(".reach").textContent(), /Configuration and history: 14 days, one every day/);
       await change("cloud.example");
       await dialog.locator("label", { hasText: "Keep all" }).click();
       assert.doesNotMatch(await dialog.textContent(), /without asking/);
@@ -4059,7 +4065,7 @@ describe("2.1: keep what matters longer", () => {
         assert.deepEqual(groups.map((g) => g[1]), [["30", "90", "365", "730"], ["7", "3", "1", "drop", "excluded"]]);
         assert.equal(groups[0][0], lang === "de" ? "Länger behalten" : "Keep longer");
         await select.selectOption("365");
-        assert.match(await sheet.textContent(), lang === "de" ? /bleiben 1 Jahr\. Alles andere bleibt beim Standard \(10 Tage\)/ : /stay for 1 year\. Everything else keeps the standard \(10 days\)/);
+        assert.match(await sheet.textContent(), lang === "de" ? /bleibt 1 Jahr\. Alles andere bleibt beim Standard \(10 Tage\)/ : /stays for 1 year\. Everything else keeps the standard \(10 days\)/);
         await noOverflow(page, `detail ${lang}`);
         await page.evaluate(() => document.querySelector("storage-manager-panel")._applyDraft());
         const dialog = panel.locator(".dialog");
@@ -4207,6 +4213,141 @@ describe("2.0: the detail sheet on every page", () => {
         await page.keyboard.press("Escape");
         await sheet.waitFor({ state: "detached" });
       }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.1: the backup plan says what is true", () => {
+  const load = (page, { options = {}, backups = {}, retention = { copies: 3, days: null }, configured = true, agents = [], checks } = {}) =>
+    page.evaluate(({ options, backups, retention, configured, agents, checks }) => {
+      const host = document.querySelector("storage-manager-panel");
+      const o = host._overview;
+      host._overview = { ...o, options: { ...o.options, ...options }, data: { ...o.data, backups: { ...o.data.backups, ...backups } } };
+      window.__backup = {
+        agents: [{ agent_id: "hassio.local", name: "local" }, ...agents],
+        config: { automatic_backups_configured: configured, schedule: { recurrence: configured ? "daily" : "never" }, retention, agents: {},
+          create_backup: { agent_ids: configured ? ["hassio.local"] : [], include_database: true, include_all_addons: true } },
+      };
+      if (checks) host._health = { ...host._health, backups: { status: "warning", checks } };
+      return Promise.all([host._loadRetention(), host._loadBackupSetup()]);
+    }, { options, backups, retention, configured, agents, checks });
+
+  test("weekly copies that never come, and older ones that are thinned", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      const on = { backup_rotation: true, keep_daily: 7, keep_weekly: 4, keep_monthly: 6, require_offsite: true, nightly_run: true };
+      const rotation = { rotation_enabled: true, thinning_paused: false };
+      const thin = panel.locator(".plan-thin");
+      await load(page, { options: on, backups: rotation });
+      assert.match(await thin.locator(".warn-text").textContent(), /keeps only the last 3 here, so no weekly or monthly copies build up/);
+      await thin.locator("button").click();
+      const dialog = panel.locator(".dialog");
+      assert.match(await dialog.textContent(), /keeps only the last 3 here/);
+      await dialog.locator("input[type=number]").nth(1).fill("0");
+      await dialog.locator("input[type=number]").nth(2).fill("0");
+      await until(async () => /keeps only the last 3 here/.test(await dialog.textContent()), false, "only daily ones wanted");
+      await page.keyboard.press("Escape");
+
+      const all = { copies: null, days: null };
+      await load(page, { options: on, backups: rotation, retention: all });
+      assert.equal(await thin.locator(".warn-text").count(), 0);
+      assert.match(await panel.locator(".reach").textContent(), /none is deleted/);
+      await load(page, { options: { ...on, require_offsite: false }, backups: rotation, retention: all });
+      assert.match(await panel.locator(".reach").textContent(), /Storage Manager thins out the older ones/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a place is there, but Home Assistant's first setup is not done: no circle", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      await load(page, {
+        configured: false, agents: [{ agent_id: "google_drive.01", name: "me" }],
+        checks: [{ key: "offsite", status: "warning", values: {} }],
+      });
+      await panel.locator(".bk-protect .check", { hasText: "Copy off this device" }).locator("button.btn", { hasText: "Finish the setup" }).click();
+      const dialog = panel.locator(".dialog");
+      assert.match(await dialog.textContent(), /Found: Google Drive.*takes you through its backup setup once/);
+      await dialog.locator(".btn.primary").click();
+      assert.equal(await page.evaluate(() => location.pathname), "/config/backup");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("\"Make one now\" uses what the dialog shows", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      await page.evaluate(() => {
+        window.__small = { ...document.querySelector("storage-manager-panel")._small, on: true };
+        return document.querySelector("storage-manager-panel")._loadSmall();
+      });
+      await panel.locator(".plan-small button").click();
+      const dialog = panel.locator(".dialog");
+      await dialog.locator("select").first().selectOption("2");
+      await dialog.locator("button", { hasText: "Make one now" }).click();
+      await panel.locator(".plan-small", { hasText: "every 2 hours" }).waitFor();
+      const calls = await page.evaluate(() => window.__calls.map((c) => c.type.split("/")[1]).filter((c) => c === "small_backups_set" || c === "small_backups_run"));
+      assert.deepEqual(calls, ["small_backups_set", "small_backups_run"]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.1: longer retention, found and brought back", () => {
+  test("one entity by name from the exceptions opens at its retention", async () => {
+    const { page, panel, errors, close } = await open("de", "phone");
+    try {
+      await tab(page, panel, "rules");
+      const box = panel.locator("#sec-exceptions input[type=search]");
+      await panel.locator("#sec-exceptions label", { hasText: "Eine einzelne Entität länger oder kürzer behalten" }).waitFor();
+      await box.fill("sensor.weather_forecast_blob");
+      await box.press("Enter");
+      const select = panel.locator("sm-detail-sheet select").last();
+      await select.waitFor();
+      await until(() => select.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }), true, "the retention is in view");
+      assert.equal(await box.inputValue(), "");
+      await noOverflow(page, "rules with the entity picker");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("an Undo that needs a restart before the night says so, before and after", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const id = await page.evaluate(() => {
+        window.__fixtures.undo_preview.retention = { "sensor.a": "365" };
+        window.__fixtures.undo = { ...(window.__fixtures.undo || {}), added: { states: 3 }, skipped: {}, retention: { "sensor.a": "365" } };
+        return document.querySelector("storage-manager-panel")._loadEntities().then(() => "x");
+      });
+      assert.equal(id, "x");
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._previewUndo("0-1"));
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /Restart Home Assistant afterwards, still today and before 4 in the morning/);
+      await dialog.locator(".btn.primary, .btn.danger").last().click();
+      await until(async () => /Restart Home Assistant afterwards/.test(await dialog.textContent()) && (await dialog.locator(".btn").count()) === 1, true, "the reminder stays");
+      // already raised: nothing to restart for
+      await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        window.__fixtures.entities.keep_longer.raised = true;
+        await p._loadEntities();
+        await p._previewUndo("0-1");
+      });
+      assert.doesNotMatch(await dialog.textContent(), /Restart Home Assistant/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

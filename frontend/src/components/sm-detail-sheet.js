@@ -170,7 +170,7 @@ export class SmDetailSheet extends LightElement {
 
       ${this._renderTemplate(d, advice)}
 
-      <h3>${t("col_retention")}</h3>
+      <h3 id="detail-retention">${t("col_retention")}</h3>
       ${row ? this.host._tierSelect(row, (v) => this.host._setValue([row], v)) : nothing}
       <p class="small">${this.host._isLonger(value)
         ? t("impact_longer", { tier: this.host._tierLabel(value), days: d.keep_days })

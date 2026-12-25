@@ -57,6 +57,10 @@ class KeepLonger:
             and self._c.package_at_start.get(KEEP_DAYS) == days
         )
 
+    def enforced(self) -> bool:
+        """Whether the rest is cut to the standard here: not while the user keeps everything."""
+        return self.raised() and bool(get_instance(self._c.hass).auto_purge)
+
     def standard(self) -> int:
         """Days everything without a setting of its own keeps."""
         standard = self._c.store.data.standard_days
@@ -99,6 +103,14 @@ class KeepLonger:
             # a global retention chosen here that waits for its restart counts already
             chosen = data.settings.get(KEEP_DAYS)
             data.standard_days = int(chosen) if chosen else self._recorder_days()
+            if (
+                not chosen
+                and data.standard_days != HA_DEFAULT_KEEP_DAYS
+                and KEEP_DAYS not in self._c.locked_settings
+            ):
+                # taken over from a line the user removed for this: from now on it is
+                # set here, or the recorder would fall back to its default one day
+                data.settings[KEEP_DAYS] = data.standard_days
 
     def set_standard(self, days: int | None) -> None:
         """The user changed the global retention: that is the standard from now on."""
@@ -119,7 +131,7 @@ class KeepLonger:
 
     async def async_run(self) -> int:
         """Delete what the standard no longer keeps; the entities it went through."""
-        if not self.raised():
+        if not self.enforced():
             return 0
         if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
             _LOGGER.warning("The standard retention waits: the database failed its integrity check")
@@ -131,7 +143,7 @@ class KeepLonger:
             return 0
         async with self._c.lock:
             # as it is once it is this run's turn: a tier set meanwhile holds
-            if not self.raised():
+            if not self.enforced():
                 return 0
             standard = self.standard()
             before = time.time() - standard * 86400
@@ -152,4 +164,14 @@ class KeepLonger:
                 await database.async_delete_short_term(self._c.hass, before)
             finally:
                 await self._c.store.async_clear_running()
+            self._forget_gone({*recorded, *self._c.known_entities()})
         return len(others)
+
+    def _forget_gone(self, there: set[str]) -> None:
+        """Longer tiers of ids without rows and without an entity (left by a rename)."""
+        retention = self._c.store.data.retention
+        gone = [e for e, tier in retention.items() if tier in LONG_TIERS and e not in there]
+        for entity_id in gone:
+            del retention[entity_id]
+        if gone:
+            self._c.store.schedule_save()

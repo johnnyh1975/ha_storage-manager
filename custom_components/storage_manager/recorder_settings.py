@@ -131,13 +131,16 @@ class RecorderSettings:
                 for key, values in filters.items()
             }
         if settings is not None:
+            before = data.settings.get("purge_keep_days")
             try:
                 data.settings = recorder_config.validate_settings(
                     settings, set(self._c.locked_settings)
                 )
             except ValueError as err:
                 raise HomeAssistantError(str(err)) from err
-            self._c.keep_longer.set_standard(data.settings.get("purge_keep_days"))
+            if data.settings.get("purge_keep_days") != before:
+                # only a change of this number, not every save, moves the standard
+                self._c.keep_longer.set_standard(data.settings.get("purge_keep_days"))
         self._c.store.schedule_save()
         written = await self.async_sync_package()
         self._c.store.log("recorder_changes", 0, {"settings": True})

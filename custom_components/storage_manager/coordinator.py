@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta
+from functools import partial
 import logging
 import time
 from typing import Any
@@ -848,6 +849,21 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_outlook(self) -> dict[str, Any] | None:
         """The size of the database in a year, as things are and with the recommendations."""
         return await self.outlook.async_get()
+
+    async def async_refresh_locked(self) -> None:
+        """Read again which recorder settings the user's own YAML sets.
+
+        A line removed there frees the setting before the restart: its value
+        can be taken over here without a night on the recorder's default.
+        """
+        try:
+            self.locked_settings = await self.hass.async_add_executor_job(
+                partial(
+                    recorder_config.user_locked_settings, self.hass.config.config_dir, strict=True
+                )
+            )
+        except Exception:  # noqa: BLE001 - being edited: what was read before holds
+            _LOGGER.debug("configuration.yaml not readable now", exc_info=True)
 
     def standard_days(self) -> int:
         """Days of history kept by what has no setting of its own (keep_longer.py)."""

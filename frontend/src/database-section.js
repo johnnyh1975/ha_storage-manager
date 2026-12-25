@@ -106,11 +106,17 @@ export const DatabaseSection = (Base) =>
       }
     }
 
-    async _openDetail(entityId) {
+    async _openDetail(entityId, { at } = {}) {
       this._detail = { entity_id: entityId, loading: true };
       if (this._statsRet === undefined) this._loadStatsRetention(); // "keep forever" in the sheet
       try {
         this._detail = await this._ws("entity_detail", { entity_id: entityId });
+        if (at) {
+          await this.updateComplete;
+          const sheet = this.renderRoot.querySelector("sm-detail-sheet");
+          await sheet?.updateComplete;
+          sheet?.renderRoot.querySelector(`#detail-${at}`)?.scrollIntoView({ block: "start" });
+        }
       } catch (err) {
         this._detail = undefined;
         this._showToast(this._errorText(err));

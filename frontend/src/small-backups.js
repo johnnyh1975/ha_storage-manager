@@ -82,7 +82,11 @@ export const SmallBackups = (Base) =>
             <p class="muted small">${t("small_consent")}</p>
             ${s.on
               ? html`<div class="dialog-links">
-                  <button class="btn" @click=${() => { this._dialog = undefined; this._runSmall(); }}>${t("small_run")}</button>
+                  <button class="btn" ?disabled=${!d.agents.length} @click=${async () => {
+                    // with what the dialog shows now, not with what was saved before
+                    this._dialog = undefined;
+                    if (await this._setSmall({ on: true, ...this._smallDraft }, null)) await this._runSmall();
+                  }}>${t("small_run")}</button>
                   <button class="btn" @click=${() => this._stopSmall()}>${t("small_disable")}</button></div>`
               : nothing}`;
         },
