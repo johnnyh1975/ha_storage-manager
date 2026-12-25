@@ -463,6 +463,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         - backups: the backup protection is red (no backup with the
           database, or the last one failed)
         - database_damaged: the last integrity check found damage
+        - small_backups: the small backups failed several times in a row
         """
         found = []
         if 100 - percent_used < float(self.options[CONF_LOW_SPACE_PERCENT]):
@@ -479,6 +480,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 found.append("backups")
         if (self.store.data.integrity or {}).get("result") == "corrupt":
             found.append("database_damaged")
+        if self.small_backups.failing:
+            found.append("small_backups")
         return found
 
     # ------------------------------------------------------------------

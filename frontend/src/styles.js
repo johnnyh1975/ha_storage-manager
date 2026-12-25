@@ -1075,6 +1075,8 @@ export const styles = css`
   .thin-preview { min-height: 48px; }
   .thin-preview ul { margin: 4px 0; padding-inline-start: 18px; }
   .small-field input[type="number"] { width: 90px; }
+  .small-apps { margin: 8px 0; }
+  .small-apps summary { cursor: pointer; padding: 6px 0; }
   .small-field { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; }
   .setup-daily { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; margin: 8px 0; }
   .dialog ul.setup-places { list-style: none; margin: 12px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }

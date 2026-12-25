@@ -46,7 +46,7 @@
           "extra_folders": "Absolute paden van mappen die de mapverkenner ook mag scannen, bijvoorbeeld een gekoppelde schijf. Alleen-lezen: er wordt niets in gewijzigd of verwijderd. Systeemmappen zoals /proc zijn niet toegestaan.",
           "notify_services": "Telefoons (de Home Assistant-app) of andere meldingsdiensten. Leeg: geen meldingen; de reparaties en de probleemsensor blijven. Elk probleem wordt één keer gemeld als het begint, opnieuw pas nadat het een dag weg was, en niet nog eens na een herstart.",
           "notify_disk": "Vrije ruimte onder de waarschuwingsdrempel, of vol binnen het hierboven ingestelde aantal dagen.",
-          "notify_backups": "De laatste automatische back-up is mislukt, of er is geen back-up met de database.",
+          "notify_backups": "De laatste automatische back-up is mislukt, of er is geen back-up met de database. Of de kleine back-ups mislukken meerdere keren achter elkaar.",
           "notify_database": "De integriteitscontrole van de database heeft schade gevonden.",
           "notify_test": "Stuurt bij het opslaan één bericht naar de hierboven gekozen diensten; neemt geen enkele het aan, dan worden de opties niet opgeslagen."
         }
@@ -327,6 +327,15 @@
     },
     "backup_no_supervisor": {
       "message": "Apps en mappen zijn alleen te kiezen met Home Assistant OS en Supervised."
+    },
+    "backup_no_series": {
+      "message": "Geef de back-ups een naam bij series, zodat keep alleen die telt en verwijdert."
+    },
+    "notify_small_backups_title": {
+      "message": "Storage Manager: kleine back-ups mislukken"
+    },
+    "notify_small_backups": {
+      "message": "De kleine back-ups zijn meerdere keren achter elkaar mislukt. Er is niets verwijderd. Open Storage Manager → Back-ups voor de reden."
     }
   },
   "selector": {
@@ -408,7 +417,7 @@
     },
     "create_backup": {
       "name": "Back-up maken",
-      "description": "Maakt een back-up van alles behalve wat je uitsluit, op een of meer locaties, ook in de cloud. Gebruikt de sleutel van de automatische back-ups van Home Assistant als die er is. Verwijdert niets.",
+      "description": "Maakt een back-up van alles behalve wat je uitsluit, op een of meer locaties, ook in de cloud. Gebruikt de sleutel van de automatische back-ups van Home Assistant als die er is. Verwijdert niets, tenzij u een aantal opgeeft.",
       "fields": {
         "name": {
           "name": "Naam",
@@ -437,6 +446,14 @@
         "include_folders": {
           "name": "Alleen deze mappen",
           "description": "Alleen deze mappen in plaats van alle. Apps dan alleen als ze hierboven gekozen zijn."
+        },
+        "series": {
+          "name": "Reeks",
+          "description": "Een naam voor back-ups die bij elkaar horen, zoals dagelijks. Nodig voor het aantal om te bewaren."
+        },
+        "keep": {
+          "name": "Bewaren",
+          "description": "Hoeveel back-ups van deze reeks per locatie blijven. Oudere van de reeks worden definitief verwijderd nadat deze daar is opgeslagen. Zonder aantal wordt niets verwijderd."
         }
       }
     }

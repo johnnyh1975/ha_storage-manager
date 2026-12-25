@@ -123,9 +123,11 @@ def _small_backups(value: Any) -> dict[str, Any]:
         number = stored.get(key)
         if isinstance(number, int) and not isinstance(number, bool) and number in allowed:
             kept[key] = number
-    kept["agents"] = [a for a in _sequence(stored.get("agents")) if isinstance(a, str)]
-    size = stored.get("size")
-    kept["size"] = size if isinstance(size, int) and not isinstance(size, bool) else 0
+    for key in ("agents", "addons"):
+        kept[key] = [a for a in _sequence(stored.get(key)) if isinstance(a, str)]
+    for key in ("size", "failures"):
+        count = stored.get(key)
+        kept[key] = count if isinstance(count, int) and not isinstance(count, bool) else 0
     for key in ("last", "error", "detail", "failed_at"):
         if isinstance(stored.get(key), str):
             kept[key] = stored[key]

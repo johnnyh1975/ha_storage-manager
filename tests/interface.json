@@ -11,8 +11,10 @@
       "include_addons": "optional",
       "include_database": "optional",
       "include_folders": "optional",
+      "keep": "optional",
       "locations": "optional",
-      "name": "optional"
+      "name": "optional",
+      "series": "optional"
     },
     "run_nightly": {},
     "send_test_notification": {},
@@ -270,6 +272,7 @@
       "request_id": "optional"
     },
     "storage_manager/small_backups_set": {
+      "addons": "optional",
       "agents": "optional",
       "database": "optional",
       "every": "optional",

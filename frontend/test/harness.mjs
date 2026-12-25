@@ -528,12 +528,13 @@ window.hass = {
     // small backups in between (small-backups.js)
     if (type.startsWith("small_backups")) {
       const small = (window.__small ??= {
-        available: true, on: false, every: 4, keep: 12, database: false, agents: ["hassio.local"],
+        available: true, on: false, every: 4, keep: 12, database: false, agents: ["hassio.local"], addons: [],
+        database_possible: true, database_addon: null,
         places: [{ id: "hassio.local", name: "local", local: true }, { id: "hassio.nas", name: "nas", local: false }],
         last: null, size: null, error: null, detail: null, failed_at: null,
       });
       if (type === "small_backups_set") {
-        for (const key of ["on", "every", "keep", "database", "agents"]) if (key in msg) small[key] = msg[key];
+        for (const key of ["on", "every", "keep", "database", "agents", "addons"]) if (key in msg) small[key] = msg[key];
       }
       if (type === "small_backups_run") {
         if (window.__smallFail) {

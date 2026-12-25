@@ -46,7 +46,7 @@
           "extra_folders": "Percorsi assoluti di cartelle che l'esploratore può analizzare, ad esempio un disco montato. Sola lettura: nulla viene modificato o eliminato. Le cartelle di sistema come /proc non sono ammesse.",
           "notify_services": "Telefoni (l'app di Home Assistant) o altri servizi di notifica. Vuoto: nessuna notifica; gli avvisi di riparazione e il sensore dei problemi restano. Ogni problema viene segnalato una volta quando inizia, di nuovo solo dopo essere sparito per un giorno, e non di nuovo dopo un riavvio.",
           "notify_disk": "Spazio libero sotto la soglia di avviso, o pieno entro i giorni impostati sopra.",
-          "notify_backups": "L'ultimo backup automatico non è riuscito, o non c'è nessun backup con il database.",
+          "notify_backups": "L'ultimo backup automatico non è riuscito, o non c'è nessun backup con il database. Oppure i piccoli backup non riescono più volte di seguito.",
           "notify_database": "Il controllo di integrità del database ha trovato danni.",
           "notify_test": "Al salvataggio invia un messaggio ai servizi scelti sopra; se nessuno lo accetta, le opzioni non vengono salvate."
         }
@@ -327,6 +327,15 @@
     },
     "backup_no_supervisor": {
       "message": "App e cartelle si possono scegliere solo con Home Assistant OS e Supervised."
+    },
+    "backup_no_series": {
+      "message": "Dai un nome ai backup in series, così keep conta ed elimina solo quelli."
+    },
+    "notify_small_backups_title": {
+      "message": "Storage Manager: i piccoli backup non riescono"
+    },
+    "notify_small_backups": {
+      "message": "I piccoli backup non sono riusciti più volte di seguito. Non è stato eliminato nulla. Apri Storage Manager → Backup per vedere il motivo."
     }
   },
   "selector": {
@@ -408,7 +417,7 @@
     },
     "create_backup": {
       "name": "Crea un backup",
-      "description": "Crea un backup di tutto, tranne ciò che escludi, in una o più posizioni, anche nel cloud. Usa la chiave di crittografia dei backup automatici di Home Assistant, se esiste. Non elimina nulla.",
+      "description": "Crea un backup di tutto, tranne ciò che escludi, in una o più posizioni, anche nel cloud. Usa la chiave di crittografia dei backup automatici di Home Assistant, se esiste. Non elimina nulla, a meno che tu non indichi un numero da conservare.",
       "fields": {
         "name": {
           "name": "Nome",
@@ -437,6 +446,14 @@
         "include_folders": {
           "name": "Solo queste cartelle",
           "description": "Solo queste cartelle invece di tutte. Le app solo se scelte qui sopra."
+        },
+        "series": {
+          "name": "Serie",
+          "description": "Un nome per i backup che stanno insieme, per esempio giornaliero. Serve per il numero da conservare."
+        },
+        "keep": {
+          "name": "Conserva",
+          "description": "Quanti backup di questa serie restano in ogni posizione. I più vecchi della serie vengono eliminati per sempre dopo che questo è stato salvato lì. Senza numero non viene eliminato nulla."
         }
       }
     }

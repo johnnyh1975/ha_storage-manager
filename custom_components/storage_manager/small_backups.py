@@ -1,8 +1,8 @@
 """Small backups between the daily ones, and the action that creates a backup.
 
 Home Assistant has one schedule for backups. A second one here makes small
-ones every few hours: the configuration, without add-ons and folders and, by
-default, without the database. They keep their own number of copies and never
+ones every few hours: the configuration and, when chosen, the database and
+single add-ons. They keep their own number of copies and never
 take the place of a full backup in the rotation.
 
 - Only a backup made and found in the list right now lets older ones go, per
@@ -11,11 +11,15 @@ take the place of a full backup in the rotation.
 - The backup manager does one thing at a time. A small backup running at the
   moment of Home Assistant's own would make that one fail, so it waits.
 - Switching them on in the panel is the consent for deleting the older ones.
+- The action deletes nothing unless it is told a number to keep. Then only
+  backups of the same ``series`` go, by the same rules.
+- The MariaDB add-on is part of a backup only as an add-on, and a database
+  elsewhere is in none: "with the database" is never claimed for those.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
 import logging
@@ -28,7 +32,7 @@ from homeassistant.util import dt as dt_util
 
 from . import addons as addons_mod
 from . import backups as backup_mod
-from . import safety
+from . import database, safety
 from .const import DOMAIN, NAME
 
 if TYPE_CHECKING:
@@ -42,7 +46,10 @@ DEFAULTS: dict[str, Any] = {
     "keep": 12,
     "database": False,
     "agents": [],
+    "addons": [],
 }
+# failed this many times in a row (it tries once an hour): worth a message
+FAILURES_TO_REPORT = 3
 # the tick comes once an hour: a few minutes early still count as "due"
 SLACK = timedelta(minutes=10)
 # no small backup this close before Home Assistant's own
@@ -52,6 +59,7 @@ SPACE_FACTOR = 2
 ERROR_LENGTH = 200
 
 META_ID = "storage_manager.id"
+META_SERIES = "storage_manager.series"
 # the action's names -> the Supervisor's; it always adds "ssl" itself
 FOLDERS = {"share": "share", "media": "media", "local_addons": "addons/local"}
 
@@ -80,6 +88,7 @@ async def async_create(
     password: str | None,
     addons: list[str] | None = None,
     folders: list[str] | None = None,
+    series: str | None = None,
 ) -> dict[str, Any]:
     """Create a backup and find it in the list; BackupError when it is not there."""
     manager = backup_mod.backup_manager(hass)
@@ -93,7 +102,11 @@ async def async_create(
     try:
         await manager.async_create_backup(
             agent_ids=agent_ids,
-            extra_metadata={safety.BACKUP_META_KEY: kind, META_ID: mark},
+            extra_metadata={
+                safety.BACKUP_META_KEY: kind,
+                META_ID: mark,
+                **({META_SERIES: series} if series else {}),
+            },
             include_addons=addons or None,
             include_all_addons=False,
             include_database=database,
@@ -110,6 +123,7 @@ async def async_create(
             continue
         failed = sorted(set(getattr(backup, "failed_agent_ids", None) or []))
         stored = sorted(set(backup.agents) - set(failed))
+        got = {str(getattr(a, "slug", "")) for a in getattr(backup, "addons", None) or []}
         if stored and backup.homeassistant_included and (backup.database_included or not database):
             return {
                 "backup_id": backup.backup_id,
@@ -118,6 +132,8 @@ async def async_create(
                 "size": max((s.size for s in backup.agents.values()), default=0),
                 "locations": stored,
                 "failed_locations": sorted(set(failed) | (set(agent_ids) - set(stored))),
+                # Home Assistant goes on when an add-on could not be saved
+                "missing_addons": sorted(set(addons or []) - got),
             }
     raise BackupError("not_verified")
 
@@ -134,6 +150,55 @@ def is_small(backup: Any) -> bool:
     """Made by the small schedule."""
     meta = getattr(backup, "extra_metadata", None) or {}
     return bool(meta.get(safety.BACKUP_META_KEY) == backup_mod.SMALL)
+
+
+async def async_thin(
+    hass: HomeAssistant,
+    match: Callable[[Any], bool],
+    keep: int,
+    locations: list[str],
+    *,
+    damaged: bool,
+) -> list[str]:
+    """Per location that got the new one: the copies beyond ``keep`` go. Their names.
+
+    Only backups that ``match`` count and go. With a damaged database those
+    that hold it stay: an older one may be the last healthy one.
+    """
+    manager = backup_mod.backup_manager(hass)
+    if manager is None:
+        return []
+    listed, _errors = await manager.async_get_backups()
+    ours = [
+        (when, b)
+        for b in listed.values()
+        if match(b) and (when := dt_util.parse_datetime(str(b.date))) is not None
+    ]
+    ours.sort(key=lambda item: item[0], reverse=True)
+    with_database = _holds_database(hass)
+    gone: dict[str, list[str]] = {}
+    for agent_id in locations:
+        here = [b for _when, b in ours if agent_id in b.agents]
+        for backup in here[keep:]:
+            if damaged and with_database(backup):
+                continue
+            gone.setdefault(backup.backup_id, []).append(agent_id)
+    deleted: list[str] = []
+    for backup_id, agent_ids in gone.items():
+        errors = await manager.async_delete_backup(backup_id, agent_ids=agent_ids)
+        for agent_id, err in errors.items():
+            _LOGGER.warning("Old backup not deleted at %s: %s", agent_id, err)
+        if set(agent_ids) - set(errors):
+            deleted.append(listed[backup_id].name)
+    return deleted
+
+
+def _holds_database(hass: HomeAssistant) -> Callable[[Any], bool]:
+    """Whether a backup holds the recorder's data: as a file, or as its add-on."""
+    addon = database.database_addon(hass)
+    if addon is None:
+        return lambda b: bool(b.database_included)
+    return lambda b: addon in {str(getattr(a, "slug", "")) for a in b.addons or []}
 
 
 class SmallBackups:
@@ -166,12 +231,17 @@ class SmallBackups:
                 for agent_id, agent in sorted((manager.backup_agents or {}).items())
             ]
         settings = self.settings
+        possible = database.in_backup(self._c.hass)
+        settings["database"] = settings["database"] and possible
         if not settings["agents"]:
             settings["agents"] = self._agents(manager)
         return {
             "available": manager is not None,
             **settings,
             "places": places,
+            # a database elsewhere is in no backup of Home Assistant
+            "database_possible": possible,
+            "database_addon": database.database_addon(self._c.hass),
             **{k: stored.get(k) for k in ("last", "size", "error", "detail", "failed_at")},
         }
 
@@ -199,6 +269,12 @@ class SmallBackups:
         self._c.store.schedule_save()
         self._c.invalidate("backups", "backup_info", "health")
         return self.status()
+
+    @property
+    def failing(self) -> bool:
+        """Switched on, and failed several times in a row."""
+        failures = int(self._c.store.data.small_backups.get("failures") or 0)
+        return self.on and failures >= FAILURES_TO_REPORT
 
     def _due(self, now: datetime) -> bool:
         last = dt_util.parse_datetime(self._c.store.data.small_backups.get("last") or "")
@@ -235,21 +311,32 @@ class SmallBackups:
             made = await self._async_make()
         except BackupError as err:
             stored.update(
-                error=err.reason, detail=err.detail, failed_at=dt_util.utcnow().isoformat()
+                error=err.reason,
+                detail=err.detail,
+                failed_at=dt_util.utcnow().isoformat(),
+                failures=int(stored.get("failures") or 0) + 1,
             )
             raise
         else:
             stored.update(last=made["date"], size=made["size"])
-            if made["failed_locations"]:
-                # made, but not everywhere it should be
+            if missing := made["missing_addons"] or made["failed_locations"]:
+                # made, but without an app, or not everywhere it should be
                 stored.update(
-                    error="location",
-                    detail=", ".join(made["failed_locations"]),
+                    error="apps" if made["missing_addons"] else "location",
+                    detail=", ".join(missing),
                     failed_at=dt_util.utcnow().isoformat(),
+                    failures=int(stored.get("failures") or 0) + 1,
                 )
             else:
-                stored.update(error=None, detail=None, failed_at=None)
-            await self._async_thin(made)
+                stored.update(error=None, detail=None, failed_at=None, failures=0)
+            if not made["missing_addons"]:  # no complete one goes for one that is not
+                await async_thin(
+                    self._c.hass,
+                    is_small,
+                    self.settings["keep"],
+                    made["locations"],
+                    damaged=damaged(self._c),
+                )
             return made
         finally:
             self._c.store.schedule_save()
@@ -265,40 +352,27 @@ class SmallBackups:
         if free < max(SPACE_MIN, size * SPACE_FACTOR):
             raise BackupError("no_space")
         now = dt_util.now()
+        wanted = set(self.settings["addons"])
+        with_database = self.settings["database"] and database.in_backup(hass)
+        if with_database and (addon := database.database_addon(hass)):
+            wanted.add(addon)
+        if wanted and (installed := await addons_mod.async_installed(hass)) is not None:
+            # an add-on removed since must not end the backups
+            wanted &= {a["slug"] for a in installed}
         return await async_create(
             hass,
             agent_ids=self._agents(manager),
             name=f"{NAME} small {now.strftime('%Y-%m-%d %H:%M')}",
             kind=backup_mod.SMALL,
-            database=self.settings["database"],
+            database=with_database,
             password=safety.backup_targets(manager)[1],
+            addons=sorted(wanted),
         )
 
-    async def _async_thin(self, made: dict[str, Any]) -> None:
-        """Per location that got the new one: the copies beyond the number go."""
-        manager = backup_mod.backup_manager(self._c.hass)
-        if manager is None:
-            return
-        listed, _errors = await manager.async_get_backups()
-        damaged = (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
-        ours = [
-            (when, b)
-            for b in listed.values()
-            if is_small(b) and (when := dt_util.parse_datetime(str(b.date))) is not None
-        ]
-        ours.sort(key=lambda item: item[0], reverse=True)
-        gone: dict[str, list[str]] = {}
-        for agent_id in made["locations"]:
-            here = [b for _when, b in ours if agent_id in b.agents]
-            for backup in here[self.settings["keep"] :]:
-                if damaged and backup.database_included:
-                    continue  # an older one may hold the last healthy database
-                gone.setdefault(backup.backup_id, []).append(agent_id)
-        for backup_id, agent_ids in gone.items():
-            for agent_id, err in (
-                await manager.async_delete_backup(backup_id, agent_ids=agent_ids)
-            ).items():
-                _LOGGER.warning("Old small backup not deleted at %s: %s", agent_id, err)
+
+def damaged(coordinator: StorageCoordinator) -> bool:
+    """The last integrity check found damage: older backups may be the healthy copy."""
+    return (coordinator.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
 
 
 # ----------------------------------------------------------------------
@@ -341,13 +415,21 @@ def places(names: Iterable[str], manager: Any) -> tuple[list[str], list[str]]:
     return found, missing
 
 
-async def async_create_from_action(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
+async def async_create_from_action(
+    coordinator: StorageCoordinator, data: dict[str, Any]
+) -> dict[str, Any]:
     """The action ``create_backup``: everything, minus what is excluded.
 
     What is excluded or listed but not there is reported in the answer
     instead of stopping the backup: an add-on removed last week must not end
-    the backups. Nothing is deleted.
+    the backups. Nothing is deleted, except older backups of the same
+    ``series`` when ``keep`` says how many stay.
     """
+    hass = coordinator.hass
+    keep, series = data.get("keep"), data.get("series")
+    if keep is not None and not series:
+        # without a name two automations would delete each other's backups
+        raise BackupError("no_series")
     manager = backup_mod.backup_manager(hass)
     if manager is None:
         raise BackupError("unavailable")
@@ -359,12 +441,20 @@ async def async_create_from_action(hass: HomeAssistant, data: dict[str, Any]) ->
         data.get(k)
         for k in ("include_addons", "include_folders", "exclude_addons", "exclude_folders")
     )
+    with_database = data["include_database"] and database.in_backup(hass)
+    database_addon = database.database_addon(hass)
     if installed is not None:
         only = "include_addons" in data or "include_folders" in data
         picked = {a["slug"] for a in installed}
+        # the add-on with the database follows include_database, unless it is named
+        follows = {a for a in picked if a == database_addon}
         if only:
             picked, missing = pick(data.get("include_addons", []), installed)
             not_found += missing
+            if with_database:
+                picked |= follows
+        elif not with_database:
+            picked -= follows
         out, missing = pick(data.get("exclude_addons", []), installed)
         not_found += missing
         chosen_addons = sorted(picked - out)
@@ -372,6 +462,8 @@ async def async_create_from_action(hass: HomeAssistant, data: dict[str, Any]) ->
         chosen_folders = [f for f in folders if f not in data.get("exclude_folders", [])]
     elif asked:
         raise BackupError("no_supervisor")
+    if database_addon is not None:
+        with_database = database_addon in chosen_addons
     if locations := data.get("locations"):
         agent_ids, missing = places(locations, manager)
         not_found += missing
@@ -386,7 +478,25 @@ async def async_create_from_action(hass: HomeAssistant, data: dict[str, Any]) ->
         password=safety.backup_targets(manager)[1],
         addons=chosen_addons,
         folders=chosen_folders,
+        series=series,
     )
+    deleted: list[str] = []
+    if keep is not None and not made["missing_addons"]:
+        deleted = await async_thin(
+            hass,
+            lambda b: (b.extra_metadata or {}).get(META_SERIES) == series,
+            keep,
+            made["locations"],
+            damaged=damaged(coordinator),
+        )
     if not_found:
         _LOGGER.warning("Backup made, but nothing is called %s", ", ".join(not_found))
-    return {**made, "addons": chosen_addons, "folders": chosen_folders, "not_found": not_found}
+    return {
+        **made,
+        # false: the recorder's history is not in it (left out, or stored elsewhere)
+        "database": with_database and database_addon not in made["missing_addons"],
+        "addons": chosen_addons,
+        "folders": chosen_folders,
+        "not_found": not_found,
+        "deleted": deleted,
+    }

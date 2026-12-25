@@ -23,6 +23,14 @@ export const BackupPlan = (Base) =>
       return check?.status === "ok" ? "other" : "off";
     }
 
+    /** Whether Home Assistant's backup holds the history: the file, its add-on, or not at all. */
+    _dailyHoldsHistory() {
+      const s = this._retention;
+      const { database_possible: possible, database_addon: app } = this._small || {};
+      if (possible === false) return false;
+      return app ? s.allApps || s.apps.includes(app) : s.database;
+    }
+
     /** One line per kind of backup: how far back, and how close together. */
     _planReach() {
       const t = this.t;
@@ -36,7 +44,7 @@ export const BackupPlan = (Base) =>
         if (s.recurrence === "daily") {
           // the location that keeps the most decides how far back it goes
           const days = Math.max(...s.used.map((id) => { const r = s.own[id] || s.retention; return r?.copies || r?.days || Infinity; }), 0);
-          const kind = s.database ? "" : "_nodb";
+          const kind = this._dailyHoldsHistory() ? "" : "_nodb";
           lines.push(days === Infinity ? t(`plan_reach_daily${kind}_all`) : t(`plan_reach_daily${kind}`, { span: t("plan_days", { n: days }) }));
         } else lines.push(t("plan_reach_custom"));
       } else if (state === "other") lines.push(t("plan_reach_other"));
@@ -83,7 +91,8 @@ export const BackupPlan = (Base) =>
       return this._planRow({
         ...row,
         title: t(s.recurrence === "daily" ? "plan_daily" : "plan_custom"),
-        text: [s.used.map((id) => `${this._placeName(id)}: ${this._retentionText(s.own[id] || s.retention)}`).join(" · "), s.database ? null : t("plan_no_database")],
+        text: [s.used.map((id) => `${this._placeName(id)}: ${this._retentionText(s.own[id] || s.retention)}`).join(" · "),
+          this._small?.database_possible === false ? t("plan_db_elsewhere") : this._dailyHoldsHistory() ? null : t("plan_no_database")],
         action: () => this._showDaily(),
         label: t("plan_change"),
       });
@@ -98,7 +107,8 @@ export const BackupPlan = (Base) =>
         icon: "mdi:clock-fast",
         title: s.on ? t("plan_small", { n: s.every }) : t("small_title"),
         text: s.on
-          ? [`${t(s.database ? "small_with_db" : "small_without_db")} ${s.agents.map((a) => this._agentName(a)).join(", ")}: ${t("ret_copies", { n: s.keep })}`,
+          ? [`${[t(s.database ? "small_with_db" : s.addons?.length ? "small_config" : "small_without_db"), s.addons?.length ? t("small_apps_list", { apps: this._appNames(s.addons) }) : ""].filter(Boolean).join(" ")}`,
+             `${s.agents.map((a) => this._agentName(a)).join(", ")}: ${t("ret_copies", { n: s.keep })}`,
              s.last ? t("small_last", { date: dateTime(s.last, this.lang), bytes: bytes(s.size, this.lang) }) : null]
           : t("small_off"),
         warn: s.on && s.error ? this._smallReason(s.error, s.detail) : null,

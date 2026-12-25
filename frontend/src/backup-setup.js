@@ -38,6 +38,8 @@ export const BackupSetup = (Base) =>
           recurrence: config.schedule.recurrence,
           used: [...config.create_backup.agent_ids],
           database: config.create_backup.include_database === true,
+          allApps: config.create_backup.include_all_addons === true,
+          apps: config.create_backup.include_addons || [],
           agents: agents.map((a) => ({ id: a.agent_id, name: a.name })),
           retention: config.retention || null,
           own: Object.fromEntries(Object.entries(config.agents || {}).map(([id, a]) => [id, a.retention || null])),

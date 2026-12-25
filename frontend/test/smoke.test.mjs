@@ -2595,7 +2595,7 @@ describe("2.0: Backups", () => {
       await dialog.locator("button.primary").click();
       await panel.locator(".toast", { hasText: /Small backup done: 23\.8 MB/ }).waitFor();
       assert.deepEqual(await sent(), [
-        { type: "storage_manager/small_backups_set", on: true, every: 2, keep: 12, database: false, agents: ["hassio.local"] },
+        { type: "storage_manager/small_backups_set", on: true, every: 2, keep: 12, database: false, agents: ["hassio.local"], addons: [] },
         { type: "storage_manager/small_backups_run" },
       ]);
       assert.match(await card.textContent(), /A small one every 2 hours[\s\S]*without history[\s\S]*the last 12[\s\S]*Last on/);
@@ -2627,6 +2627,59 @@ describe("2.0: Backups", () => {
       const row = panel.locator(".bk-protect .check", { hasText: "Small backups in between" });
       assert.match(await row.textContent(), /not stored everywhere[\s\S]*Nothing was deleted there/);
       assert.equal(await row.locator("button", { hasText: "Make one now" }).count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("small backups with apps, and a database that is an app or stored elsewhere", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const setup = (small, daily) => page.evaluate(({ small, daily }) => {
+        const host = document.querySelector("storage-manager-panel");
+        const items = [["core_mariadb", "MariaDB"], ["core_mosquitto", "Mosquitto broker"], ["x_grafana", "Grafana"]].map(([slug, name]) => ({ slug, name, total: 1 }));
+        window.__fixtures.overview.data.addons = { ...host._overview.data.addons, items, leftovers: [] };
+        host._overview = { ...host._overview, data: { ...host._overview.data, addons: window.__fixtures.overview.data.addons } };
+        window.__small = { ...host._small, ...small };
+        window.__backup = {
+          agents: [{ agent_id: "hassio.local", name: "local" }],
+          config: { automatic_backups_configured: true, schedule: { recurrence: "daily" }, retention: { copies: 7, days: null }, agents: {},
+            create_backup: { agent_ids: ["hassio.local"], include_database: true, include_all_addons: false, include_addons: null, ...daily } },
+        };
+        return Promise.all([host._loadSmall(), host._loadRetention()]);
+      }, { small, daily });
+      await tab(page, panel, "backups");
+      await setup({ database_addon: "core_mariadb" }, {});
+      const plan = panel.locator(".bk-plan");
+      const row = panel.locator(".plan-small");
+      const dialog = panel.locator(".dialog");
+      // the history is in an app that the daily backup leaves out
+      assert.match(await plan.textContent(), /Everything except the history: 7 days[\s\S]*without the database/);
+      await setup({}, { include_addons: ["core_mariadb"] });
+      assert.match(await plan.textContent(), /Everything: 7 days/);
+      await setup({}, { include_all_addons: true });
+      assert.match(await plan.textContent(), /Everything: 7 days/);
+
+      await row.locator("button").click();
+      await dialog.locator("summary").click();
+      const names = await dialog.locator(".small-apps label").allInnerTexts();
+      assert.deepEqual(names.map((n) => n.trim()), ["Grafana", "Mosquitto broker"], "the database has a choice of its own");
+      await dialog.locator("label", { hasText: "Mosquitto" }).click();
+      assert.match(await dialog.locator("summary").textContent(), /1 chosen/);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-1.png` });
+      await dialog.locator("button.primary").click();
+      await row.locator("text=Configuration. Apps: Mosquitto broker.").waitFor();
+      assert.deepEqual(await page.evaluate(() => window.__calls.find((c) => c.type.endsWith("small_backups_set")).addons), ["core_mosquitto"]);
+
+      await setup({ error: "apps", detail: "core_mosquitto" }, {});
+      assert.match(await row.locator(".warn-text").textContent(), /without: Mosquitto broker\. So no older backups were deleted/);
+
+      await setup({ error: null, database_possible: false, database_addon: null }, { include_all_addons: true });
+      assert.match(await plan.textContent(), /Everything except the history[\s\S]*stored outside Home Assistant/);
+      await row.locator("button").click();
+      assert.match(await dialog.textContent(), /No backup here holds it/);
+      assert.equal(await dialog.locator(".setup-daily").count(), 0, "nothing is offered that does not work");
       assert.deepEqual(errors, []);
     } finally {
       await close();

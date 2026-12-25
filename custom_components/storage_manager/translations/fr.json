@@ -46,7 +46,7 @@
           "extra_folders": "Chemins absolus de dossiers que l'explorateur peut aussi analyser, par exemple un disque monté. Lecture seule : rien n'y est modifié ni supprimé. Les dossiers système comme /proc ne sont pas autorisés.",
           "notify_services": "Téléphones (l'application Home Assistant) ou autres services de notification. Vide : pas de notifications ; les réparations et le capteur de problème restent. Chaque problème est signalé une fois quand il commence, de nouveau seulement après avoir disparu pendant un jour, et pas une seconde fois après un redémarrage.",
           "notify_disk": "Espace libre sous le seuil d'alerte, ou plein dans le nombre de jours réglé plus haut.",
-          "notify_backups": "La dernière sauvegarde automatique a échoué, ou aucune sauvegarde ne contient la base de données.",
+          "notify_backups": "La dernière sauvegarde automatique a échoué, ou aucune sauvegarde ne contient la base de données. Ou les petites sauvegardes échouent plusieurs fois de suite.",
           "notify_database": "La vérification d'intégrité de la base de données a trouvé des dommages.",
           "notify_test": "Envoie un message aux services choisis plus haut à l'enregistrement ; si aucun ne l'accepte, les options ne sont pas enregistrées."
         }
@@ -327,6 +327,15 @@
     },
     "backup_no_supervisor": {
       "message": "Les applications et les dossiers ne peuvent être choisis qu’avec Home Assistant OS et Supervised."
+    },
+    "backup_no_series": {
+      "message": "Donnez un nom aux sauvegardes dans series, pour que keep ne compte et ne supprime que celles-là."
+    },
+    "notify_small_backups_title": {
+      "message": "Storage Manager : les petites sauvegardes échouent"
+    },
+    "notify_small_backups": {
+      "message": "Les petites sauvegardes ont échoué plusieurs fois de suite. Rien n’a été supprimé. Ouvrez Storage Manager → Sauvegardes pour voir la raison."
     }
   },
   "selector": {
@@ -408,7 +417,7 @@
     },
     "create_backup": {
       "name": "Créer une sauvegarde",
-      "description": "Crée une sauvegarde de tout, sauf ce que vous excluez, à un ou plusieurs emplacements, y compris dans le cloud. Utilise la clé de chiffrement des sauvegardes automatiques de Home Assistant s’il y en a une. Ne supprime rien.",
+      "description": "Crée une sauvegarde de tout, sauf ce que vous excluez, à un ou plusieurs emplacements, y compris dans le cloud. Utilise la clé de chiffrement des sauvegardes automatiques de Home Assistant s’il y en a une. Ne supprime rien, sauf si vous donnez un nombre à garder.",
       "fields": {
         "name": {
           "name": "Nom",
@@ -437,6 +446,14 @@
         "include_folders": {
           "name": "Seulement ces dossiers",
           "description": "Seulement ces dossiers au lieu de tous. Les applications uniquement si elles sont choisies ci-dessus."
+        },
+        "series": {
+          "name": "Série",
+          "description": "Un nom pour les sauvegardes qui vont ensemble, par exemple quotidienne. Nécessaire pour le nombre à garder."
+        },
+        "keep": {
+          "name": "Conserver",
+          "description": "Combien de sauvegardes de cette série restent à chaque emplacement. Les plus anciennes de la série sont supprimées définitivement une fois celle-ci enregistrée. Sans nombre, rien n’est supprimé."
         }
       }
     }
