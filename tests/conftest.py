@@ -39,7 +39,8 @@ def pytest_configure(config: pytest.Config) -> None:
     dburl = str(config.getoption("dburl", "sqlite://"))
     if worker and not dburl.startswith("sqlite"):
         # each process creates and drops a database of its own on the server
-        config.option.dburl = f"{dburl}_{worker}"
+        address, mark, options = dburl.partition("?")
+        config.option.dburl = f"{address}_{worker}{mark}{options}"
     config.addinivalue_line("markers", "sqlite_only: the behaviour exists only on SQLite")
     config.addinivalue_line(
         "markers", "orphan_quiet_day: keep the real quiet day before an entity counts as deleted"
