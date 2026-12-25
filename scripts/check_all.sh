@@ -10,7 +10,7 @@ echo "== consistency";   python3 scripts/check_consistency.py
 echo "== silent excepts"; python3 scripts/check_silent_excepts.py
 echo "== workflows";     zizmor --offline --min-severity low .github/workflows && actionlint
 echo "== private data";  python3 scripts/check_private_data.py --base "${BASE:-HEAD}"
-echo "== tests";         python3 -m pytest -q --cov=custom_components/storage_manager --cov-branch --cov-report=xml
+echo "== tests";         python3 -m pytest -q -n auto --cov=custom_components/storage_manager --cov-branch --cov-report=xml
 echo "== coverage";      python3 scripts/check_coverage_per_module.py coverage.xml
 if command -v npm >/dev/null; then
   echo "== panel build"

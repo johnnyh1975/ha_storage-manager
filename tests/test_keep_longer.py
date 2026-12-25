@@ -189,19 +189,22 @@ async def test_the_standard_reaches_every_entity(hass: HomeAssistant) -> None:
     await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "90"})
     await _old_rows(hass, 20)
     asked: list[str] = []
+    steps: list[int] = []
     real = database.async_purge_entities
 
     async def purge(h: HomeAssistant, ids: list[str], days: int) -> Any:
         asked.extend(ids)
+        steps.append(len(ids))
         return await real(h, ids, days)
 
     with (
         _restarted(coordinator, 90),
-        patch.object(keep_longer, "PURGE_CHUNK", 1),
+        patch.object(keep_longer, "PURGE_CHUNK", 10),
         patch.object(database, "async_purge_entities", purge),
     ):
         count = await coordinator.async_keep_standard()
-    assert count > 1
+    assert steps[0] == 10
+    assert len(steps) > 1
     assert len(set(asked)) == count
     assert "sensor.keep" not in asked
 
