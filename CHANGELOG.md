@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0b1 – 2026-12-26 (public beta)
 
 ### New
 - **Keep what matters longer.** Single entities can be kept for 30 days, 90 days, 1 or 2 years, in the same list as the shorter choices; everything else keeps the standard. Home Assistant's nightly purge stays on: Storage Manager raises its number of days in the package file and deletes daily what the standard no longer keeps of the rest (states, events, 5-minute statistics). Choosing it deletes nothing and takes effect with the next restart. If Storage Manager stops running, the database grows at most up to the longest choice. When your own `configuration.yaml` sets `purge_keep_days` (or there is no packages line), the panel names the larger number to write there, and your number stays the standard for the rest. Before going back to 2.0, read the note in the README.
