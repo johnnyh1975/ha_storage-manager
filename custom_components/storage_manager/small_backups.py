@@ -22,6 +22,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
+import hashlib
+import json
 import logging
 from typing import TYPE_CHECKING, Any
 import uuid
@@ -90,6 +92,7 @@ async def async_create(
     addons: list[str] | None = None,
     folders: list[str] | None = None,
     series: str | None = None,
+    asked: str = "",
 ) -> dict[str, Any]:
     """Create a backup and find it in the list; BackupError when it is not there."""
     manager = backup_mod.backup_manager(hass)
@@ -107,6 +110,7 @@ async def async_create(
                 safety.BACKUP_META_KEY: kind,
                 META_ID: mark,
                 **({backup_mod.META_SERIES: series} if series else {}),
+                **({backup_mod.META_ASKED: asked} if asked else {}),
             },
             include_addons=addons or None,
             include_all_addons=False,
@@ -489,6 +493,19 @@ def places(names: Iterable[str], manager: Any) -> tuple[list[str], list[str]]:
     return found, missing
 
 
+def _asked(data: dict[str, Any]) -> str:
+    """What the call wants in the backup, the same text for the same wish.
+
+    Not what is in it: an app installed later must not make another kind.
+    """
+    lists = ("include_addons", "include_folders", "exclude_addons", "exclude_folders")
+    wish = [
+        bool(data["include_database"]),
+        *(sorted(data[k]) if k in data else None for k in lists),
+    ]
+    return hashlib.sha256(json.dumps(wish).encode()).hexdigest()[:12]
+
+
 async def async_create_from_action(
     coordinator: StorageCoordinator, data: dict[str, Any]
 ) -> dict[str, Any]:
@@ -561,6 +578,7 @@ async def async_create_from_action(
         addons=chosen_addons,
         folders=chosen_folders,
         series=series,
+        asked=_asked(data),
     )
     deleted: list[str] = []
     # no complete one goes for one that is not

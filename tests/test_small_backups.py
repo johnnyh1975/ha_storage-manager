@@ -936,30 +936,30 @@ async def test_diagnostics_leave_the_places_out(hass: HomeAssistant, manager: _M
     assert "detail" not in found
 
 
-@pytest.mark.parametrize("lesser", ["series", "no database", "no apps"])
+@pytest.mark.parametrize(
+    "lesser",
+    [
+        {"series": "zigbee"},
+        {"include_addons": ["Zigbee2MQTT"]},
+        {"include_database": False},
+        {"exclude_folders": ["media"]},
+    ],
+)
 async def test_every_kind_of_the_action_keeps_its_own_days(
-    hass: HomeAssistant, manager: _Manager, lesser: str
+    hass: HomeAssistant, manager: _Manager, lesser: dict[str, Any]
 ) -> None:
     """A smaller one made later the same day must not push out the full ones."""
-    full = {DOMAIN: backups.CHOSEN, backups.META_SERIES: "full"}
-    small = {**full, **({backups.META_SERIES: "zigbee"} if lesser == "series" else {})}
-    for day in range(6):
-        manager.add(
-            f"full{day}",
-            24 * day + 3,
-            meta=full,
-            database_included=True,
-            addons=_addons("core_mosquitto"),
-        )
-        manager.add(
-            f"less{day}",
-            24 * day + 1,
-            meta=small,
-            database_included=lesser != "no database",
-            addons=_addons(*([] if lesser == "no apps" else ["core_mosquitto"])),
-        )
-    listed = await backups.async_list(hass)
+    await setup_entry(hass)
+    names = []
+    with patch.object(addons, "async_installed", AsyncMock(return_value=INSTALLED)):
+        for day in range(5, -1, -1):
+            for kind, hours, call in (("full", 3, {}), ("less", 1, lesser)):
+                manager.now = NOW - timedelta(hours=24 * day + hours)
+                await _call(hass, name=f"{kind}{day}", **call)
+                names.append(f"{kind}{day}")
+        listed = await backups.async_list(hass)
     assert listed is not None
+    assert {i["name"] for i in listed["backups"]} == set(names)
     plan = backups.plan_rotation(
         listed["backups"], keep_daily=3, keep_weekly=0, keep_monthly=0, require_offsite=False
     )
@@ -967,21 +967,18 @@ async def test_every_kind_of_the_action_keeps_its_own_days(
     assert kept == {f"{kind}{day}" for kind in ("full", "less") for day in range(3)}
 
 
-async def test_a_database_app_makes_a_kind_of_its_own(
+async def test_an_app_installed_later_makes_no_other_kind(
     hass: HomeAssistant, manager: _Manager
 ) -> None:
-    """MariaDB: the app is the database, whatever Home Assistant's flag says."""
-    series = {DOMAIN: backups.CHOSEN}
-    for day in range(3):
-        manager.add(f"with{day}", 24 * day + 3, meta=series, addons=_addons("core_mariadb", "x"))
-        manager.add(f"sans{day}", 24 * day + 1, meta=series, addons=_addons("x"))
-    with patch.object(database, "database_addon", return_value="core_mariadb"):
-        listed = await backups.async_list(hass)
+    """The same call is the same kind, whatever is installed: old ones still go."""
+    await setup_entry(hass)
+    for installed in (INSTALLED[:1], INSTALLED):
+        manager.now += timedelta(hours=1)
+        with patch.object(addons, "async_installed", AsyncMock(return_value=installed)):
+            await _call(hass)
+    listed = await backups.async_list(hass)
     assert listed is not None
-    plan = backups.plan_rotation(
-        listed["backups"], keep_daily=1, keep_weekly=0, keep_monthly=0, require_offsite=False
-    )
-    assert {i["name"] for i in plan if i["action"] == "keep"} == {"with0", "sans0"}
+    assert len({i["chosen"] for i in listed["backups"]}) == 1
 
 
 async def test_the_database_is_checked_only_when_a_copy_of_it_would_go(

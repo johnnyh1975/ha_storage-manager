@@ -116,8 +116,18 @@ class Renames:
     async def async_catch_up(self) -> None:
         """At the start, before any run: renames made while Storage Manager was not loaded."""
         registry = er.async_get(self._c.hass)
-        for old, ref in list(self._c.store.data.entity_refs.items()):
+        data = self._c.store.data
+        failed: dict[str, str] = {}
+        for old, ref in list(data.entity_refs.items()):
             entry = registry.entities.get_entry(ref)
-            if entry is not None and entry.entity_id != old:
+            if entry is None or entry.entity_id == old:
+                continue
+            try:
                 await self.async_follow(old, entry.entity_id)
+            except Exception:  # noqa: BLE001 - logged; the others are followed all the same
+                _LOGGER.warning("The rename of %s was not followed", old, exc_info=True)
+                failed[old] = ref
         self.remember()
+        if failed:  # the next start tries these again
+            data.entity_refs = {**data.entity_refs, **failed}
+            self._c.store.schedule_save()

@@ -713,3 +713,86 @@ async def test_the_preview_does_not_wait_for_a_running_change(hass: HomeAssistan
             await coordinator.async_move_statistic(
                 OLD, NEW, expect={"mode": "rename", "adjustment": 0}
             )
+
+
+@pytest.mark.parametrize("analysis", ["fresh", "from an older version"])
+async def test_an_imported_statistic_is_no_remains_of_a_sensor(
+    hass: HomeAssistant, analysis: str
+) -> None:
+    """The old years of a meter, imported under an id without an entity: never offered."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    for statistic_id, name in ((OLD, "Meter 2015 to 2020"), ("sensor.gone", None)):
+        meta = {**_meta(statistic_id), "name": name}
+        async_import_statistics(hass, meta, [{"start": _hour0(), "sum": 1.0, "state": 1.0}])
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    if analysis == "fresh":
+        assert coordinator.orphans()["statistics"] == ["sensor.gone"]
+    else:
+        # stored before the update: it does not say which were imported
+        del coordinator.store.data.analysis["statistics"][OLD]["imported"]
+        assert coordinator.orphans()["statistics"] == ["sensor.gone", OLD]
+    preview = await coordinator.async_preview(["statistics"])
+    assert preview["statistics"]["items"] == ["sensor.gone"]
+    await coordinator.async_clean(["statistics"])
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, OLD)) == 1
+    assert await _rows(hass, "sensor.gone") == []
+
+
+async def test_a_name_given_later_protects(hass: HomeAssistant) -> None:
+    """Imported once more with a name, as the README says."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    rows = [{"start": _hour0(), "sum": 1.0, "state": 1.0}]
+    async_import_statistics(hass, _meta(OLD), rows)
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    assert coordinator.orphans()["statistics"] == [OLD]
+    async_import_statistics(hass, {**_meta(OLD), "name": "Old meter"}, rows)
+    await async_wait_recording_done(hass)
+    assert (await coordinator.async_preview(["statistics"]))["statistics"]["items"] == []
+
+
+@pytest.mark.parametrize("analysis", ["fresh", "from an older version"])
+async def test_imported_hours_of_a_disabled_meter_stay(hass: HomeAssistant, analysis: str) -> None:
+    """The action with "unused_statistics": the import goes on without the entity."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    reg = er.async_get(hass)
+    for key, name in (("filled", "Meter, imported"), ("plain", None)):
+        entity_id = reg.async_get_or_create(
+            "sensor",
+            "test",
+            key,
+            suggested_object_id=key,
+            disabled_by=er.RegistryEntryDisabler.USER,
+        ).entity_id
+        meta = {**_meta(entity_id), "name": name}
+        async_import_statistics(hass, meta, [{"start": _hour0(), "sum": 1.0, "state": 1.0}])
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    if analysis != "fresh":
+        del coordinator.store.data.analysis["statistics"]["sensor.filled"]["imported"]
+    else:
+        found = await coordinator.async_unused_statistics()
+        assert [i["statistic_id"] for i in found["items"]] == ["sensor.plain"]
+    await coordinator.async_clean(["unused_statistics"])
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, "sensor.filled")) == 1
+    assert await _rows(hass, "sensor.plain") == []
+
+
+async def test_the_daily_sweep_leaves_an_import_alone(hass: HomeAssistant) -> None:
+    """Statistics switched off, and hours imported under the id since."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    rows = [{"start": _hour0(), "sum": 1.0, "state": 1.0}]
+    async_import_statistics(hass, {**_meta(OLD), "name": "Old meter"}, rows)
+    await async_wait_recording_done(hass)
+    hass.states.async_set(OLD, "1")
+    coordinator.store.data.stats_off = [OLD]
+    assert await coordinator.async_sweep_statistics_off() == []
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, OLD)) == 1

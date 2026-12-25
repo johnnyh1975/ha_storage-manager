@@ -73,6 +73,10 @@ class UnusedStatistics:
                 if last is not None and now - float(last) > STALE_IMPORT_DAYS * 86400:
                     candidates[sid] = {**item, "kind": "stale_import", "source": info.get("source")}
                 continue
+            if info.get("imported"):
+                # filled by an import, not by the entity: that one being
+                # disabled or not recorded says nothing about it
+                continue
             entry = ent_reg.async_get(sid)
             if entry is not None and entry.disabled_by is not None:
                 candidates[sid] = {**item, "kind": "disabled"}
@@ -123,6 +127,9 @@ class UnusedStatistics:
                 if (state := self._c.hass.states.get(entity_id)) is not None
                 and state.attributes.get("state_class") is None
             ]
+            # imported under the id since: not what the sensor compiled
+            named = await database.async_named_statistics(self._c.hass, ids)
+            ids = [i for i in ids if i not in named]
             if ids:
                 await database.async_clear_statistics(self._c.hass, ids)
             return ids
@@ -168,11 +175,21 @@ class UnusedStatistics:
         return self._unused
 
     async def async_unused_selection(self, statistic_ids: list[str] | None) -> list[dict[str, Any]]:
-        """Unused statistics: all for None, the given ids otherwise (an empty list names none)."""
+        """Unused statistics: all for None, the given ids otherwise (an empty list names none).
+
+        For None (the action, without a preview) imported ones without new rows
+        stay: the old years of a meter look the same, and nothing brings them back.
+        """
         items: list[dict[str, Any]] = (await self.async_unused_statistics())["items"]
         if statistic_ids is not None:
             wanted = set(statistic_ids)
             items = [i for i in items if i["statistic_id"] in wanted]
+        else:
+            items = [i for i in items if i["kind"] != "stale_import"]
+        # asked now: an older analysis does not know which were imported
+        ask = [i["statistic_id"] for i in items if i["kind"] in ("disabled", "excluded")]
+        named = await database.async_named_statistics(self._c.hass, ask)
+        items = [i for i in items if i["statistic_id"] not in named]
         if not self._c.packages.available:
             # without the package file they would just be compiled again
             items = [i for i in items if i["kind"] not in ("noise", "time")]

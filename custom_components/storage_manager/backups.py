@@ -16,7 +16,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import instance_id
 from homeassistant.util import dt as dt_util
 
-from . import database
 from .const import DOMAIN, LOCAL_BACKUP_AGENTS
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,6 +43,8 @@ def backup_manager(hass: HomeAssistant) -> Any | None:
 META_INSTANCE = "instance_id"
 # the name the action create_backup was given for a row of backups
 META_SERIES = "storage_manager.series"
+# and what that call wanted in it (small_backups._asked)
+META_ASKED = "storage_manager.asked"
 
 
 async def async_own(hass: HomeAssistant, *, certain: bool = False) -> Callable[[Any], bool]:
@@ -75,7 +76,6 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
         return None
     backups, errors = await manager.async_get_backups()
     local_ids = local_agent_ids(manager)
-    addon = database.database_addon(hass)
     items: list[dict[str, Any]] = []
     for backup in backups.values():
         agents = dict(backup.agents)
@@ -83,7 +83,6 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
         remote = [a for a in agents if a not in local_ids]
         local_size = sum(agents[a].size for a in local)
         meta = getattr(backup, "extra_metadata", None) or {}
-        apps = {getattr(a, "slug", None) for a in getattr(backup, "addons", None) or []}
         items.append(
             {
                 "backup_id": backup.backup_id,
@@ -93,7 +92,7 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
                 "small": meta.get(DOMAIN) == SMALL,
                 # made by the action create_backup: the kind, by what the caller chose
                 "chosen": (
-                    f"{meta.get(META_SERIES) or ''}|{addon in apps if addon else ''}|{bool(apps)}"
+                    f"{meta.get(META_SERIES) or ''}|{meta.get(META_ASKED) or ''}"
                     if meta.get(DOMAIN) == CHOSEN
                     else None
                 ),
@@ -140,7 +139,7 @@ def plan_rotation(
     local.sort(key=_newest_first)
     planned = [b for b in local if not b.get("small")]
     # full backups, partial ones (an add-on update), every kind the action makes
-    # (by series, with or without database and apps) and small ones each keep
+    # (by series and by what its call asked for) and small ones each keep
     # their own schedule: none of the lesser ones takes the day of a full one
     kinds: dict[Hashable, list[dict[str, Any]]] = {}
     for item in planned:

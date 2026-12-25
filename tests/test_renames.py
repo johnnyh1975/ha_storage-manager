@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -260,3 +260,24 @@ async def test_forever_ends_with_the_last_trace(hass: HomeAssistant) -> None:
     await coordinator.async_run_analysis()
     assert old in data.stats_forever
     assert data.stats_forever[-2:] == ["sensor.no_rows_yet", "energy:grid"]
+
+
+async def test_one_rename_that_fails_does_not_stop_the_others(hass: HomeAssistant) -> None:
+    """Each is followed on its own."""
+    entry, reg, old = await _setup(hass)
+    coordinator = entry.runtime_data
+    other = reg.async_get_or_create("sensor", "test", "zz", suggested_object_id="zz").entity_id
+    coordinator.store.data.stats_forever = [old, other]
+    coordinator.renames.remember()
+    refs = dict(coordinator.store.data.entity_refs)
+    reg.async_update_entity(old, new_entity_id="sensor.first_new")
+    reg.async_update_entity(other, new_entity_id="sensor.second_new")
+    await hass.async_block_till_done()
+    coordinator.store.data.entity_refs = refs  # as if neither had been noticed
+    follow = AsyncMock(side_effect=[OSError("No space left on device"), []])
+    with patch.object(coordinator.renames, "async_follow", follow):
+        await coordinator.renames.async_catch_up()
+    assert {c.args[0] for c in follow.await_args_list} == {old, other}
+    # the one that failed is tried again at the next start
+    failed = follow.await_args_list[0].args[0]
+    assert coordinator.store.data.entity_refs[failed] == refs[failed]

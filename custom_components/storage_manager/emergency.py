@@ -125,6 +125,8 @@ class Emergency:
             s
             for s, info in stats.items()
             if info.get("source") == "recorder"
+            # imported under a sensor's id (a meter's old years): never had an entity
+            and not info.get("imported")
             and s not in known
             and s not in forever
             and quiet(info.get("last"))

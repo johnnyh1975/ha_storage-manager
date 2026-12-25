@@ -527,6 +527,7 @@ export const nl = {
   hog_tts_cache: "Tekst-naar-spraakcache",
   hog_rotated_logs: "Oude logbestanden",
   hog_corrupt_databases: "Beschadigde databasekopieën",
+  hog_corrupt_hint: "Hierin kunnen nog geschiedenis en statistieken van vóór de schade zitten. Home Assistant is daarna met een nieuwe database begonnen.",
   hog_zigbee2mqtt_logs: "Zigbee2MQTT-logs",
   hog_core_dumps: "Crashdumps",
   typed_confirm: "Dit betreft {n} items. Typ het getal {n} om te bevestigen:",
