@@ -233,7 +233,7 @@
     },
     "statistics_wait": {
       "title": "Oude langetermijnstatistieken wachten op je akkoord",
-      "description": "Betrokken: {count} ({statistics}). Ze hebben regels die veel ouder zijn dan je leeftijdsgrens, bijvoorbeeld omdat ze zijn geïmporteerd, van een voorganger komen of niet meer in het energiedashboard staan. Storage Manager verwijdert ze niet uit zichzelf.\n\nOm ze te behouden: maak de grens langer, vink in de detailweergave van de entiteit aan dat de statistieken altijd blijven, of zet de entiteit terug in het energiedashboard. Om ze te verwijderen: Storage Manager → Regels → langetermijnstatistieken → opslaan en nu toepassen, met voorbeeld en ongedaan maken."
+      "description": "Betrokken: {count} ({statistics}). Ze hebben regels die veel ouder zijn dan je leeftijdsgrens, bijvoorbeeld omdat ze zijn geïmporteerd, van een voorganger komen of niet meer in het energiedashboard staan. Storage Manager verwijdert ze niet uit zichzelf.\n\nOm ze te behouden: Storage Manager → Regels → langetermijnstatistieken toont elk ervan met de knop om altijd te bewaren. Of maak de grens langer, of zet de entiteit terug in het energiedashboard. Om ze te verwijderen: op dezelfde plek opslaan en nu toepassen, met voorbeeld en ongedaan maken."
     }
   },
   "exceptions": {

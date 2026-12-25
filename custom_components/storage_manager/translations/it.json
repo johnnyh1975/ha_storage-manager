@@ -233,7 +233,7 @@
     },
     "statistics_wait": {
       "title": "Vecchie statistiche attendono la tua conferma",
-      "description": "Interessate: {count} ({statistics}). Hanno voci molto più vecchie del tuo limite di età, per esempio perché sono state importate, vengono da un predecessore o non sono più nella dashboard Energia. Storage Manager non le elimina da solo.\n\nPer conservarle: allunga il limite, spunta la conservazione per sempre nella vista dettagliata dell'entità o rimetti l'entità nella dashboard Energia. Per eliminarle: Storage Manager → Regole → statistiche a lungo termine → salva e applica ora, con anteprima e annullamento."
+      "description": "Interessate: {count} ({statistics}). Hanno voci molto più vecchie del tuo limite di età, per esempio perché sono state importate, vengono da un predecessore o non sono più nella dashboard Energia. Storage Manager non le elimina da solo.\n\nPer conservarle: Storage Manager → Regole → statistiche a lungo termine le elenca, ognuna con il pulsante per conservarla per sempre. Oppure allunga il limite, o rimetti l'entità nella dashboard Energia. Per eliminarle: nello stesso punto, salva e applica ora, con anteprima e annullamento."
     }
   },
   "exceptions": {

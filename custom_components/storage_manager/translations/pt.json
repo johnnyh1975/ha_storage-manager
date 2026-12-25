@@ -233,7 +233,7 @@
     },
     "statistics_wait": {
       "title": "Estatísticas antigas aguardam a sua confirmação",
-      "description": "Afetadas: {count} ({statistics}). Têm registos muito mais antigos do que o seu limite de idade, por exemplo porque foram importadas, vêm de um antecessor ou já não estão no painel de energia. O Storage Manager não as elimina por si.\n\nPara as conservar: aumente o limite, marque a conservação permanente na vista detalhada da entidade ou volte a incluir a entidade no painel de energia. Para as eliminar: Storage Manager → Regras → estatísticas de longo prazo → guardar e aplicar agora, com pré-visualização e opção de anular."
+      "description": "Afetadas: {count} ({statistics}). Têm registos muito mais antigos do que o seu limite de idade, por exemplo porque foram importadas, vêm de um antecessor ou já não estão no painel de energia. O Storage Manager não as elimina por si.\n\nPara as conservar: em Storage Manager → Regras → estatísticas de longo prazo aparece cada uma com o botão para conservar sempre. Ou aumente o limite, ou volte a incluir a entidade no painel de energia. Para as eliminar: no mesmo sítio, guardar e aplicar agora, com pré-visualização e opção de anular."
     }
   },
   "exceptions": {

@@ -167,7 +167,7 @@ export const BackupsSection = (Base) =>
     /** The last time the nightly run thinned the backups out, from the history. */
     _lastThinning() {
       const history = this._overview?.history || [];
-      return history.find((h) => h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups"));
+      return history.find((h) => h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups") && !h.details.deleted?.backups_skipped);
     }
 
     _renderBackupList() {

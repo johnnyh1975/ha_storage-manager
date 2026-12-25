@@ -233,7 +233,7 @@
     },
     "statistics_wait": {
       "title": "Estadísticas antiguas esperan su confirmación",
-      "description": "Afectadas: {count} ({statistics}). Tienen registros mucho más antiguos que su límite de edad, por ejemplo porque se importaron, proceden de un predecesor o ya no están en el panel de energía. Storage Manager no las borra por sí solo.\n\nPara conservarlas: alargue el límite, marque la opción de conservar siempre las estadísticas en la vista detallada de la entidad o vuelva a incluir la entidad en el panel de energía. Para borrarlas: Storage Manager → Reglas → estadísticas a largo plazo → guardar y aplicar ahora, con vista previa y opción de deshacer."
+      "description": "Afectadas: {count} ({statistics}). Tienen registros mucho más antiguos que su límite de edad, por ejemplo porque se importaron, proceden de un predecesor o ya no están en el panel de energía. Storage Manager no las borra por sí solo.\n\nPara conservarlas: en Storage Manager → Reglas → estadísticas a largo plazo aparece cada una con la opción de conservar siempre. O alargue el límite, o vuelva a incluir la entidad en el panel de energía. Para borrarlas: en el mismo lugar, guardar y aplicar ahora, con vista previa y opción de deshacer."
     }
   },
   "exceptions": {

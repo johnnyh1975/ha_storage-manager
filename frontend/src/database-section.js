@@ -818,7 +818,10 @@ export const DatabaseSection = (Base) =>
           ? html`<p class="small">${t("stats_forever_list", { names: r.forever.map((id) => this._rowById(id)?.name || id).join(", ") })}</p>`
           : nothing}
         ${(r.waiting || []).length
-          ? html`<p class="small warn-text stats-waiting">${t("stats_ret_waiting", { names: r.waiting.map((id) => this._rowById(id)?.name || id).join(", ") })}</p>`
+          ? html`<div class="stats-waiting"><p class="small warn-text">${t("stats_ret_waiting")}</p>
+              ${r.waiting.map((id) => { const name = this._rowById(id)?.name || id; return html`<div class="list-row"><div>${name}</div>
+                <button class="btn" ?disabled=${busy} aria-label=${t("action_for", { action: t("stats_keep"), what: name })}
+                  @click=${() => this._setStatisticForever(id, true)}>${t("stats_keep")}</button></div>`; })}</div>`
           : nothing}
         <p class="small ${r.active ? "" : "muted"}">${r.active
           ? t("stats_ret_active")

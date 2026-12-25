@@ -233,7 +233,7 @@
     },
     "statistics_wait": {
       "title": "Alte Langzeitstatistik wartet auf dein Ja",
-      "description": "Betroffen: {count} ({statistics}). Sie haben Einträge, die viel älter sind als deine Altersgrenze, zum Beispiel weil sie importiert wurden, von einem Vorgänger stammen oder nicht mehr im Energie-Dashboard stehen. Storage Manager löscht sie nicht von selbst.\n\nZum Behalten: die Grenze verlängern, „Langzeitstatistik immer behalten“ in der Detailansicht der Entität anhaken oder die Entität wieder ins Energie-Dashboard aufnehmen. Zum Löschen: Storage Manager → Regeln → Langzeitstatistik aufbewahren → „Speichern und jetzt anwenden“, mit Vorschau und Rückgängig."
+      "description": "Betroffen: {count} ({statistics}). Sie haben Einträge, die viel älter sind als deine Altersgrenze, zum Beispiel weil sie importiert wurden, von einem Vorgänger stammen oder nicht mehr im Energie-Dashboard stehen. Storage Manager löscht sie nicht von selbst.\n\nZum Behalten: Storage Manager → Regeln → Langzeitstatistik aufbewahren, dort steht jede mit „Immer behalten“. Oder verlängere die Grenze, oder nimm die Entität wieder ins Energie-Dashboard auf. Zum Löschen: an derselben Stelle „Speichern und jetzt anwenden“, mit Vorschau und Rückgängig."
     }
   },
   "exceptions": {

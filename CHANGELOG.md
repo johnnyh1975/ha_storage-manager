@@ -19,7 +19,6 @@
 
 ### Changed
 - Apps left out of the automatic backup are a check of their own, which can be hidden. Backups of a tool Home Assistant does not list are called *protected as far as can be checked*.
-- Apps left out of the automatic backup are a check of their own, which can be hidden. Backups of a tool Home Assistant does not list are called *protected as far as can be checked*.
 - *Corrupt database copies* now says, in the list and before deleting, that these files can still hold history and statistics from before the damage.
 - *Rotate local backups* in the options is now called *Thin out local copies*, like everywhere else.
 - The problem sensor has a new problem, `small_backups`.

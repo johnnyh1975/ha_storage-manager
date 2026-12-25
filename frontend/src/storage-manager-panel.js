@@ -858,6 +858,8 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
           if (g.rows) items.push(this.t(`stats_ret_preview_${group}`, { n: number(g.statistics, this.lang), rows: number(g.rows, this.lang), bytes: bytes(g.bytes, this.lang), date: g.cutoff ? dateTime(g.cutoff, this.lang) : "" }));
         }
         if (!p.rows) items.push(this.t("stats_ret_nothing"));
+        const waiting = this._statsRet?.waiting || [];
+        if (p.rows && waiting.length) items.push(this.t("stats_ret_preview_waiting", { names: waiting.map((id) => this._rowById(id)?.name || id).join(", ") }));
       } else if (target === "dead") {
         p.items.forEach((i) => items.push(`${i.name} · ${bytes(i.bytes, this.lang)}`));
         items.push(this.t("dead_confirm_note"));
@@ -1435,7 +1437,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         : ""}${h.details?.settings_back ? ` · ${t("history_settings_back", { n: number(h.details.settings_back, this.lang) })}` : ""}${(h.details?.targets || []).length
         ? ` · ${h.details.targets.map((x) => t(`target_${x}`)).join(", ")}`
         : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div>${(h.details?.deleted?.backups || []).length
-        ? html`<details class="small muted"><summary>${t("hog_names")}</summary>${h.details.deleted.backups.map((name) => html`<div>${name}</div>`)}</details>`
+        ? html`<details class="small muted"><summary>${t("backup_names")}</summary>${h.details.deleted.backups.map((name) => html`<div>${name}</div>`)}</details>`
         : nothing}${this._undoneLine(h)}</div>
       <div>${this._undoCell(h)}</div>
       <div class="num">${h.freed_bytes > 0 ? html`<b>${bytes(h.freed_bytes, this.lang)}</b>` : nothing}</div>

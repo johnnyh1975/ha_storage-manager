@@ -64,8 +64,7 @@ class StatisticsAge:
         data = self._c.store.data
         data.stats_keep_months = stats_months
         data.energy_stats_keep_months = energy_months
-        if stats_months is None and energy_months is None:
-            data.stats_waiting = []
+        data.stats_waiting = []  # the next night looks again, by the new limits
         applied = data.stats_limits_applied
         if applied is not None and not _limits_cover(applied, [stats_months, energy_months]):
             # shorter than what was applied: the nightly run waits for a confirmed run

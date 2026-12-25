@@ -338,6 +338,9 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
                 "date": b.date,
                 "size": max((s.size for s in b.agents.values()), default=0),
                 "homeassistant_included": bool(b.homeassistant_included),
+                "apps": sorted(
+                    {str(getattr(a, "slug", "")) for a in getattr(b, "addons", None) or []}
+                ),
                 "database_included": addon in {getattr(a, "slug", None) for a in b.addons or []}
                 if addon
                 else bool(b.database_included),
@@ -593,15 +596,18 @@ def backup_checks(
             )
         )
 
-    if not unscheduled and installed and info.get("apps") is not None:
+    # what the schedule puts in; without one, what the newest backup holds
+    by_other = unscheduled and bool(with_db) and not unseen
+    chosen = with_db[0][1].get("apps") if by_other else None if unscheduled else info.get("apps")
+    if installed and chosen is not None:
         # one that holds the database has its own check
-        there = {*info["apps"], info.get("database_addon")}
-        missing = sorted(set(installed) - there)
+        missing = sorted(set(installed) - {*chosen, info.get("database_addon")})
         checks.append(
             _check(
                 "apps_included",
                 WARNING if missing else OK,
                 **({"count": len(missing), "apps": missing} if missing else {}),
+                **({"newest": True} if by_other else {}),
             )
         )
 
@@ -678,6 +684,14 @@ def _situation(check: dict[str, Any]) -> str:
     return str(values.get("tool") or "on")
 
 
+def _known(check: dict[str, Any], hidden: str) -> bool:
+    """Whether the hidden warning was about this; fewer missing apps are nothing new."""
+    now = _situation(check)
+    if check["key"] == "apps_included":
+        return set(now.split(",")) <= set(hidden.split(","))
+    return now == hidden
+
+
 def mark_hidden(checks: list[dict[str, Any]], hidden: dict[str, str]) -> bool:
     """Mark the warnings a person hid; True when ``hidden`` changed.
 
@@ -689,7 +703,7 @@ def mark_hidden(checks: list[dict[str, Any]], hidden: dict[str, str]) -> bool:
         key = check["key"]
         if key not in hidden:
             continue
-        if check["status"] == WARNING and hidden[key] == _situation(check):
+        if check["status"] == WARNING and _known(check, hidden[key]):
             check["hidden"] = True
         elif check["status"] != UNKNOWN:
             del hidden[key]

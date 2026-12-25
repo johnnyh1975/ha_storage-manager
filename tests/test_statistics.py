@@ -634,6 +634,10 @@ async def test_the_night_takes_no_years_it_never_saw(hass: HomeAssistant, hass_w
         assert await _rows(hass, "demo:meter") == 3
         await coordinator.async_refresh()
         assert ir.async_get(hass).async_get_issue(DOMAIN, "statistics_wait") is None
+        # other limits: the next night looks again
+        coordinator.store.data.stats_waiting = ["demo:meter"]
+        coordinator.set_statistics_retention(24, None)
+        assert coordinator.statistics_retention()["waiting"] == []
         # without limits nobody is asked
         coordinator.store.data.stats_waiting = ["demo:meter"]
         coordinator.set_statistics_retention(None, None)

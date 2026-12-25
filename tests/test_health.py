@@ -575,5 +575,33 @@ def test_apps_left_out_of_the_automatic_backup() -> None:
     assert (
         _by_key(found(apps=["mqtt", "zigbee", "core_mariadb"]))["apps_included"]["status"] == "ok"
     )
-    for quiet in ({"apps": None}, {"recurrence": "never"}):
-        assert "apps_included" not in _by_key(found(**quiet))
+    assert "apps_included" not in _by_key(found(apps=None))
+    # fewer missing than when it was hidden: nothing new
+    hidden = {"apps_included": "core_mariadb,zigbee"}
+    fewer = found(apps=["mqtt", "zigbee"])
+    assert not health.mark_hidden(fewer, hidden)
+    assert _by_key(fewer)["apps_included"]["hidden"] is True
+
+
+def test_apps_missing_from_backups_somebody_else_makes() -> None:
+    """Without Home Assistant's schedule the newest backup says what is in it."""
+    made = [{**_backup(10 + 24 * i), "automatic": False, "apps": ["mqtt"]} for i in range(6)]
+
+    def found(**kwargs: Any) -> dict[str, dict[str, Any]]:
+        info = _info(**{"recurrence": "never", "apps": [], "backups": made, **kwargs})
+        return _by_key(
+            health.backup_checks(
+                info,
+                disk_free=10_000 * MB,
+                attestations={},
+                now=UTC_NOW,
+                installed=["mqtt", "zigbee"],
+            )
+        )
+
+    check = found()["apps_included"]
+    assert check["status"] == health.WARNING
+    assert check["values"] == {"count": 1, "apps": ["zigbee"], "newest": True}
+    made[0]["apps"] = ["mqtt", "zigbee"]
+    assert found()["apps_included"]["values"] == {"newest": True}
+    assert "apps_included" not in found(backups=[]), "nothing to look into"

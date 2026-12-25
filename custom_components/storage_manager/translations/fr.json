@@ -233,7 +233,7 @@
     },
     "statistics_wait": {
       "title": "D'anciennes statistiques attendent votre accord",
-      "description": "Concernées : {count} ({statistics}). Elles ont des entrées bien plus anciennes que votre limite d'âge, par exemple parce qu'elles ont été importées, viennent d'un prédécesseur ou ne sont plus dans le tableau de bord Énergie. Storage Manager ne les supprime pas de lui-même.\n\nPour les conserver : allongez la limite, cochez la conservation illimitée dans la vue détaillée de l'entité ou remettez l'entité dans le tableau de bord Énergie. Pour les supprimer : Storage Manager → Règles → statistiques à long terme → enregistrer et appliquer maintenant, avec aperçu et annulation."
+      "description": "Concernées : {count} ({statistics}). Elles ont des entrées bien plus anciennes que votre limite d'âge, par exemple parce qu'elles ont été importées, viennent d'un prédécesseur ou ne sont plus dans le tableau de bord Énergie. Storage Manager ne les supprime pas de lui-même.\n\nPour les conserver : Storage Manager → Règles → statistiques à long terme les liste, chacune avec le bouton pour toujours la garder. Ou allongez la limite, ou remettez l'entité dans le tableau de bord Énergie. Pour les supprimer : au même endroit, enregistrer et appliquer maintenant, avec aperçu et annulation."
     }
   },
   "exceptions": {

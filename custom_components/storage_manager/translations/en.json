@@ -233,7 +233,7 @@
     },
     "statistics_wait": {
       "title": "Old long-term statistics wait for your yes",
-      "description": "Affected: {count} ({statistics}). They have rows much older than your age limit, for example because they were imported, come from a predecessor or are no longer in the Energy dashboard. Storage Manager does not delete them by itself.\n\nTo keep them: make the limit longer, tick *Keep long-term statistics forever* in the detail sheet of the entity, or put the entity back into the Energy dashboard. To delete them: Storage Manager → Rules → Keep long-term statistics → *Save and apply now*, with a preview and Undo."
+      "description": "Affected: {count} ({statistics}). They have rows much older than your age limit, for example because they were imported, come from a predecessor or are no longer in the Energy dashboard. Storage Manager does not delete them by itself.\n\nTo keep them: Storage Manager → Rules → Keep long-term statistics lists each one with *Keep forever*. Or make the limit longer, or put the entity back into the Energy dashboard. To delete them: *Save and apply now* in the same place, with a preview and Undo."
     }
   },
   "exceptions": {

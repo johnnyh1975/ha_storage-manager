@@ -201,6 +201,7 @@ export const HealthSection = (Base) =>
         if (typeof v[key] === "number") v[key] = bytes(v[key], this.lang);
       }
       if (v.at) v.at = dateTime(v.at, this.lang);
+      if (check.key === "apps_included" && Array.isArray(v.apps)) v.apps = this._appNames(v.apps);
       if (v.date) v.date = dateTime(v.date, this.lang);
       if (Array.isArray(v.agents)) v.agents = v.agents.map((a) => this._agentName(a)).join(", ");
       if (typeof v.share === "number") v.share = `${Math.round(v.share * 100)} %`;
@@ -209,6 +210,7 @@ export const HealthSection = (Base) =>
       // who made the backup when it was not Home Assistant's own schedule
       const by = v.failed ? "_failed" : v.tool ? "_tool" : v.regular ? "_regular" : v.unscheduled ? "_unscheduled"
         : v.partial ? "_partial"
+        : check.key === "apps_included" && v.newest ? "_newest"
         // the database runs elsewhere (in no backup here), or as an app
         : v.elsewhere && check.status !== "ok" && !(check.key === "newest" && check.status === "warning") ? "_elsewhere"
         : v.addon && check.status === "warning" ? "_addon" : "";

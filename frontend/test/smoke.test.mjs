@@ -4841,8 +4841,20 @@ describe("2.1: full review", () => {
       });
       const section = panel.locator("#sec-stats");
       if ((await section.locator(".fold-toggle").getAttribute("aria-expanded")) !== "true") await section.locator(".fold-toggle").click();
-      assert.match(await section.locator(".stats-waiting").textContent(), /Waiting for your yes: sensor\.old_meter\.[\s\S]*Nights do not delete them/);
+      assert.match(await section.locator(".stats-waiting").textContent(), /Waiting for your yes\. These have rows much older[\s\S]*sensor\.old_meter[\s\S]*Keep forever/);
       await noOverflow(page, "waiting statistics");
+      // imported: no entity and no sheet, so it is kept right here
+      await section.locator(".stats-waiting button", { hasText: "Keep forever" }).click();
+      await until(() => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("statistic_forever")).map((c) => [c.statistic_id, c.on])), [["sensor.old_meter", true]], "kept");
+      const items = await page.evaluate(async () => {
+        const h = document.querySelector("storage-manager-panel");
+        h._statsRet = { ...h._statsRet, waiting: ["import:gas"] };
+        window.__fixtures.preview = { ...window.__fixtures.preview, statistics_age: { rows: 5, bytes: 500, groups: { other: { rows: 5, statistics: 2, bytes: 500, cutoff: 1.7e9 } } } };
+        await h._previewAndClean(["statistics_age"]);
+        return null;
+      });
+      assert.equal(items, null);
+      await until(async () => /much older ones that wait for your yes: import:gas/.test(await panel.locator(".dialog").textContent()), true, "named before deleting");
       assert.deepEqual(errors, []);
     } finally {
       await close();
