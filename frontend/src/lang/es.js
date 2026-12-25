@@ -1191,7 +1191,7 @@ export const es = {
   small_apps_one: "Incluir aplicaciones (1 elegida)",
   small_apps_text: "Útil para aplicaciones con ajustes propios, por ejemplo para Zigbee o MQTT. Algunas se detienen un momento durante la copia.",
   small_err_apps: "Creada, pero sin: {detail}. Por eso no se eliminaron copias anteriores.",
-  small_err_no_key: "No creada: sin la configuración de copias de Home Assistant no hay clave. En {detail} quedaría sin cifrar, con todas las contraseñas.",
+  small_err_no_key: "Nada guardado en {detail}: la configuración de copias de Home Assistant no está terminada, así que no hay clave. Quedaría allí sin cifrar, con todas las contraseñas.",
   check_encryption_unknown_unscheduled: "La programación de Home Assistant está desactivada, así que su ajuste de cifrado no cuenta. Las copias de otras herramientas no se pueden comprobar aquí.",
   check_hide: "Ocultar",
   check_show: "Volver a mostrar",

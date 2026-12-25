@@ -470,6 +470,7 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
 - A statistic can only go to a successor with the same unit and kind, only when no hour is in both, and only a day after it was last written; for anything else use *Settings → Tools → Statistics*.
 - *When is data written?* and *who wrote when* count the rows still in the database: hours older than the recorder's retention are shown as gone, and entities with a shorter retention have fewer rows there.
 - The emergency kit and the restore test can't be detected; you confirm them yourself in the panel.
+- The backup made before a deletion goes to the locations of your automatic backups. Storage Manager thins out only the copies on this device; those at other locations stay until you delete them.
 - The nightly run deletes only statistics that passed the age limit in the last weeks. One with much older rows (imported, taken over from a predecessor, or no longer in the Energy dashboard) waits for your yes, with a repair issue.
 - Deleting long-term statistics by age removes the older periods from statistics cards and the Energy dashboard for good. Undo covers only the first run; what the nightly run deletes afterwards does not come back.
 - The folder explorer reads up to 200,000 entries per scan and shows sizes as the file system reports them (logical size, not the space on disk).

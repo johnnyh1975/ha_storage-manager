@@ -1192,7 +1192,7 @@ export const pt = {
   small_apps_one: "Incluir aplicações (1 escolhida)",
   small_apps_text: "Útil para aplicações com definições próprias, por exemplo para Zigbee ou MQTT. Algumas param por instantes durante a cópia.",
   small_err_apps: "Criada, mas sem: {detail}. Por isso não foram eliminadas cópias mais antigas.",
-  small_err_no_key: "Não criada: sem a configuração de cópias do Home Assistant não há chave. Em {detail} ficaria sem encriptação, com todas as palavras-passe.",
+  small_err_no_key: "Nada guardado em {detail}: a configuração de cópias do Home Assistant não está concluída, por isso não há chave. Ficaria ali sem encriptação, com todas as palavras-passe.",
   check_encryption_unknown_unscheduled: "O agendamento do Home Assistant está desligado, por isso a sua definição de encriptação não conta. As cópias de outras ferramentas não podem ser verificadas aqui.",
   check_hide: "Ocultar",
   check_show: "Mostrar de novo",

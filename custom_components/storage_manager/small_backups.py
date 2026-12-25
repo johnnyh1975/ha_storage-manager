@@ -394,10 +394,17 @@ class SmallBackups:
             raise
         else:
             stored.update(last=made["date"], size=made["size"], gone_addons=made["gone_addons"])
+            stored.pop("tried", None)
             if missing := made["missing_addons"] or made["failed_locations"]:
                 # made, but without an app, or not everywhere it should be
                 stored.update(
-                    error="apps" if made["missing_addons"] else "location",
+                    error=(
+                        "apps"
+                        if made["missing_addons"]
+                        else "no_key"
+                        if set(missing) <= set(made["no_key"])
+                        else "location"
+                    ),
                     detail=", ".join(missing),
                     failed_at=dt_util.utcnow().isoformat(),
                     failures=int(stored.get("failures") or 0) + 1,
@@ -442,6 +449,7 @@ class SmallBackups:
             gone = wanted - {a["slug"] for a in installed}
         agent_ids = self._agents(manager)
         password = safety.backup_password(manager)
+        readable: set[str] = set()
         if password is None:
             # Home Assistant uploads it as it is: only this device then
             readable = away_from_here(manager, agent_ids)
@@ -463,6 +471,7 @@ class SmallBackups:
             **made,
             "failed_locations": sorted({*made["failed_locations"], *away}),
             "gone_addons": sorted(gone),
+            "no_key": sorted(readable),
         }
 
 

@@ -8,6 +8,7 @@ backup location (NAS, cloud, ...) holds the same backup.
 from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Iterable
+import contextlib
 from datetime import datetime, timedelta
 import glob
 import logging
@@ -142,10 +143,14 @@ async def async_damage_times(hass: HomeAssistant) -> list[datetime]:
     def look() -> list[datetime]:
         times = []
         for copy in path.parent.glob(f"{glob.escape(marker)}*"):
-            when = dt_util.parse_datetime(copy.name.removeprefix(marker))
-            if when is None:
-                when = dt_util.utc_from_timestamp(copy.stat().st_mtime)
-            times.append(dt_util.as_utc(when))
+            when = None
+            with contextlib.suppress(ValueError):  # looks like a date, but is none
+                when = dt_util.parse_datetime(copy.name.removeprefix(marker))
+            # a file gone meanwhile, or a dead link: the others still count
+            with contextlib.suppress(OSError):
+                when = when or dt_util.utc_from_timestamp(copy.stat().st_mtime)
+            if when is not None:
+                times.append(dt_util.as_utc(when))
         return times
 
     try:

@@ -302,6 +302,9 @@ def test_going_back_to_2_0_cuts_no_statistic_kept_forever() -> None:
     """2.0 knows no "forever", but follows confirmed limits: it finds none then."""
     data = ManagerData.from_dict({"stats_keep_months": 12, "stats_limits_applied": [12, None]})
     assert data.as_dict()["stats_limits_applied"] == [12, None]
+    data.stats_waiting = ["sensor.meter"]  # waits for a yes: 2.0 would not wait
+    assert data.as_dict()["stats_limits_applied"] is None
+    data.stats_waiting = []
     data.stats_forever = ["sensor.meter"]
     stored = data.as_dict()
     assert stored["stats_limits_applied"] is None

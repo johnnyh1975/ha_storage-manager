@@ -1193,7 +1193,7 @@ export const pl = {
   small_apps_one: "Dołącz aplikacje (wybrane: 1)",
   small_apps_text: "Przydatne dla aplikacji z własnymi ustawieniami, np. Zigbee lub MQTT. Niektóre zatrzymują się na chwilę podczas kopii.",
   small_err_apps: "Utworzona, ale bez: {detail}. Dlatego nie usunięto starszych kopii.",
-  small_err_no_key: "Nie utworzono: bez konfiguracji kopii w Home Assistant nie ma klucza. W {detail} leżałaby niezaszyfrowana, ze wszystkimi hasłami.",
+  small_err_no_key: "Nic nie zapisano w {detail}: konfiguracja kopii w Home Assistant nie jest ukończona, więc nie ma klucza. Kopia leżałaby tam niezaszyfrowana, ze wszystkimi hasłami.",
   check_encryption_unknown_unscheduled: "Harmonogram Home Assistant jest wyłączony, więc jego ustawienie szyfrowania nie ma znaczenia. Kopii tworzonych przez inne narzędzia nie da się tu sprawdzić.",
   check_hide: "Ukryj",
   check_show: "Pokaż ponownie",

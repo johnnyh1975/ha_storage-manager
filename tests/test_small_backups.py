@@ -1157,9 +1157,15 @@ async def test_nothing_readable_leaves_this_device(hass: HomeAssistant, manager:
     assert await c.small_backups.async_tick(NOW)
     assert manager.created[-1]["agent_ids"] == [HERE]
     assert (c.small_backups.status()["error"], c.small_backups.status()["detail"]) == (
-        "location",
+        "no_key",
         NAS,
     )
+    # a disk plugged into this device is no foreign place, whatever its name
+    manager.backup_agents["usb.disk"] = SimpleNamespace(name="USB")
+    manager.local_backup_agents["usb.disk"] = object()
+    c.store.data.small_backups["agents"] = ["usb.disk"]
+    await c.small_backups.async_run()
+    assert manager.created.pop()["agent_ids"] == ["usb.disk"]
     c.store.data.small_backups["agents"] = [NAS]
     with pytest.raises(BackupError) as err:
         await c.small_backups.async_run()
@@ -1186,6 +1192,7 @@ async def test_one_that_is_not_found_is_not_made_again_every_hour(
     assert len(manager.created) == 1
     manager.lose = False
     assert await c.small_backups.async_tick(now + timedelta(hours=12))
+    assert "tried" not in c.store.data.small_backups
     # any other failure is tried again the next hour
     manager.fail = RuntimeError("x")
     later = dt_util.utcnow() + timedelta(days=2)
@@ -1357,3 +1364,51 @@ async def test_the_nightly_thinning_from_the_manager_to_what_is_left(
     kept = {f"{kind}{day}" for kind in ("complete", "bare", "cleanup") for day in range(2)}
     # "older" is the newest from a week before the damage
     assert set(manager.items) == {*kept, "healthy", "older"}
+
+
+async def test_what_is_held_after_a_damage_is_looked_at_per_location(
+    hass: HomeAssistant, manager: _Manager, tmp_path: Path
+) -> None:
+    """The NAS has its own newest one; one without the database protects nothing."""
+    c = await _setup(hass, manager, keep=1, agents=[HERE, NAS])
+    damaged = NOW - timedelta(hours=10)
+    (tmp_path / f"ha.db.corrupt.{damaged.isoformat()}").touch()
+    (tmp_path / "ha.db.corrupt.2026-13-45T10:00:00").symlink_to(tmp_path / "nowhere")
+    manager.add("here", 11, agents=[HERE], database_included=True)
+    manager.add("nas", 13, agents=[NAS], database_included=True)
+    manager.add("configuration only", 10.5, agents=[HERE, NAS])
+    with (
+        patch.object(database, "sqlite_path", return_value=tmp_path / "ha.db"),
+        patch.object(safety, "integrity_check", return_value={"result": "ok", "details": []}),
+    ):
+        assert await backups.async_damage_times(hass) == [damaged]
+        await c.small_backups.async_run()
+    assert set(manager.items) == {"here", "nas", "new1"}
+
+
+async def test_diagnostics_hold_no_names_of_backups(hass: HomeAssistant, manager: _Manager) -> None:
+    """They are posted in issues: numbers are enough."""
+    c = (await setup_entry(hass, {CONF_BACKUP_ROTATION: True, "keep_daily": 1})).runtime_data
+    for day in range(40):
+        manager.add(f"Private {day}", 24 * day, small=False, agents=[HERE, NAS])
+    manager.add("small", 1, agents=[NAS])
+    manager.next = None
+    await c.async_clean(["backups"], automatic=True)
+    with patch.object(
+        manager, "async_get_backups", AsyncMock(return_value=(manager.items, {NAS: 1}))
+    ):
+        await c.async_clean(["backups"], automatic=True)
+    c.store.log_daily("backup_series", 1, 1, series="private series")
+    c.invalidate("backups")
+    await c.async_refresh()
+    found = await async_get_config_entry_diagnostics(hass, c.config_entry)
+    text = str(found)
+    assert "Private" not in text
+    assert "private series" not in text
+    assert NAS not in text
+    assert found["data"]["backups"]["small"] == [1]
+    skipped, thinned = found["history"][-2], found["history"][-3]
+    assert skipped["details"]["deleted"] == {"backups_skipped": 1}
+    assert (
+        thinned["details"]["deleted"]["backups"] == thinned["details"]["deleted"]["backups_count"]
+    )

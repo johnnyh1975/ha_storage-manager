@@ -881,8 +881,7 @@ class CleanupService:
         data = self._c.store.data
         if data.stats_keep_months or data.energy_stats_keep_months:
             data.stats_limits_applied = [data.stats_keep_months, data.energy_stats_keep_months]
-            done = {i["statistic_id"] for i in plan["items"]}
-            data.stats_waiting = [s for s in data.stats_waiting if s not in done]
+            data.stats_waiting = []  # what is left past the limits is found the next night
             self._c.store.schedule_save()
         results["statistics_age"] = plan["bytes"] if rows else 0
         deleted["statistics_age"] = {

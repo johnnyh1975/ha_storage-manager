@@ -1191,7 +1191,7 @@ export const fr = {
   small_apps_one: "Inclure des applications (1 choisie)",
   small_apps_text: "Utile pour les applications qui gardent leurs propres réglages, par exemple pour Zigbee ou MQTT. Certaines s’arrêtent brièvement pendant la sauvegarde.",
   small_err_apps: "Créée, mais sans : {detail}. Aucune sauvegarde plus ancienne n’a donc été supprimée.",
-  small_err_no_key: "Non créée : sans la configuration des sauvegardes de Home Assistant, il n'y a pas de clé. À l'emplacement {detail}, elle serait non chiffrée, avec tous les mots de passe.",
+  small_err_no_key: "Rien n'a été stocké à l'emplacement {detail} : la configuration des sauvegardes de Home Assistant n'est pas terminée, il n'y a donc pas de clé. La sauvegarde y serait non chiffrée, avec tous les mots de passe.",
   check_encryption_unknown_unscheduled: "La planification de Home Assistant est désactivée, son réglage de chiffrement ne compte donc pas. Les copies faites par d'autres outils ne peuvent pas être vérifiées ici.",
   check_hide: "Masquer",
   check_show: "Afficher à nouveau",

@@ -1191,7 +1191,7 @@ export const nl = {
   small_apps_one: "Apps meenemen (1 gekozen)",
   small_apps_text: "Handig voor apps met eigen instellingen, bijvoorbeeld voor Zigbee of MQTT. Sommige apps stoppen even tijdens de back-up.",
   small_err_apps: "Gemaakt, maar zonder: {detail}. Daarom zijn er geen oudere back-ups verwijderd.",
-  small_err_no_key: "Niet gemaakt: zonder de back-upinstelling van Home Assistant is er geen sleutel. Bij {detail} zou hij onversleuteld staan, met alle wachtwoorden.",
+  small_err_no_key: "Niets opgeslagen bij {detail}: de back-upinstelling van Home Assistant is niet afgerond, dus er is geen sleutel. Hij zou daar onversleuteld staan, met alle wachtwoorden.",
   check_encryption_unknown_unscheduled: "Het schema van Home Assistant staat uit, dus de versleutelingsinstelling ervan telt niet. Kopieën van andere hulpmiddelen zijn hier niet te controleren.",
   check_hide: "Verbergen",
   check_show: "Weer tonen",

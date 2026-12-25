@@ -1191,7 +1191,7 @@ export const it = {
   small_apps_one: "Includi app (1 scelta)",
   small_apps_text: "Utile per le app che salvano impostazioni proprie, per esempio per Zigbee o MQTT. Alcune si fermano brevemente durante il backup.",
   small_err_apps: "Creato, ma senza: {detail}. Per questo non sono stati eliminati backup più vecchi.",
-  small_err_no_key: "Non creato: senza la configurazione dei backup di Home Assistant non c'è una chiave. In {detail} sarebbe non cifrato, con tutte le password.",
+  small_err_no_key: "Niente salvato in {detail}: la configurazione dei backup di Home Assistant non è completata, quindi non c'è una chiave. Sarebbe lì non cifrato, con tutte le password.",
   check_encryption_unknown_unscheduled: "La pianificazione di Home Assistant è disattivata, quindi la sua impostazione di crittografia non conta. Le copie fatte da altri strumenti non si possono verificare qui.",
   check_hide: "Nascondi",
   check_show: "Mostra di nuovo",

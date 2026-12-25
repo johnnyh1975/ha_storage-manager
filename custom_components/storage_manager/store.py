@@ -463,7 +463,10 @@ class ManagerData:
             "energy_stats_keep_months": self.energy_stats_keep_months,
             # 2.0 knows no statistic kept forever and would cut it to the limit the
             # first night after going back: for it, no limit is confirmed then
-            "stats_limits_applied": None if self.stats_forever else self.stats_limits_applied,
+            # (and one that waits for a yes, just the same)
+            "stats_limits_applied": (
+                None if self.stats_forever or self.stats_waiting else self.stats_limits_applied
+            ),
             "stats_limits_confirmed": self.stats_limits_applied,
             "entity_refs": self.entity_refs,
             "running": self.running,
