@@ -8,6 +8,8 @@ export { rate };
 
 export const TIER_ORDER = ["default", "7", "3", "1", "drop", "excluded"];
 export const TIER_DAYS = { "7": 7, "3": 3, "1": 1, drop: 0, excluded: 0 };
+// longer than the standard, for single entities: "1 year" keeps this one, the rest stays as it is
+export const LONG_DAYS = { "30": 30, "90": 90, "365": 365, "730": 730 };
 const ENGINES = { sqlite: "SQLite", mysql: "MariaDB/MySQL", postgresql: "PostgreSQL" };
 const PAGE = 150;
 // the recorder's own default when purge_keep_days is not set
@@ -106,6 +108,7 @@ export const DatabaseSection = (Base) =>
 
     async _openDetail(entityId) {
       this._detail = { entity_id: entityId, loading: true };
+      if (this._statsRet === undefined) this._loadStatsRetention(); // "keep forever" in the sheet
       try {
         this._detail = await this._ws("entity_detail", { entity_id: entityId });
       } catch (err) {
@@ -358,7 +361,6 @@ export const DatabaseSection = (Base) =>
         ${this._renderHeatmap()}
         ${this._window.renderResult()}
         ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
-        ${this._renderDetailSheet()}
       `;
     }
 
@@ -367,7 +369,7 @@ export const DatabaseSection = (Base) =>
       const d = this._detail;
       const row = d ? this._rowById(d.entity_id) : undefined;
       return html`<sm-detail-sheet .host=${this} .hass=${this.hass} .detail=${d} .row=${row}
-        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl}
+        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl} .limits=${this._statsRet}
         .setUp=${d ? this._overview?.data?.lean_templates?.[d.entity_id] : undefined}
         @close=${() => (this._detail = undefined)}></sm-detail-sheet>`;
     }
@@ -806,6 +808,9 @@ export const DatabaseSection = (Base) =>
           <div><div>${t("stats_ret_energy")}</div><div class="muted small">${line("energy")}</div></div>
           ${select("energy")}
         </div>
+        ${(r.forever || []).length
+          ? html`<p class="small">${t("stats_forever_list", { names: r.forever.map((id) => this._rowById(id)?.name || id).join(", ") })}</p>`
+          : nothing}
         <p class="small ${r.active ? "" : "muted"}">${r.active
           ? t("stats_ret_active")
           : d.stats == null && d.energy == null ? t("stats_ret_off") : t("stats_ret_pending")}</p>
@@ -1596,15 +1601,28 @@ export const DatabaseSection = (Base) =>
       const value = row ? this._effective(row) : "";
       // named per row: a screen reader hears whose retention it is
       const name = row ? row.name || row.entity_id : "";
+      const long = Object.keys(LONG_DAYS);
+      const why = this._entities?.keep_longer?.unavailable;
+      const option = (tier) => {
+        const locked = this._tierLocked(row, tier);
+        const label = tier === "default" && row?.group ? this._groupLabel(row.group) : this._tierLabel(tier);
+        const off = (locked || (why && this._isLonger(tier))) && tier !== value;
+        return html`<option value=${tier} ?selected=${tier === value} ?disabled=${off}>${label}${locked ? ` (${t("tier_locked")})` : ""}</option>`;
+      };
       return html`<select aria-label=${row ? t("retention_for", { name }) : placeholder || t("col_retention")} ?disabled=${row?.excluded_by_yaml} .value=${live(value)}
         @change=${(e) => { onChange(e.target.value); if (!row) e.target.value = ""; }}>
         ${placeholder ? html`<option value="" selected disabled>${placeholder}</option>` : nothing}
-        ${(row && (row.rule || value === "standard") ? [...TIER_ORDER.slice(0, 1), "standard", ...TIER_ORDER.slice(1)] : TIER_ORDER).map((tier) => {
-          const locked = this._tierLocked(row, tier);
-          const label = tier === "default" && row?.group ? this._groupLabel(row.group) : this._tierLabel(tier);
-          return html`<option value=${tier} ?selected=${tier === value} ?disabled=${locked && tier !== value}>${label}${locked ? ` (${t("tier_locked")})` : ""}</option>`;
-        })}
+        ${option("default")}
+        ${row && (row.rule || value === "standard") ? option("standard") : nothing}
+        <optgroup label=${t("tier_longer")}>${long.filter((k) => this._isLonger(k)).map(option)}</optgroup>
+        <optgroup label=${t("tier_shorter")}>${[...long.filter((k) => !this._isLonger(k)).reverse(), ...TIER_ORDER.slice(1)].map(option)}</optgroup>
       </select>`;
+    }
+
+    /** Whether a tier keeps an entity longer than everything else. */
+    _isLonger(tier) {
+      const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
+      return (LONG_DAYS[tier] || 0) > keep;
     }
 
     /**

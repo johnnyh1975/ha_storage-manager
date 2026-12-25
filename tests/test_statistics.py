@@ -34,6 +34,7 @@ from custom_components.storage_manager import (
     store as store_mod,
 )
 from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.store import ManagerData
 from custom_components.storage_manager.usage import EntityUsage
 
 from .conftest import setup_entry
@@ -538,3 +539,39 @@ async def test_statistics_age_checks_again_after_a_failed_check(hass: HomeAssist
         fine = AsyncMock(return_value={"result": safety.RESULT_OK})
         with patch.object(safety, "async_integrity", fine):
             assert await coordinator.async_run_statistics_age() == 2
+
+
+async def test_statistics_kept_forever(hass: HomeAssistant, hass_ws_client) -> None:
+    """No limit reaches a statistic kept forever; switched off, the nightly run waits again."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    client = await hass_ws_client(hass)
+    await _add_stats(hass, "demo:keep", [800, 10])
+    await _add_stats(hass, "demo:other", [800, 10])
+    call = {"type": f"{DOMAIN}/statistic_forever", "statistic_id": "demo:keep"}
+    res = await _ws(client, {**call, "on": True})
+    assert res["result"]["forever"] == ["demo:keep"]
+    entries = len(coordinator.store.data.history)
+    await _ws(client, {**call, "on": True})  # again: nothing changes
+    assert len(coordinator.store.data.history) == entries
+    coordinator.set_statistics_retention(12, 12)
+    plan = await coordinator.async_statistics_age_current()
+    assert [i["statistic_id"] for i in plan["items"]] == ["demo:other"]
+    preview = await coordinator.async_preview(["statistics_age"])
+    await coordinator.async_clean(["statistics_age"], plan_id=preview["plan_id"])
+    assert await _rows(hass, "demo:keep") == 2
+    assert await _rows(hass, "demo:other") == 1
+    assert coordinator.statistics_retention()["active"] is True
+    await coordinator.async_run_statistics_age()
+    assert await _rows(hass, "demo:keep") == 2
+
+    # a preview made before the protection went no longer holds
+    preview = await coordinator.async_preview(["statistics_age"])
+    res = await _ws(client, {**call, "on": False})
+    assert res["result"]["forever"] == []
+    assert res["result"]["active"] is False
+    with pytest.raises(HomeAssistantError, match="plan_expired"):
+        await coordinator.async_clean(["statistics_age"], plan_id=preview["plan_id"])
+    await coordinator.async_run_statistics_age()
+    assert await _rows(hass, "demo:keep") == 2
+    data = ManagerData.from_dict({**coordinator.store.data.as_dict(), "stats_forever": ["b", "a"]})
+    assert ManagerData.from_dict(data.as_dict()).stats_forever == ["a", "b"]

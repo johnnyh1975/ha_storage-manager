@@ -61,6 +61,7 @@ class Renames:
         del data.renamed[:-RENAMES_KEPT]
         self._c.store.schedule_save()
         move_item(data.stats_off, "stats_off")
+        move_item(data.stats_forever, "stats_forever")
         move_item(data.auto_applied, "auto_applied")
         for copy in data.lean_templates.values():
             ids = copy.get("entity_ids") or []

@@ -546,6 +546,13 @@ window.hass = {
       }
       return structuredClone(small);
     }
+    // one statistic kept forever (statistics_age.py)
+    if (type === "statistic_forever") {
+      const ret = fixtures.statistics_retention;
+      ret.forever = msg.on ? [...new Set([...ret.forever, msg.statistic_id])] : ret.forever.filter((id) => id !== msg.statistic_id);
+      if (!msg.on) ret.active = false;
+      return structuredClone(ret);
+    }
     // retention per event type
     if (type === "event_retention") {
       const ent = fixtures.entities;

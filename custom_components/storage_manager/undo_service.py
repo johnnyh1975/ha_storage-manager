@@ -11,7 +11,6 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import database, safety, undo
@@ -19,8 +18,8 @@ from .const import (
     ALL_TIERS,
     CONF_BACKUP_BEFORE_DELETE,
     CONF_TARGETED_BACKUP,
-    RETENTION_TIERS,
     RULE_TIERS,
+    TIER_KEEPS,
 )
 from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
@@ -409,7 +408,7 @@ class UndoService:
         if isinstance(excluded, dict):
             view = view.with_entities({}, {e: False for e, lifted in excluded.items() if lifted})
         tiers = await rules.async_enforced(view, strict=True)
-        standard = int(get_instance(self._c.hass).keep_days)
+        standard = self._c.standard_days()
         again = 0
         # a rule's entities too: an Undo of a rule per device or integration
         # leaves them to what is in force (the rule kept, a rule set since),
@@ -422,7 +421,7 @@ class UndoService:
             tier = view.retention.get(entity_id)
             if tier is None and entity_id not in view.optout:
                 tier = tiers.get(entity_id)
-            days = RETENTION_TIERS.get(tier) if tier else None
+            days = TIER_KEEPS.get(tier) if tier else None
             if days is not None and days < standard:
                 again += 1
         return {**back, "retention": retention, "group_rules": group_rules}, kept, again

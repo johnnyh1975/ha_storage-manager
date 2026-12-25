@@ -96,7 +96,13 @@ TIER_EXCLUDED: Final = "excluded"
 RULE_TIERS: Final = (*RETENTION_TIERS, TIER_EXCLUDED)
 # the standard although a rule per device or integration reaches the entity
 TIER_STANDARD: Final = "standard"
-ALL_TIERS: Final = (TIER_DEFAULT, TIER_STANDARD, *RETENTION_TIERS)
+# longer than the standard, for single entities (keep_longer.py)
+LONG_TIERS: Final[dict[str, int]] = {"30": 30, "90": 90, "365": 365, "730": 730}
+# days of every tier an entity can have
+TIER_KEEPS: Final[dict[str, int]] = {**RETENTION_TIERS, **LONG_TIERS}
+# the recorder's own default when purge_keep_days is not set
+HA_DEFAULT_KEEP_DAYS: Final = 10
+ALL_TIERS: Final = (TIER_DEFAULT, TIER_STANDARD, *TIER_KEEPS)
 # what the action set_retention offers (a rule opt-out is set in the panel)
 ACTION_TIERS: Final = (TIER_DEFAULT, *RETENTION_TIERS)
 

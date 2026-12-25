@@ -233,6 +233,9 @@
     "storage_manager/orphans": {
       "request_id": "optional"
     },
+    "storage_manager/outlook": {
+      "request_id": "optional"
+    },
     "storage_manager/overview": {
       "request_id": "optional"
     },
@@ -279,6 +282,11 @@
       "keep": "optional",
       "on": "optional",
       "request_id": "optional"
+    },
+    "storage_manager/statistic_forever": {
+      "on": "required",
+      "request_id": "optional",
+      "statistic_id": "required"
     },
     "storage_manager/statistic_successors": {
       "request_id": "optional",

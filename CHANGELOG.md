@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### New
+- **Keep what matters longer.** Single entities can be kept for 30 days, 90 days, 1 or 2 years, in the same list as the shorter choices; everything else keeps the standard. Home Assistant's nightly purge stays on: Storage Manager raises its number of days in the package file and deletes daily what the standard no longer keeps of the rest (states, events, 5-minute statistics). Choosing it deletes nothing and takes effect with the next restart. If Storage Manager stops running, the database grows at most up to the longest choice.
+- **The database in a year.** *Rules → How long things stay* says in one sentence how large the database will be in a year, and with the recommendations.
+- **Keep a statistic forever.** In the detail sheet a long-term statistic can be left out of the age limits.
 - **Your backup plan.** The Backups page now says how far back your backups take you, with one line each for Home Assistant's daily backup, the small ones in between and the thinning of local copies. Thinning is switched on and changed right there, after a preview of what goes; before, that was only in the options.
 - **Backups that Home Assistant's own schedule does not make are recognized** ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)). Backups that arrive in a rhythm count as regular, whichever app, integration or automation makes them, and warn when they stop. Google Drive Backup, Samba Backup and OneDrive Backup also report their copy off this device, which Home Assistant does not know about.
 - **Small backups in between.** Home Assistant has one backup schedule. Switched on in the panel (off by default), a second one saves the configuration every 1 to 12 hours, with or without the database, at the locations you choose, and keeps its own number of copies. Single apps can come along. They wait for Home Assistant's own backup, take no place in *Thin out local copies*, and only a finished one lets the oldest go. After three failures in a row the problem sensor and the notifications tell you.
@@ -18,6 +21,7 @@
 - `disclosure.yaml` now also names the encryption key of Home Assistant's backups: safety backups before a deletion have always been encrypted with it, which the file did not say.
 
 ### Fixed
+- An entity's name opens its detail sheet on every page. In 2.0.0 the names under *Rules* and *Cleanup* were links that did nothing; the sheet opened only on *Database*.
 - With Home Assistant's own backup schedule switched off, the encryption check no longer judges the settings of that schedule. It looks at the newest copy off this device instead.
 - An automatic backup that failed before the schedule was switched off no longer keeps the backup protection red once a newer backup exists.
 

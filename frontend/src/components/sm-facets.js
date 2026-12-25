@@ -8,7 +8,7 @@
 // values), `open-change` (detail: unfolded or not) and `select-matching`.
 import { html, nothing } from "lit";
 import { number } from "../format.js";
-import { TIER_ORDER } from "../database-section.js";
+import { LONG_DAYS, TIER_ORDER } from "../database-section.js";
 import { LightElement } from "./light-element.js";
 
 // what the status filter offers; statusIs() in database-section.js says which rows
@@ -54,7 +54,7 @@ export class SmFacets extends LightElement {
             ${sel("used", t("facet_used"), ["yes", "no", "dynamic", "disabled"].map((v) => [v, t(`facet_used_${v}`)]))}
             ${sel("defined", t("facet_defined"), ["ui", "yaml", "yaml_no_id", "gone"].map((v) => [v, t(`facet_defined_${v}`)]))}
             ${sel("age", t("facet_age"), [["7", t("facet_age_7")], ["30", t("facet_age_30")], ["180", t("facet_age_180")]])}
-            ${sel("retention", t("facet_retention"), TIER_ORDER.map((v) => [v, this.host._tierLabel(v)]))}
+            ${sel("retention", t("facet_retention"), [...TIER_ORDER.slice(0, 1), ...Object.keys(LONG_DAYS), ...TIER_ORDER.slice(1)].map((v) => [v, this.host._tierLabel(v)]))}
             ${sel("status", t("facet_status"), STATUSES.map((v) => [v, t(`facet_status_${v}`)]))}
             ${kinds.length ? sel("kind", t("facet_kind"), kinds.map((k) => [k, t(`kind_${k}`)])) : nothing}
           </div>`

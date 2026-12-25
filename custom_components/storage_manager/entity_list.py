@@ -18,7 +18,6 @@ from homeassistant.helpers import (
 from homeassistant.helpers import (
     entity_registry as er,
 )
-from homeassistant.helpers.recorder import get_instance
 from homeassistant.loader import async_get_loaded_integration
 from homeassistant.util import dt as dt_util
 
@@ -141,7 +140,7 @@ class EntityList:
             for event_type, rows in found["events"]
         ]
         # the recorder purges rows older than its keep_days every night
-        oldest = time.time() - int(get_instance(self._c.hass).keep_days) * 86400
+        oldest = time.time() - self._c.standard_days() * 86400
         return {
             "start": start,
             "end": end,
@@ -165,7 +164,7 @@ class EntityList:
             "info": info,
             # size, rows and rate come from the analysis; the rest is read now
             "analysis_at": analysis.get("generated_at"),
-            "keep_days": get_instance(self._c.hass).keep_days,
+            "keep_days": self._c.standard_days(),
         }
 
     async def async_attribute_template(
@@ -319,7 +318,8 @@ class EntityList:
             "loose_attribute_bytes": (analysis.get("totals") or {}).get("loose_attribute_bytes", 0),
             "events": analysis.get("events") or [],
             "table_sizes": analysis.get("table_sizes") or {},
-            "keep_days": get_instance(hass).keep_days,
+            "keep_days": self._c.standard_days(),
+            "keep_longer": self._c.keep_longer.status(),
             "packages_available": self._c.packages.available,
             "yaml_filters": self._c.yaml_filters,
             "group_rules": self._c.group_rules.rules(),

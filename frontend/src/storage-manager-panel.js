@@ -1,6 +1,6 @@
 // Storage Manager sidebar panel.
 import { LitElement, html, nothing } from "lit";
-import { DatabaseSection, FIRST, TIER_DAYS } from "./database-section.js";
+import { DatabaseSection, FIRST, LONG_DAYS, TIER_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
 import { OverviewSection } from "./overview-section.js";
 import { CleanupSection, REC_JUMPS } from "./cleanup-section.js";
@@ -120,6 +120,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     _statsRet: { state: true },
     _statsDraft: { state: true },
     _statsPlan: { state: true },
+    _outlook: { state: true },
     _includePlan: { state: true },
     _facets: { state: true },
     _facetsOpen: { state: true },
@@ -636,7 +637,10 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       this._loadDead();
       this._loadSwitchedOff();
     }
-    if (tab === "rules") this._loadStatsRetention();
+    if (tab === "rules") {
+      this._loadStatsRetention();
+      this._loadOutlook();
+    }
     if (tab === "activity") this._loadHistory();
     // the explorer asks for the roots on every visit, also when the overview is chosen again
     if (tab === "overview") this.updateComplete.then(() => this.renderRoot.querySelector("sm-folder-explorer")?.reload());
@@ -658,6 +662,29 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       await this._loadStatsPlan();
     } catch (err) {
       this._statsRet = null;
+    }
+  }
+
+  /** The size in a year (Rules): only a sentence, so a failure leaves it out. */
+  async _loadOutlook() {
+    try {
+      this._outlook = (await this._ws("outlook")).outlook;
+    } catch (err) {
+      this._outlook = null;
+    }
+  }
+
+  async _setStatisticForever(statisticId, on) {
+    this._working = "statistic_forever";
+    const limited = this._statsRet?.active;
+    try {
+      this._statsRet = await this._ws("statistic_forever", { statistic_id: statisticId, on });
+      this._showToast(this.t(!on && limited ? "stats_forever_off" : "stats_ret_saved"));
+      this._loadStatsPlan();
+    } catch (err) {
+      this._showToast(this._errorText(err));
+    } finally {
+      this._working = null;
     }
   }
 
@@ -1195,6 +1222,12 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       return;
     }
     const shown = changes.slice(0, 8);
+    const longer = changes.filter((c) => this._isLonger(c.after));
+    // at today's rate, once the longer time has passed
+    const more = longer.reduce((sum, { row, after }) => {
+      const per = row.rows ? row.est_state_bytes / row.rows : 0;
+      return sum + per * (row.rows_24h || 0) * (LONG_DAYS[after] - (this._entities?.keep_days ?? 0));
+    }, 0);
     this._dialog = {
       title: t("confirm_title"),
       body: html`<p>${t("apply_summary", { n: count })}</p>
@@ -1203,6 +1236,10 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         )}${changes.length > shown.length ? html`<li class="muted">${t("apply_more", { n: changes.length - shown.length })}</li>` : nothing}</ul>
         ${preview.overrides?.length
           ? html`<p class="muted small">${t("apply_overrides", { n: number(preview.overrides.length, this.lang) })}</p>`
+          : nothing}
+        ${longer.length
+          ? html`<p>${t("apply_longer", { n: number(longer.length, this.lang), days: this._entities?.keep_days })}
+              ${more >= 1024 * 1024 ? t("apply_longer_size", { bytes: bytes(more, this.lang) }) : nothing}</p>`
           : nothing}
         ${preview.entities
           ? html`<p><b>${t("apply_deletes", { n: preview.entities, bytes: bytes(preview.bytes, this.lang) })}</b></p>
@@ -1246,6 +1283,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       }
       if (after) await after();
       await Promise.all([this._loadOverview(), this._loadEntities()]);
+      if (this._tab === "rules") this._loadOutlook();
       if (res.packages_missing) this._showToast(this.t("packages_banner"));
     } catch (err) {
       this._showToast(this._errorText(err));
@@ -1295,6 +1333,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       </main>
       ${this._renderDraftBar()}
       <div class="live" role="status" aria-live="polite">${this._toast ? html`<div class="toast ${this._draft?.size ? "over-draft" : ""}">${this._toast}</div>` : nothing}</div>
+      ${this._renderDetailSheet()}
       <sm-dialog .host=${this} .dialog=${this._dialog} @close=${() => (this._dialog = undefined)}></sm-dialog>
     `;
   }

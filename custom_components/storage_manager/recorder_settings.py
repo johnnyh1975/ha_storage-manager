@@ -43,8 +43,12 @@ class RecorderSettings:
         ]
         # own exclusions and those of "don't record" rules per device or integration
         excluded = sorted({*data.excluded, *data.rule_excluded})
+        settings = dict(data.settings)
+        if longest := self._c.keep_longer.recorder_setting():
+            # entities kept longer: Home Assistant's purge must not take their history
+            settings["purge_keep_days"] = max(longest, int(settings.get("purge_keep_days") or 0))
         return recorder_config.build_block(
-            excluded, data.filters, data.settings, data.stats_off, templates
+            excluded, data.filters, settings, data.stats_off, templates
         )
 
     def status(self) -> dict[str, Any]:
@@ -64,14 +68,14 @@ class RecorderSettings:
             "pending_restart": sorted(written ^ at_start),
             "unwritten": sorted(desired ^ written),
             "yaml_filters": self._c.yaml_filters,
-            "keep_days": instance.keep_days,
+            "keep_days": self._c.standard_days(),
             "tiers": dict(RETENTION_TIERS),
             "filters": {k: data.filters.get(k, []) for k in recorder_config.FILTER_KEYS},
             "exclusion_orphans": self.exclusion_orphans(),
             "settings": data.settings,
             "locked_settings": self._c.locked_settings,
             "effective_settings": {
-                "purge_keep_days": instance.keep_days,
+                "purge_keep_days": self._c.standard_days(),
                 "commit_interval": instance.commit_interval,
                 "auto_purge": instance.auto_purge,
                 "auto_repack": instance.auto_repack,
@@ -133,6 +137,7 @@ class RecorderSettings:
                 )
             except ValueError as err:
                 raise HomeAssistantError(str(err)) from err
+            self._c.keep_longer.set_standard(data.settings.get("purge_keep_days"))
         self._c.store.schedule_save()
         written = await self.async_sync_package()
         self._c.store.log("recorder_changes", 0, {"settings": True})

@@ -1315,6 +1315,61 @@ async def async_max_event_id(hass: HomeAssistant) -> int:
 STATS_DELETE_CHUNK = 20000
 
 
+async def async_recorded_entities(hass: HomeAssistant) -> list[str]:
+    """Every entity the database holds states of."""
+
+    def job(session: Session) -> list[str]:
+        found = session.execute(text("SELECT entity_id FROM states_meta")).scalars()
+        return sorted(str(e) for e in found if e)
+
+    return list(await async_read(hass, job))
+
+
+async def async_event_types(hass: HomeAssistant) -> list[str]:
+    """Every event type the database knows."""
+
+    def job(session: Session) -> list[str]:
+        found = session.execute(text("SELECT event_type FROM event_types")).scalars()
+        return sorted(str(e) for e in found if e)
+
+    return list(await async_read(hass, job))
+
+
+async def async_delete_short_term(
+    hass: HomeAssistant, before: float, *, chunk: int = STATS_DELETE_CHUNK
+) -> int:
+    """Delete 5-minute statistics older than ``before``, in chunks on the recorder."""
+    total = 0
+    while True:
+        counted: list[int] = []
+
+        def job(instance: Any, out: list[int] = counted) -> None:
+            with session_scope(session=instance.get_session()) as session:
+                ids = [
+                    int(i)
+                    for i in session.execute(
+                        text("SELECT id FROM statistics_short_term WHERE start_ts < :c LIMIT :n"),
+                        {"c": before, "n": chunk},
+                    ).scalars()
+                ]
+                if ids:
+                    session.execute(
+                        text("DELETE FROM statistics_short_term WHERE id IN :ids").bindparams(
+                            bindparam("ids", expanding=True)
+                        ),
+                        {"ids": ids},
+                    )
+                out.append(len(ids))
+
+        if not await async_run_on_recorder(hass, job):  # pragma: no cover
+            raise HomeAssistantError("Recorder tasks are not available")
+        done = counted[0] if counted else 0
+        total += done
+        if done == 0:
+            return total
+        await asyncio.sleep(0)
+
+
 def _old_statistics(session: Session, cutoff: float) -> list[tuple[str, int, int, float]]:
     """(statistic_id, metadata_id, rows, oldest start) of long-term rows before cutoff."""
     rows = session.execute(

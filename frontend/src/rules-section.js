@@ -37,7 +37,7 @@ export const RulesSection = (Base) =>
     _ladderRows(ent) {
       const t = this.t;
       const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? 10;
-      const count = { "7": 0, "3": 0, "1": 0, drop: 0, excluded: 0 };
+      const count = { "730": 0, "365": 0, "90": 0, "30": 0, "7": 0, "3": 0, "1": 0, drop: 0, excluded: 0 };
       for (const r of ent?.rows || []) {
         if (r.orphan) continue;
         let tier = this._effective(r);
@@ -47,7 +47,7 @@ export const RulesSection = (Base) =>
       }
       const n = (v) => number(v, this.lang);
       const rows = [{ key: "standard", label: t("ladder_standard"), hours: keep * 24, value: this._tierLabel("default"), go: "settings" }];
-      for (const [tier, hours] of [["7", 168], ["3", 72], ["1", 24], ["drop", 1]]) {
+      for (const [tier, hours] of [["730", 17520], ["365", 8760], ["90", 2160], ["30", 720], ["7", 168], ["3", 72], ["1", 24], ["drop", 1]]) {
         if (count[tier]) rows.push({ key: tier, label: t("ladder_entities", { n: n(count[tier]) }), hours, value: this._tierLabel(tier), go: "exceptions", short: true });
       }
       if (count.excluded) rows.push({ key: "excluded", label: t("ladder_entities", { n: n(count.excluded) }), hours: 0, value: t("tier_excluded"), go: "exceptions", short: true });
@@ -58,6 +58,10 @@ export const RulesSection = (Base) =>
         const months = (m) => (m == null ? null : m * 730);
         const label = (m) => (m == null ? t("stats_ret_forever") : m === 12 ? t("stats_ret_year") : m % 12 === 0 ? t("stats_ret_years", { n: m / 12 }) : t("stats_ret_months", { n: m }));
         rows.push({ key: "stats", label: t("stats_ret_other"), hours: months(st.stats_months), value: label(st.stats_months), go: "stats", long: true });
+        const forever = (st.forever || []).length;
+        if (forever && (st.stats_months != null || st.energy_months != null)) {
+          rows.push({ key: "forever", label: t("ladder_forever", { n: n(forever) }), hours: null, value: t("stats_ret_forever"), go: "stats", long: true });
+        }
         rows.push({ key: "energy", label: t("stats_ret_energy"), hours: months(st.energy_months), value: label(st.energy_months), go: "stats", long: true });
       }
       return rows;
@@ -87,7 +91,19 @@ export const RulesSection = (Base) =>
           </div>`)}
           <div class="ladder-axis" aria-hidden="true"><span></span><div class="ticks">${ticks.map(([h, name]) => html`<span style="left:${pos(h) * 100}%">${name}</span>`)}</div><span></span></div>
         </div>
+        ${this._renderOutlook()}
       </section>`;
+    }
+
+    /** One sentence: the size in a year, and with the recommendations when that differs enough. */
+    _renderOutlook() {
+      const o = this._outlook;
+      if (!o) return nothing;
+      const t = this.t;
+      const size = (v) => bytes(v, this.lang);
+      const less = o.year - o.year_advised > Math.max(o.year * 0.05, 10 * 1024 * 1024);
+      return html`<p class="outlook">${t("outlook", { year: size(o.year), now: size(o.now) })}
+        ${less ? html`<b>${t("outlook_advised", { year: size(o.year_advised) })}</b>` : nothing}</p>`;
     }
 
     _kindsMeta(ent) {

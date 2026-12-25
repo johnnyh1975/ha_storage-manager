@@ -4038,3 +4038,178 @@ describe("2.0: activity rows on a phone", () => {
     }
   });
 });
+
+describe("2.1: keep what matters longer", () => {
+  const ID = "sensor.weather_forecast_blob";
+
+  test("one choice in the usual place; the dialog says what happens to the rest", async () => {
+    for (const [lang, viewport] of [["de", "phone"], ["en", "desktop"]]) {
+      const { page, panel, errors, close } = await open(lang, viewport);
+      try {
+        await tab(page, panel, "rules");
+        await panel.locator("#sec-exceptions .exc-list").waitFor();
+        await page.evaluate((id) => {
+          window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, safety: null, overrides: [] };
+          return document.querySelector("storage-manager-panel")._openDetail(id);
+        }, ID);
+        const sheet = panel.locator("sm-detail-sheet");
+        const select = sheet.locator("select").last();
+        await select.waitFor();
+        const groups = await select.locator("optgroup").evaluateAll((els) => els.map((g) => [g.label, [...g.children].map((o) => o.value)]));
+        assert.deepEqual(groups.map((g) => g[1]), [["30", "90", "365", "730"], ["7", "3", "1", "drop", "excluded"]]);
+        assert.equal(groups[0][0], lang === "de" ? "Länger behalten" : "Keep longer");
+        await select.selectOption("365");
+        assert.match(await sheet.textContent(), lang === "de" ? /bleiben 1 Jahr\. Alles andere bleibt beim Standard \(10 Tage\)/ : /stay for 1 year\. Everything else keeps the standard \(10 days\)/);
+        await noOverflow(page, `detail ${lang}`);
+        await page.evaluate(() => document.querySelector("storage-manager-panel")._applyDraft());
+        const dialog = panel.locator(".dialog");
+        await dialog.waitFor();
+        const text = await dialog.textContent();
+        assert.match(text, lang === "de" ? /Länger behalten: 1 Entität\. Alles andere löscht Storage Manager weiter nach 10 Tagen/ : /Kept longer: 1 entity\. Storage Manager still deletes everything else after 10 days/);
+        assert.match(text, lang === "de" ? /nach und nach etwa [\d.,]+ (MB|GB) dazu/ : /adds about [\d.,]+ (MB|GB)/);
+        assert.equal(await dialog.locator(".btn.danger").count(), 0, "nothing is deleted: no red button");
+        await dialog.locator(".actions .btn.primary").click();
+        await until(() => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/apply")).map((c) => c.retention)), [{ [ID]: "365" }], "apply");
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+
+  test("where it cannot work the choice is off and the reason is there", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      for (const [reason, text] of [["yaml", /configuration\.yaml sets “purge_keep_days”/], ["packages", /needs a packages folder/], ["purge_off", /nightly purge is off/]]) {
+        await page.evaluate(async ([id, why]) => {
+          window.__fixtures.entities.keep_longer = { unavailable: why, raised: false };
+          const p = document.querySelector("storage-manager-panel");
+          p._draft = new Map();
+          await p._loadEntities();
+          await p._openDetail(id);
+        }, [ID, reason]);
+        const sheet = panel.locator("sm-detail-sheet");
+        const select = sheet.locator("select").last();
+        await select.waitFor();
+        assert.equal(await select.locator('option[value="365"]').isDisabled(), true, reason);
+        assert.equal(await select.locator('option[value="7"]').isDisabled(), false, reason);
+        assert.match(await sheet.textContent(), text);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a standard of 90 days: 30 days is a shorter choice", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      await page.evaluate(async (id) => {
+        window.__fixtures.entities.keep_days = 90;
+        const p = document.querySelector("storage-manager-panel");
+        await p._loadEntities();
+        await p._openDetail(id);
+      }, ID);
+      const select = panel.locator("sm-detail-sheet select").last();
+      await select.waitFor();
+      const groups = await select.locator("optgroup").evaluateAll((els) => els.map((g) => [...g.children].map((o) => o.value)));
+      assert.deepEqual(groups, [["365", "730"], ["90", "30", "7", "3", "1", "drop", "excluded"]]);
+      await select.selectOption("30");
+      assert.match(await panel.locator("sm-detail-sheet").textContent(), /show only 30 days/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the ladder shows it, and one sentence says where the size goes", async () => {
+    const { page, panel, errors, close } = await open("de", "phone");
+    try {
+      await page.evaluate(() => {
+        const row = window.__fixtures.entities.rows.find((r) => r.entity_id === "sensor.weather_forecast_blob");
+        row.tier = "365";
+        window.__fixtures.statistics_retention.forever = ["sensor.a", "sensor.b"];
+      });
+      await tab(page, panel, "rules");
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._loadEntities());
+      const ladder = panel.locator(".card.ladder");
+      await ladder.locator(".outlook").waitFor();
+      const text = (await ladder.textContent()).replace(/\s+/g, " ");
+      assert.match(text, /Entitäten: 1 1 Jahr/);
+      assert.match(text, /Statistiken ohne Grenze: 2 Für immer/);
+      assert.match(text, /in einem Jahr etwa 1,2 GB groß \(heute 700 MB\)\. Mit den Empfehlungen wären es etwa 590 MB\./);
+      await noOverflow(page, "rules with a longer entity");
+      // no real difference: no second sentence; no estimate: none at all
+      await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        window.__fixtures.outlook = { outlook: { now: 1e9, year: 1e9, year_advised: 0.99e9, statistics: 0 } };
+        await p._loadOutlook();
+        await p.updateComplete;
+      });
+      assert.doesNotMatch(await ladder.textContent(), /Mit den Empfehlungen/);
+      await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        window.__fixtures.outlook = { outlook: null };
+        await p._loadOutlook();
+        await p.updateComplete;
+      });
+      assert.equal(await ladder.locator(".outlook").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("one statistic is kept forever from its sheet, also opened on another page", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const id = ID;
+      await tab(page, panel, "database");
+      await page.evaluate(async (e) => {
+        window.__fixtures.entities.rows.find((r) => r.entity_id === e).stat_rows = 100;
+        const p = document.querySelector("storage-manager-panel");
+        await p._loadEntities();
+        await p._openDetail(e);
+      }, id);
+      const box = panel.locator("sm-detail-sheet .stats-forever input");
+      await box.waitFor();
+      assert.equal(await box.isChecked(), false);
+      await box.check();
+      await until(() => box.isChecked(), true, "ticked");
+      await box.uncheck();
+      await panel.locator(".toast", { hasText: "Nothing is deleted until you apply it once more" }).waitFor();
+      const calls = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/statistic_forever")).map((c) => [c.statistic_id, c.on]));
+      assert.deepEqual(calls, [[id, true], [id, false]]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.0: the detail sheet on every page", () => {
+  test("an entity's name opens its sheet, also from Rules and Cleanup", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const sheet = panel.locator("sm-detail-sheet select").first();
+      await tab(page, panel, "rules");
+      await panel.locator("#sec-exceptions .exc-list button.linklike").first().click();
+      await sheet.waitFor();
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+      for (const name of ["overview", "cleanup", "database"]) {
+        await tab(page, panel, name);
+        await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
+        await sheet.waitFor();
+        assert.equal(await panel.locator("sm-detail-sheet").count(), 1, name);
+        await page.keyboard.press("Escape");
+        await sheet.waitFor({ state: "detached" });
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});

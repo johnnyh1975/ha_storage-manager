@@ -482,6 +482,8 @@ export const styles = css`
   svg.folder-map .tm-sub { font-size: 13px; }
   /* 2.0 rules */
   .card.ladder h2 { margin: 0 0 4px; }
+  .outlook { margin: 14px 0 0; }
+  .stats-forever { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; }
   .ladder-rows { display: flex; flex-direction: column; gap: 6px; }
   .ladder-row, .ladder-axis { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) minmax(90px, 140px); gap: 12px; align-items: center; }
   .ladder-row .name { text-align: left; font-size: 14px; }

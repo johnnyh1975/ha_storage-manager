@@ -534,6 +534,10 @@
    "zone": "Zone"
   },
   "keep_days": 10,
+  "keep_longer": {
+   "raised": false,
+   "unavailable": null
+  },
   "kinds": [
    {
     "auto": null,
@@ -2067,6 +2071,7 @@
     },
     "area": null,
     "attr_only": 0,
+    "auto": true,
     "defined_in": "yaml",
     "device": null,
     "domain": "sensor",
@@ -2080,18 +2085,17 @@
     "newest": null,
     "oldest": 1795846620.4907234,
     "orphan": false,
-    "recorded": true,
-    "rows": 178,
-    "rows_24h": 178,
-    "stat_rows": 4510,
-    "rule": "integration:template",
-    "auto": true,
     "overridden": [
      {
       "rule": "integration:template",
       "tier": "3"
      }
     ],
+    "recorded": true,
+    "rows": 178,
+    "rows_24h": 178,
+    "rule": "integration:template",
+    "stat_rows": 4510,
     "tier": "drop",
     "top": false,
     "used": "yes"
@@ -3684,6 +3688,7 @@
     "yaml": 0
    }
   },
+  "analysis_at": 1795846809.9659796,
   "attribute_variants": 13422,
   "attributes": [
    {
@@ -3699,6 +3704,9 @@
     "name": "friendly_name"
    }
   ],
+  "busiest_hour": 7,
+  "busiest_none": null,
+  "busiest_share": 0.156,
   "daily": [
    2631,
    703,
@@ -3740,6 +3748,32 @@
    }
   ],
   "entity_id": "sensor.weather_forecast_blob",
+  "hourly": [
+   157,
+   157,
+   157,
+   157,
+   157,
+   157,
+   472,
+   1429,
+   945,
+   315,
+   315,
+   315,
+   315,
+   315,
+   315,
+   315,
+   315,
+   472,
+   630,
+   630,
+   472,
+   315,
+   157,
+   157
+  ],
   "info": {
    "attr_len": 15492508,
    "attr_only": 1439,
@@ -3767,37 +3801,7 @@
    "scripts": [],
    "statistics_cards": [],
    "yaml": []
-  },
-  "analysis_at": 1795846809.9659796,
-  "hourly": [
-   157,
-   157,
-   157,
-   157,
-   157,
-   157,
-   472,
-   1429,
-   945,
-   315,
-   315,
-   315,
-   315,
-   315,
-   315,
-   315,
-   315,
-   472,
-   630,
-   630,
-   472,
-   315,
-   157,
-   157
-  ],
-  "busiest_hour": 7,
-  "busiest_share": 0.156,
-  "busiest_none": null
+  }
  },
  "folder_roots": {
   "roots": [
@@ -4073,6 +4077,14 @@
  "kind_rules": {
   "kind_auto": {},
   "kind_rules": {}
+ },
+ "outlook": {
+  "outlook": {
+   "now": 734003200,
+   "statistics": 31457280,
+   "year": 1288490188,
+   "year_advised": 618659840
+  }
  },
  "overview": {
   "data": {
@@ -4980,6 +4992,7 @@
    null
   ],
   "energy_months": null,
+  "forever": [],
   "options": [
    6,
    12,

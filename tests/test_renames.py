@@ -43,6 +43,7 @@ async def test_rules_follow_a_rename(hass: HomeAssistant) -> None:
     data.retention[old] = "3"
     data.excluded.append(old)
     data.stats_off.append(old)
+    data.stats_forever = [old]
     data.dismissed[old] = "tier"
     data.auto_applied.append(old)
     data.rate_baselines[old] = [120.0, 7.0, 0.0]
@@ -56,6 +57,7 @@ async def test_rules_follow_a_rename(hass: HomeAssistant) -> None:
     assert data.retention == {new: "3"}
     assert data.excluded == [new]
     assert data.stats_off == [new]
+    assert data.stats_forever == [new]
     assert data.dismissed == {new: "tier"}
     assert data.auto_applied == [new]
     assert new in data.rate_baselines and old not in data.rate_baselines
