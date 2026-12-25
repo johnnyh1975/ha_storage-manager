@@ -170,14 +170,14 @@ export class SmDetailSheet extends LightElement {
 
       ${this._renderTemplate(d, advice)}
 
-      <h3 id="detail-retention">${t("col_retention")}</h3>
+      <h3 id="detail-retention">${t("col_retention")} <span class="muted small">· ${row?.name || d.entity_id}</span></h3>
       ${row ? this.host._tierSelect(row, (v) => this.host._setValue([row], v)) : nothing}
       <p class="small">${this.host._isLonger(value)
         ? t("impact_longer", { tier: this.host._tierLabel(value), days: d.keep_days })
         : t(`impact_${value in LONG_DAYS ? "30" : value}`, { days: LONG_DAYS[value] ?? TIER_DAYS[value] ?? d.keep_days })}</p>
-      ${this.host._entities?.keep_longer?.unavailable
-        ? html`<p class="muted small">${t(`err_keep_longer_${this.host._entities.keep_longer.unavailable}`)}</p>`
-        : nothing}
+      ${this.host._keepLonger().unavailable
+        ? html`<p class="muted small">${t(`err_keep_longer_${this.host._keepLonger().unavailable}`)}</p>`
+        : this.host._renderHandStep(this.host._handStepFor(LONG_DAYS[value] || 0))}
       ${(row?.stat_rows || 0) > 0 && this.limits
         ? html`<label class="small stats-forever"><input type="checkbox" .checked=${live((this.limits.forever || []).includes(d.entity_id))}
               ?disabled=${!!this.host._working} @change=${(e) => this.host._setStatisticForever(d.entity_id, e.target.checked)} />

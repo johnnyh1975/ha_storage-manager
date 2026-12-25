@@ -16,6 +16,12 @@ export const RulesSection = (Base) =>
           <h1 class="page-title">${t("tab_rules")}</h1>
           <p class="muted">${t("rules_intro")}</p>
         </div>
+        ${this._keepLonger().step
+          ? html`<div class="banner"><ha-icon icon="mdi:file-edit-outline"></ha-icon>
+              <div class="txt">${this._renderHandStep(this._keepLonger().step)}</div>
+              ${this._keepLonger().step.do === "restart"
+                ? html`<button class="btn primary" @click=${this._confirmRestart}>${t("restart")}</button>` : nothing}</div>`
+          : nothing}
         ${this._renderLadder(ent)}
         ${!ent
           ? html`<div class="card"><div class="center"><span class="spinner"></span></div></div>`
@@ -179,16 +185,34 @@ export const RulesSection = (Base) =>
     /** One entity by name: its sheet opens at the retention, with the longer choices. */
     _renderPickEntity(ent) {
       const t = this.t;
-      const pick = (e) => {
-        const q = e.target.value.trim();
-        const row = ent.rows.find((r) => !r.orphan && (r.entity_id === q || r.name === q));
-        if (!row) return;
-        e.target.value = "";
+      const rows = ent.rows.filter((r) => !r.orphan);
+      const open = (input, row) => {
+        input.value = "";
+        this._pickNote = undefined;
         this._openDetail(row.entity_id, { at: "retention" });
       };
+      const exact = (q) => rows.find((r) => r.entity_id === q || r.name === q);
+      // Enter, or the field is left: a part of the name is enough when only one entity has it
+      const change = (e) => {
+        const q = e.target.value.trim();
+        if (!q) return;
+        const lower = q.toLowerCase();
+        const found = rows.filter((r) => r.entity_id.toLowerCase().includes(lower) || (r.name || "").toLowerCase().includes(lower));
+        const row = exact(q) || (found.length === 1 ? found[0] : null);
+        if (row) open(e.target, row);
+        else this._pickNote = found.length ? t("exc_pick_many", { n: number(found.length, this.lang) }) : t("why_unknown");
+      };
+      // typing never opens anything: only a name picked from the list does
+      const input = (e) => {
+        this._pickNote = undefined;
+        if (e.inputType && e.inputType !== "insertReplacementText") return;
+        const row = exact(e.target.value.trim());
+        if (row) open(e.target, row);
+      };
       return html`<div class="new-rule"><label class="why-pick"><span class="muted small">${t("exc_pick")}</span>
-        <input type="search" list="pick-names" placeholder=${t("why_placeholder")} @change=${pick} @input=${(e) => { if (e.inputType !== "insertText") pick(e); }} /></label>
-        <datalist id="pick-names">${ent.rows.filter((r) => !r.orphan).map((r) => html`<option value=${r.entity_id}>${r.name}</option>`)}</datalist></div>`;
+        <input type="search" list="pick-names" placeholder=${t("why_placeholder")} @change=${change} @input=${input} /></label>
+        <datalist id="pick-names">${rows.map((r) => html`<option value=${r.entity_id}>${r.name}</option>`)}</datalist>
+        <span class="small warn-text pick-note" aria-live="polite">${this._pickNote || nothing}</span></div>`;
     }
 
     /** A new rule for a device or an integration, picked by name. */

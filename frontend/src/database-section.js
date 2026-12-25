@@ -1608,7 +1608,7 @@ export const DatabaseSection = (Base) =>
       // named per row: a screen reader hears whose retention it is
       const name = row ? row.name || row.entity_id : "";
       const long = Object.keys(LONG_DAYS);
-      const why = this._entities?.keep_longer?.unavailable;
+      const why = this._keepLonger().unavailable;
       const option = (tier) => {
         const locked = this._tierLocked(row, tier);
         const label = tier === "default" && row?.group ? this._groupLabel(row.group) : this._tierLabel(tier);
@@ -1623,6 +1623,34 @@ export const DatabaseSection = (Base) =>
         <optgroup label=${t("tier_longer")}>${long.filter((k) => this._isLonger(k)).map(option)}</optgroup>
         <optgroup label=${t("tier_shorter")}>${[...long.filter((k) => !this._isLonger(k)).reverse(), ...TIER_ORDER.slice(1)].map(option)}</optgroup>
       </select>`;
+    }
+
+    /** Whether longer is possible and in force, and what is left to do by hand (keep_longer.py). */
+    _keepLonger() {
+      return this._entities?.keep_longer || this._overview?.data?.recorder?.keep_longer || {};
+    }
+
+    /** The step in configuration.yaml that keeping something this many days would need. */
+    _handStepFor(days) {
+      const k = this._keepLonger();
+      if (!k.by_hand || k.unavailable || !this._isLonger(String(days))) return null;
+      const set = Math.max(days, k.longest || 0);
+      const step = { now: k.line, standard: this._entities?.keep_days ?? this._overview?.data?.database?.keep_days };
+      if ((k.line ?? 0) < set) return { ...step, do: k.line == null ? "add" : "change", set };
+      return k.recorder < set ? { ...step, do: "restart", set: k.line } : null;
+    }
+
+    /** What to write into configuration.yaml, ready to copy. The number is only made larger. */
+    _renderHandStep(step) {
+      if (!step) return nothing;
+      const t = this.t;
+      if (step.do === "restart" || step.do === "lower") return html`<p class="hand-step">${t(`hand_${step.do}`, step)}</p>`;
+      return html`<div class="hand-step">
+        <p><b>${t("hand_title")}</b></p>
+        <p>${t(`hand_${step.do}`, step)}</p>
+        <pre>${`recorder:\n  purge_keep_days: ${step.set}`}</pre>
+        <p class="small">${t("hand_rest", step)}</p>
+      </div>`;
     }
 
     /** Whether a tier keeps an entity longer than everything else. */

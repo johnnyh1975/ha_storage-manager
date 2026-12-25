@@ -1017,6 +1017,9 @@ export const styles = css`
   .include-row .num { text-align: right; }
   @media (max-width: 600px) { .include-row { grid-template-columns: minmax(0, 1fr) 7.5em; } .include-row code { grid-column: 1 / -1; grid-row: 2; } }
   .include-notes li { margin: 3px 0; }
+  .hand-step p { margin: 0 0 8px; }
+  .hand-step p:last-child { margin-bottom: 0; }
+  .hand-step pre { overflow: auto; background: var(--secondary-background-color, #f5f5f5); padding: 8px; border-radius: 6px; font-size: 13px; margin: 0 0 8px; user-select: all; }
   .include-yaml pre { max-height: 240px; overflow: auto; background: var(--secondary-background-color, #f5f5f5); padding: 8px; border-radius: 6px; font-size: 12px; }
   .tpl-direct { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--divider-color, #e0e0e0); }
   .tpl-out pre {

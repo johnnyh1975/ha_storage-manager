@@ -50,11 +50,14 @@ export const BackupPlan = (Base) =>
       };
     }
 
-    /** Whether the thinning deletes the only copies of the daily backups there are. */
+    /** Whether the thinning deletes copies of a daily backup that no other place keeps for good. */
     _thinsDaily() {
       const { rotation_enabled: on, thinning_paused: paused } = this._overview?.data?.backups || {};
-      const here = this._retention.used.every((id) => LOCAL.has(id));
-      return !!on && !paused && here && this._overview.options.require_offsite === false;
+      if (!on || paused) return false;
+      const s = this._retention;
+      const all = s.used.filter((id) => { const r = s.own[id] || s.retention; return !r?.copies && !r?.days; });
+      // without a copy elsewhere the thinning only deletes when the user allowed it
+      return all.every((id) => LOCAL.has(id)) && (this._overview.options.require_offsite === false || s.used.some((id) => !LOCAL.has(id)));
     }
 
     /** One line per kind of backup: how far back, and how close together. */
@@ -171,14 +174,17 @@ export const BackupPlan = (Base) =>
       });
     }
 
-    /** Home Assistant deletes here before a week is over: weekly and monthly copies never come. */
+    /** Home Assistant deletes here before a week or a month is over: those copies never come. */
     _thinTooShort(o) {
       const s = this._retention;
-      if (this._dailyState() !== "on" || !(o.keep_weekly || o.keep_monthly)) return null;
+      if (this._dailyState() !== "on") return null;
       const id = s.used.find((a) => LOCAL.has(a));
       const rule = id && (s.own[id] || s.retention);
-      const kept = rule?.copies || rule?.days;
-      return kept && kept <= 7 ? this.t("plan_thin_short", { rule: this._retentionText(rule) }) : null;
+      // a number of backups only says how far back it goes when there is one every day
+      const kept = rule?.days || (s.recurrence === "daily" ? rule?.copies : null);
+      if (!kept) return null;
+      const key = kept <= 7 && o.keep_weekly ? "plan_thin_short" : kept <= 31 && o.keep_monthly ? "plan_thin_short_month" : null;
+      return key && this.t(key, { rule: this._retentionText(rule) });
     }
 
     _placeName(id) {

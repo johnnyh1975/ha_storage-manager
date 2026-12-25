@@ -43,7 +43,8 @@ class RecorderSettings:
         ]
         # own exclusions and those of "don't record" rules per device or integration
         excluded = sorted({*data.excluded, *data.rule_excluded})
-        settings = dict(data.settings)
+        # what the user's own YAML sets is theirs: twice the same key breaks the configuration
+        settings = {k: v for k, v in data.settings.items() if k not in self._c.locked_settings}
         if longest := self._c.keep_longer.recorder_setting():
             # entities kept longer: Home Assistant's purge must not take their history
             settings["purge_keep_days"] = max(longest, int(settings.get("purge_keep_days") or 0))
@@ -73,7 +74,8 @@ class RecorderSettings:
             "filters": {k: data.filters.get(k, []) for k in recorder_config.FILTER_KEYS},
             "exclusion_orphans": self.exclusion_orphans(),
             "settings": data.settings,
-            "locked_settings": self._c.locked_settings,
+            "locked_settings": self._c.keep_longer.locked_settings(),
+            "keep_longer": self._c.keep_longer.status(),
             "effective_settings": {
                 "purge_keep_days": self._c.standard_days(),
                 "commit_interval": instance.commit_interval,
@@ -131,7 +133,15 @@ class RecorderSettings:
                 for key, values in filters.items()
             }
         if settings is not None:
+            settings = self._c.keep_longer.take_standard(settings)
             before = data.settings.get("purge_keep_days")
+            if (
+                before
+                and "purge_keep_days" not in settings
+                and "purge_keep_days" not in self._c.locked_settings
+            ):
+                # a form opened before the number was stored here: not cleared (that is None)
+                settings = {**settings, "purge_keep_days": before}
             try:
                 data.settings = recorder_config.validate_settings(
                     settings, set(self._c.locked_settings)

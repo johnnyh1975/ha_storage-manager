@@ -208,8 +208,8 @@ class EntityList:
     async def async_entity_rows(self) -> dict[str, Any]:
         """All entities with recording info and advice, sorted by size."""
         hass = self._c.hass
-        if self._c.keep_longer.unavailable() == "yaml":
-            await self._c.async_refresh_locked()  # the line may be gone since
+        if self._c.keep_longer.by_hand:
+            await self._c.async_refresh_locked()  # the line may have changed since
         ent_reg = er.async_get(hass)
         dev_reg = dr.async_get(hass)
         area_reg = ar.async_get(hass)

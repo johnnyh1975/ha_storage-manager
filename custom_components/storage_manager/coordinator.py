@@ -230,6 +230,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 data.filters = recorder_config.block_filters(written)
             if "settings" in data.unreadable:
                 data.settings = recorder_config.block_settings(written)
+            kept = recorder_config.block_settings(written).get("purge_keep_days")
+            if "retention" in data.unreadable and kept:
+                # who is kept longer is not known: the raised number stays for everyone
+                data.settings["purge_keep_days"] = kept
             data.unreadable = []
             self.store.schedule_save()
         data.excluded_written = recorder_config.block_entities(data.package_written)
@@ -249,7 +253,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self.async_refresh()
             return
         self.database_ready = True
-        self.keep_longer.forget_if_unused()
+        self.keep_longer.settle()
         await self.async_schema()
         # directly, not through the debouncer: in its cool-down the refresh
         # (and the analysis it starts) would come seconds later, unawaited
@@ -853,9 +857,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_refresh_locked(self) -> None:
         """Read again which recorder settings the user's own YAML sets.
 
-        A line removed there frees the setting before the restart: its value
-        can be taken over here without a night on the recorder's default.
+        A line removed there frees the setting before the restart: entities kept
+        longer then need the number in the package file, or the recorder would
+        come back with its default.
         """
+        before, standard = "purge_keep_days" in self.locked_settings, self.standard_days()
         try:
             self.locked_settings = await self.hass.async_add_executor_job(
                 partial(
@@ -864,6 +870,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         except Exception:  # noqa: BLE001 - being edited: what was read before holds
             _LOGGER.debug("configuration.yaml not readable now", exc_info=True)
+            return
+        if before and "purge_keep_days" not in self.locked_settings:
+            self.keep_longer.take_over(standard)
+            await self.async_sync_package()
 
     def standard_days(self) -> int:
         """Days of history kept by what has no setting of its own (keep_longer.py)."""

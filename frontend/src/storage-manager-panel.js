@@ -160,6 +160,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     _measure: { state: true },
     _onlyAdvice: { state: true },
     _settingsDraft: { state: true },
+    _pickNote: { state: true },
     _toast: { state: true },
     _working: { state: true },
     _error: { state: true },
@@ -535,7 +536,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     // rows come back with their old times: what the recorder keeps no longer goes again tonight
     const purge = this._overview?.data?.recorder?.effective_settings;
     // kept longer again: the recorder only knows after a restart
-    const longer = !this._entities?.keep_longer?.raised && this._bringsLonger(p.retention);
+    const longer = this._restartAfterUndo(p.retention);
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
     this._dialog = {
       title: t("undo_title"),
@@ -546,7 +547,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         ${p.enable.length ? html`<p>${t("undo_enable", { n: p.enable.length })}</p>` : nothing}
         ${p.statistics_on.length ? html`<p>${t("undo_statistics_on", { n: p.statistics_on.length })}</p>` : nothing}
         ${Object.keys(p.retention || {}).length ? html`<p>${t("undo_retention", { n: Object.keys(p.retention).length })}</p>` : nothing}
-        ${longer ? html`<p><b>${t("undo_restart")}</b></p>` : nothing}
+        ${longer}
         ${(p.include || []).length ? html`<p>${t("undo_include", { n: p.include.length })}</p>` : nothing}
         ${p.statistics_limits ? html`<p>${t("undo_statistics_limits")}</p>` : nothing}
         ${p.kept_shorter ? html`<p>${t("undo_kept_shorter", { n: number(p.kept_shorter, this.lang) })}</p>` : nothing}
@@ -569,9 +570,15 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     };
   }
 
-  /** Whether an Undo sets an entity back to a longer tier: {entity: tier} or {entity: [old, new]}. */
-  _bringsLonger(retention) {
-    return Object.values(retention || {}).some((v) => this._isLonger([v].flat()[0]));
+  /**
+   * What an Undo needs that sets an entity back to a longer tier than the recorder
+   * runs with now; retention: {entity: tier} or {entity: [old, new]}.
+   */
+  _restartAfterUndo(retention) {
+    const days = Math.max(0, ...Object.values(retention || {}).map((v) => LONG_DAYS[[v].flat()[0]] || 0));
+    const { recorder = 0 } = this._keepLonger();
+    if (days <= recorder || !this._isLonger(String(days))) return nothing;
+    return html`${this._renderHandStep(this._handStepFor(days))}<p><b>${this.t("undo_restart")}</b></p>`;
   }
 
   async _runUndo(undoId) {
@@ -582,13 +589,13 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       const added = Object.values(res.added || {}).reduce((a, b) => a + b, 0);
       const skipped = Object.values(res.skipped || {}).reduce((a, b) => a + b, 0);
       const recreated = res.recreated || [];
-      const restart = this._bringsLonger(res.retention) && !this._entities?.keep_longer?.raised;
-      if (skipped || recreated.length || restart) {
+      const restart = this._restartAfterUndo(res.retention);
+      if (skipped || recreated.length || restart !== nothing) {
         // not everything came back: say what and why, in a message that stays
         this._dialog = {
           title: t(skipped || recreated.length ? "undo_partial_title" : "undo_title"),
           body: html`<p>${t("undo_success", { n: number(added, this.lang) })}</p>
-            ${restart ? html`<p><b>${t("undo_restart")}</b></p>` : nothing}
+            ${restart}
             ${skipped ? html`<p>${t("undo_skipped", { n: number(skipped, this.lang) })}</p>` : nothing}
             ${recreated.length
               ? html`<p>${t("undo_recreated")}</p><ul>${recreated.slice(0, 20).map((s) => html`<li><code>${s}</code></li>`)}</ul>`
@@ -1249,7 +1256,8 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
           : nothing}
         ${longer.length
           ? html`<p>${t("apply_longer", { n: number(longer.length, this.lang), days: this._entities?.keep_days })}
-              ${more >= 1024 * 1024 ? t("apply_longer_size", { bytes: bytes(more, this.lang) }) : nothing}</p>`
+              ${more >= 1024 * 1024 ? t("apply_longer_size", { bytes: bytes(more, this.lang) }) : nothing}</p>
+              ${this._renderHandStep(this._handStepFor(Math.max(...longer.map((c) => LONG_DAYS[c.after]))))}`
           : nothing}
         ${preview.entities
           ? html`<p><b>${t("apply_deletes", { n: preview.entities, bytes: bytes(preview.bytes, this.lang) })}</b></p>
@@ -1395,6 +1403,9 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       ${rec.restart_required
         ? html`<span class="status warn">${t("status_restart", { n: changeCount(rec.pending_restart) })}
             <button class="btn" @click=${this._confirmRestart}>${t("restart")}</button></span>`
+        : nothing}
+      ${["add", "change", "restart"].includes(this._keepLonger().step?.do)
+        ? html`<button class="status warn" @click=${() => this._setTab("rules")}>${t("status_hand")}</button>`
         : nothing}
       <span class="spacer"></span>
       <button class="status muted activity-link" aria-current=${this._tab === "activity" ? "page" : "false"}

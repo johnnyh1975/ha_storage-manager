@@ -1,17 +1,24 @@
 """Keep single entities longer than the standard.
 
 Home Assistant knows one retention for everything (``purge_keep_days``). An
-entity with a longer tier (``LONG_TIERS``) raises that number, through the
-package file, to the longest one chosen. Everything else keeps the standard:
-the daily run deletes what Home Assistant's purge would have deleted, states,
-events and 5-minute statistics older than the standard.
+entity with a longer tier (``LONG_TIERS``) needs that number at least as high
+as the longest one chosen. Everything else keeps the standard: the daily run
+deletes what Home Assistant's purge would have deleted, states, events and
+5-minute statistics older than the standard.
+
+Who raises the number:
+
+- Storage Manager, in its package file, when it can.
+- The user, when ``configuration.yaml`` sets the number already or there is no
+  packages folder: the panel names the number to write (``standard_asked``).
+  Until it is there, nothing changes at all. The line is only ever made
+  larger, never deleted: without it the recorder would fall back to 10 days.
 
 Nothing is deleted when a longer tier is set; it only takes effect with the
-restart that raises the number. When Storage Manager stops running, the
-database grows at most up to the longest tier, because Home Assistant's own
-purge stays on. The standard is only enforced here while the raised number is
-provably ours (it is in the package file the recorder started with): a number
-from the user's own YAML is always the standard itself.
+restart. When Storage Manager stops running, the database grows at most up to
+the longest tier, because Home Assistant's own purge stays on. The standard is
+only enforced here while the recorder runs with a number Storage Manager wrote
+or asked for. Any other number is the user's own, and then the standard itself.
 """
 
 from __future__ import annotations
@@ -21,9 +28,10 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import valid_entity_id
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.recorder import get_instance
 
-from . import database, safety
+from . import database, recorder_config, safety
 from .const import HA_DEFAULT_KEEP_DAYS, LONG_TIERS
 
 if TYPE_CHECKING:
@@ -46,16 +54,32 @@ class KeepLonger:
     def _recorder_days(self) -> int:
         return int(get_instance(self._c.hass).keep_days)
 
+    @property
+    def _locked(self) -> int | None:
+        """The number the user's own YAML sets."""
+        try:
+            return int(self._c.locked_settings[KEEP_DAYS])
+        except KeyError, TypeError, ValueError:
+            return None
+
+    def _longest(self) -> int:
+        """The longest tier chosen (0: none)."""
+        return max((LONG_TIERS.get(t, 0) for t in self._c.store.data.retention.values()), default=0)
+
+    @property
+    def by_hand(self) -> bool:
+        """The number is the user's to write: it is in their YAML, or there is no package file."""
+        return KEEP_DAYS in self._c.locked_settings or not self._c.packages.available
+
     def raised(self) -> bool:
-        """Whether the recorder runs with a number Storage Manager raised."""
-        standard = self._c.store.data.standard_days
+        """Whether the recorder runs with a number Storage Manager wrote or asked for."""
+        data = self._c.store.data
         days = self._recorder_days()
-        return (
-            standard is not None
-            and days > standard
-            and KEEP_DAYS not in self._c.locked_settings
-            and self._c.package_at_start.get(KEEP_DAYS) == days
-        )
+        if data.standard_days is None or days <= data.standard_days:
+            return False
+        if KEEP_DAYS in self._c.locked_settings:
+            return self._locked == days and days in data.standard_asked
+        return bool(self._c.package_at_start.get(KEEP_DAYS) == days)
 
     def enforced(self) -> bool:
         """Whether the rest is cut to the standard here: not while the user keeps everything."""
@@ -76,41 +100,100 @@ class KeepLonger:
         }
 
     def recorder_setting(self) -> int | None:
-        """The ``purge_keep_days`` the package needs; None: nothing to raise."""
-        if KEEP_DAYS in self._c.locked_settings:
-            return None
-        longest = max(self.days().values(), default=0)
-        return longest or None
+        """The ``purge_keep_days`` the package needs; None: nothing to raise there."""
+        return None if self.by_hand else self._longest() or None
 
     def unavailable(self) -> str | None:
         """Why a longer tier cannot be set: the reason's key, None when it can."""
-        if KEEP_DAYS in self._c.locked_settings:
-            return "yaml"
-        if not get_instance(self._c.hass).auto_purge:
-            return "purge_off"
-        if not self._c.packages.available:
-            return "packages"
-        return None
+        return None if get_instance(self._c.hass).auto_purge else "purge_off"
+
+    def _step(self) -> dict[str, Any] | None:
+        """What the user has to write into configuration.yaml, if anything."""
+        data = self._c.store.data
+        if not self.by_hand or data.standard_days is None or self.unavailable():
+            return None
+        now, longest = self._locked, self._longest()
+        step = {"now": now, "standard": data.standard_days}
+        if longest > data.standard_days:
+            if now is None or now < longest:
+                return {**step, "do": "add" if now is None else "change", "set": longest}
+            return {**step, "do": "restart", "set": now} if self._recorder_days() < now else None
+        # nobody is kept longer any more: the number may go back
+        return {**step, "do": "lower", "set": data.standard_days} if self.raised() else None
 
     def status(self) -> dict[str, Any]:
-        """For the panel: why longer is not possible, and whether it is in force."""
-        return {"unavailable": self.unavailable(), "raised": self.raised()}
+        """For the panel: whether longer is possible, in force, and what is left to do by hand."""
+        return {
+            "unavailable": self.unavailable(),
+            "raised": self.raised(),
+            # what the recorder runs with now
+            "recorder": self._recorder_days(),
+            "by_hand": self.by_hand,
+            "line": self._locked,
+            "longest": self._longest(),
+            "step": self._step(),
+        }
 
     def note(self) -> None:
-        """A tier was stored: remember the standard before the first longer one raises it."""
+        """Longer tiers are stored: remember what the standard is, and the number they need."""
         data = self._c.store.data
-        if data.standard_days is None and any(t in LONG_TIERS for t in data.retention.values()):
-            # a global retention chosen here that waits for its restart counts already
-            chosen = data.settings.get(KEEP_DAYS)
+        longest = self._longest()
+        if not longest:
+            return
+        line = self._locked
+        asked_for = line in data.standard_asked and data.standard_days is not None
+        if not self.raised() and not asked_for:  # asked for: written, only the restart is missing
+            # whatever was remembered before: the standard is what applies now, or a
+            # number of the user's own that still waits for its restart
+            chosen = line or data.settings.get(KEEP_DAYS)
             data.standard_days = int(chosen) if chosen else self._recorder_days()
-            if (
-                not chosen
-                and data.standard_days != HA_DEFAULT_KEEP_DAYS
-                and KEEP_DAYS not in self._c.locked_settings
-            ):
-                # taken over from a line the user removed for this: from now on it is
-                # set here, or the recorder would fall back to its default one day
-                data.settings[KEEP_DAYS] = data.standard_days
+            data.standard_asked = []
+        if not self.by_hand:
+            self._keep_in_settings()
+        elif data.standard_days is not None and longest > data.standard_days:
+            data.standard_asked = sorted({*data.standard_asked, longest})
+        self._c.store.schedule_save()
+
+    def _keep_in_settings(self) -> None:
+        """Have the package file carry the standard: without it the recorder falls to its default."""
+        data = self._c.store.data
+        if data.standard_days not in (None, HA_DEFAULT_KEEP_DAYS):
+            data.settings.setdefault(KEEP_DAYS, data.standard_days)
+
+    def take_over(self, standard: int) -> None:
+        """The user's line is gone from their YAML: with longer tiers its standard goes on here."""
+        data = self._c.store.data
+        if self._longest():
+            data.standard_days = standard
+            data.standard_asked = []
+            data.settings[KEEP_DAYS] = standard
+            self._c.store.schedule_save()
+
+    def locked_settings(self) -> dict[str, Any]:
+        """What the panel shows as locked: a number raised by hand is not the standard."""
+        raised = self.raised()
+        return {
+            key: value
+            for key, value in self._c.locked_settings.items()
+            if key != KEEP_DAYS or not raised
+        }
+
+    def take_standard(self, settings: dict[str, Any]) -> dict[str, Any]:
+        """Take the standard out of new settings while the user's line carries the longest time."""
+        if KEEP_DAYS not in settings or KEEP_DAYS in self.locked_settings():
+            return settings
+        if KEEP_DAYS not in self._c.locked_settings:
+            return settings
+        rest = {key: value for key, value in settings.items() if key != KEEP_DAYS}
+        try:
+            chosen = recorder_config.validate_settings({KEEP_DAYS: settings[KEEP_DAYS]}, set())
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        days = chosen.get(KEEP_DAYS) or HA_DEFAULT_KEEP_DAYS
+        if days >= self._recorder_days():
+            raise HomeAssistantError("keep_longer_yaml")
+        self.set_standard(days)
+        return rest
 
     def set_standard(self, days: int | None) -> None:
         """The user changed the global retention: that is the standard from now on."""
@@ -118,16 +201,20 @@ class KeepLonger:
         if data.standard_days is not None:
             data.standard_days = days or HA_DEFAULT_KEEP_DAYS
 
-    def forget_if_unused(self) -> None:
-        """At a start: without longer tiers and without a raised number nothing is remembered."""
+    def settle(self) -> None:
+        """At a start: what is remembered follows the number the recorder runs with now."""
         data = self._c.store.data
-        if (
-            data.standard_days is not None
-            and not self.raised()
-            and not any(t in LONG_TIERS for t in data.retention.values())
-        ):
+        if data.standard_days is None or self.raised():
+            return
+        if not self._longest():
             data.standard_days = None
+            data.standard_asked = []
             self._c.store.schedule_save()
+        elif KEEP_DAYS not in self._c.locked_settings:
+            # a line the user removed since the last start: the standard goes on here
+            self._keep_in_settings()
+        elif self._recorder_days() != data.standard_days:
+            self.note()  # another number of the user's own: that is the standard now
 
     async def async_run(self) -> int:
         """Delete what the standard no longer keeps; the entities it went through."""
