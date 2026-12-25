@@ -177,7 +177,7 @@ export class SmDetailSheet extends LightElement {
             <button class="btn primary" ?disabled=${!!this.host._working} @click=${() => this.host._applyDraft()}>${t("apply")}</button></div>`
         : nothing}
       <p class="small">${this.host._isLonger(value)
-        ? t("impact_longer", { tier: this.host._tierLabel(value), days: d.keep_days })
+        ? `${t("impact_longer", { tier: this.host._tierLabel(value), days: d.keep_days })}${(row?.stat_rows || 0) > 0 && this.limits && !this.limits.active ? ` ${t("impact_longer_stats")}` : ""}`
         : t(`impact_${value in LONG_DAYS ? "30" : value}`, { days: LONG_DAYS[value] ?? TIER_DAYS[value] ?? d.keep_days })}</p>
       ${this.host._keepLonger().unavailable
         ? html`<p class="muted small">${t(`err_keep_longer_${this.host._keepLonger().unavailable}`)}</p>`

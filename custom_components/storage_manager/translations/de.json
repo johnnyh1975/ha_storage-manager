@@ -230,6 +230,10 @@
     "rule_notice": {
       "title": "Eine Regel kürzt bald Verlauf, den sie bisher nicht erreicht hat",
       "description": "Regeln für ein Gerät oder eine Integration erreichen jetzt Entitäten, deren älteren Verlauf sie bisher nicht gekürzt haben (Entitäten: {count}): {entities}\n\nDas passiert, wenn eine Entität zu einem Gerät mit Regel umzieht oder ein Dashboard oder Helfer sie nicht mehr länger liest. Damit nichts unbemerkt verschwindet, warten diese Regeln mindestens einen Tag, bevor sie kürzen. Soll der Verlauf einer Entität bleiben, öffne Storage Manager → Regeln, such sie unter *Warum gilt diese Frist?*, wähl darunter *Standard (…), auch gegen Regeln* und tippe auf *Anwenden*. Sonst ist nichts zu tun: Der Hinweis verschwindet, sobald die Regeln gelaufen sind."
+    },
+    "statistics_wait": {
+      "title": "Alte Langzeitstatistik wartet auf dein Ja",
+      "description": "Betroffen: {count} ({statistics}). Sie haben Einträge, die viel älter sind als deine Altersgrenze, zum Beispiel weil sie importiert wurden, von einem Vorgänger stammen oder nicht mehr im Energie-Dashboard stehen. Storage Manager löscht sie nicht von selbst.\n\nZum Behalten: Storage Manager → Regeln → Langzeitstatistik aufbewahren, dort steht jede mit „Immer behalten“. Oder verlängere die Grenze, oder nimm die Entität wieder ins Energie-Dashboard auf. Zum Löschen: an derselben Stelle „Speichern und jetzt anwenden“, mit Vorschau und Rückgängig."
     }
   },
   "exceptions": {
@@ -337,6 +341,9 @@
     },
     "backup_supervisor": {
       "message": "Der Supervisor antwortet nicht, darum lassen sich die Apps gerade nicht sichern. Es wurde kein Backup erstellt."
+    },
+    "backup_no_key": {
+      "message": "Kein Backup erstellt: Die Backup-Einrichtung von Home Assistant ist nicht abgeschlossen, es gibt also keinen Schlüssel. Es läge unverschlüsselt an {detail}, mit allen Passwörtern der Konfiguration. Schließe sie unter Einstellungen → System → Backups ab, oder nenne nur Orte auf diesem Gerät."
     },
     "backup_no_series": {
       "message": "Gib den Backups bei series einen Namen, damit keep nur diese zählt und löscht."

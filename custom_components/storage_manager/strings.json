@@ -230,6 +230,10 @@
     "rule_notice": {
       "title": "A rule will shorten history it has not reached before",
       "description": "Rules for a device or an integration now reach entities whose older history they have not shortened before (entities: {count}): {entities}\n\nThis happens when an entity moves to a device with a rule, or when a dashboard or helper no longer reads it for longer. So that nothing goes without notice, these rules wait at least a day before they shorten it. To keep an entity's history, open Storage Manager → Rules, look it up under *Why does this retention apply?*, choose *Standard (…), even against rules* below it and press *Apply*. Otherwise there is nothing to do: the notice goes away once the rules have run."
+    },
+    "statistics_wait": {
+      "title": "Old long-term statistics wait for your yes",
+      "description": "Affected: {count} ({statistics}). They have rows much older than your age limit, for example because they were imported, come from a predecessor or are no longer in the Energy dashboard. Storage Manager does not delete them by itself.\n\nTo keep them: Storage Manager → Rules → Keep long-term statistics lists each one with *Keep forever*. Or make the limit longer, or put the entity back into the Energy dashboard. To delete them: *Save and apply now* in the same place, with a preview and Undo."
     }
   },
   "exceptions": {
@@ -337,6 +341,9 @@
     },
     "backup_supervisor": {
       "message": "The Supervisor does not answer, so the apps cannot be backed up right now. No backup was made."
+    },
+    "backup_no_key": {
+      "message": "No backup was made: Home Assistant's backup setup is not finished, so there is no key. It would lie unencrypted at {detail}, with every password in the configuration. Finish it under Settings → System → Backups, or name only locations on this device."
     },
     "backup_no_series": {
       "message": "Give the backups a name in series, so that keep counts and deletes only those."

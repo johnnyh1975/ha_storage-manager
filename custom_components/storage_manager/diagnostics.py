@@ -23,6 +23,31 @@ TO_REDACT = {
 }
 
 
+def _numbers(data: dict[str, Any] | None) -> dict[str, Any]:
+    """The coordinator's data; how many small backups, not where."""
+    backups = (data or {}).get("backups") or {}
+    small = sorted((backups.get("small") or {}).values())
+    return {**(data or {}), "backups": {**backups, "small": small}}
+
+
+def _entry(item: dict[str, Any]) -> dict[str, Any]:
+    """One entry of the activity without the names of backups and their places."""
+    details = dict(item.get("details") or {})
+    if "backups" in (details.get("targets") or []):
+        details["errors"] = len(details.get("errors") or [])
+        if "failed" in details:
+            details["failed"] = True  # the text may name a backup or its place
+        deleted = dict(details.get("deleted") or {})
+        for key in ("backups", "backups_skipped"):
+            if key in deleted:
+                deleted[key] = len(deleted[key])
+        details["deleted"] = deleted
+    # the name of a series is the user's as well
+    if "series" in details:
+        details["series"] = bool(details["series"])
+    return {**item, "details": details}
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: StorageConfigEntry
 ) -> dict[str, Any]:
@@ -37,7 +62,7 @@ async def async_get_config_entry_diagnostics(
     )[:25]
     found = {
         "options": coordinator.options,
-        "data": coordinator.data,
+        "data": _numbers(coordinator.data),
         "recorder": coordinator.recorder_status(),
         "retention": coordinator.store.data.retention,
         "group_rules": coordinator.store.data.group_rules,
@@ -62,7 +87,7 @@ async def async_get_config_entry_diagnostics(
             "top_entities": dict(top),
             "events": analysis.get("events"),
         },
-        "history": coordinator.store.data.history[-10:],
+        "history": [_entry(item) for item in coordinator.store.data.history[-10:]],
         "samples": len(coordinator.store.data.samples),
     }
     return async_redact_data(found, TO_REDACT)

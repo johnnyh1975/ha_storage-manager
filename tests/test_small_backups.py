@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -315,7 +316,7 @@ async def test_a_damaged_database_holds_those_with_it(
     corrupt = {"result": "corrupt", "details": []}
     with (
         patch.object(safety, "integrity_check", return_value=corrupt),
-        patch.object(database, "sqlite_path", return_value="/x.db"),
+        patch.object(database, "sqlite_path", return_value=Path("/x.db")),
     ):
         assert await c.small_backups.async_tick(NOW)
     assert manager.deleted == [("without", [HERE])]
@@ -922,7 +923,7 @@ async def test_the_action_keeps_the_healthy_one(hass: HomeAssistant, manager: _M
     corrupt = {"result": "corrupt", "details": []}
     with (
         patch.object(safety, "integrity_check", return_value=corrupt),
-        patch.object(database, "sqlite_path", return_value="/x.db"),
+        patch.object(database, "sqlite_path", return_value=Path("/x.db")),
     ):
         answer = await _call(hass, series="daily", keep=1)
     assert answer["deleted"] == ["without"]
@@ -1017,7 +1018,7 @@ async def test_damaged_stays_damaged_until_a_check_says_otherwise(
     c = await _setup(hass, manager, keep=1)
     manager.add("healthy", 4, database_included=True)
     c.store.data.integrity = {"result": "corrupt", "details": ["x"], "at": 1.0}
-    with patch.object(database, "sqlite_path", return_value="/x.db"):
+    with patch.object(database, "sqlite_path", return_value=Path("/x.db")):
         with patch.object(
             safety, "integrity_check", return_value={"result": second, "details": []}
         ):
@@ -1034,7 +1035,7 @@ async def test_a_check_that_fails_lets_nothing_go(hass: HomeAssistant, manager: 
     """The file cannot be read: older copies of it stay; out of time alone is no sign of damage."""
     c = await _setup(hass, manager, keep=1)
     manager.add("old", 4, database_included=True)
-    with patch.object(database, "sqlite_path", return_value="/x.db"):
+    with patch.object(database, "sqlite_path", return_value=Path("/x.db")):
         with patch.object(
             safety, "integrity_check", return_value={"result": "error", "details": []}
         ):
@@ -1062,3 +1063,353 @@ def test_a_removed_app_is_remembered() -> None:
     """The note in the plan is still there after a restart."""
     stored = ManagerData.from_dict({"small_backups": {"gone_addons": ["x", 5]}}).as_dict()
     assert stored["small_backups"]["gone_addons"] == ["x"]
+
+
+async def test_what_the_dialog_needs_to_say_what_goes(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """How many small ones lie at each location, and whether they are readable there."""
+    c = await _setup(hass, manager, on=False)
+    manager.add("a", 1, agents=[HERE, NAS])
+    manager.add("b", 2, agents=[NAS])
+    manager.add("holiday home", 3, agents=[NAS])
+    manager.items["holiday home"].extra_metadata["instance_id"] = "THERE"
+    manager.add("full", 4, small=False, agents=[NAS])
+    listed = await backups.async_list(hass)
+    assert listed is not None
+    assert listed["small"] == {HERE: 1, NAS: 2}
+    assert c.small_backups.status()["encrypted"] is True
+    manager.key = None
+    assert c.small_backups.status()["encrypted"] is False
+
+
+async def test_the_activity_says_what_the_thinning_did(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """The names of what went; or which location did not answer, so nothing went."""
+    entry = await setup_entry(
+        hass, {CONF_BACKUP_ROTATION: True, "keep_daily": 1, "keep_weekly": 0, "keep_monthly": 0}
+    )
+    c = entry.runtime_data
+    for day in range(3):
+        manager.add(f"full{day}", 24 * day, small=False, agents=[HERE, NAS], database_included=True)
+    with patch.object(
+        manager, "async_get_backups", AsyncMock(return_value=(manager.items, {NAS: 1}))
+    ):
+        await c.async_clean(["backups"], automatic=True)
+    assert c.store.data.history[-1]["details"]["deleted"] == {"backups_skipped": [NAS]}
+    assert manager.deleted == []
+    await c.async_clean(["backups"], automatic=True)
+    assert c.store.data.history[-1]["details"]["deleted"] == {
+        "backups": ["full1", "full2"],
+        "backups_count": 2,
+    }
+
+
+async def test_health_sees_what_is_in_the_backups(hass: HomeAssistant, manager: _Manager) -> None:
+    """From the backup manager to the checks: the configuration, the apps, the small ones."""
+    c = await _setup(hass, manager, on=False)
+    now = dt_util.utcnow()
+    age = (NOW - now).total_seconds() / 3600
+    manager.add("app only", age, small=False, agents=[HERE, NAS], database_included=True)
+    manager.items["app only"].homeassistant_included = False
+    manager.add("small", age, agents=[NAS])
+    create = SimpleNamespace(
+        agent_ids=[HERE],
+        password="KEY",  # noqa: S106 - a test value
+        include_database=True,
+        include_all_addons=False,
+        include_addons=["core_mosquitto"],
+    )
+    config = manager.config
+    config.data.create_backup = create
+    apps = {"items": [{"slug": a["slug"]} for a in INSTALLED]}
+
+    async def checks() -> dict[str, Any]:
+        c.invalidate("backups", "backup_info", "health")
+        await c.async_refresh()
+        c.data["addons"] = apps
+        found = await c.async_health()
+        return {i["key"]: i for i in found["backups"]["checks"]}
+
+    with patch.object(_Manager, "config", config):
+        found = await checks()
+        assert found["newest"]["values"] == {"partial": True}
+        assert found["apps_included"]["values"]["count"] == len(INSTALLED) - 1
+        assert c.data["backups"]["small"] == {NAS: 1}
+        # an old one with the configuration: that is the newest, however old
+        manager.add("full", age + 24 * 30, small=False, database_included=True)
+        create.include_all_addons = True
+        found = await checks()
+        assert found["newest"]["status"] == "warning"
+        assert "partial" not in found["newest"]["values"]
+        assert "apps_included" not in found
+        # the configuration without the database: said as that
+        manager.items["full"].database_included = False
+        found = await checks()
+        assert (found["newest"]["status"], found["newest"]["values"]) == ("error", {})
+
+
+async def test_nothing_readable_leaves_this_device(hass: HomeAssistant, manager: _Manager) -> None:
+    """Home Assistant's backup setup never done: no key, and it would upload as it is."""
+    manager.key = None
+    c = await _setup(hass, manager, agents=[HERE, NAS])
+    assert await c.small_backups.async_tick(NOW)
+    assert manager.created[-1]["agent_ids"] == [HERE]
+    assert (c.small_backups.status()["error"], c.small_backups.status()["detail"]) == (
+        "no_key",
+        NAS,
+    )
+    # a disk plugged into this device is no foreign place, whatever its name
+    manager.backup_agents["usb.disk"] = SimpleNamespace(name="USB")
+    manager.local_backup_agents["usb.disk"] = object()
+    c.store.data.small_backups["agents"] = ["usb.disk"]
+    await c.small_backups.async_run()
+    assert manager.created.pop()["agent_ids"] == ["usb.disk"]
+    c.store.data.small_backups["agents"] = [NAS]
+    with pytest.raises(BackupError) as err:
+        await c.small_backups.async_run()
+    assert (err.value.reason, err.value.detail) == ("no_key", NAS)
+    assert c.small_backups.status()["error"] == "no_key"
+    with pytest.raises(BackupError) as err:
+        await _call(hass, locations=[HERE, NAS])
+    assert err.value.reason == "no_key"
+    assert len(manager.created) == 1
+    await _call(hass, locations=[HERE])
+    assert manager.created[-1]["agent_ids"] == [HERE]
+
+
+async def test_one_that_is_not_found_is_not_made_again_every_hour(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """Stored perhaps, but the list does not show it: the next one at its time."""
+    c = await _setup(hass, manager, every=12)
+    manager.lose = True
+    now = dt_util.utcnow()
+    assert not await c.small_backups.async_tick(now)
+    for hours in (1, 2, 11):
+        assert not await c.small_backups.async_tick(now + timedelta(hours=hours))
+    assert len(manager.created) == 1
+    manager.lose = False
+    assert await c.small_backups.async_tick(now + timedelta(hours=12))
+    assert "tried" not in c.store.data.small_backups
+    # any other failure is tried again the next hour
+    manager.fail = RuntimeError("x")
+    later = dt_util.utcnow() + timedelta(days=2)
+    assert not await c.small_backups.async_tick(later)
+    assert not await c.small_backups.async_tick(later + timedelta(hours=1))
+    assert len(manager.created) == 4
+
+
+async def test_a_location_that_signs_out_while_thinning(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """One copy cannot go: the others do, and the new backup counts as made."""
+    c = await _setup(hass, manager, keep=1)
+    for hours in (4, 8):
+        manager.add(f"s{hours}", hours)
+    real = manager.async_delete_backup
+
+    async def delete(backup_id: str, *, agent_ids: list[str]) -> dict[str, Any]:
+        if backup_id == "s4":
+            raise KeyError("gone")
+        return await real(backup_id, agent_ids=agent_ids)
+
+    with patch.object(manager, "async_delete_backup", delete):
+        await c.small_backups.async_run()
+    assert [name for name, _ in manager.deleted] == ["s8"]
+    assert c.small_backups.status()["error"] is None
+    assert c.store.data.history[-1]["details"]["count"] == 1
+
+
+@pytest.mark.parametrize("wrong", ["database", "homeassistant", "place"])
+async def test_only_a_complete_one_counts_as_made(
+    hass: HomeAssistant, manager: _Manager, wrong: str
+) -> None:
+    """Found in the list, but without what was asked for: older ones stay."""
+    c = await _setup(hass, manager, keep=1, database=True, agents=[HERE, NAS])
+    manager.add("old", 4, agents=[HERE, NAS], database_included=True)
+    create = manager.async_create_backup
+
+    async def make(**kwargs: Any) -> None:
+        await create(**kwargs)
+        new = manager.items["new1"]
+        if wrong == "database":
+            new.database_included = False
+        elif wrong == "homeassistant":
+            new.homeassistant_included = False
+        else:
+            new.failed_agent_ids = [NAS]  # listed there, but not stored whole
+
+    with patch.object(manager, "async_create_backup", make):
+        if wrong == "place":
+            made = await c.small_backups.async_run()
+            assert (made["locations"], made["failed_locations"]) == ([HERE], [NAS])
+            assert manager.deleted == [("old", [HERE])]
+        else:
+            with pytest.raises(BackupError) as err:
+                await c.small_backups.async_run()
+            assert err.value.reason == "not_verified"
+            assert manager.deleted == []
+
+
+async def test_backups_from_before_the_damage_stay(
+    hass: HomeAssistant, manager: _Manager, tmp_path: Path
+) -> None:
+    """Home Assistant put the damaged file aside: the new one is healthy, and empty."""
+    c = await _setup(hass, manager, keep=1, database=True)
+    damaged = NOW - timedelta(hours=10)
+    copy = tmp_path / f"home-assistant_v2.db.corrupt.{damaged.isoformat()}"
+    copy.touch()
+    for hours in (2, 6, 12, 16, 40, 200, 300):
+        manager.add(f"s{hours}", hours, database_included=True)
+    healthy = {"result": "ok", "details": []}
+    with (
+        patch.object(database, "sqlite_path", return_value=tmp_path / "home-assistant_v2.db"),
+        patch.object(safety, "integrity_check", return_value=healthy),
+    ):
+        await c.small_backups.async_run()
+        # right before it, a day before it, a week before it
+        assert {"s12", "s40", "s200"} <= set(manager.items)
+        assert not {"s2", "s6", "s16", "s300"} & set(manager.items)
+        # the thinning holds them as well
+        listed = await backups.async_list(hass)
+        assert listed is not None
+        plan = backups.plan_rotation(
+            [{**b, "small": False} for b in listed["backups"]],
+            keep_daily=1,
+            keep_weekly=0,
+            keep_monthly=0,
+            require_offsite=False,
+            damaged=listed["damaged"],
+        )
+        held = {i["name"] for i in plan if i["reason"] == "before_damage"}
+        assert held == {"s12", "s40", "s200"}
+        copy.unlink()  # the user deleted the damaged copy
+        await c.small_backups.async_run()
+    assert not {"s12", "s40", "s200"} & set(manager.items)
+
+
+def _plan(kinds: dict[str, dict[str, Any]], days: range, **keep: int) -> dict[str, list[int]]:
+    """Which days stay, per kind of backup; one of each kind a day, the first kind earliest."""
+    items = []
+    for day in days:
+        for hour, (kind, values) in enumerate(kinds.items()):
+            when = NOW - timedelta(days=day) - timedelta(hours=8 - hour)
+            if day % values.get("every", 1):
+                continue
+            items.append(
+                {
+                    "backup_id": f"{kind}{day}",
+                    "name": kind,
+                    "day": day,
+                    "date": when.isoformat(),
+                    "local_agents": [HERE],
+                    "remote_agents": [],
+                    "local_size": 1,
+                    "full": True,
+                    **values,
+                }
+            )
+    plan = backups.plan_rotation(
+        items,
+        **{"keep_daily": 3, "keep_weekly": 0, "keep_monthly": 0, **keep},
+        require_offsite=False,
+    )
+    return {k: [i["day"] for i in plan if i["name"] == k and i["action"] == "keep"] for k in kinds}
+
+
+def test_a_backup_without_apps_takes_no_day_of_a_complete_one() -> None:
+    """Before every cleanup, or made by hand: later the same day, and with less in it."""
+    complete, bare = {"apps": True}, {"apps": False}
+    before = {"apps": False, "before_cleanup": True}
+    found = _plan({"complete": complete, "bare": bare, "before": before}, range(10))
+    assert found == {"complete": [0, 1, 2], "bare": [0, 1, 2], "before": [0, 1, 2]}
+    # rarely made ones do not pile up beside the complete ones: the newest, no more
+    found = _plan({"complete": complete, "before": {**before, "every": 5}}, range(20))
+    assert found == {"complete": [0, 1, 2], "before": [0]}
+    # nor do they shorten how far back the complete ones go
+    found = _plan({"complete": {**complete, "every": 5}, "before": before}, range(20))
+    assert found["complete"] == [0, 5, 10]
+    # nothing else there: they keep the schedule on their own
+    assert _plan({"before": before}, range(10)) == {"before": [0, 1, 2]}
+
+
+async def test_the_nightly_thinning_from_the_manager_to_what_is_left(
+    hass: HomeAssistant, manager: _Manager, tmp_path: Path
+) -> None:
+    """Complete ones, one before each cleanup, one bare by hand, and an old damage."""
+    options = {
+        CONF_BACKUP_ROTATION: True,
+        "keep_daily": 2,
+        "keep_weekly": 0,
+        "keep_monthly": 0,
+        "require_offsite": False,
+    }
+    c = (await setup_entry(hass, options)).runtime_data
+    full = {"small": False, "database_included": True}
+    for day in range(6):
+        manager.add(f"complete{day}", 24 * day + 9, addons=_addons("mqtt"), **full)
+        manager.add(f"bare{day}", 24 * day + 8, **full)
+        manager.add(f"cleanup{day}", 24 * day + 7, meta={DOMAIN: backups.BEFORE_CLEANUP}, **full)
+    damage = NOW - timedelta(days=30)
+    manager.add("healthy", 24 * 31, addons=_addons("mqtt"), **full)
+    manager.add("older", 24 * 60, addons=_addons("mqtt"), **full)
+    (tmp_path / f"ha.db.corrupt.{damage.isoformat()}").touch()
+    with (
+        patch.object(database, "sqlite_path", return_value=tmp_path / "ha.db"),
+        patch.object(safety, "integrity_check", return_value={"result": "ok", "details": []}),
+    ):
+        await c.async_clean(["backups"], automatic=True)
+    kept = {f"{kind}{day}" for kind in ("complete", "bare", "cleanup") for day in range(2)}
+    # "older" is the newest from a week before the damage
+    assert set(manager.items) == {*kept, "healthy", "older"}
+
+
+async def test_what_is_held_after_a_damage_is_looked_at_per_location(
+    hass: HomeAssistant, manager: _Manager, tmp_path: Path
+) -> None:
+    """The NAS has its own newest one; one without the database protects nothing."""
+    c = await _setup(hass, manager, keep=1, agents=[HERE, NAS])
+    damaged = NOW - timedelta(hours=10)
+    (tmp_path / f"ha.db.corrupt.{damaged.isoformat()}").touch()
+    (tmp_path / "ha.db.corrupt.2026-13-45T10:00:00").symlink_to(tmp_path / "nowhere")
+    manager.add("here", 11, agents=[HERE], database_included=True)
+    manager.add("nas", 13, agents=[NAS], database_included=True)
+    manager.add("configuration only", 10.5, agents=[HERE, NAS])
+    with (
+        patch.object(database, "sqlite_path", return_value=tmp_path / "ha.db"),
+        patch.object(safety, "integrity_check", return_value={"result": "ok", "details": []}),
+    ):
+        assert await backups.async_damage_times(hass) == [damaged]
+        await c.small_backups.async_run()
+    assert set(manager.items) == {"here", "nas", "new1"}
+
+
+async def test_diagnostics_hold_no_names_of_backups(hass: HomeAssistant, manager: _Manager) -> None:
+    """They are posted in issues: numbers are enough."""
+    c = (await setup_entry(hass, {CONF_BACKUP_ROTATION: True, "keep_daily": 1})).runtime_data
+    for day in range(40):
+        manager.add(f"Private {day}", 24 * day, small=False, agents=[HERE, NAS])
+    manager.add("small", 1, agents=[NAS])
+    manager.next = None
+    await c.async_clean(["backups"], automatic=True)
+    with patch.object(
+        manager, "async_get_backups", AsyncMock(return_value=(manager.items, {NAS: 1}))
+    ):
+        await c.async_clean(["backups"], automatic=True)
+    c.store.log("cleanup", 0, {"targets": ["backups"], "failed": "/backup/Private_7.tar"})
+    c.store.log_daily("backup_series", 1, 1, series="private series")
+    c.invalidate("backups")
+    await c.async_refresh()
+    found = await async_get_config_entry_diagnostics(hass, c.config_entry)
+    text = str(found)
+    assert "Private" not in text
+    assert "private series" not in text
+    assert NAS not in text
+    assert found["data"]["backups"]["small"] == [1]
+    skipped, thinned = found["history"][-3], found["history"][-4]
+    assert skipped["details"]["deleted"] == {"backups_skipped": 1}
+    assert (
+        thinned["details"]["deleted"]["backups"] == thinned["details"]["deleted"]["backups_count"]
+    )

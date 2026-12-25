@@ -422,7 +422,7 @@ class CleanupService:
                         self._c.hass, database.sqlite_path(self._c.hass), self._c.store
                     )
                 await self._clean_outside_database(
-                    targets, hog_keys, results, errors, plan, seen_at
+                    targets, hog_keys, results, errors, plan, seen_at, deleted
                 )
                 if emergency:
                     # only event types that are no longer recorded
@@ -637,7 +637,9 @@ class CleanupService:
         errors: list[str],
         plan: dict[str, Any] | None = None,
         seen_at: float | None = None,
+        deleted: dict[str, Any] | None = None,
     ) -> None:
+        deleted = {} if deleted is None else deleted
         if "backups" in targets and not self._c.options.get(CONF_BACKUP_ROTATION):
             # thinning is switched off in the options: also an action asking
             # for it directly deletes no backup
@@ -653,6 +655,7 @@ class CleanupService:
                     "backup rotation skipped, not every backup location answered: "
                     + ", ".join(fresh["agent_errors"])
                 )
+                deleted["backups_skipped"] = fresh["agent_errors"]
                 results["backups"] = 0
             else:
                 rotation = self._c.backup_plan(fresh) if fresh is not None else []
@@ -660,7 +663,11 @@ class CleanupService:
                     # only copies the preview listed; a backup that arrived since waits
                     shown = set(plan.get("backups") or [])
                     rotation = [p for p in rotation if p["backup_id"] in shown]
-                freed, errs = await backup_mod.async_apply_rotation(self._c.hass, rotation)
+                gone: list[str] = []
+                freed, errs = await backup_mod.async_apply_rotation(self._c.hass, rotation, gone)
+                if gone:
+                    deleted["backups"] = gone[:LOG_IDS_MAX]
+                    deleted["backups_count"] = len(gone)
                 results["backups"] = freed
                 errors += errs
             self._c.invalidate("backups", "breakdown")
@@ -874,6 +881,7 @@ class CleanupService:
         data = self._c.store.data
         if data.stats_keep_months or data.energy_stats_keep_months:
             data.stats_limits_applied = [data.stats_keep_months, data.energy_stats_keep_months]
+            data.stats_waiting = []  # what is left past the limits is found the next night
             self._c.store.schedule_save()
         results["statistics_age"] = plan["bytes"] if rows else 0
         deleted["statistics_age"] = {

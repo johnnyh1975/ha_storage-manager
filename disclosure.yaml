@@ -62,9 +62,11 @@ home_assistant_access:
       The encryption key of Home Assistant's backups. A safety backup made
       before a deletion, a small backup in between and one made by the action
       create_backup are handed over with that key, so they are encrypted like
-      the automatic ones, and the panel receives the key along with the backup
-      settings when it offers to set up a missing location or schedule. It is
-      never stored, shown, logged or sent anywhere.
+      the automatic ones. Without a key (Home Assistant's backup setup not
+      finished) small backups and create_backup store nothing away from this
+      device. The panel receives the key along with the backup settings when
+      it offers to set up a missing location or schedule. It is never stored,
+      shown, logged or sent anywhere.
   - uses: location_history
     purpose: >-
       Reads and deletes recorder history and statistics of the entities you
@@ -127,10 +129,32 @@ x-deletes:
     undo: false
     who: automatic
     note: >-
-      Copies kept off this device are never touched. The nightly thinning
-      runs only after you agreed to it (a cleanup you start also thins);
+      This rotation never touches copies kept off this device. The nightly
+      thinning runs only after you agreed to it (a cleanup you start also thins);
       with "Only delete if stored elsewhere" a local copy goes only when
       another copy exists.
+  - what: >-
+      Older small backups between the daily ones, beyond the number you chose,
+      at every location they are stored at, also off this device
+    undo: false
+    who: automatic
+    note: >-
+      Only while small backups are switched on, only this installation's own
+      small ones, and only after a new one is stored at the same location.
+  - what: >-
+      Older backups of the same "series" of the action create_backup, when it
+      is called with "keep", at every location, also off this device
+    undo: false
+    who: admin_only
+    note: Also when an automation calls the action. Without "keep" nothing is deleted.
+  - what: >-
+      While single entities are kept longer: states of everything else, all
+      events and 5-minute statistics beyond the standard number of days, daily
+    undo: false
+    who: automatic
+    note: >-
+      Home Assistant's own purge would have deleted them the same night; its
+      number of days is raised for the entities you keep longer.
   - what: >-
       Catalogued files (ESPHome build folders, text-to-speech cache, rotated
       logs, damaged database copies, Zigbee2MQTT logs, core dumps), and Docker

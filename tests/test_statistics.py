@@ -13,6 +13,7 @@ from homeassistant.components.recorder.statistics import async_add_external_stat
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 import pytest
@@ -424,15 +425,27 @@ async def test_statistics_age_follows_the_plan(hass: HomeAssistant) -> None:
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     coordinator.store.data.stats_keep_months = 12
-    item = {"statistic_id": "sensor.a", "metadata_id": 1, "rows": 10, "cutoff": 100.0}
+    item = {
+        "statistic_id": "sensor.a",
+        "metadata_id": 1,
+        "rows": 10,
+        "cutoff": 100.0,
+        "oldest": 100.0,
+    }
     shown = {"groups": {}, "rows": 10, "bytes": 1000, "items": [item]}
     later = {
         "groups": {},
         "rows": 30,
         "bytes": 3000,
         "items": [
-            {**item, "rows": 20, "cutoff": 200.0},
-            {"statistic_id": "sensor.b", "metadata_id": 2, "rows": 10, "cutoff": 200.0},
+            {**item, "rows": 20, "cutoff": 200.0, "oldest": 200.0},
+            {
+                "statistic_id": "sensor.b",
+                "metadata_id": 2,
+                "rows": 10,
+                "cutoff": 200.0,
+                "oldest": 200.0,
+            },
         ],
     }
     current = AsyncMock(side_effect=[shown, later, shown])
@@ -460,7 +473,9 @@ async def test_statistics_age_run_holds_the_lock(hass: HomeAssistant) -> None:
     """The nightly limit runs under the lock with its marker, and waits for a cleanup."""
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    plan = {"items": [{"statistic_id": "s", "metadata_id": 1, "rows": 2, "cutoff": 1.0}]}
+    plan = {
+        "items": [{"statistic_id": "s", "metadata_id": 1, "rows": 2, "cutoff": 1.0, "oldest": 1.0}]
+    }
     seen: list = []
 
     async def delete(_plan):
@@ -484,7 +499,9 @@ async def test_statistics_age_plan_is_made_once_it_is_the_runs_turn(hass: HomeAs
     """
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    plan = {"items": [{"statistic_id": "s", "metadata_id": 1, "rows": 2, "cutoff": 1.0}]}
+    plan = {
+        "items": [{"statistic_id": "s", "metadata_id": 1, "rows": 2, "cutoff": 1.0, "oldest": 1.0}]
+    }
     active = {"active": True}
     with (
         patch.object(coordinator.statistics_age, "status", side_effect=lambda: dict(active)),
@@ -524,7 +541,9 @@ async def test_statistics_age_checks_again_after_a_failed_check(hass: HomeAssist
     """A check that could not run is repeated before the nightly limit deletes anything."""
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    plan = {"items": [{"statistic_id": "s", "metadata_id": 1, "rows": 2, "cutoff": 1.0}]}
+    plan = {
+        "items": [{"statistic_id": "s", "metadata_id": 1, "rows": 2, "cutoff": 1.0, "oldest": 1.0}]
+    }
     coordinator.store.data.integrity = {"result": safety.RESULT_ERROR, "at": 0}
     deleted = AsyncMock(return_value=2)
     with (
@@ -577,3 +596,49 @@ async def test_statistics_kept_forever(hass: HomeAssistant, hass_ws_client) -> N
     assert await _rows(hass, "demo:keep") == 2
     data = ManagerData.from_dict({**coordinator.store.data.as_dict(), "stats_forever": ["b", "a"]})
     assert ManagerData.from_dict(data.as_dict()).stats_forever == ["a", "b"]
+
+
+async def test_the_night_takes_no_years_it_never_saw(hass: HomeAssistant, hass_ws_client) -> None:
+    """Another meter in the Energy dashboard, an import: old rows wait for a yes."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _add_stats(hass, "demo:meter", [1000, 500, 10])
+    await _add_stats(hass, "demo:other", [370, 10])
+    energy = AsyncMock(return_value={"demo:meter"})
+    with patch.object(usage, "async_energy_statistics", energy):
+        coordinator.set_statistics_retention(12, None)
+        await coordinator.async_clean(["statistics_age"])
+        assert await _rows(hass, "demo:other") == 1
+        await _add_stats(hass, "demo:other", [390])  # aged past the limit lately
+        await _add_stats(hass, "demo:import", [800, 700])
+        energy.return_value = {"demo:new meter"}
+        assert await coordinator.async_run_statistics_age() == 1
+        assert await _rows(hass, "demo:other") == 1
+        assert await _rows(hass, "demo:meter") == 3
+        assert await _rows(hass, "demo:import") == 2
+        assert coordinator.statistics_retention()["waiting"] == ["demo:import", "demo:meter"]
+        await coordinator.async_refresh()
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, "statistics_wait")
+        assert issue is not None
+        assert issue.translation_placeholders == {
+            "count": "2",
+            "statistics": "demo:import, demo:meter",
+        }
+        # kept for good: no longer asked about
+        coordinator.set_statistic_forever("demo:meter", True)
+        assert coordinator.statistics_retention()["waiting"] == ["demo:import"]
+        # the yes: with a preview, and an Undo
+        result = await coordinator.async_clean(["statistics_age"])
+        assert result["undo"]["rows"]["statistics"] == 2
+        assert coordinator.statistics_retention()["waiting"] == []
+        assert await _rows(hass, "demo:meter") == 3
+        await coordinator.async_refresh()
+        assert ir.async_get(hass).async_get_issue(DOMAIN, "statistics_wait") is None
+        # other limits: the next night looks again
+        coordinator.store.data.stats_waiting = ["demo:meter"]
+        coordinator.set_statistics_retention(24, None)
+        assert coordinator.statistics_retention()["waiting"] == []
+        # without limits nobody is asked
+        coordinator.store.data.stats_waiting = ["demo:meter"]
+        coordinator.set_statistics_retention(None, None)
+        assert coordinator.statistics_retention()["waiting"] == []

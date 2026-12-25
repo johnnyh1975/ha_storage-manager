@@ -160,6 +160,7 @@ class Emergency:
             hold="db_damaged" if self._database_damaged() else None,
             recent=self._backups_before_changes(),
             small_on=self._c.small_backups.on,
+            damaged=backup_list.get("damaged") or (),
         )
 
     def _backups_before_changes(self) -> frozenset[str]:

@@ -128,7 +128,7 @@ def _small_backups(value: Any) -> dict[str, Any]:
     for key in ("size", "failures"):
         count = stored.get(key)
         kept[key] = count if isinstance(count, int) and not isinstance(count, bool) else 0
-    for key in ("last", "error", "detail", "failed_at"):
+    for key in ("last", "tried", "error", "detail", "failed_at"):
         if isinstance(stored.get(key), str):
             kept[key] = stored[key]
     return kept
@@ -220,6 +220,8 @@ class ManagerData:
     standard_asked: list[int] = field(default_factory=list)
     # statistics kept forever although a limit applies (statistics_age.py)
     stats_forever: list[str] = field(default_factory=list)
+    # with rows older than a night can explain: the limits wait for a yes
+    stats_waiting: list[str] = field(default_factory=list)
     # months of long-term statistics to keep (None = forever): other / energy dashboard
     stats_keep_months: int | None = None
     energy_stats_keep_months: int | None = None
@@ -343,6 +345,7 @@ class ManagerData:
             ran_with=_months(data.get("ran_with")),
             standard_asked=[n for v in _sequence(data.get("standard_asked")) if (n := _months(v))],
             stats_forever=sorted({str(e) for e in _sequence(data.get("stats_forever"))}),
+            stats_waiting=sorted({str(e) for e in _sequence(data.get("stats_waiting"))}),
             stats_keep_months=_months(data.get("stats_keep_months")),
             energy_stats_keep_months=_months(data.get("energy_stats_keep_months")),
             running=data.get("running") if isinstance(data.get("running"), dict) else None,
@@ -455,11 +458,15 @@ class ManagerData:
             "standard_asked": self.standard_asked,
             "ran_with": self.ran_with,
             "stats_forever": self.stats_forever,
+            "stats_waiting": self.stats_waiting,
             "stats_keep_months": self.stats_keep_months,
             "energy_stats_keep_months": self.energy_stats_keep_months,
             # 2.0 knows no statistic kept forever and would cut it to the limit the
             # first night after going back: for it, no limit is confirmed then
-            "stats_limits_applied": None if self.stats_forever else self.stats_limits_applied,
+            # (and one that waits for a yes, just the same)
+            "stats_limits_applied": (
+                None if self.stats_forever or self.stats_waiting else self.stats_limits_applied
+            ),
             "stats_limits_confirmed": self.stats_limits_applied,
             "entity_refs": self.entity_refs,
             "running": self.running,

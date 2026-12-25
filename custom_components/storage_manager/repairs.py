@@ -26,6 +26,7 @@ from .const import (
     ISSUE_RESTART,
     ISSUE_RULE_NOTICE,
     ISSUE_SCHEMA,
+    ISSUE_STATISTICS_WAIT,
     ISSUE_THINNING,
     ISSUE_USAGE_DROPPED,
     PANEL_URL_PATH,
@@ -244,6 +245,23 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
         )
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_RULE_NOTICE)
+
+    old = coordinator.store.data.stats_waiting
+    if old:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_STATISTICS_WAIT,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_STATISTICS_WAIT,
+            translation_placeholders={
+                "count": str(len(old)),
+                "statistics": ", ".join(old[:5]) + (", …" if len(old) > 5 else ""),
+            },
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_STATISTICS_WAIT)
 
     _post_disable_issues(hass, coordinator)
 

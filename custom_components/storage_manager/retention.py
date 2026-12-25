@@ -94,7 +94,8 @@ class Retention:
 
         def save() -> None:
             for entity_id, tier in retention.items():
-                self.set_tier(entity_id, tier)
+                self.set_tier(entity_id, tier, settle=False)
+            self.settled()
             new_excluded = set(data.excluded)
             for entity_id, flag in excluded.items():
                 (new_excluded.add if flag else new_excluded.discard)(entity_id)
@@ -177,8 +178,11 @@ class Retention:
             return data.retention[entity_id]
         return TIER_STANDARD if entity_id in data.group_optout else TIER_DEFAULT
 
-    def set_tier(self, entity_id: str, tier: str) -> None:
-        """Store an entity's own setting (no purge, no save)."""
+    def set_tier(self, entity_id: str, tier: str, *, settle: bool = True) -> None:
+        """Store an entity's own setting (no purge, no save).
+
+        For many at once: ``settle=False``, and ``settled`` after the last.
+        """
         data = self._c.store.data
         optout = set(data.group_optout)
         optout.discard(entity_id)
@@ -188,6 +192,11 @@ class Retention:
         elif tier != TIER_DEFAULT:
             data.retention[entity_id] = tier
         data.group_optout = sorted(optout)
+        if settle:
+            self.settled()
+
+    def settled(self) -> None:
+        """What follows from the tiers: the number of days, and what a rename has to find."""
         self._c.keep_longer.note()
         self._c.renames.remember()
 

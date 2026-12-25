@@ -19,6 +19,10 @@ _LOGGER = logging.getLogger(__name__)
 STATS_KEEP_MONTHS = (6, 12, 18, 24, 36, 48, 60, 84)
 STATS_ROW_BYTES = 100  # fallback size of one long-term statistics row
 DAYS_PER_MONTH = 30.4375
+# what the nightly run may delete unasked: rows that passed the limit lately. A
+# statistic with older ones changed its group (another meter in the Energy
+# dashboard), took over a predecessor's rows, or was imported: that waits
+NIGHTLY_DAYS = 45
 
 
 def _limits_cover(applied: list[int | None], new: list[int | None]) -> bool:
@@ -48,6 +52,8 @@ class StatisticsAge:
             "applied": data.stats_limits_applied,
             # statistics no limit reaches
             "forever": list(data.stats_forever),
+            # past the limit by more than a night can explain: kept until confirmed
+            "waiting": list(data.stats_waiting),
         }
 
     def set_limits(self, stats_months: int | None, energy_months: int | None) -> dict[str, Any]:
@@ -58,6 +64,7 @@ class StatisticsAge:
         data = self._c.store.data
         data.stats_keep_months = stats_months
         data.energy_stats_keep_months = energy_months
+        data.stats_waiting = []  # the next night looks again, by the new limits
         applied = data.stats_limits_applied
         if applied is not None and not _limits_cover(applied, [stats_months, energy_months]):
             # shorter than what was applied: the nightly run waits for a confirmed run
@@ -82,6 +89,7 @@ class StatisticsAge:
             # its old rows would go in the night without a preview: the run
             # waits for a confirmed one, as after a shorter limit
             data.stats_limits_applied = None
+        data.stats_waiting = [s for s in data.stats_waiting if s != statistic_id]
         self._c.renames.remember()
         self._c.store.schedule_save()
         self._c.store.log("statistics_forever", 0, {"statistic_id": statistic_id, "on": on})
@@ -138,6 +146,7 @@ class StatisticsAge:
                         "rows": rows,
                         "cutoff": cutoff,
                         "group": group,
+                        "oldest": first,
                     }
                 )
             info["bytes"] = int(info["rows"] * per_row)
@@ -160,6 +169,12 @@ class StatisticsAge:
         return await database.async_delete_old_statistics(
             self._c.hass, [(ids, cutoff) for cutoff, ids in by_cutoff.items()]
         )
+
+    def _wait_for(self, statistic_ids: list[str]) -> None:
+        data = self._c.store.data
+        if statistic_ids != data.stats_waiting:
+            data.stats_waiting = statistic_ids
+            self._c.store.schedule_save()
 
     async def async_run(self) -> int:
         """Nightly: keep the applied limits (rows that aged past them since)."""
@@ -190,7 +205,14 @@ class StatisticsAge:
             if not self.status()["active"]:
                 return 0
             plan = await self.async_current()
-            if not plan["items"]:
+            due: list[dict[str, Any]] = []
+            waiting: list[dict[str, Any]] = []
+            for item in plan["items"]:
+                late = item["oldest"] < item["cutoff"] - NIGHTLY_DAYS * 86400
+                (waiting if late else due).append(item)
+            self._wait_for(sorted(i["statistic_id"] for i in waiting))
+            plan["items"] = due
+            if not due:
                 return 0
             await self._c.store.async_mark_running(
                 "statistics_age", {"statistics": len(plan["items"])}

@@ -193,6 +193,7 @@ class Safety:
             auto=external_backups.auto_backup(self._c.hass),
             rotation=bool(self._c.options[CONF_BACKUP_ROTATION]) and not self._c.thinning.paused(),
             small=self._c.small_backups_status() if self._c.small_backups.on else None,
+            installed=[a["slug"] for a in (data.get("addons") or {}).get("items") or []],
         )
         if health.mark_hidden(backup_checks, self._c.store.data.hidden_checks):
             self._c.store.schedule_save()

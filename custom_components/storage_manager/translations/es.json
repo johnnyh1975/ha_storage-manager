@@ -230,6 +230,10 @@
     "rule_notice": {
       "title": "Una regla acortará historial que antes no alcanzaba",
       "description": "Las reglas de un dispositivo o una integración alcanzan ahora entidades cuyo historial más antiguo no habían acortado antes (entidades: {count}): {entities}\n\nOcurre cuando una entidad pasa a un dispositivo con regla, o cuando un panel o un ayudante ya no la lee durante más tiempo. Para que nada se vaya sin aviso, estas reglas esperan al menos un día antes de acortar. Para conservar el historial de una entidad, abre Storage Manager → Reglas, búscala en *¿Por qué se aplica este plazo?*, elige debajo *Predeterminada (…), también frente a reglas* y pulsa *Aplicar*. Si no, no hay nada que hacer: el aviso desaparece cuando las reglas se hayan ejecutado."
+    },
+    "statistics_wait": {
+      "title": "Estadísticas antiguas esperan su confirmación",
+      "description": "Afectadas: {count} ({statistics}). Tienen registros mucho más antiguos que su límite de edad, por ejemplo porque se importaron, proceden de un predecesor o ya no están en el panel de energía. Storage Manager no las borra por sí solo.\n\nPara conservarlas: en Storage Manager → Reglas → estadísticas a largo plazo aparece cada una con la opción de conservar siempre. O alargue el límite, o vuelva a incluir la entidad en el panel de energía. Para borrarlas: en el mismo lugar, guardar y aplicar ahora, con vista previa y opción de deshacer."
     }
   },
   "exceptions": {
@@ -337,6 +341,9 @@
     },
     "backup_supervisor": {
       "message": "El Supervisor no responde, así que ahora no se pueden guardar las apps. No se ha creado ninguna copia."
+    },
+    "backup_no_key": {
+      "message": "No se creó ninguna copia: la configuración de copias de Home Assistant no está terminada, así que no hay clave. Quedaría sin cifrar en {detail}, con todas las contraseñas de la configuración. Termínela en Ajustes → Sistema → Copias de seguridad, o indique solo lugares de este dispositivo."
     },
     "backup_no_series": {
       "message": "Dé un nombre a las copias en series, para que keep cuente y elimine solo esas."

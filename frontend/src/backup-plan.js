@@ -69,6 +69,13 @@ export const BackupPlan = (Base) =>
       return { dense, more: kept.some((k) => k.days > dense) };
     }
 
+    /** Whether Home Assistant deletes older automatic backups after a new one (null: not known). */
+    _dailyDeletes() {
+      const s = this._retention;
+      if (!s) return null;
+      return s.used.some((id) => { const r = s.own[id] || s.retention; return !!(r?.copies || r?.days); });
+    }
+
     /** One line per kind of backup: how far back, and how close together. */
     _planReach() {
       const t = this.t;

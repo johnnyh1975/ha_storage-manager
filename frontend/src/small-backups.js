@@ -5,7 +5,7 @@ import { bytes } from "./format.js";
 
 const EVERY = [1, 2, 3, 4, 6, 8, 12];
 const KEEP = [4, 8, 12, 16, 24, 48];
-const REASONS = new Set(["apps", "busy", "failed", "location", "no_location", "no_space", "not_verified", "unavailable"]);
+const REASONS = new Set(["no_key", "apps", "busy", "failed", "location", "no_location", "no_space", "not_verified", "unavailable"]);
 
 export const SmallBackups = (Base) =>
   class extends Base {
@@ -20,7 +20,7 @@ export const SmallBackups = (Base) =>
     /** Why the last one was not made, in the panel's language. */
     _smallReason(reason, detail) {
       return this.t(`small_err_${REASONS.has(reason) ? reason : "failed"}`, {
-        detail: reason === "apps" ? this._appNames((detail || "").split(", ")) : reason === "location" ? (detail || "").split(", ").map((a) => this._agentName(a)).join(", ") : detail || "–",
+        detail: reason === "apps" ? this._appNames((detail || "").split(", ")) : reason === "location" || reason === "no_key" ? (detail || "").split(", ").map((a) => this._agentName(a)).join(", ") : detail || "–",
       });
     }
 
@@ -40,10 +40,14 @@ export const SmallBackups = (Base) =>
       for (const slug of s.addons || []) if (slug !== s.database_addon && !apps.some((a) => a.slug === slug)) apps.push({ slug, name: t("small_app_gone", { name: slug }) });
       const places = [...s.places];
       for (const id of s.agents) if (!places.some((p) => p.id === id)) places.push({ id, name: "", gone: true });
-      const there = s.on ? (this._backups?.plan || []).filter((b) => b.reason === "small").length : 0;
+      const there = this._overview?.data?.backups?.small || {};
+      const local = new Set(s.places.filter((p) => p.local).map((p) => p.id));
+      // without a key Home Assistant would store it readable: only here then
+      const unsafe = (d) => s.encrypted === false && d.agents.some((id) => !local.has(id));
+      const blocked = (d) => !d.agents.length || unsafe(d);
       const set = (change) => {
         this._smallDraft = { ...this._smallDraft, ...change };
-        this._dialog = { ...this._dialog, disabled: !this._smallDraft.agents.length };
+        this._dialog = { ...this._dialog, disabled: blocked(this._smallDraft) };
       };
       const select = (key, values, label) => html`<label class="small-field"><span>${label}</span>
         <select .value=${String(this._smallDraft[key])} @change=${(e) => set({ [key]: Number(e.target.value) })}>
@@ -54,8 +58,8 @@ export const SmallBackups = (Base) =>
         body: () => {
           const d = this._smallDraft;
           const hours = d.every * d.keep;
-          // the new one takes a place: of those here, what is beyond the number goes
-          const goes = Math.max(0, there + 1 - d.keep);
+          // the new one takes a place: what is beyond the number goes, at every location
+          const goes = d.agents.map((id) => [id, Math.max(0, (there[id] || 0) + 1 - d.keep)]).filter(([, n]) => n);
           const known = s.size && d.database === s.database && d.addons.length === (s.addons || []).length && d.addons.every((a) => s.addons.includes(a));
           return html`<p>${t("small_dialog")}</p>
             ${select("every", EVERY, t("small_every"))}
@@ -82,11 +86,13 @@ export const SmallBackups = (Base) =>
                   @change=${(e) => set({ agents: e.target.checked ? [...this._smallDraft.agents, p.id] : this._smallDraft.agents.filter((a) => a !== p.id) })} />
                 <span>${p.gone ? t("small_place_gone", { name: this._setupAgentName(p) }) : this._setupAgentName(p)}</span></label>`)}
             </fieldset>`}
-            ${goes ? html`<p class="small"><b>${t("small_goes", { n: goes })}</b></p>` : nothing}
+            ${unsafe(d) ? html`<p class="warn-text">${t("small_readable")}</p>
+              <button class="btn" @click=${() => { this._dialog = undefined; this._navigate("/config/backup"); }}>${t("setup_open")}</button>` : nothing}
+            ${goes.map(([id, n]) => html`<p class="small small-goes"><b>${t("small_goes_at", { n, place: this._setupAgentName(places.find((p) => p.id === id) || { id }) })}</b></p>`)}
             <p class="muted small">${t("small_consent")}</p>
             ${s.on
               ? html`<div class="dialog-links">
-                  <button class="btn" ?disabled=${!d.agents.length} @click=${async () => {
+                  <button class="btn" ?disabled=${blocked(d)} @click=${async () => {
                     // with what the dialog shows now, not with what was saved before
                     this._dialog = undefined;
                     if (await this._setSmall({ on: true, ...this._smallDraft }, null)) await this._runSmall();
@@ -95,7 +101,7 @@ export const SmallBackups = (Base) =>
               : nothing}`;
         },
         confirm: t(s.on ? "settings_save" : "small_enable"),
-        disabled: !this._smallDraft.agents.length,
+        disabled: blocked(this._smallDraft),
         action: async () => {
           const first = !s.on;
           if ((await this._setSmall({ on: true, ...this._smallDraft }, first ? null : "small_saved")) && first) await this._runSmall();

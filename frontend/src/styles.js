@@ -927,6 +927,7 @@ export const styles = css`
   /* always there: the way out must not be a long scroll away */
   .sheet-head { display: flex; align-items: flex-start; gap: 12px; margin: -20px -24px 16px; padding: 20px 24px 16px; position: sticky; top: -20px; z-index: 2; background: var(--card-background-color, #fff); }
   @media (max-width: 600px) { .sheet-head { margin: -16px -16px 16px; padding: 16px; top: -16px; } }
+  .card.bk-list .plan .tag { white-space: normal; }
   .draft-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, var(--card-background-color, #fff)); }
   .sheet-head > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .sheet-head h2 { margin: 0; font-size: 20px; font-weight: 400; }

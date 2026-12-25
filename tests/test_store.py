@@ -302,6 +302,9 @@ def test_going_back_to_2_0_cuts_no_statistic_kept_forever() -> None:
     """2.0 knows no "forever", but follows confirmed limits: it finds none then."""
     data = ManagerData.from_dict({"stats_keep_months": 12, "stats_limits_applied": [12, None]})
     assert data.as_dict()["stats_limits_applied"] == [12, None]
+    data.stats_waiting = ["sensor.meter"]  # waits for a yes: 2.0 would not wait
+    assert data.as_dict()["stats_limits_applied"] is None
+    data.stats_waiting = []
     data.stats_forever = ["sensor.meter"]
     stored = data.as_dict()
     assert stored["stats_limits_applied"] is None
@@ -309,3 +312,16 @@ def test_going_back_to_2_0_cuts_no_statistic_kept_forever() -> None:
     # written by 2.0 in between: what it says holds
     del stored["stats_limits_confirmed"]
     assert ManagerData.from_dict(stored).stats_limits_applied is None
+
+
+def test_what_waits_and_was_tried_survives_a_restart() -> None:
+    """Statistics that wait for a yes, and the time of a small backup nobody found."""
+    data = ManagerData.from_dict(
+        {
+            "stats_waiting": ["sensor.b", "sensor.a"],
+            "small_backups": {"tried": "2026-12-25T10:00:00+00:00"},
+        }
+    )
+    again = ManagerData.from_dict(data.as_dict())
+    assert again.stats_waiting == ["sensor.a", "sensor.b"]
+    assert again.small_backups["tried"] == "2026-12-25T10:00:00+00:00"

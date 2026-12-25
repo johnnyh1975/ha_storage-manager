@@ -281,3 +281,16 @@ async def test_one_rename_that_fails_does_not_stop_the_others(hass: HomeAssistan
     # the one that failed is tried again at the next start
     failed = follow.await_args_list[0].args[0]
     assert coordinator.store.data.entity_refs[failed] == refs[failed]
+
+
+async def test_settings_an_undo_puts_back_are_followed_too(hass: HomeAssistant) -> None:
+    """Shortened, and back to a year: the registry id is noted again, the number raised again."""
+    entry, reg, old = await _setup(hass)
+    coordinator = entry.runtime_data
+    await coordinator.async_apply_recorder_changes(retention={old: "365"})
+    ref = reg.async_get(old).id
+    await coordinator.async_apply_recorder_changes(retention={old: "7"})
+    assert coordinator.store.data.entity_refs == {}
+    coordinator.undo._apply_settings({"retention": {old: ["365", "7"]}})  # noqa: SLF001
+    assert coordinator.store.data.retention == {old: "365"}
+    assert coordinator.store.data.entity_refs == {old: ref}

@@ -7,8 +7,10 @@ backup location (NAS, cloud, ...) holds the same backup.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable
-from datetime import datetime
+from collections.abc import Callable, Hashable, Iterable
+import contextlib
+from datetime import datetime, timedelta
+import glob
 import logging
 from typing import Any
 
@@ -16,12 +18,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import instance_id
 from homeassistant.util import dt as dt_util
 
+from . import database
 from .const import DOMAIN, LOCAL_BACKUP_AGENTS
 
 _LOGGER = logging.getLogger(__name__)
 
 # marks a backup of the small schedule (small_backups.py) in its metadata
 SMALL = "small"
+# one of the safety steps before a deletion (without apps)
+BEFORE_CLEANUP = "before_cleanup"
 # and one of the action create_backup
 CHOSEN = "action"
 
@@ -45,6 +50,7 @@ META_INSTANCE = "instance_id"
 META_SERIES = "storage_manager.series"
 # and what that call wanted in it (small_backups._asked)
 META_ASKED = "storage_manager.asked"
+DAMAGE_STEPS = (timedelta(0), timedelta(days=1), timedelta(days=7))
 
 
 async def async_own(hass: HomeAssistant, *, certain: bool = False) -> Callable[[Any], bool]:
@@ -76,6 +82,9 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
         return None
     backups, errors = await manager.async_get_backups()
     local_ids = local_agent_ids(manager)
+    own = await instance_id.async_get(hass)
+    damaged = await async_damage_times(hass)
+    small: dict[str, int] = {}
     items: list[dict[str, Any]] = []
     for backup in backups.values():
         agents = dict(backup.agents)
@@ -83,6 +92,9 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
         remote = [a for a in agents if a not in local_ids]
         local_size = sum(agents[a].size for a in local)
         meta = getattr(backup, "extra_metadata", None) or {}
+        if meta.get(DOMAIN) == SMALL and meta.get(META_INSTANCE) == own:
+            for agent_id in agents:
+                small[agent_id] = small.get(agent_id, 0) + 1
         items.append(
             {
                 "backup_id": backup.backup_id,
@@ -96,6 +108,9 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
                     if meta.get(DOMAIN) == CHOSEN
                     else None
                 ),
+                "before_cleanup": meta.get(DOMAIN) == BEFORE_CLEANUP,
+                "apps": bool(getattr(backup, "addons", None)),
+                "history": bool(getattr(backup, "database_included", False)),
                 "local_agents": local,
                 "remote_agents": remote,
                 "local_size": int(local_size),
@@ -112,7 +127,53 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
         "backups": items,
         "local_total": sum(b["local_size"] for b in items),
         "agent_errors": sorted(errors),
+        # small ones of this installation at each location, whatever is on
+        "small": small,
+        "damaged": damaged,
     }
+
+
+async def async_damage_times(hass: HomeAssistant) -> list[datetime]:
+    """When Home Assistant put a damaged database aside: its copies still lie there."""
+    path = database.sqlite_path(hass)
+    if path is None:
+        return []
+    marker = f"{path.name}.corrupt."
+
+    def look() -> list[datetime]:
+        times = []
+        for copy in path.parent.glob(f"{glob.escape(marker)}*"):
+            when = None
+            with contextlib.suppress(ValueError):  # looks like a date, but is none
+                when = dt_util.parse_datetime(copy.name.removeprefix(marker))
+            # a file gone meanwhile, or a dead link: the others still count
+            with contextlib.suppress(OSError):
+                when = when or dt_util.utc_from_timestamp(copy.stat().st_mtime)
+            if when is not None:
+                times.append(dt_util.as_utc(when))
+        return times
+
+    try:
+        return sorted(await hass.async_add_executor_job(look))
+    except OSError:
+        return []
+
+
+def before_damage(
+    dated: Iterable[tuple[datetime | None, str]], damaged: Iterable[datetime]
+) -> set[str]:
+    """Backups with the history from before a damage: they may hold the last healthy one.
+
+    The new database is healthy and says nothing about them. The damage may
+    be older than its discovery, so the newest from right before, from a day
+    and from a week before stay, until the damaged copy is deleted.
+    """
+    known = sorted(((w, i) for w, i in dated if w is not None), reverse=True)
+    stays: set[str] = set()
+    for moment in damaged:
+        for back in DAMAGE_STEPS:
+            stays.update(next(([i] for w, i in known if w <= moment - back), []))
+    return stays
 
 
 def plan_rotation(
@@ -125,6 +186,7 @@ def plan_rotation(
     hold: str | None = None,
     recent: frozenset[str] = frozenset(),
     small_on: bool = False,
+    damaged: Iterable[datetime] = (),
 ) -> list[dict[str, Any]]:
     """Decide for each local copy whether it stays and why (pure function).
 
@@ -134,6 +196,7 @@ def plan_rotation(
     copy may be the only way back from it, so it stays (``before_change``).
     With the small schedule on, its backups follow their own number and take
     no place here; switched off, what is left of them is thinned out too.
+    ``damaged``: when a damaged database was put aside (``before_damage``).
     """
     local = [b for b in backups if b["local_agents"]]
     local.sort(key=_newest_first)
@@ -143,7 +206,15 @@ def plan_rotation(
     # their own schedule: none of the lesser ones takes the day of a full one
     kinds: dict[Hashable, list[dict[str, Any]]] = {}
     for item in planned:
-        kinds.setdefault((item.get("chosen"), item.get("full", True)), []).append(item)
+        if item.get("before_cleanup"):
+            key: Hashable = BEFORE_CLEANUP
+        else:
+            key = (item.get("chosen"), item.get("full", True), item.get("apps", False))
+        kinds.setdefault(key, []).append(item)
+    # full ones without any app, and those before a deletion, stand beside the
+    # complete ones: kept for the same days, so that they do not pile up
+    complete = kinds.get((None, True, True)) or kinds.get((None, True, False)) or []
+    beside = [kinds.get((None, True, False)) or [], kinds.get(BEFORE_CLEANUP) or []]
     groups = [*kinds.values(), [] if small_on else [b for b in local if b.get("small")]]
 
     keep_reason: dict[str, str] = {}
@@ -153,31 +224,42 @@ def plan_rotation(
 
     def bucket_keep(key_fn: Callable[[datetime], Hashable], limit: int, label: str) -> None:
         for group in groups:
-            _bucket(group, key_fn, limit, label)
+            shared = complete if group is not complete and group in beside else []
+            _bucket(group, shared, key_fn, limit, label)
 
     def _bucket(
         group: list[dict[str, Any]],
+        shared: list[dict[str, Any]],
         key_fn: Callable[[datetime], Hashable],
         limit: int,
         label: str,
     ) -> None:
-        seen: list[Hashable] = []
+        # the newest days, weeks or months there are, of this kind and of the
+        # one it stands beside; of each the newest backup of this kind
+        dated = {
+            key_fn(when): when
+            for item in sorted([*group, *shared], key=_newest_first, reverse=True)
+            if (when := _parse(item["date"])) is not None
+        }
+        allowed = set(sorted(dated, key=lambda k: dated[k], reverse=True)[:limit])
+        seen: set[Hashable] = set()
         for item in group:
             when = _parse(item["date"])
             if when is None:
                 keep_reason.setdefault(item["backup_id"], "unknown_date")
                 continue
             key = key_fn(when)
-            if key in seen:
-                continue
-            if len(seen) >= limit:
-                break
-            seen.append(key)
-            keep_reason.setdefault(item["backup_id"], label)
+            if key in allowed and key not in seen:
+                seen.add(key)
+                keep_reason.setdefault(item["backup_id"], label)
 
     bucket_keep(lambda d: d.date(), keep_daily, "daily")
     bucket_keep(lambda d: tuple(d.isocalendar())[:2], keep_weekly, "weekly")
     bucket_keep(lambda d: (d.year, d.month), keep_monthly, "monthly")
+
+    healthy = before_damage(
+        ((_parse(b["date"]), b["backup_id"]) for b in local if b.get("history")), damaged
+    )
 
     plan: list[dict[str, Any]] = []
     for item in local:
@@ -190,6 +272,8 @@ def plan_rotation(
         if reason is None:
             if hold is not None:
                 reason = hold
+            elif item["backup_id"] in healthy:
+                reason = "before_damage"
             elif require_offsite and not item["remote_agents"]:
                 reason = "only_local"
             else:
@@ -212,9 +296,12 @@ def _parse(value: str) -> datetime | None:
 
 
 async def async_apply_rotation(
-    hass: HomeAssistant, plan: list[dict[str, Any]]
+    hass: HomeAssistant, plan: list[dict[str, Any]], gone: list[str] | None = None
 ) -> tuple[int, list[str]]:
-    """Delete the local copies marked in plan. Returns (freed bytes, errors)."""
+    """Delete the local copies marked in plan. Returns (freed bytes, errors).
+
+    The names of the deleted ones go into ``gone``.
+    """
     manager = backup_manager(hass)
     if manager is None:
         return 0, ["backup integration not available"]
@@ -230,5 +317,7 @@ async def async_apply_rotation(
             errors.extend(f"{item['name']}: {err}" for err in agent_errors.values())
             continue
         freed += item["local_size"]
+        if gone is not None:
+            gone.append(item["name"])
         _LOGGER.info("Deleted local copy of backup %s", item["name"])
     return freed, errors

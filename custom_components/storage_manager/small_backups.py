@@ -209,8 +209,13 @@ async def async_thin(
         if (last := next(holds, None)) is not None:
             stays.add(last.backup_id)
     gone: dict[str, list[str]] = {}
+    put_aside = await backup_mod.async_damage_times(hass)
     for agent_id in made["locations"]:
         here = [b for _when, b in ours if agent_id in b.agents]
+        stays |= backup_mod.before_damage(
+            ((w, b.backup_id) for w, b in ours if agent_id in b.agents and with_database(b)),
+            put_aside,
+        )
         for backup in here[max(0, keep - 1) :]:
             if backup.backup_id not in stays:
                 gone.setdefault(backup.backup_id, []).append(agent_id)
@@ -221,7 +226,11 @@ async def async_thin(
     deleted: list[str] = []
     for backup_id, agent_ids in gone.items():
         sizes = {a: int(getattr(listed[backup_id].agents[a], "size", 0) or 0) for a in agent_ids}
-        errors = await manager.async_delete_backup(backup_id, agent_ids=agent_ids)
+        try:
+            errors = await manager.async_delete_backup(backup_id, agent_ids=agent_ids)
+        except Exception as gone_now:  # noqa: BLE001 - the new one is made; the rest can still go
+            # a location that signed out since the list was read
+            errors = dict.fromkeys(agent_ids, gone_now)
         for agent_id, err in errors.items():
             _LOGGER.warning("Old backup not deleted at %s: %s", agent_id, err)
         if done := set(agent_ids) - set(errors):
@@ -283,6 +292,8 @@ class SmallBackups:
             # a database elsewhere is in no backup of Home Assistant
             "database_possible": possible,
             "database_addon": database.database_addon(self._c.hass),
+            # without the key of the automatic backups they are stored readable
+            "encrypted": safety.backup_password(manager) is not None,
             **{
                 k: stored.get(k)
                 for k in ("last", "size", "error", "detail", "failed_at", "gone_addons")
@@ -330,7 +341,9 @@ class SmallBackups:
         return dt_util.parse_datetime(self._c.store.data.small_backups.get("last") or "")
 
     def _due(self, now: datetime) -> bool:
-        last = self.last
+        stored = self._c.store.data.small_backups
+        tried = dt_util.parse_datetime(str(stored.get("tried") or ""))
+        last = max((w for w in (self.last, tried) if w is not None), default=None)
         # a time ahead: the clock was set back
         return (
             last is None
@@ -374,13 +387,24 @@ class SmallBackups:
                 failed_at=dt_util.utcnow().isoformat(),
                 failures=int(stored.get("failures") or 0) + 1,
             )
+            if err.reason == "not_verified":
+                # it may be there all the same: the next one at its time, not
+                # every hour one more that nothing deletes
+                stored["tried"] = dt_util.utcnow().isoformat()
             raise
         else:
             stored.update(last=made["date"], size=made["size"], gone_addons=made["gone_addons"])
+            stored.pop("tried", None)
             if missing := made["missing_addons"] or made["failed_locations"]:
                 # made, but without an app, or not everywhere it should be
                 stored.update(
-                    error="apps" if made["missing_addons"] else "location",
+                    error=(
+                        "apps"
+                        if made["missing_addons"]
+                        else "no_key"
+                        if set(missing) <= set(made["no_key"])
+                        else "location"
+                    ),
                     detail=", ".join(missing),
                     failed_at=dt_util.utcnow().isoformat(),
                     failures=int(stored.get("failures") or 0) + 1,
@@ -424,13 +448,21 @@ class SmallBackups:
             # an add-on removed since must not end the backups
             gone = wanted - {a["slug"] for a in installed}
         agent_ids = self._agents(manager)
+        password = safety.backup_password(manager)
+        readable: set[str] = set()
+        if password is None:
+            # Home Assistant uploads it as it is: only this device then
+            readable = away_from_here(manager, agent_ids)
+            agent_ids = [a for a in agent_ids if a not in readable]
+            if readable and not agent_ids:
+                raise BackupError("no_key", ", ".join(sorted(readable)))
         made = await async_create(
             hass,
             agent_ids=agent_ids,
             name=f"{NAME} small {now.strftime('%Y-%m-%d %H:%M')}",
             kind=backup_mod.SMALL,
             database=with_database,
-            password=safety.backup_password(manager),
+            password=password,
             addons=sorted(wanted - gone),
         )
         # a chosen place that is not there now (signed out, a share offline) got none
@@ -439,14 +471,22 @@ class SmallBackups:
             **made,
             "failed_locations": sorted({*made["failed_locations"], *away}),
             "gone_addons": sorted(gone),
+            "no_key": sorted(readable),
         }
+
+
+def away_from_here(manager: Any, agent_ids: Iterable[str]) -> set[str]:
+    """Those of the locations that are not on this device."""
+    return set(agent_ids) - backup_mod.local_agent_ids(manager)
 
 
 async def async_damaged(coordinator: StorageCoordinator) -> bool:
     """Whether the database is damaged: older backups may be the healthy copy then.
 
     Asked right before older ones go; a clean result of the last days counts.
-    A check that failed counts as damaged, as it does before every deletion.
+    A check that failed counts as damaged, as it does before every deletion;
+    one that ran out of time does not (a large file on a slow card would never
+    let a backup go), unless damage was known before.
     """
     hass = coordinator.hass
     found = await safety.async_integrity(hass, database.sqlite_path(hass), coordinator.store)
@@ -568,13 +608,17 @@ async def async_create_from_action(
     else:
         agent_ids = safety.backup_targets(manager)[0]
         away = safety.backup_locations(manager) - set(agent_ids)
+    password = safety.backup_password(manager)
+    if password is None and (readable := away_from_here(manager, agent_ids)):
+        # it would lie there with every password in the configuration readable
+        raise BackupError("no_key", ", ".join(sorted(readable)))
     made = await async_create(
         hass,
         agent_ids=agent_ids,
         name=data.get("name") or f"Backup {dt_util.now().strftime('%Y-%m-%d %H:%M')}",
         kind=backup_mod.CHOSEN,
         database=data["include_database"],
-        password=safety.backup_password(manager),
+        password=password,
         addons=chosen_addons,
         folders=chosen_folders,
         series=series,

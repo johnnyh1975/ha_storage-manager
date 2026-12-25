@@ -455,8 +455,9 @@ class UndoService:
         data.stats_off = sorted(set(data.stats_off) - statistics_on)
         for entity_id, (old, new) in _pairs(back.get("retention")).items():
             if isinstance(old, str) and old in ALL_TIERS and self._c.tier_of(entity_id) == new:
-                self._c.set_tier(entity_id, old)
+                self._c.retention.set_tier(entity_id, old, settle=False)
                 done["retention"][entity_id] = old
+        self._c.retention.settled()
         excluded = back.get("excluded") or {}
         if isinstance(excluded, dict):
             done["include"] = [e for e in data.excluded if excluded.get(e)]

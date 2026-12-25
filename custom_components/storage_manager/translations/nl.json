@@ -230,6 +230,10 @@
     "rule_notice": {
       "title": "Een regel gaat geschiedenis inkorten die hij eerder niet bereikte",
       "description": "Regels voor een apparaat of een integratie bereiken nu entiteiten waarvan ze de oudere geschiedenis nog niet hebben ingekort (entiteiten: {count}): {entities}\n\nDit gebeurt wanneer een entiteit naar een apparaat met een regel verhuist, of wanneer een dashboard of helper haar niet meer langer leest. Zodat niets ongemerkt verdwijnt, wachten deze regels minstens een dag voordat ze inkorten. Wil je de geschiedenis van een entiteit houden, open dan Storage Manager → Regels, zoek haar op onder *Waarom geldt deze termijn?*, kies eronder *Standaard (…), ook tegen regels in* en tik op *Toepassen*. Anders hoef je niets te doen: de melding verdwijnt zodra de regels hebben gedraaid."
+    },
+    "statistics_wait": {
+      "title": "Oude langetermijnstatistieken wachten op je akkoord",
+      "description": "Betrokken: {count} ({statistics}). Ze hebben regels die veel ouder zijn dan je leeftijdsgrens, bijvoorbeeld omdat ze zijn geïmporteerd, van een voorganger komen of niet meer in het energiedashboard staan. Storage Manager verwijdert ze niet uit zichzelf.\n\nOm ze te behouden: Storage Manager → Regels → langetermijnstatistieken toont elk ervan met de knop om altijd te bewaren. Of maak de grens langer, of zet de entiteit terug in het energiedashboard. Om ze te verwijderen: op dezelfde plek opslaan en nu toepassen, met voorbeeld en ongedaan maken."
     }
   },
   "exceptions": {
@@ -337,6 +341,9 @@
     },
     "backup_supervisor": {
       "message": "De Supervisor antwoordt niet, dus de apps kunnen nu niet worden meegenomen. Er is geen back-up gemaakt."
+    },
+    "backup_no_key": {
+      "message": "Geen back-up gemaakt: de back-upinstelling van Home Assistant is niet afgerond, dus er is geen sleutel. Hij zou onversleuteld bij {detail} staan, met alle wachtwoorden uit de configuratie. Rond die af onder Instellingen → Systeem → Back-ups, of noem alleen locaties op dit apparaat."
     },
     "backup_no_series": {
       "message": "Geef de back-ups een naam bij series, zodat keep alleen die telt en verwijdert."
