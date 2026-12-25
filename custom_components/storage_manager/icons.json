@@ -27,6 +27,9 @@
       },
       "freed_total": {
         "default": "mdi:delete-sweep"
+      },
+      "last_small_backup": {
+        "default": "mdi:backup-restore"
       }
     },
     "binary_sensor": {

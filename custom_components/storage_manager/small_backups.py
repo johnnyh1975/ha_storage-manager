@@ -282,8 +282,13 @@ class SmallBackups:
         failures = int(self._c.store.data.small_backups.get("failures") or 0)
         return self.on and failures >= FAILURES_TO_REPORT
 
+    @property
+    def last(self) -> datetime | None:
+        """When the last one was stored."""
+        return dt_util.parse_datetime(self._c.store.data.small_backups.get("last") or "")
+
     def _due(self, now: datetime) -> bool:
-        last = dt_util.parse_datetime(self._c.store.data.small_backups.get("last") or "")
+        last = self.last
         return last is None or now - last >= timedelta(hours=self.settings["every"]) - SLACK
 
     def _waits(self, manager: Any, now: datetime) -> bool:

@@ -90,6 +90,9 @@
       },
       "freed_total": {
         "name": "Zwolniono łącznie"
+      },
+      "last_small_backup": {
+        "name": "Ostatnia mała kopia zapasowa"
       }
     },
     "binary_sensor": {

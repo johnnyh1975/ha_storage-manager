@@ -646,3 +646,24 @@ async def test_with_the_real_manager(hass: HomeAssistant) -> None:
     left = {b["backup_id"]: b["small"] for b in listed["backups"]}
     assert left == {names[1]: True, names[2]: True, answer["backup_id"]: False}
     assert small_backups.is_small(backups.backup_manager(hass)) is False
+
+
+async def test_sensor_of_the_last_one(hass: HomeAssistant) -> None:
+    """The sensor appears once small backups are in use, and names the time of the last one."""
+    entity_id = "sensor.storage_manager_last_small_backup"
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(entity_id) is None
+    coordinator.store.data.small_backups = {"on": True}
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "unknown"
+    coordinator.store.data.small_backups.update(
+        last="2026-12-25T10:52:00+00:00", size=25_000_000, failed_at=None
+    )
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    state = hass.states.get(entity_id)
+    assert state.state == "2026-12-25T10:52:00+00:00"
+    assert state.attributes["device_class"] == "timestamp"
+    assert state.attributes["size_bytes"] == 25_000_000

@@ -263,7 +263,7 @@ If your `configuration.yaml` already has a `homeassistant:` section, add only th
 
 ## Sensors, actions and automations
 
-**Sensors**: free space, % used, days until full, growth per day, database size, local backups, reclaimable, open recommendations (with their ids as an attribute) and freed in total. **Buttons**: safe cleanup (the same files as the `cleanup` action without targets and, with the rotation on, local backup copies, without a preview), analyze the database, make the database file smaller (deletes nothing).
+**Sensors**: free space, % used, days until full, growth per day, database size, local backups, reclaimable, open recommendations (with their ids as an attribute), freed in total and, once small backups are switched on, the time of the last one. **Buttons**: safe cleanup (the same files as the `cleanup` action without targets and, with the rotation on, local backup copies, without a preview), analyze the database, make the database file smaller (deletes nothing).
 
 **Problem sensor** `binary_sensor.storage_manager_problem` is on while the disk is below the warning threshold, the backup protection is red, the database is damaged or the small backups failed three times in a row; the attribute `problems` says which (`low_space`, `backups`, `database_damaged`, `small_backups`). A sensor changing never starts a deletion: the sensors are there to notify you. For a message on your phone without an automation of your own, choose it under *Send notifications to* in the options. Only the actions below delete, also when an automation calls them.
 
