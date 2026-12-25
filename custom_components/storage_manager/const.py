@@ -129,6 +129,7 @@ ISSUE_NOT_TAKEN_OVER: Final = "settings_not_taken_over"
 ISSUE_THINNING: Final = "nightly_thinning"
 ISSUE_USAGE_DROPPED: Final = "usage_dropped"
 ISSUE_RULE_NOTICE: Final = "rule_notice"
+ISSUE_STATISTICS_WAIT = "statistics_wait"
 # one issue per watch: f"{ISSUE_POST_DISABLE}_{watch id}"
 ISSUE_POST_DISABLE: Final = "post_disable"
 

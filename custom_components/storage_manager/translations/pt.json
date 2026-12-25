@@ -230,6 +230,10 @@
     "rule_notice": {
       "title": "Uma regra vai encurtar histórico que antes não alcançava",
       "description": "As regras de um dispositivo ou de uma integração alcançam agora entidades cujo histórico mais antigo ainda não tinham encurtado (entidades: {count}): {entities}\n\nIsto acontece quando uma entidade passa para um dispositivo com uma regra, ou quando um painel ou auxiliar deixa de a ler durante mais tempo. Para que nada desapareça sem aviso, estas regras esperam pelo menos um dia antes de encurtar. Para manter o histórico de uma entidade, abra Storage Manager → Regras, procure-a em *Porque se aplica este prazo?*, escolha por baixo *Predefinida (…), mesmo contra regras* e toque em *Aplicar*. Caso contrário, não há nada a fazer: o aviso desaparece depois de as regras terem sido executadas."
+    },
+    "statistics_wait": {
+      "title": "Estatísticas antigas aguardam a sua confirmação",
+      "description": "Afetadas: {count} ({statistics}). Têm registos muito mais antigos do que o seu limite de idade, por exemplo porque foram importadas, vêm de um antecessor ou já não estão no painel de energia. O Storage Manager não as elimina por si.\n\nPara as conservar: aumente o limite, marque a conservação permanente na vista detalhada da entidade ou volte a incluir a entidade no painel de energia. Para as eliminar: Storage Manager → Regras → estatísticas de longo prazo → guardar e aplicar agora, com pré-visualização e opção de anular."
     }
   },
   "exceptions": {
@@ -337,6 +341,9 @@
     },
     "backup_supervisor": {
       "message": "O Supervisor não responde, por isso as aplicações não podem ser guardadas agora. Não foi criada nenhuma cópia."
+    },
+    "backup_no_key": {
+      "message": "Nenhuma cópia criada: a configuração de cópias do Home Assistant não está concluída, por isso não há chave. Ficaria sem encriptação em {detail}, com todas as palavras-passe da configuração. Conclua-a em Definições → Sistema → Cópias de segurança, ou indique só locais neste dispositivo."
     },
     "backup_no_series": {
       "message": "Dê um nome às cópias em series, para que keep conte e elimine só essas."

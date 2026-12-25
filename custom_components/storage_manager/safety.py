@@ -46,7 +46,7 @@ INTEGRITY_MAX_ERRORS = 10
 # older one would miss the rows written since, which may be among those deleted
 BACKUP_REUSE_AGE = timedelta(minutes=10)
 BACKUP_META_KEY = "storage_manager"
-BACKUP_META_VALUE = "before_cleanup"
+BACKUP_META_VALUE = backup_mod.BEFORE_CLEANUP
 
 RESULT_OK = "ok"
 RESULT_CORRUPT = "corrupt"

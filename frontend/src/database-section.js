@@ -817,6 +817,9 @@ export const DatabaseSection = (Base) =>
         ${(r.forever || []).length
           ? html`<p class="small">${t("stats_forever_list", { names: r.forever.map((id) => this._rowById(id)?.name || id).join(", ") })}</p>`
           : nothing}
+        ${(r.waiting || []).length
+          ? html`<p class="small warn-text stats-waiting">${t("stats_ret_waiting", { names: r.waiting.map((id) => this._rowById(id)?.name || id).join(", ") })}</p>`
+          : nothing}
         <p class="small ${r.active ? "" : "muted"}">${r.active
           ? t("stats_ret_active")
           : d.stats == null && d.energy == null ? t("stats_ret_off") : t("stats_ret_pending")}</p>

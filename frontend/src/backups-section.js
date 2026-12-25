@@ -4,7 +4,7 @@ import { html, svg, nothing } from "lit";
 import { bytes, number, dateTime } from "./format.js";
 
 const SHOWN = 8; // backups listed before "show all"
-const HELD = ["only_local", "db_damaged", "before_change"]; // reasons a copy is held against the schedule
+const HELD = ["only_local", "db_damaged", "before_damage", "before_change"]; // reasons a copy is held against the schedule
 
 // checks only the person can settle
 const ONLY_YOU = new Set(["emergency_kit", "restore_test"]);

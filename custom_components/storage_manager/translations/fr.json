@@ -230,6 +230,10 @@
     "rule_notice": {
       "title": "Une règle va raccourcir un historique qu'elle n'atteignait pas",
       "description": "Des règles d'appareil ou d'intégration atteignent maintenant des entités dont elles n'avaient pas encore raccourci l'historique ancien (entités : {count}) : {entities}\n\nCela arrive quand une entité passe à un appareil doté d'une règle, ou quand un tableau de bord ou un assistant ne la lit plus aussi longtemps. Pour que rien ne disparaisse sans avertissement, ces règles attendent au moins un jour avant de raccourcir. Pour garder l'historique d'une entité, ouvrez Storage Manager → Règles, cherchez-la sous *Pourquoi cette durée s'applique-t-elle ?*, choisissez en dessous *Par défaut (…), même face aux règles* et appuyez sur *Appliquer*. Sinon, il n'y a rien à faire : l'avis disparaît une fois les règles exécutées."
+    },
+    "statistics_wait": {
+      "title": "D'anciennes statistiques attendent votre accord",
+      "description": "Concernées : {count} ({statistics}). Elles ont des entrées bien plus anciennes que votre limite d'âge, par exemple parce qu'elles ont été importées, viennent d'un prédécesseur ou ne sont plus dans le tableau de bord Énergie. Storage Manager ne les supprime pas de lui-même.\n\nPour les conserver : allongez la limite, cochez la conservation illimitée dans la vue détaillée de l'entité ou remettez l'entité dans le tableau de bord Énergie. Pour les supprimer : Storage Manager → Règles → statistiques à long terme → enregistrer et appliquer maintenant, avec aperçu et annulation."
     }
   },
   "exceptions": {
@@ -337,6 +341,9 @@
     },
     "backup_supervisor": {
       "message": "Le Supervisor ne répond pas, les applications ne peuvent donc pas être sauvegardées pour le moment. Aucune sauvegarde n'a été créée."
+    },
+    "backup_no_key": {
+      "message": "Aucune sauvegarde créée : la configuration des sauvegardes de Home Assistant n'est pas terminée, il n'y a donc pas de clé. Elle serait non chiffrée à {detail}, avec tous les mots de passe de la configuration. Terminez-la dans Paramètres → Système → Sauvegardes, ou n'indiquez que des emplacements sur cet appareil."
     },
     "backup_no_series": {
       "message": "Donnez un nom aux sauvegardes dans series, pour que keep ne compte et ne supprime que celles-là."

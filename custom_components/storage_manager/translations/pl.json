@@ -230,6 +230,10 @@
     "rule_notice": {
       "title": "Reguła wkrótce skróci historię, do której wcześniej nie sięgała",
       "description": "Reguły dla urządzenia lub integracji obejmują teraz encje, których starszej historii wcześniej nie skracały (encje: {count}): {entities}\n\nDzieje się tak, gdy encja trafia do urządzenia z regułą albo gdy pulpit lub pomocnik nie czyta jej już przez dłuższy czas. Aby nic nie zniknęło bez ostrzeżenia, te reguły czekają co najmniej jeden dzień, zanim zaczną skracać. Aby zachować historię encji, otwórz Storage Manager → Reguły, znajdź ją w *Dlaczego obowiązuje ten okres?*, wybierz pod spodem *Domyślne (…), także wbrew regułom* i naciśnij *Zastosuj*. W przeciwnym razie nic nie trzeba robić: powiadomienie zniknie, gdy reguły zostaną wykonane."
+    },
+    "statistics_wait": {
+      "title": "Stare statystyki czekają na twoją zgodę",
+      "description": "Dotyczy: {count} ({statistics}). Mają wpisy znacznie starsze niż twój limit wieku, na przykład dlatego, że zostały zaimportowane, pochodzą od poprzednika lub nie ma ich już w panelu energii. Storage Manager nie usuwa ich sam.\n\nAby je zachować: wydłuż limit, zaznacz stałe przechowywanie statystyk w widoku szczegółów encji albo dodaj encję z powrotem do panelu energii. Aby je usunąć: Storage Manager → Reguły → statystyki długoterminowe → zapisz i zastosuj teraz, z podglądem i cofaniem."
     }
   },
   "exceptions": {
@@ -337,6 +341,9 @@
     },
     "backup_supervisor": {
       "message": "Supervisor nie odpowiada, więc aplikacji nie da się teraz zapisać. Nie utworzono kopii zapasowej."
+    },
+    "backup_no_key": {
+      "message": "Nie utworzono kopii: konfiguracja kopii w Home Assistant nie jest ukończona, więc nie ma klucza. Leżałaby niezaszyfrowana w {detail}, ze wszystkimi hasłami z konfiguracji. Ukończ ją w Ustawienia → System → Kopie zapasowe albo podaj tylko miejsca na tym urządzeniu."
     },
     "backup_no_series": {
       "message": "Nadaj kopiom nazwę w polu series, aby keep liczył i usuwał tylko je."

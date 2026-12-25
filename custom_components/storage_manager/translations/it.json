@@ -230,6 +230,10 @@
     "rule_notice": {
       "title": "Una regola accorcerà una cronologia che finora non raggiungeva",
       "description": "Le regole di un dispositivo o di un'integrazione raggiungono ora entità di cui finora non avevano accorciato la cronologia più vecchia (entità: {count}): {entities}\n\nSuccede quando un'entità passa a un dispositivo con una regola, o quando una dashboard o un aiutante non la legge più così a lungo. Perché nulla sparisca senza preavviso, queste regole attendono almeno un giorno prima di accorciare. Per conservare la cronologia di un'entità, apri Storage Manager → Regole, cercala in *Perché vale questa durata?*, scegli sotto *Predefinita (…), anche contro le regole* e premi *Applica*. Altrimenti non c'è nulla da fare: l'avviso scompare quando le regole sono state eseguite."
+    },
+    "statistics_wait": {
+      "title": "Vecchie statistiche attendono la tua conferma",
+      "description": "Interessate: {count} ({statistics}). Hanno voci molto più vecchie del tuo limite di età, per esempio perché sono state importate, vengono da un predecessore o non sono più nella dashboard Energia. Storage Manager non le elimina da solo.\n\nPer conservarle: allunga il limite, spunta la conservazione per sempre nella vista dettagliata dell'entità o rimetti l'entità nella dashboard Energia. Per eliminarle: Storage Manager → Regole → statistiche a lungo termine → salva e applica ora, con anteprima e annullamento."
     }
   },
   "exceptions": {
@@ -337,6 +341,9 @@
     },
     "backup_supervisor": {
       "message": "Il Supervisor non risponde, quindi ora non è possibile salvare le app. Non è stato creato alcun backup."
+    },
+    "backup_no_key": {
+      "message": "Nessun backup creato: la configurazione dei backup di Home Assistant non è completata, quindi non c'è una chiave. Sarebbe non cifrato in {detail}, con tutte le password della configurazione. Completala in Impostazioni → Sistema → Backup, oppure indica solo posizioni su questo dispositivo."
     },
     "backup_no_series": {
       "message": "Dai un nome ai backup in series, così keep conta ed elimina solo quelli."

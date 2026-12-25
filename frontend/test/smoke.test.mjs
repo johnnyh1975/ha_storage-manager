@@ -4766,11 +4766,14 @@ describe("2.1: full review", () => {
       await panel.locator(".plan-small button").click();
       const dialog = panel.locator(".dialog");
       assert.match(await dialog.locator(".small-goes").textContent(), /deleted for good: 13 \(/);
-      assert.match(await dialog.textContent(), /Not encrypted: Home Assistant's backup setup is not finished/);
+      assert.match(await dialog.textContent(), /There is no key for this location yet[\s\S]*every password in your configuration would be readable/);
+      assert.equal(await dialog.locator("button.primary").isDisabled(), true, "not to be switched on like that");
+      await dialog.locator("button.btn", { hasText: "Open the setup" }).waitFor();
       await dialog.locator("label", { hasText: /^\s*(On this|This|Local)/ }).locator("input").check();
       await dialog.locator("label", { hasText: /nas/i }).locator("input").uncheck();
       assert.equal(await dialog.locator(".small-goes").count(), 0);
-      assert.doesNotMatch(await dialog.textContent(), /Not encrypted/);
+      assert.doesNotMatch(await dialog.textContent(), /There is no key/);
+      assert.equal(await dialog.locator("button.primary").isDisabled(), false);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -4821,6 +4824,25 @@ describe("2.1: full review", () => {
       });
       assert.match(await panel.locator(".bk-list").textContent(), /Backups on this device[\s\S]*only at other locations: 14[\s\S]*None on this device/);
       assert.match(await panel.locator(".dialog").textContent(), /deletes the oldest automatic backups beyond its number/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("old statistics that wait for a yes are named, with what to do", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "rules");
+      await page.evaluate(async () => {
+        const h = document.querySelector("storage-manager-panel");
+        await h._loadStatsRetention();
+        h._statsRet = { ...h._statsRet, stats_months: 12, active: true, waiting: ["sensor.old_meter"] };
+      });
+      const section = panel.locator("#sec-stats");
+      if ((await section.locator(".fold-toggle").getAttribute("aria-expanded")) !== "true") await section.locator(".fold-toggle").click();
+      assert.match(await section.locator(".stats-waiting").textContent(), /Waiting for your yes: sensor\.old_meter\.[\s\S]*Nights do not delete them/);
+      await noOverflow(page, "waiting statistics");
       assert.deepEqual(errors, []);
     } finally {
       await close();
