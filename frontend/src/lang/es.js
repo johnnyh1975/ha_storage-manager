@@ -854,6 +854,8 @@ export const es = {
   err_keep_longer_purge_off: "El borrado nocturno de Home Assistant está desactivado (auto_purge); el historial se conserva de todos modos.",
   status_hand: "Conservar más: falta un paso",
   hand_title: "Conservar más: falta un paso en su configuration.yaml",
+  hand_first: "Toque primero «Aplicar». Después, Storage Manager le muestra un paso más en su configuration.yaml.",
+  hand_next: "Después, Storage Manager le muestra un paso más en su configuration.yaml. No cambie nada allí antes.",
   hand_change: "En «recorder:», cambie el número de «purge_keep_days» de {now} a {set} y reinicie Home Assistant:",
   hand_add: "Añada esto y reinicie Home Assistant. Si «recorder:» ya está, añada debajo solo la segunda línea:",
   hand_rest: "Storage Manager mantiene todo lo demás en {standard} días. Hasta el reinicio no cambia nada. Tampoco borre la línea sin más después: sin ella, Home Assistant solo conserva 10 días.",

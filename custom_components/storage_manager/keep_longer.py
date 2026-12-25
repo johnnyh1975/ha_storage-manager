@@ -72,14 +72,19 @@ class KeepLonger:
         return KEEP_DAYS in self._c.locked_settings or not self._c.packages.available
 
     def raised(self) -> bool:
-        """Whether the recorder runs with a number Storage Manager wrote or asked for."""
+        """Whether the recorder runs with a number Storage Manager wrote or asked for.
+
+        Only what it runs with counts, not what stands in a file by now: an
+        edit there means nothing before the restart.
+        """
         data = self._c.store.data
         days = self._recorder_days()
         if data.standard_days is None or days <= data.standard_days:
             return False
-        if KEEP_DAYS in self._c.locked_settings:
-            return self._locked == days and days in data.standard_asked
-        return bool(self._c.package_at_start.get(KEEP_DAYS) == days)
+        if days in data.standard_asked:
+            return True
+        # the same number written by the user, unasked, is theirs
+        return self._c.package_at_start.get(KEEP_DAYS) == days and self._locked != days
 
     def enforced(self) -> bool:
         """Whether the rest is cut to the standard here: not while the user keeps everything."""
@@ -114,12 +119,15 @@ class KeepLonger:
             return None
         now, longest = self._locked, self._longest()
         step = {"now": now, "standard": data.standard_days}
+        waits = now in data.standard_asked and self._recorder_days() != now
         if longest > data.standard_days:
             if now is None or now < longest:
                 return {**step, "do": "add" if now is None else "change", "set": longest}
-            return {**step, "do": "restart", "set": now} if self._recorder_days() < now else None
+            return {**step, "do": "restart", "set": now} if waits else None
         # nobody is kept longer any more: the number may go back
-        return {**step, "do": "lower", "set": data.standard_days} if self.raised() else None
+        return (
+            {**step, "do": "lower", "set": data.standard_days} if self.raised() or waits else None
+        )
 
     def status(self) -> dict[str, Any]:
         """For the panel: whether longer is possible, in force, and what is left to do by hand."""
@@ -131,42 +139,46 @@ class KeepLonger:
             "by_hand": self.by_hand,
             "line": self._locked,
             "longest": self._longest(),
+            "asked": self._c.store.data.standard_asked,
             "step": self._step(),
         }
 
     def note(self) -> None:
-        """Longer tiers are stored: remember what the standard is, and the number they need."""
+        """Remember the standard and the numbers asked for; right to call at any time.
+
+        The standard is only ever a number the recorder runs with (or one chosen
+        in the panel), never one that only stands in the user's file.
+        """
         data = self._c.store.data
-        longest = self._longest()
-        if not longest:
-            return
-        line = self._locked
-        asked_for = line in data.standard_asked and data.standard_days is not None
-        if not self.raised() and not asked_for:  # asked for: written, only the restart is missing
-            # whatever was remembered before: the standard is what applies now, or a
-            # number of the user's own that still waits for its restart
-            chosen = line or data.settings.get(KEEP_DAYS)
-            data.standard_days = int(chosen) if chosen else self._recorder_days()
-            data.standard_asked = []
-        if not self.by_hand:
+        before = (data.standard_days, list(data.standard_asked), data.settings.get(KEEP_DAYS))
+        running, line, longest = self._recorder_days(), self._locked, self._longest()
+        raised = self.raised()
+        # still counts: the number in force, and one already written for the next restart
+        asked = {n for n in data.standard_asked if (raised and n == running) or n == line}
+        if not raised:
+            chosen = None if self.by_hand else data.settings.get(KEEP_DAYS)
+            data.standard_days = int(chosen) if chosen else running
+        if longest and self.by_hand and longest > (data.standard_days or 0):
+            asked.add(longest)
+        data.standard_asked = sorted(asked)
+        if not (longest or raised or asked):
+            data.standard_days = None
+        if longest and not self.by_hand:
             self._keep_in_settings()
-        elif data.standard_days is not None and longest > data.standard_days:
-            data.standard_asked = sorted({*data.standard_asked, longest})
-        self._c.store.schedule_save()
+        if before != (data.standard_days, data.standard_asked, data.settings.get(KEEP_DAYS)):
+            self._c.store.schedule_save()
 
     def _keep_in_settings(self) -> None:
         """Have the package file carry the standard: without it the recorder falls to its default."""
         data = self._c.store.data
         if data.standard_days not in (None, HA_DEFAULT_KEEP_DAYS):
-            data.settings.setdefault(KEEP_DAYS, data.standard_days)
+            data.settings[KEEP_DAYS] = data.standard_days
 
     def take_over(self, standard: int) -> None:
         """The user's line is gone from their YAML: with longer tiers its standard goes on here."""
-        data = self._c.store.data
         if self._longest():
-            data.standard_days = standard
-            data.standard_asked = []
-            data.settings[KEEP_DAYS] = standard
+            self._c.store.data.standard_days = standard
+            self._c.store.data.settings[KEEP_DAYS] = standard
             self._c.store.schedule_save()
 
     def locked_settings(self) -> dict[str, Any]:
@@ -178,22 +190,23 @@ class KeepLonger:
             if key != KEEP_DAYS or not raised
         }
 
-    def take_standard(self, settings: dict[str, Any]) -> dict[str, Any]:
-        """Take the standard out of new settings while the user's line carries the longest time."""
-        if KEEP_DAYS not in settings or KEEP_DAYS in self.locked_settings():
-            return settings
-        if KEEP_DAYS not in self._c.locked_settings:
-            return settings
-        rest = {key: value for key, value in settings.items() if key != KEEP_DAYS}
-        try:
-            chosen = recorder_config.validate_settings({KEEP_DAYS: settings[KEEP_DAYS]}, set())
-        except ValueError as err:
-            raise HomeAssistantError(str(err)) from err
-        days = chosen.get(KEEP_DAYS) or HA_DEFAULT_KEEP_DAYS
+    def split_standard(self, settings: dict[str, Any]) -> tuple[dict[str, Any], int | None]:
+        """New settings without the standard, and the standard on its own.
+
+        Only while the user's line carries the longest time: then the standard
+        is no setting of the recorder. None: it is not among them.
+        """
+        if (
+            KEEP_DAYS not in settings
+            or KEEP_DAYS not in self._c.locked_settings
+            or KEEP_DAYS in self.locked_settings()
+        ):
+            return settings, None
+        chosen = recorder_config.validate_settings({KEEP_DAYS: settings[KEEP_DAYS]}, set())
+        days = int(chosen.get(KEEP_DAYS) or HA_DEFAULT_KEEP_DAYS)
         if days >= self._recorder_days():
             raise HomeAssistantError("keep_longer_yaml")
-        self.set_standard(days)
-        return rest
+        return {key: value for key, value in settings.items() if key != KEEP_DAYS}, days
 
     def set_standard(self, days: int | None) -> None:
         """The user changed the global retention: that is the standard from now on."""
@@ -203,18 +216,17 @@ class KeepLonger:
 
     def settle(self) -> None:
         """At a start: what is remembered follows the number the recorder runs with now."""
-        data = self._c.store.data
-        if data.standard_days is None or self.raised():
-            return
-        if not self._longest():
-            data.standard_days = None
-            data.standard_asked = []
-            self._c.store.schedule_save()
-        elif KEEP_DAYS not in self._c.locked_settings:
-            # a line the user removed since the last start: the standard goes on here
+        if (
+            self._longest()
+            and not self.by_hand
+            and not self.raised()
+            and self._c.store.data.standard_days is not None
+        ):
+            # not in force yet, or a line the user removed since the last start:
+            # the standard remembered goes on in the package file
             self._keep_in_settings()
-        elif self._recorder_days() != data.standard_days:
-            self.note()  # another number of the user's own: that is the standard now
+            return
+        self.note()
 
     async def async_run(self) -> int:
         """Delete what the standard no longer keeps; the entities it went through."""

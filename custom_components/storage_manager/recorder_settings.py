@@ -124,31 +124,36 @@ class RecorderSettings:
     ) -> dict[str, Any]:
         """Change exclusion filters and/or global recorder settings."""
         data = self._c.store.data
+        if filters is not None and (unknown := set(filters) - set(recorder_config.FILTER_KEYS)):
+            raise HomeAssistantError(f"Unknown filter {', '.join(sorted(unknown))}")
+        before = data.settings.get("purge_keep_days")
+        standard = None
+        if settings is not None:
+            # all of it is checked before any of it changes
+            try:
+                settings, standard = self._c.keep_longer.split_standard(settings)
+                if (
+                    before
+                    and "purge_keep_days" not in settings
+                    and "purge_keep_days" not in self._c.locked_settings
+                ):
+                    # a form opened before the number was stored here: not cleared (that is None)
+                    settings = {**settings, "purge_keep_days": before}
+                settings = recorder_config.validate_settings(settings, set(self._c.locked_settings))
+            except ValueError as err:
+                raise HomeAssistantError(str(err)) from err
         if filters is not None:
-            unknown = set(filters) - set(recorder_config.FILTER_KEYS)
-            if unknown:
-                raise HomeAssistantError(f"Unknown filter {', '.join(sorted(unknown))}")
             data.filters = {
                 key: sorted({str(v).strip() for v in values if str(v).strip()})
                 for key, values in filters.items()
             }
         if settings is not None:
-            settings = self._c.keep_longer.take_standard(settings)
-            before = data.settings.get("purge_keep_days")
-            if (
-                before
-                and "purge_keep_days" not in settings
-                and "purge_keep_days" not in self._c.locked_settings
-            ):
-                # a form opened before the number was stored here: not cleared (that is None)
-                settings = {**settings, "purge_keep_days": before}
-            try:
-                data.settings = recorder_config.validate_settings(
-                    settings, set(self._c.locked_settings)
-                )
-            except ValueError as err:
-                raise HomeAssistantError(str(err)) from err
-            if data.settings.get("purge_keep_days") != before:
+            data.settings = settings
+            if standard is not None:
+                self._c.keep_longer.set_standard(standard)
+            elif "purge_keep_days" in self._c.locked_settings:
+                pass  # not set here: the standard is not this setting
+            elif data.settings.get("purge_keep_days") != before:
                 # only a change of this number, not every save, moves the standard
                 self._c.keep_longer.set_standard(data.settings.get("purge_keep_days"))
         self._c.store.schedule_save()

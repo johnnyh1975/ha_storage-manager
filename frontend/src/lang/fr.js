@@ -854,6 +854,8 @@ export const fr = {
   err_keep_longer_purge_off: "La purge nocturne de Home Assistant est désactivée (auto_purge) ; l'historique est donc conservé de toute façon.",
   status_hand: "Conserver plus longtemps : encore une étape",
   hand_title: "Conserver plus longtemps : encore une étape dans votre configuration.yaml",
+  hand_first: "Touchez d'abord « Appliquer ». Storage Manager vous montre ensuite encore une étape dans votre configuration.yaml.",
+  hand_next: "Ensuite, Storage Manager vous montre encore une étape dans votre configuration.yaml. N'y changez rien avant.",
   hand_change: "Sous « recorder: », passez le nombre de « purge_keep_days » de {now} à {set} et redémarrez Home Assistant :",
   hand_add: "Ajoutez ceci et redémarrez Home Assistant. Si « recorder: » y est déjà, ajoutez seulement la deuxième ligne en dessous :",
   hand_rest: "Storage Manager garde tout le reste à {standard} jours. Rien ne change avant le redémarrage. Ne supprimez pas non plus simplement la ligne plus tard : sans elle, Home Assistant ne garde que 10 jours.",

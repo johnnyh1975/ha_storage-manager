@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+import itertools
 from pathlib import Path
 import time
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -21,7 +23,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 from sqlalchemy import text
 
-from custom_components.storage_manager import database, recorder_config, safety
+from custom_components.storage_manager import database, keep_longer, recorder_config, safety
 from custom_components.storage_manager.const import (
     DOMAIN,
     PACKAGE_AT_START,
@@ -29,6 +31,7 @@ from custom_components.storage_manager.const import (
     STORAGE_VERSION,
 )
 from custom_components.storage_manager.coordinator import StorageCoordinator
+from custom_components.storage_manager.keep_longer import KeepLonger
 from custom_components.storage_manager.store import ManagerData
 
 from .conftest import setup_entry
@@ -136,6 +139,7 @@ async def test_raises_the_recorder_and_deletes_nothing(hass: HomeAssistant, hass
         "by_hand": False,
         "line": None,
         "longest": 365,
+        "asked": [],
         "step": None,
     }
     assert await coordinator.async_keep_standard() == 0
@@ -433,13 +437,16 @@ async def test_a_number_nobody_asked_for_is_the_standard(hass: HomeAssistant) ->
 
 
 async def test_an_own_line_beside_the_raised_package(hass: HomeAssistant) -> None:
-    """A line of 40 days added while the package had raised the number: the step names it."""
+    """A line of 40 days added while the package had raised the number: only a restart makes it count."""
     coordinator = await _coordinator(hass)
     await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
     coordinator = await _start(hass, coordinator, 365)
     _write_config(hass, _yaml(40))
     await coordinator.async_apply_recorder_changes(retention={"sensor.other": "30"})
     assert "purge_keep_days" not in _block(hass)
+    assert _step(coordinator) == {"do": "change", "set": 365, "now": 40, "standard": 10}
+    coordinator = await _start(hass, coordinator, 40)
+    assert coordinator.standard_days() == 40
     assert _step(coordinator) == {"do": "change", "set": 365, "now": 40, "standard": 40}
 
 
@@ -453,6 +460,7 @@ async def test_a_removed_line_goes_on_here(
     if chosen_here_before:
         coordinator.store.data.settings = {"purge_keep_days": chosen_here_before}
     await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    assert coordinator.store.data.standard_days == 60, "what the recorder runs with"
     # half edited: what was read before holds
     _write_config(hass, PACKAGES_YAML + "recorder:\n  purge_keep_days: [\n")
     assert (await coordinator.async_entity_rows())["keep_longer"]["line"] == 60
@@ -492,10 +500,14 @@ async def test_a_removed_line_raised_by_hand_keeps_its_standard(hass: HomeAssist
     assert coordinator.standard_days() == 60
 
 
-async def test_a_line_removed_without_opening_the_panel(hass: HomeAssistant) -> None:
+@pytest.mark.parametrize("before", [{}, {"purge_keep_days": 20}])
+async def test_a_line_removed_without_opening_the_panel(
+    hass: HomeAssistant, before: dict[str, int]
+) -> None:
     """Deleted and restarted in one go: from then on the package carries the 60 days."""
     get_instance(hass).keep_days = 60
     coordinator = await _coordinator(hass, _yaml(60))
+    coordinator.store.data.settings = dict(before)
     await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
     _write_config(hass, PACKAGES_YAML)
     coordinator = await _start(hass, coordinator, 10)
@@ -511,7 +523,112 @@ async def test_an_own_line_beside_a_number_set_here(hass: HomeAssistant) -> None
     _write_config(hass, _yaml(100))
     await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
     assert "purge_keep_days" not in _block(hass)
-    assert coordinator.store.data.standard_days == 100
+    coordinator = await _start(hass, coordinator, 100)
+    assert coordinator.standard_days() == 100
+
+
+@pytest.mark.parametrize("line", [60, 365])
+@pytest.mark.parametrize("wrong", [36, 100])
+async def test_a_wrong_number_that_never_applied_does_not_count(
+    hass: HomeAssistant, wrong: int, line: int
+) -> None:
+    """A typo in the file, seen and corrected before the restart: the standard stays 60 days."""
+    get_instance(hass).keep_days = 60
+    coordinator = await _coordinator(hass, _yaml(60))
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    if line == 365:
+        _write_config(hass, _yaml(365))
+        coordinator = await _start(hass, coordinator, 365)
+    _write_config(hass, _yaml(wrong))
+    await coordinator.async_apply_recorder_changes(retention={"sensor.b": "90"})
+    coordinator = await _start(hass, coordinator, line)  # reloaded, or restarted unchanged
+    assert _step(coordinator) == {"do": "change", "set": 365, "now": wrong, "standard": 60}
+    _write_config(hass, _yaml(365))
+    coordinator = await _start(hass, coordinator, 365)
+    assert coordinator.standard_days() == 60
+
+
+async def test_a_choice_taken_back_asks_for_nothing(hass: HomeAssistant) -> None:
+    """90 days chosen and taken back: 90 in the file later is the user's own number."""
+    get_instance(hass).keep_days = 60
+    coordinator = await _coordinator(hass, _yaml(60))
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "90"})
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "default"})
+    assert coordinator.store.data.standard_asked == []
+    _write_config(hass, _yaml(90))
+    coordinator = await _start(hass, coordinator, 90)
+    assert coordinator.standard_days() == 90
+    # taken back only after the file was changed: the number is not needed any more
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    _write_config(hass, _yaml(365))
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "default"})
+    assert _step(coordinator) == {"do": "lower", "set": 90, "now": 365, "standard": 90}
+    coordinator = await _start(hass, coordinator, 365)
+    assert coordinator.standard_days() == 90
+
+
+async def test_the_file_changed_before_the_choice_was_applied(hass: HomeAssistant) -> None:
+    """365 stands in the file already when the year is chosen: the rest keeps 60 all the same."""
+    get_instance(hass).keep_days = 60
+    coordinator = await _coordinator(hass, _yaml(60))
+    _write_config(hass, _yaml(365))
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    assert _step(coordinator) == {"do": "restart", "set": 365, "now": 365, "standard": 60}
+    coordinator = await _start(hass, coordinator, 365)
+    assert coordinator.standard_days() == 60
+
+
+def _model() -> tuple[KeepLonger, SimpleNamespace, SimpleNamespace]:
+    recorder = SimpleNamespace(keep_days=60, auto_purge=True)
+    coordinator = SimpleNamespace(
+        hass=None,
+        store=SimpleNamespace(data=ManagerData(), schedule_save=lambda: None),
+        locked_settings={"purge_keep_days": 60},
+        package_at_start={},
+        packages=SimpleNamespace(available=True),
+    )
+    return KeepLonger(coordinator), coordinator, recorder  # type: ignore[arg-type]
+
+
+STEPS = ("90", "365", "default", "follow", "write 30", "write 100", "look", "restart")
+
+
+def test_in_any_order_the_standard_is_the_users_own_number() -> None:
+    """Every order of six steps with an own line in YAML.
+
+    The number in force is the standard, unless the user wrote it because the
+    panel named it: then the one before stays. A panel followed exactly never
+    changes the standard, and nothing is ever cut below the user's own number.
+    """
+    for order in itertools.product(STEPS, repeat=6):
+        keep, coordinator, recorder = _model()
+        data = coordinator.store.data
+        own, asked_line = 60, False
+        with patch.object(keep_longer, "get_instance", lambda _hass, r=recorder: r):
+            for step in order:
+                line = coordinator.locked_settings["purge_keep_days"]
+                if step == "restart":
+                    recorder.keep_days = line
+                    if not asked_line:
+                        own = line
+                    keep.settle()
+                elif step == "follow":
+                    if not (todo := keep.status()["step"]) or todo["do"] == "restart":
+                        continue
+                    assert todo["standard"] == own, order
+                    coordinator.locked_settings = {"purge_keep_days": todo["set"]}
+                    asked_line = todo["do"] != "lower"
+                elif step.startswith("write"):
+                    coordinator.locked_settings = {"purge_keep_days": int(step.split()[1])}
+                    asked_line = False
+                else:
+                    if step != "look":
+                        data.retention = {} if step == "default" else {"sensor.a": step}
+                    keep.note()
+                if recorder.keep_days >= own:
+                    assert keep.standard() >= own, order
+                if step == "restart":
+                    assert keep.standard() == own, order
 
 
 async def test_without_a_packages_folder(hass: HomeAssistant) -> None:
@@ -543,6 +660,12 @@ async def test_the_standard_can_be_changed_beside_a_raised_line(hass: HomeAssist
         await coordinator.async_apply_settings(settings={"purge_keep_days": 365})
     with pytest.raises(HomeAssistantError, match="whole number"):
         await coordinator.async_apply_settings(settings={"purge_keep_days": "x"})
+    # one value refused: none of the others is taken either
+    with pytest.raises(HomeAssistantError, match="commit_interval"):
+        await coordinator.async_apply_settings(
+            filters={"domains": ["sun"]}, settings={"purge_keep_days": 20, "commit_interval": 99}
+        )
+    assert coordinator.store.data.filters.get("domains", []) == []
     assert coordinator.standard_days() == 30
 
 

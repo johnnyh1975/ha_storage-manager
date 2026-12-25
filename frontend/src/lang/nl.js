@@ -854,6 +854,8 @@ export const nl = {
   err_keep_longer_purge_off: "Het nachtelijke opschonen van Home Assistant staat uit (auto_purge); de geschiedenis blijft dus toch bewaard.",
   status_hand: "Langer bewaren: nog één stap",
   hand_title: "Langer bewaren: nog één stap in je configuration.yaml",
+  hand_first: "Tik eerst op ‘Toepassen’. Daarna toont Storage Manager nog één stap in je configuration.yaml.",
+  hand_next: "Daarna toont Storage Manager nog één stap in je configuration.yaml. Verander daar vooraf niets.",
   hand_change: "Wijzig onder ‘recorder:’ het getal bij ‘purge_keep_days’ van {now} in {set} en herstart Home Assistant:",
   hand_add: "Voeg dit toe en herstart Home Assistant. Staat ‘recorder:’ er al, zet dan alleen de tweede regel eronder:",
   hand_rest: "Storage Manager houdt al het andere op {standard} dagen. Tot de herstart verandert er niets. Verwijder de regel ook later niet zomaar: zonder die regel bewaart Home Assistant maar 10 dagen.",

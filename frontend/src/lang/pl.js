@@ -856,6 +856,8 @@ export const pl = {
   err_keep_longer_purge_off: "Nocne usuwanie w Home Assistant jest wyłączone (auto_purge), więc historia i tak zostaje.",
   status_hand: "Dłuższe przechowywanie: jeszcze jeden krok",
   hand_title: "Dłuższe przechowywanie: jeszcze jeden krok w configuration.yaml",
+  hand_first: "Najpierw naciśnij „Zastosuj”. Potem Storage Manager pokaże jeszcze jeden krok w configuration.yaml.",
+  hand_next: "Potem Storage Manager pokaże jeszcze jeden krok w configuration.yaml. Wcześniej niczego tam nie zmieniaj.",
   hand_change: "W „recorder:” zmień liczbę przy „purge_keep_days” z {now} na {set} i uruchom ponownie Home Assistant:",
   hand_add: "Dodaj to i uruchom ponownie Home Assistant. Jeśli „recorder:” już tam jest, dodaj pod nim tylko drugą linię:",
   hand_rest: "Całą resztę Storage Manager nadal przechowuje przez tyle dni: {standard}. Do ponownego uruchomienia nic się nie zmienia. Także później nie usuwaj po prostu tej linii: bez niej Home Assistant przechowuje tylko 10 dni.",

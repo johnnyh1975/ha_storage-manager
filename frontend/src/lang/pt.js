@@ -855,6 +855,8 @@ export const pt = {
   err_keep_longer_purge_off: "A limpeza noturna do Home Assistant está desligada (auto_purge); o histórico mantém-se de qualquer forma.",
   status_hand: "Manter mais tempo: falta um passo",
   hand_title: "Manter mais tempo: falta um passo no seu configuration.yaml",
+  hand_first: "Toque primeiro em «Aplicar». Depois, o Storage Manager mostra mais um passo no seu configuration.yaml.",
+  hand_next: "Depois, o Storage Manager mostra mais um passo no seu configuration.yaml. Antes disso, não mude nada lá.",
   hand_change: "Em «recorder:», mude o número de «purge_keep_days» de {now} para {set} e reinicie o Home Assistant:",
   hand_add: "Acrescente isto e reinicie o Home Assistant. Se «recorder:» já lá estiver, acrescente por baixo só a segunda linha:",
   hand_rest: "O Storage Manager mantém tudo o resto em {standard} dias. Até ao reinício nada muda. Também mais tarde não apague simplesmente a linha: sem ela, o Home Assistant só guarda 10 dias.",

@@ -536,7 +536,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     // rows come back with their old times: what the recorder keeps no longer goes again tonight
     const purge = this._overview?.data?.recorder?.effective_settings;
     // kept longer again: the recorder only knows after a restart
-    const longer = this._restartAfterUndo(p.retention);
+    const longer = this._restartAfterUndo(p.retention, true);
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
     this._dialog = {
       title: t("undo_title"),
@@ -574,11 +574,12 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
    * What an Undo needs that sets an entity back to a longer tier than the recorder
    * runs with now; retention: {entity: tier} or {entity: [old, new]}.
    */
-  _restartAfterUndo(retention) {
+  _restartAfterUndo(retention, before = false) {
     const days = Math.max(0, ...Object.values(retention || {}).map((v) => LONG_DAYS[[v].flat()[0]] || 0));
     const { recorder = 0 } = this._keepLonger();
     if (days <= recorder || !this._isLonger(String(days))) return nothing;
-    return html`${this._renderHandStep(this._handStepFor(days))}<p><b>${this.t("undo_restart")}</b></p>`;
+    const step = this._handStepFor(days);
+    return html`${step ? (before ? html`<p>${this.t("hand_next")}</p>` : this._renderHandStep(step)) : nothing}<p><b>${this.t("undo_restart")}</b></p>`;
   }
 
   async _runUndo(undoId) {
@@ -1257,7 +1258,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         ${longer.length
           ? html`<p>${t("apply_longer", { n: number(longer.length, this.lang), days: this._entities?.keep_days })}
               ${more >= 1024 * 1024 ? t("apply_longer_size", { bytes: bytes(more, this.lang) }) : nothing}</p>
-              ${this._renderHandStep(this._handStepFor(Math.max(...longer.map((c) => LONG_DAYS[c.after]))))}`
+              ${this._handStepFor(Math.max(...longer.map((c) => LONG_DAYS[c.after]))) ? html`<p>${t("hand_next")}</p>` : nothing}`
           : nothing}
         ${preview.entities
           ? html`<p><b>${t("apply_deletes", { n: preview.entities, bytes: bytes(preview.bytes, this.lang) })}</b></p>
@@ -1303,6 +1304,11 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       await Promise.all([this._loadOverview(), this._loadEntities()]);
       if (this._tab === "rules") this._loadOutlook();
       if (res.packages_missing) this._showToast(this.t("packages_banner"));
+      const { step } = this._keepLonger();
+      if (!res.blocked && !this._dialog && step && step.do !== "lower" && Object.values(payload.retention || {}).some((v) => this._isLonger(v))) {
+        // the file comes after the apply: only then the number counts as asked for
+        this._dialog = { title: this.t("status_hand"), body: this._renderHandStep(step), info: true };
+      }
     } catch (err) {
       this._showToast(this._errorText(err));
     } finally {
@@ -1405,7 +1411,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
             <button class="btn" @click=${this._confirmRestart}>${t("restart")}</button></span>`
         : nothing}
       ${["add", "change", "restart"].includes(this._keepLonger().step?.do)
-        ? html`<button class="status warn" @click=${() => this._setTab("rules")}>${t("status_hand")}</button>`
+        ? html`<button class="status warn" @click=${() => this._setTab("rules")}>${t("status_hand")} <span aria-hidden="true">›</span></button>`
         : nothing}
       <span class="spacer"></span>
       <button class="status muted activity-link" aria-current=${this._tab === "activity" ? "page" : "false"}

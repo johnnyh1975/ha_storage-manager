@@ -854,6 +854,8 @@ export const it = {
   err_keep_longer_purge_off: "L'eliminazione notturna di Home Assistant è disattivata (auto_purge); la cronologia resta comunque.",
   status_hand: "Conservare più a lungo: manca un passo",
   hand_title: "Conservare più a lungo: manca un passo nel tuo configuration.yaml",
+  hand_first: "Tocca prima «Applica». Poi Storage Manager ti mostra ancora un passo nel tuo configuration.yaml.",
+  hand_next: "Poi Storage Manager ti mostra ancora un passo nel tuo configuration.yaml. Prima non cambiare nulla lì.",
   hand_change: "Sotto «recorder:» cambia il numero di «purge_keep_days» da {now} a {set} e riavvia Home Assistant:",
   hand_add: "Aggiungi questo e riavvia Home Assistant. Se «recorder:» c'è già, aggiungi sotto solo la seconda riga:",
   hand_rest: "Storage Manager mantiene tutto il resto a {standard} giorni. Fino al riavvio non cambia nulla. Non eliminare la riga nemmeno in seguito: senza, Home Assistant conserva solo 10 giorni.",

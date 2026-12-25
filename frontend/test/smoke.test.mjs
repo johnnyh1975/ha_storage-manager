@@ -4124,26 +4124,42 @@ describe("2.1: keep what matters longer", () => {
         };
         await set({});
         const change = lang === "de" ? /„purge_keep_days“ von 60 auf 365/ : /“purge_keep_days” from 60 to 365/;
-        const step = await openAt("365");
+        // still a draft: first apply, or the number in the file would count for everything
+        await openAt("365");
+        const sheet = panel.locator("sm-detail-sheet");
+        assert.equal(await sheet.locator(".hand-step").count(), 0);
+        assert.match(await sheet.locator(".hand-next").textContent(), lang === "de" ? /Tippe zuerst auf „Anwenden“/ : /Tap “Apply” first/);
+        await noOverflow(page, `hand next ${lang}`);
+        await page.evaluate(() => { window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, safety: null, overrides: [] }; return document.querySelector("storage-manager-panel")._applyDraft(); });
+        const dialog = panel.locator(".dialog");
+        await dialog.waitFor();
+        assert.match(await dialog.textContent(), lang === "de" ? /Danach zeigt dir Storage Manager noch einen Schritt/ : /After this, Storage Manager shows one more step/);
+        assert.equal(await dialog.locator(".hand-step").count(), 0);
+        // applied: now the step itself, in a message that stays
+        const wait = { do: "change", now: 60, set: 365, standard: 60 };
+        await page.evaluate((step) => { window.__fixtures.entities.keep_longer = { ...window.__fixtures.entities.keep_longer, longest: 365, asked: [365], step }; }, wait);
+        await dialog.locator(".actions .btn.primary").click();
+        const step = dialog.locator(".hand-step");
+        await step.waitFor();
         assert.match(await step.textContent(), change);
         assert.equal(await step.locator("pre").textContent(), "recorder:\n  purge_keep_days: 365");
         assert.match(await step.textContent(), lang === "de" ? /weiter bei 60 Tagen.*Lösche die Zeile auch später nicht/ : /at 60 days.*Do not simply delete the line/);
         await noOverflow(page, `hand step ${lang}`);
-        await page.evaluate(() => { window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, safety: null, overrides: [] }; return document.querySelector("storage-manager-panel")._applyDraft(); });
-        const dialog = panel.locator(".dialog");
-        await dialog.waitFor();
-        assert.match(await dialog.locator(".hand-step").textContent(), change);
-        await page.keyboard.press("Escape");
+        await dialog.locator(".btn").last().click();
+
+        // an entity that has its longer time already: the step is in its sheet too
+        const forEntity = (days) => page.evaluate((days) => { const s = document.querySelector("storage-manager-panel"); return s._renderHandStep(s._handStepFor(days))?.values?.length ? s._handStepFor(days) : null; }, days);
         await page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); p._draft = new Map(); p._detail = undefined; });
 
         // one entity already needs more: the larger number is named; the line is there: only the restart
-        await set({ longest: 730 });
-        assert.match(await (await openAt("90")).textContent(), /730/);
-        await set({ line: 730, longest: 730 });
-        assert.match(await (await openAt("365")).textContent(), lang === "de" ? /Nach einem Neustart/ : /after a restart/);
-        await set({ line: 730, longest: 730, recorder: 730, raised: true });
-        assert.equal(await (await openAt("365")).count(), 0, "in force: nothing to do");
-        await page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); p._draft = new Map(); p._detail = undefined; });
+        await set({ longest: 730, asked: [730] });
+        assert.deepEqual(await forEntity(90), { do: "change", now: 60, set: 730, standard: 60 });
+        await set({ line: 730, longest: 730, asked: [730] });
+        assert.equal((await forEntity(365)).do, "restart");
+        await set({ line: 1000, longest: 730, asked: [730] });
+        assert.equal(await forEntity(365), null, "a number of the user's own is not called right");
+        await set({ line: 730, longest: 730, asked: [730], recorder: 730, raised: true });
+        assert.equal(await forEntity(365), null, "in force: nothing to do");
 
         // applied, and the step waits: on the page and on every other one
         const banner = panel.locator("main .banner .hand-step");
@@ -4473,7 +4489,7 @@ describe("2.1: longer retention, found and brought back", () => {
         await p._loadEntities();
         await p._previewUndo("0-1");
       });
-      assert.match(await dialog.textContent(), /from 10 to 365/);
+      assert.match(await dialog.textContent(), /Restart Home Assistant/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

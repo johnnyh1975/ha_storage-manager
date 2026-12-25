@@ -1637,7 +1637,7 @@ export const DatabaseSection = (Base) =>
       const set = Math.max(days, k.longest || 0);
       const step = { now: k.line, standard: this._entities?.keep_days ?? this._overview?.data?.database?.keep_days };
       if ((k.line ?? 0) < set) return { ...step, do: k.line == null ? "add" : "change", set };
-      return k.recorder < set ? { ...step, do: "restart", set: k.line } : null;
+      return k.recorder < set && (k.line === set || (k.asked || []).includes(k.line)) ? { ...step, do: "restart", set: k.line } : null;
     }
 
     /** What to write into configuration.yaml, ready to copy. The number is only made larger. */

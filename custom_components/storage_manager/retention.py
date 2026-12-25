@@ -45,7 +45,7 @@ class Retention:
 
     async def _check_tiers(self, tiers: Iterable[str]) -> None:
         tiers = set(tiers)
-        if tiers & set(LONG_TIERS):
+        if tiers & set(LONG_TIERS) or self._c.keep_longer.by_hand:
             await self._c.async_refresh_locked()
         for tier in tiers:
             self._check_tier(tier)
