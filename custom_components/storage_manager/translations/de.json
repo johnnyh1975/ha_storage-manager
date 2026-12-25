@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Warnen unter freiem Speicher",
           "forecast_warning_days": "Warnen, wenn voll in weniger als",
-          "backup_rotation": "Lokale Backups rotieren",
+          "backup_rotation": "Lokale Kopien ausdünnen",
           "keep_daily": "Tägliche behalten",
           "keep_weekly": "Wöchentliche behalten",
           "keep_monthly": "Monatliche behalten",
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Jede Nacht ausdünnen",
-            "description": "Seit Version 2.0 läuft die Rotation lokaler Backups auch jede Nacht, nicht nur bei einer Bereinigung. Deine Rotation war schon eingeschaltet, darum wartet das nächtliche Ausdünnen auf dein Ja.\n\nEs würde jetzt {count} lokale Kopien löschen: jedes lokale Backup außerhalb des täglichen, wöchentlichen und monatlichen Plans, auch die von Hand erstellten (mit „Nur löschen, wenn extern vorhanden“ nur die, die auch außerhalb dieses Geräts liegen). Sieh dir vorher den Zeitstrahl unter Backups in [Storage Manager]({panel}) an.\n\nBestätige, um jede Nacht auszudünnen. Bis dahin dünnt die Rotation nur beim Aufräumen aus, wie in 1.x; schaltest du die Rotation in den Optionen aus, auch dort nicht mehr."
+            "description": "Seit Version 2.0 werden lokale Backups auch jede Nacht ausgedünnt, nicht nur beim Aufräumen. Das Ausdünnen war schon eingeschaltet, darum wartet der nächtliche Lauf auf dein Ja.\n\nEs würde jetzt {count} lokale Kopien löschen: jedes lokale Backup außerhalb des täglichen, wöchentlichen und monatlichen Plans, auch die von Hand erstellten (mit „Nur löschen, wenn extern vorhanden“ nur die, die auch außerhalb dieses Geräts liegen). Sieh dir vorher den Zeitstrahl unter Backups in [Storage Manager]({panel}) an.\n\nBestätige, um jede Nacht auszudünnen. Bis dahin wird nur beim Aufräumen ausgedünnt, wie in 1.x; schaltest du das Ausdünnen aus, auch dort nicht mehr."
           }
         },
         "abort": {
@@ -341,7 +341,7 @@
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Lokale Backups (Rotation)",
+        "backups": "Lokale Backups (Ausdünnen)",
         "files": "Caches und alte Logs",
         "orphans": "Verlauf gelöschter Entitäten",
         "statistics": "Statistiken gelöschter Entitäten",

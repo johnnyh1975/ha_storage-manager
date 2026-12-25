@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Ostrzegaj poniżej wolnego miejsca",
           "forecast_warning_days": "Ostrzegaj, gdy pełny w ciągu",
-          "backup_rotation": "Rotacja lokalnych kopii zapasowych",
+          "backup_rotation": "Przerzedzanie lokalnych kopii",
           "keep_daily": "Zachowaj dzienne",
           "keep_weekly": "Zachowaj tygodniowe",
           "keep_monthly": "Zachowaj miesięczne",
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Przerzedzaj co noc",
-            "description": "Od wersji 2.0 rotacja lokalnych kopii zapasowych działa też co noc, nie tylko podczas czyszczenia. Twoja rotacja była już włączona, więc nocne przerzedzanie czeka na Twoją zgodę.\n\nUsunęłoby teraz lokalne kopie (liczba: {count}): każdą lokalną kopię spoza planu dziennego, tygodniowego i miesięcznego, także utworzone ręcznie (przy włączonym „Usuwaj tylko, gdy zapisana gdzie indziej” tylko te, które są też poza tym urządzeniem). Najpierw obejrzyj oś czasu w Kopiach zapasowych w [Storage Manager]({panel}).\n\nPotwierdź, aby przerzedzać co noc. Do tego czasu rotacja przerzedza tylko podczas sprzątania, jak w 1.x; wyłączenie jej w opcjach zatrzymuje ją także tam."
+            "description": "Od wersji 2.0 lokalne kopie zapasowe są przerzedzane też co noc, nie tylko podczas czyszczenia. Przerzedzanie było już włączone, więc nocne czeka na Twoją zgodę.\n\nUsunęłoby teraz lokalne kopie (liczba: {count}): każdą lokalną kopię spoza planu dziennego, tygodniowego i miesięcznego, także utworzone ręcznie (przy włączonym „Usuwaj tylko, gdy zapisana gdzie indziej” tylko te, które są też poza tym urządzeniem). Najpierw obejrzyj oś czasu w Kopiach zapasowych w [Storage Manager]({panel}).\n\nPotwierdź, aby przerzedzać co noc. Do tego czasu kopie są przerzedzane tylko podczas sprzątania, jak w 1.x; wyłączenie przerzedzania zatrzymuje je także tam."
           }
         },
         "abort": {
@@ -341,7 +341,7 @@
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Lokalne kopie zapasowe (rotacja)",
+        "backups": "Lokalne kopie zapasowe (przerzedzanie)",
         "files": "Pamięć podręczna i stare logi",
         "orphans": "Historia usuniętych encji",
         "statistics": "Statystyki usuniętych encji",

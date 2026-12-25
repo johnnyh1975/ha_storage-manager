@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Avisar abaixo deste espaço livre",
           "forecast_warning_days": "Avisar se ficar cheio dentro de",
-          "backup_rotation": "Rodar as cópias locais",
+          "backup_rotation": "Reduzir as cópias locais",
           "keep_daily": "Manter diárias",
           "keep_weekly": "Manter semanais",
           "keep_monthly": "Manter mensais",
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Reduzir todas as noites",
-            "description": "Desde a versão 2.0, a rotação das cópias locais também corre todas as noites, não só numa limpeza. A sua rotação já estava ligada, por isso a redução noturna aguarda a sua confirmação.\n\nAgora eliminaria {count} cópias locais: cada cópia local fora do plano diário, semanal e mensal, também as feitas à mão (com «Só eliminar se guardada noutro local», só as que também existem fora deste dispositivo). Veja primeiro a linha temporal em Cópias de segurança no [Storage Manager]({panel}).\n\nConfirme para reduzir todas as noites. Até lá, a rotação só reduz quando corre uma limpeza, como no 1.x; desligá-la nas opções para-a também aí."
+            "description": "Desde a versão 2.0, as cópias locais também são reduzidas todas as noites, não só numa limpeza. A redução já estava ligada, por isso a noturna aguarda a sua confirmação.\n\nAgora eliminaria {count} cópias locais: cada cópia local fora do plano diário, semanal e mensal, também as feitas à mão (com «Só eliminar se guardada noutro local», só as que também existem fora deste dispositivo). Veja primeiro a linha temporal em Cópias de segurança no [Storage Manager]({panel}).\n\nConfirme para reduzir todas as noites. Até lá, só são reduzidas quando corre uma limpeza, como no 1.x; desligar a redução para-a também aí."
           }
         },
         "abort": {
@@ -341,7 +341,7 @@
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Cópias locais (rotação)",
+        "backups": "Cópias locais (redução)",
         "files": "Caches e registos antigos",
         "orphans": "Histórico de entidades eliminadas",
         "statistics": "Estatísticas de entidades eliminadas",

@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Avisar por debajo de este espacio libre",
           "forecast_warning_days": "Avisar si se llena en",
-          "backup_rotation": "Rotar las copias locales",
+          "backup_rotation": "Reducir las copias locales",
           "keep_daily": "Conservar diarias",
           "keep_weekly": "Conservar semanales",
           "keep_monthly": "Conservar mensuales",
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Reducir cada noche",
-            "description": "Desde la versión 2.0, la rotación de las copias locales también se ejecuta cada noche, no solo en una limpieza. Su rotación ya estaba activada, por eso la reducción nocturna espera su confirmación.\n\nAhora borraría {count} copias locales: cada copia local fuera del plan diario, semanal y mensual, también las hechas a mano (con «Borrar solo si está guardada en otro sitio», solo las que también existen fuera de este dispositivo). Mire antes la línea de tiempo en Copias de seguridad de [Storage Manager]({panel}).\n\nConfirme para reducir cada noche. Hasta entonces, la rotación solo reduce cuando se ejecuta una limpieza, como en 1.x; desactivarla en las opciones la detiene también ahí."
+            "description": "Desde la versión 2.0, las copias locales también se reducen cada noche, no solo en una limpieza. La reducción ya estaba activada, por eso la nocturna espera su confirmación.\n\nAhora borraría {count} copias locales: cada copia local fuera del plan diario, semanal y mensual, también las hechas a mano (con «Borrar solo si está guardada en otro sitio», solo las que también existen fuera de este dispositivo). Mire antes la línea de tiempo en Copias de seguridad de [Storage Manager]({panel}).\n\nConfirme para reducir cada noche. Hasta entonces, solo se reducen cuando se ejecuta una limpieza, como en 1.x; desactivarla la detiene también ahí."
           }
         },
         "abort": {
@@ -341,7 +341,7 @@
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Copias locales (rotación)",
+        "backups": "Copias locales (reducción)",
         "files": "Cachés y registros antiguos",
         "orphans": "Historial de entidades eliminadas",
         "statistics": "Estadísticas de entidades eliminadas",

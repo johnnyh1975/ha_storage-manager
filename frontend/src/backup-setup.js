@@ -188,6 +188,20 @@ export const BackupSetup = (Base) =>
       const alone = s.used.length === 1 && !own;
       const rule = own || (alone ? s.retention : null);
       this._retentionPick = { kind: !rule && !alone ? "same" : rule?.copies || rule?.days ? "number" : "all", copies: rule?.copies || s.retention?.copies || 7 };
+      // what the chosen number would delete here: Home Assistant's own list, with every location
+      this._retentionList = null;
+      this.hass.callWS({ type: "backup/info" }).then(
+        ({ backups }) => (this._retentionList = backups.filter((b) => b.with_automatic_settings && b.agents?.[id]).map((b) => Date.parse(b.date)).sort((a, b) => b - a)),
+        () => (this._retentionList = null) // no preview then; the text below still says what happens
+      );
+      const goes = () => {
+        const { kind, copies } = this._retentionPick;
+        const list = this._retentionList;
+        const r = kind === "same" ? s.retention : kind === "number" ? { copies } : null;
+        if (!list || !r) return 0;
+        if (r.copies) return Math.max(0, list.length + 1 - r.copies);
+        return r.days ? list.filter((at) => at < Date.now() - r.days * 86400000).length : 0;
+      };
       const set = (change) => {
         this._retentionPick = { ...this._retentionPick, ...change };
         const { kind, copies } = this._retentionPick;
@@ -209,6 +223,7 @@ export const BackupSetup = (Base) =>
                 <input type="number" inputmode="numeric" min="1" max="999" .value=${String(this._retentionPick.copies)}
                   @input=${(e) => set({ copies: Number(e.target.value) })} /></label>`
             : nothing}
+          <div aria-live="polite">${goes() ? html`<p class="small"><b>${t("ret_goes", { n: goes() })}</b></p>` : nothing}</div>
           ${this._retentionPick.kind === "all" ? nothing : html`<p class="small">${t("ret_consent")}</p>`}
           ${rotates ? html`<p class="muted small">${t("ret_rotation")}</p>` : nothing}`,
         confirm: t("settings_save"),

@@ -498,6 +498,7 @@ window.hass = {
     if (msg.type.startsWith("backup/")) {
       const setup = window.__backup;
       if (!setup) throw { code: "unknown_command", message: "Unknown command." };
+      if (msg.type === "backup/info") return { backups: setup.list || [] };
       if (msg.type === "backup/agents/info") return { agents: setup.agents };
       if (msg.type === "backup/config/info") return { config: structuredClone(setup.config) };
       if (msg.type === "backup/config/update") {

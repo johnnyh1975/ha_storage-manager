@@ -159,15 +159,19 @@ async def async_thin(
     locations: list[str],
     *,
     damaged: bool,
-) -> list[str]:
-    """Per location that got the new one: the copies beyond ``keep`` go. Their names.
+) -> tuple[list[str], int]:
+    """Per location that got the new one: the copies beyond ``keep`` go.
+
+    Returns their names and the bytes that frees on this device.
 
     Only backups that ``match`` count and go. With a damaged database those
     that hold it stay: an older one may be the last healthy one.
     """
     manager = backup_mod.backup_manager(hass)
     if manager is None:
-        return []
+        return [], 0
+    local = backup_mod.local_agent_ids(manager)
+    freed = 0
     listed, _errors = await manager.async_get_backups()
     ours = [
         (when, b)
@@ -185,12 +189,14 @@ async def async_thin(
             gone.setdefault(backup.backup_id, []).append(agent_id)
     deleted: list[str] = []
     for backup_id, agent_ids in gone.items():
+        sizes = {a: int(getattr(listed[backup_id].agents[a], "size", 0) or 0) for a in agent_ids}
         errors = await manager.async_delete_backup(backup_id, agent_ids=agent_ids)
         for agent_id, err in errors.items():
             _LOGGER.warning("Old backup not deleted at %s: %s", agent_id, err)
-        if set(agent_ids) - set(errors):
+        if done := set(agent_ids) - set(errors):
             deleted.append(listed[backup_id].name)
-    return deleted
+            freed += sum(sizes[a] for a in done if a in local)
+    return deleted, freed
 
 
 def _holds_database(hass: HomeAssistant) -> Callable[[Any], bool]:
@@ -330,13 +336,15 @@ class SmallBackups:
             else:
                 stored.update(error=None, detail=None, failed_at=None, failures=0)
             if not made["missing_addons"]:  # no complete one goes for one that is not
-                await async_thin(
+                deleted, freed = await async_thin(
                     self._c.hass,
                     is_small,
                     self.settings["keep"],
                     made["locations"],
                     damaged=damaged(self._c),
                 )
+                if deleted:
+                    self._c.store.log_daily("small_backups", freed, len(deleted))
             return made
         finally:
             self._c.store.schedule_save()
@@ -482,13 +490,15 @@ async def async_create_from_action(
     )
     deleted: list[str] = []
     if keep is not None and not made["missing_addons"]:
-        deleted = await async_thin(
+        deleted, freed = await async_thin(
             hass,
             lambda b: (b.extra_metadata or {}).get(META_SERIES) == series,
             keep,
             made["locations"],
             damaged=damaged(coordinator),
         )
+        if deleted:
+            coordinator.store.log_daily("backup_series", freed, len(deleted), series=series)
     if not_found:
         _LOGGER.warning("Backup made, but nothing is called %s", ", ".join(not_found))
     return {

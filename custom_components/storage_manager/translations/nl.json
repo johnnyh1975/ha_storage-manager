@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Waarschuwen onder vrije ruimte",
           "forecast_warning_days": "Waarschuwen als vol binnen",
-          "backup_rotation": "Lokale back-ups roteren",
+          "backup_rotation": "Lokale kopieën uitdunnen",
           "keep_daily": "Dagelijkse bewaren",
           "keep_weekly": "Wekelijkse bewaren",
           "keep_monthly": "Maandelijkse bewaren",
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Elke nacht uitdunnen",
-            "description": "Sinds versie 2.0 loopt de rotatie van lokale back-ups ook elke nacht, niet alleen bij een opruiming. Je rotatie stond al aan, dus het nachtelijke uitdunnen wacht op je akkoord.\n\nHet zou nu {count} lokale kopieën verwijderen: elke lokale back-up buiten het dagelijkse, wekelijkse en maandelijkse schema, ook de handmatig gemaakte (met „Alleen verwijderen als elders opgeslagen” alleen die ook buiten dit apparaat staan). Bekijk eerst de tijdlijn onder Back-ups in [Storage Manager]({panel}).\n\nBevestig om elke nacht uit te dunnen. Tot dan dunt de rotatie alleen uit bij een opschoning, zoals in 1.x; zet je de rotatie uit in de opties, dan ook daar niet meer."
+            "description": "Sinds versie 2.0 worden lokale back-ups ook elke nacht uitgedund, niet alleen bij een opruiming. Het uitdunnen stond al aan, dus de nachtelijke run wacht op je akkoord.\n\nHet zou nu {count} lokale kopieën verwijderen: elke lokale back-up buiten het dagelijkse, wekelijkse en maandelijkse schema, ook de handmatig gemaakte (met „Alleen verwijderen als elders opgeslagen” alleen die ook buiten dit apparaat staan). Bekijk eerst de tijdlijn onder Back-ups in [Storage Manager]({panel}).\n\nBevestig om elke nacht uit te dunnen. Tot dan wordt alleen bij een opschoning uitgedund, zoals in 1.x; zet je het uitdunnen uit, dan ook daar niet meer."
           }
         },
         "abort": {
@@ -341,7 +341,7 @@
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Lokale back-ups (rotatie)",
+        "backups": "Lokale back-ups (uitdunnen)",
         "files": "Caches en oude logboeken",
         "orphans": "Geschiedenis van verwijderde entiteiten",
         "statistics": "Statistieken van verwijderde entiteiten",

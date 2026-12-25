@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Avertir sous cet espace libre",
           "forecast_warning_days": "Avertir si plein d'ici",
-          "backup_rotation": "Rotation des sauvegardes locales",
+          "backup_rotation": "Éclaircir les copies locales",
           "keep_daily": "Garder les quotidiennes",
           "keep_weekly": "Garder les hebdomadaires",
           "keep_monthly": "Garder les mensuelles",
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Alléger chaque nuit",
-            "description": "Depuis la version 2.0, la rotation des sauvegardes locales s'exécute aussi chaque nuit, pas seulement lors d'un nettoyage. Votre rotation était déjà activée : l'allègement nocturne attend donc votre accord.\n\nIl supprimerait maintenant {count} copies locales : chaque sauvegarde locale hors du plan quotidien, hebdomadaire et mensuel, y compris celles faites à la main (avec « Supprimer seulement si stockée ailleurs », seulement celles qui existent aussi hors de cet appareil). Regardez d'abord la frise sous Sauvegardes dans [Storage Manager]({panel}).\n\nConfirmez pour alléger chaque nuit. D'ici là, la rotation n'allège que lors d'un nettoyage, comme en 1.x ; la désactiver dans les options l'arrête aussi là."
+            "description": "Depuis la version 2.0, les sauvegardes locales sont aussi éclaircies chaque nuit, pas seulement lors d'un nettoyage. L'éclaircissage était déjà activé : l'exécution nocturne attend donc votre accord.\n\nIl supprimerait maintenant {count} copies locales : chaque sauvegarde locale hors du plan quotidien, hebdomadaire et mensuel, y compris celles faites à la main (avec « Supprimer seulement si stockée ailleurs », seulement celles qui existent aussi hors de cet appareil). Regardez d'abord la frise sous Sauvegardes dans [Storage Manager]({panel}).\n\nConfirmez pour alléger chaque nuit. D'ici là, l'éclaircissage n'a lieu que lors d'un nettoyage, comme en 1.x ; le désactiver l'arrête aussi là."
           }
         },
         "abort": {
@@ -341,7 +341,7 @@
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Sauvegardes locales (rotation)",
+        "backups": "Sauvegardes locales (éclaircissage)",
         "files": "Caches et anciens journaux",
         "orphans": "Historique des entités supprimées",
         "statistics": "Statistiques des entités supprimées",

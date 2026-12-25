@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Avvisa sotto questo spazio libero",
           "forecast_warning_days": "Avvisa se pieno entro",
-          "backup_rotation": "Rotazione dei backup locali",
+          "backup_rotation": "Sfoltire le copie locali",
           "keep_daily": "Mantieni giornalieri",
           "keep_weekly": "Mantieni settimanali",
           "keep_monthly": "Mantieni mensili",
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Sfoltisci ogni notte",
-            "description": "Dalla versione 2.0 la rotazione dei backup locali viene eseguita anche ogni notte, non solo durante una pulizia. La tua rotazione era già attiva, quindi lo sfoltimento notturno attende il tuo consenso.\n\nOra eliminerebbe {count} copie locali: ogni backup locale fuori dal piano giornaliero, settimanale e mensile, anche quelli fatti a mano (con «Elimina solo se salvato altrove», solo quelli presenti anche fuori da questo dispositivo). Guarda prima la linea temporale in Backup di [Storage Manager]({panel}).\n\nConferma per sfoltire ogni notte. Fino ad allora la rotazione sfoltisce solo durante una pulizia, come in 1.x; disattivarla nelle opzioni la ferma anche lì."
+            "description": "Dalla versione 2.0 i backup locali vengono sfoltiti anche ogni notte, non solo durante una pulizia. Lo sfoltimento era già attivo, quindi quello notturno attende il tuo consenso.\n\nOra eliminerebbe {count} copie locali: ogni backup locale fuori dal piano giornaliero, settimanale e mensile, anche quelli fatti a mano (con «Elimina solo se salvato altrove», solo quelli presenti anche fuori da questo dispositivo). Guarda prima la linea temporale in Backup di [Storage Manager]({panel}).\n\nConferma per sfoltire ogni notte. Fino ad allora si sfoltisce solo durante una pulizia, come in 1.x; disattivarlo lo ferma anche lì."
           }
         },
         "abort": {
@@ -341,7 +341,7 @@
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Backup locali (rotazione)",
+        "backups": "Backup locali (sfoltimento)",
         "files": "Cache e vecchi log",
         "orphans": "Cronologia delle entità eliminate",
         "statistics": "Statistiche delle entità eliminate",

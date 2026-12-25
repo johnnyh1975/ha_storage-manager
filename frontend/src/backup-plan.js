@@ -111,7 +111,7 @@ export const BackupPlan = (Base) =>
              `${s.agents.map((a) => this._agentName(a)).join(", ")}: ${t("ret_copies", { n: s.keep })}`,
              s.last ? t("small_last", { date: dateTime(s.last, this.lang), bytes: bytes(s.size, this.lang) }) : null]
           : t("small_off"),
-        warn: s.on && s.error ? this._smallReason(s.error, s.detail) : null,
+        warn: !s.on ? null : s.error ? this._smallReason(s.error, s.detail) : s.database && this._dbDamaged?.() ? t("bk_thin_held") : null,
         action: () => this._editSmall(),
         label: t(s.on ? "plan_change" : "plan_enable"),
       });

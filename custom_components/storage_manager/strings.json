@@ -18,7 +18,7 @@
         "data": {
           "low_space_percent": "Warn below free space",
           "forecast_warning_days": "Warn when full within",
-          "backup_rotation": "Rotate local backups",
+          "backup_rotation": "Thin out local copies",
           "keep_daily": "Keep daily",
           "keep_weekly": "Keep weekly",
           "keep_monthly": "Keep monthly",
@@ -207,7 +207,7 @@
         "step": {
           "init": {
             "title": "Thin out every night",
-            "description": "Since version 2.0 the rotation of local backups also runs every night, not only in a cleanup. Your rotation was already on, so the nightly thinning waits for your yes.\n\nIt would delete {count} local copies now: every local backup outside the daily, weekly and monthly schedule, also the ones you made by hand (with *Only delete if stored elsewhere* on, only those also kept off this device). Look at the timeline under Backups in [Storage Manager]({panel}) first.\n\nConfirm to thin out every night. Until you do, the rotation thins out only when a cleanup runs, as in 1.x; switching the rotation off in the options stops it in a cleanup too."
+            "description": "Since version 2.0 local backups are also thinned out every night, not only in a cleanup. The thinning was already on, so the nightly run waits for your yes.\n\nIt would delete {count} local copies now: every local backup outside the daily, weekly and monthly schedule, also the ones you made by hand (with *Only delete if stored elsewhere* on, only those also kept off this device). Look at the timeline under Backups in [Storage Manager]({panel}) first.\n\nConfirm to thin out every night. Until you do, it thins out only when a cleanup runs, as in 1.x; switching it off stops it in a cleanup too."
           }
         },
         "abort": {
@@ -341,7 +341,7 @@
   "selector": {
     "cleanup_targets": {
       "options": {
-        "backups": "Local backups (rotation)",
+        "backups": "Local backups (thinning)",
         "files": "Caches and old logs",
         "orphans": "History of deleted entities",
         "statistics": "Statistics of deleted entities",

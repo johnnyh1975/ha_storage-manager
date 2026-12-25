@@ -248,6 +248,36 @@ async def test_only_its_own_go(hass: HomeAssistant, manager: _Manager) -> None:
     assert sorted(manager.deleted) == [("s2", [HERE]), ("s3", [HERE]), ("s4", [HERE])]
 
 
+async def test_what_went_is_in_the_activity_once_a_day(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """Deleted without asking, so it is listed; one line a day, with the room it made here."""
+    c = await _setup(hass, manager, keep=2, agents=[HERE, NAS])
+    c.store.data.history.clear()
+    c.store.data.freed_total = 0
+    for i in range(3):
+        manager.add(f"s{i}", 4 * i + 4, agents=[HERE, NAS])
+    today = dt_util.now().replace(hour=12)
+    with patch.object(dt_util, "utcnow", return_value=dt_util.as_utc(today)):
+        await c.small_backups.async_run()  # s1 and s2 go
+        c.store.log("rename_followed", 0)
+        manager.now = NOW + timedelta(hours=4)
+        await c.small_backups.async_run()  # s0 goes
+        await _call(hass, series="daily", keep=1)
+        manager.now = NOW + timedelta(hours=5)
+        await _call(hass, series="daily", keep=1)
+    entries = [h for h in c.store.data.history if h["action"] != "rename_followed"]
+    assert [(h["action"], h["freed_bytes"], h["details"]) for h in entries] == [
+        ("small_backups", 300, {"count": 3, "automatic": True}),
+        ("backup_series", 100, {"count": 1, "automatic": True, "series": "daily"}),
+    ]
+    assert c.store.data.freed_total == 400
+    # the next day starts a new line
+    with patch.object(dt_util, "now", return_value=today + timedelta(days=1)):
+        c.store.log_daily("small_backups", 10, 1)
+    assert [h["details"].get("count") for h in c.store.data.history][-1] == 1
+
+
 async def test_a_place_that_missed_it_keeps_all(hass: HomeAssistant, manager: _Manager) -> None:
     """Each location counts for itself; the one that is down is reported."""
     c = await _setup(hass, manager, keep=2, agents=[HERE, NAS])

@@ -36,6 +36,7 @@ export const SmallBackups = (Base) =>
       this._smallDraft = { every: s.every, keep: s.keep, database: s.database, agents: [...s.agents], addons: [...(s.addons || [])] };
       // the database add-on has a choice of its own
       const apps = (this._overview?.data?.addons?.items || []).filter((a) => a.slug !== s.database_addon).sort((a, b) => a.name.localeCompare(b.name));
+      const there = s.on ? (this._backups?.plan || []).filter((b) => b.reason === "small").length : 0;
       const set = (change) => {
         this._smallDraft = { ...this._smallDraft, ...change };
         this._dialog = { ...this._dialog, disabled: !this._smallDraft.agents.length };
@@ -49,6 +50,8 @@ export const SmallBackups = (Base) =>
         body: () => {
           const d = this._smallDraft;
           const hours = d.every * d.keep;
+          // the new one takes a place: of those here, what is beyond the number goes
+          const goes = Math.max(0, there + 1 - d.keep);
           const known = s.size && d.database === s.database && d.addons.length === (s.addons || []).length && d.addons.every((a) => s.addons.includes(a));
           return html`<p>${t("small_dialog")}</p>
             ${select("every", EVERY, t("small_every"))}
@@ -68,13 +71,14 @@ export const SmallBackups = (Base) =>
                         @change=${(e) => set({ addons: e.target.checked ? [...this._smallDraft.addons, a.slug] : this._smallDraft.addons.filter((x) => x !== a.slug) })} />
                       <span>${a.name}</span></label>`)}</fieldset></details>`
               : nothing}
-            <fieldset class="move-pick">
+            ${s.places.length < 2 && d.agents.length ? nothing : html`<fieldset class="move-pick">
               <legend class="small">${t("small_where")}</legend>
               ${s.places.map((p) => html`<label>
                 <input type="checkbox" .checked=${d.agents.includes(p.id)}
                   @change=${(e) => set({ agents: e.target.checked ? [...this._smallDraft.agents, p.id] : this._smallDraft.agents.filter((a) => a !== p.id) })} />
                 <span>${this._setupAgentName(p)}</span></label>`)}
-            </fieldset>
+            </fieldset>`}
+            ${goes ? html`<p class="small"><b>${t("small_goes", { n: goes })}</b></p>` : nothing}
             <p class="muted small">${t("small_consent")}</p>
             ${s.on
               ? html`<div class="dialog-links">
