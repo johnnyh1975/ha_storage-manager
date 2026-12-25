@@ -39,6 +39,8 @@ export const BackupSetup = (Base) =>
           used: [...config.create_backup.agent_ids],
           database: config.create_backup.include_database === true,
           agents: agents.map((a) => ({ id: a.agent_id, name: a.name })),
+          retention: config.retention || null,
+          own: Object.fromEntries(Object.entries(config.agents || {}).map(([id, a]) => [id, a.retention || null])),
         };
       } catch {
         // an older or newer Home Assistant: the buttons open its page instead
@@ -161,6 +163,72 @@ export const BackupSetup = (Base) =>
             "setup_use_done",
             { thenBackup: true }
           );
+        },
+      };
+    }
+
+    async _loadRetention() {
+      this._retention = await this._readBackupSetup();
+    }
+
+    /** "the last 3", "7 days", "all": a retention of Home Assistant in words. */
+    _retentionText(rule) {
+      if (rule?.copies) return this.t("ret_copies", { n: rule.copies });
+      if (rule?.days) return this.t("ret_days", { n: rule.days });
+      return this.t("ret_all");
+    }
+
+    /** How many automatic backups each location keeps: only with more than one location. */
+    _renderRetention() {
+      const s = this._retention;
+      if (!s?.configured || s.used.length < 2) return nothing;
+      const t = this.t;
+      const name = (id) => this._setupAgentName(s.agents.find((a) => a.id === id) || { id });
+      return html`<section class="card bk-retention" aria-labelledby="bk-retention">
+        <h2 id="bk-retention">${t("ret_title")}</h2>
+        <p class="muted small">${t("ret_text")}</p>
+        <ul>${s.used.map((id) => html`<li>
+          <div class="txt"><div>${name(id)}</div>
+            <div class="muted small">${this._retentionText(s.own[id] || s.retention)}${s.own[id] ? ` · ${t("ret_own")}` : ""}</div></div>
+          <button class="btn" ?disabled=${!!this._working} aria-label=${t("action_for", { action: t("ret_change"), what: name(id) })}
+            @click=${() => this._askRetention(id, name(id))}>${t("ret_change")}</button></li>`)}</ul>
+      </section>`;
+    }
+
+    _askRetention(id, name) {
+      const t = this.t;
+      const s = this._retention;
+      const own = s.own[id];
+      this._retentionPick = { kind: !own ? "same" : own.copies || own.days ? "number" : "all", copies: own?.copies || s.retention?.copies || 7 };
+      const set = (change) => {
+        this._retentionPick = { ...this._retentionPick, ...change };
+        const { kind, copies } = this._retentionPick;
+        this._dialog = { ...this._dialog, disabled: kind === "number" && !(Number.isInteger(copies) && copies >= 1 && copies <= 999) };
+      };
+      const option = (kind, text) => html`<label>
+        <input type="radio" name="retention" .checked=${this._retentionPick.kind === kind} @change=${() => set({ kind })} /><span>${text}</span></label>`;
+      const rotates = LOCAL.has(id) && this._overview?.options?.backup_rotation;
+      this._dialog = {
+        title: name,
+        body: () => html`<fieldset class="move-pick">
+            <legend class="small">${t("ret_title")}</legend>
+            ${option("same", t("ret_same", { rule: this._retentionText(s.retention) }))}
+            ${option("number", t("ret_number"))}
+            ${option("all", t("ret_keep_all"))}
+          </fieldset>
+          ${this._retentionPick.kind === "number"
+            ? html`<label class="small-field"><span>${t("ret_number_label")}</span>
+                <input type="number" inputmode="numeric" min="1" max="999" .value=${String(this._retentionPick.copies)}
+                  @input=${(e) => set({ copies: Number(e.target.value) })} /></label>`
+            : nothing}
+          ${this._retentionPick.kind === "all" ? nothing : html`<p class="small">${t("ret_consent")}</p>`}
+          ${rotates ? html`<p class="muted small">${t("ret_rotation")}</p>` : nothing}`,
+        confirm: t("settings_save"),
+        action: async () => {
+          const { kind, copies } = this._retentionPick;
+          const retention = kind === "same" ? null : { copies: kind === "number" ? copies : null, days: null };
+          await this._applyBackupSetup({ agents: { [id]: { retention } } }, "ret_done");
+          await this._loadRetention();
         },
       };
     }

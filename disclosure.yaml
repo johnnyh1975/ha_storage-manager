@@ -45,7 +45,8 @@ home_assistant_access:
       Reads whether Auto Backup deletes expired backups.
       Reads the settings of Home Assistant's backups, and changes them only
       when you confirm it on the Backups page: adds a location to the
-      automatic backups, switches on daily backups or includes the database.
+      automatic backups, switches on daily backups, includes the database
+      or sets how many of them a location keeps.
   - uses: secrets_file
     purpose: >-
       configuration.yaml is loaded with Home Assistant's own loader, which

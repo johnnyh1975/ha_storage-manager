@@ -504,6 +504,7 @@ window.hass = {
         if (setup.fail) throw { code: "home_assistant_error", message: setup.fail };
         Object.assign(setup.config.schedule, msg.schedule || {});
         Object.assign(setup.config.create_backup, msg.create_backup || {});
+        for (const [id, change] of Object.entries(msg.agents || {})) setup.config.agents = { ...setup.config.agents, [id]: { ...setup.config.agents?.[id], ...change } };
         return {};
       }
     }

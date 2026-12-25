@@ -23,6 +23,7 @@ export const BackupsSection = (Base) =>
           ${this._renderBackupSpace(summary)}
           ${this._renderThinning(summary)}
           ${this._renderSmall()}
+          ${this._renderRetention()}
         </div>
         ${this._renderBackupTimeline()}
         ${this._renderBackupList()}`;

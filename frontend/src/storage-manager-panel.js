@@ -109,6 +109,8 @@ class StorageManagerPanel extends SmallBackups(BackupSetup(BackupsSection(RulesS
     _setupPick: { state: true },
     _setupDaily: { state: true },
     _small: { state: true },
+    _retention: { state: true },
+    _retentionPick: { state: true },
     _smallDraft: { state: true },
     _deadSel: { state: true },
     _statsRet: { state: true },
@@ -613,7 +615,7 @@ class StorageManagerPanel extends SmallBackups(BackupSetup(BackupsSection(RulesS
   async _loadBackups() {
     try {
       this._backups = await this._ws("backups");
-      await this._loadSmall();
+      await Promise.all([this._loadSmall(), this._loadRetention()]);
     } catch (err) {
       this._showToast(this._errorText(err));
     }

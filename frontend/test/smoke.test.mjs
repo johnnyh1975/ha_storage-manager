@@ -2607,6 +2607,62 @@ describe("2.0: Backups", () => {
     }
   });
 
+  test("each location keeps its own number of automatic backups", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      const card = panel.locator(".bk-retention");
+      const dialog = panel.locator(".dialog");
+      const load = (used) => page.evaluate((used) => {
+        window.__backup = {
+          agents: [{ agent_id: "hassio.local", name: "local" }, { agent_id: "webdav.01ABC", name: "cloud.example" }],
+          config: {
+            automatic_backups_configured: true, schedule: { recurrence: "daily" },
+            create_backup: { agent_ids: used, include_database: true, password: "SECRET-KEY" },
+            retention: { copies: 7, days: null }, agents: { "webdav.01ABC": { protected: true, retention: null } },
+          },
+        };
+        return document.querySelector("storage-manager-panel")._loadRetention();
+      }, used);
+      await load(["hassio.local"]);
+      assert.equal(await card.count(), 0, "one location: Home Assistant's own setting is enough");
+      await load(["hassio.local", "webdav.01ABC"]);
+      const row = card.locator("li", { hasText: "cloud.example" });
+      assert.match(await row.textContent(), /the last 7/);
+      const change = row.locator("button");
+      assert.equal(await change.getAttribute("aria-label"), "Change: Webdav (cloud.example)");
+      await change.click();
+      assert.match(await dialog.textContent(), /Like the others: the last 7[\s\S]*deletes automatic backups beyond that, without asking/);
+      await dialog.locator("label", { hasText: "A number of its own" }).click();
+      const number = dialog.locator("input[type=number]");
+      for (const [value, off] of [["0", true], ["", true], ["2.5", true], ["14", false]]) {
+        await number.fill(value);
+        assert.equal(await dialog.locator("button.primary").isDisabled(), off, `"${value}"`);
+      }
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-1.png` });
+      await dialog.locator("button.primary").click();
+      await card.locator("li", { hasText: "the last 14 · own rule" }).waitFor();
+      if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}-2.png` });
+      await change.click();
+      await dialog.locator("label", { hasText: "Keep all" }).click();
+      await dialog.locator("button.primary").click();
+      await card.locator("li", { hasText: "all · own rule" }).waitFor();
+      await change.click();
+      await dialog.locator("label", { hasText: "Like the others" }).click();
+      await dialog.locator("button.primary").click();
+      await card.locator("li", { hasText: "own rule" }).waitFor({ state: "detached" });
+      const id = "webdav.01ABC";
+      assert.deepEqual(await page.evaluate(() => window.__calls.filter((c) => c.type === "backup/config/update").map((c) => c.agents)), [
+        { [id]: { retention: { copies: 14, days: null } } },
+        { [id]: { retention: { copies: null, days: null } } },
+        { [id]: { retention: null } },
+      ]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a place off this device is set up in Home Assistant, then used with one click", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
