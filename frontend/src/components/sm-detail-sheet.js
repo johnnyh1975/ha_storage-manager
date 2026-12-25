@@ -172,6 +172,10 @@ export class SmDetailSheet extends LightElement {
 
       <h3 id="detail-retention">${t("col_retention")} <span class="muted small">· ${row?.name || d.entity_id}</span></h3>
       ${row ? this.host._tierSelect(row, (v) => this.host._setValue([row], v)) : nothing}
+      ${this.host._draft?.has(d.entity_id)
+        ? html`<div class="draft-note"><b>${t("draft_open")}</b>
+            <button class="btn primary" ?disabled=${!!this.host._working} @click=${() => this.host._applyDraft()}>${t("apply")}</button></div>`
+        : nothing}
       <p class="small">${this.host._isLonger(value)
         ? t("impact_longer", { tier: this.host._tierLabel(value), days: d.keep_days })
         : t(`impact_${value in LONG_DAYS ? "30" : value}`, { days: LONG_DAYS[value] ?? TIER_DAYS[value] ?? d.keep_days })}</p>
@@ -180,7 +184,7 @@ export class SmDetailSheet extends LightElement {
         : !this.host._handStepFor(LONG_DAYS[value] || 0) ? nothing
         : this.host._draft?.has(d.entity_id) ? html`<p class="small hand-next">${t("hand_first")}</p>`
         : this.host._renderHandStep(this.host._handStepFor(LONG_DAYS[value]))}
-      ${(row?.stat_rows || 0) > 0 && this.limits
+      ${this.limits && ((row?.stat_rows || 0) > 0 || (this.limits.forever || []).includes(d.entity_id))
         ? html`<label class="small stats-forever"><input type="checkbox" .checked=${live((this.limits.forever || []).includes(d.entity_id))}
               ?disabled=${!!this.host._working} @change=${(e) => this.host._setStatisticForever(d.entity_id, e.target.checked)} />
             ${t("stats_forever")}</label>

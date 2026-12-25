@@ -13,14 +13,18 @@ import logging
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import instance_id
 from homeassistant.util import dt as dt_util
 
+from . import database
 from .const import DOMAIN, LOCAL_BACKUP_AGENTS
 
 _LOGGER = logging.getLogger(__name__)
 
 # marks a backup of the small schedule (small_backups.py) in its metadata
 SMALL = "small"
+# and one of the action create_backup
+CHOSEN = "action"
 
 
 def backup_manager(hass: HomeAssistant) -> Any | None:
@@ -34,6 +38,27 @@ def backup_manager(hass: HomeAssistant) -> Any | None:
     except Exception as err:  # noqa: BLE001 - backup integration not loaded
         _LOGGER.debug("Backup manager not available: %s", err)
         return None
+
+
+# Home Assistant writes the id of the installation into every backup
+META_INSTANCE = "instance_id"
+# the name the action create_backup was given for a row of backups
+META_SERIES = "storage_manager.series"
+
+
+async def async_own(hass: HomeAssistant, *, certain: bool = False) -> Callable[[Any], bool]:
+    """Whether a backup may be this installation's: not one with another's id.
+
+    Several Home Assistants may store on the same share. Another one's backup
+    protects nothing here, and nothing here may be deleted for it. A backup
+    without an id (made by the Supervisor itself, or before Home Assistant
+    wrote one) may be anybody's: with ``certain`` it does not count.
+    """
+    own = await instance_id.async_get(hass)
+    allowed = (own,) if certain else (own, None)
+    return lambda backup: (
+        (getattr(backup, "extra_metadata", None) or {}).get(META_INSTANCE) in allowed
+    )
 
 
 def local_agent_ids(manager: Any) -> set[str]:
@@ -50,19 +75,28 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
         return None
     backups, errors = await manager.async_get_backups()
     local_ids = local_agent_ids(manager)
+    addon = database.database_addon(hass)
     items: list[dict[str, Any]] = []
     for backup in backups.values():
         agents = dict(backup.agents)
         local = [a for a in agents if a in local_ids]
         remote = [a for a in agents if a not in local_ids]
         local_size = sum(agents[a].size for a in local)
+        meta = getattr(backup, "extra_metadata", None) or {}
+        apps = {getattr(a, "slug", None) for a in getattr(backup, "addons", None) or []}
         items.append(
             {
                 "backup_id": backup.backup_id,
                 "name": backup.name,
                 "date": backup.date,
                 "automatic": bool(backup.with_automatic_settings),
-                "small": (getattr(backup, "extra_metadata", None) or {}).get(DOMAIN) == SMALL,
+                "small": meta.get(DOMAIN) == SMALL,
+                # made by the action create_backup: the kind, by what the caller chose
+                "chosen": (
+                    f"{meta.get(META_SERIES) or ''}|{addon in apps if addon else ''}|{bool(apps)}"
+                    if meta.get(DOMAIN) == CHOSEN
+                    else None
+                ),
                 "local_agents": local,
                 "remote_agents": remote,
                 "local_size": int(local_size),
@@ -105,13 +139,13 @@ def plan_rotation(
     local = [b for b in backups if b["local_agents"]]
     local.sort(key=_newest_first)
     planned = [b for b in local if not b.get("small")]
-    # full backups, partial ones (an add-on update) and small ones each keep
+    # full backups, partial ones (an add-on update), every kind the action makes
+    # (by series, with or without database and apps) and small ones each keep
     # their own schedule: none of the lesser ones takes the day of a full one
-    groups = [
-        [b for b in planned if b.get("full", True)],
-        [b for b in planned if not b.get("full", True)],
-        [] if small_on else [b for b in local if b.get("small")],
-    ]
+    kinds: dict[Hashable, list[dict[str, Any]]] = {}
+    for item in planned:
+        kinds.setdefault((item.get("chosen"), item.get("full", True)), []).append(item)
+    groups = [*kinds.values(), [] if small_on else [b for b in local if b.get("small")]]
 
     keep_reason: dict[str, str] = {}
     for group in groups:

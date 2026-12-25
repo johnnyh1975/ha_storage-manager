@@ -183,6 +183,29 @@ async def test_daily_run_keeps_the_standard_for_the_rest(hass: HomeAssistant) ->
     assert short[0][0] == 1
 
 
+async def test_the_standard_reaches_every_entity(hass: HomeAssistant) -> None:
+    """More than one step's worth: the ones after the first step lose what is old as well."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "90"})
+    await _old_rows(hass, 20)
+    asked: list[str] = []
+    real = database.async_purge_entities
+
+    async def purge(h: HomeAssistant, ids: list[str], days: int) -> Any:
+        asked.extend(ids)
+        return await real(h, ids, days)
+
+    with (
+        _restarted(coordinator, 90),
+        patch.object(keep_longer, "PURGE_CHUNK", 1),
+        patch.object(database, "async_purge_entities", purge),
+    ):
+        count = await coordinator.async_keep_standard()
+    assert count > 1
+    assert len(set(asked)) == count
+    assert "sensor.keep" not in asked
+
+
 async def test_each_longer_tier_is_enforced(hass: HomeAssistant) -> None:
     """With one entity at a year, the one at 30 days still loses what is older."""
     coordinator = await _coordinator(hass)
@@ -358,6 +381,7 @@ async def _start(
     get_instance(hass).keep_days = days
     hass.data[PACKAGE_AT_START] = _block(hass)
     hass.data.pop(PACKAGE_EXPECTED, None)
+    hass.data.pop(keep_longer.RAN_WITH, None)
     entry = coordinator.config_entry
     assert entry is not None
     await hass.config_entries.async_reload(entry.entry_id)
@@ -594,7 +618,7 @@ async def test_the_file_changed_before_the_choice_was_applied(hass: HomeAssistan
 def _model() -> tuple[KeepLonger, SimpleNamespace, SimpleNamespace]:
     recorder = SimpleNamespace(keep_days=60, auto_purge=True)
     coordinator = SimpleNamespace(
-        hass=None,
+        hass=SimpleNamespace(data={}),
         store=SimpleNamespace(data=ManagerData(), schedule_save=lambda: None),
         locked_settings={"purge_keep_days": 60},
         package_at_start={},

@@ -87,13 +87,11 @@ create_backup:
           max: 100
           mode: box
     include_addons:
-      advanced: true
       example: '["Mosquitto broker"]'
       selector:
         text:
           multiple: true
     include_folders:
-      advanced: true
       selector:
         select:
           multiple: true

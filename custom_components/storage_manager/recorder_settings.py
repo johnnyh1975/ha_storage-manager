@@ -57,14 +57,17 @@ class RecorderSettings:
 
         Home Assistant drops the recorder part of the package file when the
         user's own YAML sets the same key, the file or the packages line can be
-        gone, and a future version may keep these settings somewhere else. Without a word the entities kept longer would then lose
-        their history, and excluded ones would be recorded.
+        gone, and a future version may keep these settings somewhere else.
+        Without a word the entities kept longer would then lose their history,
+        and excluded ones would be recorded.
         """
         block, instance = self._c.package_expected, get_instance(self._c.hass)
         out: dict[str, Any] = {}
         wanted = recorder_config.block_settings(block).get("purge_keep_days")
         if wanted is not None and int(wanted) != int(instance.keep_days):
             out["days"] = {"wanted": int(wanted), "running": int(instance.keep_days)}
+        elif dropped := self._c.keep_longer.dropped():
+            out["days"] = dropped
         # an entity the user's own YAML includes by name is recorded all the same
         own = set((self._c.yaml_filters.get("include") or {}).get("entities") or [])
         excluded = [e for e in recorder_config.block_entities(block) if e not in own]

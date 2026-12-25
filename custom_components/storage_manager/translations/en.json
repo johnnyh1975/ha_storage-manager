@@ -335,6 +335,9 @@
     "backup_no_supervisor": {
       "message": "Apps and folders can be chosen only on Home Assistant OS and Supervised."
     },
+    "backup_supervisor": {
+      "message": "The Supervisor does not answer, so the apps cannot be backed up right now. No backup was made."
+    },
     "backup_no_series": {
       "message": "Give the backups a name in series, so that keep counts and deletes only those."
     },
@@ -342,7 +345,7 @@
       "message": "Storage Manager: small backups fail"
     },
     "notify_small_backups": {
-      "message": "The small backups in between failed several times in a row. Nothing was deleted. Open Storage Manager → Backups to see the reason."
+      "message": "The small backups in between failed several times in a row. Where the new one is missing, nothing was deleted. Open Storage Manager → Backups to see the reason."
     }
   },
   "selector": {

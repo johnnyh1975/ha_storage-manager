@@ -225,10 +225,9 @@ async def test_a_rule_the_standard_keeps_no_longer_is_left_out(hass: HomeAssista
     entry = await _setup(hass)
     coordinator = entry.runtime_data
     with (
-        patch("custom_components.storage_manager.db_storage_import.get_instance") as instance,
+        patch.object(coordinator, "standard_days", return_value=3),
         patch.object(coordinator, "async_usage", return_value={}),
     ):
-        instance.return_value.keep_days = 3
         preview = await coordinator.async_db_storage_preview()
     groups = {i["entity_id"]: i["group"] for i in preview["items"]}
     assert groups["sensor.chart"] == "longer"

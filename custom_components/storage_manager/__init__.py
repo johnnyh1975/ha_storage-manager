@@ -121,6 +121,11 @@ async def _async_setup_entry(
         )
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    # before any run: what was renamed while this was not loaded keeps its rules
+    try:
+        await coordinator.renames.async_catch_up()
+    except Exception:  # noqa: BLE001 - logged; the next start tries again
+        _LOGGER.warning("Renames made meanwhile were not followed", exc_info=True)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await panel.async_register(hass)

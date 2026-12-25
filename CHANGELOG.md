@@ -18,11 +18,15 @@
 - **Hide a backup warning** you have good reasons for: no schedule, no copy off this device, no encryption, the database left out of the schedule, an old restore test. It stays hidden across restarts, comes back when its situation changes, and can be shown again below the checks. A missing or failed backup cannot be hidden.
 
 ### Changed
-- *Rotate local backups* in the options is now called *Thin out local copies*, like everywhere else. Nothing about it changes.
+- *Rotate local backups* in the options is now called *Thin out local copies*, like everywhere else.
 - The problem sensor has a new problem, `small_backups`.
 - `disclosure.yaml` now also names the encryption key of Home Assistant's backups: safety backups before a deletion have always been encrypted with it, which the file did not say.
 
 ### Fixed
+- **Backups of another Home Assistant on the same share no longer count as your own.** Before, a recent backup of a second installation could stand in for the safety backup before a deletion, and the backup checks counted it. A backup without an installation id (for example from the action `hassio.backup_full`) is no longer taken as the safety backup; the backup checks still count it.
+- With the database in the MariaDB app, the backup checks look whether that app is in the backup. Before, they looked at Home Assistant's switch for its own database file. With a database outside Home Assistant they say that no backup here holds the history.
+- Dead entities whose history or statistic you keep longer on purpose are no longer offered for deletion.
+- *Encryption*, *Copy off this device* and *Locations* open Home Assistant's backup settings; the page they linked to does not exist.
 - With Home Assistant's own backup schedule switched off, the encryption check no longer judges the settings of that schedule. It looks at the newest copy off this device instead.
 - An automatic backup that failed before the schedule was switched off no longer keeps the backup protection red once a newer backup exists.
 

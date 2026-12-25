@@ -22,8 +22,6 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.helpers.recorder import get_instance
-
 from .const import RETENTION_TIERS, TIER_DEFAULT
 from .statistics_age import STATS_KEEP_MONTHS
 
@@ -129,7 +127,7 @@ class DbStorageImport:
         """
         rules, settings = await self._stored()
         known = self._c.known_entities()
-        keep_days = int(get_instance(self._c.hass).keep_days)
+        keep_days = self._c.standard_days()
         data = self._c.store.data
         candidates = {
             e

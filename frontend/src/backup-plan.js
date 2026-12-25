@@ -50,14 +50,23 @@ export const BackupPlan = (Base) =>
       };
     }
 
-    /** Whether the thinning deletes copies of a daily backup that no other place keeps for good. */
-    _thinsDaily() {
+    /**
+     * How many days back there is a backup of every day (Infinity: all of them),
+     * and whether older ones are thinned out after that.
+     */
+    _dailyDays() {
       const { rotation_enabled: on, thinning_paused: paused } = this._overview?.data?.backups || {};
-      if (!on || paused) return false;
       const s = this._retention;
-      const all = s.used.filter((id) => { const r = s.own[id] || s.retention; return !r?.copies && !r?.days; });
+      const o = this._overview.options;
       // without a copy elsewhere the thinning only deletes when the user allowed it
-      return all.every((id) => LOCAL.has(id)) && (this._overview.options.require_offsite === false || s.used.some((id) => !LOCAL.has(id)));
+      const thins = on && !paused && (o.require_offsite === false || s.used.some((id) => !LOCAL.has(id)));
+      const kept = s.used.map((id) => {
+        const rule = s.own[id] || s.retention;
+        const days = rule?.copies || rule?.days || Infinity;
+        return { days, dense: thins && LOCAL.has(id) ? Math.min(days, o.keep_daily ?? 7) : days };
+      });
+      const dense = Math.max(0, ...kept.map((k) => k.dense));
+      return { dense, more: kept.some((k) => k.days > dense) };
     }
 
     /** One line per kind of backup: how far back, and how close together. */
@@ -73,10 +82,10 @@ export const BackupPlan = (Base) =>
         const { what } = this._dailyContent();
         if (s.recurrence === "daily") {
           // the location that keeps the most decides how far back it goes
-          const days = Math.max(...s.used.map((id) => { const r = s.own[id] || s.retention; return r?.copies || r?.days || Infinity; }), 0);
-          lines.push(days !== Infinity
-            ? t("plan_reach_daily", { what, span: t("plan_days", { n: days }) })
-            : t(this._thinsDaily() ? "plan_reach_daily_thin" : "plan_reach_daily_all", { what }));
+          const { dense, more } = this._dailyDays();
+          lines.push(dense === Infinity
+            ? t("plan_reach_daily_all", { what })
+            : t(more ? "plan_reach_daily_then" : "plan_reach_daily", { what, span: t("plan_days", { n: dense }) }));
         } else lines.push(t("plan_reach_custom", { what }));
       } else if (state === "other") lines.push(t("plan_reach_other"));
       return lines;
@@ -143,8 +152,9 @@ export const BackupPlan = (Base) =>
         text: s.on
           ? [`${[t(s.database ? "small_with_db" : s.addons?.length ? "small_config" : "small_without_db"), s.addons?.length ? t("small_apps_list", { apps: this._appNames(s.addons) }) : ""].filter(Boolean).join(" ")}`,
              `${s.agents.map((a) => this._agentName(a)).join(", ")}: ${t("ret_copies", { n: s.keep })}`,
-             s.last ? t("small_last", { date: dateTime(s.last, this.lang), bytes: bytes(s.size, this.lang) }) : null]
-          : t("small_off"),
+             s.last ? t("small_last", { date: dateTime(s.last, this.lang), bytes: bytes(s.size, this.lang) }) : null,
+             s.gone_addons?.length ? t("small_gone", { apps: this._appNames(s.gone_addons) }) : null]
+          : t(this._dailyState() === "on" ? "small_off" : "small_off_only"),
         warn: !s.on ? null : s.error ? this._smallReason(s.error, s.detail) : s.database && this._dbDamaged?.() ? t("bk_thin_held") : null,
         action: () => this._editSmall(),
         label: t(s.on ? "plan_change" : "plan_enable"),
@@ -167,7 +177,7 @@ export const BackupPlan = (Base) =>
         title: t("plan_thin"),
         text: on
           ? [t("bk_thin_on", { d: o.keep_daily, w: o.keep_weekly, m: o.keep_monthly }), last ? t("bk_thin_last", { date: dateTime(last.time, this.lang), bytes: bytes(last.freed_bytes, this.lang) }) : null]
-          : t("bk_thin_off"),
+          : t(this._small?.on ? "bk_thin_off_small" : "bk_thin_off"),
         warn,
         action: () => this._editThin(),
         label: t(on ? "plan_change" : "plan_enable"),

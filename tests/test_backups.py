@@ -101,7 +101,10 @@ async def test_list_and_rotate(hass: HomeAssistant) -> None:
     """Local/remote split, totals, rotation deletes only local copies."""
     manager = _make(40)
     manager.errors = {"cloud.cloud": RuntimeError("offline")}
-    with patch.object(backups, "backup_manager", return_value=manager):
+    with (
+        patch.object(backups, "backup_manager", return_value=manager),
+        patch.object(backups.database, "database_addon", return_value=None),  # no recorder here
+    ):
         listed = await backups.async_list(hass)
         assert listed["local_total"] == 4000
         assert listed["agent_errors"] == ["cloud.cloud"]

@@ -924,7 +924,10 @@ export const styles = css`
     .sheet-scrim { align-items: flex-end; }
     .sheet { height: 88vh; border-radius: 20px 20px 0 0; padding: 16px 16px 32px; }
   }
-  .sheet-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+  /* always there: the way out must not be a long scroll away */
+  .sheet-head { display: flex; align-items: flex-start; gap: 12px; margin: -20px -24px 16px; padding: 20px 24px 16px; position: sticky; top: -20px; z-index: 2; background: var(--card-background-color, #fff); }
+  @media (max-width: 600px) { .sheet-head { margin: -16px -16px 16px; padding: 16px; top: -16px; } }
+  .draft-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, var(--card-background-color, #fff)); }
   .sheet-head > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .sheet-head h2 { margin: 0; font-size: 20px; font-weight: 400; }
   .sheet h3 { margin: 18px 0 8px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -1086,6 +1089,7 @@ export const styles = css`
   .small-apps summary { cursor: pointer; padding: 6px 0; }
   .small-field { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; }
   .setup-daily { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; margin: 8px 0; }
+  @media (pointer: coarse) { fieldset.move-pick label, .setup-daily, .small-apps label { min-height: 40px; align-items: center; } }
   .dialog ul.setup-places { list-style: none; margin: 12px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
   .setup-places .btn { width: 100%; justify-content: flex-start; gap: 8px; border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3)); }
   .setup-places ha-icon { flex: none; --mdc-icon-size: 20px; }

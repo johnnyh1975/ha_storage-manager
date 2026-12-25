@@ -296,3 +296,16 @@ async def test_closing_takes_no_write_scheduled_during_the_flush(
     delayed.assert_not_called()  # nothing left to write later
     await old.async_flush()  # closed: writes nothing
     assert hass_storage[STORAGE_KEY]["data"]["retention"] == {}
+
+
+def test_going_back_to_2_0_cuts_no_statistic_kept_forever() -> None:
+    """2.0 knows no "forever", but follows confirmed limits: it finds none then."""
+    data = ManagerData.from_dict({"stats_keep_months": 12, "stats_limits_applied": [12, None]})
+    assert data.as_dict()["stats_limits_applied"] == [12, None]
+    data.stats_forever = ["sensor.meter"]
+    stored = data.as_dict()
+    assert stored["stats_limits_applied"] is None
+    assert ManagerData.from_dict(stored).stats_limits_applied == [12, None]
+    # written by 2.0 in between: what it says holds
+    del stored["stats_limits_confirmed"]
+    assert ManagerData.from_dict(stored).stats_limits_applied is None

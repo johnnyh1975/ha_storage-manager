@@ -100,7 +100,12 @@ async def test_an_own_line_makes_home_assistant_skip_the_file(hass: HomeAssistan
 def test_nothing_of_it_in_the_file_is_nothing_missing(block: dict[str, Any]) -> None:
     """Without a number and without entities there is nothing to compare."""
     settings = recorder_settings.RecorderSettings(
-        SimpleNamespace(package_expected=block, yaml_filters={}, hass=None)  # type: ignore[arg-type]
+        SimpleNamespace(
+            package_expected=block,
+            yaml_filters={},
+            hass=None,
+            keep_longer=SimpleNamespace(dropped=lambda: None),
+        )  # type: ignore[arg-type]
     )
     running = SimpleNamespace(keep_days=10, entity_filter=None)
     with patch.object(recorder_settings, "get_instance", lambda _hass: running):
@@ -149,7 +154,10 @@ async def test_a_recorder_without_a_filter_attribute(hass: HomeAssistant) -> Non
     running = SimpleNamespace(keep_days=10)
     settings = recorder_settings.RecorderSettings(
         SimpleNamespace(  # type: ignore[arg-type]
-            package_expected={"exclude": {"entities": ["sensor.a"]}}, yaml_filters={}, hass=None
+            package_expected={"exclude": {"entities": ["sensor.a"]}},
+            yaml_filters={},
+            hass=None,
+            keep_longer=SimpleNamespace(dropped=lambda: None),
         )
     )
     with patch.object(recorder_settings, "get_instance", lambda _hass: running):
@@ -209,3 +217,46 @@ async def test_the_step_named_without_the_packages_line(
     coordinator = await _start(hass, coordinator, 10)  # only reloaded
     coordinator = await _start(hass, coordinator, 365)
     assert coordinator.standard_days() == 60
+
+
+@pytest.mark.parametrize("config", ["recorder:\n  purge_keep_days: 60\n", ""])
+async def test_the_users_own_raised_number_is_lost(hass: HomeAssistant, config: str) -> None:
+    """An older configuration.yaml restored, or the line deleted: said before the first night."""
+    get_instance(hass).keep_days = 60
+    coordinator = await _coordinator(hass, _yaml(60))
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    _write_config(hass, _yaml(365))
+    coordinator = await _start(hass, coordinator, 365)
+    assert _issue(hass) is None
+    _write_config(hass, PACKAGES_YAML + config)
+    running = 60 if config else 10
+    coordinator = await _start(hass, coordinator, running)
+    expected = {"days": {"wanted": 365, "running": running}}
+    assert coordinator.recorder_status()["not_taken_over"] == expected
+    assert _issue(hass) is not None
+    if config:
+        # a second restart the same day does not make it right
+        coordinator = await _start(hass, coordinator, running)
+        assert coordinator.recorder_status()["not_taken_over"] == expected
+        assert _issue(hass) is not None
+    else:
+        # without a line of the user's own the package file carries the number again
+        assert _block(hass)["purge_keep_days"] == 365
+        coordinator = await _start(hass, coordinator, 365)
+        assert coordinator.recorder_status()["not_taken_over"] is None
+        assert _issue(hass) is None
+    # nobody needs the higher number any more: nothing to say
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "default"})
+    assert coordinator.recorder_status()["not_taken_over"] is None
+
+
+async def test_a_lower_number_nobody_misses_is_no_warning(hass: HomeAssistant) -> None:
+    """The user's own line went from 60 to 10, and a longer time is chosen only afterwards."""
+    coordinator = await _coordinator(hass, _yaml(60))
+    get_instance(hass).keep_days = 60
+    coordinator = await _start(hass, coordinator, 60)
+    _write_config(hass, _yaml(10))
+    coordinator = await _start(hass, coordinator, 10)
+    assert coordinator.store.data.ran_with == 10
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    assert coordinator.recorder_status()["not_taken_over"] is None

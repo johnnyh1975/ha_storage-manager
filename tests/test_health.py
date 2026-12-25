@@ -439,3 +439,86 @@ async def test_a_failed_health_check_is_tried_again_at_once(hass: HomeAssistant)
     healthy = {"database": {}, "backups": {}}
     with patch.object(coordinator.safety, "_async_build_health", AsyncMock(return_value=healthy)):
         assert await coordinator.async_health() == healthy
+
+
+def test_a_database_elsewhere_is_never_called_backed_up() -> None:
+    """No backup of Home Assistant holds it, whatever its switch says: a warning one can hide."""
+    checks = health.backup_checks(
+        _info(database_possible=False, backups=[_backup(10, database=False)]),
+        disk_free=10_000 * MB,
+        attestations={},
+        now=UTC_NOW,
+    )
+    found = _by_key(checks)
+    assert found["newest"]["status"] == health.OK
+    assert found["newest"]["values"]["elsewhere"] is True
+    assert found["database_included"]["status"] == health.WARNING
+    assert found["database_included"]["values"] == {"elsewhere": True}
+    hidden: dict[str, str] = {}
+    assert health.hide(checks, "database_included", hidden) is True
+    # another reason later (moved back, and left out): seen again
+    again = health.backup_checks(
+        _info(include_database=False), disk_free=1, attestations={}, now=UTC_NOW
+    )
+    assert health.mark_hidden(again, hidden) is True
+    assert "hidden" not in _by_key(again)["database_included"]
+
+
+async def test_backup_facts_are_this_installations(hass: HomeAssistant) -> None:
+    """Another Home Assistant on the same share protects nothing here; an add-on is the database."""
+
+    def backup(name: str, instance: str | None, *slugs: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            backup_id=name,
+            name=name,
+            date=UTC_NOW.isoformat(),
+            agents={"hassio.nas": SimpleNamespace(size=5, protected=True)},
+            database_included=True,
+            failed_agent_ids=[],
+            with_automatic_settings=True,
+            addons=[SimpleNamespace(slug=s) for s in slugs],
+            extra_metadata={"instance_id": instance} if instance else {},
+        )
+
+    create = SimpleNamespace(
+        include_database=True, include_all_addons=False, include_addons=["x"], agent_ids=[]
+    )
+    listed = [
+        backup("theirs", "THERE"),
+        backup("ours", "HERE"),
+        backup("old", None, "core_mariadb"),
+    ]
+    manager = SimpleNamespace(
+        async_get_backups=AsyncMock(return_value=({b.name: b for b in listed}, {})),
+        local_backup_agents={},
+        state="idle",
+        config=SimpleNamespace(
+            data=SimpleNamespace(
+                schedule=SimpleNamespace(recurrence="daily"),
+                last_attempted_automatic_backup=None,
+                last_completed_automatic_backup=None,
+                create_backup=create,
+                agents={},
+            )
+        ),
+    )
+    with (
+        patch.object(health.backup_mod, "backup_manager", return_value=manager),
+        patch.object(health.backup_mod.instance_id, "async_get", AsyncMock(return_value="HERE")),
+    ):
+        info = await health.async_backup_info(hass)
+        assert info is not None
+        assert len(info["backups"]) == 2
+        assert info["include_database"] is True
+        with (
+            patch.object(database_mod, "database_addon", return_value="core_mariadb"),
+            patch.object(database_mod, "in_backup", return_value=True),
+        ):
+            info = await health.async_backup_info(hass)
+            assert info is not None
+            assert info["include_database"] is False, "only with the add-on chosen"
+            assert [b["database_included"] for b in info["backups"]] == [False, True]
+            create.include_addons = ["core_mariadb"]
+            info = await health.async_backup_info(hass)
+            assert info is not None
+            assert info["include_database"] is True

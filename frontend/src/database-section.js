@@ -434,7 +434,7 @@ export const DatabaseSection = (Base) =>
               <p class="muted small" style="margin-top:0">${t("dead_blocked_hint")}</p>
               <ul class="group-members">${others.map(
                 (i) => html`<li><button class="linklike" @click=${() => this._openDetail(i.entity_id)}>${i.name}</button><br />${line(i)}
-                  <div class="small">${i.kind === "yaml" ? t("dead_yaml_hint") : this._usageSummary(i.used) ? t("dead_used", { list: this._usageSummary(i.used) }) : i.used?.unknown ? t("dead_use_unknown") : nothing}</div></li>`
+                  <div class="small">${i.kind === "yaml" ? t("dead_yaml_hint") : this._usageSummary(i.used) ? t("dead_used", { list: this._usageSummary(i.used) }) : i.used?.unknown ? t("dead_use_unknown") : i.kept ? t("dead_kept") : nothing}</div></li>`
               )}</ul>`
           : nothing}
         ${d.disabled.length

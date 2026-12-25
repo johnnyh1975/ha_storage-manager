@@ -28,10 +28,10 @@ const BACKUP_TOOLS = {
 const HIDEABLE = new Set(["schedule", "offsite", "encryption", "database_included", "restore_test", "cleaners"]);
 const BACKUP_PLACES = {
   schedule: ["backup_set_schedule", "/config/backup/settings"],
-  database_included: ["backup_shownsettings", "/config/backup/settings"],
-  offsite: ["backup_add_location", "/config/backup/locations"],
-  encryption: ["backup_shownlocations", "/config/backup/locations"],
-  agents: ["backup_shownlocations", "/config/backup/locations"],
+  database_included: ["backup_open_settings", "/config/backup/settings"],
+  offsite: ["backup_add_location", "/config/backup/settings"],
+  encryption: ["backup_open_locations", "/config/backup/settings"],
+  agents: ["backup_open_locations", "/config/backup/settings"],
 };
 
 export const HealthSection = (Base) =>
@@ -206,12 +206,15 @@ export const HealthSection = (Base) =>
       if (typeof v.count === "number") v.count = number(v.count, this.lang);
       for (const [key, value] of Object.entries(v)) if (value === null || value === undefined) v[key] = t("value_unavailable");
       // who made the backup when it was not Home Assistant's own schedule
-      const by = v.failed ? "_failed" : v.tool ? "_tool" : v.regular ? "_regular" : v.unscheduled ? "_unscheduled" : "";
+      const by = v.failed ? "_failed" : v.tool ? "_tool" : v.regular ? "_regular" : v.unscheduled ? "_unscheduled"
+        // the database runs elsewhere (in no backup here), or as an app
+        : v.elsewhere && check.status !== "ok" && !(check.key === "newest" && check.status === "warning") ? "_elsewhere"
+        : v.addon && check.status === "warning" ? "_addon" : "";
       if (v.tool) v.tool = this._toolName(v.tool);
       return html`<div class="check ${check.hidden ? "hidden-note" : check.status}">
         <ha-icon icon=${STATUS_ICONS[check.status] || STATUS_ICONS.unknown}></ha-icon>
         <div class="txt">
-          <div>${t(`check_${check.key}`)}</div>
+          <div>${t(check.key === "newest" && v.elsewhere ? "check_newest_elsewhere" : `check_${check.key}`)}</div>
           <div class="muted small">${check.key === "statistics" && check.status === "warning" && !check.values?.count
             ? t("stat_duplicates", { count: number(check.values?.duplicates || 0, this.lang) })
             : check.key === "small" && check.values?.reason
@@ -501,7 +504,8 @@ export const HealthSection = (Base) =>
         return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._confirmBackupNow()}>${t("backup_now")}</button>`;
       if (check.key === "small")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._runSmall()}>${t("small_run")}</button>`;
-      const place = BACKUP_PLACES[check.key];
+      // a database elsewhere: nothing to set here
+      const place = check.values?.elsewhere ? null : BACKUP_PLACES[check.key];
       const fix = check.key === "cleaners"
         ? html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._editThin()}>${t("plan_thin_open")}</button>`
         : this._setupAction?.(check);

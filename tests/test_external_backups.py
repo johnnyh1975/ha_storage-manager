@@ -114,6 +114,13 @@ async def test_google_drive_backup(hass: HomeAssistant) -> None:
         "offsite": None,
         "problem": True,
     }
+    # looks like a date and is none: no reason to fail
+    hass.states.async_set(
+        "sensor.backup_state",
+        "error",
+        {"last_backup": "0000-00-00 00:00", "backups_in_google_drive": 0},
+    )
+    assert external_backups.read(hass)["google_drive_backup"]["last"] is None
     # somebody else's sensor of that name says nothing
     hass.states.async_set("sensor.backup_state", "idle", {"friendly_name": "Backup"})
     assert external_backups.read(hass) == {}

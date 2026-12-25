@@ -335,6 +335,9 @@
     "backup_no_supervisor": {
       "message": "Las aplicaciones y carpetas solo se pueden elegir en Home Assistant OS y Supervised."
     },
+    "backup_supervisor": {
+      "message": "El Supervisor no responde, así que ahora no se pueden guardar las apps. No se ha creado ninguna copia."
+    },
     "backup_no_series": {
       "message": "Dé un nombre a las copias en series, para que keep cuente y elimine solo esas."
     },
@@ -342,7 +345,7 @@
       "message": "Storage Manager: fallan las copias pequeñas"
     },
     "notify_small_backups": {
-      "message": "Las copias pequeñas han fallado varias veces seguidas. No se eliminó nada. Abra Storage Manager → Copias para ver el motivo."
+      "message": "Las copias pequeñas han fallado varias veces seguidas. Donde falta la nueva, no se eliminó nada. Abra Storage Manager → Copias para ver el motivo."
     }
   },
   "selector": {

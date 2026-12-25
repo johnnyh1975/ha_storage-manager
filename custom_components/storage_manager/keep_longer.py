@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 KEEP_DAYS = "purge_keep_days"
+RAN_WITH = "storage_manager_ran_with"
 # entities per purge: the recorder puts them all into one query
 PURGE_CHUNK = 400
 
@@ -220,8 +221,27 @@ class KeepLonger:
         if data.standard_days is not None:
             data.standard_days = days or HA_DEFAULT_KEEP_DAYS
 
+    def dropped(self) -> dict[str, int] | None:
+        """The recorder ran with a higher number before this start, and entities need it.
+
+        The line in the user's own YAML is gone or smaller again (an older
+        configuration restored): their history goes with the next purge.
+        """
+        before, running = int(self._c.hass.data.get(RAN_WITH) or 0), self._recorder_days()
+        if before > running and min(self._longest(), before) > running:
+            return {"wanted": before, "running": running}
+        return None
+
     def settle(self) -> None:
         """At a start: what is remembered follows the number the recorder runs with now."""
+        data = self._c.store.data
+        # once per run of Home Assistant: what the one before it had in force
+        self._c.hass.data.setdefault(RAN_WITH, data.ran_with if self._longest() else None)
+        # a number that was lost is remembered until it is back, or nobody needs
+        # it: a second restart must not end the warning
+        if data.ran_with != self._recorder_days() and self.dropped() is None:
+            data.ran_with = self._recorder_days()
+            self._c.store.schedule_save()
         if (
             self._longest()
             and not self.by_hand

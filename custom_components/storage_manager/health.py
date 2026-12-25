@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
-from . import external_backups
+from . import database, external_backups
 from .const import DOMAIN, NAME
 
 _LOGGER = logging.getLogger(__name__)
@@ -310,12 +310,22 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
         return None
     config = manager.config.data
     local_ids = backup_mod.local_agent_ids(manager)
+    ours = await backup_mod.async_own(hass)
+    # the history as this installation records it: a file, an add-on, or in no backup
+    addon = database.database_addon(hass)
+    apps = getattr(config.create_backup, "include_addons", None) or []
+    all_apps = bool(getattr(config.create_backup, "include_all_addons", False))
     return {
         "recurrence": str(getattr(config.schedule.recurrence, "value", config.schedule.recurrence)),
         "last_attempted": _iso(config.last_attempted_automatic_backup),
         "last_completed": _iso(config.last_completed_automatic_backup),
         "creating": _creating(manager),
-        "include_database": bool(config.create_backup.include_database),
+        "include_database": all_apps or addon in apps
+        if addon
+        else bool(config.create_backup.include_database),
+        # an add-on's slug, or None; False: no backup of Home Assistant holds it
+        "database_addon": addon,
+        "database_possible": database.in_backup(hass),
         "agent_ids": list(config.create_backup.agent_ids),
         "protected": {k: bool(v.protected) for k, v in (config.agents or {}).items()},
         "local_ids": sorted(local_ids),
@@ -324,7 +334,9 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
             {
                 "date": b.date,
                 "size": max((s.size for s in b.agents.values()), default=0),
-                "database_included": bool(b.database_included),
+                "database_included": addon in {getattr(a, "slug", None) for a in b.addons or []}
+                if addon
+                else bool(b.database_included),
                 "agents": {k: bool(v.protected) for k, v in b.agents.items()},
                 "failed_agent_ids": list(b.failed_agent_ids or []),
                 "automatic": bool(b.with_automatic_settings),
@@ -334,6 +346,7 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
             # the small schedule has a check of its own: they say nothing
             # about the full ones (size, copy elsewhere, database)
             if (getattr(b, "extra_metadata", None) or {}).get(DOMAIN) != backup_mod.SMALL
+            and ours(b)
         ],
     }
 
@@ -373,7 +386,10 @@ def backup_checks(
         if when is not None:
             items.append((when, backup))
     items.sort(key=lambda item: item[0], reverse=True)
-    with_db = [(w, b) for w, b in items if b["database_included"]]
+    # a database elsewhere is in no backup: the newest of all counts then, and
+    # "database_included" says what is missing
+    elsewhere = info.get("database_possible") is False
+    with_db = [(w, b) for w, b in items if elsewhere or b["database_included"]]
 
     limit = BACKUP_MAX_AGE_DAILY if recurrence == "daily" else BACKUP_MAX_AGE_CUSTOM
     # who makes the backups when Home Assistant's schedule is off
@@ -430,7 +446,7 @@ def backup_checks(
     if unseen and tool is not None:
         checks.append(_check("newest", INFO, date=tool["last"], tool=tool["tool"]))
     elif not with_db:
-        checks.append(_check("newest", ERROR))
+        checks.append(_check("newest", ERROR, **({"elsewhere": True} if elsewhere else {})))
     else:
         age = now - with_db[0][0]
         checks.append(
@@ -439,6 +455,7 @@ def backup_checks(
                 WARNING if age > limit else OK,
                 date=with_db[0][1]["date"],
                 hours=int(age.total_seconds() // 3600),
+                **({"elsewhere": True} if elsewhere else {}),
             )
         )
 
@@ -546,13 +563,22 @@ def backup_checks(
     else:
         checks.append(_check("encryption", WARNING if unprotected else OK, agents=unprotected))
 
-    if unscheduled:
+    if elsewhere:
+        checks.append(_check("database_included", WARNING, elsewhere=True))
+    elif unscheduled:
         # no automatic backups: the setting says nothing yet, and nothing at
         # all when another tool makes them
         if tool is None and not regular:
             checks.append(_check("database_included", INFO, scheduled=False))
     else:
-        checks.append(_check("database_included", OK if info["include_database"] else WARNING))
+        addon = info.get("database_addon")
+        checks.append(
+            _check(
+                "database_included",
+                OK if info["include_database"] else WARNING,
+                **({"addon": addon} if addon else {}),
+            )
+        )
 
     last_size = items[0][1]["size"] if items else 0
     need = int(last_size * SPACE_FACTOR)
@@ -619,6 +645,8 @@ def _situation(check: dict[str, Any]) -> str:
         return "old" if values.get("date") else "none"
     if check["key"] == "restore_test":
         return str(values.get("date") or "")
+    if check["key"] == "database_included":
+        return "elsewhere" if values.get("elsewhere") else "on"
     # a tool that stopped is not the same as no schedule at all
     return str(values.get("tool") or "on")
 

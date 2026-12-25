@@ -36,6 +36,10 @@ export const SmallBackups = (Base) =>
       this._smallDraft = { every: s.every, keep: s.keep, database: s.database, agents: [...s.agents], addons: [...(s.addons || [])] };
       // the database add-on has a choice of its own
       const apps = (this._overview?.data?.addons?.items || []).filter((a) => a.slug !== s.database_addon).sort((a, b) => a.name.localeCompare(b.name));
+      // chosen, but not there any more: listed, so that they can be taken out
+      for (const slug of s.addons || []) if (slug !== s.database_addon && !apps.some((a) => a.slug === slug)) apps.push({ slug, name: t("small_app_gone", { name: slug }) });
+      const places = [...s.places];
+      for (const id of s.agents) if (!places.some((p) => p.id === id)) places.push({ id, name: "", gone: true });
       const there = s.on ? (this._backups?.plan || []).filter((b) => b.reason === "small").length : 0;
       const set = (change) => {
         this._smallDraft = { ...this._smallDraft, ...change };
@@ -71,12 +75,12 @@ export const SmallBackups = (Base) =>
                         @change=${(e) => set({ addons: e.target.checked ? [...this._smallDraft.addons, a.slug] : this._smallDraft.addons.filter((x) => x !== a.slug) })} />
                       <span>${a.name}</span></label>`)}</fieldset></details>`
               : nothing}
-            ${s.places.length < 2 && d.agents.length ? nothing : html`<fieldset class="move-pick">
+            ${places.length < 2 && d.agents.length ? nothing : html`<fieldset class="move-pick">
               <legend class="small">${t("small_where")}</legend>
-              ${s.places.map((p) => html`<label>
+              ${places.map((p) => html`<label>
                 <input type="checkbox" .checked=${d.agents.includes(p.id)}
                   @change=${(e) => set({ agents: e.target.checked ? [...this._smallDraft.agents, p.id] : this._smallDraft.agents.filter((a) => a !== p.id) })} />
-                <span>${this._setupAgentName(p)}</span></label>`)}
+                <span>${p.gone ? t("small_place_gone", { name: this._setupAgentName(p) }) : this._setupAgentName(p)}</span></label>`)}
             </fieldset>`}
             ${goes ? html`<p class="small"><b>${t("small_goes", { n: goes })}</b></p>` : nothing}
             <p class="muted small">${t("small_consent")}</p>

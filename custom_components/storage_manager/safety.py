@@ -148,13 +148,28 @@ def integrity_fresh(cached: dict[str, Any] | None, now: float) -> bool:
 async def async_integrity(
     hass: HomeAssistant, path: Path | None, store: ManagerStore, *, force: bool = False
 ) -> dict[str, Any]:
-    """Integrity of the recorder file, reusing a recent clean result."""
+    """Integrity of the recorder file, reusing a recent clean result.
+
+    A file known to be damaged stays so until a check says it is healthy:
+    one that ran out of time or could not run settles nothing.
+    """
     if path is None:
         return {"result": RESULT_UNSUPPORTED, "details": []}
     cached = store.data.integrity
     if not force and integrity_fresh(cached, time.time()):
         return {**(cached or {}), "cached": True}
     result = await hass.async_add_executor_job(integrity_check, path)
+    if (
+        cached
+        and cached.get("result") == RESULT_CORRUPT
+        and result["result"] in (RESULT_TIMEOUT, RESULT_ERROR)
+    ):
+        _LOGGER.warning(
+            "The integrity check of the damaged database did not finish (%s): it still counts "
+            "as damaged",
+            result["result"],
+        )
+        return {**cached, "cached": True}
     result["at"] = time.time()
     store.data.integrity = result
     store.schedule_save()
@@ -179,6 +194,22 @@ def backup_targets(manager: Any) -> tuple[list[str], str | None]:
     return local[:1], None
 
 
+def backup_locations(manager: Any) -> set[str]:
+    """Where the automatic backups go, whether these places are there now or not."""
+    config = getattr(getattr(manager, "config", None), "data", None)
+    return set(getattr(getattr(config, "create_backup", None), "agent_ids", None) or [])
+
+
+def backup_password(manager: Any) -> str | None:
+    """The key of the automatic backups, also while none of their locations is there.
+
+    Home Assistant uploads a backup without a password as it is, so a missing
+    location must not decide whether a copy elsewhere is encrypted.
+    """
+    config = getattr(getattr(manager, "config", None), "data", None)
+    return getattr(getattr(config, "create_backup", None), "password", None)
+
+
 def _usable(backup: Any, addon: str | None = None) -> bool:
     agents = set(getattr(backup, "agents", {}) or {})
     failed = set(getattr(backup, "failed_agent_ids", []) or [])
@@ -194,6 +225,11 @@ def _usable(backup: Any, addon: str | None = None) -> bool:
 def _small(backup: Any) -> bool:
     meta = getattr(backup, "extra_metadata", None) or {}
     return bool(meta.get(BACKUP_META_KEY) == backup_mod.SMALL)
+
+
+def _series(backup: Any) -> bool:
+    meta = getattr(backup, "extra_metadata", None) or {}
+    return bool(meta.get(backup_mod.META_SERIES))
 
 
 def _when(backup: Any) -> datetime | None:
@@ -221,11 +257,15 @@ async def async_recent_backup(
         return None
     backups, _errors = await manager.async_get_backups()
     limit = dt_util.utcnow() - max_age
+    ours = await backup_mod.async_own(hass, certain=True)
     best: tuple[datetime, Any] | None = None
     for backup in backups.values():
         when = _when(backup)
-        # one of the small schedule may be deleted by its next one
-        if when is None or when < limit or not _usable(backup, addon) or _small(backup):
+        # one of the small schedule, or of a series that keeps a number, may be
+        # deleted by its next one; another installation's holds nothing of this
+        if when is None or when < limit or not _usable(backup, addon):
+            continue
+        if _small(backup) or _series(backup) or not ours(backup):
             continue
         if best is None or when > best[0]:
             best = (when, backup)
@@ -237,10 +277,12 @@ async def async_backup_size(hass: HomeAssistant, fallback: int) -> tuple[int, st
     manager = backup_mod.backup_manager(hass)
     if manager is not None:
         backups, _errors = await manager.async_get_backups()
+        ours = await backup_mod.async_own(hass)
         dated = [
             (when, b)
             for b in backups.values()
             if getattr(b, "database_included", False)
+            and ours(b)
             and not _small(b)
             and (when := _when(b)) is not None
         ]

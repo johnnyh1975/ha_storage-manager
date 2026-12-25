@@ -57,7 +57,10 @@ def _date(value: Any) -> str | None:
     """A sensor's date as ISO text with a time zone; None for "never" and the like."""
     if not isinstance(value, str):
         return None
-    parsed = dt_util.parse_datetime(value)
+    try:
+        parsed = dt_util.parse_datetime(value)
+    except ValueError:  # looks like a date, but is none ("0000-00-00 00:00")
+        return None
     if parsed is None:
         return None
     if parsed.tzinfo is None:

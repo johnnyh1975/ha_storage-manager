@@ -12,7 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import database
-from .const import DOMAIN, USAGE_MAX_AGE
+from .const import DOMAIN, LONG_TIERS, USAGE_MAX_AGE
 from .targets import LOG_IDS_MAX
 
 if TYPE_CHECKING:
@@ -106,7 +106,8 @@ class DeadEntities:
                 continue
             item["since"] = since
             found[entity_id] = item
-        analysis = self._c.store.data.analysis or {}
+        data = self._c.store.data
+        analysis = data.analysis or {}
         entities = analysis.get("entities") or {}
         stats = analysis.get("statistics") or {}
         usage = await self._c.async_usage(set(found)) if found else {}
@@ -124,7 +125,13 @@ class DeadEntities:
             # switched-off automations, scripts or helpers that name it: no
             # use today, but they miss it when switched on again (shown)
             item["inactive"] = list(used.inactive) if used is not None and not in_use else []
-            item["selectable"] = item["kind"] != "yaml" and item["used"] is None
+            # kept longer or forever on purpose: not offered, and said why
+            item["kept"] = (
+                entity_id in data.stats_forever or data.retention.get(entity_id) in LONG_TIERS
+            )
+            item["selectable"] = (
+                item["kind"] != "yaml" and item["used"] is None and not item["kept"]
+            )
             item.pop("changed", None)
         items = sorted(found.values(), key=lambda i: (not i["selectable"], -i["bytes"]))
         return {

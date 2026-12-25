@@ -335,6 +335,9 @@
     "backup_no_supervisor": {
       "message": "Les applications et les dossiers ne peuvent être choisis qu’avec Home Assistant OS et Supervised."
     },
+    "backup_supervisor": {
+      "message": "Le Supervisor ne répond pas, les applications ne peuvent donc pas être sauvegardées pour le moment. Aucune sauvegarde n'a été créée."
+    },
     "backup_no_series": {
       "message": "Donnez un nom aux sauvegardes dans series, pour que keep ne compte et ne supprime que celles-là."
     },
@@ -342,7 +345,7 @@
       "message": "Storage Manager : les petites sauvegardes échouent"
     },
     "notify_small_backups": {
-      "message": "Les petites sauvegardes ont échoué plusieurs fois de suite. Rien n’a été supprimé. Ouvrez Storage Manager → Sauvegardes pour voir la raison."
+      "message": "Les petites sauvegardes ont échoué plusieurs fois de suite. Là où la nouvelle manque, rien n’a été supprimé. Ouvrez Storage Manager → Sauvegardes pour voir la raison."
     }
   },
   "selector": {
