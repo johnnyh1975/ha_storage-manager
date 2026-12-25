@@ -191,3 +191,21 @@ async def test_a_file_that_cannot_be_read_is_left_alone(hass: HomeAssistant) -> 
     file.write_text("recorder:\n  db_url: !secret url\n")
     await _start(hass, coordinator, 60)
     assert "!secret" in file.read_text()
+
+
+@pytest.mark.parametrize("chosen_before", [True, False])
+async def test_the_step_named_without_the_packages_line(
+    hass: HomeAssistant, chosen_before: bool
+) -> None:
+    """Followed, then one more choice before the restart: the panel's 60 days stay."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_settings(settings={"purge_keep_days": 60})
+    if chosen_before:
+        await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    _write_config(hass, "")
+    coordinator = await _start(hass, coordinator, 10)
+    _write_config(hass, "recorder:\n  purge_keep_days: 365\n")
+    await coordinator.async_apply_recorder_changes(retention={"sensor.b": "365"})
+    coordinator = await _start(hass, coordinator, 10)  # only reloaded
+    coordinator = await _start(hass, coordinator, 365)
+    assert coordinator.standard_days() == 60

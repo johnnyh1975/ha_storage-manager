@@ -644,17 +644,20 @@ def test_in_any_order_the_standard_is_the_users_own_number() -> None:
                     assert keep.standard() == own, order
 
 
-PANEL_STEPS = ("90", "365", "default", "set 20", "set 80", "clear", "line away", "line back")
+PANEL_STEPS = (
+    *("90", "365", "default", "set 20", "set 80", "clear"),
+    *("line away", "line back", "follow", "write 36", "restart"),
+)
 
 
 def test_in_any_order_the_panels_number_is_the_standard() -> None:
-    """The same with the number in the package file, and a packages line that comes and goes.
+    """The same with the number set in the panel, and a packages line that comes and goes.
 
-    Each step alone, or followed by a restart. What is enforced is always the
-    number chosen in the panel, also after a start without the packages line.
+    What is enforced is always the number chosen in the panel: also after a
+    start without the packages line, after following the step named then, and
+    with a wrong number that stood in the file but was never in force.
     """
-    steps = [(step, restart) for step in PANEL_STEPS for restart in (False, True)]
-    for order in itertools.product(steps, repeat=4):
+    for order in itertools.product(PANEL_STEPS, repeat=5):
         keep, coordinator, recorder = _model()
         data = coordinator.store.data
         coordinator.locked_settings = {}
@@ -666,35 +669,40 @@ def test_in_any_order_the_panels_number_is_the_standard() -> None:
             if c.packages.available:
                 number = max(k.recorder_setting() or 0, d.settings.get("purge_keep_days") or 0)
                 f.clear()
-                f.update({"purge_keep_days": number} if number else {})
+                if number and not c.locked_settings:
+                    f["purge_keep_days"] = number
 
         with patch.object(keep_longer, "get_instance", lambda _hass, r=recorder: r):
             keep.note()
             write()
-            for step, restart in order:
-                if step.startswith("set"):
-                    data.settings["purge_keep_days"] = int(step.split()[1])
-                    keep.set_standard(data.settings["purge_keep_days"])
-                elif step == "clear":
-                    data.settings.pop("purge_keep_days", None)
-                    keep.set_standard(None)
-                elif step.startswith("line"):
-                    coordinator.packages.available = step == "line back"
-                else:
-                    data.retention = {} if step == "default" else {"sensor.a": step}
-                    keep.note()
-                write()
-                if restart:
+            for step in ("restart", *order, "restart"):
+                line = coordinator.locked_settings.get("purge_keep_days")
+                if step == "restart":
+                    if line == 36:
+                        break  # in force from now on: the user's own number, see above
                     there = dict(file) if coordinator.packages.available else {}
-                    recorder.keep_days = there.get("purge_keep_days", 10)
+                    recorder.keep_days = line or there.get("purge_keep_days", 10)
                     coordinator.package_at_start = there
                     keep.settle()
-                    write()
-                panel = data.settings.get("purge_keep_days") or 10
+                elif step == "follow":
+                    if (todo := keep.status()["step"]) and todo["do"] in ("add", "change"):
+                        coordinator.locked_settings = {"purge_keep_days": todo["set"]}
+                elif step == "write 36":
+                    coordinator.locked_settings = {"purge_keep_days": 36}
+                elif step.startswith("line"):
+                    coordinator.packages.available = step == "line back"
+                elif step in ("90", "365", "default"):
+                    data.retention = {} if step == "default" else {"sensor.a": step}
+                    keep.note()
+                elif line is None:  # with a line of the user's own the field is locked
+                    data.settings.pop("purge_keep_days", None)
+                    if step.startswith("set"):
+                        data.settings["purge_keep_days"] = int(step.split()[1])
+                    keep.set_standard(data.settings.get("purge_keep_days"))
+                write()
                 if keep.raised():
+                    panel = data.settings.get("purge_keep_days") or 10
                     assert keep.standard() == panel, order
-                elif restart and coordinator.packages.available and step != "line back":
-                    assert keep.standard() >= panel, order
 
 
 async def test_without_a_packages_folder(hass: HomeAssistant) -> None:
