@@ -8,4 +8,4 @@ habluetooth<10
 home-assistant-frontend==20261125.6
 mypy==2.4.1
 types-PyYAML==6.0.12.20261206
-ruff==0.17.7
+ruff==0.17.8
