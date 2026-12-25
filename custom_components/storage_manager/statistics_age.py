@@ -91,12 +91,13 @@ class StatisticsAge:
         """After an analysis: ids kept forever that have neither rows nor an entity.
 
         A rename leaves the old id behind (renames.py) for the case that its
-        rows stayed there.
+        rows stayed there. An imported statistic (``source:id``) has no entity:
+        it stays, the import may come back.
         """
         data = self._c.store.data
         there = {*((data.analysis or {}).get("statistics") or {}), *self._c.known_entities()}
         if there:
-            data.stats_forever = [s for s in data.stats_forever if s in there]
+            data.stats_forever = [s for s in data.stats_forever if s in there or ":" in s]
 
     def row_bytes(self) -> float:
         stats = (self._c.store.data.analysis or {}).get("statistics") or {}

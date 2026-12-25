@@ -57,8 +57,9 @@ class RecorderSettings:
 
         Home Assistant drops the recorder part of the package file when the
         user's own YAML sets the same key, the file or the packages line can be
-        gone, and a future version may keep these settings somewhere else. Without a word the entities kept longer would then lose
-        their history, and excluded ones would be recorded.
+        gone, and a future version may keep these settings somewhere else.
+        Without a word the entities kept longer would then lose their history,
+        and excluded ones would be recorded.
         """
         block, instance = self._c.package_expected, get_instance(self._c.hass)
         out: dict[str, Any] = {}

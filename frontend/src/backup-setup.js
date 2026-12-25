@@ -114,10 +114,10 @@ export const BackupSetup = (Base) =>
           ${has ? nothing : html`<p>${t("setup_daily_database")}</p>`}`,
         confirm: t("setup_daily_confirm"),
         disabled: !names,
-        action: () => this._applyBackupSetup(
-          { schedule: { recurrence: "daily" }, ...(has ? {} : { create_backup: this._databaseChange(addon, s) }) },
-          "setup_daily_done"
-        ),
+        action: async () => {
+          const create = has ? undefined : await this._databaseChange(addon);
+          if (create !== null) await this._applyBackupSetup({ schedule: { recurrence: "daily" }, ...(create ? { create_backup: create } : {}) }, "setup_daily_done");
+        },
       };
     }
 
@@ -133,8 +133,15 @@ export const BackupSetup = (Base) =>
     }
 
     /** Home Assistant's switch for its own database file; a database app is in as an app. */
-    _databaseChange(addon, s) {
-      return addon ? { include_addons: [...new Set([...(s?.apps || []), addon])] } : { include_database: true };
+    async _databaseChange(addon) {
+      if (!addon) return { include_database: true };
+      // the apps as they are now: one chosen elsewhere meanwhile must stay
+      const now = await this._readBackupSetup();
+      if (!now) {
+        this._showToast(this.t("plan_daily_unknown"));
+        return null;
+      }
+      return { include_addons: [...new Set([...now.apps, addon])] };
     }
 
     _askDatabase(addon) {
@@ -143,7 +150,10 @@ export const BackupSetup = (Base) =>
         title: t("setup_database"),
         body: html`<p>${t("setup_database_text")}</p>`,
         confirm: t("setup_database"),
-        action: () => this._applyBackupSetup({ create_backup: this._databaseChange(addon, this._backupSetup) }, "setup_database_done"),
+        action: async () => {
+          const create = await this._databaseChange(addon);
+          if (create) await this._applyBackupSetup({ create_backup: create }, "setup_database_done");
+        },
       };
     }
 

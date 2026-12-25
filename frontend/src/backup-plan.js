@@ -177,7 +177,7 @@ export const BackupPlan = (Base) =>
         title: t("plan_thin"),
         text: on
           ? [t("bk_thin_on", { d: o.keep_daily, w: o.keep_weekly, m: o.keep_monthly }), last ? t("bk_thin_last", { date: dateTime(last.time, this.lang), bytes: bytes(last.freed_bytes, this.lang) }) : null]
-          : t("bk_thin_off"),
+          : t(this._small?.on ? "bk_thin_off_small" : "bk_thin_off"),
         warn,
         action: () => this._editThin(),
         label: t(on ? "plan_change" : "plan_enable"),

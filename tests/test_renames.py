@@ -223,3 +223,40 @@ async def test_an_old_id_kept_forever_stays_while_it_has_rows(hass: HomeAssistan
     data.analysis = {"statistics": {old: {}, new: {}}}
     coordinator.statistics_age.forget_gone()
     assert sorted(data.stats_forever) == sorted([old, new])
+
+
+async def test_a_rename_that_cannot_be_followed_does_not_stop_the_start(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The disk is full: the integration that frees it has to load."""
+    entry, _reg, _old = await _setup(hass)
+    await hass.config_entries.async_unload(entry.entry_id)
+    with patch(
+        "custom_components.storage_manager.renames.Renames.async_catch_up",
+        side_effect=OSError("No space left on device"),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert "Renames made meanwhile were not followed" in caplog.text
+
+
+async def test_the_list_knows_a_statistic_without_states(hass: HomeAssistant) -> None:
+    """A broken device, its states long purged: the sheet can still offer "forever"."""
+    entry, _reg, old = await _setup(hass)
+    coordinator = entry.runtime_data
+    coordinator.store.data.analysis = {"entities": {}, "statistics": {old: {"rows": 9000}}}
+    hass.states.async_set(old, "unavailable")
+    listed = await coordinator.async_entity_rows()
+    assert next(r for r in listed["rows"] if r["entity_id"] == old)["stat_rows"] == 9000
+
+
+async def test_forever_ends_with_the_last_trace(hass: HomeAssistant) -> None:
+    """After an analysis: gone only without rows and without an entity; an import may return."""
+    entry, _reg, old = await _setup(hass)
+    coordinator = entry.runtime_data
+    data = coordinator.store.data
+    data.stats_forever = [old, "sensor.no_rows_yet", "sensor.long_gone", "energy:grid"]
+    hass.states.async_set("sensor.no_rows_yet", "1")
+    await coordinator.async_run_analysis()
+    assert old in data.stats_forever
+    assert data.stats_forever[-2:] == ["sensor.no_rows_yet", "energy:grid"]

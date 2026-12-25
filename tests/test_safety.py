@@ -49,6 +49,17 @@ def _make_db(path: Path, *, rows: int = 4000, incremental: bool = False) -> Path
     return path
 
 
+HERE = "this installation"
+
+
+@pytest.fixture(autouse=True)
+def installation() -> Any:
+    """The id Home Assistant writes into the backups of this installation."""
+    found = SimpleNamespace(async_get=AsyncMock(return_value=HERE))
+    with patch.object(safety.backup_mod, "instance_id", found):
+        yield
+
+
 def _backup(
     backup_id: str,
     *,
@@ -67,7 +78,7 @@ def _backup(
         homeassistant_included=True,
         agents={a: SimpleNamespace(size=1, protected=False) for a in agents},
         failed_agent_ids=list(failed),
-        extra_metadata=meta or {},
+        extra_metadata={"instance_id": HERE, **(meta or {})},
     )
 
 

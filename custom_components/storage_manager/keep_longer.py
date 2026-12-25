@@ -237,7 +237,9 @@ class KeepLonger:
         data = self._c.store.data
         # once per run of Home Assistant: what the one before it had in force
         self._c.hass.data.setdefault(RAN_WITH, data.ran_with if self._longest() else None)
-        if data.ran_with != self._recorder_days():
+        # a number that was lost is remembered until it is back, or nobody needs
+        # it: a second restart must not end the warning
+        if data.ran_with != self._recorder_days() and self.dropped() is None:
             data.ran_with = self._recorder_days()
             self._c.store.schedule_save()
         if (

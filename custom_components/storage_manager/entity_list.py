@@ -222,6 +222,7 @@ class EntityList:
         data = self._c.store.data
         advice = await self._c.async_advice()
         top = advisor.mark_top({e: int(i.get("est_bytes", 0)) for e, i in stats.items()})
+        statistics = (data.analysis or {}).get("statistics") or {}
         ids = (
             set(hass.states.async_entity_ids())
             | set(stats)
@@ -270,7 +271,8 @@ class EntityList:
                     "device": (device.name_by_user or device.name) if device else None,
                     "rows": info.get("rows", 0),
                     "rows_24h": info.get("rows_24h", 0),
-                    "stat_rows": info.get("stat_rows", 0),
+                    # also without states: a broken device, its history long gone
+                    "stat_rows": int((statistics.get(entity_id) or {}).get("rows", 0)),
                     "attr_only": info.get("attr_only", 0),
                     "est_bytes": info.get("est_bytes", 0),
                     "est_state_bytes": info.get("est_state_bytes", info.get("est_bytes", 0)),

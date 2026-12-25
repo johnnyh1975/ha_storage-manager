@@ -19,7 +19,7 @@ take the place of a full backup in the rotation.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
 import logging
@@ -167,7 +167,7 @@ async def async_thin(
     keep: int,
     made: dict[str, Any],
     *,
-    damaged: bool,
+    damaged: Callable[[], Awaitable[bool]],
     lost: Iterable[str] = (),
 ) -> tuple[list[str], int]:
     """Per location that got the new one: the copies beyond ``keep`` go.
@@ -176,8 +176,9 @@ async def async_thin(
 
     Only backups this installation made that ``match`` count and go: another
     Home Assistant may store its own in the same place. The one just ``made``
-    always stays, also beside older ones with a date in the future. With a damaged database those
-    that hold it stay: an older one may be the last healthy one. ``lost`` are
+    always stays, also beside older ones with a date in the future. With a
+    damaged database (asked only when one that holds it would go) those that
+    hold it stay: an older one may be the last healthy one. ``lost`` are
     add-ons that no new backup holds any more (removed since): the newest
     copy of each stays.
     """
@@ -207,9 +208,12 @@ async def async_thin(
     for agent_id in made["locations"]:
         here = [b for _when, b in ours if agent_id in b.agents]
         for backup in here[max(0, keep - 1) :]:
-            if backup.backup_id in stays or (damaged and with_database(backup)):
-                continue
-            gone.setdefault(backup.backup_id, []).append(agent_id)
+            if backup.backup_id not in stays:
+                gone.setdefault(backup.backup_id, []).append(agent_id)
+    holding = [backup_id for backup_id in gone if with_database(listed[backup_id])]
+    if holding and await damaged():
+        for backup_id in holding:
+            del gone[backup_id]
     deleted: list[str] = []
     for backup_id, agent_ids in gone.items():
         sizes = {a: int(getattr(listed[backup_id].agents[a], "size", 0) or 0) for a in agent_ids}
@@ -299,7 +303,8 @@ class SmallBackups:
         if agents is not None:
             manager = backup_mod.backup_manager(self._c.hass)
             known = set(getattr(manager, "backup_agents", None) or {})
-            if not agents or set(agents) - known:
+            # one chosen before may be away for now
+            if not agents or set(agents) - known - set(self.settings["agents"]):
                 raise BackupError("no_location")
         if changes.get("on") and not self.on:
             # a new start: failures from before are not its own
@@ -386,7 +391,7 @@ class SmallBackups:
                     is_small,
                     self.settings["keep"],
                     made,
-                    damaged=await async_damaged(self._c),
+                    damaged=lambda: async_damaged(self._c),
                     lost=made["gone_addons"],
                 )
                 if deleted:
@@ -437,10 +442,11 @@ async def async_damaged(coordinator: StorageCoordinator) -> bool:
     """Whether the database is damaged: older backups may be the healthy copy then.
 
     Asked right before older ones go; a clean result of the last days counts.
+    A check that failed counts as damaged, as it does before every deletion.
     """
     hass = coordinator.hass
     found = await safety.async_integrity(hass, database.sqlite_path(hass), coordinator.store)
-    return bool(found["result"] == safety.RESULT_CORRUPT)
+    return found["result"] in (safety.RESULT_CORRUPT, safety.RESULT_ERROR)
 
 
 # ----------------------------------------------------------------------
@@ -538,11 +544,13 @@ async def async_create_from_action(
         raise BackupError("no_supervisor")
     if database_addon is not None:
         with_database = database_addon in chosen_addons
+    away: set[str] = set()  # places of the automatic backups that are not there now
     if locations := data.get("locations"):
         agent_ids, missing = places(locations, manager)
         not_found += missing
     else:
         agent_ids = safety.backup_targets(manager)[0]
+        away = safety.backup_locations(manager) - set(agent_ids)
     made = await async_create(
         hass,
         agent_ids=agent_ids,
@@ -562,7 +570,7 @@ async def async_create_from_action(
             lambda b: (b.extra_metadata or {}).get(backup_mod.META_SERIES) == series,
             keep,
             made,
-            damaged=await async_damaged(coordinator),
+            damaged=lambda: async_damaged(coordinator),
         )
         if deleted:
             coordinator.store.log_daily("backup_series", freed, len(deleted), series=series)
@@ -570,6 +578,7 @@ async def async_create_from_action(
         _LOGGER.warning("Backup made, but nothing is called %s", ", ".join(not_found))
     return {
         **made,
+        "failed_locations": sorted({*made["failed_locations"], *away}),
         # false: the recorder's history is not in it (left out, or stored elsewhere)
         "database": with_database and database_addon not in made["missing_addons"],
         "addons": chosen_addons,

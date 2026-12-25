@@ -148,13 +148,28 @@ def integrity_fresh(cached: dict[str, Any] | None, now: float) -> bool:
 async def async_integrity(
     hass: HomeAssistant, path: Path | None, store: ManagerStore, *, force: bool = False
 ) -> dict[str, Any]:
-    """Integrity of the recorder file, reusing a recent clean result."""
+    """Integrity of the recorder file, reusing a recent clean result.
+
+    A file known to be damaged stays so until a check says it is healthy:
+    one that ran out of time or could not run settles nothing.
+    """
     if path is None:
         return {"result": RESULT_UNSUPPORTED, "details": []}
     cached = store.data.integrity
     if not force and integrity_fresh(cached, time.time()):
         return {**(cached or {}), "cached": True}
     result = await hass.async_add_executor_job(integrity_check, path)
+    if (
+        cached
+        and cached.get("result") == RESULT_CORRUPT
+        and result["result"] in (RESULT_TIMEOUT, RESULT_ERROR)
+    ):
+        _LOGGER.warning(
+            "The integrity check of the damaged database did not finish (%s): it still counts "
+            "as damaged",
+            result["result"],
+        )
+        return {**cached, "cached": True}
     result["at"] = time.time()
     store.data.integrity = result
     store.schedule_save()
@@ -177,6 +192,12 @@ def backup_targets(manager: Any) -> tuple[list[str], str | None]:
     local = [a for a in (getattr(manager, "local_backup_agents", {}) or {}) if a in available]
     local += [a for a in LOCAL_BACKUP_AGENTS if a in available and a not in local]
     return local[:1], None
+
+
+def backup_locations(manager: Any) -> set[str]:
+    """Where the automatic backups go, whether these places are there now or not."""
+    config = getattr(getattr(manager, "config", None), "data", None)
+    return set(getattr(getattr(config, "create_backup", None), "agent_ids", None) or [])
 
 
 def backup_password(manager: Any) -> str | None:
@@ -236,7 +257,7 @@ async def async_recent_backup(
         return None
     backups, _errors = await manager.async_get_backups()
     limit = dt_util.utcnow() - max_age
-    ours = await backup_mod.async_own(hass)
+    ours = await backup_mod.async_own(hass, certain=True)
     best: tuple[datetime, Any] | None = None
     for backup in backups.values():
         when = _when(backup)

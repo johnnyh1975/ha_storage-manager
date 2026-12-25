@@ -833,8 +833,10 @@ async def test_what_protects_a_deletion_is_our_own_and_stays(
     found = await safety.async_recent_backup(hass)
     assert found is not None
     assert found["name"] == "own"
-    del manager.items["own"].extra_metadata["instance_id"]  # from before Home Assistant wrote it
-    assert await safety.async_recent_backup(hass) is not None
+    # without an id (the action hassio.backup_full) it may be the holiday home's
+    del manager.items["own"].extra_metadata["instance_id"]
+    assert await safety.async_recent_backup(hass) is None
+    assert await safety.async_backup_size(hass, 7) == (110, "previous")
 
 
 async def test_backups_of_the_action_do_not_take_the_day_of_a_full_one(
@@ -932,3 +934,134 @@ async def test_diagnostics_leave_the_places_out(hass: HomeAssistant, manager: _M
     found = (await async_get_config_entry_diagnostics(hass, c.config_entry))["small_backups"]
     assert found["agents"] == 1
     assert "detail" not in found
+
+
+@pytest.mark.parametrize("lesser", ["series", "no database", "no apps"])
+async def test_every_kind_of_the_action_keeps_its_own_days(
+    hass: HomeAssistant, manager: _Manager, lesser: str
+) -> None:
+    """A smaller one made later the same day must not push out the full ones."""
+    full = {DOMAIN: backups.CHOSEN, backups.META_SERIES: "full"}
+    small = {**full, **({backups.META_SERIES: "zigbee"} if lesser == "series" else {})}
+    for day in range(6):
+        manager.add(
+            f"full{day}",
+            24 * day + 3,
+            meta=full,
+            database_included=True,
+            addons=_addons("core_mosquitto"),
+        )
+        manager.add(
+            f"less{day}",
+            24 * day + 1,
+            meta=small,
+            database_included=lesser != "no database",
+            addons=_addons(*([] if lesser == "no apps" else ["core_mosquitto"])),
+        )
+    listed = await backups.async_list(hass)
+    assert listed is not None
+    plan = backups.plan_rotation(
+        listed["backups"], keep_daily=3, keep_weekly=0, keep_monthly=0, require_offsite=False
+    )
+    kept = {i["name"] for i in plan if i["action"] == "keep"}
+    assert kept == {f"{kind}{day}" for kind in ("full", "less") for day in range(3)}
+
+
+async def test_a_database_app_makes_a_kind_of_its_own(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """MariaDB: the app is the database, whatever Home Assistant's flag says."""
+    series = {DOMAIN: backups.CHOSEN}
+    for day in range(3):
+        manager.add(f"with{day}", 24 * day + 3, meta=series, addons=_addons("core_mariadb", "x"))
+        manager.add(f"sans{day}", 24 * day + 1, meta=series, addons=_addons("x"))
+    with patch.object(database, "database_addon", return_value="core_mariadb"):
+        listed = await backups.async_list(hass)
+    assert listed is not None
+    plan = backups.plan_rotation(
+        listed["backups"], keep_daily=1, keep_weekly=0, keep_monthly=0, require_offsite=False
+    )
+    assert {i["name"] for i in plan if i["action"] == "keep"} == {"with0", "sans0"}
+
+
+async def test_the_database_is_checked_only_when_a_copy_of_it_would_go(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """The check reads the whole file: not for backups that hold only the configuration."""
+    c = await _setup(hass, manager, keep=1)
+    manager.add("old", 4)
+    asked = AsyncMock(return_value=True)
+    with patch.object(small_backups, "async_damaged", asked):
+        assert await c.small_backups.async_tick(NOW)
+        assert [name for name, _ in manager.deleted] == ["old"]
+        asked.assert_not_awaited()
+        manager.add("with", 3, database_included=True)
+        await c.small_backups.async_run()
+    asked.assert_awaited_once()
+    assert "with" in manager.items
+
+
+async def test_other_settings_while_a_chosen_place_is_away(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """The NAS is off: its choice stays, and the number can still be changed."""
+    c = await _setup(hass, manager, agents=[HERE, "webdav.gone"])
+    status = c.small_backups.configure({"keep": 5, "agents": [HERE, "webdav.gone"]})
+    assert (status["keep"], status["agents"]) == (5, [HERE, "webdav.gone"])
+    with pytest.raises(BackupError):
+        c.small_backups.configure({"agents": [HERE, "webdav.never"]})
+
+
+@pytest.mark.parametrize("second", ["timeout", "error"])
+async def test_damaged_stays_damaged_until_a_check_says_otherwise(
+    hass: HomeAssistant, manager: _Manager, second: str
+) -> None:
+    """A check that ran out of time on a slow card must not let the last healthy copy go."""
+    c = await _setup(hass, manager, keep=1)
+    manager.add("healthy", 4, database_included=True)
+    c.store.data.integrity = {"result": "corrupt", "details": ["x"], "at": 1.0}
+    with patch.object(database, "sqlite_path", return_value="/x.db"):
+        with patch.object(
+            safety, "integrity_check", return_value={"result": second, "details": []}
+        ):
+            assert await c.small_backups.async_tick(NOW)
+        assert manager.deleted == []
+        assert c.store.data.integrity["result"] == "corrupt", "the other runs wait as well"
+        with patch.object(safety, "integrity_check", return_value={"result": "ok", "details": []}):
+            await c.small_backups.async_run()
+    assert c.store.data.integrity["result"] == "ok"
+    assert "healthy" not in manager.items
+
+
+async def test_a_check_that_fails_lets_nothing_go(hass: HomeAssistant, manager: _Manager) -> None:
+    """The file cannot be read: older copies of it stay; out of time alone is no sign of damage."""
+    c = await _setup(hass, manager, keep=1)
+    manager.add("old", 4, database_included=True)
+    with patch.object(database, "sqlite_path", return_value="/x.db"):
+        with patch.object(
+            safety, "integrity_check", return_value={"result": "error", "details": []}
+        ):
+            await c.small_backups.async_run()
+        assert manager.deleted == []
+        with patch.object(
+            safety, "integrity_check", return_value={"result": "timeout", "details": []}
+        ):
+            await c.small_backups.async_run()
+    assert "old" not in manager.items
+
+
+async def test_the_action_names_an_automatic_place_that_is_away(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """Without locations it goes where the automatic ones go; what is not there is said."""
+    await setup_entry(hass)
+    del manager.backup_agents[HERE]
+    manager.backup_agents["backup.local"] = SimpleNamespace(name="local")
+    answer = await _call(hass)
+    assert (answer["locations"], answer["failed_locations"]) == (["backup.local"], [HERE])
+
+
+def test_a_removed_app_is_remembered() -> None:
+    """The note in the plan is still there after a restart."""
+    stored = ManagerData.from_dict({"small_backups": {"gone_addons": ["x", 5]}}).as_dict()
+    assert stored["small_backups"]["gone_addons"] == ["x"]

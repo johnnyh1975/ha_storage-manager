@@ -4606,9 +4606,11 @@ describe("2.1: full review", () => {
       const row = panel.locator(".bk-protect .check", { hasText: "Database in the automatic backup" });
       assert.match(await row.textContent(), /the app that runs the database is missing/);
       await row.locator("button.btn", { hasText: "Include the database" }).click();
+      // meanwhile somebody chose another app in Home Assistant: it stays
+      await page.evaluate(() => window.__backup.config.create_backup.include_addons.push("a0d7b954_grafana"));
       await panel.locator(".dialog button.primary").click();
       await until(async () => (await updates(page)).length, 1, "one change");
-      assert.deepEqual(await updates(page), [{ type: "backup/config/update", create_backup: { include_addons: ["core_mosquitto", "core_mariadb"] } }]);
+      assert.deepEqual(await updates(page), [{ type: "backup/config/update", create_backup: { include_addons: ["core_mosquitto", "a0d7b954_grafana", "core_mariadb"] } }]);
 
       // the daily backups are off as well: the same change with them
       await small(page, { database_possible: true, database_addon: "core_mariadb" });
@@ -4677,6 +4679,51 @@ describe("2.1: full review", () => {
       await small(page, { on: false });
       await backupPage(page, [warning("schedule")], { recurrence: "never" });
       assert.doesNotMatch(await panel.locator(".plan-small").textContent(), /The daily backup can be/, "there is none");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("what is gone can be taken out of the small backups", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      await small(page, { on: true, addons: ["old_app"], agents: ["hassio.local", "webdav.01"], gone_addons: ["old_app"] });
+      await panel.locator(".plan-small button").click();
+      const dialog = panel.locator(".dialog");
+      const app = dialog.locator("label", { hasText: "old_app (no longer installed)" }).locator("input");
+      const place = dialog.locator("label", { hasText: "Webdav (not available now)" }).locator("input");
+      assert.equal(await app.isChecked(), true);
+      assert.equal(await place.isChecked(), true);
+      await app.uncheck();
+      await place.uncheck();
+      await dialog.locator("button.primary").click();
+      await until(() => page.evaluate(() => window.__calls.some((c) => c.type.endsWith("small_backups_set"))), true, "saved");
+      const sent = await page.evaluate(() => window.__calls.find((c) => c.type.endsWith("small_backups_set")));
+      assert.deepEqual([sent.addons, sent.agents], [[], ["hassio.local"]]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a statistic kept forever can always be let go", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "cleanup");
+      await page.evaluate(async () => {
+        const host = document.querySelector("storage-manager-panel");
+        await host._loadEntities();
+        window.__fixtures.statistics_retention.forever = ["sensor.weather_forecast_blob"];
+        host._rowById("sensor.weather_forecast_blob").stat_rows = 0;
+        await host._openDetail("sensor.weather_forecast_blob");
+      });
+      const box = panel.locator("sm-detail-sheet .stats-forever input");
+      await box.waitFor();
+      await until(() => box.isChecked(), true, "kept");
+      await box.click(); // gone afterwards: this row has no statistic of its own
+      await until(() => page.evaluate(() => window.__calls.some((c) => c.type.endsWith("statistic_forever") && c.on === false)), true, "let go");
       assert.deepEqual(errors, []);
     } finally {
       await close();

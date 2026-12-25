@@ -123,7 +123,7 @@ def _small_backups(value: Any) -> dict[str, Any]:
         number = stored.get(key)
         if isinstance(number, int) and not isinstance(number, bool) and number in allowed:
             kept[key] = number
-    for key in ("agents", "addons"):
+    for key in ("agents", "addons", "gone_addons"):
         kept[key] = [a for a in _sequence(stored.get(key)) if isinstance(a, str)]
     for key in ("size", "failures"):
         count = stored.get(key)

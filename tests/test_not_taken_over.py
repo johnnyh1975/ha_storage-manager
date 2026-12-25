@@ -234,6 +234,29 @@ async def test_the_users_own_raised_number_is_lost(hass: HomeAssistant, config: 
     expected = {"days": {"wanted": 365, "running": running}}
     assert coordinator.recorder_status()["not_taken_over"] == expected
     assert _issue(hass) is not None
+    if config:
+        # a second restart the same day does not make it right
+        coordinator = await _start(hass, coordinator, running)
+        assert coordinator.recorder_status()["not_taken_over"] == expected
+        assert _issue(hass) is not None
+    else:
+        # without a line of the user's own the package file carries the number again
+        assert _block(hass)["purge_keep_days"] == 365
+        coordinator = await _start(hass, coordinator, 365)
+        assert coordinator.recorder_status()["not_taken_over"] is None
+        assert _issue(hass) is None
     # nobody needs the higher number any more: nothing to say
     await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "default"})
+    assert coordinator.recorder_status()["not_taken_over"] is None
+
+
+async def test_a_lower_number_nobody_misses_is_no_warning(hass: HomeAssistant) -> None:
+    """The user's own line went from 60 to 10, and a longer time is chosen only afterwards."""
+    coordinator = await _coordinator(hass, _yaml(60))
+    get_instance(hass).keep_days = 60
+    coordinator = await _start(hass, coordinator, 60)
+    _write_config(hass, _yaml(10))
+    coordinator = await _start(hass, coordinator, 10)
+    assert coordinator.store.data.ran_with == 10
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
     assert coordinator.recorder_status()["not_taken_over"] is None

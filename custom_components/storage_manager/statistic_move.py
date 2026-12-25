@@ -559,6 +559,7 @@ class StatisticMove:
                     if statistic_id in forever and target not in forever:
                         # "keep forever" goes along; the old one keeps it for an Undo
                         self._c.store.data.stats_forever = sorted([*forever, target])
+                        self._c.renames.remember()
                     for entry in cut:
                         entry["details"]["moved"] = _moved(done)
                         entry["details"]["rows"] = int(done["old"]["rows"])
