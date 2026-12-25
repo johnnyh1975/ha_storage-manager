@@ -2493,6 +2493,118 @@ describe("2.0: Backups", () => {
     }
   });
 
+  // Home Assistant's backup page as the panel sees it, with its encryption key
+  const backupPage = (page, { warn, configured = true, recurrence = "never", used = ["hassio.local"], database = true, away = [], fail = null }) =>
+    page.evaluate(({ warn, configured, recurrence, used, database, away, fail }) => {
+      window.__backup = {
+        fail,
+        agents: [{ agent_id: "hassio.local", name: "local" }, ...away],
+        config: {
+          automatic_backups_configured: configured,
+          schedule: { recurrence, days: [], time: null },
+          create_backup: { agent_ids: used, include_database: database, password: "SECRET-KEY" },
+        },
+      };
+      const host = document.querySelector("storage-manager-panel");
+      const ws = host._ws.bind(host);
+      host._ws = async (type, msg) => {
+        if (type !== "health") return ws(type, msg);
+        const c = window.__backup.config;
+        const bad = { schedule: c.schedule.recurrence === "never", offsite: true, database_included: !c.create_backup.include_database };
+        const checks = Object.entries(bad).map(([key, on]) => ({ key, status: on && warn.includes(key) ? "warning" : "ok", values: { date: new Date().toISOString() } }));
+        return { ...host._health, backups: { status: "warning", checks } };
+      };
+      return host._loadHealth(true);
+    }, { warn, configured, recurrence, used, database, away, fail });
+  const updates = (page) => page.evaluate(() => window.__calls.filter((c) => c.type === "backup/config/update"));
+
+  test("a place off this device is set up in Home Assistant, then used with one click", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "backups");
+      await backupPage(page, { warn: ["schedule", "offsite"] });
+      const row = (name) => panel.locator(".bk-protect .check", { hasText: name });
+      // nothing but this device yet: which place?
+      await row("Copy off this device").locator("button.btn", { hasText: "Set up a place" }).click();
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      const places = await dialog.locator(".setup-places button").allInnerTexts();
+      assert.ok(places.some((p) => /Nextcloud/.test(p)) && places.some((p) => /Google Drive/.test(p)));
+      assert.ok(!places.some((p) => /NAS or network share/.test(p)), "network storage needs the Supervisor");
+      await dialog.locator("button", { hasText: "Nextcloud" }).click();
+      assert.match(await dialog.textContent(), /app password[\s\S]*remote\.php\/webdav[\s\S]*Come back here afterwards/);
+      assert.equal(await dialog.locator("input").count(), 0, "no address or password is asked for here");
+      await dialog.locator("button.primary").click();
+      assert.match(page.url(), /\/config\/integrations\/dashboard\/add\?domain=webdav$/);
+      assert.equal((await updates(page)).length, 0);
+
+      // back, and Home Assistant knows the place
+      await backupPage(page, { warn: ["schedule", "offsite"], away: [{ agent_id: "webdav.01ABC", name: "cloud.example" }] });
+      await row("Copy off this device").locator("button.btn", { hasText: "Use an available place" }).click();
+      assert.match(await dialog.textContent(), /Webdav \(cloud\.example\)/);
+      assert.equal(await dialog.locator(".setup-daily input").isChecked(), true, "nothing else makes backups");
+      // meanwhile somebody chose another place in Home Assistant: it stays
+      await page.evaluate(() => window.__backup.config.create_backup.agent_ids.push("hassio.nas"));
+      await dialog.locator("button.primary").click();
+      await dialog.locator("h2", { hasText: "Back up now" }).waitFor();
+      assert.deepEqual(await updates(page), [
+        { type: "backup/config/update", create_backup: { agent_ids: ["hassio.local", "hassio.nas", "webdav.01ABC"] }, schedule: { recurrence: "daily" } },
+      ]);
+      await page.keyboard.press("Escape");
+      // in use now: what is missing is a backup there
+      await row("Copy off this device").locator("button.btn", { hasText: "Back up now" }).waitFor();
+      // the encryption key Home Assistant sends along is not kept
+      const kept = await page.evaluate(() => JSON.stringify(document.querySelector("storage-manager-panel")._backupSetup));
+      assert.doesNotMatch(kept, /SECRET/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("daily backups and the database are switched on after a dialog, and an error changes nothing", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "backups");
+      const row = (name) => panel.locator(".bk-protect .check", { hasText: name });
+      const dialog = panel.locator(".dialog");
+      await backupPage(page, { warn: ["schedule"], database: false, fail: "Not now" });
+      await row("Automatic backups").locator("button.btn", { hasText: "Switch on daily backups" }).click();
+      assert.match(await dialog.textContent(), /every night[\s\S]*Places: .+\.[\s\S]*database with the history is not in the backups so far/);
+      await dialog.locator("button.primary").click();
+      await panel.locator(".toast", { hasText: "Not now" }).waitFor();
+      await row("Automatic backups").locator("button.btn", { hasText: "Switch on daily backups" }).waitFor();
+      await page.evaluate(() => (window.__backup.fail = null));
+      await row("Automatic backups").locator("button.btn").click();
+      await dialog.locator("button.primary").click();
+      await panel.locator(".toast", { hasText: "Daily backups are switched on" }).waitFor();
+      assert.deepEqual((await updates(page)).at(-1), { type: "backup/config/update", schedule: { recurrence: "daily" }, create_backup: { include_database: true } });
+
+      await backupPage(page, { warn: ["database_included"], recurrence: "daily", database: false });
+      await row("Database in the automatic backup").locator("button.btn", { hasText: "Include the database" }).click();
+      await dialog.locator("button.primary").click();
+      await panel.locator(".toast", { hasText: "from the next automatic backup" }).waitFor();
+      assert.deepEqual((await updates(page)).at(-1), { type: "backup/config/update", create_backup: { include_database: true } });
+
+      // no location chosen: there is nothing to switch on
+      await backupPage(page, { warn: ["schedule"], used: [] });
+      await row("Automatic backups").locator("button.btn", { hasText: "Switch on daily backups" }).click();
+      assert.equal(await dialog.locator("button.primary").isDisabled(), true);
+      await page.keyboard.press("Escape");
+
+      // Home Assistant's own first setup is still open (key, emergency kit), or
+      // it does not answer: its page, as before
+      for (const setup of [{ warn: ["schedule"], configured: false }, null]) {
+        if (setup) await backupPage(page, setup);
+        else await page.evaluate(() => { window.__backup = null; return document.querySelector("storage-manager-panel")._readBackupSetup().then((s) => (document.querySelector("storage-manager-panel")._backupSetup = s)); });
+        await row("Automatic backups").locator("button.btn", { hasText: "Set up a schedule" }).waitFor();
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("with the rotation on, the nightly thinning shows its rule and its last run", async () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&rotation=1");
     try {

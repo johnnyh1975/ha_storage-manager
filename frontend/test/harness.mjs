@@ -494,6 +494,19 @@ window.hass = {
       fixtures.overview.history.unshift({ time: now(), action: "purge_entities", freed_bytes: 0, details: {} });
       throw LOST;
     }
+    // Home Assistant's own backup page (backup-setup.js); null: it does not answer
+    if (msg.type.startsWith("backup/")) {
+      const setup = window.__backup;
+      if (!setup) throw { code: "unknown_command", message: "Unknown command." };
+      if (msg.type === "backup/agents/info") return { agents: setup.agents };
+      if (msg.type === "backup/config/info") return { config: structuredClone(setup.config) };
+      if (msg.type === "backup/config/update") {
+        if (setup.fail) throw { code: "home_assistant_error", message: setup.fail };
+        Object.assign(setup.config.schedule, msg.schedule || {});
+        Object.assign(setup.config.create_backup, msg.create_backup || {});
+        return {};
+      }
+    }
     // retention per event type
     if (type === "event_retention") {
       const ent = fixtures.entities;

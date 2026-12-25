@@ -2,7 +2,7 @@
 
 Several tools help with a full disk or a large recorder database in Home Assistant, and Home Assistant itself shows more since 2026.12. They answer different questions. This page sets them side by side, with what each one does and does not do, so you can pick the one that fits, which is not always Storage Manager.
 
-**Who wrote this, and how.** This page is written by the maintainer of Storage Manager, so read it with that in mind. Every other tool was read from its source code, README, documentation, changelog and screenshots at the version below, on 15 and 16 December 2026; the forum threads were read for reported behaviour. None of them was run here, except Home Assistant itself. "–" means the function was not found in the code or the documentation; it does not mean it is impossible. Tools change quickly: if something here is wrong or out of date, please [open an issue](https://github.com/johnnyh1975/ha_storage-manager/issues) and it will be corrected.
+**Who wrote this, and how.** This page is written by the maintainer of Storage Manager, so read it with that in mind. Every other tool was read from its source code, README, documentation, changelog and screenshots at the version below, on 15 and 16 December 2026 (the two added later, on 25 December, only from the source named); the forum threads were read for reported behaviour. None of them was run here, except Home Assistant itself. "–" means the function was not found in the code or the documentation; it does not mean it is impossible. Tools change quickly: if something here is wrong or out of date, please [open an issue](https://github.com/johnnyh1975/ha_storage-manager/issues) and it will be corrected.
 
 | Tool | Version read | Source |
 |---|---|---|
@@ -14,6 +14,8 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | HA Housekeeper | 2.6.0 (16 Dec 2026) | [bertel2020/HA-Housekeeper](https://github.com/bertel2020/HA-Housekeeper) |
 | Recorder Expert | 1.1.0 (20 Mar 2026, no change since) | [doniuuu/ha_recorder_expert](https://github.com/doniuuu/ha_recorder_expert) |
 | Storage Monitor | 5.4.5 (7 Dec 2026), and the unreleased 5.4.6 as of 17 Dec 2026 | [MacSiem/ha-storage-monitor](https://github.com/MacSiem/ha-storage-monitor) |
+| History Cleaner | 1.0.0-beta.1 (16 Dec 2026), its README only | [lompi/ha-history-cleaner](https://github.com/lompi/ha-history-cleaner) |
+| Recorder Studio | 0.6.0 (26 Nov 2026), its forum thread only | [r3mcos3/recorder-studio](https://github.com/r3mcos3/recorder-studio) |
 | Disk Usage Explorer | 0.3.4 (5 Nov 2026) | [jeromelefeuvre/ha-disk-usage-explorer](https://github.com/jeromelefeuvre/ha-disk-usage-explorer) |
 
 ## Which one for what
@@ -23,6 +25,8 @@ Several tools help with a full disk or a large recorder database in Home Assista
 - **You only want to manage includes and excludes (also for the logbook) in a UI:** Recorder Expert, an app (add-on) that writes YAML files; it has not changed since March 2026.
 - **You want a rule engine for the database and like to work with tables:** RS DB Hygiene Manager. The most detailed retention rules and a forecast of the database size over years; SQLite and Home Assistant OS or Supervised only, and it asks you to switch off Home Assistant's nightly purge.
 - **You want to look after the whole installation (unavailable devices, automations, batteries, updates, security) and the database is one part of it:** HA Housekeeper. It measures and checks the database well and repairs meters; it does not set retention or exclusions and does not clean up files.
+- **You also write to InfluxDB 1.x and want to clean up there, or join a history there after a rename:** History Cleaner, a beta without undo so far. It is not part of the tables below. Storage Manager does not touch InfluxDB.
+- **You use SQLite and want recording switches per device and entity with a guided move from existing settings:** Recorder Studio, also not part of the tables below.
 - **You want a dashboard card with disk, add-ons and backups, also for people who are not administrators:** Storage Monitor (read-only).
 - **You want to see which folders take the space:** Disk Usage Explorer (read-only), or the folder explorer of Storage Manager or HA Housekeeper.
 - **You want to free space and keep it small, with a preview, a backup and undo, from one place for the database, backups and files:** Storage Manager or, for the database alone, DB Storage Manager.
@@ -97,7 +101,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 |---|---|---|---|---|---|
 | Disk breakdown and "full in" | ✓ with a range | ◐ breakdown and a repair issue when space runs low (Supervisor) | ◐ with 7 days of history | ✓ per file system | – |
 | Add-on sizes | ✓ with stopped add-ons and leftover folders | ◐ by area | ✓ | ◐ listed; sizes can show N/A | – |
-| Backup checks | ✓ with a button per finding | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ list | – |
+| Backup checks | ✓ with a button per finding; sees backups other tools make, and helps to set up a missing location or schedule | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ list | – |
 | Thinning out local backups | ✓ once switched on (off by default): nightly by a daily, weekly and monthly schedule, also manual backups; never the only copy while *Only delete if stored elsewhere* is on (the default) | ◐ automatic backups only: keeps a number of them, or days (since 2025.1; per location in later versions) | ◐ its own backups only | – | – |
 | Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | – | – |
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |
