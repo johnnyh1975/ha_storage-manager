@@ -20,6 +20,7 @@ from .const import (
     ISSUE_FORECAST,
     ISSUE_HEAVY_WRITERS,
     ISSUE_LOW_SPACE,
+    ISSUE_NOT_TAKEN_OVER,
     ISSUE_PACKAGES,
     ISSUE_POST_DISABLE,
     ISSUE_RESTART,
@@ -114,6 +115,18 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
         )
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_RESTART)
+
+    if recorder["not_taken_over"]:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_NOT_TAKEN_OVER,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=ISSUE_NOT_TAKEN_OVER,
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_NOT_TAKEN_OVER)
 
     if recorder["unwritten"] and not recorder["packages"]["available"]:
         ir.async_create_issue(
@@ -278,6 +291,7 @@ def async_clear_issues(hass: HomeAssistant) -> None:
         ISSUE_FORECAST,
         ISSUE_RESTART,
         ISSUE_PACKAGES,
+        ISSUE_NOT_TAKEN_OVER,
         ISSUE_DATABASE_DAMAGED,
         ISSUE_HEAVY_WRITERS,
         ISSUE_SCHEMA,

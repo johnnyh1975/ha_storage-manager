@@ -27,6 +27,7 @@ from custom_components.storage_manager import database, keep_longer, recorder_co
 from custom_components.storage_manager.const import (
     DOMAIN,
     PACKAGE_AT_START,
+    PACKAGE_EXPECTED,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
@@ -356,6 +357,7 @@ async def _start(
     """A restart as far as this integration sees it: the recorder's number, the package as found."""
     get_instance(hass).keep_days = days
     hass.data[PACKAGE_AT_START] = _block(hass)
+    hass.data.pop(PACKAGE_EXPECTED, None)
     entry = coordinator.config_entry
     assert entry is not None
     await hass.config_entries.async_reload(entry.entry_id)
@@ -515,6 +517,17 @@ async def test_a_line_removed_without_opening_the_panel(
     assert _block(hass)["purge_keep_days"] == 365
 
 
+async def test_a_line_removed_and_reloaded(hass: HomeAssistant) -> None:
+    """Deleted, reloaded, restarted without the panel: 100 days go on, not the 30 of one entity."""
+    get_instance(hass).keep_days = 100
+    coordinator = await _coordinator(hass, _yaml(100))
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "30"})
+    _write_config(hass, PACKAGES_YAML)
+    coordinator = await _start(hass, coordinator, 100)
+    assert _block(hass)["purge_keep_days"] == 100
+
+
 async def test_an_own_line_beside_a_number_set_here(hass: HomeAssistant) -> None:
     """30 days set here, then a line of the user's own: the key leaves the package file."""
     coordinator = await _coordinator(hass)
@@ -629,6 +642,67 @@ def test_in_any_order_the_standard_is_the_users_own_number() -> None:
                     assert keep.standard() >= own, order
                 if step == "restart":
                     assert keep.standard() == own, order
+
+
+PANEL_STEPS = (
+    *("90", "365", "default", "set 20", "set 80", "clear"),
+    *("line away", "line back", "follow", "write 36", "restart"),
+)
+
+
+def test_in_any_order_the_panels_number_is_the_standard() -> None:
+    """The same with the number set in the panel, and a packages line that comes and goes.
+
+    What is enforced is always the number chosen in the panel: also after a
+    start without the packages line, after following the step named then, and
+    with a wrong number that stood in the file but was never in force.
+    """
+    for order in itertools.product(PANEL_STEPS, repeat=5):
+        keep, coordinator, recorder = _model()
+        data = coordinator.store.data
+        coordinator.locked_settings = {}
+        data.settings = {"purge_keep_days": 60}
+        data.retention = {"sensor.a": "365"}
+        file: dict[str, int] = {}
+
+        def write(k=keep, c=coordinator, d=data, f=file) -> None:
+            if c.packages.available:
+                number = max(k.recorder_setting() or 0, d.settings.get("purge_keep_days") or 0)
+                f.clear()
+                if number and not c.locked_settings:
+                    f["purge_keep_days"] = number
+
+        with patch.object(keep_longer, "get_instance", lambda _hass, r=recorder: r):
+            keep.note()
+            write()
+            for step in ("restart", *order, "restart"):
+                line = coordinator.locked_settings.get("purge_keep_days")
+                if step == "restart":
+                    if line == 36:
+                        break  # in force from now on: the user's own number, see above
+                    there = dict(file) if coordinator.packages.available else {}
+                    recorder.keep_days = line or there.get("purge_keep_days", 10)
+                    coordinator.package_at_start = there
+                    keep.settle()
+                elif step == "follow":
+                    if (todo := keep.status()["step"]) and todo["do"] in ("add", "change"):
+                        coordinator.locked_settings = {"purge_keep_days": todo["set"]}
+                elif step == "write 36":
+                    coordinator.locked_settings = {"purge_keep_days": 36}
+                elif step.startswith("line"):
+                    coordinator.packages.available = step == "line back"
+                elif step in ("90", "365", "default"):
+                    data.retention = {} if step == "default" else {"sensor.a": step}
+                    keep.note()
+                elif line is None:  # with a line of the user's own the field is locked
+                    data.settings.pop("purge_keep_days", None)
+                    if step.startswith("set"):
+                        data.settings["purge_keep_days"] = int(step.split()[1])
+                    keep.set_standard(data.settings.get("purge_keep_days"))
+                write()
+                if keep.raised():
+                    panel = data.settings.get("purge_keep_days") or 10
+                    assert keep.standard() == panel, order
 
 
 async def test_without_a_packages_folder(hass: HomeAssistant) -> None:

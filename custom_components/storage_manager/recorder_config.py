@@ -193,6 +193,11 @@ def package_readable(info: PackagesInfo) -> bool:
     return True
 
 
+def package_exists(info: PackagesInfo) -> bool:
+    """Whether the managed package file is there (blocking)."""
+    return info.file is not None and info.file.exists()
+
+
 def read_package(info: PackagesInfo) -> dict[str, Any]:
     """The recorder block currently in the managed package file (blocking)."""
     if info.file is None or not info.file.exists():
@@ -322,7 +327,10 @@ def summarize_filters(recorder_conf: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(block, dict):
             continue
         filters = {
-            key: sorted(str(v) for v in (block.get(key) or []))
+            # one value may stand without a list, as Home Assistant takes it too
+            key: sorted(
+                str(v) for v in ([block[key]] if isinstance(block[key], str) else block[key])
+            )
             for key in ("domains", "entity_globs", "entities", "event_types")
             if block.get(key)
         }

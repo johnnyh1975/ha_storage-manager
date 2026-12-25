@@ -125,6 +125,7 @@ ISSUE_PACKAGES: Final = "packages_missing"
 ISSUE_HEAVY_WRITERS: Final = "heavy_writers"
 ISSUE_DATABASE_DAMAGED: Final = "database_damaged"
 ISSUE_SCHEMA: Final = "schema_unknown"
+ISSUE_NOT_TAKEN_OVER: Final = "settings_not_taken_over"
 ISSUE_THINNING: Final = "nightly_thinning"
 ISSUE_USAGE_DROPPED: Final = "usage_dropped"
 ISSUE_RULE_NOTICE: Final = "rule_notice"
@@ -135,6 +136,8 @@ PACKAGE_NAME: Final = "storage_manager"
 PACKAGE_FILE: Final = "storage_manager.yaml"
 # hass.data: the package file as Home Assistant started with it (kept across reloads)
 PACKAGE_AT_START: Final = "storage_manager_package_at_start"
+# the same, or what was written last when the file is gone
+PACKAGE_EXPECTED: Final = "storage_manager_package_expected"
 
 SIGNAL_UPDATED: Final = f"{DOMAIN}_updated"
 

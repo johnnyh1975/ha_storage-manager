@@ -176,6 +176,10 @@
         }
       }
     },
+    "settings_not_taken_over": {
+      "title": "Home Assistant no usa los ajustes del recorder de Storage Manager",
+      "description": "El archivo de paquete de Storage Manager contenía estos ajustes en el último inicio, pero el recorder funciona sin ellos. Las entidades que quiere conservar más tiempo pueden perder historial por la noche, y las excluidas quizá se sigan grabando.\n\nLas causas habituales:\n- su propio YAML define el mismo ajuste del recorder y Home Assistant omite el archivo (el registro nombra `storage_manager`)\n- faltaba el archivo de paquete o la línea packages (Storage Manager vuelve a escribir el archivo)\n- esta versión de Home Assistant guarda los ajustes del recorder en otro lugar\n\nSi hay un reinicio pendiente, reinicie primero. Si el aviso sigue, abra Storage Manager → Reglas: allí se indica qué falta."
+    },
     "heavy_writers": {
       "title": "Algunas entidades escriben de repente mucho más historial",
       "description": "{count} entidades escriben al menos diez veces más filas al día de lo habitual (habitual → ahora): {entities}\n\nSuele ocurrir tras actualizar un dispositivo o una integración. Abre Storage Manager → Base de datos para ver la entidad, acortar su historial o desactivarla, o marcar allí el nuevo ritmo como normal. Lo que más ayuda es limitar en el origen (por ejemplo en ESPHome)."
