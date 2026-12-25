@@ -52,6 +52,28 @@ class RecorderSettings:
             excluded, data.filters, settings, data.stats_off, templates
         )
 
+    def not_taken_over(self) -> dict[str, Any] | None:
+        """What stood in the package file at the start and is not in force; None: all is well.
+
+        Home Assistant drops the recorder part of the file when the user's own
+        YAML sets the same key, and a future version may keep these settings
+        somewhere else. Without a word the entities kept longer would then lose
+        their history, and excluded ones would be recorded.
+        """
+        block, instance = self._c.package_at_start, get_instance(self._c.hass)
+        out: dict[str, Any] = {}
+        wanted = recorder_config.block_settings(block).get("purge_keep_days")
+        if wanted is not None and int(wanted) != int(instance.keep_days):
+            out["days"] = {"wanted": int(wanted), "running": int(instance.keep_days)}
+        # an entity the user's own YAML includes by name is recorded all the same
+        own = set((self._c.yaml_filters.get("include") or {}).get("entities") or [])
+        excluded = [e for e in recorder_config.block_entities(block) if e not in own]
+        recorded = instance.entity_filter
+        still = [e for e in excluded if recorded is None or recorded(e)]
+        if still:
+            out["entities"] = len(still)
+        return out or None
+
     def status(self) -> dict[str, Any]:
         """Status of tiers/exclusions/settings incl. pending restart."""
         data = self._c.store.data
@@ -66,6 +88,7 @@ class RecorderSettings:
             "core_entity_options": self._c.core_entity_options,
             "retention_count": len(data.retention),
             "restart_required": written != at_start,
+            "not_taken_over": self.not_taken_over(),
             "pending_restart": sorted(written ^ at_start),
             "unwritten": sorted(desired ^ written),
             "yaml_filters": self._c.yaml_filters,

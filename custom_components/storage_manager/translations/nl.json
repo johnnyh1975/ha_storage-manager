@@ -176,6 +176,10 @@
         }
       }
     },
+    "settings_not_taken_over": {
+      "title": "Home Assistant gebruikt de recorder-instellingen van Storage Manager niet",
+      "description": "Het pakketbestand van Storage Manager bevatte deze instellingen bij de laatste start, maar de recorder draait zonder. Entiteiten die je langer wilt bewaren kunnen 's nachts geschiedenis verliezen, en uitgesloten entiteiten worden mogelijk nog opgenomen.\n\nDe gebruikelijke redenen:\n- je eigen YAML stelt dezelfde recorder-instelling in, dus slaat Home Assistant het bestand over (het logboek noemt `storage_manager`)\n- deze versie van Home Assistant bewaart recorder-instellingen ergens anders\n\nStaat er nog een herstart open, herstart dan eerst. Blijft de melding, open dan Storage Manager → Regels: daar staat wat er ontbreekt."
+    },
     "heavy_writers": {
       "title": "Entiteiten schrijven plots veel meer geschiedenis",
       "description": "{count} entiteiten schrijven minstens tien keer zoveel rijen per dag als normaal (normaal → nu): {entities}\n\nDit volgt vaak op een update van een apparaat of integratie. Open Storage Manager → Database om de entiteit te bekijken, de geschiedenis in te korten of uit te schakelen, of markeer daar het nieuwe tempo als normaal. Afremmen bij de bron (bijvoorbeeld in ESPHome) helpt het meest."

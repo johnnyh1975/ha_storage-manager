@@ -4186,6 +4186,38 @@ describe("2.1: keep what matters longer", () => {
     }
   });
 
+  test("Home Assistant runs without our settings: said on every page, with what is missing", async () => {
+    for (const [lang, viewport] of [["de", "phone"], ["en", "desktop"]]) {
+      const { page, panel, errors, close } = await open(lang, viewport);
+      try {
+        const set = (recorder) => page.evaluate((recorder) => {
+          const p = document.querySelector("storage-manager-panel");
+          const o = p._overview;
+          p._overview = { ...o, data: { ...o.data, recorder: { ...o.data.recorder, ...recorder } } };
+        }, recorder);
+        const status = panel.locator(".statusline .status.bad", { hasText: lang === "de" ? "Recorder-Einstellungen wirken nicht" : "Recorder settings not in use" });
+        assert.equal(await status.count(), 0);
+        await set({ not_taken_over: { days: { wanted: 365, running: 10 }, entities: 3 }, restart_required: false });
+        await status.click();
+        const banner = panel.locator(".banner.not-taken");
+        await banner.waitFor();
+        const text = await banner.textContent();
+        assert.match(text, lang === "de" ? /Gewünscht sind 365 Tage, der Recorder läuft aber mit 10/ : /365 days are set, but the recorder runs with 10/);
+        assert.match(text, lang === "de" ? /3 ausgeschlossene Entitäten werden weiter aufgezeichnet/ : /3 excluded entities are still recorded/);
+        assert.equal(await banner.locator("button").count(), 0);
+        await noOverflow(page, `not taken over ${lang}`);
+        await set({ not_taken_over: { entities: 1 }, restart_required: true });
+        assert.match(await banner.textContent(), lang === "de" ? /1 ausgeschlossene Entität wird[\s\S]*Ein Neustart steht noch aus/ : /1 excluded entity is still[\s\S]*A restart is still pending/);
+        assert.equal(await banner.locator("button").count(), 1);
+        await set({ not_taken_over: null, restart_required: false });
+        assert.equal(await banner.count(), 0);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+
   test("a standard of 90 days: 30 days is a shorter choice", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {

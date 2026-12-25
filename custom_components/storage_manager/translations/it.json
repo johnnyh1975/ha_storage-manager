@@ -176,6 +176,10 @@
         }
       }
     },
+    "settings_not_taken_over": {
+      "title": "Home Assistant non usa le impostazioni del recorder di Storage Manager",
+      "description": "Il file di pacchetto di Storage Manager conteneva queste impostazioni all'ultimo avvio, ma il recorder funziona senza. Le entità da conservare più a lungo possono perdere cronologia di notte, e quelle escluse potrebbero essere ancora registrate.\n\nI motivi abituali:\n- il tuo YAML imposta la stessa voce del recorder, quindi Home Assistant salta il file (il log nomina `storage_manager`)\n- questa versione di Home Assistant tiene le impostazioni del recorder altrove\n\nSe un riavvio è in sospeso, riavvia prima. Se il messaggio resta, apri Storage Manager → Regole: lì c'è scritto che cosa manca."
+    },
     "heavy_writers": {
       "title": "Alcune entità scrivono improvvisamente molta più cronologia",
       "description": "{count} entità scrivono almeno dieci volte più righe al giorno del solito (solito → ora): {entities}\n\nSpesso segue un aggiornamento di un dispositivo o di un'integrazione. Apri Storage Manager → Database per vedere l'entità, accorciarne la cronologia o disattivarla, oppure segnare lì il nuovo ritmo come normale. Limitare alla fonte (ad esempio in ESPHome) aiuta di più."

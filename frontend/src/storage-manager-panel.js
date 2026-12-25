@@ -1410,6 +1410,9 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         ? html`<span class="status warn">${t("status_restart", { n: changeCount(rec.pending_restart) })}
             <button class="btn" @click=${this._confirmRestart}>${t("restart")}</button></span>`
         : nothing}
+      ${rec.not_taken_over
+        ? html`<button class="status bad" @click=${() => this._setTab("rules")}>${t("status_taken")} <span aria-hidden="true">›</span></button>`
+        : nothing}
       ${["add", "change", "restart"].includes(this._keepLonger().step?.do)
         ? html`<button class="status warn" @click=${() => this._setTab("rules")}>${t("status_hand")} <span aria-hidden="true">›</span></button>`
         : nothing}

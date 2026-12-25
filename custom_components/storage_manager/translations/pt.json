@@ -176,6 +176,10 @@
         }
       }
     },
+    "settings_not_taken_over": {
+      "title": "O Home Assistant não usa as definições do recorder do Storage Manager",
+      "description": "O ficheiro de pacote do Storage Manager tinha estas definições no último arranque, mas o recorder funciona sem elas. As entidades a manter mais tempo podem perder histórico durante a noite, e as excluídas talvez ainda sejam gravadas.\n\nAs razões habituais:\n- o seu próprio YAML define o mesmo para o recorder, por isso o Home Assistant ignora o ficheiro (o registo refere `storage_manager`)\n- esta versão do Home Assistant guarda as definições do recorder noutro sítio\n\nSe houver um reinício pendente, reinicie primeiro. Se a mensagem ficar, abra Storage Manager → Regras: lá está o que falta."
+    },
     "heavy_writers": {
       "title": "Há entidades a escrever de repente muito mais histórico",
       "description": "{count} entidades escrevem pelo menos dez vezes mais linhas por dia do que o habitual (habitual → agora): {entities}\n\nIsto costuma seguir-se a uma atualização de um dispositivo ou de uma integração. Abra Storage Manager → Base de dados para ver a entidade, encurtar o histórico ou desativá-la, ou marcar lá o novo ritmo como normal. Limitar na origem (por exemplo no ESPHome) é o que mais ajuda."

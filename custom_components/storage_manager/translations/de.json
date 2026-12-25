@@ -176,6 +176,10 @@
         }
       }
     },
+    "settings_not_taken_over": {
+      "title": "Home Assistant verwendet die Recorder-Einstellungen von Storage Manager nicht",
+      "description": "In der Paketdatei von Storage Manager standen beim letzten Start diese Einstellungen, der Recorder läuft aber ohne sie. Entitäten, die länger bleiben sollen, können nachts Verlauf verlieren, und ausgeschlossene Entitäten werden womöglich weiter aufgezeichnet.\n\nDie üblichen Gründe:\n- Dein eigenes YAML legt dieselbe Recorder-Einstellung fest, darum überspringt Home Assistant die Datei (im Protokoll steht `storage_manager`)\n- Diese Version von Home Assistant verwaltet Recorder-Einstellungen an anderer Stelle\n\nSteht ein Neustart aus, starte zuerst neu. Bleibt die Meldung, öffne Storage Manager → Regeln: Dort steht, was fehlt."
+    },
     "heavy_writers": {
       "title": "Entitäten schreiben plötzlich viel mehr Verlauf",
       "description": "{count} Entitäten schreiben mindestens zehnmal so viele Zeilen pro Tag wie üblich (üblich → jetzt): {entities}\n\nDas passiert oft nach einem Update eines Geräts oder einer Integration. In Storage Manager → Datenbank siehst du die Entität, kannst den Verlauf kürzen, die Aufzeichnung abschalten oder die neue Rate als normal markieren. Am meisten hilft Drosseln an der Quelle, zum Beispiel in ESPHome."

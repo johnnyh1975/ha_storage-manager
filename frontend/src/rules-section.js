@@ -16,6 +16,7 @@ export const RulesSection = (Base) =>
           <h1 class="page-title">${t("tab_rules")}</h1>
           <p class="muted">${t("rules_intro")}</p>
         </div>
+        ${this._renderNotTakenOver()}
         ${this._keepLonger().step
           ? html`<div class="banner"><ha-icon icon="mdi:file-edit-outline"></ha-icon>
               <div class="txt">${this._renderHandStep(this._keepLonger().step)}</div>
@@ -35,6 +36,19 @@ export const RulesSection = (Base) =>
         ${this._renderStatsRetention()}
         ${this._section("kinds", { title: t("kinds_title"), fold: true, meta: this._kindsMeta(ent) }, () => this._renderKindsBody(ent))}
         ${this._section("include", { title: t("include_title"), fold: true }, () => this._renderIncludeBody())}`;
+    }
+
+    /** The package file held settings at the start that the recorder does not run with. */
+    _renderNotTakenOver() {
+      const { not_taken_over: gone, restart_required: restart } = this._overview?.data?.recorder || {};
+      if (!gone) return nothing;
+      const t = this.t;
+      return html`<div class="banner error not-taken" role="alert"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>
+        <div class="txt"><b>${t("taken_title")}</b>
+          ${gone.days ? html`<div>${t("taken_days", gone.days)}</div>` : nothing}
+          ${gone.entities ? html`<div>${t("taken_entities", { n: gone.entities })}</div>` : nothing}
+          <div class="small">${restart ? t("taken_restart") : nothing} ${t("taken_why")}</div></div>
+        ${restart ? html`<button class="btn primary" @click=${this._confirmRestart}>${t("restart")}</button>` : nothing}</div>`;
     }
 
     // ------------------------------------------------------------ the ladder
