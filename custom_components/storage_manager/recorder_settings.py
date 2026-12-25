@@ -80,6 +80,9 @@ class RecorderSettings:
         data = self._c.store.data
         written = recorder_config.block_items(data.package_written)
         at_start = recorder_config.block_items(self._c.package_at_start)
+        if not self._c.packages.available:
+            # nothing is read from the file: no restart helps, the packages line does
+            written = at_start = set()
         desired = recorder_config.block_items(self.desired_block())
         instance = get_instance(self._c.hass)
         return {

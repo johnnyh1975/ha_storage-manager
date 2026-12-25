@@ -193,6 +193,11 @@ def package_readable(info: PackagesInfo) -> bool:
     return True
 
 
+def package_exists(info: PackagesInfo) -> bool:
+    """Whether the managed package file is there (blocking)."""
+    return info.file is not None and info.file.exists()
+
+
 def read_package(info: PackagesInfo) -> dict[str, Any]:
     """The recorder block currently in the managed package file (blocking)."""
     if info.file is None or not info.file.exists():

@@ -156,7 +156,10 @@ class KeepLonger:
         # still counts: the number in force, and one already written for the next restart
         asked = {n for n in data.standard_asked if (raised and n == running) or n == line}
         if not raised:
-            chosen = None if self.by_hand else data.settings.get(KEEP_DAYS)
+            # a number of the user's own YAML sets the panel's aside; a packages
+            # line that is gone for one start does not
+            locked = KEEP_DAYS in self._c.locked_settings
+            chosen = None if locked else data.settings.get(KEEP_DAYS)
             data.standard_days = int(chosen) if chosen else running
         if longest and self.by_hand and longest > (data.standard_days or 0):
             asked.add(longest)

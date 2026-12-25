@@ -14,7 +14,7 @@ import pytest
 from custom_components.storage_manager import recorder_config, recorder_settings
 from custom_components.storage_manager.const import DOMAIN, ISSUE_NOT_TAKEN_OVER, ISSUE_PACKAGES
 
-from .test_keep_longer import _block, _coordinator, _start, _write_config, _yaml
+from .test_keep_longer import PACKAGES_YAML, _block, _coordinator, _start, _write_config, _yaml
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -160,3 +160,34 @@ def test_one_value_without_a_list() -> None:
     """``entities: sensor.b`` is one entity, not eight letters."""
     found = recorder_config.summarize_filters({"include": {"entities": "sensor.b"}})
     assert found["include"]["entities"] == ["sensor.b"]
+
+
+async def test_the_packages_line_is_gone_for_one_start(hass: HomeAssistant) -> None:
+    """Back again the same day: 60 days stay the standard, and what was chosen meanwhile holds."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_settings(settings={"purge_keep_days": 60})
+    await coordinator.async_apply_recorder_changes(
+        retention={"sensor.keep": "365"}, excluded={"sensor.a": True, "sensor.b": True}
+    )
+    coordinator = await _start(hass, coordinator, 365)
+    _write_config(hass, "")
+    coordinator = await _start(hass, coordinator, 10)
+    assert coordinator.store.data.standard_days == 60
+    await coordinator.async_apply_recorder_changes(excluded={"sensor.a": False, "sensor.c": True})
+    _write_config(hass, PACKAGES_YAML)
+    coordinator = await _start(hass, coordinator, 365)
+    assert coordinator.standard_days() == 60
+    assert coordinator.store.data.settings == {"purge_keep_days": 60}
+    assert _block(hass)["exclude"]["entities"] == ["sensor.b", "sensor.c"]
+    assert _block(hass)["purge_keep_days"] == 365
+
+
+async def test_a_file_that_cannot_be_read_is_left_alone(hass: HomeAssistant) -> None:
+    """Edited by hand into something with a tag: not taken for a missing file."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_settings(settings={"purge_keep_days": 60})
+    file = coordinator.packages.file
+    assert file is not None
+    file.write_text("recorder:\n  db_url: !secret url\n")
+    await _start(hass, coordinator, 60)
+    assert "!secret" in file.read_text()

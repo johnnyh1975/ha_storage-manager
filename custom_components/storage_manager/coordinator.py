@@ -242,10 +242,14 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.package_expected = hass.data.setdefault(
             PACKAGE_EXPECTED, current or dict(data.package_written)
         )
-        if not current and data.package_written:
+        # with a folder, but without the file (one that cannot be read stays as it is)
+        gone = self.packages.available and not await hass.async_add_executor_job(
+            recorder_config.package_exists, self.packages
+        )
+        if gone and data.package_written:
             # deleted, or not restored with a backup: what is stored as written is
             # not there, so the next write brings the file back
-            _LOGGER.warning("The recorder package file is missing or empty; it is written again")
+            _LOGGER.warning("The recorder package file is missing; it is written again")
             data.package_written = {}
             self.store.schedule_save()
         data.excluded_written = recorder_config.block_entities(data.package_written)
