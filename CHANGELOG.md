@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- An entity's name opens its detail sheet on every page. In 2.0.0 the names under *Rules* and *Cleanup* were links that did nothing; the sheet opened only on *Database*.
+
 ## 2.0.0 – 2026-12-24
 The panel ordered by the question you have, in five pages (Overview, Cleanup, Database, Rules, Backups). Retention per device, integration and event type, backups that thin out on their own once you agree, statistics that move to their successor, notifications to your phone, and imports from GUI Recorder and DB Storage Manager. Coming from 1.x, read *Upgrading from 1.x* in the README first.
 
