@@ -2430,6 +2430,69 @@ describe("2.0: Backups", () => {
     }
   });
 
+  test("a tool that makes the backups is named, and a warning can be hidden and shown again", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "backups");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const date = new Date().toISOString();
+        const checks = [
+          { key: "schedule", status: "ok", values: { recurrence: "never", tool: "google_drive_backup", date } },
+          { key: "newest", status: "ok", values: { date, hours: 1 } },
+          { key: "last_attempt", status: "warning", values: { tool: "google_drive_backup", date } },
+          { key: "offsite", status: "warning", values: {} },
+          { key: "encryption", status: "warning", values: { agents: ["hassio.nas"] } },
+        ];
+        const hidden = new Set();
+        const health = () => {
+          const list = checks.map((c) => (hidden.has(c.key) ? { ...c, hidden: true } : { ...c }));
+          return { ...host._health, backups: { status: list.some((c) => c.status === "warning" && !c.hidden) ? "warning" : "ok", checks: list } };
+        };
+        window.__fix = () => {
+          checks[2].status = "ok";
+          host._health = health();
+        };
+        host._health = health();
+        const ws = host._ws.bind(host);
+        host._ws = async (type, msg) => {
+          if (type === "health") return health();
+          if (type !== "hide_check") return ws(type, msg);
+          hidden[msg.hidden ? "add" : "delete"](msg.key);
+          return health();
+        };
+      });
+      const card = panel.locator(".bk-protect");
+      assert.match(await card.textContent(), /3 notes/);
+      const row = (name) => card.locator(".check", { hasText: name });
+      assert.match(await row("Last automatic attempt").textContent(), /Google Drive Backup reports a problem/);
+      assert.equal(await row("Last automatic attempt").locator(".hide-check").count(), 0, "a failure stays");
+      await card.locator(".checks-more").first().click();
+      assert.match(await row("Automatic backups").textContent(), /Made by Google Drive Backup, last on /);
+
+      for (const name of ["Copy off this device", "Encryption of off-device copies"]) {
+        await row(name).locator(".hide-check").click();
+        await row(name).waitFor({ state: "detached" });
+      }
+      assert.match(await card.textContent(), /1 note,/);
+      assert.match(await card.locator(".checks-hidden").textContent(), /2 hidden notes/);
+      await page.evaluate(() => window.__fix());
+      await page.waitForTimeout(50);
+      assert.match(await card.getAttribute("class"), /\bok\b/);
+      assert.match(await card.locator(".bk-head").textContent(), /No open notes. Hidden by you: 2/);
+
+      await card.locator(".checks-hidden").click();
+      const back = row("Copy off this device").locator("button", { hasText: "Show again" });
+      assert.equal(await back.getAttribute("aria-label"), "Show again: Copy off this device");
+      await back.click();
+      await card.locator(".check.warning", { hasText: "Copy off this device" }).waitFor();
+      assert.match(await card.locator(".checks-hidden").textContent(), /1 hidden note$/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("with the rotation on, the nightly thinning shows its rule and its last run", async () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&rotation=1");
     try {

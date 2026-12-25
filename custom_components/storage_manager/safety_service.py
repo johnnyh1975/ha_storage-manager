@@ -188,7 +188,10 @@ class Safety:
             disk_free=int((data.get("disk") or {}).get("free") or 0),
             attestations=self._c.store.data.attestations,
             now=dt_util.utcnow(),
+            external=self._c.external_backups(),
         )
+        if health.mark_hidden(backup_checks, self._c.store.data.hidden_checks):
+            self._c.store.schedule_save()
         return {
             "database": {"status": health.summary(db_checks), "checks": db_checks},
             "backups": {"status": health.summary(backup_checks), "checks": backup_checks},
@@ -205,6 +208,19 @@ class Safety:
             self._c.store.data.attestations.pop(key, None)
         self._c.store.schedule_save()
         self._c.invalidate("health")
+
+    async def async_hide_check(self, key: str, hidden: bool) -> dict[str, Any]:
+        """Hide a backup warning until its situation changes, or show it again."""
+        data = self._c.store.data
+        if hidden:
+            checks = (await self._c.async_health())["backups"]["checks"]
+            if not health.hide(checks, key, data.hidden_checks):
+                raise HomeAssistantError(f"Cannot hide {key}")
+        else:
+            data.hidden_checks.pop(key, None)
+        self._c.store.schedule_save()
+        self._c.invalidate("health")
+        return await self._c.async_health()
 
     def safe_targets(self) -> list[str]:
         """Targets of the one-click safe cleanup (backups only with rotation on)."""

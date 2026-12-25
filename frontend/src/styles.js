@@ -966,12 +966,15 @@ export const styles = css`
   .check.warning ha-icon { color: var(--warning-color, #ffa600); }
   .check.error ha-icon { color: var(--error-color, #db4437); }
   .check.info ha-icon, .check.unknown ha-icon { color: var(--secondary-text-color); }
-  .check .btn { flex: none; }
+  .check .btn, .check .hide-check { flex: none; }
+  .check.hidden-note ha-icon { color: var(--secondary-text-color); }
   /* on a phone the action goes under the text, which keeps its width */
   @media (max-width: 600px) {
     .check { flex-wrap: wrap; }
     .check .txt { flex-basis: calc(100% - 34px); }
     .check > .btn { margin-left: 34px; }
+    .check > .hide-check:first-of-type { margin-left: 34px; }
+    .check > .btn + .hide-check { margin-left: 0; }
   }
   ul.writers li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; }
   .progress-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }

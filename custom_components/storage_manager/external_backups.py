@@ -1,0 +1,179 @@
+"""Backups Home Assistant's own schedule does not make.
+
+Two ways to see them:
+
+- **By their result.** Nearly every tool (apps, integrations, automations)
+  creates ordinary Home Assistant backups. When those arrive in a rhythm,
+  something makes them regularly, whatever it is (``rhythm``).
+- **By what a tool reports.** Three apps copy the backups off the device past
+  Home Assistant and post a sensor about it. Home Assistant does not know
+  those copies, so only the sensor tells of them (``READERS``).
+
+A sensor posted by an app is gone after a restart of Home Assistant until the
+app posts it again, so what it said last is kept in the store. Its dates age
+like all others: when the tool stops, the checks warn again.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta
+from statistics import median_low
+import time
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+if TYPE_CHECKING:
+    from .store import ManagerData
+
+# a sensor that did not come back for this long: the app was removed
+FORGET_AFTER = 30 * 86400
+# "still there" is written at most this often
+SEEN_EVERY = 86400
+
+# a rhythm needs this many backups; a week and a day is the longest gap in it
+RHYTHM_MIN = 3
+RHYTHM_NEWEST = 5
+RHYTHM_MAX_GAP = timedelta(days=8)
+RHYTHM_SPREAD = 2.5
+# several backups within this time are one (a full one and a partial one, say)
+RHYTHM_SAME = timedelta(hours=3)
+RHYTHM_GRACE = timedelta(hours=12)
+
+
+def _date(value: Any) -> str | None:
+    """A sensor's date as ISO text with a time zone; None for "never" and the like."""
+    if not isinstance(value, str):
+        return None
+    parsed = dt_util.parse_datetime(value)
+    if parsed is None:
+        return None
+    if parsed.tzinfo is None:
+        # the apps write the local time of the installation
+        parsed = parsed.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+    return parsed.isoformat()
+
+
+def _count(value: Any) -> int:
+    try:
+        return int(value)
+    except TypeError, ValueError:
+        return 0
+
+
+def _google_drive(state: str, attrs: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Google Drive Backup (sabeechen/hassio-google-drive-backup)."""
+    if "backups_in_google_drive" in attrs:
+        copies, last = attrs["backups_in_google_drive"], attrs.get("last_backup")
+        uploaded = attrs.get("last_uploaded")
+    elif "snapshots_in_google_drive" in attrs:
+        # its older sensor has no date of the last upload
+        copies, last = attrs["snapshots_in_google_drive"], attrs.get("last_snapshot")
+        uploaded = None
+    else:
+        return None
+    return {
+        "last": _date(last),
+        "offsite": _date(uploaded) if _count(copies) else None,
+        "problem": state == "error",
+    }
+
+
+def _samba(state: str, attrs: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Samba Backup (thomasmauerer/hassio-addons)."""
+    if "backups_remote" not in attrs:
+        return None
+    last = _date(attrs.get("last_backup"))
+    return {
+        "last": last,
+        # it notes the date only after the copy arrived on the share
+        "offsite": last if _count(attrs["backups_remote"]) else None,
+        "problem": state == "FAILED",
+    }
+
+
+def _onedrive(state: str, attrs: Mapping[str, Any]) -> dict[str, Any] | None:
+    """OneDrive Backup (lavinir/hassio-onedrive-backup)."""
+    if "Last OneDrive backup date" not in attrs and "Backups in OneDrive" not in attrs:
+        return None
+    local = _date(attrs.get("Last Local backup date"))
+    offsite = _date(attrs.get("Last OneDrive backup date"))
+    return {
+        "last": max((d for d in (local, offsite) if d), key=_when, default=None),
+        "offsite": offsite,
+        "problem": state.lower() in ("stale", "recoverymode", "recovery_mode"),
+    }
+
+
+Reader = Callable[[str, Mapping[str, Any]], dict[str, Any] | None]
+
+# tool -> (its sensors, how to read them)
+READERS: dict[str, tuple[tuple[str, ...], Reader]] = {
+    "google_drive_backup": (("sensor.backup_state", "sensor.snapshot_backup"), _google_drive),
+    "samba_backup": (("sensor.samba_backup",), _samba),
+    "onedrive_backup": (("sensor.onedrivebackup",), _onedrive),
+}
+
+
+def _when(value: str) -> datetime:
+    return dt_util.parse_datetime(value, raise_on_error=True)
+
+
+def read(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+    """What the tools' sensors say now: tool -> last backup, copy elsewhere, problem."""
+    found: dict[str, dict[str, Any]] = {}
+    for tool, (entity_ids, reader) in READERS.items():
+        for entity_id in entity_ids:
+            state = hass.states.get(entity_id)
+            if state is None or state.state in ("unavailable", "unknown"):
+                continue
+            if (report := reader(state.state, state.attributes)) is not None:
+                found[tool] = report
+                break
+    return found
+
+
+def current(hass: HomeAssistant, data: ManagerData) -> tuple[list[dict[str, Any]], bool]:
+    """The tools with a known backup, newest first, and whether the store changed."""
+    now = time.time()
+    known = data.external_backups
+    changed = False
+    for tool, report in read(hass).items():
+        before = known.get(tool)
+        same = before is not None and {k: before.get(k) for k in report} == report
+        if not same or now - float((before or {}).get("seen") or 0) > SEEN_EVERY:
+            known[tool] = {**report, "seen": now}
+            changed = True
+    for tool in [t for t, r in known.items() if now - float(r.get("seen") or 0) > FORGET_AFTER]:
+        del known[tool]
+        changed = True
+    tools = [{"tool": t, **r} for t, r in known.items() if t in READERS and _date(r.get("last"))]
+    tools.sort(key=lambda r: _when(r["last"]), reverse=True)
+    return tools, changed
+
+
+def rhythm(dates: list[datetime]) -> timedelta | None:
+    """The usual time between these backups; None when they follow no rhythm.
+
+    ``dates`` are newest first. Whether the newest is recent is not looked at.
+    """
+    apart: list[datetime] = []
+    for when in dates:
+        if not apart or apart[-1] - when > RHYTHM_SAME:
+            apart.append(when)
+        if len(apart) == RHYTHM_NEWEST:
+            break
+    if len(apart) < RHYTHM_MIN:
+        return None
+    gaps = [newer - older for newer, older in zip(apart, apart[1:], strict=False)]
+    usual = timedelta(seconds=median_low(g.total_seconds() for g in gaps))
+    if max(gaps) > min(RHYTHM_MAX_GAP, usual * RHYTHM_SPREAD):
+        return None
+    return usual
+
+
+def due_after(usual: timedelta) -> timedelta:
+    """How old the newest backup of such a rhythm may get."""
+    return usual * 1.5 + RHYTHM_GRACE

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Backups that Home Assistant's own schedule does not make are recognized** ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)). Backups that arrive in a rhythm count as regular, whichever app, integration or automation makes them, and warn when they stop. Google Drive Backup, Samba Backup and OneDrive Backup also report their copy off this device, which Home Assistant does not know about.
+- **Hide a backup warning** you have good reasons for: no schedule, no copy off this device, no encryption, the database left out of the schedule, an old restore test. It stays hidden across restarts, comes back when its situation changes, and can be shown again below the checks. A missing or failed backup cannot be hidden.
+
+### Fixed
+- With Home Assistant's own backup schedule switched off, the encryption check no longer judges the settings of that schedule. It looks at the newest copy off this device instead.
+- An automatic backup that failed before the schedule was switched off no longer keeps the backup protection red once a newer backup exists.
+
 ## 2.0.1 – 2026-12-25
 Two corrections to 2.0.0.
 

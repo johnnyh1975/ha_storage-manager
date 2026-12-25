@@ -17,6 +17,14 @@ const BACKUP_REASONS = [
 const STATUS_ORDER = { error: 0, warning: 1, info: 2, unknown: 3, ok: 4 };
 const NEEDS_LOOK = new Set(["error", "warning"]);
 // where Home Assistant sets up what a backup check misses
+// apps that make backups past Home Assistant and report them (external_backups.py)
+const BACKUP_TOOLS = {
+  google_drive_backup: "Google Drive Backup",
+  samba_backup: "Samba Backup",
+  onedrive_backup: "OneDrive Backup",
+};
+// a warning a person may have good reasons for (health.HIDEABLE)
+const HIDEABLE = new Set(["schedule", "offsite", "encryption", "database_included", "restore_test"]);
 const BACKUP_PLACES = {
   schedule: ["backup_set_schedule", "/config/backup/settings"],
   database_included: ["backup_open_settings", "/config/backup/settings"],
@@ -40,6 +48,16 @@ export const HealthSection = (Base) =>
     async _attest(key, done) {
       try {
         this._health = await this._ws("attest", { key, done });
+      } catch (err) {
+        this._showToast(this._errorText(err));
+      }
+    }
+
+    async _hideCheck(key, hidden) {
+      try {
+        this._health = await this._ws("hide_check", { key, hidden });
+        if (hidden) this._showToast(this.t("check_hidden_toast"));
+        else if (!this._health.backups.checks.some((c) => c.hidden)) this._hiddenOpen = false;
       } catch (err) {
         this._showToast(this._errorText(err));
       }
@@ -181,13 +199,16 @@ export const HealthSection = (Base) =>
       if (typeof v.share === "number") v.share = `${Math.round(v.share * 100)} %`;
       if (typeof v.count === "number") v.count = number(v.count, this.lang);
       for (const [key, value] of Object.entries(v)) if (value === null || value === undefined) v[key] = t("value_unavailable");
-      return html`<div class="check ${check.status}">
+      // who made the backup when it was not Home Assistant's own schedule
+      const by = v.tool ? "_tool" : v.regular ? "_regular" : v.unscheduled ? "_unscheduled" : "";
+      if (v.tool) v.tool = BACKUP_TOOLS[v.tool] || v.tool;
+      return html`<div class="check ${check.hidden ? "hidden-note" : check.status}">
         <ha-icon icon=${STATUS_ICONS[check.status] || STATUS_ICONS.unknown}></ha-icon>
         <div class="txt">
           <div>${t(`check_${check.key}`)}</div>
           <div class="muted small">${check.key === "statistics" && check.status === "warning" && !check.values?.count
             ? t("stat_duplicates", { count: number(check.values?.duplicates || 0, this.lang) })
-            : t(`check_${check.key}_${check.status}`, v)}</div>
+            : t(`check_${check.key}_${check.status}${by}`, v)}</div>
           ${/* the statistics list can be long: its action stays at the top, by its summary */ ""}
           ${check.key === "statistics" && extra !== nothing ? html`<div class="check-act">${extra}</div>` : nothing}
           ${check.key === "statistics" ? this._statisticsDetail(check.values || {}) : nothing}
@@ -341,16 +362,32 @@ export const HealthSection = (Base) =>
 
     /** Checks with a problem first; the others behind one line that opens them. */
     _sortedChecks(kind, checks) {
-      const sorted = [...checks].sort((a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3));
+      const hidden = checks.filter((c) => c.hidden);
+      const sorted = checks.filter((c) => !c.hidden).sort((a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3));
       const look = sorted.filter((c) => NEEDS_LOOK.has(c.status));
       const rest = sorted.filter((c) => !NEEDS_LOOK.has(c.status));
-      if (!look.length || !rest.length) return sorted.map((c) => this._checkRow(c, this._checkAction(c)));
+      if (!look.length || !rest.length)
+        return html`${sorted.map((c) => this._checkRow(c, this._checkAction(c)))}${this._hiddenChecks(hidden)}`;
       const open = this._okOpen === kind;
       return html`${look.map((c) => this._checkRow(c, this._checkAction(c)))}
         <button class="linklike small checks-more" aria-expanded=${open ? "true" : "false"}
           @click=${() => (this._okOpen = open ? null : kind)}>
           <span class="chev" aria-hidden="true">${open ? "▾" : "▸"}</span>${this.t("checks_more", { n: rest.length })}</button>
-        ${open ? rest.map((c) => this._checkRow(c, this._checkAction(c))) : nothing}`;
+        ${open ? rest.map((c) => this._checkRow(c, this._checkAction(c))) : nothing}
+        ${this._hiddenChecks(hidden)}`;
+    }
+
+    /** Warnings the user hid: one line, which opens them with a way back. */
+    _hiddenChecks(hidden) {
+      if (!hidden.length) return nothing;
+      const t = this.t;
+      return html`<button class="linklike small checks-more checks-hidden" aria-expanded=${this._hiddenOpen ? "true" : "false"}
+          @click=${() => (this._hiddenOpen = !this._hiddenOpen)}>
+          <span class="chev" aria-hidden="true">${this._hiddenOpen ? "▾" : "▸"}</span>${t("checks_hidden", { n: hidden.length })}</button>
+        ${this._hiddenOpen
+          ? hidden.map((c) => this._checkRow(c, html`<button class="btn" aria-label=${t("action_for", { action: t("check_show"), what: t(`check_${c.key}`) })}
+              @click=${() => this._hideCheck(c.key, false)}>${t("check_show")}</button>`))
+          : nothing}`;
     }
 
     _confirmBackupNow() {
@@ -432,7 +469,10 @@ export const HealthSection = (Base) =>
       if (check.key === "emergency_kit" || check.key === "restore_test") {
         const done = check.status === "ok";
         return html`<button class="btn" aria-label=${t("action_for", { action: t(done ? "attest_undo" : `attest_${check.key}`), what: t(`check_${check.key}`) })}
-          @click=${() => this._attest(check.key, !done)}>${t(done ? "attest_undo" : `attest_${check.key}`)}</button>`;
+          @click=${() => this._attest(check.key, !done)}>${t(done ? "attest_undo" : `attest_${check.key}`)}</button>${check.status === "warning"
+            ? html`<button class="linklike small hide-check" aria-label=${t("action_for", { action: t("check_hide"), what: t(`check_${check.key}`) })}
+                @click=${() => this._hideCheck(check.key, true)}>${t("check_hide")}</button>`
+            : nothing}`;
       }
       if (check.key === "writers" && check.status === "warning")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${this._ackWriters}>${t("writers_ack")}</button>`;
@@ -448,7 +488,11 @@ export const HealthSection = (Base) =>
       if (check.key === "newest" || check.key === "last_attempt")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._confirmBackupNow()}>${t("backup_now")}</button>`;
       const place = BACKUP_PLACES[check.key];
-      if (place) return html`<button class="btn" @click=${() => this._navigate(place[1])}>${t(place[0])}</button>`;
-      return nothing;
+      const go = place ? html`<button class="btn" @click=${() => this._navigate(place[1])}>${t(place[0])}</button>` : nothing;
+      const hide = HIDEABLE.has(check.key)
+        ? html`<button class="linklike small hide-check" aria-label=${t("action_for", { action: t("check_hide"), what: t(`check_${check.key}`) })}
+            @click=${() => this._hideCheck(check.key, true)}>${t("check_hide")}</button>`
+        : nothing;
+      return html`${go}${hide}`;
     }
   };

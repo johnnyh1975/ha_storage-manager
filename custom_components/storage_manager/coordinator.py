@@ -25,6 +25,7 @@ from . import (
     addons,
     database,
     disk,
+    external_backups,
     files,
     health,
     logs,
@@ -470,6 +471,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 disk_free=free,
                 attestations=self.store.data.attestations,
                 now=dt_util.utcnow(),
+                external=self.external_backups(),
             )
             if health.summary(checks) == health.ERROR:
                 found.append("backups")
@@ -1280,6 +1282,17 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_health(self, *, force: bool = False) -> dict[str, Any]:
         """Health checks for the database and the backups (cached)."""
         return await self.safety.async_health(force=force)
+
+    def external_backups(self) -> list[dict[str, Any]]:
+        """Tools that make backups past Home Assistant's schedule, newest first."""
+        tools, changed = external_backups.current(self.hass, self.store.data)
+        if changed:
+            self.store.schedule_save()
+        return tools
+
+    async def async_hide_check(self, key: str, hidden: bool) -> dict[str, Any]:
+        """Hide a backup warning, or show it again."""
+        return await self.safety.async_hide_check(key, hidden)
 
     def attest(self, key: str, done: bool) -> None:
         """Record (or clear) a user confirmation such as a restore test."""

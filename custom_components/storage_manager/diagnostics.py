@@ -44,6 +44,8 @@ async def async_get_config_entry_diagnostics(
         "event_retention": coordinator.store.data.event_retention,
         "excluded": coordinator.store.data.excluded,
         "dismissed": coordinator.store.data.dismissed,
+        "hidden_checks": sorted(coordinator.store.data.hidden_checks),
+        "external_backups": sorted(coordinator.store.data.external_backups),
         "db_samples": coordinator.store.data.db_samples[-10:],
         "analysis": {
             "generated_at": analysis.get("generated_at"),

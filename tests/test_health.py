@@ -264,7 +264,8 @@ def test_backup_checks_problems() -> None:
     assert checks["offsite"]["status"] == health.WARNING
     assert checks["size"]["status"] == health.WARNING
     assert checks["size"]["values"]["ratio"] == 0.1
-    assert checks["encryption"]["values"]["agents"] == ["cloud.x"]
+    # no schedule and no copy elsewhere: its settings say nothing about encryption
+    assert checks["encryption"]["status"] == health.UNKNOWN
     # no schedule: "include the database" says nothing yet
     assert checks["database_included"]["status"] == health.INFO
     assert checks["space"]["status"] == health.WARNING

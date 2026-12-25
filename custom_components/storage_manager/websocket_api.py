@@ -34,7 +34,7 @@ from . import advisor, database, files, include_assistant
 from .const import ALL_TIERS, DOMAIN, RULE_TIERS, SIGNAL_UPDATED
 from .coordinator import StorageCoordinator
 from .errors import KNOWN
-from .health import ATTESTATIONS
+from .health import ATTESTATIONS, HIDEABLE
 from .repack import REPACK_METHODS
 from .store import REQUEST_ID
 from .targets import ALL_CLEAN_TARGETS
@@ -420,6 +420,10 @@ async def _attest(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_health()
 
 
+async def _hide_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_hide_check(msg["key"], msg["hidden"])
+
+
 async def _emergency_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_emergency_plan()
 
@@ -779,6 +783,15 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Required("done"): bool,
         },
         _attest,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/hide_check",
+            vol.Required("key"): vol.In(list(HIDEABLE)),
+            vol.Required("hidden"): bool,
+        },
+        _hide_check,
     )
     _register(hass, {"type": f"{DOMAIN}/backups"}, _backups)
     _register(hass, {"type": f"{DOMAIN}/orphans"}, _orphans)

@@ -172,6 +172,11 @@
       "force": "optional",
       "request_id": "optional"
     },
+    "storage_manager/hide_check": {
+      "hidden": "required",
+      "key": "required",
+      "request_id": "optional"
+    },
     "storage_manager/history": {
       "request_id": "optional"
     },
