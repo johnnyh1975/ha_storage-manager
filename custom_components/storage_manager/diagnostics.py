@@ -35,6 +35,8 @@ def _entry(item: dict[str, Any]) -> dict[str, Any]:
     details = dict(item.get("details") or {})
     if "backups" in (details.get("targets") or []):
         details["errors"] = len(details.get("errors") or [])
+        if "failed" in details:
+            details["failed"] = True  # the text may name a backup or its place
         deleted = dict(details.get("deleted") or {})
         for key in ("backups", "backups_skipped"):
             if key in deleted:

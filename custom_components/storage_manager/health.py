@@ -597,8 +597,10 @@ def backup_checks(
         )
 
     # what the schedule puts in; without one, what the newest backup holds
-    by_other = unscheduled and bool(with_db) and not unseen
-    chosen = with_db[0][1].get("apps") if by_other else None if unscheduled else info.get("apps")
+    # (one made for an occasion, before an update or a cleanup, says nothing)
+    usual_ones = [b for _, b in with_db if b.get("routine", True)]
+    by_other = unscheduled and bool(usual_ones) and not unseen
+    chosen = usual_ones[0].get("apps") if by_other else None if unscheduled else info.get("apps")
     if installed and chosen is not None:
         # one that holds the database has its own check
         missing = sorted(set(installed) - {*chosen, info.get("database_addon")})

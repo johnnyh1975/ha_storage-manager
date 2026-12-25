@@ -1398,6 +1398,7 @@ async def test_diagnostics_hold_no_names_of_backups(hass: HomeAssistant, manager
         manager, "async_get_backups", AsyncMock(return_value=(manager.items, {NAS: 1}))
     ):
         await c.async_clean(["backups"], automatic=True)
+    c.store.log("cleanup", 0, {"targets": ["backups"], "failed": "/backup/Private_7.tar"})
     c.store.log_daily("backup_series", 1, 1, series="private series")
     c.invalidate("backups")
     await c.async_refresh()
@@ -1407,7 +1408,7 @@ async def test_diagnostics_hold_no_names_of_backups(hass: HomeAssistant, manager
     assert "private series" not in text
     assert NAS not in text
     assert found["data"]["backups"]["small"] == [1]
-    skipped, thinned = found["history"][-2], found["history"][-3]
+    skipped, thinned = found["history"][-3], found["history"][-4]
     assert skipped["details"]["deleted"] == {"backups_skipped": 1}
     assert (
         thinned["details"]["deleted"]["backups"] == thinned["details"]["deleted"]["backups_count"]

@@ -604,4 +604,7 @@ def test_apps_missing_from_backups_somebody_else_makes() -> None:
     assert check["values"] == {"count": 1, "apps": ["zigbee"], "newest": True}
     made[0]["apps"] = ["mqtt", "zigbee"]
     assert found()["apps_included"]["values"] == {"newest": True}
+    # one before an update or a cleanup is newer, and never holds them
+    before = {**made[0], **_backup(1), "automatic": False, "apps": [], "routine": False}
+    assert found(backups=[before, *made])["apps_included"]["status"] == health.OK
     assert "apps_included" not in found(backups=[]), "nothing to look into"
