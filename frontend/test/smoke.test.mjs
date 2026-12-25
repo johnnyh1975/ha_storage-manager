@@ -2614,12 +2614,12 @@ describe("2.0: Backups", () => {
       // fewer than there are: how many go
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
-        const small = Array.from({ length: 12 }, (_, i) => ({ ...host._backups.plan[0], backup_id: `s${i}`, reason: "small" }));
-        host._backups = { ...host._backups, plan: [...small, ...host._backups.plan] };
+        const { data } = host._overview;
+        host._overview = { ...host._overview, data: { ...data, backups: { ...data.backups, small: { "hassio.local": 12 } } } };
       });
       await card.locator("button", { hasText: "Change" }).click();
       await dialog.locator("select").nth(1).selectOption("4");
-      assert.match(await dialog.textContent(), /After the next one, 9 of the existing ones are deleted[\s\S]*deleted for good, without asking/);
+      assert.match(await dialog.textContent(), /existing small backups at this location are deleted for good: 9 \(Local\)[\s\S]*deleted for good, without asking/);
       await page.keyboard.press("Escape");
       // one location only: nothing to choose
       await page.evaluate(() => { const h = document.querySelector("storage-manager-panel"); h._small = { ...h._small, places: h._small.places.slice(0, 1) }; });
@@ -2794,7 +2794,7 @@ describe("2.0: Backups", () => {
         const checks = [{ key: "schedule", status: "ok", values: { tool: "auto_backup", date: new Date().toISOString() } }];
         host._health = { ...host._health, backups: { status: "ok", checks } };
       });
-      assert.match(await daily.textContent(), /by another tool[\s\S]*Auto Backup/);
+      assert.match(await daily.textContent(), /By another tool[\s\S]*Auto Backup/);
       assert.equal(await daily.locator("button").count(), 0);
       assert.deepEqual(errors, []);
     } finally {
@@ -4747,6 +4747,80 @@ describe("2.1: full review", () => {
       assert.doesNotMatch(await panel.locator("#sec-files .list-row", { hasText: "Old log files" }).textContent(), /before the damage/);
       await row.locator("button.danger").click();
       assert.match(await panel.locator(".dialog").textContent(), /can still hold history and statistics from before the damage/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("small backups say what goes at each location, and when they are readable", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      // switched off, 24 left on the NAS; Home Assistant's own backup setup never done
+      await small(page, { on: false, keep: 12, agents: ["hassio.nas"], encrypted: false });
+      await page.evaluate(() => {
+        const h = document.querySelector("storage-manager-panel");
+        h._overview = { ...h._overview, data: { ...h._overview.data, backups: { ...h._overview.data.backups, small: { "hassio.nas": 24 } } } };
+      });
+      await panel.locator(".plan-small button").click();
+      const dialog = panel.locator(".dialog");
+      assert.match(await dialog.locator(".small-goes").textContent(), /deleted for good: 13 \(/);
+      assert.match(await dialog.textContent(), /Not encrypted: Home Assistant's backup setup is not finished/);
+      await dialog.locator("label", { hasText: /^\s*(On this|This|Local)/ }).locator("input").check();
+      await dialog.locator("label", { hasText: /nas/i }).locator("input").uncheck();
+      assert.equal(await dialog.locator(".small-goes").count(), 0);
+      assert.doesNotMatch(await dialog.textContent(), /Not encrypted/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a tool whose backups cannot be looked into gets no green verdict", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      const ok = (key, values = {}) => ({ key, status: "ok", values });
+      const date = "2026-12-25T03:00:00+00:00";
+      const show = (checks, status = "ok") => page.evaluate(({ checks, status }) => {
+        const h = document.querySelector("storage-manager-panel");
+        h._health = { ...h._health, backups: { status, checks } };
+      }, { checks, status });
+      const google = [ok("schedule", { tool: "google_drive_backup", recurrence: "never", date }), { key: "newest", status: "info", values: { tool: "google_drive_backup", date } },
+        { key: "emergency_kit", status: "info", values: {} }, { key: "restore_test", status: "info", values: {} }];
+      await show(google);
+      const card = panel.locator(".bk-protect");
+      await until(async () => /Protected as far as can be checked/.test(await card.textContent()), true, "the verdict");
+      assert.match(await card.textContent(), /What is in them cannot be checked here/);
+      assert.match(await panel.locator(".statusline").textContent(), /not fully checkable/);
+      await show(google.map((c) => (c.key === "newest" ? ok("newest", { date, hours: 3 }) : c)));
+      await until(async () => /Well protected/.test(await card.textContent()), true, "seen");
+      assert.match(await card.textContent(), /only you can do them: 2/);
+      await show([{ key: "newest", status: "error", values: { partial: true } }], "error");
+      await until(async () => /No backup holds your Home Assistant configuration/.test(await card.textContent()), true, "apps only");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the activity says what the thinning deleted, or why nothing", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const label = (deleted) => page.evaluate((deleted) => document.querySelector("storage-manager-panel")._historyLabel({ action: "cleanup", details: { automatic: true, targets: ["backups"], deleted } }), deleted);
+      assert.equal(await label({ backups: ["a", "b"], backups_count: 2 }), "Backups thinned out automatically, deleted: 2");
+      assert.match(await label({ backups_skipped: ["hassio.nas"] }), /not thinned out, no answer from: nas/);
+      assert.equal(await label(undefined), "Backups thinned out automatically");
+      await tab(page, panel, "backups");
+      await page.evaluate(() => {
+        const h = document.querySelector("storage-manager-panel");
+        h._overview = { ...h._overview, data: { ...h._overview.data, backups: { ...h._overview.data.backups, count: 14, local_count: 0 } } };
+        h._backups = { plan: [] };
+        h._confirmBackupNow();
+      });
+      assert.match(await panel.locator(".bk-list").textContent(), /Backups on this device[\s\S]*only at other locations: 14[\s\S]*None on this device/);
+      assert.match(await panel.locator(".dialog").textContent(), /deletes the oldest automatic backups beyond its number/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

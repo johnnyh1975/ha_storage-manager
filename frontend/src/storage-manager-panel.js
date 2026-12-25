@@ -1395,6 +1395,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     const hidden = (this._health?.backups?.checks || []).filter((c) => c.hidden).length;
     // warnings the user hid are no protection
     const backups = this._health?.backups?.status === "ok" && hidden ? "hidden" : this._health?.backups?.status;
+    const unseen = backups === "ok" && this._backupsUnseen();
     const dbBad = this._health?.database?.status === "error";
     const last = history[0];
     const lowSpace = 100 - data.disk.percent_used < this._overview.options.low_space_percent;
@@ -1404,7 +1405,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         : nothing}
       <button class="status ${lowSpace ? "bad" : ""}" @click=${() => this._setTab("overview")}>${t("status_free", { free: bytes(data.disk.free, this.lang) })}</button>
       ${backups && backups !== "unknown"
-        ? html`<button class="status" @click=${() => this._setTab("backups")}><i class="dot ${backups}"></i>${t(`status_backups_${backups}`, { n: hidden })}</button>`
+        ? html`<button class="status" @click=${() => this._setTab("backups")}><i class="dot ${unseen ? "hidden" : backups}"></i>${t(`status_backups_${unseen ? "unseen" : backups}`, { n: hidden })}</button>`
         : nothing}
       ${rec.restart_required
         ? html`<span class="status warn">${t("status_restart", { n: changeCount(rec.pending_restart) })}
@@ -1433,7 +1434,9 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
         ? ` · ${t(`action_${h.details.interrupted_action}`)}`
         : ""}${h.details?.settings_back ? ` · ${t("history_settings_back", { n: number(h.details.settings_back, this.lang) })}` : ""}${(h.details?.targets || []).length
         ? ` · ${h.details.targets.map((x) => t(`target_${x}`)).join(", ")}`
-        : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div>${this._undoneLine(h)}</div>
+        : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div>${(h.details?.deleted?.backups || []).length
+        ? html`<details class="small muted"><summary>${t("hog_names")}</summary>${h.details.deleted.backups.map((name) => html`<div>${name}</div>`)}</details>`
+        : nothing}${this._undoneLine(h)}</div>
       <div>${this._undoCell(h)}</div>
       <div class="num">${h.freed_bytes > 0 ? html`<b>${bytes(h.freed_bytes, this.lang)}</b>` : nothing}</div>
     </div>`;
@@ -1472,7 +1475,9 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       return t(h.details.set_up ? "action_lean_template_on" : "action_lean_template_off", { name });
     }
     if (h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups")) {
-      return t("action_backups_thinned");
+      const { backups_count: n, backups_skipped: skipped } = h.details.deleted || {};
+      if (skipped) return t("action_backups_skipped", { place: skipped.map((a) => this._agentName(a)).join(", ") });
+      return n ? t("action_backups_thinned_n", { n: number(n, this.lang) }) : t("action_backups_thinned");
     }
     // an Undo that stopped half way: rows already back stay, trying again is safe
     if (h.action === "undo" && h.details?.failed) return t("action_undo_failed");

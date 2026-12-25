@@ -40,7 +40,8 @@ export const SmallBackups = (Base) =>
       for (const slug of s.addons || []) if (slug !== s.database_addon && !apps.some((a) => a.slug === slug)) apps.push({ slug, name: t("small_app_gone", { name: slug }) });
       const places = [...s.places];
       for (const id of s.agents) if (!places.some((p) => p.id === id)) places.push({ id, name: "", gone: true });
-      const there = s.on ? (this._backups?.plan || []).filter((b) => b.reason === "small").length : 0;
+      const there = this._overview?.data?.backups?.small || {};
+      const local = new Set(s.places.filter((p) => p.local).map((p) => p.id));
       const set = (change) => {
         this._smallDraft = { ...this._smallDraft, ...change };
         this._dialog = { ...this._dialog, disabled: !this._smallDraft.agents.length };
@@ -54,8 +55,9 @@ export const SmallBackups = (Base) =>
         body: () => {
           const d = this._smallDraft;
           const hours = d.every * d.keep;
-          // the new one takes a place: of those here, what is beyond the number goes
-          const goes = Math.max(0, there + 1 - d.keep);
+          // the new one takes a place: what is beyond the number goes, at every location
+          const goes = d.agents.map((id) => [id, Math.max(0, (there[id] || 0) + 1 - d.keep)]).filter(([, n]) => n);
+          const readable = s.encrypted === false && d.agents.some((id) => !local.has(id));
           const known = s.size && d.database === s.database && d.addons.length === (s.addons || []).length && d.addons.every((a) => s.addons.includes(a));
           return html`<p>${t("small_dialog")}</p>
             ${select("every", EVERY, t("small_every"))}
@@ -82,7 +84,8 @@ export const SmallBackups = (Base) =>
                   @change=${(e) => set({ agents: e.target.checked ? [...this._smallDraft.agents, p.id] : this._smallDraft.agents.filter((a) => a !== p.id) })} />
                 <span>${p.gone ? t("small_place_gone", { name: this._setupAgentName(p) }) : this._setupAgentName(p)}</span></label>`)}
             </fieldset>`}
-            ${goes ? html`<p class="small"><b>${t("small_goes", { n: goes })}</b></p>` : nothing}
+            ${readable ? html`<p class="warn-text">${t("small_readable")}</p>` : nothing}
+            ${goes.map(([id, n]) => html`<p class="small small-goes"><b>${t("small_goes_at", { n, place: this._setupAgentName(places.find((p) => p.id === id) || { id }) })}</b></p>`)}
             <p class="muted small">${t("small_consent")}</p>
             ${s.on
               ? html`<div class="dialog-links">

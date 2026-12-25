@@ -433,6 +433,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     1 for b in (backup_list or {}).get("backups", []) if b["local_agents"]
                 ),
                 "local_total": (backup_list or {}).get("local_total", 0),
+                "small": (backup_list or {}).get("small", {}),
                 "rotation_enabled": bool(self.options[CONF_BACKUP_ROTATION]),
                 "thinning_paused": self.thinning.paused(),
                 "deletable_bytes": plan_deletable,

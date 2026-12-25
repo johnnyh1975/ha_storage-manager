@@ -1062,3 +1062,88 @@ def test_a_removed_app_is_remembered() -> None:
     """The note in the plan is still there after a restart."""
     stored = ManagerData.from_dict({"small_backups": {"gone_addons": ["x", 5]}}).as_dict()
     assert stored["small_backups"]["gone_addons"] == ["x"]
+
+
+async def test_what_the_dialog_needs_to_say_what_goes(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """How many small ones lie at each location, and whether they are readable there."""
+    c = await _setup(hass, manager, on=False)
+    manager.add("a", 1, agents=[HERE, NAS])
+    manager.add("b", 2, agents=[NAS])
+    manager.add("holiday home", 3, agents=[NAS])
+    manager.items["holiday home"].extra_metadata["instance_id"] = "THERE"
+    manager.add("full", 4, small=False, agents=[NAS])
+    listed = await backups.async_list(hass)
+    assert listed is not None
+    assert listed["small"] == {HERE: 1, NAS: 2}
+    assert c.small_backups.status()["encrypted"] is True
+    manager.key = None
+    assert c.small_backups.status()["encrypted"] is False
+
+
+async def test_the_activity_says_what_the_thinning_did(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """The names of what went; or which location did not answer, so nothing went."""
+    entry = await setup_entry(
+        hass, {CONF_BACKUP_ROTATION: True, "keep_daily": 1, "keep_weekly": 0, "keep_monthly": 0}
+    )
+    c = entry.runtime_data
+    for day in range(3):
+        manager.add(f"full{day}", 24 * day, small=False, agents=[HERE, NAS], database_included=True)
+    with patch.object(
+        manager, "async_get_backups", AsyncMock(return_value=(manager.items, {NAS: 1}))
+    ):
+        await c.async_clean(["backups"], automatic=True)
+    assert c.store.data.history[-1]["details"]["deleted"] == {"backups_skipped": [NAS]}
+    assert manager.deleted == []
+    await c.async_clean(["backups"], automatic=True)
+    assert c.store.data.history[-1]["details"]["deleted"] == {
+        "backups": ["full1", "full2"],
+        "backups_count": 2,
+    }
+
+
+async def test_health_sees_what_is_in_the_backups(hass: HomeAssistant, manager: _Manager) -> None:
+    """From the backup manager to the checks: the configuration, the apps, the small ones."""
+    c = await _setup(hass, manager, on=False)
+    now = dt_util.utcnow()
+    age = (NOW - now).total_seconds() / 3600
+    manager.add("app only", age, small=False, agents=[HERE, NAS], database_included=True)
+    manager.items["app only"].homeassistant_included = False
+    manager.add("small", age, agents=[NAS])
+    create = SimpleNamespace(
+        agent_ids=[HERE],
+        password="KEY",  # noqa: S106 - a test value
+        include_database=True,
+        include_all_addons=False,
+        include_addons=["core_mosquitto"],
+    )
+    config = manager.config
+    config.data.create_backup = create
+    apps = {"items": [{"slug": a["slug"]} for a in INSTALLED]}
+
+    async def checks() -> dict[str, Any]:
+        c.invalidate("backups", "backup_info", "health")
+        await c.async_refresh()
+        c.data["addons"] = apps
+        found = await c.async_health()
+        return {i["key"]: i for i in found["backups"]["checks"]}
+
+    with patch.object(_Manager, "config", config):
+        found = await checks()
+        assert found["newest"]["values"] == {"partial": True}
+        assert found["apps_included"]["values"]["count"] == len(INSTALLED) - 1
+        assert c.data["backups"]["small"] == {NAS: 1}
+        # an old one with the configuration: that is the newest, however old
+        manager.add("full", age + 24 * 30, small=False, database_included=True)
+        create.include_all_addons = True
+        found = await checks()
+        assert found["newest"]["status"] == "warning"
+        assert "partial" not in found["newest"]["values"]
+        assert "apps_included" not in found
+        # the configuration without the database: said as that
+        manager.items["full"].database_included = False
+        found = await checks()
+        assert (found["newest"]["status"], found["newest"]["values"]) == ("error", {})

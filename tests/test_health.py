@@ -349,6 +349,7 @@ async def test_backup_info(hass: HomeAssistant) -> None:
             backup = SimpleNamespace(
                 date="2026-11-14T10:00:00+00:00",
                 agents={"cloud.x": SimpleNamespace(size=5, protected=True)},
+                homeassistant_included=True,
                 database_included=True,
                 failed_agent_ids=[],
                 with_automatic_settings=None,
@@ -476,6 +477,7 @@ async def test_backup_facts_are_this_installations(hass: HomeAssistant) -> None:
             database_included=True,
             failed_agent_ids=[],
             with_automatic_settings=True,
+            homeassistant_included=True,
             addons=[SimpleNamespace(slug=s) for s in slugs],
             extra_metadata={"instance_id": instance} if instance else {},
         )
@@ -522,3 +524,56 @@ async def test_backup_facts_are_this_installations(hass: HomeAssistant) -> None:
             info = await health.async_backup_info(hass)
             assert info is not None
             assert info["include_database"] is True
+
+
+def test_a_backup_without_the_configuration_protects_nothing() -> None:
+    """Every night the database app alone, here and on a NAS: nothing to restore from."""
+    app_only = [
+        {**_backup(10 + 24 * i), "homeassistant_included": False, "automatic": False}
+        for i in range(6)
+    ]
+    info = _info(recurrence="never", database_addon="core_mariadb", backups=app_only)
+    checks = health.backup_checks(info, disk_free=10_000 * MB, attestations={}, now=UTC_NOW)
+    found = _by_key(checks)
+    assert found["newest"]["status"] == health.ERROR
+    assert found["newest"]["values"] == {"partial": True}
+    assert found["offsite"]["status"] == health.WARNING
+    assert found["schedule"]["status"] == health.WARNING, "no rhythm of anything useful"
+    assert health.summary(checks) == health.ERROR
+    # full ones here, one app on the NAS: no copy elsewhere
+    here = [_backup(10 + 24 * i, agents={"backup.local": False}) for i in range(3)]
+    found = _by_key(
+        health.backup_checks(
+            _info(backups=[*here, app_only[0]]), disk_free=1, attestations={}, now=UTC_NOW
+        )
+    )
+    assert found["newest"]["status"] == health.OK
+    assert found["offsite"]["status"] == health.WARNING
+
+
+def test_apps_left_out_of_the_automatic_backup() -> None:
+    """Said by the verdict, to be hidden for a reason, and seen again with another app."""
+
+    def found(**kwargs: Any) -> list[dict[str, Any]]:
+        info = _info(**{"apps": ["mqtt"], "database_addon": None, **kwargs})
+        return health.backup_checks(
+            info,
+            disk_free=10_000 * MB,
+            attestations={},
+            now=UTC_NOW,
+            installed=["mqtt", "zigbee", "core_mariadb"],
+        )
+
+    checks = found(database_addon="core_mariadb")
+    check = _by_key(checks)["apps_included"]
+    assert (check["status"], check["values"]) == (health.WARNING, {"count": 1, "apps": ["zigbee"]})
+    hidden: dict[str, str] = {}
+    assert health.hide(checks, "apps_included", hidden)
+    again = found()  # another one is missing now
+    assert health.mark_hidden(again, hidden)
+    assert "hidden" not in _by_key(again)["apps_included"]
+    assert (
+        _by_key(found(apps=["mqtt", "zigbee", "core_mariadb"]))["apps_included"]["status"] == "ok"
+    )
+    for quiet in ({"apps": None}, {"recurrence": "never"}):
+        assert "apps_included" not in _by_key(found(**quiet))

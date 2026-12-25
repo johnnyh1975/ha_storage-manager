@@ -76,6 +76,8 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
         return None
     backups, errors = await manager.async_get_backups()
     local_ids = local_agent_ids(manager)
+    own = await instance_id.async_get(hass)
+    small: dict[str, int] = {}
     items: list[dict[str, Any]] = []
     for backup in backups.values():
         agents = dict(backup.agents)
@@ -83,6 +85,9 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
         remote = [a for a in agents if a not in local_ids]
         local_size = sum(agents[a].size for a in local)
         meta = getattr(backup, "extra_metadata", None) or {}
+        if meta.get(DOMAIN) == SMALL and meta.get(META_INSTANCE) == own:
+            for agent_id in agents:
+                small[agent_id] = small.get(agent_id, 0) + 1
         items.append(
             {
                 "backup_id": backup.backup_id,
@@ -112,6 +117,8 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
         "backups": items,
         "local_total": sum(b["local_size"] for b in items),
         "agent_errors": sorted(errors),
+        # small ones of this installation at each location, whatever is on
+        "small": small,
     }
 
 
@@ -212,9 +219,12 @@ def _parse(value: str) -> datetime | None:
 
 
 async def async_apply_rotation(
-    hass: HomeAssistant, plan: list[dict[str, Any]]
+    hass: HomeAssistant, plan: list[dict[str, Any]], gone: list[str] | None = None
 ) -> tuple[int, list[str]]:
-    """Delete the local copies marked in plan. Returns (freed bytes, errors)."""
+    """Delete the local copies marked in plan. Returns (freed bytes, errors).
+
+    The names of the deleted ones go into ``gone``.
+    """
     manager = backup_manager(hass)
     if manager is None:
         return 0, ["backup integration not available"]
@@ -230,5 +240,7 @@ async def async_apply_rotation(
             errors.extend(f"{item['name']}: {err}" for err in agent_errors.values())
             continue
         freed += item["local_size"]
+        if gone is not None:
+            gone.append(item["name"])
         _LOGGER.info("Deleted local copy of backup %s", item["name"])
     return freed, errors

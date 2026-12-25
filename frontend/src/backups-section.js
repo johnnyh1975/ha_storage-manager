@@ -6,6 +6,9 @@ import { bytes, number, dateTime } from "./format.js";
 const SHOWN = 8; // backups listed before "show all"
 const HELD = ["only_local", "db_damaged", "before_change"]; // reasons a copy is held against the schedule
 
+// checks only the person can settle
+const ONLY_YOU = new Set(["emergency_kit", "restore_test"]);
+
 export const BackupsSection = (Base) =>
   class extends Base {
     _renderBackups() {
@@ -104,6 +107,11 @@ export const BackupsSection = (Base) =>
       this.renderRoot.getElementById?.(`bk-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
 
+    /** The newest backup is one Home Assistant does not list. */
+    _backupsUnseen() {
+      return (this._health?.backups?.checks || []).some((c) => c.key === "newest" && c.status === "info");
+    }
+
     _renderProtection() {
       const t = this.t;
       const h = this._health?.backups;
@@ -111,15 +119,17 @@ export const BackupsSection = (Base) =>
       const notes = (h?.checks || []).filter((c) => !c.hidden && (c.status === "warning" || c.status === "error")).length;
       const hidden = (h?.checks || []).filter((c) => c.hidden).length;
       // the two checks only the user can do (emergency kit, restore test) are not "passed" while open
-      const open = (h?.checks || []).filter((c) => c.status === "info").length;
+      const open = (h?.checks || []).filter((c) => c.status === "info" && ONLY_YOU.has(c.key)).length;
+      // made by a tool past Home Assistant: what is in it cannot be seen
+      const unseen = status === "ok" && this._backupsUnseen();
       // nothing open because the user hid it: that is no protection
       const quiet = status === "ok" && hidden > 0;
-      return html`<section class="card bk-protect ${quiet ? "quiet" : status}" aria-labelledby="bk-verdict">
+      return html`<section class="card bk-protect ${quiet || unseen ? "quiet" : status}" aria-labelledby="bk-verdict">
         <div class="bk-head">
           <span class="bk-dot" aria-hidden="true"></span>
           <div class="txt">
-            <h2 id="bk-verdict">${t(`bk_verdict_${quiet ? "quiet" : status}`)}</h2>
-            <div class="small">${h ? (notes ? t("bk_verdict_notes", { n: notes }) : quiet ? t("bk_verdict_hidden", { n: hidden }) : open ? t("bk_verdict_clean_open", { n: open }) : t("bk_verdict_clean")) : t("bk_verdict_wait")}</div>
+            <h2 id="bk-verdict">${t(`bk_verdict_${quiet ? "quiet" : unseen ? "unseen" : status}`)}</h2>
+            <div class="small">${h ? (notes ? t("bk_verdict_notes", { n: notes }) : quiet ? t("bk_verdict_hidden", { n: hidden }) : unseen ? t("bk_verdict_unseen_text") : open ? t("bk_verdict_clean_open", { n: open }) : t("bk_verdict_clean")) : t("bk_verdict_wait")}</div>
           </div>
           <div class="row">
             <button class="btn" @click=${() => this._navigate("/config/backup/settings")}>${t("backup_settings")}</button>
@@ -168,10 +178,13 @@ export const BackupsSection = (Base) =>
       const withSmall = this._foldOpen("backups:small", false) || small.some((b) => b.backup_id === this._bkPick);
       const plan = every && !withSmall ? every.filter((b) => b.reason !== "small") : every;
       const rotation = !!this._overview?.data?.backups?.rotation_enabled;
+      const counts = this._overview?.data?.backups || {};
+      const elsewhere = Math.max(0, (counts.count || 0) - (counts.local_count || 0));
       const all = this._foldOpen("backups:all", false);
       const shown = plan ? (all ? plan : plan.slice(0, SHOWN)) : [];
       return html`<section class="card bk-list" aria-labelledby="bk-list">
         <h2 id="bk-list">${t("bk_list_title")}</h2>
+        ${every && elsewhere ? html`<p class="muted small bk-elsewhere">${t("bk_elsewhere", { n: elsewhere })}</p>` : nothing}
         ${!plan
           ? html`<div class="center"><span class="spinner"></span></div>`
           : every.length === 0

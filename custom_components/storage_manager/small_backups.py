@@ -283,6 +283,8 @@ class SmallBackups:
             # a database elsewhere is in no backup of Home Assistant
             "database_possible": possible,
             "database_addon": database.database_addon(self._c.hass),
+            # without the key of the automatic backups they are stored readable
+            "encrypted": safety.backup_password(manager) is not None,
             **{
                 k: stored.get(k)
                 for k in ("last", "size", "error", "detail", "failed_at", "gone_addons")

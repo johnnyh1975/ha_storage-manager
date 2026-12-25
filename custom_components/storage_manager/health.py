@@ -72,6 +72,7 @@ HIDEABLE = (
     "offsite",
     "encryption",
     "database_included",
+    "apps_included",
     "restore_test",
     "cleaners",
 )
@@ -326,6 +327,8 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
         # an add-on's slug, or None; False: no backup of Home Assistant holds it
         "database_addon": addon,
         "database_possible": database.in_backup(hass),
+        # the add-ons of the automatic backup; None: every one
+        "apps": None if all_apps else sorted(apps),
         "agent_ids": list(config.create_backup.agent_ids),
         "protected": {k: bool(v.protected) for k, v in (config.agents or {}).items()},
         "local_ids": sorted(local_ids),
@@ -334,6 +337,7 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
             {
                 "date": b.date,
                 "size": max((s.size for s in b.agents.values()), default=0),
+                "homeassistant_included": bool(b.homeassistant_included),
                 "database_included": addon in {getattr(a, "slug", None) for a in b.addons or []}
                 if addon
                 else bool(b.database_included),
@@ -365,6 +369,7 @@ def backup_checks(
     auto: dict[str, Any] | None = None,
     rotation: bool = False,
     small: dict[str, Any] | None = None,
+    installed: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Checks for the backup setup.
 
@@ -372,7 +377,8 @@ def backup_checks(
     schedule and report it (external_backups.current), newest first. ``auto``
     is what Auto Backup reports (external_backups.auto_backup), ``rotation``
     whether Storage Manager thins out the local backups every night, ``small``
-    the state of the small schedule when it is on (small_backups.status).
+    the state of the small schedule when it is on (small_backups.status),
+    ``installed`` the add-ons on this machine (None: no Supervisor).
     """
     if info is None:
         return [_check("backup_integration", UNKNOWN)]
@@ -380,8 +386,14 @@ def backup_checks(
     recurrence = info["recurrence"]
     unscheduled = recurrence == "never"
 
+    # only what holds Home Assistant's configuration brings it back: a backup
+    # of single add-ons proves nothing here, wherever it is
     items = []
+    partial = False
     for backup in info["backups"]:
+        if not backup.get("homeassistant_included", True):
+            partial = True
+            continue
         when = _parse(backup["date"])
         if when is not None:
             items.append((when, backup))
@@ -446,7 +458,8 @@ def backup_checks(
     if unseen and tool is not None:
         checks.append(_check("newest", INFO, date=tool["last"], tool=tool["tool"]))
     elif not with_db:
-        checks.append(_check("newest", ERROR, **({"elsewhere": True} if elsewhere else {})))
+        found = {"elsewhere": elsewhere, "partial": partial and not items}
+        checks.append(_check("newest", ERROR, **{k: v for k, v in found.items() if v}))
     else:
         age = now - with_db[0][0]
         checks.append(
@@ -580,6 +593,18 @@ def backup_checks(
             )
         )
 
+    if not unscheduled and installed and info.get("apps") is not None:
+        # one that holds the database has its own check
+        there = {*info["apps"], info.get("database_addon")}
+        missing = sorted(set(installed) - there)
+        checks.append(
+            _check(
+                "apps_included",
+                WARNING if missing else OK,
+                **({"count": len(missing), "apps": missing} if missing else {}),
+            )
+        )
+
     last_size = items[0][1]["size"] if items else 0
     need = int(last_size * SPACE_FACTOR)
     checks.append(
@@ -645,6 +670,8 @@ def _situation(check: dict[str, Any]) -> str:
         return "old" if values.get("date") else "none"
     if check["key"] == "restore_test":
         return str(values.get("date") or "")
+    if check["key"] == "apps_included":
+        return ",".join(values.get("apps") or [])
     if check["key"] == "database_included":
         return "elsewhere" if values.get("elsewhere") else "on"
     # a tool that stopped is not the same as no schedule at all

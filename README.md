@@ -20,7 +20,7 @@
 - **Made for people who are not database experts.** Plain words, one page per question (*How full is it? What can go? What fills the database? What applies? Are my backups safe?*), and a suggestion with every finding.
 - **Safe by design.** Before suggesting anything it checks where an entity is used: dashboards, automations, helpers, the Energy dashboard. Before deleting from the database it checks space and integrity and saves exactly the rows that go, so *Undo* brings them back for up to 14 days ([what Undo covers](#removal-and-recovery)).
 - **Answers in bytes, not row counts.** Which integration, device and entity takes the space, when the database is written to, and what a shorter retention would save.
-- **Retention per entity, device or integration**, without YAML and without a restart, on top of Home Assistant's own retention.
+- **Retention per entity, device or integration**, without YAML, on top of Home Assistant's own retention.
 - **One place for all storage**: database, backups, add-ons, caches, logs and folders, with a forecast and a warning before the disk runs full.
 
 How it compares with Home Assistant's own database view and the other tools, including where they are ahead: [Storage Manager compared](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/comparison.md).
@@ -122,7 +122,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - **A number per location** for the automatic backups: how many Home Assistant keeps at each, for example 3 here and 14 in the cloud. This is Home Assistant's own setting; it deletes after its next backup.
 - **Hide a warning** you have good reasons for, for example because your virtual machine is backed up as a whole. It comes back when its situation changes; a missing or failed backup cannot be hidden.
 - **Thin out automatically**, once you switch on *Thin out local copies* in the plan, after a preview of what goes, or in the options (with the nightly maintenance on, the default): every night keep 7 daily, 4 weekly and 6 monthly local copies (adjustable), manual ones included. Full backups and partial ones (an add-on update) each keep their own schedule. With *Only delete if stored elsewhere* (on by default) a local copy only goes when the same backup is also kept off this device, and nothing goes while the database is damaged.
-- **A timeline** of every backup: what stays and why, what goes, and which ones exist only here.
+- **A timeline** of every backup on this device: what stays and why, what goes, and which ones exist only here.
 
 ![Backups on a timeline: daily, weekly and monthly copies that stay, those that go, filled when also kept off this device (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/timeline.png)
 
