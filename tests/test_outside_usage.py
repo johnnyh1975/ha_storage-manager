@@ -13,6 +13,10 @@ from homeassistant.core import HomeAssistant
 import pytest
 
 from custom_components.storage_manager import addons, group_rules, outside_usage, usage
+from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.store import ManagerData
+
+from .conftest import setup_entry
 
 WANTED = {"sensor.lux", "sensor.temp", "sensor.power", "sensor.other", "light.desk"}
 
@@ -470,3 +474,22 @@ async def test_usage_protects(hass: HomeAssistant, tmp_path: Path) -> None:
     assert power.needs_statistics and not found["sensor.other"].used
     unknown = usage.EntityUsage(outside_unknown=True)
     assert unknown.unknown and unknown.needs_statistics
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_hiding_the_notice(hass: HomeAssistant, hass_ws_client: Any) -> None:
+    """Hidden apps stay hidden across a restart; another app is named, the detail names all."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    client = await hass_ws_client(hass)
+
+    async def seen(*names: str) -> list[str]:
+        found = {"sensor.lux": usage.EntityUsage(unseen=list(names))}
+        coordinator.entity_list._usage = found  # noqa: SLF001 - as the last read left it
+        return coordinator.entity_list.usage_unseen()
+
+    assert await seen("Node-RED") == ["Node-RED"]
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/hide_unseen", "names": ["Node-RED"]})
+    assert (await client.receive_json())["result"] == {"hidden": ["Node-RED"]}
+    assert await seen("Node-RED") == [] and coordinator.data["usage_unseen"] == []
+    assert await seen("AppDaemon", "Node-RED") == ["AppDaemon"]
+    assert ManagerData.from_dict(coordinator.store.data.as_dict()).hidden_unseen == ["Node-RED"]

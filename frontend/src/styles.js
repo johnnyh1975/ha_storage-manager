@@ -1115,5 +1115,15 @@ export const styles = css`
   @media (max-width: 600px) {
     .list-row.orphan-line { grid-template-columns: minmax(0, 1fr) auto; }
     .list-row.orphan-line > .row { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; }
+    .list-row.hog-line { grid-template-columns: minmax(0, 1fr) auto; }
+    .list-row.hog-line > .hog-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  }
+  /* fingers: boxes to tick 24 px, their lines and the fields 44 px (after the rules above, which set the mouse sizes) */
+  @media (pointer: coarse) {
+    input[type="checkbox"], input[type="radio"], .check-line input, li.cl-item input[type="checkbox"],
+    .field input[type="checkbox"], fieldset.move-pick input { width: 24px; height: 24px; margin: 0; flex: none; }
+    .field input[type="number"], .field input[type="text"], .small-field input[type="number"], label.why-pick input { height: 44px; min-height: 44px; }
+    fieldset.move-pick label, .setup-daily, .field.toggle, .stats-forever, .check .hide-check { min-height: 44px; align-items: center; }
+    .small-apps summary, details.more-hint > summary, details.include-yaml > summary { padding: 15px 0; }
   }
 `;

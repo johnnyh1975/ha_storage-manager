@@ -467,6 +467,10 @@ async def _keep_files(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> M
     return await c.async_keep_files(msg["key"], msg["keep"])
 
 
+async def _hide_unseen(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_hide_unseen(msg["names"])
+
+
 async def _hide_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_hide_check(msg["key"], msg["hidden"])
 
@@ -902,6 +906,11 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Required("hidden"): bool,
         },
         _hide_check,
+    )
+    _register(
+        hass,
+        {"type": f"{DOMAIN}/hide_unseen", vol.Required("names"): [str]},
+        _hide_unseen,
     )
     _register(hass, {"type": f"{DOMAIN}/backups"}, _backups)
     _register(

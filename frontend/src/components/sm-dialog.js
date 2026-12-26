@@ -1,7 +1,7 @@
 // The confirmation dialog: title, body, optional typed confirmation, actions.
 //
 // `dialog` is { title, body (template or function), confirm, action,
-// danger?, disabled?, typed?, info?, close? }. `info`: only explains, one button to close (`close`: its label, else OK). Closing sends a `close` event; the panel
+// danger?, disabled?, typed?, info?, close? }. `info`: only explains, one button to close (`close`: its label for a button that is not the main action, else OK). Closing sends a `close` event; the panel
 // keeps the dialog object, so Escape and the focus handling stay with it.
 import { html, nothing } from "lit";
 import { LightElement } from "./light-element.js";
@@ -39,7 +39,7 @@ export class SmDialog extends LightElement {
             ? html`<p class="muted small typed-wait" id="typed-wait">${t("typed_wait", { n: d.typed })}</p>`
             : nothing}
           ${d.info
-            ? html`<button class="btn primary" @click=${() => this._close()}>${d.close || t("ok")}</button>`
+            ? html`<button class=${d.close ? "btn" : "btn primary"} @click=${() => this._close()}>${d.close || t("ok")}</button>`
             : html`<button class="btn" @click=${() => this._close()}>${t("cancel")}</button>
           <button class=${d.danger ? "btn primary danger" : "btn primary"}
             ?disabled=${!!d.disabled || (d.typed && this._typed !== String(d.typed))}
