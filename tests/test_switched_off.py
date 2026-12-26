@@ -6,6 +6,7 @@ from datetime import timedelta
 import time
 from unittest.mock import AsyncMock, patch
 
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -34,7 +35,10 @@ async def _setup(hass: HomeAssistant):
     reg = er.async_get(hass)
     user = er.RegistryEntryDisabler.USER
 
-    helper_entry = MockConfigEntry(domain="template", title="Tpl")
+    # switched off itself: newer versions derive from it that its entity is
+    helper_entry = MockConfigEntry(
+        domain="template", title="Tpl", disabled_by=ConfigEntryDisabler.USER
+    )
     helper_entry.add_to_hass(hass)
 
     def add(domain: str, platform: str, key: str, disabled=None, config_entry=None) -> str:
