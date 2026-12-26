@@ -99,7 +99,7 @@ def read_table(text: str, heading: str) -> tuple[list[str], list[tuple[str, list
 def draw_mark(mark: str, x: float, y: float, color: dict[str, str]) -> str:
     """Yes is a full circle, partly a half one, not found a short line."""
     if mark.endswith(BETA):
-        label = f'<text x="{x + 11}" y="{y - 3}" font-size="11" fill="{color["ink"]}">{BETA}</text>'
+        label = f'<text x="{x + 11}" y="{y + 5}" font-size="14" font-weight="600" fill="{color["ink"]}">{BETA}</text>'
         return draw_mark(mark[:1], x, y, color) + label
     if mark == "✓":
         return f'<circle cx="{x}" cy="{y}" r="8" fill="{color["mark"]}"/>'

@@ -2,14 +2,14 @@
 
 Several tools help with a full disk or a large recorder database in Home Assistant, and Home Assistant itself shows more since 2026.12. They answer different questions. This page sets them side by side, with what each one does and does not do, so you can pick the one that fits, which is not always Storage Manager.
 
-**Who wrote this, and how.** This page is written by the maintainer of Storage Manager, so read it with that in mind. Every other tool was read from its source code, README, documentation, changelog and screenshots at the version below, on 15 and 16 December 2026; Database Doctor, Recorder Studio, History Cleaner and the newer versions of GUI Recorder and Storage Monitor followed on 25 and 26 December; the forum threads were read for reported behaviour. None of them was run here, except Home Assistant itself. "–" means the function was not found in the code or the documentation; it does not mean it is impossible. Tools change quickly: if something here is wrong or out of date, please [open an issue](https://github.com/johnnyh1975/ha_storage-manager/issues) and it will be corrected.
+**Who wrote this, and how.** This page is written by the maintainer of Storage Manager, so read it with that in mind. Every other tool was read from its source code, README, documentation, changelog and screenshots at the version below, on 15 and 16 December 2026; Database Doctor, Recorder Studio, History Cleaner and the newer versions of RS DB Hygiene Manager, GUI Recorder and Storage Monitor followed by 26 December; the forum threads were read for reported behaviour. None of them was run here, except Home Assistant itself. "–" means the function was not found in the code or the documentation; it does not mean it is impossible. Tools change quickly: if something here is wrong or out of date, please [open an issue](https://github.com/johnnyh1975/ha_storage-manager/issues) and it will be corrected.
 
 <details>
 <summary>Versions read, with links to every tool</summary>
 
 | Tool | Version read | Source |
 |---|---|---|
-| Storage Manager | 2.1.0b1 (26 Dec 2026, public beta); 2.0.1 without what is marked 2.1 | [johnnyh1975/ha_storage-manager](https://github.com/johnnyh1975/ha_storage-manager) |
+| Storage Manager | 2.1.0b2 (public beta); 2.0.1 without what is marked 2.1 | [johnnyh1975/ha_storage-manager](https://github.com/johnnyh1975/ha_storage-manager) |
 | Home Assistant | 2026.12 (Database card on the Storage page) | [release notes](https://www.home-assistant.io/blog/2026/12/02/release-202612/) |
 | DB Storage Manager | 1.1.0 (11 Dec 2026) | [giuliodali/ha-db-storage-manager](https://github.com/giuliodali/ha-db-storage-manager) |
 | RS DB Hygiene Manager | 0.7.4 (20 Dec 2026) | [Raketenschnecke/rs-db-hygiene-manager](https://github.com/Raketenschnecke/rs-db-hygiene-manager) |
@@ -51,7 +51,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 - **You want to look after the whole installation (unavailable devices, automations, batteries, updates, security) and the database is one part of it:** HA Housekeeper. It measures and checks the database well and repairs meters; it does not set retention or exclusions and does not clean up files.
 - **You want advice in plain words, wrong numbers in the Energy dashboard corrected, or Zigbee2MQTT devices that save less often:** Database Doctor. It suggests one cleanup of history nothing uses, corrects spikes and gaps with undo, and can keep fewer days per group or entity every night. A cleanup of history has no undo; it offers a full backup first. Error reports without names and, once a day, how it is set up go to its developer unless you switch that off; its README says so.
 - **You want several backup schedules, exclusions by name and an expiry date per backup, and like to write automations:** [Auto Backup](https://github.com/jcwillox/hass-auto-backup) (source read as of 21 December 2026), not part of the tables below. Storage Manager has one more schedule for small backups, set in the panel, and an action with exclusions that keeps a number of its own backups; it has no expiry date per backup and no password per backup.
-- **You want your backups in Google Drive, kept by day, week, month and year:** [Home Assistant Google Drive Backup](https://github.com/sabeechen/hassio-google-drive-backup) (0.112.1, source read on 26 December 2026), an app (add-on) not part of the tables below. By default it also counts backups other tools make, the small backups of Storage Manager included, and may delete older full ones to make room for them; its option `ignore_other_backups` leaves them out.
+- **You want your backups in Google Drive, kept by day, week, month and year:** [Home Assistant Google Drive Backup](https://github.com/sabeechen/hassio-google-drive-backup) (0.112.1, source read on 26 December 2026), an app (add-on) not part of the tables below. By default it also counts backups other tools make, the small backups of Storage Manager included, and may delete older full ones to make room for them; its option `ignore_other_backups` leaves them out, but then the app uploads only its own backups, no longer the automatic ones of Home Assistant either.
 - **You also write to InfluxDB 1.x and want to clean up there, or join a history there after a rename:** History Cleaner, a beta with a preview but without undo so far, for SQLite and MariaDB. It is not part of the tables below. Storage Manager does not touch InfluxDB.
 - **You use SQLite and want recording switches per device and entity with a guided move from existing settings:** Recorder Studio, also not part of the tables below. After the setup it applies changes without a restart, suggests noisy entities, estimates the size per entity and warns before the disk is full; it does not check whether a dashboard or an automation uses an entity, and deleting has no undo.
 - **You want a dashboard card with disk, add-ons and backups, also for people who are not administrators:** Storage Monitor (read-only).
@@ -142,8 +142,8 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 | Dead entities (disable, delete history, check afterwards) | ✓ | – | ✓ | – | – | ✓ with a 14-day quarantine | ◐ deletes the history of entities that are gone and used nowhere |
 | Statistic to its successor after a device swap | ✓ | – | – | – | – | ✓ (merging meters marked experimental) | – |
 | Repair meter outliers | – | ◐ adjust a sum, or delete the bad time range, in *Settings → Tools → Statistics* | – | – | – | ✓ | ✓ also gaps, with undo |
-| Statistics back from a damaged database, a backup or another database | ◐ (2.1) hourly statistics from a damaged database Home Assistant put aside, with a preview and undo; not from a backup or another database | – | – | – | – | – | ✓ hourly statistics, from an unencrypted backup, a damaged or another database |
-| Rename an entity with its references | ◐ its own rules follow the new name | ◐ history and statistics move along | – | ◐ finds its rules that still use the old name | – | ✓ in automations, scripts, scenes and dashboards, with undo | – |
+| Statistics back from a damaged database, a backup or another database | ◐ (2.1) hourly statistics from a damaged database Home Assistant put aside, with a preview and undo; not from a backup or another database | – | – | – | – | – | ✓ hourly statistics, from an unencrypted backup, a damaged or another database; shows first what it found and makes a backup, no undo |
+| Rename an entity with its references | ◐ its own rules follow the new name | ◐ history and statistics move along | – | ◐ finds its rules that still use the old name and replaces it there | – | ✓ in automations, scripts, scenes and dashboards, with undo | – |
 | Make devices send less often | – | – | – | – | – | – | ✓ Zigbee2MQTT devices with nothing but sensors, by profile, with undo |
 | Attributes no history uses any more (a purge leaves them) | ✓ | – | – | ◐ those its own attribute rules set free | – | – | – |
 | Make the database file smaller (repack) | ✓ on demand, also in small steps with little space | ✓ monthly, and with `recorder.purge` | ✓ after every nightly run | ◐ a sensor for the potential, repack by your own automation | ✓ optional after a purge | – | ✓ after a cleanup on SQLite, on demand on the others |
@@ -176,28 +176,26 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 <details>
 <summary>Ten functions in detail</summary>
 
-| | Storage Manager | Home Assistant | HA Housekeeper | Storage Monitor | Disk Usage Explorer |
-|---|---|---|---|---|---|
-| Disk breakdown and "full in" | ✓ with a range | ◐ breakdown and a repair issue when space runs low (Supervisor) | ◐ with 7 days of history | ✓ per file system | – |
-| Add-on sizes | ✓ with stopped add-ons and leftover folders | ◐ by area | ✓ | ✓ size of their data, measured when an administrator opens the list | – |
-| Backup checks | ✓ with a button per finding; sees backups other tools make, names apps and folders that could not be saved, shows the age of the copy at each place, and helps to set up a missing location or schedule (2.1) | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ list | – |
-| Thinning out local backups | ✓ once switched on (off by default): nightly by a daily, weekly and monthly schedule, also manual backups; never the only copy while *Only delete if stored elsewhere* is on (the default) | ◐ automatic backups only: keeps a number of them, or days (since 2025.1; per location in later versions) | ◐ its own backups only | – | – |
-| Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | – | – |
-| Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |
-| Emergency path for a full disk | ✓ | – | – | – | – |
-| Dashboard card | ◐ none of its own: its sensors, with a [ready example](../README.md#sensors-actions-and-automations) of Home Assistant's own cards | – | ✓ ten cards | ✓ | ✓ |
-| Notifications to phones | ✓ disk almost full or full soon, backups red, database damaged; once per problem, with a test | ◐ repair issues only | ✓ for new rule violations (off at first) | ✓ disk almost full or full soon, each disk on its own, failed backup, with a test | – |
-| View for users who are not administrators | ◐ its sensors on your own dashboards | – | ◐ the numbers on its cards | ◐ a sensor pair an administrator picks | – |
+| | Storage Manager | Home Assistant | HA Housekeeper | Database Doctor | Storage Monitor | Disk Usage Explorer |
+|---|---|---|---|---|---|---|
+| Disk breakdown and "full in" | ✓ with a range | ◐ breakdown and a repair issue when space runs low (Supervisor) | ◐ with 7 days of history | ✓ breakdown (Supervisor), a message when something grows by gigabytes, forecast from the growth of the database | ✓ per file system | – |
+| Add-on sizes | ✓ with stopped add-ons and leftover folders | ◐ by area | ✓ | ✓ the biggest, with their growth | ✓ size of their data, measured when an administrator opens the list | – |
+| Backup checks | ✓ with a button per finding; sees backups other tools make, names apps and folders that could not be saved, shows the age of the copy at each place, and helps to set up a missing location or schedule (2.1) | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ copies kept only on this device, automatic backups kept without limit, large contents | ◐ list | – |
+| Thinning out local backups | ✓ once switched on (off by default): nightly by a daily, weekly and monthly schedule, also manual backups; never the only copy while *Only delete if stored elsewhere* is on (the default) | ◐ automatic backups only: keeps a number of them, or days (since 2025.1; per location in later versions) | ◐ its own backups only | ◐ sets how many automatic backups Home Assistant keeps; deletes old manual ones one by one, on a click | – | – |
+| Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | ◐ text-to-speech cache and old logs, on a click | – | – |
+| Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | ◐ largest under `/config` | – | ✓ |
+| Emergency path for a full disk | ✓ | – | – | – | – | – |
+| Dashboard card | ◐ none of its own: its sensors, with a [ready example](../README.md#sensors-actions-and-automations) of Home Assistant's own cards | – | ✓ ten cards | – | ✓ | ✓ |
+| Notifications to phones | ✓ disk almost full or full soon, backups red, database damaged; once per problem, with a test | ◐ repair issues only | ✓ for new rule violations (off at first) | ◐ in Home Assistant only: something grew, wrong energy numbers, weekly report | ✓ disk almost full or full soon, each disk on its own, failed backup, with a test | – |
+| View for users who are not administrators | ◐ its sensors on your own dashboards | – | ◐ the numbers on its cards | – | ◐ a sensor pair an administrator picks | – |
 
 </details>
-
-Database Doctor is not in this chart, but looks beyond the database as well: the parts of the disk and what grew (Supervisor), what makes a backup big, the text-to-speech cache and old log files, and the number of automatic backups to keep.
 
 ## Where others are ahead of Storage Manager
 
 - **RS DB Hygiene Manager** has the richer rule model: patterns, heavy writers and orphaned entities as rule types, attributes kept shorter than the states, any number of days for states and statistics, a rule check that finds rules in each other's way, a forecast of the database size over years, and a weekly report as a ready mail.
 - **HA Housekeeper** covers far more than storage, shows its numbers on ten dashboard cards also to users who are not administrators, repairs meter outliers, renames entities with all their references, finds gaps in the states, starts every new installation read-only, and offers saved table views with CSV export.
-- **Database Doctor** corrects spikes, negative hours and gaps in the Energy dashboard with undo, lets Zigbee2MQTT devices send less often, recommends the days to keep from the longest graph, names Grafana and access tokens as possible readers, brings hourly statistics back from an unencrypted backup or another database, and guides a move from SQLite to MariaDB.
+- **Database Doctor** corrects spikes, negative hours and gaps in the Energy dashboard with undo, lets Zigbee2MQTT devices send less often, recommends the days to keep from the longest graph, names Grafana and access tokens as possible readers, brings hourly statistics back from an unencrypted backup or another database, guides a move from SQLite to MariaDB, and can explain your database in plain words with an AI entity you choose.
 - **GUI Recorder** keeps the recording switches of every entity and device on one page.
 - **DB Storage Manager** shows the size history stacked, including the space its undo files take, and watches the whole integration after dead entities are disabled.
 - **Storage Monitor** has dashboard cards in several sizes and measures several disks, each with its own forecast and notification.
@@ -206,7 +204,7 @@ Database Doctor is not in this chart, but looks beyond the database as well: the
 
 ## What only Storage Manager does, of the tools above
 
-- One place for the database, backups, files, folders and add-ons, with one cleanup and one preview across the database, backups, files and Docker images (folders and add-ons are shown, not cleaned).
+- One cleanup with one preview across the database, backups, files and Docker images. Database Doctor shows the database, backups, files and add-ons in one panel as well, with a button for each.
 - Undo together with an integrity check before deleting: DB Storage Manager has undo but no integrity check, HA Housekeeper an integrity check but no undo of deleted rows.
 - Thinning out all local backups, once switched on (off by default), by a daily, weekly and monthly schedule, manual ones included (HA Housekeeper thins only its own), without deleting the only copy (with *Only delete if stored elsewhere*, on by default), holding every backup while the database is damaged, and keeping the backup made before a change of the last 14 days.
 - An emergency path for a nearly full disk.
