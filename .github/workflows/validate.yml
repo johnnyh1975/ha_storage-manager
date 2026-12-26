@@ -72,8 +72,8 @@ jobs:
 
   engines:
     # the raw SQL of the analysis, the cleanups and undo, against the
-    # databases Home Assistant supports besides SQLite, each in the versions
-    # still in use (oldest supported, current long-term, newest)
+    # databases Home Assistant supports besides SQLite. A pull request gets the
+    # oldest of each kind, they know the least SQL; "engines-more" has the rest
     name: Test Suite on ${{ matrix.engine }}
     runs-on: ubuntu-latest
     strategy:
@@ -86,50 +86,16 @@ jobs:
             health: healthcheck.sh --connect --innodb_initialized
             grant: mariadb
             dburl: "mysql://ha:ha@127.0.0.1:3306/sm_test?charset=utf8mb4"
-          - engine: MariaDB 11.4
-            image: mariadb:11.4
-            port: 3306
-            health: healthcheck.sh --connect --innodb_initialized
-            grant: mariadb
-            dburl: "mysql://ha:ha@127.0.0.1:3306/sm_test?charset=utf8mb4"
-          - engine: MySQL 8.4
-            image: mysql:8.4
-            port: 3306
-            health: mysqladmin ping -h 127.0.0.1 -uroot -pha
-            grant: mysql
-            dburl: "mysql://ha:ha@127.0.0.1:3306/sm_test?charset=utf8mb4"
+            python: "3.14"
+            requirements: requirements_test.txt
           - engine: PostgreSQL 14
             image: postgres:14
             port: 5432
             health: pg_isready -U ha
             dburl: "postgresql://ha:ha@127.0.0.1:5432/sm_test"
-          - engine: PostgreSQL 16
-            image: postgres:16
-            port: 5432
-            health: pg_isready -U ha
-            dburl: "postgresql://ha:ha@127.0.0.1:5432/sm_test"
-          - engine: PostgreSQL 17
-            image: postgres:17
-            port: 5432
-            health: pg_isready -U ha
-            dburl: "postgresql://ha:ha@127.0.0.1:5432/sm_test"
-          # the oldest supported Home Assistant, one of each kind
-          - engine: MariaDB 10.11 (HA 2025.12)
-            image: mariadb:10.11
-            port: 3306
-            health: healthcheck.sh --connect --innodb_initialized
-            grant: mariadb
-            dburl: "mysql://ha:ha@127.0.0.1:3306/sm_test?charset=utf8mb4"
-            python: "3.13"
-            requirements: requirements_oldest.txt
-          - engine: PostgreSQL 14 (HA 2025.12)
-            image: postgres:14
-            port: 5432
-            health: pg_isready -U ha
-            dburl: "postgresql://ha:ha@127.0.0.1:5432/sm_test"
-            python: "3.13"
-            requirements: requirements_oldest.txt
-    services:
+            python: "3.14"
+            requirements: requirements_test.txt
+    services: &engine_services
       db:
         image: ${{ matrix.image }}
         # one set of variables for all three images; each reads its own
@@ -147,7 +113,7 @@ jobs:
         options: >-
           --health-cmd="${{ matrix.health }}"
           --health-interval=5s --health-timeout=5s --health-retries=30
-    steps:
+    steps: &engine_steps
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -175,6 +141,58 @@ jobs:
         env:
           DBURL: ${{ matrix.dburl }}
         run: python -m pytest tests/ -q -n auto -p no:randomly --dburl="$DBURL" --drop-existing-db
+
+  engines-more:
+    # the other versions still in use (current long-term, newest) and the
+    # oldest Home Assistant: every night, on demand, and in the pull request
+    # of a version (branch release/...), so before every release
+    name: Test Suite on ${{ matrix.engine }}
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: MariaDB 11.4
+            image: mariadb:11.4
+            port: 3306
+            health: healthcheck.sh --connect --innodb_initialized
+            grant: mariadb
+            dburl: "mysql://ha:ha@127.0.0.1:3306/sm_test?charset=utf8mb4"
+          - engine: MySQL 8.4
+            image: mysql:8.4
+            port: 3306
+            health: mysqladmin ping -h 127.0.0.1 -uroot -pha
+            grant: mysql
+            dburl: "mysql://ha:ha@127.0.0.1:3306/sm_test?charset=utf8mb4"
+          - engine: PostgreSQL 16
+            image: postgres:16
+            port: 5432
+            health: pg_isready -U ha
+            dburl: "postgresql://ha:ha@127.0.0.1:5432/sm_test"
+          - engine: PostgreSQL 17
+            image: postgres:17
+            port: 5432
+            health: pg_isready -U ha
+            dburl: "postgresql://ha:ha@127.0.0.1:5432/sm_test"
+          # the oldest supported Home Assistant, one of each kind
+          - engine: MariaDB 10.11 (HA 2025.12)
+            image: mariadb:10.11
+            port: 3306
+            health: healthcheck.sh --connect --innodb_initialized
+            grant: mariadb
+            dburl: "mysql://ha:ha@127.0.0.1:3306/sm_test?charset=utf8mb4"
+            python: "3.13"
+            requirements: requirements_oldest.txt
+          - engine: PostgreSQL 14 (HA 2025.12)
+            image: postgres:14
+            port: 5432
+            health: pg_isready -U ha
+            dburl: "postgresql://ha:ha@127.0.0.1:5432/sm_test"
+            python: "3.13"
+            requirements: requirements_oldest.txt
+    services: *engine_services
+    steps: *engine_steps
 
   beta:
     # an early warning: the next Home Assistant (its beta) may change the

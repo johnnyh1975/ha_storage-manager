@@ -472,7 +472,7 @@ entities:
 
 ## Databases
 
-The whole test suite runs in CI on SQLite, MariaDB 10.11 and 11.4, MySQL 8.4 and PostgreSQL 14, 16 and 17.
+The whole test suite runs in CI on SQLite, MariaDB 10.11 and 11.4, MySQL 8.4 and PostgreSQL 14, 16 and 17. A pull request runs on SQLite, MariaDB 10.11 and PostgreSQL 14; the others follow every night and before every release.
 
 | Function | SQLite | MariaDB, MySQL, PostgreSQL |
 | --- | --- | --- |
