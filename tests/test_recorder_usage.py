@@ -178,6 +178,10 @@ async def test_a_recent_report_is_reused(hass: HomeAssistant) -> None:
 async def test_after_an_analysis_the_sizes_match_home_assistant(hass: HomeAssistant) -> None:
     """The own analysis takes the bytes Home Assistant measures; the rest stays its own."""
     coordinator = (await setup_entry(hass)).runtime_data
+    # from 2026.12 on the analysis after the start asks for a real report, and
+    # there is one an hour at most
+    await hass.async_block_till_done(wait_background_tasks=True)
+    hass.data.pop(recorder_usage.LAST_REFRESH, None)
     cache = SimpleNamespace(usage=None, async_refresh=AsyncMock(return_value=FULL))
     hass.data["recorder_database_usage"] = cache
     with (
