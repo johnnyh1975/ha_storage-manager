@@ -175,8 +175,8 @@ class CleanupService:
             if sel.statistics:
                 # asked now: an analysis from before an import, or of an older
                 # version of Storage Manager, does not know which were imported
-                named = await database.async_named_statistics(c.hass, sel.statistics)
-                sel.statistics = [s for s in sel.statistics if s not in named]
+                imported = await database.async_imported_statistics(c.hass, sel.statistics)
+                sel.statistics = [s for s in sel.statistics if s not in imported]
             if sel.statistics:
                 # the Energy dashboard or a statistics card still shows it (a
                 # sensor that did not load, or one to move to its successor)

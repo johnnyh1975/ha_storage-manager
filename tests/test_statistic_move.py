@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+from itertools import count
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import (
     async_import_statistics,
+    compile_missing_statistics,
     get_short_term_statistics_run_cache,
 )
 from homeassistant.core import CoreState, HomeAssistant
@@ -796,3 +799,157 @@ async def test_the_daily_sweep_leaves_an_import_alone(hass: HomeAssistant) -> No
     assert await coordinator.async_sweep_statistics_off() == []
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 1
+
+
+LATE = "sensor.off_for_days"
+
+
+async def _written(
+    hass: HomeAssistant, statistic_id: str, created: str, **values: float | None
+) -> None:
+    """Set when the hours of a statistic were written (SQL over start_ts)."""
+    await _sql(
+        hass,
+        f"UPDATE statistics SET created_ts = {created} "
+        "WHERE metadata_id = (SELECT id FROM statistics_meta WHERE statistic_id = :sid)",
+        {"sid": statistic_id, **values},
+    )
+
+
+async def _offered(coordinator: Any) -> tuple[list[str], list[str]]:
+    """What the analysis offers as remains, and what a cleanup would take of it now."""
+    await coordinator.async_run_analysis()
+    # as from an older version: does not say which were imported
+    analysis = coordinator.store.data.analysis
+    listed = coordinator.orphans()["statistics"]
+    for info in analysis["statistics"].values():
+        info.pop("imported", None)
+    taken = (await coordinator.async_preview(["statistics"]))["statistics"]["items"]
+    return listed, taken
+
+
+@pytest.mark.parametrize(
+    ("hours", "created", "values"),
+    [
+        # as Home Assistant 2025.1 and newer import: one time for all of them
+        (48, None, {}),
+        # as older versions did: each row a time of its own, within a second
+        (48, ":now + (start_ts - :first) / 360000000", {"back": 800}),
+        # written into the database by hand
+        (1, "NULL", {}),
+    ],
+    ids=["one time", "older Home Assistant", "no time"],
+)
+async def test_hours_imported_without_a_name_are_no_remains(
+    hass: HomeAssistant, hours: int, created: str | None, values: dict[str, float]
+) -> None:
+    """The integration Import Statistics writes no name: told by when the hours were written."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(hours), 10.0)
+    if created is not None:
+        if back := values.get("back"):
+            await _sql(hass, "UPDATE statistics SET start_ts = start_ts - :b", {"b": back * 86400})
+            first = (await _rows(hass, OLD))[0][0]
+            await _written(hass, OLD, created, now=dt_util.utcnow().timestamp(), first=first)
+        else:
+            await _written(hass, OLD, created)
+    # what a sensor compiled, each hour when it was over
+    await _import(hass, "sensor.gone", range(48), 10.0)
+    await _written(hass, "sensor.gone", "start_ts + 3610")
+    assert await _offered(coordinator) == (["sensor.gone"], ["sensor.gone"])
+    await coordinator.async_clean(["statistics"])
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, OLD)) == hours
+    assert await _rows(hass, "sensor.gone") == []
+
+
+async def test_hours_caught_up_after_days_off_are_no_import(hass: HomeAssistant, freezer) -> None:
+    """Home Assistant itself writes the hours of days it was off late, all in a few seconds."""
+    await async_setup_component(hass, "sensor", {})
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    freezer.move_to(now - timedelta(days=2))
+    hass.states.async_set(
+        LATE, "1", {"state_class": "total_increasing", "unit_of_measurement": "kWh"}
+    )
+    await async_wait_recording_done(hass)
+    freezer.move_to(now)
+    await _sql(hass, "DELETE FROM statistics_runs")
+    # the clock is frozen: each look at it a little later, as in real life
+    ticks = count()
+    with patch(
+        "homeassistant.components.recorder.statistics.time_time",
+        lambda: now.timestamp() + next(ticks) / 100,
+    ):
+        assert await async_run_on_recorder(hass, compile_missing_statistics)
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, LATE)) >= 47
+    hass.states.async_remove(LATE)
+    await async_wait_recording_done(hass)
+    assert await _offered(coordinator) == ([LATE], [LATE])
+
+
+@pytest.mark.parametrize("own_hours", [False, True], ids=["rename", "merge"])
+async def test_a_move_and_its_undo_keep_what_was_imported(
+    hass: HomeAssistant, own_hours: bool
+) -> None:
+    """The rows keep when they were written: with the successor, and back again."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(3), 10.0)
+    if own_hours:
+        await _import(hass, NEW, range(5, 8), 0.0)
+        await _written(hass, NEW, "start_ts + 3610")
+    _sensor(hass)
+    result = await coordinator.async_move_statistic(OLD, NEW)
+    await async_wait_recording_done(hass)
+    assert await database.async_imported_statistics(hass, [OLD, NEW]) == {NEW}
+    await coordinator.async_undo(result["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert await database.async_imported_statistics(hass, [OLD, NEW]) == {OLD}
+
+
+async def test_undo_makes_no_import_of_a_compiled_statistic(hass: HomeAssistant) -> None:
+    """Deleted and brought back in one go: the rows keep when they were first written."""
+    entry = await setup_entry(hass, {"targeted_backup": True})
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(48), 10.0)
+    await _written(hass, OLD, "start_ts + 3610")
+    await coordinator.async_run_analysis()
+    result = await coordinator.async_clean(["statistics"])
+    await async_wait_recording_done(hass)
+    assert await _rows(hass, OLD) == []
+    await coordinator.async_undo(result["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, OLD)) == 48
+    assert await _offered(coordinator) == ([OLD], [OLD])
+
+
+async def test_the_daily_sweep_leaves_an_import_without_a_name_alone(hass: HomeAssistant) -> None:
+    """Statistics switched off, and hours imported under the id since."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(3), 10.0)
+    hass.states.async_set(OLD, "1")
+    coordinator.store.data.stats_off = [OLD]
+    assert await coordinator.async_sweep_statistics_off() == []
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, OLD)) == 3
+
+
+async def test_switching_statistics_off_spares_an_import(hass: HomeAssistant) -> None:
+    """Imported years of a sensor that counts as noise, unknown to an older analysis."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.packages = SimpleNamespace(available=True)
+    for statistic_id in (OLD, "sensor.plain"):
+        await _import(hass, statistic_id, range(3), 10.0)
+    await _written(hass, "sensor.plain", "start_ts + 3610")
+    found = {
+        "items": [{"statistic_id": s, "kind": "noise", "bytes": 1} for s in (OLD, "sensor.plain")]
+    }
+    with patch.object(coordinator.unused, "async_unused_statistics", AsyncMock(return_value=found)):
+        chosen = await coordinator.async_unused_selection(None)
+    assert [i["statistic_id"] for i in chosen] == ["sensor.plain"]
