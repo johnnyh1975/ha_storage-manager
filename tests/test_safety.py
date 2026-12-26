@@ -232,8 +232,9 @@ async def test_recent_backup(hass: HomeAssistant) -> None:
         [
             # an hour old misses the rows written since: no longer reused
             _backup("old", age=timedelta(hours=1)),
-            _backup("nodb", database=False),
-            _backup("failed", failed=("backup.local",)),
+            # newer than the good ones: only what is wrong with them rules them out
+            _backup("nodb", age=timedelta(minutes=1), database=False),
+            _backup("failed", age=timedelta(minutes=1), failed=("backup.local",)),
             _backup("ok1", age=timedelta(minutes=8)),
             _backup("ok2", age=timedelta(minutes=2)),
             SimpleNamespace(**{**vars(_backup("bad")), "date": "not a date"}),

@@ -337,6 +337,7 @@ def async_clear_issues(hass: HomeAssistant) -> None:
         ISSUE_HEAVY_WRITERS,
         ISSUE_PURGE_STUCK,
         ISSUE_SCHEMA,
+        ISSUE_STATISTICS_WAIT,
         ISSUE_THINNING,
         ISSUE_USAGE_DROPPED,
         ISSUE_RULE_NOTICE,

@@ -247,3 +247,15 @@ test("the page of an app is where the running Home Assistant has it", () => {
   }
   assert.equal(pagePath("/config/backup/settings", "2025.12.0"), "/config/backup/settings");
 });
+
+test("the way to Home Assistant's tools is the one of the version that runs", async () => {
+  const at = (version, language = "en") => translator({ language, config: { version } })("check_statistics_warning_one");
+  assert.match(at("2025.12.4"), /\(Developer tools → Statistics\)/);
+  assert.match(at("2026.2.0"), /\(Settings → Developer tools → Statistics\)/);
+  assert.match(at("2026.6.4"), /\(Settings → Developer tools → Statistics\)/);
+  assert.match(at("2026.7.0"), /\(Settings → Tools → Statistics\)/);
+  assert.match(at(undefined), /\(Settings → Tools → Statistics\)/);
+  assert.match(at("2025.12.4", "de"), /\(Entwicklerwerkzeuge → Statistik\)/);
+  await loadLanguage({ language: "pt" });
+  assert.match(at("2026.10.4", "pt"), /\(Configuração → Ferramentas → Estatísticas\)/);
+});

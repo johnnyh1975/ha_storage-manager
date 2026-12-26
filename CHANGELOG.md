@@ -17,6 +17,12 @@
 - On the Backups page *Back up now* is only at the top. A failed attempt has *See the error* instead, which opens the log, and a place in use without a recent copy leads to the locations.
 
 ### Fixed
+- **A damaged database is said on the overview**, instead of "Well kept!", and *Database health* names the way out: open repairs, restore a backup, check again. Buttons that delete from the database wait until then.
+- **A rule left over from a deleted entity no longer shortens another one.** When a new sensor is renamed to an ID that still had a shorter retention, the next run deleted its history by that rule. The rule goes now, and the activity says so; an exclusion or switched-off statistics stay in force and are named there.
+- *Escape* closes a dialog or the detail sheet also after a click on its text.
+- *More checks without findings* no longer counts checks that are open or have no result; what is left to do stays in sight, and problems come first in *Database health*.
+- The panel names the way to Home Assistant's statistics and YAML tools as the running version calls it, points to the right page when the database cannot be made smaller, and has one main action per page. The tabs are readable on a blue header.
+- Small databases get no warning about the write buffer: it counts from 100 MB.
 - An app in the list *Apps* opens its page in Home Assistant again; the address had changed.
 - One name for one thing: the overview calls them apps now, like the rest of the panel, instead of add-ons, in all eight languages.
 - On a phone, the file categories under *Files that can be cleaned* keep their width, with the buttons below; boxes to tick, fields and *More about it* are big enough for a finger. *Cancel* in the list of backup places no longer looks like the main action.

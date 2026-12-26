@@ -344,7 +344,7 @@ export const DatabaseSection = (Base) =>
                     age: t("age_days", { n: db.obsolete.keep_days }),
                   })}${db.analysis_at ? ` ${t("obsolete_as_of", { date: dateTime(db.analysis_at, this.lang) })}` : ""}</span>
                   <span class="spacer"></span>
-                  <button class="btn" ?disabled=${!!this._working} @click=${() => this._previewAndClean(["purge"])}>${t("obsolete_purge")}</button>
+                  <button class="btn" ?disabled=${!!this._working || this._dbDamaged()} title=${this._dbDamaged() ? t("cl_damaged_title") : nothing} @click=${() => this._previewAndClean(["purge"])}>${t("obsolete_purge")}</button>
                 </div>`
               : nothing}
             <div class="row" style="margin-top:12px">
@@ -418,7 +418,7 @@ export const DatabaseSection = (Base) =>
               <span class="spacer"></span>
               <button class="btn" ?disabled=${busy || !chosen.length} @click=${() => this._confirmDisableDead(chosen)}>
                 ${t("dead_disable", { n: chosen.length })}</button>
-              <button class="btn danger" ?disabled=${busy || !chosen.length}
+              <button class="btn danger" ?disabled=${busy || this._dbDamaged() || !chosen.length}
                 @click=${() => this._previewAndClean(["dead"], { entity_ids: chosen.map((i) => i.entity_id) })}>
                 ${t("dead_disable_delete")}</button>
             </div>
@@ -608,7 +608,7 @@ export const DatabaseSection = (Base) =>
                 : nothing}
             </div>
             <div class="num">${bytes(sum, this.lang)}</div>
-            <div><button class="btn" ?disabled=${busy || blocked}
+            <div><button class="btn" ?disabled=${busy || blocked || this._dbDamaged()}
               aria-label=${t("action_for", { action: t(g.kind === "noise" || g.kind === "time" ? "unused_switch_off" : "unused_delete"), what: t(`unused_${g.kind}`, { n: g.items.length }) })}
               @click=${() => this._previewAndClean(["unused_statistics"], { statistic_ids: g.items.map((i) => i.statistic_id) })}>
               ${t(g.kind === "noise" || g.kind === "time" ? "unused_switch_off" : "unused_delete")}</button></div>
@@ -671,7 +671,7 @@ export const DatabaseSection = (Base) =>
               ${e.logbook ? html` <span class="tag">${t("events_logbook")}</span>` : nothing}</div>
             <div class="num">${number(e.rows, this.lang)}${e.est_bytes ? html`<br /><span class="muted small">${bytes(e.est_bytes, this.lang)}</span>` : nothing}</div>
             <div>${e.deletable
-              ? html`<button class="btn" ?disabled=${busy} aria-label=${t("action_for", { action: t("events_delete"), what: e.event_type })}
+              ? html`<button class="btn" ?disabled=${busy || this._dbDamaged()} aria-label=${t("action_for", { action: t("events_delete"), what: e.event_type })}
                   @click=${() => this._previewAndClean(["events"], { event_types: [e.event_type] })}>${t("events_delete")}</button>`
               : nothing}</div>
           </div>`
@@ -680,7 +680,7 @@ export const DatabaseSection = (Base) =>
           ? html`<button class="linklike" @click=${() => this._setFold("events:all", !this._foldOpen("events:all", false))}>${this._foldOpen("events:all", false) ? t("exc_fewer") : t("exc_all", { n: events.length })}</button>`
           : nothing}
         ${excluded.length > 1
-          ? html`<div class="row" style="margin-top:8px"><button class="btn" ?disabled=${busy}
+          ? html`<div class="row" style="margin-top:8px"><button class="btn" ?disabled=${busy || this._dbDamaged()}
               @click=${() => this._previewAndClean(["events"], { event_types: excluded.map((e) => e.event_type) })}>${t("events_delete_excluded", { n: excluded.length })}</button></div>`
           : nothing}`
       );
@@ -952,7 +952,7 @@ export const DatabaseSection = (Base) =>
           ${inDraft
             ? html`<span class="tag ok">${t("inbox_in_draft")}</span>`
             : html`<button class="btn" aria-label=${t("action_for", { action: t("inbox_dismiss"), what })} @click=${() => this._dismiss(ids)}>${t("inbox_dismiss")}</button>
-                <button class="btn primary" aria-label=${t("action_for", { action: t("inbox_accept"), what })} @click=${() => this._accept(ids)}>${t("inbox_accept")}</button>`}
+                <button class="btn" aria-label=${t("action_for", { action: t("inbox_accept"), what })} @click=${() => this._accept(ids)}>${t("inbox_accept")}</button>`}
         </div>
       </div>`;
     }
@@ -1206,7 +1206,7 @@ export const DatabaseSection = (Base) =>
               <div class="num"><b>${bytes(orphanBytes, this.lang)}</b></div>
               <div class="row">
                 <button class="btn" @click=${() => this._goTo("entities", { view: "all", orphans: true })}>${t("rec_show_list")}</button>
-                <button class="btn danger" ?disabled=${!!this._working}
+                <button class="btn danger" ?disabled=${!!this._working || this._dbDamaged()} title=${this._dbDamaged() ? t("cl_damaged_title") : nothing}
                   @click=${() => this._previewAndClean(["orphans"])}>${t("orphan_delete")}</button>
               </div>
             </div>`
@@ -1624,7 +1624,7 @@ export const DatabaseSection = (Base) =>
           <div class="sizebar" style="width:${Math.max((r.est_bytes / max) * 100, 1)}%"></div></td>
         <td class="c-rate num">${rate(r.rows_24h, t, this.lang)}</td>
         <td class="c-tier">${r.orphan
-          ? html`<button class="btn danger" ?disabled=${!!this._working} aria-label=${t("action_for", { action: t("orphan_delete"), what: r.name || r.entity_id })}
+          ? html`<button class="btn danger" ?disabled=${!!this._working || this._dbDamaged()} aria-label=${t("action_for", { action: t("orphan_delete"), what: r.name || r.entity_id })}
               @click=${() => this._previewAndClean(["orphans"], { entity_ids: [r.entity_id] })}>${t("orphan_delete")}</button>`
           : this._tierSelect(r, (v) => this._setValue([r], v))}</td>
       </tr>`;
@@ -1820,7 +1820,7 @@ export const DatabaseSection = (Base) =>
         <div class="row" style="margin-top:16px">
           <span class="spacer"></span>
           <button class="btn" @click=${() => (this._settingsDraft = undefined)}>${t("discard")}</button>
-          <button class="btn primary settings-save" ?disabled=${!!this._working} @click=${() => this._saveSettings()}>${t("settings_save")}</button>
+          <button class="btn settings-save" ?disabled=${!!this._working} @click=${() => this._saveSettings()}>${t("settings_save")}</button>
         </div>`;
     }
 

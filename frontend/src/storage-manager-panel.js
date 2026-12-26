@@ -17,7 +17,7 @@ import "./components/sm-facets.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
-import { changeCount, connectionLost, notReady, pagePath } from "./util.js";
+import { before, changeCount, connectionLost, notReady, pagePath } from "./util.js";
 import { TYPED_FROM, bytes, number, relativeTime, dateTime, setTimeSettings, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
@@ -347,7 +347,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     const first = items[0];
     const last = items[items.length - 1];
     const active = this.renderRoot.activeElement;
-    if (e.shiftKey && (active === first || !box.contains(active))) {
+    if (e.shiftKey && (active === first || active === box || !box.contains(active))) {
       e.preventDefault();
       last.focus();
     } else if (!e.shiftKey && (active === last || !box.contains(active))) {
@@ -1494,6 +1494,12 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     if (h.action === "rename_followed") {
       return t("action_rename_followed", { old: h.details?.from ?? "", new: h.details?.to ?? "" });
     }
+    if (h.action === "rename_leftover") {
+      const vars = { new: h.details?.to ?? "" };
+      const said = (h.details?.still || []).map((key) => t(`action_rename_still_${key}`, vars));
+      return [...(h.details?.dropped ? [t("action_rename_dropped", vars)] : []), ...said].join(" · ")
+        || t("action_rename_leftover", vars);
+    }
     return t(`action_${h.action}`);
   }
 
@@ -1636,7 +1642,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
   }
 
   _safeTargets() {
-    return this._overview.options.backup_rotation ? ["backups", "files"] : ["files"];
+    // on a damaged database an older backup may hold the last healthy one
+    return this._overview.options.backup_rotation && !this._dbDamaged() ? ["backups", "files"] : ["files"];
   }
 
   _renderRec(r) {
@@ -1657,7 +1664,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
           ? html`<button class="btn" aria-label=${t("action_for", { action: t("rec_show_list"), what: title })} @click=${go}>${t("rec_show_list")}</button>`
           : nothing}
         ${r.action === "clean"
-          ? html`<button class="btn" aria-label=${t("action_for", { action: t("preview"), what: title })} ?disabled=${busy}
+          ? html`<button class="btn" aria-label=${t("action_for", { action: t("preview"), what: title })} ?disabled=${busy || !!this._cleanLock(r)}
               @click=${() => this._previewAndClean(r.targets)}>${t("preview")}</button>`
           : html`<button class="btn" aria-label=${t("action_for", { action: t("open"), what: title })}
               @click=${() => (r.url ? this._navigate(r.url) : go ? go() : this._setTab(r.view))}>${t("open")}</button>`}
@@ -1803,7 +1810,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
         <span class="muted small addon-split">${t("addons_split", { data: bytes(x.data, this.lang), config: bytes(x.config, this.lang) })}</span>
       </div>`;
     return html`<div class="card" id="addons">
-      <h2 class="wrap">${t("addons_title")}<span class="spacer"></span>
+      <h2 class="wrap">${t(before(this.hass?.config?.version, 2026, 2) ? "addons_title_old" : "addons_title")}<span class="spacer"></span>
         ${a.measured ? html`<span class="muted small">${t("addons_total", { bytes: bytes(a.total, this.lang), n: a.items.length })}</span>` : nothing}</h2>
       <p class="muted small" style="margin-top:0">${a.measured ? t("addons_hint") : t("addons_unmeasured")}</p>
       ${a.stopped_bytes ? html`<p class="small">${t("addons_stopped", { bytes: bytes(a.stopped_bytes, this.lang) })}</p>` : nothing}

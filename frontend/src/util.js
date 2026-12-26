@@ -108,6 +108,12 @@ export function sentences(text, lang) {
 // how many things changed for the restart: a setting counts once, not as its old and new value
 export const changeCount = (items) => new Set((items || []).map((item) => String(item).split("=")[0])).size;
 
+/** Whether a Home Assistant version is older than year.month. An unknown one counts as new. */
+export function before(version, year, month) {
+  const [y, m] = String(version || "").split(".").map(Number);
+  return y > 0 && (y < year || (y === year && m < month));
+}
+
 /**
  * The address of a Home Assistant page in the version that runs.
  *
@@ -115,7 +121,5 @@ export const changeCount = (items) => new Set((items || []).map((item) => String
  * An unknown version counts as new.
  */
 export function pagePath(path, version) {
-  const [year, month] = String(version || "").split(".").map(Number);
-  const old = year > 0 && (year < 2026 || (year === 2026 && month < 2));
-  return old ? path.replace(/^\/config\/app\//, "/hassio/addon/") : path;
+  return before(version, 2026, 2) ? path.replace(/^\/config\/app\//, "/hassio/addon/") : path;
 }

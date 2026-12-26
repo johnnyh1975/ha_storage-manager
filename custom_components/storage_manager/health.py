@@ -33,6 +33,7 @@ UNKNOWN = "unknown"
 
 WAL_ABSOLUTE = 1 * GIB
 WAL_SHARE = 0.25
+WAL_SHARE_MIN = 100 * MIB  # below this the share says nothing: a small database
 GROWTH_FACTOR = 2.0
 GROWTH_MIN_BYTES = 100 * MIB
 INTEGRITY_STALE = 30 * DAY
@@ -139,7 +140,7 @@ def database_checks(
 
     if sqlite and wal_bytes is not None and file_bytes:
         main = max(file_bytes - wal_bytes, 1)
-        large = wal_bytes >= WAL_ABSOLUTE or wal_bytes >= main * WAL_SHARE
+        large = wal_bytes >= WAL_ABSOLUTE or wal_bytes >= max(main * WAL_SHARE, WAL_SHARE_MIN)
         checks.append(
             _check(
                 "wal", WARNING if large else OK, bytes=wal_bytes, share=round(wal_bytes / main, 3)

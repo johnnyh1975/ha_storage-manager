@@ -82,7 +82,6 @@ export const styles = css`
     background: none;
     border: none;
     color: inherit;
-    opacity: 0.75;
     padding: 12px 16px;
     font: inherit;
     font-size: 14px;
@@ -93,7 +92,6 @@ export const styles = css`
     white-space: nowrap;
   }
   nav.tabs button[aria-current="page"] {
-    opacity: 1;
     border-bottom-color: currentColor;
   }
   /* more tabs beyond the edge: the row fades out there, so it is clearly scrollable */
@@ -487,7 +485,7 @@ export const styles = css`
   .stats-forever { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; }
   .ladder-rows { display: flex; flex-direction: column; gap: 6px; }
   .ladder-row, .ladder-axis { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) minmax(90px, 140px); gap: 12px; align-items: center; }
-  .ladder-row .name { text-align: left; font-size: 14px; }
+  .ladder-row .name { text-align: left; font-size: 14px; min-height: 24px; }
   .ladder-row .track { height: 14px; border-radius: 7px; background: var(--sm-free); overflow: hidden; }
   .ladder-row .fill { height: 100%; border-radius: 7px; background: var(--primary-color); }
   .ladder-row.short .fill { background: var(--sm-c3); }
@@ -545,7 +543,7 @@ export const styles = css`
     border: 1px solid color-mix(in srgb, var(--success-color, #43a047) 45%, transparent); }
   .cl-safety.warn { background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, var(--card-background-color, #fff));
     border-color: color-mix(in srgb, var(--warning-color, #ffa600) 45%, transparent); }
-  .cl-summary .btn.primary { min-height: 48px; font-size: 15px; }
+  .cl-summary .btn.primary { min-height: 48px; font-size: 15px; justify-content: center; text-align: center; }
   .card.cl-group h2 { margin: 0 0 4px; }
   .card.cl-group > p { margin: 0 0 8px; }
   .card.cl-group ul { list-style: none; margin: 0; padding: 0; }
@@ -726,6 +724,8 @@ export const styles = css`
     justify-content: center;
     padding: 16px;
   }
+  /* focusable, so that a click on their text keeps the focus (and Escape) inside */
+  .dialog:focus, .sheet:focus { outline: none; }
   .dialog {
     background: var(--card-background-color, #fff);
     color: var(--primary-text-color);
