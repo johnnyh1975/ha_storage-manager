@@ -16,7 +16,7 @@
 <circle cx="468.5" cy="196.0" r="8" fill="#4493f8"/>
 <path d="M517.5 196.0h8" stroke="#9198a1" stroke-width="2"/>
 <path d="M16 210H584" stroke="#3d444d"/>
-<text x="16" y="229.0" fill="#f0f6fc">Add-on sizes</text>
+<text x="16" y="229.0" fill="#f0f6fc">App sizes</text>
 <circle cx="256.5" cy="224.0" r="8" fill="#4493f8"/>
 <circle cx="309.5" cy="224.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M309.5 217.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
 <circle cx="362.5" cy="224.0" r="8" fill="#4493f8"/>
