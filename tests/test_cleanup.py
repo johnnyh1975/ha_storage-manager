@@ -33,6 +33,7 @@ from custom_components.storage_manager import coordinator as coord_mod
 from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import disk as disk_mod
 from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.store import ManagerData
 from custom_components.storage_manager.targets import Target, chosen, needs_backup
 from custom_components.storage_manager.usage import EntityUsage
 
@@ -982,6 +983,49 @@ async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
         await coordinator.async_clean(["backups", "files"], plan_id=plan_id)
     assert [p["backup_id"] for p in rotation.await_args.args[1]] == ["a"]
     assert [c.args[1] for c in hog.await_args_list] == ["tts_cache"]
+
+
+async def test_a_kept_file_category_is_left_alone(hass: HomeAssistant, hass_ws_client) -> None:
+    """Out of the recommendations, the preview and every cleanup, across a restart,
+    until the person lets it go again (#50)."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    clip = Path(hass.config.config_dir) / "tts" / "a.mp3"
+    clip.parent.mkdir()
+    clip.write_bytes(b"s" * 30)
+    coordinator.invalidate("files")
+    await coordinator.async_refresh()
+    client = await hass_ws_client(hass)
+
+    async def keep(key: str, on: bool) -> dict:
+        return await _ws(client, {"type": f"{DOMAIN}/keep_files", "key": key, "keep": on})
+
+    def recommended() -> bool:
+        return "files" in [r["id"] for r in coordinator.recommendations()]
+
+    assert recommended()
+    before = await coordinator.async_preview(["files"])
+    assert (await keep("tts_cache", True))["result"] == {"kept": ["tts_cache"]}
+    assert not recommended()
+    assert coordinator.data["reclaimable"]["files"] == 0
+    assert (await coordinator.async_preview(["files"]))["files"] == {"bytes": 0, "items": []}
+    saved = ManagerData.from_dict(coordinator.store.data.as_dict())
+    assert saved.kept_files == ["tts_cache"]
+
+    # not by the action, not with a preview from before, not when it is named
+    assert (await coordinator.async_clean(["files"]))["errors"] == []
+    await coordinator.async_clean(["files"], plan_id=before["plan_id"])
+    result = await coordinator.async_clean(["files"], hog_keys=["tts_cache"])
+    assert result["errors"] == ["file category kept: tts_cache"]
+    assert clip.exists()
+
+    assert not (await keep("rotated_logs", True))["success"]
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_keep_files("rotated_logs", True)
+
+    assert (await keep("tts_cache", False))["result"] == {"kept": []}
+    assert recommended()
+    await coordinator.async_clean(["files"])
+    assert not clip.exists()
 
 
 async def test_an_empty_list_selects_no_statistics_and_no_events(hass: HomeAssistant) -> None:

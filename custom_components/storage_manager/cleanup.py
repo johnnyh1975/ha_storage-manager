@@ -303,7 +303,7 @@ class CleanupService:
                 ],
             }
         if "files" in targets:
-            hogs = [h for h in (data["files"] or {}).get("hogs", []) if h["safety"] == "safe"]
+            hogs = files.recommended((data["files"] or {}).get("hogs", []))
             extra["files"] = [h["key"] for h in hogs]
             preview["files"] = {
                 "bytes": sum(h["size_bytes"] for h in hogs),
@@ -629,6 +629,18 @@ class CleanupService:
             "rows": int(totals.get("loose_attribute_rows") or 0),
         }
 
+    async def async_keep_files(self, key: str, keep: bool) -> dict[str, Any]:
+        """Keep a file category (a cache wanted offline, say): not recommended, not
+        counted as reclaimable and not deleted until the person lets it go again."""
+        if key not in files.KEEPABLE:
+            raise HomeAssistantError(f"Cannot keep {key}")
+        kept = set(self._c.store.data.kept_files)
+        (kept.add if keep else kept.discard)(key)
+        self._c.store.data.kept_files = sorted(kept)
+        self._c.store.schedule_save()
+        await self._c.async_refresh()
+        return {"kept": self._c.store.data.kept_files}
+
     async def _clean_outside_database(
         self,
         targets: list[str],
@@ -674,7 +686,7 @@ class CleanupService:
         if "files" in targets:
             self._c.set_busy("files")
             scan = (self._c.data or {}).get("files") or {}
-            keys = hog_keys or [h["key"] for h in scan.get("hogs", []) if h["safety"] == "safe"]
+            keys = hog_keys or [h["key"] for h in files.recommended(scan.get("hogs", []))]
             if plan is not None:
                 shown_keys = set(plan.get("files") or [])
                 keys = [k for k in keys if k in shown_keys]
@@ -687,6 +699,10 @@ class CleanupService:
             for key in keys:
                 if key not in files.HOGS_BY_KEY:
                     errors.append(f"unknown file category {key}")
+                    continue
+                # as it is now: also when it was named, or kept after the preview
+                if key in self._c.store.data.kept_files:
+                    errors.append(f"file category kept: {key}")
                     continue
                 freed += await files.async_clean_hog(self._c.hass, key, seen_at=seen)
             results["files"] = freed

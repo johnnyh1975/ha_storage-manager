@@ -1130,29 +1130,50 @@ async def async_last_values(
     return await get_instance(hass).async_add_executor_job(_last_values, hass, sorted(entity_ids))
 
 
+# The recorder stores every action call as an event and refuses the data of one
+# over 32768 bytes with a warning (MAX_EVENT_DATA_BYTES in its db_schema); the
+# rest of the call takes about 100 bytes
+PURGE_CALL_BYTES = 30000
+
+
+def _purge_calls(entity_ids: list[str]) -> list[list[str]]:
+    """The entities in as many calls as it takes to stay below PURGE_CALL_BYTES."""
+    calls: list[list[str]] = [[]]
+    size = 0
+    for entity_id in entity_ids:
+        cost = len(entity_id.encode()) + 3  # its quotes and the comma
+        if calls[-1] and size + cost > PURGE_CALL_BYTES:
+            calls.append([])
+            size = 0
+        calls[-1].append(entity_id)
+        size += cost
+    return calls
+
+
 async def async_purge_entities(
     hass: HomeAssistant, entity_ids: list[str], keep_days: int, *, wait: bool = True
 ) -> int:
     """Purge recorded states of entities older than keep_days (0 = everything).
 
     The service only queues the purge, and a large purge queues itself again
-    in batches, so the call returns long before the rows are gone. With
-    ``wait`` this polls until no row older than the cut-off is left and
+    in batches, so the call returns long before the rows are gone. Many
+    entities go in several calls (see PURGE_CALL_BYTES). With ``wait`` this polls until no row older than the cut-off is left and
     returns how many were still there at the timeout (0 = done).
     """
     if not entity_ids:
         return 0
     before = time.time() - keep_days * 86400
-    await hass.services.async_call(
-        "recorder",
-        "purge_entities",
-        {"entity_id": sorted(entity_ids), "keep_days": keep_days},
-        blocking=True,
-    )
+    ids = sorted(entity_ids)
+    for part in _purge_calls(ids):
+        await hass.services.async_call(
+            "recorder",
+            "purge_entities",
+            {"entity_id": part, "keep_days": keep_days},
+            blocking=True,
+        )
     if not wait:
         return 0
     instance = get_instance(hass)
-    ids = sorted(entity_ids)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + PURGE_WAIT_TIMEOUT
     while True:

@@ -6,7 +6,7 @@ resolving them and checking that they stay inside the config directory.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 import logging
 import os
@@ -99,6 +99,8 @@ HOG_DEFINITIONS: tuple[HogDefinition, ...] = (
     ),
 )
 HOGS_BY_KEY = {h.key: h for h in HOG_DEFINITIONS}
+# what the cleanup takes without a look at it, and a person can keep instead
+KEEPABLE = tuple(h.key for h in HOG_DEFINITIONS if h.safety == "safe")
 
 
 def _stats(path: Path) -> list[os.stat_result]:
@@ -215,6 +217,24 @@ def scan(config_dir: str) -> dict[str, Any]:
         "reclaimable_safe": sum(h["size_bytes"] for h in hogs if h["safety"] == "safe"),
         "config_dir_bytes": _size(base),
     }
+
+
+def with_kept(result: dict[str, Any], kept: Collection[str]) -> dict[str, Any]:
+    """A scan with the categories a person keeps marked and out of the reclaimable sum.
+
+    A copy: the scan itself is cached and outlives the choice.
+    """
+    hogs = [{**h, "kept": h["key"] in kept} for h in result.get("hogs", [])]
+    return {
+        **result,
+        "hogs": hogs,
+        "reclaimable_safe": sum(h["size_bytes"] for h in recommended(hogs)),
+    }
+
+
+def recommended(hogs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The categories the cleanup takes when none is named: safe and not kept."""
+    return [h for h in hogs if h["safety"] == "safe" and not h.get("kept")]
 
 
 def _delete_paths(config_dir: str, hog: HogDefinition, seen_at: float | None = None) -> int:

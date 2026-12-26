@@ -83,6 +83,7 @@ const CLEAN_ERRORS = [
   ["backup integration not available", "clean_err_backup_integration"],
   ["purge still running", "clean_err_purge_running"],
   ["backup rotation is off", "clean_err_rotation_off"],
+  ["file category kept", "clean_err_kept"],
 ];
 // how long an undo file is kept (undo.KEEP_DAYS)
 const UNDO_DAYS = 14;
@@ -1726,13 +1727,23 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
           : scan.hogs.map(
               (h) => html`<div class="list-row">
                 <div>
-                  <div>${t(`hog_${h.key}`)} <span class=${h.safety === "safe" ? "tag ok" : "tag warn"}>${t(`safety_${h.safety}`)}</span></div>
+                  <div>${t(`hog_${h.key}`)} ${h.kept
+                    ? html`<span class="tag">${t("hog_kept")}</span>`
+                    : html`<span class=${h.safety === "safe" ? "tag ok" : "tag warn"}>${t(`safety_${h.safety}`)}</span>`}</div>
                   ${h.key === "corrupt_databases" ? html`<div class="muted small">${t("hog_corrupt_hint")}</div>` : nothing}
                   ${this._hogSummary(h)}
                 </div>
                 <div class="num"><b>${bytes(h.size_bytes, this.lang)}</b></div>
-                <button class="btn danger" ?disabled=${busy} aria-label=${t("action_for", { action: t("delete"), what: t(`hog_${h.key}`) })}
-                  @click=${() => this._confirmHog(h)}>${t("delete")}</button>
+                <div class="row hog-actions">
+                  ${h.safety === "safe"
+                    ? html`<button class="btn keep-hog" ?disabled=${busy} aria-label=${t("action_for", { action: t(h.kept ? "hog_unkeep" : "hog_keep"), what: t(`hog_${h.key}`) })}
+                        @click=${() => this._keepHog(h.key, !h.kept)}>${t(h.kept ? "hog_unkeep" : "hog_keep")}</button>`
+                    : nothing}
+                  ${h.kept
+                    ? nothing
+                    : html`<button class="btn danger" ?disabled=${busy} aria-label=${t("action_for", { action: t("delete"), what: t(`hog_${h.key}`) })}
+                        @click=${() => this._confirmHog(h)}>${t("delete")}</button>`}
+                </div>
               </div>`
             )}`)}
 
@@ -1803,6 +1814,16 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
   _showAddons() {
     this._setTab("overview");
     this.updateComplete.then(() => this.shadowRoot?.getElementById("addons")?.scrollIntoView({ block: "start" }));
+  }
+
+  async _keepHog(key, keep) {
+    try {
+      await this._ws("keep_files", { key, keep });
+      await this._loadOverview();
+      this._showToast(this.t(keep ? "hog_keep_toast" : "hog_unkeep_toast", { what: this.t(`hog_${key}`) }));
+    } catch (err) {
+      this._showToast(this._errorText(err));
+    }
   }
 
   _confirmHog(h) {

@@ -204,6 +204,11 @@
       "keep_statistics": "optional",
       "request_id": "optional"
     },
+    "storage_manager/keep_files": {
+      "keep": "required",
+      "key": "required",
+      "request_id": "optional"
+    },
     "storage_manager/kind_rules": {
       "auto": "optional",
       "request_id": "optional",
