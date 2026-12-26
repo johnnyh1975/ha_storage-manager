@@ -88,6 +88,10 @@ export const SmallBackups = (Base) =>
             </fieldset>`}
             ${unsafe(d) ? html`<p class="warn-text">${t("small_readable")}</p>
               <button class="btn" @click=${() => { this._dialog = undefined; this._navigate("/config/backup"); }}>${t("setup_open")}</button>` : nothing}
+            ${s.counted_by && d.agents.some((id) => id.startsWith("hassio."))
+              ? html`<p class="warn-text">${t(`check_small_counted_warning${s.counted_by.read ? "" : "_unread"}`)}</p>
+                <button class="btn" @click=${() => { this._dialog = undefined; this._navigate(`/config/app/${s.counted_by.slug}/config`); }}>${t("app_open_settings")}</button>`
+              : nothing}
             ${goes.map(([id, n]) => html`<p class="small small-goes"><b>${t("small_goes_at", { n, place: this._setupAgentName(places.find((p) => p.id === id) || { id }) })}</b></p>`)}
             <p class="muted small">${t("small_consent")}</p>
             ${s.on

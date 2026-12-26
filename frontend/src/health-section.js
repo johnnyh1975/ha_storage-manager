@@ -27,7 +27,7 @@ const BACKUP_TOOLS = {
   auto_backup: "Auto Backup",
 };
 // a warning a person may have good reasons for (health.HIDEABLE)
-const HIDEABLE = new Set(["schedule", "offsite", "encryption", "database_included", "apps_included", "restore_test", "cleaners"]);
+const HIDEABLE = new Set(["schedule", "offsite", "encryption", "database_included", "apps_included", "restore_test", "cleaners", "small_counted"]);
 // the Supervisor's folders, by the names of the backup plan
 const PART_FOLDERS = {
   media: "plan_folder_media",
@@ -220,6 +220,7 @@ export const HealthSection = (Base) =>
       for (const [key, value] of Object.entries(v)) if (value === null || value === undefined) v[key] = t("value_unavailable");
       // who made the backup when it was not Home Assistant's own schedule
       const by = v.failed ? "_failed"
+        : check.key === "small_counted" && !v.read ? "_unread"
         // fresh at one place, outdated at another
         : v.stale ? "_stale" : v.tool ? "_tool" : v.regular ? "_regular" : v.unscheduled ? "_unscheduled"
         : v.partial ? "_partial"
@@ -571,6 +572,10 @@ export const HealthSection = (Base) =>
         return this._errorButton(check, "/config/logs");
       }
       if (check.key === "parts") return this._errorButton(check, "/config/logs?provider=supervisor");
+      if (check.key === "small_counted")
+        return html`<button class="btn" @click=${() => this._navigate(`/config/app/${check.values.slug}/config`)}>${t("app_open_settings")}</button>
+          <button class="linklike small hide-check" aria-label=${t("action_for", { action: t("check_hide"), what: t("check_small_counted") })}
+            @click=${() => this._hideCheck(check.key, true)}>${t("check_hide")}</button>`;
       if (check.key === "small")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._runSmall()}>${t("small_run")}</button>`;
       // a database elsewhere: nothing to set here

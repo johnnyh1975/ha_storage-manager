@@ -32,6 +32,8 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from . import addons
+
 if TYPE_CHECKING:
     from .store import ManagerData
 
@@ -50,6 +52,8 @@ RHYTHM_SAME = timedelta(hours=3)
 RHYTHM_GRACE = timedelta(hours=12)
 
 AUTO_BACKUP = "auto_backup"
+# the Supervisor puts the id of the app's repository in front
+GOOGLE_DRIVE_SLUG = "_hassio_google_drive_backup"
 ERROR_LENGTH = 200
 
 
@@ -198,6 +202,41 @@ def auto_backup(hass: HomeAssistant) -> dict[str, Any] | None:
         "error": str(error)[:ERROR_LENGTH] if error else None,
         "expiring": _count(monitored.state) if monitored and purges else 0,
     }
+
+
+async def async_counts_ours(hass: HomeAssistant) -> dict[str, Any] | None:
+    """Google Drive Backup when it counts backups it did not make; None when not.
+
+    Read in its code (0.112.1): unless ``ignore_other_backups`` is on, every
+    backup on this device takes one of its places (4 here and 4 in Google
+    Drive by default), and it deletes the oldest beyond them, full ones too.
+    ``read`` is False when the Supervisor did not give its settings.
+    """
+    installed = await addons.async_installed(hass)
+    app = next(
+        (
+            a
+            for a in installed or []
+            if a["slug"].endswith(GOOGLE_DRIVE_SLUG) and a["state"] != "stopped"
+        ),
+        None,
+    )
+    if app is None:
+        return None
+    options = await addons.async_options(hass, app["slug"])
+    if options is None:
+        return {"slug": app["slug"], "read": False}
+    # its older names still count when they are set
+    if options.get("ignore_other_backups", options.get("ignore_other_snapshots")):
+        return None
+    here = options.get("max_backups_in_ha", options.get("max_snapshots_in_hassio", 4))
+    there = options.get(
+        "max_backups_in_google_drive", options.get("max_snapshots_in_google_drive", 4)
+    )
+    if not here and not there and not options.get("delete_after_upload"):
+        # 0: it keeps every backup
+        return None
+    return {"slug": app["slug"], "read": True}
 
 
 def rhythm(dates: list[datetime]) -> timedelta | None:

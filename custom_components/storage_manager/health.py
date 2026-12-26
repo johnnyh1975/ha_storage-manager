@@ -75,6 +75,7 @@ HIDEABLE = (
     "apps_included",
     "restore_test",
     "cleaners",
+    "small_counted",
 )
 
 
@@ -703,6 +704,10 @@ def backup_checks(
 
     if small is not None:
         checks.append(_small_check(small, now))
+        counted_by = small.get("counted_by")
+        # the app sees only what the Supervisor stores: this device and its network storage
+        if counted_by and any(str(a).startswith("hassio.") for a in small.get("agents") or []):
+            checks.append(_check("small_counted", WARNING, **counted_by))
 
     kit = attestations.get("emergency_kit")
     checks.append(_check("emergency_kit", OK if kit else INFO, date=kit))

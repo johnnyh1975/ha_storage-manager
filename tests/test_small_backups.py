@@ -22,6 +22,7 @@ from custom_components.storage_manager import (
     addons,
     backups,
     database,
+    external_backups,
     health,
     safety,
     small_backups,
@@ -1413,3 +1414,36 @@ async def test_diagnostics_hold_no_names_of_backups(hass: HomeAssistant, manager
     assert (
         thinned["details"]["deleted"]["backups"] == thinned["details"]["deleted"]["backups_count"]
     )
+
+
+async def test_an_app_that_counts_them_is_named(
+    hass: HomeAssistant, manager: _Manager, hass_ws_client: Any
+) -> None:
+    """Before they are switched on, and in the checks while they are on."""
+    entry = await setup_entry(hass)
+    c = entry.runtime_data
+    client = await hass_ws_client(hass)
+    counted = {"slug": "x_hassio_google_drive_backup", "read": True}
+    found = AsyncMock(return_value=counted)
+
+    async def checks() -> dict[str, Any]:
+        health_now = await c.async_health(force=True)
+        return {i["key"]: i for i in health_now["backups"]["checks"]}
+
+    with patch.object(external_backups, "async_counts_ours", found):
+        asked = await _ws(client, {"type": f"{DOMAIN}/small_backups"})
+        assert asked["result"]["counted_by"] == counted
+        assert "small_counted" not in await checks(), "they are off: nothing to push out"
+        done = await _ws(client, {"type": f"{DOMAIN}/small_backups_set", "on": True})
+        assert done["result"]["counted_by"] == counted
+        check = (await checks())["small_counted"]
+        assert (check["status"], check["values"]) == (health.WARNING, counted)
+        hidden: dict[str, str] = {}
+        assert health.hide([check], "small_counted", hidden)
+        # not on this device: the app does not see them
+        manager.backup_agents["cloud.x"] = SimpleNamespace(name="x")
+        c.configure_small_backups({"agents": ["cloud.x"]})
+        assert "small_counted" not in await checks()
+        c.configure_small_backups({"agents": [HERE]})
+        found.return_value = None  # its setting is on now
+        assert "small_counted" not in await checks()
