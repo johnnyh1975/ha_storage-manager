@@ -226,7 +226,6 @@ export const BackupPlan = (Base) =>
             <button class="btn" @click=${go(() => this._navigate(SETTINGS))}>${t("plan_in_ha")}</button>
           </div>`,
         info: true,
-        close: t("ok"),
       };
     }
 

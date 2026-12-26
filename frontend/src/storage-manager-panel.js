@@ -1725,7 +1725,7 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
       }, () => html`${scan.hogs.length === 0
           ? html`<p class="muted">${t("files_none")}</p>`
           : scan.hogs.map(
-              (h) => html`<div class="list-row">
+              (h) => html`<div class="list-row hog-line">
                 <div>
                   <div>${t(`hog_${h.key}`)} ${h.kept
                     ? html`<span class="tag">${t("hog_kept")}</span>`
