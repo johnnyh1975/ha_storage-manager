@@ -419,10 +419,12 @@ class Rescue:
 
     async def _async_expire(self, _now: Any) -> None:
         self._forget = None
-        # not while its hours are being written
-        if not self._c.lock.locked():
-            await self.async_forget()
-            self._c.notify()
+        if self._c.lock.locked():
+            # not while its hours may be being written: an hour later again
+            self._keep()
+            return
+        await self.async_forget()
+        self._c.notify()
 
     async def async_forget(self) -> None:
         """Throw away what was read from a copy."""

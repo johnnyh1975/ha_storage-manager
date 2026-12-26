@@ -24,6 +24,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
     do_adhoc_statistics,
@@ -984,10 +985,14 @@ async def test_the_reading_is_forgotten(hass: HomeAssistant, copy: Path) -> None
     preview = await coordinator.async_rescue_preview(DAMAGED)
     folder = rescue.work_dir(hass.config.config_dir)
     assert len(list(folder.glob("*.db"))) == 1
+    coordinator.rescue._forget()
     async with coordinator.lock:
         await coordinator.rescue._async_expire(None)
     assert len(list(folder.glob("*.db"))) == 1
-    await coordinator.rescue._async_expire(None)
+    # busy when the hour was over: it goes an hour later
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=rescue.KEEP_SCAN + 1))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert coordinator.rescue_status()["read"] is None
     assert not list(folder.glob("*.db"))
     with pytest.raises(HomeAssistantError, match="rescue_expired"):
         await coordinator.async_rescue(preview["id"])
