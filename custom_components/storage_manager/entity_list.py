@@ -336,7 +336,6 @@ class EntityList:
             "rest_count": len(rest),
             "rest_bytes": sum(r["est_bytes"] for r in rest),
             "inbox": inbox,
-            "usage_unseen": self.usage_unseen(),
             "inbox_saving": sum(a["saving"] for a in inbox),
             "kinds": self._c.advice.kinds,
             "event_types": self._c.events_overview(),
@@ -353,8 +352,20 @@ class EntityList:
         return any(u.unknown for u in self._usage.values())
 
     def usage_unseen(self) -> list[str]:
-        """Apps that may use entities, but whose files or settings cannot be read."""
-        return sorted({name for u in self._usage.values() for name in u.unseen})
+        """Apps that may use entities, but whose files or settings cannot be read.
+
+        Those whose notice was hidden are left out; the detail sheet names them all.
+        """
+        hidden = self._c.store.data.hidden_unseen
+        return sorted({n for u in self._usage.values() for n in u.unseen if n not in hidden})
+
+    async def async_hide_unseen(self, names: list[str]) -> dict[str, Any]:
+        """Hide the notice about these apps; another app shows it again."""
+        data = self._c.store.data
+        data.hidden_unseen = sorted({*data.hidden_unseen, *names})
+        self._c.store.schedule_save()
+        await self._c.async_refresh()
+        return {"hidden": data.hidden_unseen}
 
     async def async_usage(self, entity_ids: set[str]) -> dict[str, usage_mod.EntityUsage]:
         """Usage of entities, cached for USAGE_MAX_AGE seconds."""
