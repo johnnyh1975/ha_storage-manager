@@ -180,7 +180,7 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 |---|---|---|---|---|---|
 | Disk breakdown and "full in" | ✓ with a range | ◐ breakdown and a repair issue when space runs low (Supervisor) | ◐ with 7 days of history | ✓ per file system | – |
 | Add-on sizes | ✓ with stopped add-ons and leftover folders | ◐ by area | ✓ | ◐ listed; sizes can show N/A | – |
-| Backup checks | ✓ with a button per finding; sees backups other tools make, and helps to set up a missing location or schedule (2.1) | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ list | – |
+| Backup checks | ✓ with a button per finding; sees backups other tools make, names apps and folders that could not be saved, shows the age of the copy at each place, and helps to set up a missing location or schedule (2.1) | ◐ a repair issue when an automatic backup fails | ✓ the most detailed | ◐ list | – |
 | Thinning out local backups | ✓ once switched on (off by default): nightly by a daily, weekly and monthly schedule, also manual backups; never the only copy while *Only delete if stored elsewhere* is on (the default) | ◐ automatic backups only: keeps a number of them, or days (since 2025.1; per location in later versions) | ◐ its own backups only | – | – |
 | Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | – | – |
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | – | ✓ |

@@ -591,3 +591,32 @@ async def test_the_problem_sensor_knows_the_tool(hass: HomeAssistant) -> None:
         "sensor.samba_backup", "IDLE", {"last_backup": local, "backups_remote": "2"}
     )
     assert coordinator.problems(10, 10**12, info) == []
+
+
+def test_the_place_a_tool_reports_is_listed_too() -> None:
+    """Its copy stands beside those Home Assistant knows, and is never called outdated."""
+    nas = _backup(24 * 40, agents={"hassio.nas": True})
+    old = _tool(offsite=_ago(days=12))
+    for recurrence, tools in (("never", [_tool()]), ("never", [_tool(), old]), ("daily", [old])):
+        info = _info([_backup(4, agents={"cloud.x": True}), nas], recurrence=recurrence)
+        offsite = _checks({**info, "agent_ids": ["cloud.x"]}, tools)["offsite"]
+        assert offsite["status"] == health.OK, (recurrence, tools)
+        assert "stale" not in offsite["values"]
+        assert [p.get("tool") or p["agent"] for p in offsite["values"]["places"]] == [
+            "cloud.x",
+            "hassio.nas",
+            *["google_drive_backup"] * len(tools),
+        ]
+
+
+def test_a_lost_app_from_before_a_tool_took_over() -> None:
+    """The tool uploads and deletes its copy here: what is listed is old, and says nothing."""
+    for age in (30, 24 * 5, 24 * 40):
+        for failed in ([], ["zigbee"]):
+            old = _backup(age, made_here=True, apps=["mqtt"], failed_apps=failed)
+            tool = _tool()
+            assert "parts" not in _checks(_info([old]), [tool], installed=["mqtt", "zigbee"])
+    # the listed one is the tool's newest: made through Home Assistant, it counts
+    same = _backup(5, made_here=True, apps=["mqtt"], failed_apps=["zigbee"])
+    found = _checks(_info([same]), [_tool()], installed=["mqtt", "zigbee"])
+    assert found["parts"]["status"] == health.WARNING

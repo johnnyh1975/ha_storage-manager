@@ -364,6 +364,7 @@ async def test_backup_info(hass: HomeAssistant) -> None:
     assert info["last_completed"] is None
     assert info["agent_errors"] == ["nas.y"]
     assert info["backups"][0]["agents"] == {"cloud.x": True}
+    assert info["holds"] == [{"date": "2026-11-14T10:00:00+00:00", "apps": [], "folders": []}]
     assert "backup.local" in info["local_ids"]
     assert info["creating"] is False
 
@@ -609,3 +610,241 @@ def test_apps_missing_from_backups_somebody_else_makes() -> None:
     before = {**made[0], **_backup(1), "automatic": False, "apps": [], "routine": False}
     assert found(backups=[before, *made])["apps_included"]["status"] == health.OK
     assert "apps_included" not in found(backups=[]), "nothing to look into"
+
+
+def _made(hours: float, **kwargs: Any) -> dict[str, Any]:
+    """A backup Home Assistant made itself: it knows what failed in it."""
+    return {**_backup(hours), "made_here": True, "apps": ["mqtt", "zigbee"], **kwargs}
+
+
+def _found(
+    backups: list[dict[str, Any]], installed: tuple[str, ...] = ("mqtt", "zigbee"), **kwargs: Any
+) -> dict[str, dict[str, Any]]:
+    holds = [
+        {
+            "date": b["date"],
+            "apps": sorted(set(b.get("apps", [])) - set(b.get("failed_apps", []))),
+            "folders": b.get("folders", []),
+        }
+        for b in backups
+    ]
+    info = _info(**{"backups": backups, "holds": holds, **kwargs})
+    return _by_key(
+        health.backup_checks(
+            info,
+            disk_free=10_000 * MB,
+            attestations={},
+            now=UTC_NOW,
+            installed=list(installed),
+        )
+    )
+
+
+async def test_a_real_backup_that_lost_an_app_and_a_folder(hass: HomeAssistant) -> None:
+    """Home Assistant finishes such a backup without an error; the check says what is missing."""
+    from homeassistant.components.backup import (  # noqa: PLC0415
+        AddonInfo,
+        AgentBackup,
+        Folder,
+    )
+    from homeassistant.components.backup import manager as ha  # noqa: PLC0415
+
+    stored: list[AgentBackup] = []
+
+    class _Writer:
+        """Stands for the Supervisor: one app and the media folder cannot be saved."""
+
+        async def async_create_backup(self, *, extra_metadata: Any, **_: Any) -> Any:
+            backup = AgentBackup(
+                addons=[AddonInfo(name="MQTT", slug="mqtt", version="1")],
+                backup_id="b1",
+                date=(UTC_NOW - timedelta(hours=1)).isoformat(),
+                database_included=True,
+                extra_metadata=extra_metadata,
+                folders=[Folder.SHARE],
+                homeassistant_included=True,
+                homeassistant_version="2026.10.4",
+                name="Automatic backup",
+                protected=True,
+                size=5,
+            )
+
+            async def written() -> Any:
+                zigbee = AddonInfo(name="Zigbee", slug="zigbee", version="2")
+                return ha.WrittenBackup(
+                    addon_errors={
+                        "zigbee": ha.AddonErrorData(addon=zigbee, errors=[("BackupError", "x")])
+                    },
+                    backup=backup,
+                    folder_errors={Folder.MEDIA: [("BackupError", "x")]},
+                    open_stream=AsyncMock(),
+                    release_stream=AsyncMock(),
+                )
+
+            return ha.NewBackup(backup_job_id="j"), hass.async_create_task(written())
+
+    class _Agent:
+        name = "nas"
+
+        async def async_upload_backup(self, *, backup: AgentBackup, **_: Any) -> None:
+            stored.append(backup)
+
+        async def async_list_backups(self, **_: Any) -> list[AgentBackup]:
+            return stored
+
+    manager = ha.BackupManager(hass, _Writer())  # type: ignore[arg-type]
+    manager.last_event = ha.IdleEvent()  # set up, and nothing is running
+    manager.backup_agents = {"test.nas": _Agent()}  # type: ignore[dict-item]
+    await manager.async_create_backup(
+        agent_ids=["test.nas"],
+        include_addons=None,
+        include_all_addons=True,
+        include_database=True,
+        include_folders=[Folder.SHARE, Folder.MEDIA],
+        include_homeassistant=True,
+        name=None,
+        password=None,
+        with_automatic_settings=True,
+    )
+    assert manager.config.data.last_completed_automatic_backup is not None, "a success to it"
+
+    with patch.object(health.backup_mod, "backup_manager", return_value=manager):
+        info = await health.async_backup_info(hass)
+    assert info is not None
+    checks = _by_key(
+        health.backup_checks(
+            info,
+            disk_free=10_000 * MB,
+            attestations={},
+            now=UTC_NOW,
+            installed=["mqtt", "zigbee"],
+        )
+    )
+    assert checks["parts"] == {
+        "key": "parts",
+        "status": health.WARNING,
+        "values": {"date": stored[0].date, "apps": ["zigbee"], "folders": ["media"]},
+    }
+    assert info["holds"] == [{"date": stored[0].date, "apps": ["mqtt"], "folders": ["share"]}]
+    # said once: it was not left out on purpose
+    assert "apps_included" not in checks
+
+
+def test_parts_that_could_not_be_saved() -> None:
+    """Reported until a newer backup holds them, or the app is gone."""
+    lost = _made(10, apps=["mqtt"], failed_apps=["zigbee"], failed_folders=["media"])
+    older = [_made(34), _made(58)]
+    check = _found([lost, *older])["parts"]
+    assert check["status"] == health.WARNING
+    assert check["values"] == {"date": lost["date"], "apps": ["zigbee"], "folders": ["media"]}
+    assert not health.hide([check], "parts", {}), "a gap in the backup cannot be hidden"
+
+    # one by hand, or before a cleanup, that does not hold them settles nothing
+    by_hand = _made(2, automatic=False, apps=[])
+    assert _found([by_hand, lost, *older])["parts"]["values"]["apps"] == ["zigbee"]
+    before = _made(1, automatic=False, routine=False, apps=[])
+    assert _found([before, lost, *older])["parts"]["values"]["apps"] == ["zigbee"]
+    # one that holds the app: only the folder is left, then nothing
+    by_hand["apps"] = ["zigbee"]
+    values = _found([by_hand, lost, *older])["parts"]["values"]
+    assert (values["apps"], values["folders"]) == ([], ["media"])
+    by_hand["folders"] = ["media"]
+    assert _found([by_hand, lost, *older])["parts"]["status"] == health.OK
+    # the next one of the schedule went through: an older failure is over
+    assert _found([_made(1), lost])["parts"]["status"] == health.OK
+    # the app alone, or in a small backup: not in this list, but it is saved
+    single = {"date": _backup(3)["date"], "apps": ["zigbee"], "folders": []}
+    assert _found([lost, *older], holds=[single])["parts"]["values"]["apps"] == []
+    too_old = {**single, "date": _backup(20)["date"], "folders": ["media"]}
+    assert _found([lost, *older], holds=[too_old])["parts"]["values"]["apps"] == ["zigbee"]
+    # by hand one app failed, in the schedule another: both are named
+    other = _made(2, automatic=False, apps=[], failed_apps=["mqtt"])
+    lost_both = {**lost, "apps": []}
+    values = _found([other, lost_both, *older])["parts"]["values"]
+    assert (values["apps"], values["date"]) == (["mqtt", "zigbee"], other["date"])
+    # uninstalled since
+    gone = _made(10, failed_apps=["zigbee"])
+    assert _found([gone], installed=("mqtt",))["parts"]["status"] == health.OK
+    # without the Supervisor there are no apps: no line about them
+    assert "parts" not in _found([_made(10, apps=[])], installed=())
+
+
+def test_parts_of_backups_another_tool_makes() -> None:
+    """Home Assistant does not hear what failed there: neither a warning nor a green tick."""
+    theirs = [{**_backup(5 + 24 * i), "automatic": False, "apps": ["mqtt"]} for i in range(5)]
+    found = _found(theirs, recurrence="never")
+    assert "parts" not in found
+    assert found["apps_included"]["values"]["apps"] == ["zigbee"]
+    # an old failure of the schedule from before that is not today's state
+    lost = _made(24 * 30, apps=["mqtt"], failed_apps=["zigbee"])
+    assert "parts" not in _found([*theirs, lost], recurrence="never")
+    # without a schedule, but made through Home Assistant: failed is not left out
+    ours = [
+        {**b, "made_here": True, "failed_apps": ["zigbee"] if i == 0 else []}
+        for i, b in enumerate(theirs)
+    ]
+    found = _found(ours, recurrence="never", installed=("mqtt", "zigbee", "grafana"))
+    assert found["parts"]["values"]["apps"] == ["zigbee"]
+    assert found["apps_included"]["values"]["apps"] == ["grafana"]
+    assert "apps_included" not in _found(ours, recurrence="never")
+
+
+def _two_places(nas_days: float | None) -> dict[str, Any]:
+    """A fresh copy in the cloud every day, and one on the NAS that long ago."""
+    backups = [_backup(10 + 24 * i, agents={"cloud.x": True}) for i in range(6)]
+    if nas_days is not None:
+        backups.append(_backup(24 * nas_days, agents={"hassio.nas": True}))
+    return {"backups": backups, "agent_ids": ["backup.local", "cloud.x", "hassio.nas"]}
+
+
+def test_an_outdated_copy_at_a_second_place() -> None:
+    """The newest copy is fresh, the one on the NAS three weeks old: that is said."""
+    checks = _found(**_two_places(21))
+    offsite = checks["offsite"]
+    assert offsite["status"] == health.WARNING
+    assert offsite["values"]["days"] == 0
+    assert offsite["values"]["stale"] == ["hassio.nas"]
+    assert [(p["agent"], p["old"]) for p in offsite["values"]["places"]] == [
+        ("cloud.x", False),
+        ("hassio.nas", True),
+    ]
+    fine = _found(**_two_places(8.5))["offsite"]
+    assert fine["status"] == health.OK
+    assert len(fine["values"]["places"]) == 2, "the age of each is shown"
+    # hidden for this place; another one that falls behind is seen
+    hidden: dict[str, str] = {}
+    assert health.hide([offsite], "offsite", hidden)
+    assert not health.mark_hidden([offsite], hidden)
+    assert offsite["hidden"] is True
+    other = {**offsite, "values": {**offsite["values"], "stale": ["cloud.x"]}}
+    del other["hidden"]
+    assert health.mark_hidden([other], hidden)
+    assert "hidden" not in other
+
+
+def test_places_nobody_expects_a_copy_at() -> None:
+    """Shown, but no warning: not used any more, new, not reachable, or no schedule."""
+    setup = _two_places(21)
+    unused = _found(**{**setup, "agent_ids": ["cloud.x"]})["offsite"]
+    assert unused["status"] == health.OK
+    assert unused["values"]["places"][1]["unused"] is True
+    # another tool makes the backups: Home Assistant's settings say nothing
+    off = _found(**setup, recurrence="never")["offsite"]
+    assert off["status"] == health.OK
+    assert not any(p["old"] or p.get("unused") for p in off["values"]["places"])
+    new = _found(**_two_places(None))["offsite"]
+    assert new["status"] == health.OK
+    assert new["values"]["places"][1] == {"agent": "hassio.nas", "date": None, "old": False}
+    away = _found(**_two_places(None), agent_errors=["hassio.nas"])
+    assert away["offsite"]["values"]["places"][1]["unreachable"] is True
+    assert away["agents"]["status"] == health.WARNING
+    # an upload that broke off is no copy there
+    broken = _two_places(21)
+    broken["backups"][0] = _backup(
+        10, agents={"cloud.x": True, "hassio.nas": True}, failed=["hassio.nas"]
+    )
+    assert _found(**broken)["offsite"]["values"]["stale"] == ["hassio.nas"]
+    # one place, or everything old: as before
+    assert "places" not in _found([_backup(5)])["offsite"]["values"]
+    old = _found([_backup(24 * 20)])["offsite"]
+    assert old["status"] == health.WARNING and "stale" not in old["values"]
