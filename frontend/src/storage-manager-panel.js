@@ -17,7 +17,7 @@ import "./components/sm-facets.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
-import { changeCount, connectionLost, notReady } from "./util.js";
+import { changeCount, connectionLost, notReady, pagePath } from "./util.js";
 import { TYPED_FROM, bytes, number, relativeTime, dateTime, setTimeSettings, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
@@ -803,7 +803,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
   }
 
   _navigate(path) {
-    history.pushState(null, "", path);
+    history.pushState(null, "", pagePath(path, this.hass?.config?.version));
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
