@@ -1,0 +1,54 @@
+# Upgrading and going back
+
+See the [changelog](../CHANGELOG.md) for every change.
+
+## From 2.0 to 2.1
+
+There is nothing to set up again, and Home Assistant 2025.12 is enough (2.0 needed 2026.10). Keeping entities longer and the small backups do nothing until you choose them.
+
+- **Rotate local backups** in the options is now called **Thin out local copies**. It can also be switched on and changed on the **Backups** page.
+- `binary_sensor.storage_manager_problem` can also name `small_backups` in its attribute `problems`.
+- Entities that a program outside Home Assistant uses (AppDaemon, Node-RED and others) are now protected. A rule for a device or an integration can therefore delete less than before, and rules wait while the files of such a program are temporarily not readable. A shorter time you already set for such an entity stays, but is flagged.
+- The `cleanup` action no longer deletes imported statistics it recognizes.
+- With an age limit for long-term statistics, statistics with much older rows wait for your yes, with a repair issue, instead of being deleted at night.
+
+### Going back to 2.0
+
+Going back needs Home Assistant 2026.10 or newer. When you keep entities longer, first set the retention under **Rules > Recorder settings** to your longest time and restart. Otherwise Home Assistant deletes their older history. The details, also for small backups, are under [Keeping single entities longer](how-it-works.md#keeping-single-entities-longer).
+
+## From 1.x to 2.0
+
+2.0 orders the same functions by the question you have, in five pages instead of tabs by data type. Nothing is lost; your rules, dismissed recommendations, undo files and history stay.
+
+| In 1.x | In 2.0 |
+|---|---|
+| Overview: disk, forecast, savings | **Overview**, as before, with the disk as one bar and the forecast as a chart |
+| Database: recommendations | **Rules > Recommendations** |
+| Database: dead entities, switched off, statistics nobody needs, events | **Cleanup > Look at each part** |
+| Database: health, entity list, detail sheet, effect chart | **Database**, below the new map |
+| Files: caches, logs, repack | **Cleanup** (**From the disk**, **Make the database file smaller**) |
+| Files: apps, folder explorer | **Overview** |
+| Settings: recorder settings, kinds of sensor, include assistant, statistics by age | **Rules**, folded below the exceptions |
+| Backups: checks and list | **Backups**, with a verdict, the thinning and a timeline |
+| Overview: history with Undo | **Activity**, from the last action in the status line on every page (and **All activity** in the overview) |
+
+### Nightly thinning of backups
+
+The backup rotation in the options now also thins out local copies every night (at 04:37), not only in a cleanup. It counts every local backup, also the ones you made by hand, and deletes those outside the daily, weekly, and monthly schedule. With **Only delete if stored elsewhere** on, it deletes only those also kept off this device.
+
+- **If the rotation was already on in 1.x**, the nightly thinning waits: a repair issue says how many copies it would delete and asks for your yes. Switching the rotation off and on again counts too. Until then it thins out only in a cleanup, as in 1.x. Look at the timeline on **Backups** first.
+- **New installations** have the rotation off until you switch it on.
+
+### Automations that use actions or buttons
+
+- `storage_manager.cleanup`, `storage_manager.set_retention` and the cleanup and repack buttons now fail with an error when a safety step stops them (full disk, damaged database, no backup), instead of finishing quietly without deleting. An automation that should carry on regardless needs `continue_on_error: true`.
+- `cleanup` with `targets: [backups]` deletes no backup while the backup rotation is off in the options.
+- `storage_manager.run_nightly` now also applies the retention rules per event type and, once you agreed to it, thins out backups.
+
+### Going back to 1.9.1
+
+Going back is possible in HACS, and nothing is deleted by it. But 1.9.1 does not know the rules per device, integration, and event type, the **Don't record** rules, or the renames:
+
+- Once 1.9.1 has saved its settings, they are gone.
+- Entities that only a **Don't record** rule kept out are recorded again after the next restart.
+- Coming forward again after the options were saved in 1.9.1, the nightly thinning of backups waits for your yes once more.
