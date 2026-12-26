@@ -159,6 +159,11 @@ def _matches(config_dir: Path, hog: HogDefinition) -> list[Path]:
     return found
 
 
+def matches(config_dir: str, key: str) -> list[Path]:
+    """What a catalogued category holds now (blocking)."""
+    return _matches(Path(config_dir), HOGS_BY_KEY[key])
+
+
 def scan(config_dir: str) -> dict[str, Any]:
     """Scan the config dir (blocking)."""
     base = Path(config_dir)

@@ -101,12 +101,17 @@ class Spec:
     # by removing state_class): Undo adds the old rows to them, it does not
     # take them for a statistic someone else created anew
     compiled_again: list[str] = field(default_factory=list)
+    # hours a rescue adds (rescue.py): nothing is deleted, so no rows are
+    # saved; the header lists what each statistic was to get
+    rescued: list[dict[str, Any]] = field(default_factory=list)
 
     def empty(self) -> bool:
         return not (self.states or self.statistics or self.event_types or self.old_statistics)
 
     def as_dict(self) -> dict[str, Any]:
+        rescued = {"rescued": self.rescued} if self.rescued else {}
         return {
+            **rescued,
             "entities": sorted(self.states),
             "statistics": sorted(self.statistics),
             "event_types": sorted(self.event_types),
