@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 516" width="600" height="516" role="img" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-size="15">
+<title>Beyond the database: which tool does what</title>
+<rect width="600" height="516" rx="8" fill="#ffffff"/>
+<text transform="translate(261.5 172) rotate(-64)" font-weight="600" fill="#1f2328">Storage Manager</text>
+<text transform="translate(314.5 172) rotate(-64)" font-weight="400" fill="#1f2328">Home Assistant</text>
+<text transform="translate(367.5 172) rotate(-64)" font-weight="400" fill="#1f2328">HA Housekeeper</text>
+<text transform="translate(420.5 172) rotate(-64)" font-weight="400" fill="#1f2328">Database Doctor</text>
+<text transform="translate(473.5 172) rotate(-64)" font-weight="400" fill="#1f2328">Storage Monitor</text>
+<text transform="translate(526.5 172) rotate(-64)" font-weight="400" fill="#1f2328">Disk Usage Explorer</text>
+<path d="M16 182H584" stroke="#d1d9e0"/>
+<text x="16" y="201.0" fill="#1f2328">Disk breakdown and &quot;full in&quot;</text>
+<circle cx="256.5" cy="196.0" r="8" fill="#0969da"/>
+<circle cx="309.5" cy="196.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M309.5 189.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="362.5" cy="196.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M362.5 189.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="415.5" cy="196.0" r="8" fill="#0969da"/>
+<circle cx="468.5" cy="196.0" r="8" fill="#0969da"/>
+<path d="M517.5 196.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M16 210H584" stroke="#d1d9e0"/>
+<text x="16" y="229.0" fill="#1f2328">App sizes</text>
+<circle cx="256.5" cy="224.0" r="8" fill="#0969da"/>
+<circle cx="309.5" cy="224.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M309.5 217.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="362.5" cy="224.0" r="8" fill="#0969da"/>
+<circle cx="415.5" cy="224.0" r="8" fill="#0969da"/>
+<circle cx="468.5" cy="224.0" r="8" fill="#0969da"/>
+<path d="M517.5 224.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M16 238H584" stroke="#d1d9e0"/>
+<text x="16" y="257.0" fill="#1f2328">Backup checks</text>
+<circle cx="256.5" cy="252.0" r="8" fill="#0969da"/>
+<circle cx="309.5" cy="252.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M309.5 245.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="362.5" cy="252.0" r="8" fill="#0969da"/>
+<circle cx="415.5" cy="252.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M415.5 245.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="468.5" cy="252.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M468.5 245.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<path d="M517.5 252.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M16 266H584" stroke="#d1d9e0"/>
+<text x="16" y="285.0" fill="#1f2328">Thinning out local backups</text>
+<circle cx="256.5" cy="280.0" r="8" fill="#0969da"/>
+<circle cx="309.5" cy="280.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M309.5 273.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="362.5" cy="280.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M362.5 273.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="415.5" cy="280.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M415.5 273.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<path d="M464.5 280.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M517.5 280.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M16 294H584" stroke="#d1d9e0"/>
+<text x="16" y="313.0" fill="#1f2328">Caches, logs, Docker images</text>
+<circle cx="256.5" cy="308.0" r="8" fill="#0969da"/>
+<path d="M305.5 308.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M358.5 308.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="415.5" cy="308.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M415.5 301.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<path d="M464.5 308.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M517.5 308.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M16 322H584" stroke="#d1d9e0"/>
+<text x="16" y="341.0" fill="#1f2328">Folder sizes</text>
+<circle cx="256.5" cy="336.0" r="8" fill="#0969da"/>
+<path d="M305.5 336.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="362.5" cy="336.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M362.5 329.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="415.5" cy="336.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M415.5 329.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<path d="M464.5 336.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="521.5" cy="336.0" r="8" fill="#0969da"/>
+<path d="M16 350H584" stroke="#d1d9e0"/>
+<text x="16" y="369.0" fill="#1f2328">Emergency path, full disk</text>
+<circle cx="256.5" cy="364.0" r="8" fill="#0969da"/>
+<path d="M305.5 364.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M358.5 364.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M411.5 364.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M464.5 364.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M517.5 364.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M16 378H584" stroke="#d1d9e0"/>
+<text x="16" y="397.0" fill="#1f2328">Dashboard card</text>
+<circle cx="256.5" cy="392.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M256.5 385.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<path d="M305.5 392.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="362.5" cy="392.0" r="8" fill="#0969da"/>
+<path d="M411.5 392.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="468.5" cy="392.0" r="8" fill="#0969da"/>
+<circle cx="521.5" cy="392.0" r="8" fill="#0969da"/>
+<path d="M16 406H584" stroke="#d1d9e0"/>
+<text x="16" y="425.0" fill="#1f2328">Notifications to phones</text>
+<circle cx="256.5" cy="420.0" r="8" fill="#0969da"/>
+<circle cx="309.5" cy="420.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M309.5 413.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="362.5" cy="420.0" r="8" fill="#0969da"/>
+<circle cx="415.5" cy="420.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M415.5 413.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="468.5" cy="420.0" r="8" fill="#0969da"/>
+<path d="M517.5 420.0h8" stroke="#59636e" stroke-width="2"/>
+<path d="M16 434H584" stroke="#d1d9e0"/>
+<text x="16" y="453.0" fill="#1f2328">View for non-administrators</text>
+<circle cx="256.5" cy="448.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M256.5 441.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<path d="M305.5 448.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="362.5" cy="448.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M362.5 441.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<path d="M411.5 448.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="468.5" cy="448.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M468.5 441.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<path d="M517.5 448.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="24" cy="492" r="8" fill="#0969da"/>
+<text x="38" y="497" fill="#59636e">yes</text>
+<circle cx="86" cy="492" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M86 485a7 7 0 0 0 0 14z" fill="#0969da"/>
+<text x="100" y="497" fill="#59636e">partly</text>
+<path d="M164 492h8" stroke="#59636e" stroke-width="2"/>
+<text x="182" y="497" fill="#59636e">not found</text>
+</svg>
