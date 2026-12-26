@@ -3667,10 +3667,10 @@ export function translator(hass) {
   };
 }
 
-/** The text that names the way to Home Assistant's tools: renamed in 2026.7, in the sidebar until 2026.1. */
+/** The text that names the way to Home Assistant's tools: renamed in 2026.8, in the sidebar until 2026.1. */
 function navTools(version) {
   if (before(version, 2026, 2)) return "nav_tools_sidebar";
-  return before(version, 2026, 7) ? "nav_tools_dev" : "nav_tools";
+  return before(version, 2026, 8) ? "nav_tools_dev" : "nav_tools";
 }
 
 export function locale(hass) {
