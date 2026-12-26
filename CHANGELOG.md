@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Programs outside Home Assistant count as use.** Storage Manager now sees which entities AppDaemon, Node-RED, NetDaemon and pyscript name when their files are in the configuration folder or in `/share`, and which ones the settings of installed apps name. History such a program reads is protected from rules and recommendations, and a shorter retention already set for it is flagged. The detail sheet says which program it is. Apps whose files Home Assistant cannot open (on Home Assistant OS usually the Node-RED app) are named under *Recommendations* and *Cleanup*, so you can check there first.
+- For automations over the WebSocket: the overview has `usage_unseen`, the names of those apps.
+
 ## 2.1.0b1 – 2026-12-26 (public beta)
 
 ### New

@@ -90,6 +90,14 @@ if (params.get("disabled")) {
     inactive: [{ type: "automation", id: "automation.basement_too_humid" }, { type: "helper", domain: "statistics", title: "Mean lux" }],
   };
 }
+// programs outside Home Assistant use the entity, and one cannot be looked into
+if (params.get("outside")) {
+  fixtures.entity_detail.usage = {
+    ...(fixtures.entity_detail.usage || {}),
+    outside: [{ app: "AppDaemon", where: "appdaemon/apps/h.py", reads: "history" }, { app: "Solar", where: "", reads: "settings" }],
+    unseen: ["Node-RED"],
+  };
+}
 // a nearly full disk: the overview offers the emergency path
 if (params.get("emergency")) {
   fixtures.overview.data.emergency = true;

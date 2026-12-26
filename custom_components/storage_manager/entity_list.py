@@ -34,6 +34,7 @@ from .const import (
     USAGE_MAX_AGE,
 )
 from .group_rules import protects
+from .outside_usage import VALUE
 from .targets import changes_database
 
 if TYPE_CHECKING:
@@ -195,6 +196,7 @@ class EntityList:
             switch += [{"type": "dashboard", **d} for d in usage.dashboards]
             switch += [{"type": "statistics_card", "dashboard": d} for d in usage.statistics_cards]
             switch += [{"type": "helper", **h} for h in usage.history_readers]
+            switch += [{"type": "outside", **o} for o in usage.outside if o["reads"] != VALUE]
             if usage.energy:
                 switch.append({"type": "energy"})
         taken = [e for e in result["entity_ids"] if self._c.hass.states.get(e) is not None]
@@ -334,6 +336,7 @@ class EntityList:
             "rest_count": len(rest),
             "rest_bytes": sum(r["est_bytes"] for r in rest),
             "inbox": inbox,
+            "usage_unseen": self.usage_unseen(),
             "inbox_saving": sum(a["saving"] for a in inbox),
             "kinds": self._c.advice.kinds,
             "event_types": self._c.events_overview(),
@@ -348,6 +351,10 @@ class EntityList:
     def usage_unknown(self) -> bool:
         """The last read of the use could not tell everything (a dashboard unreadable, the lock)."""
         return any(u.unknown for u in self._usage.values())
+
+    def usage_unseen(self) -> list[str]:
+        """Apps that may use entities, but whose files or settings cannot be read."""
+        return sorted({name for u in self._usage.values() for name in u.unseen})
 
     async def async_usage(self, entity_ids: set[str]) -> dict[str, usage_mod.EntityUsage]:
         """Usage of entities, cached for USAGE_MAX_AGE seconds."""

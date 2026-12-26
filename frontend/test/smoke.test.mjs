@@ -3995,6 +3995,45 @@ describe("2.0: use that cannot be read", () => {
   });
 });
 
+describe("2.1: programs outside Home Assistant", () => {
+  test("Cleanup and the recommendations name apps nobody can look into, and only then", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    const banner = panel.locator(".banner", { hasText: "cannot see which entities these apps use: Node-RED" });
+    try {
+      await tab(page, panel, "cleanup");
+      assert.equal(await banner.count(), 0);
+      await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        p._overview = { ...p._overview, data: { ...p._overview.data, usage_unseen: ["Node-RED"] } };
+        p._entities = { ...p._entities, usage_unseen: ["Node-RED"] };
+        await p.updateComplete;
+      });
+      assert.equal(await banner.count(), 1);
+      await tab(page, panel, "rules");
+      assert.equal(await banner.count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+  test("the detail sheet says which program reads the history", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&outside=1");
+    try {
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
+      const sheet = panel.locator("ul.usage");
+      await sheet.waitFor();
+      const text = await sheet.innerText();
+      assert.match(text, /AppDaemon \(appdaemon\/apps\/h\.py\) reads its history/);
+      assert.match(text, /Solar names it in its settings/);
+      assert.match(text, /Cannot be looked into: Node-RED/);
+      assert.doesNotMatch(text, /No usage found/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("2.0: a cut Undo in the activity", () => {
   test("names how many settings the start put back", async () => {
     const { page, panel, errors, close } = await open("de", "desktop");

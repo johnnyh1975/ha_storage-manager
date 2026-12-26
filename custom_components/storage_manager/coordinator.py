@@ -478,6 +478,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "problems_unknown": [] if backup_info is not None else ["backups"],
             # where entities are used cannot all be read now: lists offer less (panel note)
             "usage_unknown": self.entity_list.usage_unknown(),
+            # apps that may read history, but cannot be looked into (panel note)
+            "usage_unseen": self.entity_list.usage_unseen(),
             "system_log": self.system_log_events(),
             "freed_total": self.store.data.freed_total,
             "busy": self.busy,

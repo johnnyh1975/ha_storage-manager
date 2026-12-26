@@ -52,7 +52,8 @@
     "system_log",
     "unused_statistics",
     "updated_at",
-    "usage_unknown"
+    "usage_unknown",
+    "usage_unseen"
   ],
   "overview": [
     "data",

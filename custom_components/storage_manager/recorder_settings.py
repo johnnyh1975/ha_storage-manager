@@ -278,6 +278,7 @@ class RecorderSettings:
                 ("statistics", bool(used.statistics_cards)),
                 ("history", used.min_days > 0),
                 ("helper", bool(used.history_readers)),
+                ("outside", used.outside_statistics),
                 ("custom_card", bool(used.custom_cards)),
             )
             if applies

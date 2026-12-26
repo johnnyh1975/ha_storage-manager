@@ -11,7 +11,7 @@
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
 import { bytes, number, percent, relativeTime, dateTime, hourClock } from "../format.js";
-import { rate, inactiveName } from "../util.js";
+import { rate, inactiveName, outsideText } from "../util.js";
 import { LONG_DAYS, TIER_DAYS } from "../database-section.js";
 import { LightElement } from "./light-element.js";
 
@@ -144,6 +144,7 @@ export class SmDetailSheet extends LightElement {
         ${(usage.yaml || []).length
           ? html`<li>${t("detail_yaml")}: ${usage.yaml.map((y) => `${y.file}:${y.line}`).join(", ")}</li>`
           : nothing}
+        ${(usage.outside || []).map((o) => html`<li>${outsideText(t, o)}</li>`)}
         ${this.host._otherCards(usage).length
           ? html`<li>${t("detail_dashboard_cards", { titles: this.host._otherCards(usage).join(", ") })}</li>`
           : nothing}
@@ -154,8 +155,11 @@ export class SmDetailSheet extends LightElement {
           ? html`<li class="muted">${t("detail_inactive", { names: usage.inactive.map((i) => this._inactiveName(i)).join(", ") })}</li>`
           : nothing}
         ${!autoNames.length && !scriptNames.length && !(usage.helpers || []).length && !(usage.dashboards || []).length && !usage.energy
-          && !(usage.statistics_cards || []).length && !(usage.yaml || []).length && !(usage.dashboard_cards || []).length
+          && !(usage.statistics_cards || []).length && !(usage.yaml || []).length && !(usage.dashboard_cards || []).length && !(usage.outside || []).length
           ? html`<li class="muted">${t("detail_unused")}</li>`
+          : nothing}
+        ${(usage.unseen || []).length
+          ? html`<li class="muted">${t("detail_unseen", { names: usage.unseen.join(", ") })}</li>`
           : nothing}
       </ul>
       <p class="muted small">${t("detail_usage_limits")}</p>
