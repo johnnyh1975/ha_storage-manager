@@ -851,7 +851,7 @@ export const es = {
   detail_dashboard: "Panel «{title}»: {card}, {days} días",
   detail_dashboard_one: "Panel «{title}»: {card}, 1 día",
   detail_unused: "No se encontró ningún uso.",
-  detail_unseen: "No se puede mirar dentro de: {names}. Comprueba allí si se necesita el historial.",
+  detail_unseen: "No se puede mirar dentro de: {names}. Compruebe allí si se necesita el historial.",
   detail_outside_value: "{app} usa su valor actual",
   detail_outside_settings: "{app} la nombra en sus ajustes y quizá lea su historial",
   detail_outside_statistics: "{app} lee sus estadísticas",
