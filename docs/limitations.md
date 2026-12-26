@@ -1,0 +1,61 @@
+# Supported systems and known limitations
+
+What works on which installation and database, and what Storage Manager cannot do.
+
+## Installations and databases
+
+- **Home Assistant OS and Supervised**: everything.
+- **Container and Core**: everything except the disk breakdown by area, app sizes, and the Docker cleanup, which need the Supervisor. Apps and folders in backups need it as well.
+
+The whole test suite runs in CI on SQLite, MariaDB 10.11 and 11.4, MySQL 8.4 and PostgreSQL 14, 16 and 17.
+
+| Function | SQLite | MariaDB, MySQL, PostgreSQL |
+| --- | --- | --- |
+| Analysis per entity, map, heatmap | tested | tested; MariaDB and MySQL report table sizes as estimates |
+| Retention (entity, device, integration, event type) | tested | tested |
+| Deleting statistics, events, dead entities; moving statistics; undo | tested | tested |
+| Statistics check | tested | tested |
+| Integrity check | tested | not available |
+| Making the file smaller with little space | tested | not available; Home Assistant's own repack |
+| Free-space check before deleting | this disk | on another machine: only what is written here (backup, undo file); the MariaDB app or a database on localhost counts as this disk, and the safety backup includes the app |
+
+A large database is covered by [load tests](load-tests.md) with ten million state rows (SQLite).
+
+## Retention and history
+
+- **Last hour only** still writes the data and removes it hourly. Use **Don't record** to avoid the writes.
+- **When is data written?** and _who wrote when_ count only the rows still in the database. Hours older than the recorder's retention are shown as gone, and entities with a shorter retention have fewer rows there.
+- **Dead entities** are only those that are `unavailable`. Entities that stay `unknown` are not listed, because many are `unknown` on purpose.
+- **Entities disabled as dead** show as _disabled by the user_: Home Assistant has no separate marker for an integration doing it.
+- **Undo** gives rows new ids, so the link from a state to the state before it (`old_state_id`) is not restored. Home Assistant does not need it for history or statistics.
+- **Home Assistant's own options per entity** (`recorder/entity_options`) are read-only so far. Storage Manager will switch to them once they can be written.
+
+## Databases and sizes
+
+- **Sizes can be estimates.** Some SQLite builds (for example on Home Assistant OS) have no `dbstat`: sizes are then scaled to the bytes in use in the file, and the split between tables stays an estimate. Home Assistant's own report has no sizes then either. MariaDB and MySQL report table sizes only as estimates.
+- **Only for SQLite**: the integrity check and the choice of repack. MariaDB, MySQL, and PostgreSQL use Home Assistant's own repack.
+- **Database servers**: Storage Manager cannot see their free space, and Home Assistant's backups do not contain them. Back them up yourself.
+- **The folder explorer** reads up to 200,000 entries per scan and shows the logical size of files, not the space on disk.
+
+## Long-term statistics
+
+- **Moving a statistic to a successor** needs the same unit and kind, no hour that is in both, and a day since it was last written. For anything else use **Settings > Tools > Statistics**.
+- **A damaged database gives back only hourly statistics**, of sensors that have a statistic today with the same unit and kind (renamed ones are followed).
+  - The history of single changes, 5-minute values, events, and statistics an integration writes itself stay in the copy.
+  - The last minutes before the damage can be missing, because the write-ahead file put aside with the copy is not read.
+  - Only the copies Home Assistant puts aside itself (SQLite) can be read, not backups or other old database files.
+- **Much older statistics wait for your yes.** The nightly run deletes only statistics that passed the age limit in the last weeks. One with much older rows (imported, taken over from a predecessor, or no longer in the Energy dashboard) gets a repair issue instead.
+- **Deleting long-term statistics by age** removes the older periods from statistics cards and the Energy dashboard for good. Undo covers only the first run, not what the nightly run deletes afterwards.
+- **Imported statistics** (such as the old years of a meter) stay out of the cleanup when Storage Manager recognizes them. It misses single imported hours, some imports made before Home Assistant 2025.1, and imported values that replaced existing hours, when they carry no name. See [Imported statistics](how-it-works.md#imported-statistics).
+
+## Backup limits
+
+- **The emergency kit and the restore test** can't be detected; you confirm them yourself in the panel.
+- **The backup made before a deletion** goes to the locations of your automatic backups. Storage Manager thins out only the copies on this device; those at other locations stay until you delete them.
+
+## Usage detection
+
+- **Not seen**: templates and programs that build entity ids, and anything that reads from another machine or straight from the database (Grafana, scripts elsewhere). Check those before shortening a history they read.
+- **Node-RED and AppDaemon on Home Assistant OS** are usually not readable, because Home Assistant cannot open their app folders. The panel names these apps instead. See [Programs outside Home Assistant](how-it-works.md#programs-outside-home-assistant) for how to make them readable.
+- **Other custom cards** (and custom features on a tile) keep their entities out of a **Don't record** rule, but not out of a shorter retention. Check them first.
+- **Dashboards made by a strategy**, and cards inside auto-entities or decluttering cards, are not read. [History cards](how-it-works.md#history-cards) lists what is recognized and what is not.

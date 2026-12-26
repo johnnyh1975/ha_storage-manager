@@ -1,5 +1,9 @@
 # Contributing
 
+[![Validate](https://github.com/johnnyh1975/ha_storage-manager/actions/workflows/validate.yml/badge.svg)](https://github.com/johnnyh1975/ha_storage-manager/actions/workflows/validate.yml)
+[![Hassfest](https://github.com/johnnyh1975/ha_storage-manager/actions/workflows/hassfest.yml/badge.svg)](https://github.com/johnnyh1975/ha_storage-manager/actions/workflows/hassfest.yml)
+[![HACS validation](https://github.com/johnnyh1975/ha_storage-manager/actions/workflows/hacs.yml/badge.svg)](https://github.com/johnnyh1975/ha_storage-manager/actions/workflows/hacs.yml)
+
 Rules for contributions are in [AGENTS.md](AGENTS.md). Please report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 ## Set up and test
@@ -25,9 +29,11 @@ The panel lives in `frontend/src` (Lit, bundled with esbuild): `storage-manager-
 
 ## Documentation
 
-The README starts for people who see Storage Manager for the first time: why, the five pages of the panel (one question each, the picture before the text), and what keeps their data safe. New functions get a line under the page they belong to.
+The README is a start page and stays short, about 700 words: the five pages of the panel with one question and one picture each, what keeps the data safe, installation, first steps, and a table that leads to the pages under `docs/`. A new function gets a line there only when it changes one of these; its details go into the page for its topic.
 
-From there on it is a reference in the [structure of a Home Assistant integration page](https://developers.home-assistant.io/docs/documenting/integration-docs-examples) and the [style guide](https://developers.home-assistant.io/docs/documenting/general-style-guide): prerequisites, configuration, functionality, actions, examples, data updates, known limitations, troubleshooting, and removal. Details that would make it long go into a page under `docs/`. The README uses absolute links only, because the Marketplace and HACS show it outside GitHub.
+The pages under `docs/` follow the [structure of a Home Assistant integration page](https://developers.home-assistant.io/docs/documenting/integration-docs-examples) and the [style guide](https://developers.home-assistant.io/docs/documenting/general-style-guide), one topic per page: options, entities, actions, examples, known limitations, troubleshooting, and removing. Write short lists, steps, or tables instead of long paragraphs.
+
+The README uses absolute links only, because the Marketplace and HACS show it outside GitHub.
 
 ## Releases
 

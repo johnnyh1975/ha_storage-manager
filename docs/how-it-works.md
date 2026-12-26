@@ -1,6 +1,6 @@
 # How it works
 
-This page explains what Storage Manager does behind the panel. For installation, options, and actions, see the [README](../README.md).
+This page explains what Storage Manager does behind the panel. For what each page does, see [The panel, page by page](panel.md).
 
 ## Data updates
 
@@ -11,6 +11,7 @@ This page explains what Storage Manager does behind the panel. For installation,
 | App sizes | every 10 minutes |
 | File scan | every 6 hours |
 | Database analysis | nightly and on demand |
+| Nightly maintenance | at 04:37, right after Home Assistant's own nightly purge |
 
 **The database analysis** runs in the recorder's own database executor, in steps with progress and **Stop**, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`).
 

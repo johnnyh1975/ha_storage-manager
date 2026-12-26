@@ -141,6 +141,10 @@ Every night this keeps 7 daily, 4 weekly, and 6 monthly local copies (adjustable
 
 ![Backups on a timeline: daily, weekly and monthly copies that stay, those that go, filled when also kept off this device (example data)](images/timeline.png)
 
+## Languages
+
+The panel speaks English, German, Spanish, French, Italian, Dutch, Polish, and Portuguese, and so do the options, repair issues, and actions. The panel follows the language set in your Home Assistant profile; a language it does not have falls back to English. Portuguese is European Portuguese: with Brazilian Portuguese set, the panel uses it and the integration's own texts (options, repairs) stay in English.
+
 ## Light and dark
 
 Light and dark follow your Home Assistant theme:

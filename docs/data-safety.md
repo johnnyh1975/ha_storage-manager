@@ -53,7 +53,7 @@ A shorter retention is then offered locked, and statistics the Energy dashboard 
 - a dashboard that cannot be read,
 - a sudden fall in how many entities are used at all, by more than 30 %, for example while a dashboard is not loaded yet after a start. This ends when they are back, or when the fall is still there a day later. The rules then shorten at the earliest a day after that, with the next run.
 
-The [`set_retention` action](../README.md#action-set-retention) does not apply this protection.
+The [`set_retention` action](actions.md#set-retention) does not apply this protection.
 
 ### A damaged database
 

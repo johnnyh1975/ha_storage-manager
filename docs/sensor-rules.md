@@ -22,7 +22,7 @@ The kinds of sensor below feed the first: they produce recommendations per entit
 
 Usage protection is not the same on every level:
 
-- Recommendations and the automatic setup never go below what a dashboard, an automation, a history helper (statistics, history stats, filter), the Energy dashboard or a program outside Home Assistant (AppDaemon, Node-RED, NetDaemon, pyscript, or an installed app whose settings name the entity) needs. Which programs are read, and which are only named, is under [How it works](how-it-works.md#programs-outside-home-assistant) and [Known limitations](../README.md#usage-detection).
+- Recommendations and the automatic setup never go below what a dashboard, an automation, a history helper (statistics, history stats, filter), the Energy dashboard or a program outside Home Assistant (AppDaemon, Node-RED, NetDaemon, pyscript, or an installed app whose settings name the entity) needs. Which programs are read, and which are only named, is under [How it works](how-it-works.md#programs-outside-home-assistant) and [Known limitations](how-it-works.md#usage-detection).
 - An entity's own retention: in the panel a tier shorter than what a dashboard shows or a program outside Home Assistant reads is offered locked; one set before is flagged. The action `storage_manager.set_retention` does what you tell it.
 - A device or integration rule leaves an entity that something reads for longer at the standard, and also every entity whose use cannot be read. The panel names them.
 - Longer than the standard is possible for single entities (30 or 90 days, 1 or 2 years), in the same list; it counts as the entity's own retention.
