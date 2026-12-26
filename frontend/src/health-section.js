@@ -28,6 +28,13 @@ const BACKUP_TOOLS = {
 };
 // a warning a person may have good reasons for (health.HIDEABLE)
 const HIDEABLE = new Set(["schedule", "offsite", "encryption", "database_included", "apps_included", "restore_test", "cleaners"]);
+// the Supervisor's folders, by the names of the backup plan
+const PART_FOLDERS = {
+  media: "plan_folder_media",
+  share: "plan_folder_share",
+  ssl: "plan_folder_ssl",
+  "addons/local": "plan_folder_local_addons",
+};
 const BACKUP_PLACES = {
   schedule: ["backup_set_schedule", "/config/backup/settings"],
   database_included: ["backup_open_settings", "/config/backup/settings"],
@@ -203,14 +210,18 @@ export const HealthSection = (Base) =>
         if (typeof v[key] === "number") v[key] = bytes(v[key], this.lang);
       }
       if (v.at) v.at = dateTime(v.at, this.lang);
+      if (check.key === "parts") v.parts = this._partNames(v);
       if (check.key === "apps_included" && Array.isArray(v.apps)) v.apps = this._appNames(v.apps);
+      if (Array.isArray(v.stale)) v.stale = v.stale.map((a) => this._copyPlaceName(a)).join(", ");
       if (v.date) v.date = dateTime(v.date, this.lang);
       if (Array.isArray(v.agents)) v.agents = v.agents.map((a) => this._agentName(a)).join(", ");
       if (typeof v.share === "number") v.share = `${Math.round(v.share * 100)} %`;
       if (typeof v.count === "number") v.count = number(v.count, this.lang);
       for (const [key, value] of Object.entries(v)) if (value === null || value === undefined) v[key] = t("value_unavailable");
       // who made the backup when it was not Home Assistant's own schedule
-      const by = v.failed ? "_failed" : v.tool ? "_tool" : v.regular ? "_regular" : v.unscheduled ? "_unscheduled"
+      const by = v.failed ? "_failed"
+        // fresh at one place, outdated at another
+        : v.stale ? "_stale" : v.tool ? "_tool" : v.regular ? "_regular" : v.unscheduled ? "_unscheduled"
         : v.partial ? "_partial"
         : check.key === "apps_included" && v.newest ? "_newest"
         // the database runs elsewhere (in no backup here), or as an app
@@ -233,6 +244,7 @@ export const HealthSection = (Base) =>
           ${/* the statistics list can be long: its action stays at the top, by its summary */ ""}
           ${check.key === "statistics" && extra !== nothing ? html`<div class="check-act">${extra}</div>` : nothing}
           ${check.key === "statistics" ? this._statisticsDetail(check.values || {}) : nothing}
+          ${check.key === "offsite" ? this._placesDetail(check.values?.places) : nothing}
           ${check.key === "writers" && Array.isArray(check.values?.writers)
             ? html`<ul class="group-members writers">${check.values.writers.map(
                 (w) => html`<li><span>${this._rowById?.(w.entity_id)?.name || w.entity_id}
@@ -246,6 +258,32 @@ export const HealthSection = (Base) =>
         </div>
         ${check.key === "statistics" ? nothing : extra}
       </div>`;
+    }
+
+    /** The apps and folders a backup lost, by name. */
+    _partNames({ apps, folders }) {
+      const names = apps?.length ? [this._appNames(apps)] : [];
+      return [...names, ...(folders || []).map((f) => (PART_FOLDERS[f] ? this.t(PART_FOLDERS[f]) : `/${f}`))].join(", ");
+    }
+
+    /** A backup location with its own name: two of one kind can be told apart. */
+    _copyPlaceName(id) {
+      const agent = this._backupSetup?.agents?.find((a) => a.id === id);
+      return this._setupAgentName(agent || { id });
+    }
+
+    /** With copies at more than one place: how old the newest is at each. */
+    _placesDetail(places) {
+      if (!Array.isArray(places) || !places.length) return nothing;
+      const t = this.t;
+      return html`<ul class="group-members copy-places">${places.map((p) => html`<li class=${p.old ? "old" : ""}>${[
+        t("place_copy", {
+          place: p.tool ? this._toolName(p.tool) : this._copyPlaceName(p.agent),
+          when: p.date ? dateTime(p.date, this.lang) : t(p.unreachable ? "place_unreachable" : "place_no_copy"),
+        }),
+        p.old ? t("place_old") : null,
+        p.unused ? t("place_unused") : null,
+      ].filter(Boolean).join(" · ")}</li>`)}</ul>`;
     }
 
     /** What the statistics check found, in plain words: per statistic, hours missing, hours twice. */
@@ -487,6 +525,12 @@ export const HealthSection = (Base) =>
       }
     }
 
+    _errorButton(check, path) {
+      const t = this.t;
+      return html`<button class="btn" aria-label=${t("action_for", { action: t("check_see_error"), what: t(`check_${check.key}`) })}
+        @click=${() => this._navigate(path)}>${t("check_see_error")}</button>`;
+    }
+
     _checkAction(check) {
       const t = this.t;
       if (check.key === "integrity")
@@ -519,8 +563,14 @@ export const HealthSection = (Base) =>
       if (check.key === "wal" && check.status === "warning")
         return html`<button class="btn" @click=${() => this._confirmRestart()}>${t("restart")}</button>`;
       if (!NEEDS_LOOK.has(check.status)) return nothing;
-      if (check.key === "newest" || check.key === "last_attempt")
-        return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._confirmBackupNow()}>${t("backup_now")}</button>`;
+      // "Back up now" is the page's main action, at the top: a row leads to its own cause
+      if (check.key === "newest") return nothing;
+      if (check.key === "last_attempt") {
+        // an app that uploads past Home Assistant shows the reason itself
+        if (check.values?.tool && !check.values.failed) return nothing;
+        return this._errorButton(check, "/config/logs");
+      }
+      if (check.key === "parts") return this._errorButton(check, "/config/logs?provider=supervisor");
       if (check.key === "small")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._runSmall()}>${t("small_run")}</button>`;
       // a database elsewhere: nothing to set here

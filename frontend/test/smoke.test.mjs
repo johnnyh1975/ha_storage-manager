@@ -1592,13 +1592,13 @@ describe("statistics lead to actions (1.9)", () => {
       assert.ok((await card.locator(".check").count()) > 3, "the folded checks open");
       await card.locator(".check.warning .btn", { hasText: "Set up a schedule" }).click();
       assert.match(page.url(), /\/config\/backup\/settings$/);
-      await card.locator(".check.error .btn", { hasText: "Back up now" }).click();
+      await card.locator(".bk-head .btn.primary", { hasText: "Back up now" }).click();
       await panel.locator(".dialog .actions button.primary").click();
       await page.waitForTimeout(100);
       assert.equal((await sent(page, "service/backup.create_automatic")).length, 1);
       // no location for automatic backups yet: a sentence and the place to choose one
       await page.evaluate(() => (window.__noBackupAgents = true));
-      await card.locator(".check.error .btn", { hasText: "Back up now" }).click();
+      await card.locator(".bk-head .btn.primary", { hasText: "Back up now" }).click();
       await panel.locator(".dialog .actions button.primary").click();
       await panel.locator(".toast", { hasText: "Automatic backups have no location yet" }).waitFor();
       assert.match(page.url(), /\/config\/backup\/settings$/);
@@ -2954,7 +2954,7 @@ describe("2.0: Backups", () => {
       ]);
       await page.keyboard.press("Escape");
       // in use now: what is missing is a backup there
-      await row("Copy off this device").locator("button.btn", { hasText: "Back up now" }).waitFor();
+      await row("Copy off this device").locator("button.btn", { hasText: "Open locations" }).waitFor();
       // the encryption key Home Assistant sends along is not kept
       const kept = await page.evaluate(() => JSON.stringify(document.querySelector("storage-manager-panel")._backupSetup));
       assert.doesNotMatch(kept, /SECRET/);
@@ -4734,7 +4734,7 @@ describe("2.1: full review", () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
       await tab(page, panel, "backups");
-      const keys = ["schedule", "last_attempt", "newest", "database_included", "offsite", "encryption", "agents", "size", "space", "restore_test", "emergency_kit"];
+      const keys = ["schedule", "last_attempt", "parts", "newest", "database_included", "offsite", "encryption", "agents", "size", "space", "restore_test", "emergency_kit"];
       await backupPage(page, keys.map((key) => warning(key, { date: "2026-12-25T03:00:00+00:00", agents: ["hassio.nas"] })));
       await page.evaluate(() => { document.querySelector("storage-manager-panel")._backupSetup = null; });
       await panel.locator(".bk-protect .check").first().waitFor();
@@ -4745,6 +4745,66 @@ describe("2.1: full review", () => {
         await panel.locator(".bk-protect .check", { hasText: check }).locator("button.btn").first().click();
         assert.match(page.url(), /\/config\/backup\/settings$/, check);
       }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a backup that lost an app, and a second place that fell behind, are said by name", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      const date = "2026-12-25T03:00:00+00:00";
+      const places = [
+        { agent: "google_drive.01", date, old: false },
+        { agent: "google_drive.02", date: "2026-12-01T03:00:00+00:00", old: true },
+        { agent: "hassio.usb", date: "2026-11-01T03:00:00+00:00", old: false, unused: true },
+        { agent: "hassio.nas", date: null, old: false },
+        { agent: "webdav.01", date: null, old: false, unreachable: true },
+        { tool: "samba_backup", date },
+      ];
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const ws = host.hass.callWS;
+        host.hass.callWS = async (m) => (m.type === "backup/agents/info"
+          ? { agents: [{ agent_id: "google_drive.01", name: "me" }, { agent_id: "google_drive.02", name: "partner" }] } : ws(m));
+        host._overview.data.addons = { items: [{ slug: "core_zigbee", name: "Zigbee app" }] };
+      });
+      await backupPage(page, [
+        warning("parts", { date, apps: ["core_zigbee", "gone_app"], folders: ["media", "addons/local"] }),
+        warning("offsite", { date, days: 0, stale: ["google_drive.02"], places }),
+      ]);
+      const row = (name) => panel.locator(".bk-protect .check", { hasText: name });
+      const parts = row("Backup contents");
+      assert.match(await parts.textContent(), /saving it failed: Zigbee app, gone_app, the media folder, the folder of the local apps\./);
+      assert.equal(await parts.locator("button", { hasText: "Hide" }).count(), 0, "a failure cannot be hidden");
+      const offsite = row("Copy off this device");
+      assert.match(await offsite.textContent(), /but outdated at: Google Drive \(partner\)\./);
+      const lines = await offsite.locator("ul.copy-places li").allTextContents();
+      assert.equal(lines.length, 6);
+      assert.match(lines[0], /^Google Drive \(me\): [^·]*2026[^·]*$/);
+      assert.match(lines[1], /^Google Drive \(partner\): .* · outdated$/);
+      assert.match(lines[2], /^usb: .* · not in the automatic backup$/);
+      assert.equal(lines[3], "nas: no copy yet");
+      assert.match(lines[4], /: not reachable$/);
+      assert.match(lines[5], /^Samba Backup: /);
+      assert.equal(await panel.locator(".bk-protect button", { hasText: "Back up now" }).count(), 1, "one main action, at the top");
+      await offsite.locator("button.btn").click();
+      assert.match(page.url(), /\/config\/backup\/settings$/);
+      await parts.locator("button.btn", { hasText: "See the error" }).click();
+      assert.match(page.url(), /\/config\/logs\?provider=supervisor$/);
+      // a failed run leads to its error, too; an app that uploads by itself shows it there
+      const attempt = row("Last automatic attempt");
+      await backupPage(page, [{ key: "last_attempt", status: "error", values: {} }, warning("newest", { date, hours: 90 })]);
+      await attempt.locator("button.btn", { hasText: "See the error" }).click();
+      assert.match(page.url(), /\/config\/logs$/);
+      assert.equal(await panel.locator(".bk-protect button", { hasText: "Back up now" }).count(), 1);
+      await backupPage(page, [warning("last_attempt", { tool: "samba_backup", date })]);
+      await panel.locator(".bk-protect .check", { hasText: "Samba Backup reports a problem" }).waitFor();
+      assert.equal(await attempt.locator("button").count(), 0);
+      const wide = await panel.locator(".bk-protect").evaluate((el) => el.scrollWidth > el.clientWidth);
+      assert.equal(wide, false, "nothing sticks out on a phone");
       assert.deepEqual(errors, []);
     } finally {
       await close();

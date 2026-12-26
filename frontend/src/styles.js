@@ -1056,6 +1056,8 @@ export const styles = css`
     border: 1px solid var(--divider-color, #ccc); border-radius: 6px; background: var(--card-background-color); color: var(--primary-text-color); }
   ul.group-members { margin: 6px 0 0; padding-left: 18px; max-height: 220px; overflow: auto; font-size: 13px; }
   /* the statistics problems are few (at most a handful, then "More"): never cut off */
+  ul.group-members.copy-places { max-height: none; overflow: visible; }
+  ul.group-members.copy-places .old { font-weight: 500; }
   ul.group-members.stat-issues { max-height: none; overflow: visible; }
   svg.heatmap { width: 100%; height: auto; display: block; margin: 8px 0; }
   svg.heatmap .heat-cell { fill: var(--primary-color, #03a9f4); cursor: pointer; }
