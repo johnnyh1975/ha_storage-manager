@@ -59,6 +59,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Forecast | ◐ disk full (range); per rule, the history its entities hold in the long run, before and after; the size in a year, with and without the recommendations (2.1) | – | ◐ what-if for the global retention | ✓ database size per table and rule over years, with and without rules | – | ◐ growth per week |
 | Statistics check (unit, state class, missing and duplicate hours) | ✓ | ◐ *Settings → Tools → Statistics* (unit, state class, a sensor that is gone or no longer recorded; no missing or duplicate hours) | – | – | – | ✓ also gaps in the states |
 | Sudden heavy writers | ✓ health check and repair issue | – | – | ◐ rule type "heavy writers" | – | ✓ "storms" |
+| A nightly purge that does not get through | ✓ health check and repair issue, with the reason where it can be told (2.1) | – only an error in the log | – | – | – | – |
 
 ### Deciding
 

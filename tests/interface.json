@@ -41,6 +41,7 @@
     "is_hassio",
     "lean_templates",
     "logging",
+    "nightly_purge",
     "open_recommendations",
     "post_disable",
     "problems",

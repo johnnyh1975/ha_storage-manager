@@ -337,7 +337,8 @@ export const DatabaseSection = (Base) =>
             </div>
             ${db.obsolete?.states || db.obsolete?.events
               ? html`<div class="row obsolete">
-                  <span class="small">${t(rec.effective_settings?.auto_purge === false ? "obsolete_no_purge" : "obsolete", {
+                  <span class="small">${t(rec.effective_settings?.auto_purge === false ? "obsolete_no_purge"
+                    : ov.data.nightly_purge?.state === "stuck" ? "obsolete_stuck" : "obsolete", {
                     n: number((db.obsolete.states || 0) + (db.obsolete.events || 0), this.lang),
                     bytes: bytes(db.obsolete.bytes, this.lang),
                     age: t("age_days", { n: db.obsolete.keep_days }),

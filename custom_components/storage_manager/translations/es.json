@@ -184,6 +184,18 @@
       "title": "Algunas entidades escriben de repente mucho más historial",
       "description": "{count} entidades escriben al menos diez veces más filas al día de lo habitual (habitual → ahora): {entities}\n\nSuele ocurrir tras actualizar un dispositivo o una integración. Abre Storage Manager → Base de datos para ver la entidad, acortar su historial o desactivarla, o marcar allí el nuevo ritmo como normal. Lo que más ayuda es limitar en el origen (por ejemplo en ESPHome)."
     },
+    "purge_stuck": {
+      "title": "Home Assistant no termina de eliminar el historial antiguo",
+      "description": "El historial más antiguo de la base de datos tiene {days} días. Home Assistant está ajustado a {keep} y debería haber eliminado el resto por la noche (04:12). La base de datos crecerá hasta que vuelva a funcionar.\n\nEl motivo no se puede saber desde aquí; suele ser un error del recorder. Busca \"recorder\" en Ajustes → Sistema → Registros. En Storage Manager → Base de datos puedes iniciar la limpieza a mano y ver si termina."
+    },
+    "purge_stuck_offline": {
+      "title": "Home Assistant no termina de eliminar el historial antiguo",
+      "description": "El historial más antiguo de la base de datos tiene {days} días. Home Assistant está ajustado a {keep} y debería haber eliminado el resto por la noche (04:12). La base de datos crecerá hasta que vuelva a funcionar.\n\nEn las últimas noches Home Assistant estaba apagado a esa hora o se detuvo poco después. Cambia de hora el reinicio o apagado programado. En Storage Manager → Base de datos puedes iniciar la limpieza a mano."
+    },
+    "purge_stuck_space": {
+      "title": "Home Assistant no termina de eliminar el historial antiguo",
+      "description": "El historial más antiguo de la base de datos tiene {days} días. Home Assistant está ajustado a {keep} y debería haber eliminado el resto por la noche (04:12). La base de datos crecerá hasta que vuelva a funcionar.\n\nEl disco está casi lleno, y eliminar necesita antes espacio libre. Abre Storage Manager para ver qué se puede quitar."
+    },
     "database_damaged": {
       "title": "La base de datos del recorder está dañada",
       "description": "La comprobación de integridad de SQLite encontró errores: {details}\n\nStorage Manager no borra nada de la base de datos hasta que una comprobación vuelva a superarse. Cuando el propio Home Assistant se topa con el daño, aparta la base de datos y empieza una nueva y vacía. Consulta la documentación del recorder para ver tus opciones, restaura una copia si necesitas el historial antiguo y vuelve a lanzar la comprobación desde el panel de Storage Manager."

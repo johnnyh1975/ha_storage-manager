@@ -1612,6 +1612,45 @@ describe("statistics lead to actions (1.9)", () => {
     }
   });
 
+  test("a stuck nightly purge names its reason and what helps", async () => {
+    const reasons = {
+      unknown: [/usually an error of the recorder/, ["Clean up now", "Open the log"]],
+      offline: [/off at 04:12/, ["Clean up now"]],
+      space: [/disk is almost full/, []],
+      damaged: [/database is damaged/, []],
+    };
+    for (const [reason, [words, buttons]] of Object.entries(reasons)) {
+      const { page, panel, errors, close } = await open("en", "desktop", `&purge=${reason}`);
+      try {
+        await tab(page, panel, "database");
+        const health = panel.locator("#sec-health");
+        const row = health.locator(".check.warning", { hasText: "Nightly cleanup" }).first();
+        await row.waitFor();
+        const rows = health.locator(".check.warning");
+        const texts = await rows.allTextContents();
+        const purge = texts.find((x) => /oldest history is 41 days old/.test(x));
+        assert.match(purge, words, reason);
+        const growth = texts.find((x) => / in 7 days \(/.test(x));
+        assert.match(growth, /does not finish deleting/, "the growth names it, not a heavy writer");
+        assert.doesNotMatch(growth, /Who writes so much|records a lot more/);
+        const own = rows.filter({ hasText: "41 days old" });
+        assert.deepEqual((await own.locator(".btn").allTextContents()).map((x) => x.trim()), buttons, reason);
+        assert.match(await panel.locator(".obsolete").textContent(), /does not finish/);
+        if (reason === "unknown") {
+          await own.locator(".btn", { hasText: "Clean up now" }).click();
+          await page.waitForTimeout(100);
+          assert.deepEqual((await sent(page, "storage_manager/preview")).pop().targets, ["purge"]);
+          await page.keyboard.press("Escape");
+          await own.locator(".btn", { hasText: "Open the log" }).click();
+          assert.match(page.url(), /\/config\/logs$/);
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+
   test("orphaned entities: their history is deleted, not given a retention", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {

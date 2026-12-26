@@ -184,6 +184,18 @@
       "title": "Entitäten schreiben plötzlich viel mehr Verlauf",
       "description": "{count} Entitäten schreiben mindestens zehnmal so viele Zeilen pro Tag wie üblich (üblich → jetzt): {entities}\n\nDas passiert oft nach einem Update eines Geräts oder einer Integration. In Storage Manager → Datenbank siehst du die Entität, kannst den Verlauf kürzen, die Aufzeichnung abschalten oder die neue Rate als normal markieren. Am meisten hilft Drosseln an der Quelle, zum Beispiel in ESPHome."
     },
+    "purge_stuck": {
+      "title": "Home Assistant wird mit dem Löschen des alten Verlaufs nicht fertig",
+      "description": "Der älteste Verlauf in der Datenbank ist {days} Tage alt. Eingestellt sind {keep}; den Rest hätte Home Assistant nachts (04:12 Uhr) löschen sollen. Die Datenbank wächst, bis das wieder klappt.\n\nDer Grund lässt sich von hier nicht erkennen; meist ist es ein Fehler des Recorders. Suche unter Einstellungen → System → Protokolle nach „recorder“. Unter Storage Manager → Datenbank kannst du das Aufräumen von Hand starten und sehen, ob es durchläuft."
+    },
+    "purge_stuck_offline": {
+      "title": "Home Assistant wird mit dem Löschen des alten Verlaufs nicht fertig",
+      "description": "Der älteste Verlauf in der Datenbank ist {days} Tage alt. Eingestellt sind {keep}; den Rest hätte Home Assistant nachts (04:12 Uhr) löschen sollen. Die Datenbank wächst, bis das wieder klappt.\n\nIn den letzten Nächten war Home Assistant zu dieser Zeit aus oder wurde kurz danach beendet. Verlege einen geplanten Neustart oder das Ausschalten auf eine andere Zeit. Unter Storage Manager → Datenbank kannst du das Aufräumen von Hand starten."
+    },
+    "purge_stuck_space": {
+      "title": "Home Assistant wird mit dem Löschen des alten Verlaufs nicht fertig",
+      "description": "Der älteste Verlauf in der Datenbank ist {days} Tage alt. Eingestellt sind {keep}; den Rest hätte Home Assistant nachts (04:12 Uhr) löschen sollen. Die Datenbank wächst, bis das wieder klappt.\n\nDer Speicher ist fast voll, und Löschen braucht zuerst freien Platz. Öffne Storage Manager, um zu sehen, was weg kann."
+    },
     "database_damaged": {
       "title": "Die Recorder-Datenbank ist beschädigt",
       "description": "Die Integritätsprüfung von SQLite hat Fehler gefunden: {details}\n\nStorage Manager löscht nichts aus der Datenbank, bis eine Prüfung wieder bestanden ist. Stößt Home Assistant selbst auf den Schaden, legt es die Datenbank beiseite und beginnt eine neue, leere. Die Recorder-Dokumentation beschreibt die Möglichkeiten. Stelle ein Backup wieder her, wenn du den alten Verlauf brauchst, und starte die Prüfung danach im Storage-Manager-Panel erneut."

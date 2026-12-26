@@ -184,6 +184,18 @@
       "title": "Alcune entità scrivono improvvisamente molta più cronologia",
       "description": "{count} entità scrivono almeno dieci volte più righe al giorno del solito (solito → ora): {entities}\n\nSpesso segue un aggiornamento di un dispositivo o di un'integrazione. Apri Storage Manager → Database per vedere l'entità, accorciarne la cronologia o disattivarla, oppure segnare lì il nuovo ritmo come normale. Limitare alla fonte (ad esempio in ESPHome) aiuta di più."
     },
+    "purge_stuck": {
+      "title": "Home Assistant non finisce di eliminare la cronologia vecchia",
+      "description": "La cronologia più vecchia nel database ha {days} giorni. Home Assistant è impostato su {keep} e avrebbe dovuto eliminare il resto di notte (04:12). Il database cresce finché non funziona di nuovo.\n\nIl motivo non si vede da qui; di solito è un errore del recorder. Cerca \"recorder\" in Impostazioni → Sistema → Registri. In Storage Manager → Database puoi avviare la pulizia a mano e vedere se arriva in fondo."
+    },
+    "purge_stuck_offline": {
+      "title": "Home Assistant non finisce di eliminare la cronologia vecchia",
+      "description": "La cronologia più vecchia nel database ha {days} giorni. Home Assistant è impostato su {keep} e avrebbe dovuto eliminare il resto di notte (04:12). Il database cresce finché non funziona di nuovo.\n\nNelle ultime notti Home Assistant era spento a quell'ora o si è fermato poco dopo. Sposta il riavvio o lo spegnimento programmato a un altro orario. In Storage Manager → Database puoi avviare la pulizia a mano."
+    },
+    "purge_stuck_space": {
+      "title": "Home Assistant non finisce di eliminare la cronologia vecchia",
+      "description": "La cronologia più vecchia nel database ha {days} giorni. Home Assistant è impostato su {keep} e avrebbe dovuto eliminare il resto di notte (04:12). Il database cresce finché non funziona di nuovo.\n\nIl disco è quasi pieno, e per eliminare serve prima spazio libero. Apri Storage Manager per vedere cosa si può togliere."
+    },
     "database_damaged": {
       "title": "Il database del recorder è danneggiato",
       "description": "Il controllo di integrità di SQLite ha trovato errori: {details}\n\nStorage Manager non elimina nulla dal database finché un controllo non viene di nuovo superato. Quando Home Assistant stesso incontra il danno, mette da parte il database e ne avvia uno nuovo e vuoto. Consulta la documentazione del recorder per le opzioni, ripristina un backup se ti serve la vecchia cronologia e ripeti il controllo dal pannello di Storage Manager."

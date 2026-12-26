@@ -184,6 +184,18 @@
       "title": "Encje nagle zapisują znacznie więcej historii",
       "description": "Encje zapisujące co najmniej dziesięć razy więcej wierszy dziennie niż zwykle ({count}; zwykle → teraz): {entities}\n\nCzęsto następuje to po aktualizacji urządzenia lub integracji. Otwórz Storage Manager → Baza danych, aby zobaczyć encję, skrócić jej historię lub ją wyłączyć albo oznaczyć tam nowe tempo jako normalne. Najbardziej pomaga ograniczenie u źródła (na przykład w ESPHome)."
     },
+    "purge_stuck": {
+      "title": "Home Assistant nie kończy usuwania starej historii",
+      "description": "Najstarsza historia w bazie danych ma {days} dni. Ustawienie Home Assistant to {keep}, a resztę powinien był usunąć w nocy (04:12). Baza danych rośnie, dopóki to nie zadziała.\n\nPowodu stąd nie widać; zwykle jest to błąd recordera. Poszukaj „recorder” w Ustawienia → System → Dzienniki. W Storage Manager → Baza danych możesz uruchomić czyszczenie ręcznie i zobaczyć, czy dobiegnie końca."
+    },
+    "purge_stuck_offline": {
+      "title": "Home Assistant nie kończy usuwania starej historii",
+      "description": "Najstarsza historia w bazie danych ma {days} dni. Ustawienie Home Assistant to {keep}, a resztę powinien był usunąć w nocy (04:12). Baza danych rośnie, dopóki to nie zadziała.\n\nW ostatnie noce Home Assistant był o tej porze wyłączony lub zatrzymał się krótko potem. Przenieś zaplanowany restart lub wyłączenie na inną porę. W Storage Manager → Baza danych możesz uruchomić czyszczenie ręcznie."
+    },
+    "purge_stuck_space": {
+      "title": "Home Assistant nie kończy usuwania starej historii",
+      "description": "Najstarsza historia w bazie danych ma {days} dni. Ustawienie Home Assistant to {keep}, a resztę powinien był usunąć w nocy (04:12). Baza danych rośnie, dopóki to nie zadziała.\n\nDysk jest prawie pełny, a usuwanie wymaga najpierw wolnego miejsca. Otwórz Storage Manager, aby zobaczyć, co można usunąć."
+    },
     "database_damaged": {
       "title": "Baza danych recordera jest uszkodzona",
       "description": "Sprawdzenie integralności SQLite wykryło błędy: {details}\n\nStorage Manager nic nie usuwa z bazy danych, dopóki sprawdzenie znów się nie powiedzie. Gdy Home Assistant sam natrafi na uszkodzenie, odkłada bazę danych na bok i zaczyna nową, pustą. Opcje opisuje dokumentacja recordera; przywróć kopię zapasową, jeśli potrzebujesz starej historii, i uruchom sprawdzenie ponownie z panelu Storage Manager."

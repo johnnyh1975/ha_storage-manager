@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 import json
 import logging
 import os
@@ -22,8 +23,10 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.hassio import is_hassio
 from homeassistant.helpers.recorder import get_instance, session_scope
 from homeassistant.util import dt as dt_util
-from sqlalchemy import bindparam, inspect, make_url, text
+from sqlalchemy import DateTime, bindparam, column, inspect, make_url, or_, select, text
+from sqlalchemy import table as sql_table
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import Select
 
 from . import activity
 from .recorder_tasks import async_run_on_recorder
@@ -104,7 +107,8 @@ CATCH_UP_DAYS = 31
 Q_EVENTS_CHUNK = text(
     """
     SELECT event_type_id, COUNT(*),
-           SUM(CASE WHEN time_fired_ts < :cutoff THEN 1 ELSE 0 END)
+           SUM(CASE WHEN time_fired_ts < :cutoff THEN 1 ELSE 0 END),
+           MIN(time_fired_ts)
     FROM events
     WHERE event_id >= :lo AND event_id < :hi
     GROUP BY event_type_id
@@ -228,6 +232,7 @@ SCHEMA_NEEDS: dict[str, tuple[str, ...]] = {
     "events": ("event_id", "event_type_id", "data_id", "time_fired_ts"),
     "event_types": ("event_type_id", "event_type"),
     "event_data": ("data_id", "shared_data"),
+    "recorder_runs": ("start", "end", "closed_incorrect"),
 }
 
 
@@ -475,6 +480,12 @@ def _analyze(
 
     by_meta: dict[int, dict[str, Any]] = {}
     obsolete = {"states": 0, "events": 0}
+    oldest_row: float | None = None
+
+    def look_at(oldest: float | None) -> None:
+        nonlocal oldest_row
+        if oldest is not None and (oldest_row is None or oldest < oldest_row):
+            oldest_row = float(oldest)
 
     def states_chunk(session: Session, low: int, high: int) -> None:
         params = {"since": since, "cutoff": cutoff, "lo": low, "hi": high}
@@ -482,6 +493,7 @@ def _analyze(
             Q_STATES_CHUNK, params
         ):
             obsolete["states"] += int(old or 0)
+            look_at(oldest)
             if meta is None:
                 continue
             info = by_meta.setdefault(int(meta), _blank())
@@ -541,10 +553,11 @@ def _analyze(
 
     def events_chunk(session: Session, low: int, high: int) -> None:
         params = {"cutoff": cutoff, "lo": low, "hi": high}
-        for type_id, cnt, old in session.execute(Q_EVENTS_CHUNK, params):
+        for type_id, cnt, old, oldest in session.execute(Q_EVENTS_CHUNK, params):
             key = int(type_id) if type_id is not None else None
             event_rows[key] = event_rows.get(key, 0) + int(cnt or 0)
             obsolete["events"] += int(old or 0)
+            look_at(oldest)
 
     _chunks(hass, control, "states", states_chunk)
     _chunks(hass, control, "state_attributes", attrs_chunk)
@@ -689,6 +702,8 @@ def _analyze(
             "events": obsolete["events"],
             "bytes": int(obsolete["states"] * state_row + obsolete["events"] * event_row),
             "keep_days": keep_days,
+            # the oldest state or event, whether it is due or not
+            "oldest": oldest_row,
         },
         "totals": {
             "state_rows": total_rows,
@@ -1200,6 +1215,38 @@ async def async_purge(hass: HomeAssistant) -> None:
         {"keep_days": get_instance(hass).keep_days, "repack": False},
         blocking=True,
     )
+
+
+def _recorder_runs(
+    hass: HomeAssistant, since: datetime
+) -> list[tuple[datetime, datetime | None, bool]]:
+    """(start, end, ended without a goodbye) of the recorder's runs (blocking)."""
+    # "end" is a reserved word on some engines: SQLAlchemy quotes it
+    moment = DateTime(timezone=True)
+    start_at, end_at = column("start", moment), column("end", moment)
+    query: Select[Any] = (
+        select(start_at, end_at, column("closed_incorrect"))
+        .select_from(sql_table("recorder_runs"))
+        .where(or_(end_at.is_(None), end_at >= bindparam("since", type_=moment)))
+    )
+    with session_scope(hass=hass, read_only=True) as session:
+        # stored in UTC, on SQLite and MariaDB without saying so
+        rows = session.execute(query, {"since": since.astimezone(UTC)}).all()
+    return [
+        (
+            start.replace(tzinfo=UTC) if start.tzinfo is None else start,
+            end.replace(tzinfo=UTC) if end is not None and end.tzinfo is None else end,
+            bool(unclean),
+        )
+        for start, end, unclean in rows
+    ]
+
+
+async def async_recorder_runs(
+    hass: HomeAssistant, since: datetime
+) -> list[tuple[datetime, datetime | None, bool]]:
+    """When Home Assistant recorded: the runs that ended after ``since`` or still go on."""
+    return await get_instance(hass).async_add_executor_job(_recorder_runs, hass, since)
 
 
 # the recorder repacks only through its purge: with this many days to keep,
