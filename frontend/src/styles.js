@@ -1093,6 +1093,13 @@ export const styles = css`
   .small-apps summary { cursor: pointer; padding: 6px 0; }
   .small-field { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; }
   .setup-daily { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; margin: 8px 0; }
+  .dialog details > summary { cursor: pointer; }
+  .dialog ul.rescue-list { max-height: 40vh; overflow: auto; }
+  @media (pointer: coarse) {
+    .dialog details > summary { padding: 12px 0; min-height: 20px; }
+    .dialog fieldset.move-pick label { min-height: 44px; }
+    .dialog input[type="radio"] { width: 24px; height: 24px; margin: 0; flex: none; }
+  }
   @media (pointer: coarse) { fieldset.move-pick label, .setup-daily, .small-apps label { min-height: 40px; align-items: center; } }
   .dialog ul.setup-places { list-style: none; margin: 12px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
   .setup-places .btn { width: 100%; justify-content: flex-start; gap: 8px; border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3)); }
