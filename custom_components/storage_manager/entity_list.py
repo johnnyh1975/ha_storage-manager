@@ -361,14 +361,16 @@ class EntityList:
         missing = entity_ids - set(self._usage)
         if missing or time.time() - self._usage_at > USAGE_MAX_AGE:
             check = self._c.store.data.usage_check
-            before = dict(check)
+            folders = self._c.store.data.outside_folders
+            before = (dict(check), dict(folders))
             self._usage = await usage_mod.async_collect(
                 self._c.hass,
                 entity_ids | set(self._usage),
                 check,
                 dt_util.utcnow().timestamp(),
+                folders,
             )
             self._usage_at = time.time()
-            if check != before:
+            if (check, folders) != before:
                 self._c.store.schedule_save()
         return self._usage

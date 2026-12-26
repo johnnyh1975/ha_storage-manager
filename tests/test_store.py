@@ -122,6 +122,19 @@ def test_store_auto_fields() -> None:
     assert data.as_dict()["kind_auto"] == data.kind_auto
 
 
+def test_store_outside_folders() -> None:
+    """Folders of outside programs survive a restart; a damaged time starts afresh."""
+    stored = {"/share/node-red": 5, "/config/appdaemon": None, "/x": "soon"}
+    data = ManagerData.from_dict({"outside_folders": stored})
+    assert data.outside_folders == {
+        "/share/node-red": 5.0,
+        "/config/appdaemon": None,
+        "/x": None,
+    }
+    assert ManagerData.from_dict(data.as_dict()).outside_folders == data.outside_folders
+    assert ManagerData.from_dict({"outside_folders": [1]}).outside_folders == {}
+
+
 def test_store_writer_fields() -> None:
     """Baselines survive a restart; malformed rows are dropped."""
     data = ManagerData.from_dict(

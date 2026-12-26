@@ -75,6 +75,10 @@ MAX_BYTES = 2_000_000
 MAX_FLOW_BYTES = 30_000_000
 REFS_MAX = 10
 
+# how long a program's folder that vanished keeps the use unknown (a share that
+# is not mounted); gone for longer, the program counts as removed
+GONE_SECONDS = 24 * 3600
+
 HISTORY_NODE = "api-get-history"
 
 
@@ -114,6 +118,8 @@ class Outside:
     refs: dict[str, list[dict[str, str]]] = field(default_factory=dict)
     unseen: list[str] = field(default_factory=list)
     unknown: bool = False
+    # the programs' folders that hold files of theirs
+    folders: set[str] = field(default_factory=set)
 
     def add(self, entity_ids: Iterable[str], app: str, where: str, reads: str) -> None:
         """Note a use; the same place counts once, with the strongest way it reads."""
@@ -421,6 +427,8 @@ def _scan_folder(root: str, kind: Kind, wanted: set[str], out: Outside) -> bool:
     """
     flows = kind.key == "nodered"
     texts, complete = _files(root, kind.suffixes, MAX_FLOW_BYTES if flows else MAX_BYTES, out)
+    if texts:
+        out.folders.add(root)
     if kind.app and (not complete or (texts and not kind.proof)):
         out.unseen.append(kind.name)
     if flows:
@@ -450,6 +458,29 @@ def scan_folders(config_dir: str, wanted: set[str]) -> tuple[Outside, set[str]]:
             read[kind.key] = read.get(kind.key, True) and complete
     out.unseen = sorted(set(out.unseen))
     return out, {key for key, complete in read.items() if complete}
+
+
+def check_folders(state: dict[str, float | None], out: Outside, now: float) -> None:
+    """Make the use unknown for a day after a program's folder vanished.
+
+    ``state``: folder -> when it was first missing (None: it is there), updated
+    in place. What the program read cannot be told from a folder that is not
+    there, and a share that is not mounted looks the same as a program removed.
+    """
+    for folder in out.folders:
+        state[folder] = None
+    if out.unknown:
+        return  # a folder may only have refused to be read
+    for folder in sorted(state.keys() - out.folders):
+        since = state[folder]
+        if since is None or now < since:
+            # a clock set back counts the day afresh
+            _LOGGER.warning("%s is gone or empty: rules wait for a day", folder)
+            state[folder] = since = now
+        if now - since >= GONE_SECONDS:
+            del state[folder]
+        else:
+            out.unknown = True
 
 
 # ------------------------------------------------------ settings of apps
@@ -491,13 +522,23 @@ async def _async_apps(hass: HomeAssistant, wanted: set[str]) -> _Apps | None:
     return apps
 
 
-async def async_collect(hass: HomeAssistant, wanted: set[str]) -> Outside:
-    """Uses outside Home Assistant of the wanted entities."""
+async def async_collect(
+    hass: HomeAssistant,
+    wanted: set[str],
+    folders: dict[str, float | None] | None = None,
+    now: float = 0.0,
+) -> Outside:
+    """Uses outside Home Assistant of the wanted entities.
+
+    ``folders``: the state of check_folders, updated in place.
+    """
     try:
         out, read = await hass.async_add_executor_job(scan_folders, hass.config.config_dir, wanted)
     except Exception:  # noqa: BLE001 - what these programs read is unknown: nothing is cut
         _LOGGER.warning("Files of AppDaemon, Node-RED and others not readable", exc_info=True)
         return Outside(unknown=True)
+    if folders is not None:
+        check_folders(folders, out, now)
     if not is_hassio(hass):
         return out
     apps = await _async_apps(hass, wanted)

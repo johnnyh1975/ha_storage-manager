@@ -80,6 +80,16 @@ def _usage_check(value: Any) -> dict[str, Any]:
     return out
 
 
+def _outside_folders(value: Any) -> dict[str, float | None]:
+    """The folders as stored; a damaged time means the day starts afresh."""
+    return {
+        str(folder): float(since)
+        if isinstance(since, int | float) and not isinstance(since, bool)
+        else None
+        for folder, since in _mapping(value).items()
+    }
+
+
 def _notified(value: Any) -> dict[str, float | None]:
     """The announced problems as stored; a plain list (written before the cool-down) means all still there."""
     if isinstance(value, list):
@@ -200,6 +210,8 @@ class ManagerData:
     heavy_writers: list[dict[str, Any]] | None = None
     # plausibility of the usage check {"base", "low", "low_at"} (usage.check_plausible)
     usage_check: dict[str, Any] = field(default_factory=dict)
+    # folders of programs outside Home Assistant -> when first missing (None: there)
+    outside_folders: dict[str, float | None] = field(default_factory=dict)
     # rules per device/integration: {"seen": {entity: days the last run kept},
     # "pending": {entity: when a first or shorter cut was noticed}}; None until the first run
     rule_watch: dict[str, Any] | None = None
@@ -336,6 +348,7 @@ class ManagerData:
             baselines_at=_number(data.get("baselines_at"), float),
             heavy_writers=data.get("heavy_writers"),
             usage_check=_usage_check(data.get("usage_check")),
+            outside_folders=_outside_folders(data.get("outside_folders")),
             rule_watch=_rule_watch(data.get("rule_watch")),
             rule_excluded=sorted({str(e) for e in _sequence(data.get("rule_excluded"))}),
             notified=_notified(data.get("notified")),
@@ -449,6 +462,7 @@ class ManagerData:
             "baselines_at": self.baselines_at,
             "heavy_writers": self.heavy_writers,
             "usage_check": self.usage_check,
+            "outside_folders": self.outside_folders,
             "rule_watch": self.rule_watch,
             "rule_excluded": self.rule_excluded,
             "notified": self.notified,

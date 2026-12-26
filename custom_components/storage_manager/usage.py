@@ -675,11 +675,13 @@ async def async_collect(
     entity_ids: Iterable[str],
     plausibility: dict[str, Any] | None = None,
     now: float = 0.0,
+    folders: dict[str, float | None] | None = None,
 ) -> dict[str, EntityUsage]:
     """Usage for the given entities (others are skipped for speed).
 
     ``plausibility``: the state of check_plausible, updated in place; when
     the use is not believable, every entity's use counts as unknown.
+    ``folders``: the same for the folders of outside programs (check_folders).
     """
     wanted = set(entity_ids)
     dashboards, mentions, unreadable, custom = await _dashboards(hass)
@@ -713,7 +715,7 @@ async def async_collect(
     except Exception as err:  # noqa: BLE001 - an unreadable config folder is no reason to fail
         _LOGGER.debug("YAML scan failed: %s", err)
         yaml_refs, dynamic = {}, {}
-    outside = await outside_usage.async_collect(hass, wanted)
+    outside = await outside_usage.async_collect(hass, wanted, folders, now)
     automations_fn = scripts_fn = None
     if "automation" in hass.config.components:
         from homeassistant.components.automation import (  # noqa: PLC0415

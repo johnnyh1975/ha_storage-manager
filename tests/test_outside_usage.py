@@ -201,6 +201,17 @@ def test_places_are_limited_but_not_how_it_is_read() -> None:
     assert "history" in {r["reads"] for r in out.refs["sensor.lux"]}
 
 
+def test_check_folders_edges() -> None:
+    """A read that failed proves nothing gone; a clock set back starts the day afresh."""
+    state: dict[str, float | None] = {"/a": None}
+    outside_usage.check_folders(state, outside_usage.Outside(unknown=True), 100)
+    assert state == {"/a": None}
+    state = {"/a": 500.0}
+    out = outside_usage.Outside()
+    outside_usage.check_folders(state, out, 100)
+    assert state == {"/a": 100} and out.unknown is True
+
+
 # -------------------------------------------------------------- Node-RED
 
 
