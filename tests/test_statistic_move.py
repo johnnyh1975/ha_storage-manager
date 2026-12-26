@@ -29,7 +29,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 from sqlalchemy import text
 
 from custom_components.storage_manager import database, safety, statistic_move, undo
-from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.const import CARRY_TS, DOMAIN
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from .conftest import setup_entry
@@ -1021,3 +1021,20 @@ async def test_the_sweep_leaves_a_sensor_renamed_to_the_id_alone(hass: HomeAssis
         assert await coordinator.async_sweep_statistics_off() == []
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 30
+
+
+async def test_a_total_carried_on_is_no_first_hour(hass: HomeAssistant) -> None:
+    """The row the age limit leaves before a meter's hours is not shown as its beginning."""
+    await setup_entry(hass)
+    await _import(hass, OLD, range(4), 10.0)
+    await _sql(
+        hass,
+        "INSERT INTO statistics (created_ts, metadata_id, start_ts, sum) "
+        "SELECT :created, id, :carry, 9 FROM statistics_meta WHERE statistic_id = :e",
+        {"created": CARRY_TS + 3600, "carry": CARRY_TS, "e": OLD},
+    )
+    target = {"unit": "kWh", "state_class": "total_increasing", "reading": 1.0}
+    now = dt_util.utcnow().timestamp()
+    plan = await database.async_read(hass, lambda s: statistic_move.plan(s, OLD, NEW, now, target))
+    assert plan["blocked"] is None
+    assert plan["old"]["first"] == _hour0().timestamp()

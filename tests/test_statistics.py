@@ -9,12 +9,15 @@ import time
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.components.recorder.models import StatisticMeanType
-from homeassistant.components.recorder.statistics import async_add_external_statistics
+from homeassistant.components.recorder.statistics import (
+    async_add_external_statistics,
+    statistics_during_period,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.recorder import get_instance
+from homeassistant.helpers.recorder import get_instance, session_scope
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.components.recorder.common import (
@@ -34,7 +37,7 @@ from custom_components.storage_manager import (
 from custom_components.storage_manager import (
     store as store_mod,
 )
-from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.const import CARRY_TS, DOMAIN
 from custom_components.storage_manager.store import ManagerData
 from custom_components.storage_manager.usage import EntityUsage
 
@@ -76,15 +79,17 @@ async def _add_stats(hass: HomeAssistant, statistic_id: str, days_back: list[int
 
 
 async def _rows(hass: HomeAssistant, statistic_id: str) -> int:
+    """Its hours, without a total carried on."""
     return int(
         await database.async_read(
             hass,
             lambda s: s.execute(
                 text(
                     "SELECT COUNT(*) FROM statistics s JOIN statistics_meta m "
-                    "ON m.id = s.metadata_id WHERE m.statistic_id = :e"
+                    "ON m.id = s.metadata_id WHERE m.statistic_id = :e "
+                    "AND s.start_ts > :carry"
                 ),
-                {"e": statistic_id},
+                {"e": statistic_id, "carry": CARRY_TS},
             ).scalar(),
         )
     )
@@ -643,3 +648,100 @@ async def test_the_night_takes_no_years_it_never_saw(hass: HomeAssistant, hass_w
         coordinator.store.data.stats_waiting = ["demo:meter"]
         coordinator.set_statistics_retention(None, None)
         assert coordinator.statistics_retention()["waiting"] == []
+
+
+async def _changes(hass: HomeAssistant, statistic_id: str, days: int) -> list[float | None]:
+    """What Home Assistant shows as use per hour, as the Energy dashboard asks for it."""
+    start = dt_util.utcnow() - timedelta(days=days)
+    found = await get_instance(hass).async_add_executor_job(
+        statistics_during_period, hass, start, None, {statistic_id}, "hour", None, {"change"}
+    )
+    return [row["change"] for row in found.get(statistic_id, [])]
+
+
+async def _add_meter(hass: HomeAssistant, statistic_id: str, readings: dict[int, float]) -> None:
+    """A meter with these sums, by the days they lie back."""
+    now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    metadata = {
+        "has_mean": False,
+        "mean_type": StatisticMeanType.NONE,
+        "has_sum": True,
+        "name": statistic_id,
+        "source": statistic_id.split(":", 1)[0],
+        "statistic_id": statistic_id,
+        "unit_of_measurement": "kWh",
+        "unit_class": "energy",
+    }
+    rows = [{"start": now - timedelta(days=d), "sum": s, "state": s} for d, s in readings.items()]
+    async_add_external_statistics(hass, metadata, rows)
+    await async_wait_recording_done(hass)
+
+
+async def _carried(hass: HomeAssistant, statistic_id: str) -> list[float]:
+    """The sums carried on for a statistic (one row at most)."""
+    query = text(
+        "SELECT s.sum FROM statistics s JOIN statistics_meta m ON m.id = s.metadata_id "
+        "WHERE m.statistic_id = :e AND s.start_ts = :carry"
+    )
+    params = {"e": statistic_id, "carry": CARRY_TS}
+    return list(await database.async_read(hass, lambda s: s.execute(query, params).scalars().all()))
+
+
+async def test_statistics_by_age_keeps_the_use_right(hass: HomeAssistant) -> None:
+    """The first kept hour of a meter shows its use, not the whole total; Undo too."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    meter = "demo:meter"
+    await _add_meter(hass, meter, {900: 0.5, 800: 1700.0, 400: 1751.8, 300: 1752.0, 10: 1752.5})
+    with patch.object(usage, "async_energy_statistics", AsyncMock(return_value=set())):
+        coordinator.set_statistics_retention(24, None)
+        first = await coordinator.async_clean(["statistics_age"])
+        assert await _changes(hass, meter, 1000) == pytest.approx([51.8, 0.2, 0.5])
+        coordinator.set_statistics_retention(12, None)
+        plan = await coordinator.async_statistics_age_current()
+        assert plan["rows"] == 1  # the total carried on is no hour
+        second = await coordinator.async_clean(["statistics_age"])
+        assert await _changes(hass, meter, 1000) == pytest.approx([0.2, 0.5])
+        assert await _carried(hass, meter) == [1751.8]
+
+        # taking back the second run brings the first one's total back with the hour
+        await coordinator.async_undo(second["undo"]["id"])
+        await async_wait_recording_done(hass)
+        assert await _changes(hass, meter, 1000) == pytest.approx([51.8, 0.2, 0.5])
+        assert await _carried(hass, meter) == [1700.0]
+        await coordinator.async_undo(first["undo"]["id"])
+        await async_wait_recording_done(hass)
+        assert await _changes(hass, meter, 1000) == pytest.approx([0.5, 1699.5, 51.8, 0.2, 0.5])
+        assert await _carried(hass, meter) == []
+
+
+async def test_the_night_puts_a_wrong_first_hour_right(hass: HomeAssistant) -> None:
+    """Limits applied before 2.1.0 left a jump: it goes with the next hour that ages."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _add_meter(hass, "demo:meter", {366: 1752.0, 364: 1752.2, 10: 1752.5})
+    await _add_meter(hass, "demo:gone", {366: 80.0})
+    coordinator.store.data.stats_keep_months = 12
+    coordinator.store.data.stats_limits_applied = [12, None]
+    assert await _changes(hass, "demo:meter", 500) == pytest.approx([1752.0, 0.2, 0.3])
+    with patch.object(usage, "async_energy_statistics", AsyncMock(return_value=set())):
+        assert await coordinator.async_run_statistics_age() == 2
+    assert await _changes(hass, "demo:meter", 500) == pytest.approx([0.2, 0.3])
+    # nothing left: Home Assistant starts such a meter at 0 again
+    assert await _carried(hass, "demo:gone") == []
+
+
+async def test_a_run_cut_off_leaves_the_use_right(hass: HomeAssistant) -> None:
+    """The oldest hours go first, and each step carries the total on."""
+    await setup_entry(hass)
+    await _add_meter(hass, "demo:meter", {500: 1700.0, 450: 1720.0, 400: 1751.8, 10: 1752.0})
+    cutoff = time.time() - 365 * 86400
+    [(_sid, metadata_id, rows, _first)] = await database.async_old_statistics(hass, cutoff)
+    assert rows == 3
+
+    def one_step() -> int:
+        with session_scope(hass=hass) as session:
+            return database.delete_statistics_chunk(session, [metadata_id], cutoff, 2)
+
+    assert await get_instance(hass).async_add_executor_job(one_step) == 2
+    assert await _changes(hass, "demo:meter", 600) == pytest.approx([31.8, 0.2])
