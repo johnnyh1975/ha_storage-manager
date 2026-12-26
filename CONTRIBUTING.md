@@ -25,7 +25,9 @@ The panel lives in `frontend/src` (Lit, bundled with esbuild): `storage-manager-
 
 ## Documentation
 
-The README follows the [structure of a Home Assistant integration page](https://developers.home-assistant.io/docs/documenting/integration-docs-examples) and the [style guide](https://developers.home-assistant.io/docs/documenting/general-style-guide): use cases, prerequisites, configuration, functionality, actions, examples, data updates, known limitations, troubleshooting, and removal. Details that would make it long go into a page under `docs/`. The README uses absolute links only, because the Marketplace and HACS show it outside GitHub.
+The README starts for people who see Storage Manager for the first time: why, the five pages of the panel (one question each, the picture before the text), and what keeps their data safe. New functions get a line under the page they belong to.
+
+From there on it is a reference in the [structure of a Home Assistant integration page](https://developers.home-assistant.io/docs/documenting/integration-docs-examples) and the [style guide](https://developers.home-assistant.io/docs/documenting/general-style-guide): prerequisites, configuration, functionality, actions, examples, data updates, known limitations, troubleshooting, and removal. Details that would make it long go into a page under `docs/`. The README uses absolute links only, because the Marketplace and HACS show it outside GitHub.
 
 ## Releases
 

@@ -16,9 +16,22 @@
 
 ![Storage Manager overview: free space, a forecast of when the disk is full, what can be freed and the next steps (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/overview.png)
 
+## Why Storage Manager?
+
+- **The disk is filling up.** See database, backups, apps, caches, logs, and folders in one place, with a forecast and a warning before the disk runs full, and free space after a preview.
+- **The database keeps growing.** See in bytes, not row counts, which integration, device, and entity takes the space, when the database is written to, and what a shorter retention would save.
+- **Some history matters more than the rest.** Set the retention per entity, device, or integration without YAML, on top of Home Assistant's own retention. Keep single entities for up to 2 years.
+- **You want to know whether your backups protect you.** Get a verdict with the next step for every finding, small backups in between, and a number of copies per location.
+- **A device was replaced, or the database was damaged.** Move a statistic to its successor, or bring the hourly values back from the damaged copy.
+
+It is made for people who are not database experts: plain words, one page per question, and a suggestion with every finding. It is also [safe by design](#safe-by-design): it checks where an entity is used, shows a preview in the panel, and by default saves what a cleanup deletes from the database.
+
+How it compares with Home Assistant's own database view and the other tools, including where they are ahead: [Storage Manager compared](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/comparison.md).
+
 ## Contents
 
-- [Use cases](#use-cases)
+- [Five pages](#five-pages)
+- [Safe by design](#safe-by-design)
 - [Supported installations and databases](#supported-installations-and-databases)
 - [Prerequisites](#prerequisites)
 - [Installation](#installation)
@@ -27,7 +40,6 @@
 - [Supported functionality](#supported-functionality)
 - [Actions](#actions)
 - [Examples](#examples)
-- [Data safety](#data-safety)
 - [Data updates](#data-updates)
 - [Known limitations](#known-limitations)
 - [Troubleshooting](#troubleshooting)
@@ -47,15 +59,75 @@ More pages:
 - [Feature status](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/feature-status.md)
 - [Load tests](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/load-tests.md)
 
-## Use cases
+## Five pages
 
-- **The disk is filling up.** See database, backups, apps, caches, logs, and folders in one place, with a forecast and a warning before the disk runs full, and free space after a preview.
-- **The database keeps growing.** See in bytes, not row counts, which integration, device, and entity takes the space, when the database is written to, and what a shorter retention would save.
-- **Some history matters more than the rest.** Set the retention per entity, device, or integration without YAML, on top of Home Assistant's own retention. Keep single entities for up to 2 years.
-- **You want to know whether your backups protect you.** Get a verdict with the next step for every finding, small backups in between, and a number of copies per location.
-- **A device was replaced, or the database was damaged.** Move a statistic to its successor, or bring the hourly values back from the damaged copy.
+The panel in the sidebar has five pages, one per question. A status line on every page shows the free space, whether the backups protect, and the last action. More detail and pictures: [The panel, page by page](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/panel.md).
 
-Storage Manager is made for people who are not database experts: plain words, one page per question, and a suggestion with every finding. How it compares with Home Assistant's own database view and the other tools, including where they are ahead: [Storage Manager compared](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/comparison.md).
+### Overview: how full is it, and what can go?
+
+The picture at the top of this page shows it.
+
+- **The disk as one bar**, with a forecast of when it is full.
+- **What can be freed**, and the next steps with their size.
+- **Explore folders**: what takes the space in your folders, as a map.
+- **Emergency path** below 1 GB free, one step at a time.
+
+### Cleanup: free space in one go
+
+![Cleanup: steps grouped by whether they come back, with a summary, the disk before and after, and what is saved first (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/cleanup.png)
+
+- **Grouped by whether it comes back**: most of the database with **Undo**, files and backups for good.
+- **One preview** for the whole selection; nothing goes before you confirm.
+- **Keep** a cache you want to have, such as announcements already made.
+- **Bring statistics back** from a damaged database.
+
+### Database: what fills it?
+
+![The database as a map by integration; selecting one shows the devices (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/database.png)
+
+- **A map in bytes** per integration, device, and entity.
+- **Database health**, including the long-term statistics.
+- **When is data written?**: new states per hour over the last week.
+- **A detail sheet** per entity, with what costs the space and a suggestion.
+
+### Rules: what applies for good
+
+![Rules: how long things stay, as a ladder with one entity kept for a year, and the recommendations with their reason and saving (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/rules.png)
+
+- **How long things stay**, per entity, device, integration, and event type.
+- **Keep longer**: up to 2 years for single entities.
+- **Recommendations** with their reason and saving.
+- **Exclusions** and the recorder settings.
+
+### Backups: do they protect?
+
+![Backups: a verdict with every check, and the plan with how far back it takes you (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/backups.png)
+
+- **A verdict** with the next step for every finding, also when another tool makes the backups.
+- **Your backup plan**, with how far back it takes you.
+- **Small backups in between**, every 1 to 12 hours, once you switch them on.
+- **Thinning of local copies**, with a timeline of what stays and what goes.
+
+### On a phone, and in your language
+
+![The overview on a phone (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/mobile.png)
+
+The panel speaks English, German, Spanish, French, Italian, Dutch, Polish, and Portuguese, and so do the options, repair issues, and actions. The panel follows the language set in your Home Assistant profile; a language it does not have falls back to English. Portuguese is European Portuguese: with Brazilian Portuguese set, the panel uses it and the integration's own texts (options, repairs) stay in English.
+
+## Safe by design
+
+| Before deleting | Undo |
+|---|---|
+| ![The preview names what goes (the first ten, then how many more) and the checks before anything is deleted; from 25 entities the number is typed to confirm (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/safety.png) | ![Undo brings the deleted rows back (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/undo.png) |
+
+- **Preview first.** Every cleanup you start in the panel shows exactly what goes, and only what you confirm is deleted. The `cleanup` action and the **Safe cleanup** button have no preview.
+- **A safety chain before the database.** It checks the free space and the integrity (SQLite) and, by default, saves exactly the rows that go. **Undo** brings them back for up to 14 days. Deleted backups and files do not come back, and neither does what the nightly runs delete.
+- **Usage protection.** History that a dashboard, an automation, a helper, the Energy dashboard, or a program outside Home Assistant reads is protected. The `set_retention` action does not apply this protection.
+- **A damaged database stops every deletion** in the database and holds every backup.
+- **Your configuration stays yours.** Storage Manager never changes `configuration.yaml`; recorder settings go into a package file of its own.
+- **Nothing leaves your installation** except your backups, which go to the locations you chose, and the notifications you set up. No cloud, no telemetry.
+
+The full rules, their exceptions, and everything Undo does and does not cover are in [Data safety and Undo](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/data-safety.md).
 
 ## Supported installations and databases
 
@@ -156,26 +228,6 @@ A **Don't record** rule for a device or an integration writes its entities into 
 If your `configuration.yaml` already has a `homeassistant:` section, add only the `packages:` line under it. A recorder key you set yourself (in `configuration.yaml` or another package) is never written again and shows as locked in the panel.
 
 ## Supported functionality
-
-### The panel
-
-The panel has five pages, one per question. [The panel, page by page](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/panel.md) describes each one with pictures.
-
-- **Overview: how full is it, and what can go?** The disk as one bar, a forecast, what can be freed, a folder explorer, and an emergency path below 1 GB free.
-- **Cleanup: free space in one go.** Steps grouped by whether they come back, one preview for the whole selection, caches you want to keep, and statistics from a damaged database.
-- **Database: what fills it?** A map in bytes per integration, device, and entity, the health of the database and the long-term statistics, when data is written, and a detail sheet per entity.
-- **Rules: what applies for good.** The retention per entity, device, integration, and event type, longer times for single entities, recommendations with their saving, exclusions, and the recorder settings.
-- **Backups: do they protect?** A verdict with every check, your backup plan, small backups in between, backups of other tools, thinning of local copies, and a timeline.
-
-| Cleanup | Database |
-|---|---|
-| ![Cleanup: steps grouped by whether they come back, with a summary, the disk before and after, and what is saved first (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/cleanup.png) | ![The database as a map by integration; selecting one shows the devices (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/database.png) |
-
-| Rules | Backups |
-|---|---|
-| ![Rules: how long things stay, as a ladder with one entity kept for a year, and the recommendations with their reason and saving (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/rules.png) | ![Backups: a verdict with every check, and the plan with how far back it takes you (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/backups.png) |
-
-The panel speaks English, German, Spanish, French, Italian, Dutch, Polish, and Portuguese, and so do the options, repair issues, and actions. The panel follows the language set in your Home Assistant profile; a language it does not have falls back to English. Portuguese is European Portuguese: with Brazilian Portuguese set, the panel uses it and the integration's own texts (options, repairs) stay in English.
 
 ### Sensors
 
@@ -398,17 +450,6 @@ entities:
   - entity: sensor.storage_manager_days_until_full
   - entity: sensor.storage_manager_open_recommendations
 ```
-
-## Data safety
-
-- **Preview first.** Every cleanup you start in the panel shows exactly what goes, and only what you confirm is deleted. The `cleanup` action and the **Safe cleanup** button have no preview.
-- **A safety chain before the database.** It checks the free space and the integrity (SQLite) and, by default, saves exactly the rows that go. **Undo** brings them back for up to 14 days. Deleted backups and files do not come back, and neither does what the nightly runs delete.
-- **Usage protection.** History that a dashboard, an automation, a helper, the Energy dashboard, or a program outside Home Assistant reads is protected. The `set_retention` action does not apply this protection.
-- **A damaged database stops every deletion** in the database and holds every backup.
-- **Your configuration stays yours.** Storage Manager never changes `configuration.yaml`; recorder settings go into a package file of its own.
-- **Nothing leaves your installation** except your backups, which go to the locations you chose, and the notifications you set up. No cloud, no telemetry.
-
-The full rules, their exceptions, and everything Undo does and does not cover are in [Data safety and Undo](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/data-safety.md).
 
 ## Data updates
 
