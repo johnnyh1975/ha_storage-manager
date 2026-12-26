@@ -1612,6 +1612,45 @@ describe("statistics lead to actions (1.9)", () => {
     }
   });
 
+  test("a stuck nightly purge names its reason and what helps", async () => {
+    const reasons = {
+      unknown: [/usually an error of the recorder/, ["Clean up now", "Open the log"]],
+      offline: [/off at 04:12/, ["Clean up now"]],
+      space: [/disk is almost full/, []],
+      damaged: [/database is damaged/, []],
+    };
+    for (const [reason, [words, buttons]] of Object.entries(reasons)) {
+      const { page, panel, errors, close } = await open("en", "desktop", `&purge=${reason}`);
+      try {
+        await tab(page, panel, "database");
+        const health = panel.locator("#sec-health");
+        const row = health.locator(".check.warning", { hasText: "Nightly cleanup" }).first();
+        await row.waitFor();
+        const rows = health.locator(".check.warning");
+        const texts = await rows.allTextContents();
+        const purge = texts.find((x) => /oldest history is 41 days old/.test(x));
+        assert.match(purge, words, reason);
+        const growth = texts.find((x) => / in 7 days \(/.test(x));
+        assert.match(growth, /does not finish deleting/, "the growth names it, not a heavy writer");
+        assert.doesNotMatch(growth, /Who writes so much|records a lot more/);
+        const own = rows.filter({ hasText: "41 days old" });
+        assert.deepEqual((await own.locator(".btn").allTextContents()).map((x) => x.trim()), buttons, reason);
+        assert.match(await panel.locator(".obsolete").textContent(), /does not finish/);
+        if (reason === "unknown") {
+          await own.locator(".btn", { hasText: "Clean up now" }).click();
+          await page.waitForTimeout(100);
+          assert.deepEqual((await sent(page, "storage_manager/preview")).pop().targets, ["purge"]);
+          await page.keyboard.press("Escape");
+          await own.locator(".btn", { hasText: "Open the log" }).click();
+          assert.match(page.url(), /\/config\/logs$/);
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+
   test("orphaned entities: their history is deleted, not given a retention", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
@@ -4786,6 +4825,48 @@ describe("2.1: full review", () => {
       assert.doesNotMatch(await panel.locator("#sec-files .list-row", { hasText: "Old log files" }).textContent(), /before the damage/);
       await row.locator("button.danger").click();
       assert.match(await panel.locator(".dialog").textContent(), /can still hold history and statistics from before the damage/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a cache can be kept, and let go again", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "cleanup");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const kept = new Set();
+        const show = () => {
+          const hogs = [
+            { key: "tts_cache", safety: "safe", size_bytes: 3e6, paths: ["tts"], path_count: 1, kept: kept.has("tts_cache") },
+            { key: "rotated_logs", safety: "review", size_bytes: 1e6, paths: ["home-assistant.log.1"], path_count: 1, kept: false },
+          ];
+          host._overview = { ...host._overview, data: { ...host._overview.data, files: { ...host._overview.data.files, hogs } } };
+        };
+        show();
+        host._loadOverview = async () => show();
+        const ws = host._ws.bind(host);
+        host._ws = async (type, msg) => {
+          if (type !== "keep_files") return ws(type, msg);
+          kept[msg.keep ? "add" : "delete"](msg.key);
+          return { kept: [...kept] };
+        };
+      });
+      const toggle = panel.locator("#sec-files .fold-toggle");
+      if ((await toggle.count()) && (await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      const row = panel.locator("#sec-files .list-row", { hasText: "Text-to-speech cache" });
+      const logs = panel.locator("#sec-files .list-row", { hasText: "Old log files" });
+      assert.equal(await logs.locator(".keep-hog").count(), 0, "never recommended: nothing to keep");
+      assert.equal(await row.locator(".keep-hog").getAttribute("aria-label"), "Keep: Text-to-speech cache");
+      await row.locator(".keep-hog").click();
+      await row.locator(".tag", { hasText: "kept" }).waitFor();
+      assert.equal(await row.locator("button.danger").count(), 0, "no way to delete it by mistake");
+      assert.match(await panel.locator(".toast").textContent(), /no longer recommended and not cleaned up/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await row.locator(".keep-hog", { hasText: "Stop keeping" }).click();
+      await row.locator("button.danger").waitFor();
       assert.deepEqual(errors, []);
     } finally {
       await close();

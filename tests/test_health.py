@@ -130,6 +130,7 @@ def test_database_checks() -> None:
             statistics_issues={},
             now=NOW,
             writers=[],
+            purge={"state": "ok"},
         )
     )
     assert {c["status"] for c in quiet.values()} == {health.OK}

@@ -41,6 +41,7 @@
     "is_hassio",
     "lean_templates",
     "logging",
+    "nightly_purge",
     "open_recommendations",
     "post_disable",
     "problems",
@@ -203,6 +204,11 @@
     },
     "storage_manager/include_plan": {
       "keep_statistics": "optional",
+      "request_id": "optional"
+    },
+    "storage_manager/keep_files": {
+      "keep": "required",
+      "key": "required",
       "request_id": "optional"
     },
     "storage_manager/kind_rules": {

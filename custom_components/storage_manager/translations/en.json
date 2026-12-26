@@ -184,6 +184,18 @@
       "title": "Entities suddenly write far more history",
       "description": "{count} entities write at least ten times as many rows per day as usual (usual → now): {entities}\n\nThis often follows an update of a device or an integration. Open Storage Manager → Database to see the entity, shorten its history or switch it off, or mark the new rate as normal there. Throttling at the source (for example in ESPHome) helps most."
     },
+    "purge_stuck": {
+      "title": "Home Assistant does not finish deleting old history",
+      "description": "The oldest history in the database is {days} days old. Home Assistant is set to {keep} and should have deleted the rest at night (04:12). The database keeps growing until this works again.\n\nThe reason cannot be told from here; usually it is an error of the recorder. Look for \"recorder\" under Settings → System → Logs. Under Storage Manager → Database you can start the cleanup by hand and see whether it gets through."
+    },
+    "purge_stuck_offline": {
+      "title": "Home Assistant does not finish deleting old history",
+      "description": "The oldest history in the database is {days} days old. Home Assistant is set to {keep} and should have deleted the rest at night (04:12). The database keeps growing until this works again.\n\nIn the last nights Home Assistant was off at that time or stopped soon after. Move a planned restart or shutdown to another time. Under Storage Manager → Database you can start the cleanup by hand."
+    },
+    "purge_stuck_space": {
+      "title": "Home Assistant does not finish deleting old history",
+      "description": "The oldest history in the database is {days} days old. Home Assistant is set to {keep} and should have deleted the rest at night (04:12). The database keeps growing until this works again.\n\nThe disk is almost full, and deleting needs free space first. Open Storage Manager to see what can go."
+    },
     "database_damaged": {
       "title": "The recorder database is damaged",
       "description": "SQLite's integrity check found errors: {details}\n\nStorage Manager deletes nothing from the database until a check passes again. When Home Assistant itself runs into the damage, it moves the database aside and starts a new, empty one. See the recorder documentation for your options, restore a backup if you need the old history, and run the check again from the Storage Manager panel."

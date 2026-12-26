@@ -74,6 +74,7 @@ from .keep_longer import KeepLonger
 from .lean_templates import LeanTemplates
 from .notifications import Notifier
 from .outlook import Outlook
+from .purge_watch import PurgeWatch
 from .recorder_settings import RecorderSettings
 from .renames import Renames
 from .retention import Retention
@@ -112,6 +113,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.notifier = Notifier(self)
         self.event_retention = EventRetention(self)
         self.keep_longer = KeepLonger(self)
+        self.purge_watch = PurgeWatch(self)
         self.outlook = Outlook(self)
         self.statistic_move = StatisticMove(self)
         self.lean_templates = LeanTemplates(self)
@@ -341,6 +343,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 FILES_MAX_AGE,
                 lambda: hass.async_add_executor_job(files.scan, hass.config.config_dir),
             )
+        if files_scan is not None:
+            files_scan = files.with_kept(files_scan, self.store.data.kept_files)
         backup_list = await self.cached(
             "backups", BACKUPS_MAX_AGE, lambda: backup_mod.async_list(hass)
         )
@@ -468,6 +472,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
             },
             "heavy_writers": self.store.data.heavy_writers,
+            "nightly_purge": self.purge_watch.status(),
             "unused_statistics": unused,
             "dead_entities": dead,
             "switched_off": switched_off,
@@ -693,7 +698,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     file_bytes, int(sum(table_sizes.values())) if table_sizes else file_bytes
                 )
             self.invalidate_usage()
-            self.advice.update_writers(result)
+            await self.purge_watch.async_update(result)
+            self.advice.update_writers(result)  # also asks for new health checks
             self.store.schedule_save()
             # it ran through: a Stop or failure before is over
             self._auto_analysis_after = self._stopped_until = 0.0
@@ -1025,6 +1031,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_clean(self, targets: list[str], **kwargs: Any) -> dict[str, Any]:
         """Run cleanup targets."""
         return await self.cleanup.async_clean(targets, **kwargs)
+
+    async def async_keep_files(self, key: str, keep: bool) -> dict[str, Any]:
+        """Keep a file category out of every cleanup, or let it go again."""
+        return await self.cleanup.async_keep_files(key, keep)
 
     async def async_undo_preview(self, undo_id: str) -> dict[str, Any]:
         """What Undo would bring back and set back."""

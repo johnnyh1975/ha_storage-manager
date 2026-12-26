@@ -16,6 +16,8 @@ const BACKUP_REASONS = [
 // problems first: a warning between ten OK lines is easy to miss
 const STATUS_ORDER = { error: 0, warning: 1, info: 2, unknown: 3, ok: 4 };
 const NEEDS_LOOK = new Set(["error", "warning"]);
+// why Home Assistant's nightly purge is stuck (purge_watch.py), as far as it can be told
+const PURGE_CAUSES = new Set(["damaged", "space", "offline"]);
 // where Home Assistant sets up what a backup check misses
 // apps that make backups past Home Assistant and report them (external_backups.py)
 const BACKUP_TOOLS = {
@@ -213,7 +215,11 @@ export const HealthSection = (Base) =>
         : check.key === "apps_included" && v.newest ? "_newest"
         // the database runs elsewhere (in no backup here), or as an app
         : v.elsewhere && check.status !== "ok" && !(check.key === "newest" && check.status === "warning") ? "_elsewhere"
-        : v.addon && check.status === "warning" ? "_addon" : "";
+        : v.addon && check.status === "warning" ? "_addon"
+        // the nightly purge: how far it is, or why it does not get through
+        : check.key === "purge" && check.status === "info" && v.state === "shrinks" ? "_shrinks"
+        : check.key === "purge" && check.status === "warning" && PURGE_CAUSES.has(v.cause) ? `_${v.cause}`
+        : check.key === "growth" && check.status === "warning" && v.stuck ? "_stuck" : "";
       if (v.tool) v.tool = this._toolName(v.tool);
       return html`<div class="check ${check.hidden ? "hidden-note" : check.status}">
         <ha-icon icon=${STATUS_ICONS[check.status] || STATUS_ICONS.unknown}></ha-icon>
@@ -498,6 +504,15 @@ export const HealthSection = (Base) =>
       if (check.key === "statistics" && check.status === "warning")
         return html`<button class="btn" aria-label=${t("action_for", { action: t("open"), what: t(`check_${check.key}`) })}
           @click=${() => this._navigate("/developer-tools/statistics")}>${t("open")}</button>`;
+      if (check.key === "purge" && check.status === "warning") {
+        const cause = check.values?.cause;
+        // on a damaged database or a full disk deleting does not work either
+        if (cause === "damaged" || cause === "space") return nothing;
+        return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._previewAndClean(["purge"])}>${t("obsolete_purge")}</button>
+          ${cause ? nothing : html`<button class="btn" @click=${() => this._navigate("/config/logs")}>${t("purge_logs")}</button>`}`;
+      }
+      // more rows than before are not the reason then
+      if (check.key === "growth" && check.values?.stuck) return nothing;
       if (check.key === "growth" && check.status === "warning")
         return html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`;
       // the hint names a restart as the remedy

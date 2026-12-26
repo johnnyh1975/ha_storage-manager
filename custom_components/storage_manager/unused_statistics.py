@@ -128,8 +128,8 @@ class UnusedStatistics:
                 and state.attributes.get("state_class") is None
             ]
             # imported under the id since: not what the sensor compiled
-            named = await database.async_named_statistics(self._c.hass, ids)
-            ids = [i for i in ids if i not in named]
+            imported = await database.async_imported_statistics(self._c.hass, ids)
+            ids = [i for i in ids if i not in imported]
             if ids:
                 await database.async_clear_statistics(self._c.hass, ids)
             return ids
@@ -187,9 +187,9 @@ class UnusedStatistics:
         else:
             items = [i for i in items if i["kind"] != "stale_import"]
         # asked now: an older analysis does not know which were imported
-        ask = [i["statistic_id"] for i in items if i["kind"] in ("disabled", "excluded")]
-        named = await database.async_named_statistics(self._c.hass, ask)
-        items = [i for i in items if i["statistic_id"] not in named]
+        ask = [i["statistic_id"] for i in items if i["kind"] != "stale_import"]
+        imported = await database.async_imported_statistics(self._c.hass, ask)
+        items = [i for i in items if i["statistic_id"] not in imported]
         if not self._c.packages.available:
             # without the package file they would just be compiled again
             items = [i for i in items if i["kind"] not in ("noise", "time")]

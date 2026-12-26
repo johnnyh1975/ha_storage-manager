@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
-from . import database, external_backups
+from . import database, external_backups, purge_watch
 from .const import DOMAIN, NAME
 
 _LOGGER = logging.getLogger(__name__)
@@ -127,8 +127,12 @@ def database_checks(
     statistics_issues: dict[str, Any] | None,
     now: float,
     writers: list[dict[str, Any]] | None = None,
+    purge: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Checks for the recorder database."""
+    """Checks for the recorder database.
+
+    ``purge`` is what purge_watch.PurgeWatch.status says about the nightly purge.
+    """
     checks: list[dict[str, Any]] = []
     sqlite = dialect in (None, "sqlite")
 
@@ -141,6 +145,7 @@ def database_checks(
             )
         )
 
+    stuck = (purge or {}).get("state") == purge_watch.STUCK
     trend = growth(samples, now)
     if trend is None:
         checks.append(_check("growth", UNKNOWN))
@@ -156,8 +161,12 @@ def database_checks(
                 bytes=trend["recent_bytes"],
                 per_day=int(trend["recent_rate"]),
                 before_per_day=int(before) if before is not None else None,
+                # then nothing needs to record more for it to grow
+                stuck=stuck,
             )
         )
+    if (purge or {}).get("state") != purge_watch.OFF:
+        checks.append(purge_check(purge))
 
     if sqlite:
         if not integrity or integrity.get("result") in (None, "timeout", "error"):
@@ -181,6 +190,14 @@ def database_checks(
     checks.append(statistics_check_row(statistics_issues))
     checks.append(writers_check(writers))
     return checks
+
+
+def purge_check(purge: dict[str, Any] | None) -> dict[str, Any]:
+    """Health check row for Home Assistant's nightly purge."""
+    if purge is None:
+        return _check("purge", UNKNOWN)
+    status = {purge_watch.KEEPS_UP: OK, purge_watch.STUCK: WARNING}.get(purge["state"], INFO)
+    return _check("purge", status, **purge)
 
 
 def statistics_check_row(report: dict[str, Any] | None) -> dict[str, Any]:

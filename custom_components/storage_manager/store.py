@@ -60,6 +60,21 @@ def _number(value: Any, kind: type[int] | type[float]) -> Any:
     )
 
 
+def _purge_backlog(value: Any) -> dict[str, Any] | None:
+    """The backlog of the nightly purge as stored; a damaged one starts afresh."""
+    raw = _mapping(value)
+    numbers = [raw.get(k) for k in ("since", "oldest", "at", "rows", "keep_days")]
+    samples = raw.get("samples")
+    if not isinstance(samples, list) or not samples:
+        return None
+    if not all(isinstance(s, list) and len(s) == 2 for s in samples):
+        return None
+    numbers += [n for s in samples for n in s]
+    if not all(isinstance(n, int | float) and not isinstance(n, bool) for n in numbers):
+        return None
+    return {**raw, "cause": raw.get("cause")}
+
+
 def _usage_check(value: Any) -> dict[str, Any]:
     """The plausibility state as stored, damaged values left out (a damaged base starts afresh)."""
     raw = _mapping(value)
@@ -183,6 +198,8 @@ class ManagerData:
     attestations: dict[str, str] = field(default_factory=dict)
     # backup warnings a person hid {check: what it was about} (health.mark_hidden)
     hidden_checks: dict[str, str] = field(default_factory=dict)
+    # file categories the cleanup leaves alone (files.KEEPABLE)
+    kept_files: list[str] = field(default_factory=list)
     # what backup tools with a sensor of their own said last (external_backups.py)
     external_backups: dict[str, dict[str, Any]] = field(default_factory=dict)
     # the small schedule: settings and last result (small_backups.py)
@@ -208,6 +225,8 @@ class ManagerData:
     baselines_at: float = 0.0
     # entities that currently write far more than usual (None = not checked yet)
     heavy_writers: list[dict[str, Any]] | None = None
+    # rows Home Assistant's nightly purge should have deleted (purge_watch.py)
+    purge_backlog: dict[str, Any] | None = None
     # plausibility of the usage check {"base", "low", "low_at"} (usage.check_plausible)
     usage_check: dict[str, Any] = field(default_factory=dict)
     # folders of programs outside Home Assistant -> when first missing (None: there)
@@ -299,6 +318,7 @@ class ManagerData:
             integrity=data.get("integrity"),
             attestations={str(k): str(v) for k, v in _mapping(data.get("attestations")).items()},
             hidden_checks={str(k): str(v) for k, v in _mapping(data.get("hidden_checks")).items()},
+            kept_files=sorted({str(k) for k in _sequence(data.get("kept_files"))}),
             external_backups={
                 str(k): dict(v)
                 for k, v in _mapping(data.get("external_backups")).items()
@@ -347,6 +367,7 @@ class ManagerData:
             },
             baselines_at=_number(data.get("baselines_at"), float),
             heavy_writers=data.get("heavy_writers"),
+            purge_backlog=_purge_backlog(data.get("purge_backlog")),
             usage_check=_usage_check(data.get("usage_check")),
             outside_folders=_outside_folders(data.get("outside_folders")),
             rule_watch=_rule_watch(data.get("rule_watch")),
@@ -448,6 +469,7 @@ class ManagerData:
             "integrity": self.integrity,
             "attestations": self.attestations,
             "hidden_checks": self.hidden_checks,
+            "kept_files": self.kept_files,
             "external_backups": self.external_backups,
             "small_backups": self.small_backups,
             "kind_rules": self.kind_rules,
@@ -461,6 +483,7 @@ class ManagerData:
             "rate_baselines": self.rate_baselines,
             "baselines_at": self.baselines_at,
             "heavy_writers": self.heavy_writers,
+            "purge_backlog": self.purge_backlog,
             "usage_check": self.usage_check,
             "outside_folders": self.outside_folders,
             "rule_watch": self.rule_watch,
