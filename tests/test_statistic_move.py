@@ -796,6 +796,7 @@ async def test_the_daily_sweep_leaves_an_import_alone(hass: HomeAssistant) -> No
     await async_wait_recording_done(hass)
     hass.states.async_set(OLD, "1")
     coordinator.store.data.stats_off = [OLD]
+    coordinator.store.data.stats_off_sweep = {OLD: 0.0}
     assert await coordinator.async_sweep_statistics_off() == []
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 1
@@ -934,6 +935,7 @@ async def test_the_daily_sweep_leaves_an_import_without_a_name_alone(hass: HomeA
     await _import(hass, OLD, range(3), 10.0)
     hass.states.async_set(OLD, "1")
     coordinator.store.data.stats_off = [OLD]
+    coordinator.store.data.stats_off_sweep = {OLD: 0.0}
     assert await coordinator.async_sweep_statistics_off() == []
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 3
@@ -953,3 +955,66 @@ async def test_switching_statistics_off_spares_an_import(hass: HomeAssistant) ->
     with patch.object(coordinator.unused, "async_unused_statistics", AsyncMock(return_value=found)):
         chosen = await coordinator.async_unused_selection(None)
     assert [i["statistic_id"] for i in chosen] == ["sensor.plain"]
+
+
+def _wait_for_sweep(coordinator, since: float) -> None:
+    """The sensor OLD was switched off at ``since`` and the restart is still to come."""
+    coordinator.store.data.stats_off = [OLD]
+    coordinator.store.data.stats_off_sweep = {OLD: since}
+
+
+async def test_the_sweep_clears_only_what_came_since_the_switch(hass: HomeAssistant) -> None:
+    """Hours compiled until the restart go, once; the sensor's id is not swept again."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    imported = patch.object(database, "async_imported_statistics", AsyncMock(return_value=set()))
+    await _import(hass, OLD, range(3), 10.0)
+    hass.states.async_set(OLD, "1")
+    _wait_for_sweep(coordinator, _hour0().timestamp() + 60)
+    with imported:
+        assert await coordinator.async_sweep_statistics_off() == [OLD]
+    await async_wait_recording_done(hass)
+    assert await _rows(hass, OLD) == []
+    assert coordinator.store.data.stats_off == [OLD]
+    # another sensor's history under the id later on
+    await _import(hass, OLD, range(3), 10.0)
+    with imported:
+        assert await coordinator.async_sweep_statistics_off() == []
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, OLD)) == 3
+
+
+async def test_the_sweep_leaves_older_hours_alone(hass: HomeAssistant) -> None:
+    """Hours from before the switch are not what the sensor compiled since."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await _import(hass, OLD, range(30), 10.0)
+    hass.states.async_set(OLD, "1")
+    _wait_for_sweep(coordinator, _hour0().timestamp() + 20 * 3600)
+    with patch.object(database, "async_imported_statistics", AsyncMock(return_value=set())):
+        assert await coordinator.async_sweep_statistics_off() == []
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, OLD)) == 30
+    assert coordinator.store.data.stats_off_sweep == {}
+
+
+async def test_the_sweep_leaves_a_sensor_renamed_to_the_id_alone(hass: HomeAssistant) -> None:
+    """The switched-off sensor is gone, its successor takes the id: its hours stay,
+    also when all of them are younger than the switch."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    registry = er.async_get(hass)
+    successor = registry.async_get_or_create(
+        "sensor", "demo", "power_2", suggested_object_id="power_2"
+    ).entity_id
+    await _import(hass, successor, range(30), 10.0)
+    _wait_for_sweep(coordinator, _hour0().timestamp() - 86400)
+    registry.async_update_entity(successor, new_entity_id=OLD)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, OLD)) == 30
+    hass.states.async_set(OLD, "1")
+    with patch.object(database, "async_imported_statistics", AsyncMock(return_value=set())):
+        assert await coordinator.async_sweep_statistics_off() == []
+    await async_wait_recording_done(hass)
+    assert len(await _rows(hass, OLD)) == 30

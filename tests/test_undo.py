@@ -26,6 +26,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     do_adhoc_statistics,
 )
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from custom_components.storage_manager import (
     database,
@@ -1785,3 +1786,100 @@ async def test_the_preview_counts_only_entities_undo_records_again(hass: HomeAss
         coordinator.store.data.group_rules["integration:demo"] = "excluded"
         with patch.object(coordinator.undo, "_members", return_value={"sensor.a"}):
             assert (await coordinator.async_undo_preview("u9"))["include"] == ["sensor.a"]
+
+
+@pytest.mark.parametrize("committed", [0, 1])
+async def test_a_restore_cut_off_is_finished_by_the_next_one(
+    hass: HomeAssistant, committed: int
+) -> None:
+    """The first attempt created the statistic and failed, before or after some
+    rows were committed: the second must not take it for one created anew."""
+    await setup_entry(hass)
+    start = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(days=5)
+    meta = {
+        "has_mean": False,
+        "mean_type": StatisticMeanType.NONE,
+        "has_sum": True,
+        "name": None,
+        "source": "recorder",
+        "statistic_id": "sensor.gone",
+        "unit_of_measurement": "kWh",
+        "unit_class": "energy",
+    }
+    rows = [
+        {"start": start + timedelta(hours=h), "sum": float(h), "state": float(h)} for h in range(50)
+    ]
+    async_import_statistics(hass, meta, rows)
+    await async_wait_recording_done(hass)
+    path = undo.path_for(hass.config.config_dir, undo.new_id())
+    spec = undo.Spec(statistics=["sensor.gone"])
+    await database.async_read(hass, lambda s: undo.export(s, path, spec))
+    await database.async_clear_statistics(hass, ["sensor.gone"])
+    await async_wait_recording_done(hass)
+
+    real = undo._Batch.flush
+    calls = 0
+
+    def failing(self) -> None:
+        nonlocal calls
+        if self.pending:
+            calls += 1
+            if calls > committed:
+                raise OperationalError("INSERT", {}, Exception("disk full"))
+        real(self)
+
+    with (
+        patch.object(undo, "CHUNK", 20),
+        patch.object(undo, "COMMIT_EVERY", 1),
+        patch.object(undo._Batch, "flush", failing),
+        pytest.raises(HomeAssistantError, match="disk full"),
+    ):
+        await _restore(hass, path)
+    assert await _stat_count(hass, "sensor.gone") == committed * 20
+
+    result = await _restore(hass, path)
+    assert result["recreated"] == []
+    assert result["added"]["statistics"] == 50 - committed * 20
+    assert await _stat_count(hass, "sensor.gone") == 50
+    # nothing is left that could name another statistic later
+    assert [p.name for p in path.parent.iterdir()] == [path.name]
+
+
+async def test_an_empty_statistic_of_an_earlier_attempt_is_filled(hass: HomeAssistant) -> None:
+    """An attempt of a version that kept no note left the statistic without rows."""
+    await setup_entry(hass)
+    await _seed_undo(hass)
+    path = undo.path_for(hass.config.config_dir, undo.new_id())
+    spec = undo.Spec(statistics=["demo:import"])
+    await database.async_read(hass, lambda s: undo.export(s, path, spec))
+    before = await _stat_count(hass, "demo:import")
+    assert before
+
+    async def sql(statement: str) -> None:
+        def job(instance) -> None:
+            database.run_write(instance, lambda s: s.execute(text(statement)))
+
+        await async_run_on_recorder(hass, job)
+
+    await sql("DELETE FROM statistics")
+    await sql("DELETE FROM statistics_short_term")
+    result = await _restore(hass, path)
+    assert result["recreated"] == []
+    assert await _stat_count(hass, "demo:import") == before
+    # another unit: not the statistic the file saved
+    await sql("DELETE FROM statistics")
+    await sql("UPDATE statistics_meta SET unit_of_measurement = 'other'")
+    result = await _restore(hass, path)
+    assert result["recreated"] == ["demo:import"]
+
+
+async def test_the_note_of_a_restore_goes_with_its_file(hass: HomeAssistant) -> None:
+    """A restore never finished leaves no note behind once the file is too old."""
+    folder = undo.undo_dir(hass.config.config_dir)
+    folder.mkdir(parents=True)
+    path = undo.path_for(hass.config.config_dir, "1-a")
+    path.write_bytes(b"x")
+    os.utime(path, (0, 0))
+    (folder / f"1-a{undo.STARTED_SUFFIX}").write_text("[1]")
+    assert undo.prune(hass.config.config_dir) == ["1-a"]
+    assert list(folder.iterdir()) == []

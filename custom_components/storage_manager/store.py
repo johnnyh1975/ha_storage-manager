@@ -243,6 +243,9 @@ class ManagerData:
     notified: dict[str, float | None] = field(default_factory=dict)
     # entities whose long-term statistics are switched off (state_class removed)
     stats_off: list[str] = field(default_factory=list)
+    # of those, the ones whose sensor still compiles until the restart: entity_id -> when
+    # it was switched off. The sweep clears what came since, once, and forgets them
+    stats_off_sweep: dict[str, float] = field(default_factory=dict)
     # entities Storage Manager disabled as dead: entity_id -> ISO time
     disabled_dead: dict[str, str] = field(default_factory=dict)
     # the global retention before entities kept longer raised it (keep_longer.py); None: not raised
@@ -377,6 +380,11 @@ class ManagerData:
             rule_excluded=sorted({str(e) for e in _sequence(data.get("rule_excluded"))}),
             notified=_notified(data.get("notified")),
             stats_off=sorted({str(e) for e in _sequence(data.get("stats_off"))}),
+            stats_off_sweep={
+                str(k): float(v)
+                for k, v in _mapping(data.get("stats_off_sweep")).items()
+                if isinstance(v, int | float) and not isinstance(v, bool)
+            },
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
             standard_days=_months(data.get("standard_days")),
             ran_with=_months(data.get("ran_with")),
@@ -494,6 +502,7 @@ class ManagerData:
             "rule_excluded": self.rule_excluded,
             "notified": self.notified,
             "stats_off": self.stats_off,
+            "stats_off_sweep": self.stats_off_sweep,
             "disabled_dead": self.disabled_dead,
             "standard_days": self.standard_days,
             "standard_asked": self.standard_asked,
