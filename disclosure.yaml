@@ -35,7 +35,9 @@ home_assistant_access:
     purpose: >-
       Measures the recorder database, backups and catalogued files under the
       configuration folder; reads the dashboards, energy settings and YAML
-      files to see where entities are used; writes its own settings, Undo
+      files to see where entities are used, and the files of AppDaemon,
+      Node-RED, NetDaemon, pyscript, Predbat and EMHASS there and in /share;
+      writes its own settings, Undo
       files and the recorder package file.
   - uses: other_apps_settings
     purpose: >-
@@ -43,6 +45,9 @@ home_assistant_access:
       offer importing their rules (only on request, nothing is changed in
       them), and notices RS DB Hygiene Manager to warn before it is removed.
       Reads whether Auto Backup deletes expired backups.
+      Reads the settings of installed apps from the Supervisor to see which
+      entities they name. They can hold passwords: only the ids of known
+      entities are kept, in memory; nothing else is stored, shown or logged.
       Reads the settings of Home Assistant's backups, and changes them only
       when you confirm it on the Backups page: adds a location to the
       automatic backups, switches on daily backups, includes the database
@@ -54,7 +59,7 @@ home_assistant_access:
       yourself. Only those recorder keys are used; nothing is stored or sent.
   - uses: supervisor_api
     purpose: >-
-      Disk usage, add-on sizes and the Supervisor's own repair (which removes
+      Disk usage, add-on sizes and settings, and the Supervisor's own repair (which removes
       Docker images and containers no longer used) on Home Assistant OS and
       Supervised.
   - uses: other_apps_credentials

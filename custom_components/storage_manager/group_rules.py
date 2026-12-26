@@ -105,12 +105,13 @@ def rule_days(tier: str) -> int | None:
 def protects(used: EntityUsage, tier: str) -> bool:
     """Whether this use keeps a rule of ``tier`` away from the entity (use known).
 
-    History read for longer than the rule keeps, or by a history helper;
+    History read for longer than the rule keeps, by a history helper or by a
+    program outside Home Assistant;
     for "don't record" also any history a dashboard shows, the long-term
     statistics the Energy dashboard or a statistics card needs, and an
     entity a custom card of an unknown kind names (it may draw history).
     """
-    if used.history_readers or used.min_days > (rule_days(tier) or 0):
+    if used.history_readers or used.outside_history or used.min_days > (rule_days(tier) or 0):
         return True
     return tier == TIER_EXCLUDED and (
         used.min_days > 0 or used.needs_statistics or bool(used.custom_cards)

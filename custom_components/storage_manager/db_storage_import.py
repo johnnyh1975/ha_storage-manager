@@ -111,6 +111,7 @@ class DbStorageImport:
             for reason, applies in (
                 ("history", used.min_days > RETENTION_TIERS[tier]),
                 ("helper", bool(used.history_readers)),
+                ("outside", used.outside_history),
             )
             if applies
         ]

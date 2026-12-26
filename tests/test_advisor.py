@@ -202,6 +202,21 @@ def test_conflicts() -> None:
     assert _rec(replace(BASE, current="3"), usage.EntityUsage())["action"] is None
 
 
+def test_programs_outside_home_assistant() -> None:
+    """History read outside is protected and a shorter one flagged; a mention in settings only protects."""
+
+    def by(reads: str) -> usage.EntityUsage:
+        return usage.EntityUsage(outside=[{"app": "A", "where": "", "reads": reads}])
+
+    assert _rec(BASE, by("value"))["action"] is not None
+    for reads in ("history", "settings"):
+        result = _rec(BASE, by(reads))
+        assert (result["action"], result["protected"]) == (None, "outside")
+    short = replace(BASE, current="3")
+    assert _rec(short, by("history"))["reason"] == "conflict_outside"
+    assert _rec(short, by("settings"))["action"] is None
+
+
 def test_saving_and_top() -> None:
     """Savings scale with kept days; top marks the 80 % head."""
     assert advisor.saving(BASE, "excluded") == 5 * MB

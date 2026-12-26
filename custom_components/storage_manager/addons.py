@@ -46,6 +46,25 @@ async def async_installed(hass: HomeAssistant) -> list[dict[str, Any]] | None:
     ]
 
 
+async def async_options(hass: HomeAssistant, slug: str) -> dict[str, Any] | None:
+    """The settings of one add-on, or None when they cannot be read.
+
+    They can hold passwords: the caller keeps only what it needs, and neither
+    the settings nor an error text that could repeat them is logged.
+    """
+    try:
+        # Imported lazily: hassio is only an after_dependency.
+        from homeassistant.components.hassio import (  # noqa: PLC0415
+            get_supervisor_client,
+        )
+
+        info = await get_supervisor_client(hass).addons.addon_info(slug)
+    except Exception as err:  # noqa: BLE001 - Supervisor may be busy or older
+        _LOGGER.debug("Settings of add-on %s not available: %s", slug, type(err).__name__)
+        return None
+    return dict(info.options or {})
+
+
 def names(installed: list[dict[str, Any]] | None) -> dict[str, str]:
     """Map add-on slug -> name."""
     return {a["slug"]: a["name"] for a in installed or []}
