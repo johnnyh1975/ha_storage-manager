@@ -351,19 +351,24 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
         "protected": {k: bool(v.protected) for k, v in (config.agents or {}).items()},
         "local_ids": sorted(local_ids),
         "agent_errors": sorted(errors),
+        # what every backup here really holds, also a small one or one of a single app
+        "holds": [
+            {
+                "date": b.date,
+                "apps": sorted(_slugs(b, "addons") - _slugs(b, "failed_addons")),
+                "folders": sorted(_folders(b, "folders") - _folders(b, "failed_folders")),
+            }
+            for b in backups.values()
+            if ours(b)
+        ],
         "backups": [
             {
                 "date": b.date,
                 "size": max((s.size for s in b.agents.values()), default=0),
                 "homeassistant_included": bool(b.homeassistant_included),
-                "apps": sorted(
-                    {str(getattr(a, "slug", "")) for a in getattr(b, "addons", None) or []}
-                ),
-                "failed_apps": sorted(
-                    {str(getattr(a, "slug", "")) for a in getattr(b, "failed_addons", None) or []}
-                ),
-                "folders": _folders(getattr(b, "folders", None)),
-                "failed_folders": _folders(getattr(b, "failed_folders", None)),
+                "apps": sorted(_slugs(b, "addons")),
+                "failed_apps": sorted(_slugs(b, "failed_addons")),
+                "failed_folders": sorted(_folders(b, "failed_folders")),
                 # Home Assistant knows what failed only in the backups it made
                 "made_here": made_here(b),
                 "database_included": addon in {getattr(a, "slug", None) for a in b.addons or []}
@@ -383,8 +388,12 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
     }
 
 
-def _folders(folders: Any) -> list[str]:
-    return sorted({str(getattr(f, "value", f)) for f in folders or []})
+def _slugs(backup: Any, key: str) -> set[str]:
+    return {str(getattr(a, "slug", "")) for a in getattr(backup, key, None) or []}
+
+
+def _folders(backup: Any, key: str) -> set[str]:
+    return {str(getattr(f, "value", f)) for f in getattr(backup, key, None) or []}
 
 
 def _parse(value: str | None) -> datetime | None:
@@ -554,8 +563,13 @@ def backup_checks(
             )
         )
 
-    if (parts := _parts_check(items, unscheduled, installed)) is not None:
-        checks.append(parts)
+    # a tool made a newer one that Home Assistant does not list: what is listed
+    # is no longer the state of the backups
+    passed = tool_last is not None and not any(w > tool_last - TOOL_SAME_BACKUP for w, _ in items)
+    if not passed:
+        parts = _parts_check(items, info.get("holds") or [], unscheduled, installed)
+        if parts is not None:
+            checks.append(parts)
 
     local_ids = set(info["local_ids"])
     offsite = [(w, b) for w, b in items if set(b["agents"]) - local_ids]
@@ -704,41 +718,48 @@ def backup_checks(
 
 
 def _parts_check(
-    items: list[tuple[datetime, dict[str, Any]]], unscheduled: bool, installed: list[str] | None
+    items: list[tuple[datetime, dict[str, Any]]],
+    holds: list[dict[str, Any]],
+    unscheduled: bool,
+    installed: list[str] | None,
 ) -> dict[str, Any] | None:
     """Apps and folders that a backup should hold but that could not be saved.
 
     Home Assistant finishes such a backup and calls it successful. It looks at
     the newest usual backup and at the newest one of the schedule: one made by
-    hand without apps says nothing about them. What a newer backup holds is no
-    longer missing. None when nothing is known: Home Assistant does not hear
-    what failed in a backup another tool had the Supervisor make.
+    hand without apps says nothing about them. What a newer backup of any kind
+    holds (``holds``) is no longer missing. None when nothing is known: Home
+    Assistant does not hear what failed in a backup another tool had the
+    Supervisor make.
     """
-    usual = [i for i, (_, b) in enumerate(items) if b.get("routine", True)]
+    usual = [(w, b) for w, b in items if b.get("routine", True)]
     looked_at = usual[:1]
-    if not unscheduled:
-        looked_at += [i for i in usual if items[i][1]["automatic"]][:1]
-    known = [i for i in looked_at if items[i][1].get("made_here")]
-    for index in known:
-        backup = items[index][1]
-        apps = set(backup.get("failed_apps") or [])
-        folders = set(backup.get("failed_folders") or [])
-        for _, newer in items[:index]:
-            apps -= set(newer.get("apps") or []) - set(newer.get("failed_apps") or [])
-            folders -= set(newer.get("folders") or []) - set(newer.get("failed_folders") or [])
+    if not unscheduled and usual and not usual[0][1]["automatic"]:
+        looked_at += [(w, b) for w, b in usual if b["automatic"]][:1]
+    known = [(w, b) for w, b in looked_at if b.get("made_here")]
+    if not known:
+        return None
+    apps: set[str] = set()
+    folders: set[str] = set()
+    date: str | None = None
+    for when, backup in known:
+        lost_apps = set(backup.get("failed_apps") or [])
+        lost_folders = set(backup.get("failed_folders") or [])
+        for other in holds:
+            if (made := _parse(other["date"])) is not None and made > when:
+                lost_apps -= set(other["apps"])
+                lost_folders -= set(other["folders"])
         if installed:
             # uninstalled since: nothing to save any more
-            apps &= set(installed)
-        if apps or folders:
-            return _check(
-                "parts",
-                WARNING,
-                date=backup["date"],
-                apps=sorted(apps),
-                folders=sorted(folders),
-            )
+            lost_apps &= set(installed)
+        if lost_apps or lost_folders:
+            date = date or backup["date"]
+            apps |= lost_apps
+            folders |= lost_folders
+    if date is not None:
+        return _check("parts", WARNING, date=date, apps=sorted(apps), folders=sorted(folders))
     # without apps there is nothing to confirm
-    return _check("parts", OK, date=items[known[0]][1]["date"]) if known and installed else None
+    return _check("parts", OK, date=known[0][1]["date"]) if installed else None
 
 
 def _outdated(when: datetime, now: datetime) -> bool:

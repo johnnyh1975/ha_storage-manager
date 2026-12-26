@@ -607,3 +607,16 @@ def test_the_place_a_tool_reports_is_listed_too() -> None:
             "hassio.nas",
             *["google_drive_backup"] * len(tools),
         ]
+
+
+def test_a_lost_app_from_before_a_tool_took_over() -> None:
+    """The tool uploads and deletes its copy here: what is listed is old, and says nothing."""
+    for age in (30, 24 * 5, 24 * 40):
+        for failed in ([], ["zigbee"]):
+            old = _backup(age, made_here=True, apps=["mqtt"], failed_apps=failed)
+            tool = _tool()
+            assert "parts" not in _checks(_info([old]), [tool], installed=["mqtt", "zigbee"])
+    # the listed one is the tool's newest: made through Home Assistant, it counts
+    same = _backup(5, made_here=True, apps=["mqtt"], failed_apps=["zigbee"])
+    found = _checks(_info([same]), [_tool()], installed=["mqtt", "zigbee"])
+    assert found["parts"]["status"] == health.WARNING

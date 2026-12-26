@@ -364,6 +364,7 @@ async def test_backup_info(hass: HomeAssistant) -> None:
     assert info["last_completed"] is None
     assert info["agent_errors"] == ["nas.y"]
     assert info["backups"][0]["agents"] == {"cloud.x": True}
+    assert info["holds"] == [{"date": "2026-11-14T10:00:00+00:00", "apps": [], "folders": []}]
     assert "backup.local" in info["local_ids"]
     assert info["creating"] is False
 
@@ -619,7 +620,15 @@ def _made(hours: float, **kwargs: Any) -> dict[str, Any]:
 def _found(
     backups: list[dict[str, Any]], installed: tuple[str, ...] = ("mqtt", "zigbee"), **kwargs: Any
 ) -> dict[str, dict[str, Any]]:
-    info = _info(backups=backups, **kwargs)
+    holds = [
+        {
+            "date": b["date"],
+            "apps": sorted(set(b.get("apps", [])) - set(b.get("failed_apps", []))),
+            "folders": b.get("folders", []),
+        }
+        for b in backups
+    ]
+    info = _info(**{"backups": backups, "holds": holds, **kwargs})
     return _by_key(
         health.backup_checks(
             info,
@@ -716,6 +725,7 @@ async def test_a_real_backup_that_lost_an_app_and_a_folder(hass: HomeAssistant) 
         "status": health.WARNING,
         "values": {"date": stored[0].date, "apps": ["zigbee"], "folders": ["media"]},
     }
+    assert info["holds"] == [{"date": stored[0].date, "apps": ["mqtt"], "folders": ["share"]}]
     # said once: it was not left out on purpose
     assert "apps_included" not in checks
 
@@ -742,6 +752,16 @@ def test_parts_that_could_not_be_saved() -> None:
     assert _found([by_hand, lost, *older])["parts"]["status"] == health.OK
     # the next one of the schedule went through: an older failure is over
     assert _found([_made(1), lost])["parts"]["status"] == health.OK
+    # the app alone, or in a small backup: not in this list, but it is saved
+    single = {"date": _backup(3)["date"], "apps": ["zigbee"], "folders": []}
+    assert _found([lost, *older], holds=[single])["parts"]["values"]["apps"] == []
+    too_old = {**single, "date": _backup(20)["date"], "folders": ["media"]}
+    assert _found([lost, *older], holds=[too_old])["parts"]["values"]["apps"] == ["zigbee"]
+    # by hand one app failed, in the schedule another: both are named
+    other = _made(2, automatic=False, apps=[], failed_apps=["mqtt"])
+    lost_both = {**lost, "apps": []}
+    values = _found([other, lost_both, *older])["parts"]["values"]
+    assert (values["apps"], values["date"]) == (["mqtt", "zigbee"], other["date"])
     # uninstalled since
     gone = _made(10, failed_apps=["zigbee"])
     assert _found([gone], installed=("mqtt",))["parts"]["status"] == health.OK
