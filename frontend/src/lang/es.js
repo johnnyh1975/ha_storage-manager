@@ -856,7 +856,7 @@ export const es = {
   detail_outside_settings: "{app} la nombra en sus ajustes y quizá lea su historial",
   detail_outside_statistics: "{app} lee sus estadísticas",
   detail_outside_history: "{app} lee su historial",
-  detail_usage_limits: "Se detectan: automatizaciones, scripts, ayudantes (UI y YAML), integraciones, paneles, el panel de energía menciones literales en archivos YAML, los ajustes de las apps instaladas, y AppDaemon, Node-RED y pyscript si sus archivos están en la carpeta de configuración o en /share. No se detectan: plantillas y programas que construyen identificadores o pasan por áreas y etiquetas, y todo lo que lee desde otro lugar (Grafana, otros dispositivos).",
+  detail_usage_limits: "Se detectan: automatizaciones, scripts, ayudantes (UI y YAML), integraciones, paneles, el panel de energía, menciones literales en archivos YAML, los ajustes de las apps instaladas, y AppDaemon, Node-RED y pyscript si sus archivos están en la carpeta de configuración o en /share. No se detectan: plantillas y programas que construyen identificadores o pasan por áreas y etiquetas, y todo lo que lee desde otro lugar (Grafana, otros dispositivos).",
   detail_saving: "Libera unos {bytes}.",
   impact_default: "Historial y registro de actividad: {days} días (ajuste global). Las estadísticas a largo plazo no se ven afectadas.",
   impact_7: "El gráfico de historial y el registro de actividad muestran solo {days} días. Las estadísticas horarias a largo plazo se conservan.",

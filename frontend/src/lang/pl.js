@@ -858,7 +858,7 @@ export const pl = {
   detail_outside_settings: "{app} wymienia ją w ustawieniach i być może odczytuje jej historię",
   detail_outside_statistics: "{app} odczytuje jej statystyki",
   detail_outside_history: "{app} odczytuje jej historię",
-  detail_usage_limits: "Wykrywane: automatyzacje, skrypty, pomocnicy (UI i YAML), integracje, panele, panel energii dosłowne wzmianki w plikach YAML, ustawienia zainstalowanych aplikacji oraz AppDaemon, Node-RED i pyscript, jeśli ich pliki są w folderze konfiguracji lub w /share. Niewykrywane: szablony i programy, które składają identyfikatory albo działają przez obszary i etykiety, oraz wszystko, co czyta z innego miejsca (Grafana, inne urządzenia).",
+  detail_usage_limits: "Wykrywane: automatyzacje, skrypty, pomocnicy (UI i YAML), integracje, panele, panel energii, dosłowne wzmianki w plikach YAML, ustawienia zainstalowanych aplikacji oraz AppDaemon, Node-RED i pyscript, jeśli ich pliki są w folderze konfiguracji lub w /share. Niewykrywane: szablony i programy, które składają identyfikatory albo działają przez obszary i etykiety, oraz wszystko, co czyta z innego miejsca (Grafana, inne urządzenia).",
   detail_saving: "Zwalnia około {bytes}.",
   impact_default: "Historia i dziennik: dni: {days} (ustawienie globalne). Statystyki długoterminowe pozostają nietknięte.",
   impact_7: "Wykres historii i dziennik pokazują tylko dni: {days}. Godzinowe statystyki długoterminowe zostają.",

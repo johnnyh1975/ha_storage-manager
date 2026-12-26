@@ -1356,6 +1356,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """All entities with recording info and advice, sorted by size."""
         return await self.entity_list.async_entity_rows()
 
+    async def async_hide_unseen(self, names: list[str]) -> dict[str, Any]:
+        """Hide the notice about apps that cannot be looked into."""
+        return await self.entity_list.async_hide_unseen(names)
+
     async def async_usage(self, entity_ids: set[str]) -> dict[str, usage_mod.EntityUsage]:
         """Usage of entities, cached for USAGE_MAX_AGE seconds."""
         return await self.entity_list.async_usage(entity_ids)

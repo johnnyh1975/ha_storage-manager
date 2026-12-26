@@ -856,7 +856,7 @@ export const fr = {
   detail_outside_settings: "{app} la cite dans ses réglages et lit peut-être son historique",
   detail_outside_statistics: "{app} lit ses statistiques",
   detail_outside_history: "{app} lit son historique",
-  detail_usage_limits: "Détectés : automatisations, scripts, entrées auxiliaires (UI et YAML), intégrations, tableaux de bord, le tableau de bord énergie les mentions littérales dans les fichiers YAML, les réglages des applications installées, ainsi qu'AppDaemon, Node-RED et pyscript si leurs fichiers sont dans le dossier de configuration ou dans /share. Non détectables : les modèles et programmes qui construisent des identifiants ou passent par des pièces et des étiquettes, et tout ce qui lit depuis ailleurs (Grafana, autres appareils).",
+  detail_usage_limits: "Détectés : automatisations, scripts, entrées auxiliaires (UI et YAML), intégrations, tableaux de bord, le tableau de bord énergie, les mentions littérales dans les fichiers YAML, les réglages des applications installées, ainsi qu'AppDaemon, Node-RED et pyscript si leurs fichiers sont dans le dossier de configuration ou dans /share. Non détectables : les modèles et programmes qui construisent des identifiants ou passent par des pièces et des étiquettes, et tout ce qui lit depuis ailleurs (Grafana, autres appareils).",
   detail_saving: "Libère environ {bytes}.",
   impact_default: "Historique et journal : {days} jours (réglage global). Les statistiques à long terme ne sont pas touchées.",
   impact_7: "Le graphique d'historique et le journal n'affichent que {days} jours. Les statistiques horaires à long terme sont conservées.",

@@ -856,7 +856,7 @@ export const it = {
   detail_outside_settings: "{app} la nomina nelle impostazioni e forse legge la sua cronologia",
   detail_outside_statistics: "{app} legge le sue statistiche",
   detail_outside_history: "{app} legge la sua cronologia",
-  detail_usage_limits: "Rilevati: automazioni, script, aiutanti (UI e YAML), integrazioni, dashboard, la dashboard energia menzioni letterali nei file YAML, le impostazioni delle app installate, e AppDaemon, Node-RED e pyscript se i loro file sono nella cartella di configurazione o in /share. Non rilevabili: modelli e programmi che compongono gli ID o passano per aree ed etichette, e tutto ciò che legge da altrove (Grafana, altri dispositivi).",
+  detail_usage_limits: "Rilevati: automazioni, script, aiutanti (UI e YAML), integrazioni, dashboard, la dashboard energia, menzioni letterali nei file YAML, le impostazioni delle app installate, e AppDaemon, Node-RED e pyscript se i loro file sono nella cartella di configurazione o in /share. Non rilevabili: modelli e programmi che compongono gli ID o passano per aree ed etichette, e tutto ciò che legge da altrove (Grafana, altri dispositivi).",
   detail_saving: "Libera circa {bytes}.",
   impact_default: "Cronologia e registro attività: {days} giorni (impostazione globale). Le statistiche a lungo termine non vengono toccate.",
   impact_7: "Il grafico della cronologia e il registro attività mostrano solo {days} giorni. Le statistiche orarie a lungo termine vengono conservate.",

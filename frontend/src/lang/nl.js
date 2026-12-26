@@ -856,7 +856,7 @@ export const nl = {
   detail_outside_settings: "{app} noemt deze in de instellingen en leest misschien de geschiedenis",
   detail_outside_statistics: "{app} leest de statistieken",
   detail_outside_history: "{app} leest de geschiedenis",
-  detail_usage_limits: "Herkend: automatiseringen, scripts, helpers (UI en YAML), integraties, dashboards, het energiedashboard letterlijke vermeldingen in YAML-bestanden, de instellingen van geïnstalleerde apps, en AppDaemon, Node-RED en pyscript als hun bestanden in de configuratiemap of in /share staan. Niet herkenbaar: templates en programma's die ID's samenstellen of via ruimtes en labels gaan, en alles wat van elders leest (Grafana, andere apparaten).",
+  detail_usage_limits: "Herkend: automatiseringen, scripts, helpers (UI en YAML), integraties, dashboards, het energiedashboard, letterlijke vermeldingen in YAML-bestanden, de instellingen van geïnstalleerde apps, en AppDaemon, Node-RED en pyscript als hun bestanden in de configuratiemap of in /share staan. Niet herkenbaar: templates en programma's die ID's samenstellen of via ruimtes en labels gaan, en alles wat van elders leest (Grafana, andere apparaten).",
   detail_saving: "Maakt ongeveer {bytes} vrij.",
   impact_default: "Geschiedenis en logboek: {days} dagen (algemene instelling). Langetermijnstatistieken blijven onaangeroerd.",
   impact_7: "Geschiedenisgrafiek en logboek tonen nog maar {days} dagen. De langetermijnstatistieken per uur blijven bewaard.",

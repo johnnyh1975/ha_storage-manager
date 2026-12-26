@@ -667,6 +667,11 @@ window.hass = {
       }
       return { ...w, start: msg.start, end: msg.end, states, events: scale(w.events) };
     }
+    if (type === "hide_unseen") {
+      const data = fixtures.overview.data;
+      data.usage_unseen = (data.usage_unseen || []).filter((n) => !msg.names.includes(n));
+      return { hidden: msg.names };
+    }
     if (type in fixtures) return structuredClone(fixtures[type]);
     if (type in answers) return structuredClone(answers[type]);
     throw new Error("no fixture for " + type);

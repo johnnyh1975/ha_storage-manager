@@ -4043,13 +4043,20 @@ describe("2.1: programs outside Home Assistant", () => {
       assert.equal(await banner.count(), 0);
       await page.evaluate(async () => {
         const p = document.querySelector("storage-manager-panel");
-        p._overview = { ...p._overview, data: { ...p._overview.data, usage_unseen: ["Node-RED"] } };
-        p._entities = { ...p._entities, usage_unseen: ["Node-RED"] };
+        window.__fixtures.overview.data.usage_unseen = ["Node-RED"];
+        await p._loadOverview();
         await p.updateComplete;
       });
       assert.equal(await banner.count(), 1);
       await tab(page, panel, "rules");
       assert.equal(await banner.count(), 1);
+      // it does not stick to the text below, and hiding it asks for exactly these apps
+      const gap = await banner.evaluate((el) => el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom);
+      assert.ok(gap >= 8, `gap ${gap}`);
+      await banner.getByRole("button", { name: /Hide/ }).click();
+      await banner.waitFor({ state: "detached" });
+      const sent = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/hide_unseen"));
+      assert.deepEqual(sent.map((c) => c.names), [["Node-RED"]]);
       assert.deepEqual(errors, []);
     } finally {
       await close();
