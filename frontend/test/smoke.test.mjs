@@ -4620,7 +4620,7 @@ describe("2.1: full review", () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
       await tab(page, panel, "backups");
-      const keys = ["schedule", "last_attempt", "newest", "database_included", "offsite", "encryption", "agents", "size", "space", "restore_test", "emergency_kit"];
+      const keys = ["schedule", "last_attempt", "parts", "newest", "database_included", "offsite", "encryption", "agents", "size", "space", "restore_test", "emergency_kit"];
       await backupPage(page, keys.map((key) => warning(key, { date: "2026-12-25T03:00:00+00:00", agents: ["hassio.nas"] })));
       await page.evaluate(() => { document.querySelector("storage-manager-panel")._backupSetup = null; });
       await panel.locator(".bk-protect .check").first().waitFor();
@@ -4631,6 +4631,54 @@ describe("2.1: full review", () => {
         await panel.locator(".bk-protect .check", { hasText: check }).locator("button.btn").first().click();
         assert.match(page.url(), /\/config\/backup\/settings$/, check);
       }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a backup that lost an app, and a second place that fell behind, are said by name", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      const date = "2026-12-25T03:00:00+00:00";
+      const places = [
+        { agent: "google_drive.01", date, old: false },
+        { agent: "google_drive.02", date: "2026-12-01T03:00:00+00:00", old: true },
+        { agent: "hassio.usb", date: "2026-11-01T03:00:00+00:00", old: false, unused: true },
+        { agent: "hassio.nas", date: null, old: false },
+        { agent: "webdav.01", date: null, old: false, unreachable: true },
+        { tool: "samba_backup", date },
+      ];
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const ws = host.hass.callWS;
+        host.hass.callWS = async (m) => (m.type === "backup/agents/info"
+          ? { agents: [{ agent_id: "google_drive.01", name: "me" }, { agent_id: "google_drive.02", name: "partner" }] } : ws(m));
+        host._overview.data.addons = { items: [{ slug: "core_zigbee", name: "Zigbee app" }] };
+      });
+      await backupPage(page, [
+        warning("parts", { date, apps: ["core_zigbee", "gone_app"], folders: ["media", "addons/local"] }),
+        warning("offsite", { date, days: 0, stale: ["google_drive.02"], places }),
+      ]);
+      const row = (name) => panel.locator(".bk-protect .check", { hasText: name });
+      const parts = row("Backup contents");
+      assert.match(await parts.textContent(), /saving it failed: Zigbee app, gone_app, \/media, \/addons\/local\./);
+      await parts.locator("button.btn", { hasText: "Back up now" }).waitFor();
+      assert.equal(await parts.locator("button", { hasText: "Hide" }).count(), 0, "a failure cannot be hidden");
+      const offsite = row("Copy off this device");
+      assert.match(await offsite.textContent(), /but outdated at: Google Drive \(partner\)\./);
+      const lines = await offsite.locator("ul.copy-places li").allTextContents();
+      assert.equal(lines.length, 6);
+      assert.match(lines[0], /^Google Drive \(me\): [^·]*2026[^·]*$/);
+      assert.match(lines[1], /^Google Drive \(partner\): .* · outdated$/);
+      assert.match(lines[2], /^usb: .* · not in the automatic backup$/);
+      assert.equal(lines[3], "nas: no copy yet");
+      assert.match(lines[4], /: not reachable$/);
+      assert.match(lines[5], /^Samba Backup: /);
+      await offsite.locator("button.btn", { hasText: "Back up now" }).waitFor();
+      const wide = await panel.locator(".bk-protect").evaluate((el) => el.scrollWidth > el.clientWidth);
+      assert.equal(wide, false, "nothing sticks out on a phone");
       assert.deepEqual(errors, []);
     } finally {
       await close();

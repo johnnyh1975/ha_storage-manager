@@ -591,3 +591,19 @@ async def test_the_problem_sensor_knows_the_tool(hass: HomeAssistant) -> None:
         "sensor.samba_backup", "IDLE", {"last_backup": local, "backups_remote": "2"}
     )
     assert coordinator.problems(10, 10**12, info) == []
+
+
+def test_the_place_a_tool_reports_is_listed_too() -> None:
+    """Its copy stands beside those Home Assistant knows, and is never called outdated."""
+    nas = _backup(24 * 40, agents={"hassio.nas": True})
+    old = _tool(offsite=_ago(days=12))
+    for recurrence, tools in (("never", [_tool()]), ("never", [_tool(), old]), ("daily", [old])):
+        info = _info([_backup(4, agents={"cloud.x": True}), nas], recurrence=recurrence)
+        offsite = _checks({**info, "agent_ids": ["cloud.x"]}, tools)["offsite"]
+        assert offsite["status"] == health.OK, (recurrence, tools)
+        assert "stale" not in offsite["values"]
+        assert [p.get("tool") or p["agent"] for p in offsite["values"]["places"]] == [
+            "cloud.x",
+            "hassio.nas",
+            *["google_drive_backup"] * len(tools),
+        ]

@@ -54,7 +54,7 @@ export const BackupSetup = (Base) =>
     /** Read only when a finding could be settled with it. */
     async _loadBackupSetup() {
       const checks = this._health?.backups?.checks || [];
-      const wanted = checks.some((c) => FIXED_HERE.has(c.key) && c.status === "warning" && !c.hidden);
+      const wanted = checks.some((c) => (FIXED_HERE.has(c.key) && c.status === "warning" && !c.hidden) || c.values?.places); // the names of the places
       this._backupSetup = wanted ? await this._readBackupSetup() : null;
     }
 
@@ -70,6 +70,8 @@ export const BackupSetup = (Base) =>
       const button = (key, action) => html`<button class="btn" ?disabled=${!!this._working} @click=${action}>${t(key)}</button>`;
       if (check.status !== "warning") return null;
       if (check.key === "offsite") {
+        // another place does not help the one that fell behind
+        if (check.values?.stale) return button("backup_now", () => this._confirmBackupNow());
         const away = (s?.agents || []).filter((a) => !LOCAL.has(a.id));
         const free = away.filter((a) => !s.used.includes(a.id));
         if (s?.configured && free.length) return button("setup_use_place", () => this._askUsePlace(free));

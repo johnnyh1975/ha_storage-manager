@@ -329,6 +329,7 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
     config = manager.config.data
     local_ids = backup_mod.local_agent_ids(manager)
     ours = await backup_mod.async_own(hass)
+    made_here = await backup_mod.async_own(hass, certain=True)
     # the history as this installation records it: a file, an add-on, or in no backup
     addon = database.database_addon(hass)
     apps = getattr(config.create_backup, "include_addons", None) or []
@@ -358,6 +359,13 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
                 "apps": sorted(
                     {str(getattr(a, "slug", "")) for a in getattr(b, "addons", None) or []}
                 ),
+                "failed_apps": sorted(
+                    {str(getattr(a, "slug", "")) for a in getattr(b, "failed_addons", None) or []}
+                ),
+                "folders": _folders(getattr(b, "folders", None)),
+                "failed_folders": _folders(getattr(b, "failed_folders", None)),
+                # Home Assistant knows what failed only in the backups it made
+                "made_here": made_here(b),
                 "database_included": addon in {getattr(a, "slug", None) for a in b.addons or []}
                 if addon
                 else bool(b.database_included),
@@ -373,6 +381,10 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
             and ours(b)
         ],
     }
+
+
+def _folders(folders: Any) -> list[str]:
+    return sorted({str(getattr(f, "value", f)) for f in folders or []})
 
 
 def _parse(value: str | None) -> datetime | None:
@@ -542,6 +554,9 @@ def backup_checks(
             )
         )
 
+    if (parts := _parts_check(items, unscheduled, installed)) is not None:
+        checks.append(parts)
+
     local_ids = set(info["local_ids"])
     offsite = [(w, b) for w, b in items if set(b["agents"]) - local_ids]
     # copies elsewhere: those Home Assistant knows, and those a tool reports
@@ -555,13 +570,24 @@ def backup_checks(
     else:
         when, by = max(copies, key=lambda c: c[0])
         days = int((now - when).total_seconds() // DAY)
+        old = _outdated(when, now)
+        places = _places(info, offsite, now)
+        # a fresh copy at one place hides an outdated one at another
+        stale = [] if old else [p["agent"] for p in places if p["old"]]
+        places += [
+            {"tool": tool_name, "date": uploaded.isoformat()}
+            for uploaded, tool_name in copies
+            if tool_name
+        ]
         checks.append(
             _check(
                 "offsite",
-                WARNING if timedelta(days=days) > BACKUP_MAX_AGE_CUSTOM else OK,
+                WARNING if old or stale else OK,
                 date=when.isoformat(),
                 days=days,
                 **({"tool": by} if by else {}),
+                **({"stale": stale} if stale else {}),
+                **({"places": places} if len(places) > 1 else {}),
             )
         )
 
@@ -621,14 +647,18 @@ def backup_checks(
     if installed and chosen is not None:
         # one that holds the database has its own check
         missing = sorted(set(installed) - {*chosen, info.get("database_addon")})
-        checks.append(
-            _check(
-                "apps_included",
-                WARNING if missing else OK,
-                **({"count": len(missing), "apps": missing} if missing else {}),
-                **({"newest": True} if by_other else {}),
+        # one that could not be saved was not left out: "parts" names it
+        failed_apps = set(usual_ones[0].get("failed_apps") or []) if by_other else set()
+        left_out = [slug for slug in missing if slug not in failed_apps]
+        if left_out or not missing:
+            checks.append(
+                _check(
+                    "apps_included",
+                    WARNING if left_out else OK,
+                    **({"count": len(left_out), "apps": left_out} if left_out else {}),
+                    **({"newest": True} if by_other else {}),
+                )
             )
-        )
 
     last_size = items[0][1]["size"] if items else 0
     need = int(last_size * SPACE_FACTOR)
@@ -673,6 +703,85 @@ def backup_checks(
     return checks
 
 
+def _parts_check(
+    items: list[tuple[datetime, dict[str, Any]]], unscheduled: bool, installed: list[str] | None
+) -> dict[str, Any] | None:
+    """Apps and folders that a backup should hold but that could not be saved.
+
+    Home Assistant finishes such a backup and calls it successful. It looks at
+    the newest usual backup and at the newest one of the schedule: one made by
+    hand without apps says nothing about them. What a newer backup holds is no
+    longer missing. None when nothing is known: Home Assistant does not hear
+    what failed in a backup another tool had the Supervisor make.
+    """
+    usual = [i for i, (_, b) in enumerate(items) if b.get("routine", True)]
+    looked_at = usual[:1]
+    if not unscheduled:
+        looked_at += [i for i in usual if items[i][1]["automatic"]][:1]
+    known = [i for i in looked_at if items[i][1].get("made_here")]
+    for index in known:
+        backup = items[index][1]
+        apps = set(backup.get("failed_apps") or [])
+        folders = set(backup.get("failed_folders") or [])
+        for _, newer in items[:index]:
+            apps -= set(newer.get("apps") or []) - set(newer.get("failed_apps") or [])
+            folders -= set(newer.get("folders") or []) - set(newer.get("failed_folders") or [])
+        if installed:
+            # uninstalled since: nothing to save any more
+            apps &= set(installed)
+        if apps or folders:
+            return _check(
+                "parts",
+                WARNING,
+                date=backup["date"],
+                apps=sorted(apps),
+                folders=sorted(folders),
+            )
+    # without apps there is nothing to confirm
+    return _check("parts", OK, date=items[known[0]][1]["date"]) if known and installed else None
+
+
+def _outdated(when: datetime, now: datetime) -> bool:
+    """Whether a copy off this device is too old, in full days."""
+    return timedelta(days=(now - when).days) > BACKUP_MAX_AGE_CUSTOM
+
+
+def _places(
+    info: dict[str, Any], offsite: list[tuple[datetime, dict[str, Any]]], now: datetime
+) -> list[dict[str, Any]]:
+    """The newest copy at each place off this device, newest first.
+
+    Only a place the schedule uses can be ``old``: at any other, nobody says
+    that copies should still arrive. One without any copy is not old either:
+    it may be new, and an upload that fails is said by "agents".
+    """
+    local_ids = set(info["local_ids"])
+    used = set(info["agent_ids"]) - local_ids if info["recurrence"] != "never" else None
+    newest: dict[str, datetime] = {}
+    for when, backup in offsite:
+        for agent_id in set(backup["agents"]) - local_ids - set(backup["failed_agent_ids"]):
+            newest.setdefault(agent_id, when)
+    places: list[dict[str, Any]] = [
+        {
+            "agent": agent_id,
+            "date": when.isoformat(),
+            "old": used is not None and agent_id in used and _outdated(when, now),
+            **({"unused": True} if used is not None and agent_id not in used else {}),
+        }
+        for agent_id, when in sorted(newest.items(), key=lambda i: (-i[1].timestamp(), i[0]))
+    ]
+    places += [
+        {
+            "agent": agent_id,
+            "date": None,
+            "old": False,
+            **({"unreachable": True} if agent_id in info["agent_errors"] else {}),
+        }
+        for agent_id in sorted((used or set()) - set(newest))
+    ]
+    return places
+
+
 def _small_check(small: dict[str, Any], now: datetime) -> dict[str, Any]:
     """The backups between the daily ones: made in time, or why not."""
     last = _parse(small["last"])
@@ -692,6 +801,8 @@ def _situation(check: dict[str, Any]) -> str:
     if check["key"] == "encryption":
         return ",".join(values.get("agents") or [])
     if check["key"] == "offsite":
+        if stale := values.get("stale"):
+            return ",".join(stale)
         return "old" if values.get("date") else "none"
     if check["key"] == "restore_test":
         return str(values.get("date") or "")
@@ -704,9 +815,9 @@ def _situation(check: dict[str, Any]) -> str:
 
 
 def _known(check: dict[str, Any], hidden: str) -> bool:
-    """Whether the hidden warning was about this; fewer missing apps are nothing new."""
+    """Whether the hidden warning was about this; fewer apps or places are nothing new."""
     now = _situation(check)
-    if check["key"] == "apps_included":
+    if check["key"] in ("apps_included", "offsite"):
         return set(now.split(",")) <= set(hidden.split(","))
     return now == hidden
 
