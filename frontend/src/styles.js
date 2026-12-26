@@ -758,6 +758,7 @@ export const styles = css`
   .list-row:first-of-type { border-top: none; }
   /* a long word (Dutch compounds) or entity id breaks instead of running under the button */
   .list-row.history-row > div:first-child { overflow-wrap: anywhere; }
+  .hog-actions { flex-wrap: wrap; justify-content: flex-end; }
   .bar {
     height: 6px;
     border-radius: 3px;
