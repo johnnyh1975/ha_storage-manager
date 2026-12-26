@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -14,6 +15,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 
 from custom_components.storage_manager import database
 from custom_components.storage_manager.const import PACKAGE_FILE
+from custom_components.storage_manager.undo_service import REVERTS_KEY
 
 from .conftest import setup_entry
 from .helpers import Q_STATES, _query
@@ -389,3 +391,43 @@ async def test_a_short_rule_stays_with_a_swapped_device(hass: HomeAssistant) -> 
     data = entry.runtime_data.store.data
     assert data.retention == rules
     assert data.short_refs == {e: reg.async_get(e).id for e in rules}
+
+
+async def test_a_leftover_rule_and_an_entity_created_while_not_loaded(
+    hass: HomeAssistant,
+) -> None:
+    """Switched off for days: a new device came and was renamed to the old one's id."""
+    entry, reg, taken = await _setup(hass)
+    await entry.runtime_data.async_apply_recorder_changes(retention={taken: "drop"})
+    await hass.config_entries.async_unload(entry.entry_id)
+    reg.async_remove(taken)
+    created = reg.async_get_or_create("sensor", "demo", "later", suggested_object_id="later")
+    await asyncio.sleep(0.1)
+    await _rename(hass, reg, created.entity_id, taken)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.store.data.retention == {}
+
+
+async def test_a_rename_is_found_after_an_undo_that_was_cut_off(hass: HomeAssistant) -> None:
+    """The start puts the settings of the Undo back first; the ids noted before still count."""
+    entry, reg, taken = await _setup(hass)
+    coordinator = entry.runtime_data
+    long, other = (
+        reg.async_get_or_create("sensor", "demo", x, suggested_object_id=x).entity_id
+        for x in ("long", "other")
+    )
+    await coordinator.async_apply_recorder_changes(retention={taken: "drop", long: "365"})
+    coordinator.store.data.running = {
+        "action": "undo",
+        "started": "2026-12-26T00:00:00+00:00",
+        "details": {REVERTS_KEY: {"statistics_on": ["sensor.any"]}},
+    }
+    await hass.config_entries.async_unload(entry.entry_id)
+    reg.async_remove(taken)
+    await _rename(hass, reg, other, taken)
+    await _rename(hass, reg, long, "sensor.long_new")
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    data = entry.runtime_data.store.data
+    assert data.retention == {long: "365", "sensor.long_new": "365"}

@@ -8,6 +8,7 @@ switched-off statistics. This module moves those keys to the new id.
 
 from __future__ import annotations
 
+from datetime import timedelta
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -23,6 +24,9 @@ _LOGGER = logging.getLogger(__name__)
 
 RENAMES_KEPT = 500
 
+# the registry stamps both times of a new entity one after the other
+_UNCHANGED = timedelta(milliseconds=5)
+
 # stored data that ends up in the package file Storage Manager writes
 _IN_PACKAGE = frozenset({"excluded", "rule_excluded", "stats_off", "lean_templates"})
 
@@ -33,6 +37,9 @@ class Renames:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: data and store come from it."""
         self._c = coordinator
+        # until the start looked for renames, the notes of the last run count:
+        # an interrupted Undo puts its settings back before that
+        self._caught_up = False
 
     async def async_follow(self, old: str, new: str) -> list[str]:
         """Move everything kept for old to new. Returns what moved."""
@@ -129,6 +136,8 @@ class Renames:
 
     def remember(self) -> None:
         """Note the registry id of every entity with a rule on its history."""
+        if not self._caught_up:
+            return
         data = self._c.store.data
         registry = er.async_get(self._c.hass)
         kept = {e for e, tier in data.retention.items() if tier in LONG_TIERS}
@@ -148,16 +157,16 @@ class Renames:
             for entity_id, tier in sorted(data.retention.items())
             if tier in RETENTION_TIERS
         }
-        if short or data.short_refs:
+        if short != data.short_refs:
             data.short_refs = short
-            data.short_refs_at = time.time()
             self._c.store.schedule_save()
 
     def _drop_leftovers(self) -> None:
         """Shorter times whose id another entity took while this was not loaded.
 
-        As in async_follow. An entity created since the ids were noted is a new
-        one, not a renamed one: the rule stays, as after swapping a device.
+        As in async_follow. An entity unchanged since it was created is a new
+        one, not a renamed one: the rule stays, as after swapping a device. When
+        in doubt the rule goes: that costs space, never history.
         """
         registry = er.async_get(self._c.hass)
         data = self._c.store.data
@@ -167,7 +176,7 @@ class Renames:
                 data.retention.get(entity_id) not in RETENTION_TIERS
                 or entry is None
                 or entry.id == ref
-                or entry.created_at.timestamp() >= data.short_refs_at
+                or entry.modified_at - entry.created_at < _UNCHANGED
             ):
                 continue
             dropped = data.retention.pop(entity_id)
@@ -198,6 +207,7 @@ class Renames:
             except Exception:  # noqa: BLE001 - logged; the others are followed all the same
                 _LOGGER.warning("The rename of %s was not followed", old, exc_info=True)
                 failed[old] = ref
+        self._caught_up = True
         self.remember()
         if failed:  # the next start tries these again
             data.entity_refs = {**data.entity_refs, **failed}

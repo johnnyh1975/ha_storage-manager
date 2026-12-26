@@ -266,10 +266,9 @@ class ManagerData:
     # entity id -> its registry id, for what is kept longer or forever: a rename
     # while Storage Manager was not loaded is found by it (renames.py)
     entity_refs: dict[str, str] = field(default_factory=dict)
-    # the same for shorter times ("" = no entity had the id), and when it was
-    # noted: such a rule must not hit another entity renamed to its id
+    # the same for shorter times ("" = no entity had the id): such a rule must
+    # not hit another entity renamed to its id
     short_refs: dict[str, str] = field(default_factory=dict)
-    short_refs_at: float = 0.0
     # a database change in progress; still set after a restart = interrupted
     running: dict[str, Any] | None = None
     # what Undo needs per undo file, kept as long as the file (not the history)
@@ -353,9 +352,6 @@ class ManagerData:
             ],
             entity_refs={str(k): str(v) for k, v in _mapping(data.get("entity_refs")).items()},
             short_refs={str(k): str(v) for k, v in _mapping(data.get("short_refs")).items()},
-            short_refs_at=float(at)
-            if isinstance(at := data.get("short_refs_at"), int | float)
-            else 0.0,
             group_rules={
                 str(k): str(v)
                 for k, v in _mapping(data.get("group_rules")).items()
@@ -528,7 +524,6 @@ class ManagerData:
             "stats_limits_confirmed": self.stats_limits_applied,
             "entity_refs": self.entity_refs,
             "short_refs": self.short_refs,
-            "short_refs_at": self.short_refs_at,
             "running": self.running,
             "undo_meta": self.undo_meta,
             "lean_templates": self.lean_templates,
