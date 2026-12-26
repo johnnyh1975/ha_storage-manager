@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers import entity_registry as er
 
-from .const import LONG_TIERS
+from .const import LONG_TIERS, RETENTION_TIERS
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -49,6 +49,23 @@ class Renames:
             if old in items:
                 items[:] = list(dict.fromkeys(new if item == old else item for item in items))
                 moved.append(name)
+
+        # Home Assistant gives no id twice: what the new one already has was set
+        # for an entity that is gone. A shorter time would delete this entity's
+        # history with the next run, without a preview: it goes. What only stops
+        # new rows stays, as after swapping a device, and the activity says so
+        leftover = data.retention.get(new)
+        if leftover is not None and leftover in RETENTION_TIERS:
+            del data.retention[new]
+            if new in data.auto_applied:
+                data.auto_applied.remove(new)
+        else:
+            leftover = None
+        still = [
+            name
+            for name, items in (("excluded", data.excluded), ("stats_off", data.stats_off))
+            if new in items and old not in items
+        ]
 
         longer = LONG_TIERS.get(data.retention.get(old, ""), 0)
         if longer > LONG_TIERS.get(data.retention.get(new, ""), 0):
@@ -89,7 +106,15 @@ class Renames:
                 moved.append("lean_copy")
 
         self.remember()
+        if leftover is not None or still:
+            details: dict[str, Any] = {"to": new, "still": still}
+            if leftover is not None:
+                details["dropped"] = leftover
+            self._c.store.log("rename_leftover", 0, details)
         if not moved:
+            if leftover is not None:
+                self._c.invalidate_usage()
+                await self._c.async_request_refresh()
             return []
         _LOGGER.info("Rules of %s moved to %s: %s", old, new, ", ".join(moved))
         self._c.store.log("rename_followed", 0, {"from": old, "to": new, "kept": moved})

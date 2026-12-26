@@ -427,16 +427,18 @@ export const HealthSection = (Base) =>
       // on the Backups page the plan comes next: with nothing wrong only what is
       // left to do stays open, not a screen full of green ticks
       const left = kind === "backups" && !sorted.some((c) => NEEDS_LOOK.has(c.status));
-      const shown = (c) => (left ? c.status === "info" : NEEDS_LOOK.has(c.status));
+      const shown = (c) => NEEDS_LOOK.has(c.status) || c.status === "info";
       const look = sorted.filter(shown);
       const rest = sorted.filter((c) => !shown(c));
       if ((!look.length && !left) || !rest.length)
         return html`${sorted.map((c) => this._checkRow(c, this._checkAction(c)))}${this._hiddenChecks(hidden)}`;
       const open = this._okOpen === kind;
+      // a check nobody could answer is no check without findings
+      const more = rest.every((c) => c.status === "ok") ? "checks_more" : "checks_more_unknown";
       return html`${look.map((c) => this._checkRow(c, this._checkAction(c)))}
         <button class="linklike small checks-more" aria-expanded=${open ? "true" : "false"}
           @click=${() => (this._okOpen = open ? null : kind)}>
-          <span class="chev" aria-hidden="true">${open ? "▾" : "▸"}</span>${this.t("checks_more", { n: rest.length })}</button>
+          <span class="chev" aria-hidden="true">${open ? "▾" : "▸"}</span>${this.t(more, { n: rest.length })}</button>
         ${open ? rest.map((c) => this._checkRow(c, this._checkAction(c))) : nothing}
         ${this._hiddenChecks(hidden)}`;
     }
@@ -513,7 +515,7 @@ export const HealthSection = (Base) =>
           // folded with one warning, it opens again when another check needs a look
           state: this._healthNotes().map((c) => `${c.key}=${c.status}`).sort().join(","),
         },
-        () => html`${hint}${h.checks.map((c) => this._checkRow(c, this._checkAction(c)))}`
+        () => html`${hint}${[...h.checks].sort((a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3)).map((c) => this._checkRow(c, this._checkAction(c)))}`
       );
     }
 
@@ -536,7 +538,11 @@ export const HealthSection = (Base) =>
     _checkAction(check) {
       const t = this.t;
       if (check.key === "integrity")
-        return html`<button class="btn" ?disabled=${!!this._working} @click=${this._checkIntegrity}>${t("integrity_run")}</button>`;
+        return html`${check.status === "error"
+            ? html`<button class="btn" @click=${() => this._navigate("/config/repairs")}>${t("integrity_repairs")}</button>
+              <button class="btn" @click=${() => this._navigate("/config/backup")}>${t("integrity_restore")}</button>`
+            : nothing}
+          <button class="btn" ?disabled=${!!this._working} @click=${this._checkIntegrity}>${t("integrity_run")}</button>`;
       if (check.key === "emergency_kit" || check.key === "restore_test") {
         const done = check.status === "ok";
         return html`<button class="btn" aria-label=${t("action_for", { action: t(done ? "attest_undo" : `attest_${check.key}`), what: t(`check_${check.key}`) })}

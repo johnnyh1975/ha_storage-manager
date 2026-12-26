@@ -129,6 +129,7 @@ export const CleanupSection = (Base) =>
           })}
         </ol>
         </div>
+        ${run.state === "running" ? html`<p class="muted small" style="margin:0">${t("run_leave")}</p>` : nothing}
         ${run.state === "failed" ? html`<p class="small warn-text" style="margin:0">${run.error}</p>` : nothing}
         ${run.state === "done" && r?.errors?.length
           ? html`<p class="small warn-text" style="margin:0">${r.errors.map((e) => this._cleanErrorText(e)).join(" ")}</p>`
@@ -152,6 +153,14 @@ export const CleanupSection = (Base) =>
     /** Whether the database's last integrity check found errors: then nothing goes from it, and no backup. */
     _dbDamaged() {
       return this._overview?.data?.database?.integrity?.result === "corrupt";
+    }
+
+    /** The warning about a damaged database, with the way to its repair. */
+    _renderDamaged() {
+      if (!this._dbDamaged()) return nothing;
+      const t = this.t;
+      return html`<div class="banner error" role="alert"><div class="txt"><b>${t("cl_damaged_title")}</b> ${t("cl_damaged")}</div>
+        <button class="btn" @click=${() => this._goTo("health")}>${t("cl_damaged_go")}</button></div>`;
     }
 
     /** Why a step cannot be chosen now, or null. */
@@ -208,10 +217,7 @@ export const CleanupSection = (Base) =>
       const unknownParts = data.reclaimable.unknown || [];
       return html`
         <h1 class="page-title">${t("tab_cleanup")}</h1>
-        ${this._dbDamaged()
-          ? html`<div class="banner error" role="alert"><div class="txt"><b>${t("cl_damaged_title")}</b> ${t("cl_damaged")}</div>
-              <button class="btn" @click=${() => this._goTo("health")}>${t("cl_damaged_go")}</button></div>`
-          : nothing}
+        ${this._renderDamaged()}
         ${this._emergency?.active
           ? html`<div class="banner error" role="alert"><div class="txt"><b>${t("cl_emergency_title")}</b> ${t("cl_emergency")}</div>
               <button class="btn" @click=${() => this._setTab("overview")}>${t("cl_emergency_go")}</button></div>`

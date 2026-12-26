@@ -8,10 +8,15 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 import pytest
+from pytest_homeassistant_custom_component.components.recorder.common import (
+    async_wait_recording_done,
+)
 
+from custom_components.storage_manager import database
 from custom_components.storage_manager.const import PACKAGE_FILE
 
 from .conftest import setup_entry
+from .helpers import Q_STATES, _query
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -86,8 +91,8 @@ async def test_rename_without_rules_changes_nothing(hass: HomeAssistant) -> None
     assert data.retention == {}
 
 
-async def test_rename_keeps_a_rule_the_new_id_already_has(hass: HomeAssistant) -> None:
-    """A rule set for the new id wins; the old one is left as it was."""
+async def test_a_renamed_entity_keeps_its_own_rule(hass: HomeAssistant) -> None:
+    """Not the one the new id still had from an entity that is gone."""
     entry, reg, old = await _setup(hass)
     data = entry.runtime_data.store.data
     new = "sensor.taken"
@@ -95,8 +100,7 @@ async def test_rename_keeps_a_rule_the_new_id_already_has(hass: HomeAssistant) -
     data.retention[new] = "7"
     # the new id must be free in the registry for the rename itself
     await _rename(hass, reg, old, new)
-    assert data.retention[new] == "7"
-    assert data.retention[old] == "1"
+    assert data.retention == {new: "1"}
 
 
 async def test_lean_copy_follows_both_renames(hass: HomeAssistant) -> None:
@@ -294,3 +298,34 @@ async def test_settings_an_undo_puts_back_are_followed_too(hass: HomeAssistant) 
     coordinator.undo._apply_settings({"retention": {old: ["365", "7"]}})  # noqa: SLF001
     assert coordinator.store.data.retention == {old: "365"}
     assert coordinator.store.data.entity_refs == {old: ref}
+
+
+@pytest.mark.parametrize("own", [None, "3"])
+async def test_a_leftover_rule_does_not_shorten_the_renamed_entity(
+    hass: HomeAssistant, own: str | None
+) -> None:
+    """The new id still had "keep nothing" from an entity that is gone: the next run
+    deleted the history of the one renamed to it."""
+    entry, reg, old = await _setup(hass)
+    coordinator = entry.runtime_data
+    data = coordinator.store.data
+    new = "sensor.power"
+    data.retention = {new: "drop", **({old: own} if own else {})}
+    data.auto_applied = [new]
+    data.excluded = [new]
+    for value in range(20):
+        hass.states.async_set(old, str(value))
+    await async_wait_recording_done(hass)
+    await _rename(hass, reg, old, new)
+    await async_wait_recording_done(hass)
+
+    assert data.retention == ({new: own} if own else {})
+    assert data.excluded == [new]
+    logged = [h for h in data.history if h["action"] == "rename_leftover"]
+    assert logged[-1]["details"] == {"to": new, "still": ["excluded"], "dropped": "drop"}
+    before = len(await _query(hass, Q_STATES, new))
+    assert before >= 20
+    await coordinator.async_run_retention(include_drop=True, include_daily=False)
+    await database.async_wait_idle(hass)
+    await async_wait_recording_done(hass)
+    assert len(await _query(hass, Q_STATES, new)) == before

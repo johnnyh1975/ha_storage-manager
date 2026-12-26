@@ -135,6 +135,20 @@ def test_database_checks() -> None:
     )
     assert {c["status"] for c in quiet.values()} == {health.OK}
 
+    # a new installation: the buffer is as large as the database, and small
+    small = _by_key(
+        health.database_checks(
+            dialect="sqlite",
+            file_bytes=1 * MB,
+            wal_bytes=1 * MB // 2,
+            samples=[],
+            integrity=None,
+            statistics_issues=None,
+            now=NOW,
+        )
+    )
+    assert small["wal"]["status"] == health.OK
+
     unknown = _by_key(
         health.database_checks(
             dialect="sqlite",

@@ -248,7 +248,7 @@ describe("2.0: outdated rows with no copy chosen", () => {
         await page.addScriptTag({ content: AXE });
         const found = await page.evaluate(async () => {
           const box = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".dialog");
-          const result = await window.axe.run(box, { resultTypes: ["violations"] });
+          const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
           return result.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ") + " " + (n.any[0]?.message || "")).join(" | ")}`);
         });
         assert.deepEqual(found, [], "axe on the preview with a red line");
@@ -339,7 +339,7 @@ describe("2.0: the new lines in the Apply and Undo dialogs", () => {
         const axe = () =>
           page.evaluate(async () => {
             const box = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".dialog");
-            const result = await window.axe.run(box, { resultTypes: ["violations"] });
+            const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
             return result.violations
               .filter((v) => v.impact === "serious" || v.impact === "critical")
               .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`);
@@ -1085,7 +1085,7 @@ for (const lang of ["en", "de"]) {
           await page.addScriptTag({ content: AXE });
           const found = await page.evaluate(async () => {
             const card = document.querySelector("storage-manager-panel").shadowRoot.querySelector("#include");
-            const result = await window.axe.run(card, { resultTypes: ["violations"] });
+            const result = await window.axe.run(card, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
             return result.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ") + " " + (n.any[0]?.message || "")).join(" | ")}`);
           });
           assert.deepEqual(found, [], "axe on the include card");
@@ -1488,7 +1488,7 @@ for (const lang of ["en", "de"]) {
               await tab(page, panel, name);
               const found = await page.evaluate(async () => {
                 const root = document.querySelector("storage-manager-panel");
-                const result = await window.axe.run(root, { resultTypes: ["violations"] });
+                const result = await window.axe.run(root, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
                 return result.violations
                   .filter((v) => v.impact === "serious" || v.impact === "critical")
                   .map((v) => `${v.id} (${v.nodes.length}): ${v.nodes[0]?.target?.join(" ")}`);
@@ -1587,7 +1587,7 @@ describe("statistics lead to actions (1.9)", () => {
       await tab(page, panel, "backups");
       const card = panel.locator(".card").first();
       const statuses = await card.locator(".check").evaluateAll((els) => els.map((e) => e.className.replace("check ", "")));
-      assert.deepEqual(statuses, ["error", "warning", "warning"], "problems first, the rest folded");
+      assert.deepEqual(statuses, ["error", "warning", "warning", "info", "info", "info"], "problems first, then what is left to do, the rest folded");
       await card.locator(".checks-more").click();
       assert.ok((await card.locator(".check").count()) > 3, "the folded checks open");
       await card.locator(".check.warning .btn", { hasText: "Set up a schedule" }).click();
@@ -2115,7 +2115,7 @@ describe("2.0: the database map, from integration to device", () => {
         await page.addScriptTag({ content: AXE });
         const found = await page.evaluate(async () => {
           const root = document.querySelector("storage-manager-panel").shadowRoot.querySelector("#sec-fill");
-          const result = await window.axe.run(root, { resultTypes: ["violations"] });
+          const result = await window.axe.run(root, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
           return result.violations
             .filter((v) => v.impact === "serious" || v.impact === "critical")
             .map((v) => `${v.id} (${v.nodes.length}): ${v.nodes[0]?.target?.join(" ")}`);
@@ -2234,7 +2234,7 @@ describe("2.0: Cleanup", () => {
       const all = await total.textContent();
       await panel.locator("label", { hasText: "Caches and old logs" }).click();
       assert.notEqual(await total.textContent(), all, "the sum follows");
-      assert.match(await panel.locator(".cl-summary .total dt").textContent(), /steps: 2/);
+      assert.match(await panel.locator(".cl-summary .total dt").textContent(), /2 steps/);
       await panel.locator(".cl-summary button.primary").click();
       await panel.locator("sm-dialog").first().waitFor();
       const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/preview")).pop());
@@ -2282,7 +2282,7 @@ describe("2.0: Cleanup", () => {
       assert.equal(await group.locator("input[type=checkbox]").isChecked(), true, "nothing is lost: ticked");
       const summary = panel.locator(".cl-summary");
       assert.match(await summary.textContent(), /Leftovers in the database\s*1,006 MB/);
-      assert.match(await summary.locator(".total dt").textContent(), /steps: 3/);
+      assert.match(await summary.locator(".total dt").textContent(), /3 steps/);
       assert.match(await summary.textContent(), /only reaches the disk when the file is made smaller/);
 
       // with history: that comes back, the leftovers are listed apart
@@ -3995,7 +3995,7 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       await page.addScriptTag({ content: AXE });
       const found = await page.evaluate(async () => {
         const el = document.querySelector("storage-manager-panel").shadowRoot.querySelector(".rs-banner");
-        const result = await window.axe.run(el, { resultTypes: ["violations"] });
+        const result = await window.axe.run(el, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
         return result.violations.map((v) => `${v.id}: ${v.nodes.length}`);
       });
       assert.deepEqual(found, [], "axe on the warning, contrast included");
@@ -5028,7 +5028,7 @@ describe("2.1: full review", () => {
       await page.addScriptTag({ content: AXE });
       const found = await page.evaluate(async () => {
         const box = document.querySelector("storage-manager-panel").renderRoot.querySelector(".dialog");
-        const result = await window.axe.run(box, { resultTypes: ["violations"] });
+        const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
         return result.violations.map((v) => v.id);
       });
       assert.deepEqual(found, [], "axe on what was found");
@@ -5288,6 +5288,110 @@ describe("2.1: full review", () => {
       });
       assert.equal(items, null);
       await until(async () => /much older ones that wait for your yes: import:gas/.test(await panel.locator(".dialog").textContent()), true, "named before deleting");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("the panel review before 2.1.0b2", () => {
+  const patch = (page, fn, arg) => page.evaluate(fn, arg);
+  const damage = (page) => patch(page, () => {
+    const host = document.querySelector("storage-manager-panel");
+    const o = host._overview;
+    host._overview = { ...o, recommendations: [], data: { ...o.data, database: { ...o.data.database, integrity: { result: "corrupt", at: 1 } } } };
+    const db = host._health?.database || { checks: [] };
+    host._health = { ...host._health, database: { status: "error", checks: [{ key: "growth", status: "ok", values: {} }, { key: "integrity", status: "error", values: { at: 1 } }, ...db.checks.filter((c) => !["integrity", "growth"].includes(c.key))] } };
+    const health = host._health;
+    const ws = host._ws.bind(host);
+    host._ws = async (type, msg) => (type === "health" ? health : ws(type, msg));
+  });
+
+  test("a damaged database: the overview warns, and the health check names the way to repair", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await damage(page);
+      assert.match(await panel.locator(".banner.error").textContent(), /The database has errors/);
+      assert.doesNotMatch(await panel.locator("#reclaim").textContent(), /Well kept/);
+      await panel.locator(".banner.error .btn").click();
+      const first = panel.locator("#sec-health .check.error, #sec-health .check.ok").first();
+      await first.waitFor();
+      assert.match(await first.textContent(), /Damaged .*Restore a backup/, "the error is on top");
+      assert.equal(await first.locator(".btn", { hasText: "Open repairs" }).count(), 1);
+      assert.equal(await first.locator(".btn", { hasText: "Restore a backup" }).count(), 1);
+      assert.equal(await first.locator(".btn").count(), 3, "and the check again");
+      const open = await page.evaluate(() => [...document.querySelector("storage-manager-panel").shadowRoot.querySelectorAll("main .btn.danger")].filter((b) => !b.disabled).map((b) => b.textContent.trim()));
+      assert.deepEqual(open, [], "nothing deletes from the database");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("Escape closes a dialog and the detail sheet after a click on their text", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._confirmBackupNow());
+      await panel.locator(".dialog p").first().click();
+      await page.keyboard.press("Shift+Tab");
+      assert.ok(await page.evaluate(() => !!document.querySelector("storage-manager-panel").shadowRoot.activeElement?.closest(".dialog, sm-dialog")), "Tab stays inside");
+      await panel.locator(".dialog p").first().click();
+      await page.keyboard.press("Escape");
+      await panel.locator(".dialog").waitFor({ state: "detached" });
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
+      await panel.locator(".sheet h3").first().click();
+      await page.keyboard.press("Escape");
+      await panel.locator(".sheet").waitFor({ state: "detached" });
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("open and unanswered checks are not counted as checks without findings", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "backups");
+      const set = (statuses) => patch(page, (list) => {
+        const host = document.querySelector("storage-manager-panel");
+        host._health = { ...host._health, backups: { status: "warning", checks: Object.entries(list).map(([key, status]) => ({ key, status, values: {} })) } };
+      }, statuses);
+      const card = panel.locator(".bk-protect");
+      await set({ newest: "error", emergency_kit: "info", offsite: "unknown", schedule: "ok" });
+      assert.equal(await card.locator(".check").count(), 2, "what is left to do stays in sight");
+      assert.match(await card.locator(".checks-more").textContent(), /2 more checks, some without a result/);
+      await set({ newest: "error", schedule: "ok", agents: "ok" });
+      assert.match(await card.locator(".checks-more").textContent(), /2 more checks without findings/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("one main action: with little space the banner has it, in the rules it is accepting all", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await patch(page, () => {
+        const host = document.querySelector("storage-manager-panel");
+        const o = host._overview;
+        host._overview = { ...o, options: { ...o.options, low_space_percent: 100 }, data: { ...o.data, reclaimable: { ...o.data.reclaimable, files: 5e6 } } };
+      });
+      assert.equal(await panel.locator("main .btn.primary").count(), 1);
+      await tab(page, panel, "rules");
+      const main = await panel.locator("main .btn.primary").allTextContents();
+      assert.ok(main.length <= 1, main.join(" | "));
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the tabs are not faded: the header's own colours are the contrast", async () => {
+    const { panel, errors, close } = await open("en", "desktop");
+    try {
+      const faded = await panel.locator("nav.tabs button").evaluateAll((els) => els.map((e) => getComputedStyle(e).opacity));
+      assert.deepEqual([...new Set(faded)], ["1"]);
       assert.deepEqual(errors, []);
     } finally {
       await close();

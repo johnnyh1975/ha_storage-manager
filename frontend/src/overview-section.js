@@ -32,7 +32,7 @@ export const OverviewSection = (Base) =>
       const fc = data.forecast;
       const lowSpace = 100 - d.percent_used < this._overview.options.low_space_percent;
       const soonFull = fc.days_until_full !== null && fc.days_until_full < this._overview.options.forecast_warning_days;
-      const safe = data.reclaimable.files + data.reclaimable.backups;
+      const safe = this._safeBytes(data);
       let bannerText;
       if (!lowSpace) bannerText = t("forecast_banner", { days: Math.round(fc.days_until_full) });
       else if (data.reclaimable.total > 0)
@@ -48,6 +48,7 @@ export const OverviewSection = (Base) =>
       if (farOff) bannerText = `${bannerText} ${this._forecastText(data).today}`;
       return html`
         <h1 class="sr-only">${t("tab_overview")}</h1>
+        ${this._renderDamaged()}
         ${this._renderEmergency()}
         ${(lowSpace || soonFull) && !this._emergency?.active
           ? html`<div class="banner"><ha-icon icon="mdi:harddisk-remove"></ha-icon>
@@ -349,8 +350,19 @@ export const OverviewSection = (Base) =>
           <h2 id="ov-act">${t("act_title", { bytes: bytes(r.total || retention, this.lang) })}</h2>
           <p class="small">${parts.join(" ")}</p>
         </div>
-        <button class="btn primary" @click=${() => this._setTab(r.total ? "cleanup" : "rules")}>${t("act_review")}</button>
+        <button class=${this._otherMain(data) ? "btn" : "btn primary"} @click=${() => this._setTab(r.total ? "cleanup" : "rules")}>${t("act_review")}</button>
       </section>`;
+    }
+
+    /** What goes at once: files, and backups unless the database is damaged. */
+    _safeBytes(data) {
+      return data.reclaimable.files + (this._dbDamaged() ? 0 : data.reclaimable.backups);
+    }
+
+    /** Whether the low-space banner or the emergency already has the page's main action. */
+    _otherMain(data) {
+      const low = 100 - data.disk.percent_used < this._overview.options.low_space_percent;
+      return !!this._emergency?.active || (low && this._safeBytes(data) > 0);
     }
 
     _renderNextSteps(data) {
@@ -360,7 +372,7 @@ export const OverviewSection = (Base) =>
       return html`<section class="card steps" id="reclaim" tabindex="-1" aria-labelledby="ov-steps">
         <h2 id="ov-steps">${t("reclaim_title")}</h2>
         ${recommendations.length === 0
-          ? html`<p class="muted">${t(unknownParts.length ? "reclaim_pending" : "reclaim_none")}</p>`
+          ? html`<p class="muted">${t(this._dbDamaged() ? "reclaim_none_damaged" : unknownParts.length ? "reclaim_pending" : "reclaim_none")}</p>`
           : recommendations.slice(0, NEXT_STEPS).map((r) => this._renderRec(r))}
         ${recommendations.length > NEXT_STEPS
           ? html`<button class="linklike" @click=${() => this._setTab("cleanup")}>${t("reclaim_more", { n: recommendations.length })} <span aria-hidden="true">›</span></button>`
