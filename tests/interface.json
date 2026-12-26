@@ -191,6 +191,10 @@
       "key": "required",
       "request_id": "optional"
     },
+    "storage_manager/hide_unseen": {
+      "names": "required",
+      "request_id": "optional"
+    },
     "storage_manager/history": {
       "request_id": "optional"
     },

@@ -241,7 +241,7 @@ export const CleanupSection = (Base) =>
         ${data.usage_unknown
           ? html`<div class="banner info"><ha-icon icon="mdi:eye-off-outline"></ha-icon><div class="txt">${t("cl_usage_unknown")}</div></div>`
           : nothing}
-        ${this._renderUnseen(data.usage_unseen)}
+        ${this._renderUnseen()}
         ${this._renderDead()} ${this._renderSwitchedOff()} ${this._renderUnused()} ${this._renderEvents(ent)}
         ${this._renderFiles()}
       `;
