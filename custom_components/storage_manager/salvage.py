@@ -41,9 +41,9 @@ HOUR = 3600
 # further than any id: a search that gets here found nothing readable behind the damage
 MAX_ID = 2**40
 BATCH = 5000
-# no reading of a home is larger, and no value but 0 is smaller: a broken
+# no reading of a home is larger (a petabyte in bytes), and no value but 0 is smaller: a broken
 # floating point number lands far outside in nine of ten cases
-LARGEST = 1e12
+LARGEST = 1e15
 SMALLEST = 1e-30
 # an hour whose sum jumps this many usual steps away and back is a broken number
 SPIKE = 20
@@ -474,15 +474,31 @@ def span(work: Path, metadata_id: int) -> tuple[int, float | None, float | None]
         return int(count), first, last
 
 
-def without_spikes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Leave out single hours whose sum jumps far away and right back.
+def _backed(a: dict[str, Any], b: dict[str, Any]) -> bool | None:
+    """Whether the meter reading moved like the sum between two hours; None: it cannot tell."""
+    if a["state"] is None or b["state"] is None or a["last_reset_ts"] != b["last_reset_ts"]:
+        return None
+    read, counted = b["state"] - a["state"], b["sum"] - a["sum"]
+    if read < 0 <= counted:
+        return None  # the device was reset: its reading starts again
+    slack = 1e-6 * max(abs(read), abs(counted)) + 1e-9 * max(abs(b["state"]), abs(b["sum"]))
+    return bool(abs(read - counted) <= slack)
 
-    That is a broken number, not consumption: the hours around it fit together.
+
+def without_spikes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Leave out hours whose sum is a broken number, not consumption.
+
+    Within the rows that is a jump far away and right back: the hours around
+    it fit together. The first and the last hour have a neighbour on one side
+    only, and the total of all later hours hangs on them. One that is far from
+    its neighbour stays only when the meter reading says the same; in doubt
+    it goes, which costs an hour instead of shifting every sum.
     """
     steps = sorted(step for a, b in pairwise(rows) if (step := abs(b["sum"] - a["sum"])) > 0)
-    if len(rows) < 3 or not steps:
+    if not steps:
         return rows
-    usual = steps[len(steps) // 2]
+    # of one or two steps nobody can say which is usual
+    usual = steps[len(steps) // 2] if len(steps) > 2 else 0.0
     out = rows[:1]
     for row, after in pairwise(rows[1:]):
         there, back = row["sum"] - out[-1]["sum"], after["sum"] - row["sum"]
@@ -491,4 +507,17 @@ def without_spikes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         ):
             continue
         out.append(row)
-    return [*out, rows[-1]]
+    out.append(rows[-1])
+
+    def off(a: dict[str, Any], b: dict[str, Any]) -> bool:
+        step = abs(b["sum"] - a["sum"]) / max((b["start"] - a["start"]) / HOUR, 1)
+        backed = _backed(a, b)
+        # a reading that says otherwise makes a smaller jump suspicious
+        return not backed and step > usual * (SPIKE if backed is None else 2)
+
+    first, end = 0, len(out)
+    while end - first > 1 and off(out[end - 2], out[end - 1]):
+        end -= 1
+    while end - first > 1 and off(out[first], out[first + 1]):
+        first += 1
+    return out[first:end]

@@ -102,7 +102,7 @@ class Spec:
     # take them for a statistic someone else created anew
     compiled_again: list[str] = field(default_factory=list)
     # hours a rescue adds (rescue.py): nothing is deleted, so no rows are
-    # saved; the header says which hours Undo takes out again
+    # saved; the header lists what each statistic was to get
     rescued: list[dict[str, Any]] = field(default_factory=list)
 
     def empty(self) -> bool:

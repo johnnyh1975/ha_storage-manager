@@ -304,10 +304,10 @@ class UndoService:
             # a move is undone by moving back, not by restoring the file
             info["moved"] = {k: moved.get(k) for k in ("statistic_id", "target", "mode")}
         spec = info.get("spec") or {}
-        if (rescued := spec.pop("rescued", None)) is not None:
+        if spec.pop("rescued", None) is not None:
             # hours that were added go again; the list itself is long
             info["rescued"] = {
-                "statistics": len(rescued),
+                "statistics": len(details.get("written") or {}) + (details.get("open") is not None),
                 "copy": details.get("copy"),
                 "hours": details.get("hours"),
             }
@@ -576,7 +576,9 @@ class UndoService:
                     header = await self._c.hass.async_add_executor_job(undo.describe, path)
                     result.update(
                         await self._c.rescue.async_revert(
-                            header["spec"]["rescued"], float(header["created"])
+                            header["spec"]["rescued"],
+                            float(header["created"]),
+                            (self.entry(undo_id) or {}).get("details") or {},
                         )
                     )
                 elif not await async_run_on_recorder(self._c.hass, job):  # pragma: no cover

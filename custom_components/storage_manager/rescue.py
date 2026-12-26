@@ -19,8 +19,12 @@ The rows keep the time they were first written, so they do not look imported.
 
 Each statistic is one transaction on the recorder thread; between two of them
 Home Assistant records as usual. Nothing is deleted, so there is no backup:
-the undo file lists, before the first write, what each statistic gets. Undo
-deletes exactly these hours and lowers the sums again.
+the undo file lists, before the first write, what each statistic is to get.
+Which ones got it, and as which rows, is saved with the activity after each
+statistic (``written``; ``open`` is the one being written, should Home
+Assistant stop right then). Undo deletes only these rows and lowers the sums
+of only these statistics: hours imported meanwhile or brought by another run
+stay.
 """
 
 from __future__ import annotations
@@ -281,7 +285,7 @@ class Rescue:
             },
             "lost": found["lost"],
             "open_end": found["open_end"],
-            "bad": found["bad"],
+            "bad": found["bad"] + sum(i["bad"] for i in items),
             "whole": found["whole"],
             "need": need,
             "free": int(self._c.data["disk"]["free"]),
@@ -365,9 +369,11 @@ class Rescue:
         for item in items:
             if self._stop.is_set():
                 raise salvage.SalvageError("stopped")
-            item.update(base=0.0, shift=0.0, start_sum=None)
+            item.update(base=0.0, shift=0.0, start_sum=None, bad=0)
             if item["sum"]:
-                rows = salvage.without_spikes(salvage.hours(work, item["old_id"]))
+                raw = salvage.hours(work, item["old_id"])
+                rows = salvage.without_spikes(raw)
+                item["bad"] = len(raw) - len(rows)
                 first = firsts.get(item["metadata_id"])
                 if not rows:
                     continue
@@ -441,27 +447,35 @@ class Rescue:
         self._c.set_busy("rescue")
         undo_id = undo.new_id()
         path = undo.path_for(hass.config.config_dir, undo_id)
-        keys = ("statistic_id", "metadata_id", "unit", "first", "before", "shift")
+        keys = ("statistic_id", "metadata_id", "unit", "rows", "first", "last", "before", "shift")
         spec = undo.Spec(rescued=[{k: i[k] for k in keys} for i in scan["items"]])
         info = await database.async_read(hass, lambda s: undo.export(s, path, spec))
-        note = {
+        done = {"statistics": 0, "hours": 0, "changed": 0}
+        written: dict[str, list[int]] = {}
+        note: dict[str, Any] = {
+            **done,
+            "written": written,
+            "open": None,
             "copy": scan["copy"]["name"],
             "undo": {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]},
         }
         await self._c.store.async_mark_running(ACTION, note)
-        done = {"statistics": 0, "hours": 0, "changed": 0}
         failed: str | None = "stopped"
         try:
             for item in scan["items"]:
                 if self._stop.is_set():
                     break
                 rows = await hass.async_add_executor_job(self._rows, scan["work"], item)
-                written = await self._async_one(item, rows)
-                if written:
+                note["open"] = item["metadata_id"]
+                await self._c.store.async_mark_running(ACTION, note)
+                ids = await self._async_one(item, rows)
+                if ids is not None:
+                    written[str(item["metadata_id"])] = ids
                     done["statistics"] += 1
-                    done["hours"] += written
+                    done["hours"] += len(rows)
                 else:
                     done["changed"] += 1
+                note.update(done, open=None)
             else:
                 failed = None
         except Exception as err:
@@ -471,7 +485,7 @@ class Rescue:
             # also when it was cut short: what is written stays, with its Undo,
             # and reading the copy again brings the rest
             self._c.store.data.running = None
-            self._c.store.log(ACTION, 0, {**note, **done, **({"failed": failed} if failed else {})})
+            self._c.store.log(ACTION, 0, {**note, **({"failed": failed} if failed else {})})
         return {"done": failed is None, **done, "undo": note["undo"]}
 
     @staticmethod
@@ -487,11 +501,16 @@ class Rescue:
                 row["sum"] -= item["base"]
         return rows
 
-    async def _async_one(self, item: dict[str, Any], rows: list[dict[str, Any]]) -> int:
-        """Write one statistic, all of it or nothing. 0 when it is no longer what was shown."""
-        out: list[int] = []
+    async def _async_one(
+        self, item: dict[str, Any], rows: list[dict[str, Any]]
+    ) -> list[int] | None:
+        """Write one statistic, all of it or nothing: the first and last id of its new rows.
 
-        def write(session: Session) -> int:
+        None when it is no longer what was shown.
+        """
+        out: list[list[int] | None] = []
+
+        def write(session: Session) -> list[int] | None:
             here = session.execute(
                 text(
                     "SELECT m.statistic_id, m.unit_of_measurement, MIN(s.start_ts) "
@@ -501,16 +520,24 @@ class Rescue:
                 {"m": item["metadata_id"]},
             ).first()
             if here is None or tuple(here) != (item["statistic_id"], item["unit"], item["before"]):
-                return 0
+                return None
             if item["start_sum"] is not None:
                 first = _first_sum(session, item["metadata_id"])
                 if first is None or abs(float(first["sum"]) - item["start_sum"]) > 1e-6:
-                    return 0
+                    return None
             if item["shift"]:
                 _raise_sums(session, item["metadata_id"], item["before"], item["shift"])
             for i in range(0, len(rows), CHUNK):
                 session.execute(_STATISTICS.insert(), rows[i : i + CHUNK])
-            return len(rows)
+            # nothing was before the first hour of now: all rows there are new
+            ids = session.execute(
+                text(
+                    "SELECT MIN(id), MAX(id) FROM statistics "
+                    "WHERE metadata_id = :m AND start_ts < :before"
+                ),
+                {"m": item["metadata_id"], "before": item["before"]},
+            ).one()
+            return [int(ids[0]), int(ids[1])]
 
         def job(instance: Any) -> None:
             out.append(database.run_write(instance, write))
@@ -521,33 +548,57 @@ class Rescue:
 
     # ---- undo ------------------------------------------------------------
 
-    async def async_revert(self, items: list[dict[str, Any]], since: float) -> dict[str, int]:
-        """Delete the hours a rescue brought and lower the sums again.
+    async def async_revert(
+        self, items: list[dict[str, Any]], since: float, details: dict[str, Any]
+    ) -> dict[str, int]:
+        """Delete the rows a rescue wrote and lower the sums again.
 
-        A statistic the rescue did not get to, or one already reverted, has no
-        hours there and stays as it is: doing this twice changes nothing.
+        ``details`` is its entry in the activity. What was taken back is taken
+        off it at once: doing this twice changes nothing, also when the hours
+        were brought back once more in between.
         """
         result = {"removed": 0, "changed": 0}
+        written = details.get("written") or {}
         for item in items:
+            key = str(item["metadata_id"])
+            ids = written.get(key)
+            if ids is None and (
+                details.get("open") != item["metadata_id"] or self._by_another(key, details)
+            ):
+                continue  # this run did not get to it, or left it as it was
             name = undo.follow(self._c.store.data.renamed, str(item["statistic_id"]), since)
-            out: list[int | None] = []
+            out: list[int] = []
 
             def job(
                 instance: Any,
                 item: dict[str, Any] = item,
                 name: str = name,
-                out: list[int | None] = out,
+                ids: list[int] | None = ids,
+                out: list[int] = out,
             ) -> None:
-                out.append(database.run_write(instance, lambda s: _take_back(s, item, name)))
+                out.append(database.run_write(instance, lambda s: _take_back(s, item, name, ids)))
 
             if not await async_run_on_recorder(self._c.hass, job):  # pragma: no cover
                 raise HomeAssistantError("undo_unavailable")
-            removed = out[-1]
-            if removed is None:
+            if out[-1]:
+                result["removed"] += out[-1]
+            elif ids is not None:
                 result["changed"] += 1
-            else:
-                result["removed"] += removed
+                continue
+            written.pop(key, None)
+            if ids is None:
+                details["open"] = None
+            await self._c.store.async_save()
         return result
+
+    def _by_another(self, key: str, details: dict[str, Any]) -> bool:
+        """Whether another run is known to have written this statistic."""
+        data = self._c.store.data
+        return any(
+            key in (other.get("written") or {})
+            for entry in (*data.history, *data.undo_meta.values())
+            if (other := entry.get("details") or {}).get("undo") != details.get("undo")
+        )
 
 
 def _raise_sums(session: Session, metadata_id: int, start: float, by: float) -> None:
@@ -561,22 +612,31 @@ def _raise_sums(session: Session, metadata_id: int, start: float, by: float) -> 
         )
 
 
-def _take_back(session: Session, item: dict[str, Any], name: str) -> int | None:
-    """Rows deleted; None when the statistic is no longer the one that got them."""
-    span = {"m": item["metadata_id"], "first": item["first"], "before": item["before"]}
+def _take_back(session: Session, item: dict[str, Any], name: str, ids: list[int] | None) -> int:
+    """Rows deleted; 0 when they are gone or the statistic is no longer the one that got them.
+
+    Without ``ids`` Home Assistant stopped while this statistic was written:
+    its rows are there only when exactly the announced hours are.
+    """
     here = session.execute(
         text("SELECT statistic_id, unit_of_measurement FROM statistics_meta WHERE id = :m"),
         {"m": item["metadata_id"]},
     ).first()
     if here is None or tuple(here) != (name, item["unit"]):
-        return None
-    gone = session.execute(
-        text(
-            "DELETE FROM statistics "
-            "WHERE metadata_id = :m AND start_ts >= :first AND start_ts < :before"
-        ),
-        span,
-    )
+        return 0
+    span = {"m": item["metadata_id"], "first": item["first"], "before": item["before"]}
+    where = "WHERE metadata_id = :m AND start_ts >= :first AND start_ts < :before"
+    if ids is None:
+        found = session.execute(
+            text(f"SELECT COUNT(*), MIN(start_ts), MAX(start_ts) FROM statistics {where}"),  # noqa: S608 - fixed text
+            span,
+        ).one()
+        if tuple(found) != (item["rows"], item["first"], item["last"]):
+            return 0
+    else:
+        where += " AND id >= :low AND id <= :high"
+        span |= {"low": ids[0], "high": ids[1]}
+    gone = session.execute(text(f"DELETE FROM statistics {where}"), span)  # noqa: S608 - fixed text
     removed = int(getattr(gone, "rowcount", 0) or 0)
     if removed and item["shift"]:
         _raise_sums(session, item["metadata_id"], item["before"], -item["shift"])

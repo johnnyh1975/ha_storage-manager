@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import closing
+import copy as copy_module
 from datetime import datetime, timedelta
 from pathlib import Path
 import random
@@ -237,7 +238,9 @@ def test_values_that_cannot_be_right(tmp_path: Path) -> None:
 
 def test_a_sum_that_jumps_away_and_back() -> None:
     """One broken number in the sums is left out, a real step stays."""
-    rows = [{"start": n * HOUR, "sum": n / 2} for n in range(20)]
+    rows = [
+        {"start": n * HOUR, "sum": n / 2, "state": None, "last_reset_ts": None} for n in range(20)
+    ]
     rows[7]["sum"] = 9000.0
     assert [r["start"] // HOUR for r in salvage.without_spikes(rows)] == [
         n for n in range(20) if n != 7
@@ -246,6 +249,56 @@ def test_a_sum_that_jumps_away_and_back() -> None:
         rows[n]["sum"] = 9000.0 + n / 2
     assert salvage.without_spikes(rows) == rows
     assert salvage.without_spikes(rows[:2]) == rows[:2]
+
+
+def _meter(count: int = 40) -> list[dict[str, Any]]:
+    return [
+        {"start": n * HOUR, "sum": 100 + n / 2, "state": 1000 + n / 2, "last_reset_ts": None}
+        for n in range(count)
+    ]
+
+
+@pytest.mark.parametrize("value", [0.0, 5e8, -3e5, 130.0])
+@pytest.mark.parametrize("state", [True, False])
+@pytest.mark.parametrize("edge", [0, -1])
+def test_a_broken_sum_at_the_edge(edge: int, state: bool, value: float) -> None:
+    """All later sums hang on the first and the last one: a wrong one goes."""
+    rows = _meter()
+    good = [dict(r) for r in rows]
+    if not state:
+        for row in rows + good:
+            row["state"] = None
+    rows[edge]["sum"] = value
+    left = good[1:] if edge == 0 else good[:-1]
+    assert salvage.without_spikes(rows) == left
+    # nothing to compare it with but one other hour
+    here = {"start_ts": 50 * HOUR, "sum": 0.5, "state": None, "last_reset_ts": None}
+    few = rows[:2] if edge == 0 else rows[-2:]
+    _base, shift = rescue.join(salvage.without_spikes(few), here, False)
+    assert abs(shift) <= 0.5
+
+
+def test_a_real_step_at_the_edge_stays() -> None:
+    """The meter reading says the same, or it is what the device uses in many hours."""
+    rows = _meter()
+    for name in ("sum", "state"):
+        rows[-1][name] += 5000.0
+    assert salvage.without_spikes(rows) == rows
+    # days between two hours, and a device that was reset
+    rows = _meter()
+    rows[-1] |= {"start": 239 * HOUR, "sum": 219.5, "state": 3.0}
+    assert salvage.without_spikes(rows) == rows
+    rows = [{**r, "sum": 7.0} for r in _meter()]
+    assert salvage.without_spikes(rows) == rows
+
+
+def test_a_meter_that_hardly_counts() -> None:
+    """One step in all hours is no usual one: without the reading's word the hour goes."""
+    rows = [{**r, "sum": 7.0, "state": 7.0} for r in _meter()]
+    rows[-1]["sum"] = 5e8
+    assert salvage.without_spikes(rows) == rows[:-1]
+    rows[-1] |= {"sum": 8.0, "state": 8.0}
+    assert salvage.without_spikes(rows) == rows
 
 
 def test_a_database_from_before_2023(tmp_path: Path) -> None:
@@ -663,7 +716,7 @@ async def test_cut_short(hass: HomeAssistant, copy: Path) -> None:
     before = (await _hours(hass, METER), await _hours(hass, TEMP))
     write = coordinator.rescue._async_one
 
-    async def once(item: dict[str, Any], rows: list[dict[str, Any]]) -> int:
+    async def once(item: dict[str, Any], rows: list[dict[str, Any]]) -> list[int] | None:
         coordinator.rescue.stop()
         return await write(item, rows)
 
@@ -687,6 +740,143 @@ async def test_cut_short(hass: HomeAssistant, copy: Path) -> None:
     assert (await coordinator.async_undo(failed))["removed"] == 0
     assert (await coordinator.async_undo(result["undo"]["id"]))["removed"] > 300
     assert (await _hours(hass, METER), await _hours(hass, TEMP)) == before
+
+
+async def _import_older(hass: HomeAssistant, first: int, count: int = 48) -> None:
+    async_import_statistics(
+        hass,
+        _meta(METER, "kWh", has_sum=True),
+        [
+            {"start": dt_util.utc_from_timestamp(first + n * HOUR), "sum": -30 + n / 4, "state": n}
+            for n in range(count)
+        ],
+    )
+    await async_wait_recording_done(hass)
+
+
+async def test_undo_keeps_hours_imported_since_the_preview(hass: HomeAssistant, copy: Path) -> None:
+    """A statistic this run left alone is none of its Undo's business."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    start = await _today(hass)
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    await _import_older(hass, start - 60 * HOUR)
+    imported = await _hours(hass, METER)
+    assert len(imported) == 53
+    result = await coordinator.async_rescue(preview["id"])
+    assert (result["statistics"], result["changed"]) == (1, 1)
+    undo_id = result["undo"]["id"]
+    assert (await coordinator.async_undo_preview(undo_id))["rescued"]["statistics"] == 1
+    undone = await coordinator.async_undo(undo_id)
+    assert undone["removed"] == result["hours"] and undone["changed"] == 0
+    assert await _hours(hass, METER) == imported
+
+
+async def test_undo_keeps_hours_imported_into_a_gap(hass: HomeAssistant, copy: Path) -> None:
+    """Hours imported between the ones brought back stay."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    start = await _today(hass)
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    result = await coordinator.async_rescue(preview["id"])
+    await _import_older(hass, start - 60 * HOUR)
+    undone = await coordinator.async_undo(result["undo"]["id"])
+    assert undone["removed"] == result["hours"]
+    assert len(await _hours(hass, METER)) == 53
+
+
+async def test_undo_of_one_run_keeps_the_other(hass: HomeAssistant, copy: Path) -> None:
+    """The first run was stopped, the second brought the rest: each Undo takes back its own."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _today(hass)
+    before = (await _hours(hass, METER), await _hours(hass, TEMP))
+    write = coordinator.rescue._async_one
+
+    async def once(item: dict[str, Any], rows: list[dict[str, Any]]) -> list[int] | None:
+        coordinator.rescue.stop()
+        return await write(item, rows)
+
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    with patch.object(coordinator.rescue, "_async_one", once):
+        first = await coordinator.async_rescue(preview["id"])
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    second = await coordinator.async_rescue(preview["id"])
+    both = first["hours"] + second["hours"]
+    assert (await coordinator.async_undo(first["undo"]["id"]))["removed"] == first["hours"]
+    left = len(await _hours(hass, METER)) + len(await _hours(hass, TEMP))
+    assert left == both - first["hours"] + 10
+    # brought back again (the rows may get the same ids): not the first run's any more
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    third = await coordinator.async_rescue(preview["id"])
+    assert (await coordinator.async_undo(first["undo"]["id"]))["removed"] == 0
+    for run in (second, third):
+        assert (await coordinator.async_undo(run["undo"]["id"]))["removed"] == run["hours"]
+    assert (await _hours(hass, METER), await _hours(hass, TEMP)) == before
+
+
+@pytest.mark.parametrize("committed", [True, False])
+async def test_undo_after_a_crash(hass: HomeAssistant, copy: Path, committed: bool) -> None:
+    """Home Assistant died while one statistic was written: Undo looks whether it is there."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    store = coordinator.store
+    start = await _today(hass)
+    before = (await _hours(hass, METER), await _hours(hass, TEMP))
+    notes: list[dict[str, Any]] = []
+    save = store.async_mark_running
+
+    async def keep(action: str, details: dict[str, Any]) -> None:
+        await save(action, details)
+        notes.append(copy_module.deepcopy(store.data.running))
+
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    with patch.object(store, "async_mark_running", keep):
+        result = await coordinator.async_rescue(preview["id"])
+    # as the last save before the end left it: one written, one open
+    crashed = notes[-1]
+    assert len(crashed["details"]["written"]) == 1 and crashed["details"]["open"]
+    store.data.history.pop()
+    store.data.undo_meta.clear()
+    store.data.running = crashed
+    store.log_interrupted()
+    undo_id = result["undo"]["id"]
+    assert (await coordinator.async_undo_preview(undo_id))["rescued"]["statistics"] == 2
+    if committed:
+        assert (await coordinator.async_undo(undo_id))["removed"] == result["hours"]
+        assert (await _hours(hass, METER), await _hours(hass, TEMP)) == before
+        return
+    # the open one was never written; something else is there now
+    opened = crashed["details"]["open"]
+
+    def job(instance: Any) -> None:
+        database.run_write(
+            instance,
+            lambda s: s.execute(
+                text(
+                    "DELETE FROM statistics WHERE metadata_id = :m "
+                    "AND start_ts < :s AND start_ts > :keep"
+                ),
+                {"m": opened, "s": float(start), "keep": float(start - 300 * HOUR)},
+            ),
+        )
+
+    assert await async_run_on_recorder(hass, job)
+    names = (METER, TEMP)
+    counts = [len(await _hours(hass, n)) for n in names]
+    undone = await coordinator.async_undo(undo_id)
+    after = [len(await _hours(hass, n)) for n in names]
+    assert sorted(b - a for a, b in zip(after, counts, strict=True)) == [0, undone["removed"]]
+
+
+async def test_a_crash_and_another_run(hass: HomeAssistant, copy: Path) -> None:
+    """The open statistic of a crashed run was written by the next one: not the crashed run's."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _today(hass)
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    result = await coordinator.async_rescue(preview["id"])
+    entry = coordinator.undo.entry(result["undo"]["id"])
+    key = next(iter(entry["details"]["written"]))
+    crashed = {"written": {}, "open": int(key), "undo": {"id": "other"}}
+    header = undo.describe(undo.path_for(hass.config.config_dir, result["undo"]["id"]))
+    out = await coordinator.rescue.async_revert(header["spec"]["rescued"], 0.0, crashed)
+    assert out == {"removed": 0, "changed": 0}
 
 
 async def test_refusals(hass: HomeAssistant, copy: Path, hass_ws_client) -> None:
