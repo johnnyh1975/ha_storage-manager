@@ -34,6 +34,7 @@ How it compares with Home Assistant's own database view and the other tools, inc
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Getting started](#getting-started)
+- [Upgrading from 2.0](#upgrading-from-20)
 - [Upgrading from 1.x](#upgrading-from-1x)
 - [Configuration](#configuration)
 - [Sensors, actions and automations](#sensors-actions-and-automations)
@@ -101,7 +102,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 ### Rules: what applies for good
 
-![Rules: how long things stay, as a ladder, and the recommendations with their reason and saving (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/rules.png)
+![Rules: how long things stay, as a ladder with one entity kept for a year, and the recommendations with their reason and saving (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/rules.png)
 
 - **How long things stay**: the standard and everything that differs from it, as a ladder from *last hour only* to *forever*; each row leads to where it is changed. One sentence below says how large the database will be in a year, and with the recommendations.
 - **Keep longer**: 30 days, 90 days, 1 or 2 years for single entities; pick one by name under *Exceptions*, or change it in its detail sheet. Everything else keeps the standard.
@@ -109,6 +110,8 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - **Exceptions** in one list: per entity, **per device and per integration** (also for entities added later), and what your recorder configuration excludes. A rule for a device or an integration can also **stop recording** it altogether; the device's sheet says when it is recorded only partly. *Why does this retention apply?* explains one entity line by line, with the rules its setting overrides.
 - **Events**: an event type can be kept 7, 3 or 1 day instead of the standard. Setting it deletes the older events right away, after a preview and the safety steps, with Undo.
 - Folded below: the **recorder settings** without YAML (retention, commit interval, nightly cleanup, exclusions, with a *what if* for other values), **long-term statistics by age** (Home Assistant keeps them forever; the Energy dashboard gets its own limit), **rules by kind of sensor** ([the rules and their sources](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/sensor-rules.md)) and the **include assistant** (what recording only the entities you use would mean).
+
+![Keeping one entity for a year in its detail sheet, with the choice to keep its long-term statistics forever (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/keep-longer.png)
 
 ### Backups: do they protect?
 
@@ -123,6 +126,10 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - **Hide a warning** you have good reasons for, for example because your virtual machine is backed up as a whole. It comes back when its situation changes; a missing or failed backup cannot be hidden.
 - **Thin out automatically**, once you switch on *Thin out local copies* in the plan, after a preview of what goes, or in the options (with the nightly maintenance on, the default): every night keep 7 daily, 4 weekly and 6 monthly local copies (adjustable), manual ones included. Full backups and partial ones (an add-on update) each keep their own schedule. With *Only delete if stored elsewhere* (on by default) a local copy only goes when the same backup is also kept off this device, and nothing goes while the database is damaged.
 - **A timeline** of every backup on this device: what stays and why, what goes, and which ones exist only here.
+
+| Backups another tool makes | Set up a place |
+|---|---|
+| ![The backup checks when Google Drive Backup makes the backups: who made them, and the copy off this device it reports (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/backup-tools.png) | ![The places for copies off this device: Nextcloud, a NAS or network share, Google Drive, OneDrive and more (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/backup-places.png) |
 
 ![Backups on a timeline: daily, weekly and monthly copies that stay, those that go, filled when also kept off this device (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/timeline.png)
 
@@ -198,6 +205,19 @@ If you choose *Don't record* for an entity and your configuration does not use p
 
 ---
 
+## Upgrading from 2.0
+
+There is nothing to set up again. Keeping entities longer and the small backups do nothing until you choose them.
+
+- *Rotate local backups* in the options is now called *Thin out local copies*. It can also be switched on and changed on the **Backups** page.
+- `binary_sensor.storage_manager_problem` can also name `small_backups` in its attribute `problems`.
+- The `cleanup` action no longer deletes imported statistics it recognizes by their name.
+- With an age limit for long-term statistics, statistics with much older rows wait for your yes, with a repair issue, instead of being deleted at night.
+
+**Going back to 2.0:** when you keep entities longer, first set the retention under *Rules → Recorder settings* to your longest time and restart. Otherwise Home Assistant deletes their older history. The details, also for small backups, are under *Keeping single entities longer* in [How it works](#how-it-works).
+
+---
+
 ## Upgrading from 1.x
 
 2.0 orders the same functions by the question you have, in five pages instead of tabs by data type. Nothing is lost; your rules, dismissed recommendations, undo files and history stay.
@@ -267,7 +287,7 @@ If your `configuration.yaml` already has a `homeassistant:` section, add only th
 
 **Problem sensor** `binary_sensor.storage_manager_problem` is on while the disk is below the warning threshold, the backup protection is red, the database is damaged or the small backups failed three times in a row; the attribute `problems` says which (`low_space`, `backups`, `database_damaged`, `small_backups`). A sensor changing never starts a deletion: the sensors are there to notify you. For a message on your phone without an automation of your own, choose it under *Send notifications to* in the options. Only the actions below delete, also when an automation calls them.
 
-**Repair issues** for low space and a disk that will be full soon (each with a fix flow that runs the safe cleanup), a damaged database, sudden heavy writers, far fewer entities in use than before (rules wait), a rule about to shorten older history it has not reached before, a needed restart, missing packages, a recorder schema Storage Manager does not know, entities that went down after dead entities were disabled, and, after an update from 1.x with the rotation on, the nightly thinning waiting for your yes.
+**Repair issues** for low space and a disk that will be full soon (each with a fix flow that runs the safe cleanup), a damaged database, sudden heavy writers, far fewer entities in use than before (rules wait), a rule about to shorten older history it has not reached before, a needed restart, missing packages, recorder settings of Storage Manager that Home Assistant does not use, old long-term statistics that wait for your yes, a recorder schema Storage Manager does not know, entities that went down after dead entities were disabled, and, after an update from 1.x with the rotation on, the nightly thinning waiting for your yes.
 
 **Actions** are for administrators; automations may call them.
 
@@ -275,7 +295,7 @@ If your `configuration.yaml` already has a `homeassistant:` section, add only th
 |---|---|---|
 | `storage_manager.cleanup` | `targets`, `dry_run` | Cleans `backups`, `files`, `orphans`, `statistics`, `purge`, `unused_statistics`, `events`, `unused_attributes`, `repack`, `docker` (dead entities, moved statistics and long-term statistics by age only in the panel, with a selection and a preview). Returns what was or would be freed |
 | `storage_manager.analyze_database` | – | Runs the analysis and returns the 20 largest entities; while one runs, waits for it and returns its result |
-| `storage_manager.set_retention` | `entity_id`, `tier`, `purge_now` | Sets `default`, `7`, `3`, `1` or `drop` (*last hour only*) for entities |
+| `storage_manager.set_retention` | `entity_id`, `tier`, `purge_now` | Sets `default`, `7`, `3`, `1` or `drop` (*last hour only*) for entities; the longer times (30 days to 2 years) are set only in the panel |
 | `storage_manager.run_nightly` | – | Runs the nightly maintenance now and returns what it did |
 | `storage_manager.create_backup` | `name`, `exclude_addons`, `exclude_folders`, `include_addons`, `include_folders`, `include_database`, `locations`, `series`, `keep` | Makes a backup of everything minus what you exclude and returns where it is stored |
 | `storage_manager.send_test_notification` | – | Sends one test message to the notify services chosen in the options and returns which took it |
@@ -474,7 +494,7 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
 - The nightly run deletes only statistics that passed the age limit in the last weeks. One with much older rows (imported, taken over from a predecessor, or no longer in the Energy dashboard) waits for your yes, with a repair issue.
 - Deleting long-term statistics by age removes the older periods from statistics cards and the Energy dashboard for good. Undo covers only the first run; what the nightly run deletes afterwards does not come back.
 - The folder explorer reads up to 200,000 entries per scan and shows sizes as the file system reports them (logical size, not the space on disk).
-- Imported long-term statistics (such as the old years of a meter) are told from the remains of a deleted sensor by their name, which Home Assistant never writes for a sensor. One imported without a name looks like the remains of a deleted sensor and is offered for deletion; import it once more with a `name` to protect it.
+- Imported long-term statistics (such as the old years of a meter) are told from the remains of a deleted sensor by their name, which Home Assistant never writes for a sensor. One imported without a name looks like the remains of a deleted sensor and is offered for deletion; import it once more with a `name` to protect it. The integration *Import Statistics* cannot do that: it never writes a name (read in its version 5.5.1). Leave such statistics out under **Cleanup** (*Statistics of deleted entities* is not ticked by default), and do not call the `cleanup` action with the target `statistics`: it takes them too.
 - Usage detection does not see templates that build entity ids, or anything outside Home Assistant (Node-RED, Grafana); check those before shortening a history they read.
 - History cards Storage Manager recognises: history graph, sensor, logbook, map, the trend graph on a tile card, statistics graph and statistic, and the custom mini-graph, ApexCharts and history-explorer cards, with their time span including months, years and a shift back in time (ApexCharts offsets and span start, history-explorer's default time offset); a span Storage Manager cannot read protects the entity from every rule. Another custom card, or a custom feature on a tile, keeps its entities out of a *Don't record* rule (it may draw history), but not out of a shorter retention: check it first. Dashboards that Home Assistant generates by itself (strategies) are not read, nor ApexCharts templates (`config_templates`), wildcard entities or entities added in the history-explorer card's own interface, nor cards inside auto-entities or decluttering cards. For an entity that is not recorded, the history in its more-info dialog, on the History page and in the Logbook stays empty too.
 - Dead entities only count `unavailable`; entities that stay `unknown` are not listed, because many are `unknown` on purpose. Home Assistant shows entities disabled as dead as *disabled by the user*: it has no separate marker for an integration doing it.
