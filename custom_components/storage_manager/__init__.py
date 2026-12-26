@@ -251,6 +251,8 @@ async def _async_setup_entry(
             except Exception as err:  # noqa: BLE001 - logged, the next step still runs
                 if not stopped_by_unload(err):  # a reload stopped it: no failure
                     _LOGGER.warning("Daily step %s failed", step.__name__, exc_info=True)
+        # every day: a new device under the id of a rule is known at the next start
+        coordinator.renames.remember()
         # a reload meanwhile closed this instance: the new one runs tomorrow
         if coordinator.options[CONF_NIGHTLY_RUN] and not coordinator.lock.closed:
             await coordinator.async_nightly("schedule")

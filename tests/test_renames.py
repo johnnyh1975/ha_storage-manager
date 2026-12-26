@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -14,6 +15,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 
 from custom_components.storage_manager import database
 from custom_components.storage_manager.const import PACKAGE_FILE
+from custom_components.storage_manager.undo_service import REVERTS_KEY
 
 from .conftest import setup_entry
 from .helpers import Q_STATES, _query
@@ -285,6 +287,8 @@ async def test_one_rename_that_fails_does_not_stop_the_others(hass: HomeAssistan
     # the one that failed is tried again at the next start
     failed = follow.await_args_list[0].args[0]
     assert coordinator.store.data.entity_refs[failed] == refs[failed]
+    coordinator.renames.remember()  # as every day
+    assert coordinator.store.data.entity_refs[failed] == refs[failed]
 
 
 async def test_settings_an_undo_puts_back_are_followed_too(hass: HomeAssistant) -> None:
@@ -329,3 +333,103 @@ async def test_a_leftover_rule_does_not_shorten_the_renamed_entity(
     await database.async_wait_idle(hass)
     await async_wait_recording_done(hass)
     assert len(await _query(hass, Q_STATES, new)) == before
+
+
+@pytest.mark.parametrize("gone_first", [True, False])
+async def test_a_leftover_rule_and_a_rename_while_not_loaded(
+    hass: HomeAssistant, gone_first: bool
+) -> None:
+    """The entity with the rule goes and another gets its id, all or partly meanwhile."""
+    entry, reg, other = await _setup(hass)
+    coordinator = entry.runtime_data
+    taken = reg.async_get_or_create(
+        "sensor", "demo", "old_1", suggested_object_id="power"
+    ).entity_id
+    if gone_first:
+        reg.async_remove(taken)
+    await coordinator.async_apply_recorder_changes(retention={taken: "drop"})
+    coordinator.store.data.auto_applied = [taken]
+    coordinator.store.data.stats_off = [taken]
+    for value in range(20):
+        hass.states.async_set(other, str(value))
+    await async_wait_recording_done(hass)
+    await hass.config_entries.async_unload(entry.entry_id)
+    if not gone_first:
+        reg.async_remove(taken)
+    await _rename(hass, reg, other, taken)
+    await async_wait_recording_done(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    coordinator = entry.runtime_data
+    data = coordinator.store.data
+    assert data.retention == {}
+    assert data.auto_applied == []
+    logged = [h for h in data.history if h["action"] == "rename_leftover"]
+    assert [h["details"] for h in logged] == [
+        {"to": taken, "still": ["stats_off"], "dropped": "drop"}
+    ]
+    await coordinator.async_run_retention(include_drop=True, include_daily=False)
+    await async_wait_recording_done(hass)
+    assert len(await _query(hass, Q_STATES, taken)) >= 20
+
+
+async def test_a_short_rule_stays_with_a_swapped_device(hass: HomeAssistant) -> None:
+    """Same entity, one that came back, or a new device under the same id: the rule holds."""
+    entry, reg, same = await _setup(hass)
+    back = reg.async_get_or_create("sensor", "demo", "back", suggested_object_id="back").entity_id
+    swap = reg.async_get_or_create("sensor", "demo", "swap", suggested_object_id="swap").entity_id
+    rules = {same: "3", back: "3", swap: "3"}
+    coordinator = entry.runtime_data
+    await coordinator.async_apply_recorder_changes(retention=rules)
+    reg.async_remove(back)
+    coordinator.renames.remember()
+    await hass.config_entries.async_unload(entry.entry_id)
+    reg.async_get_or_create("sensor", "demo", "back", suggested_object_id="back")
+    reg.async_remove(swap)
+    reg.async_get_or_create("sensor", "demo", "swap_new", suggested_object_id="swap")
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    data = entry.runtime_data.store.data
+    assert data.retention == rules
+    assert data.short_refs == {e: reg.async_get(e).id for e in rules}
+
+
+async def test_a_leftover_rule_and_an_entity_created_while_not_loaded(
+    hass: HomeAssistant,
+) -> None:
+    """Switched off for days: a new device came and was renamed to the old one's id."""
+    entry, reg, taken = await _setup(hass)
+    await entry.runtime_data.async_apply_recorder_changes(retention={taken: "drop"})
+    await hass.config_entries.async_unload(entry.entry_id)
+    reg.async_remove(taken)
+    created = reg.async_get_or_create("sensor", "demo", "later", suggested_object_id="later")
+    await asyncio.sleep(0.1)
+    await _rename(hass, reg, created.entity_id, taken)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.store.data.retention == {}
+
+
+async def test_a_rename_is_found_after_an_undo_that_was_cut_off(hass: HomeAssistant) -> None:
+    """The start puts the settings of the Undo back first; the ids noted before still count."""
+    entry, reg, taken = await _setup(hass)
+    coordinator = entry.runtime_data
+    long, other = (
+        reg.async_get_or_create("sensor", "demo", x, suggested_object_id=x).entity_id
+        for x in ("long", "other")
+    )
+    await coordinator.async_apply_recorder_changes(retention={taken: "drop", long: "365"})
+    coordinator.store.data.running = {
+        "action": "undo",
+        "started": "2026-12-26T00:00:00+00:00",
+        "details": {REVERTS_KEY: {"statistics_on": ["sensor.any"]}},
+    }
+    await hass.config_entries.async_unload(entry.entry_id)
+    reg.async_remove(taken)
+    await _rename(hass, reg, other, taken)
+    await _rename(hass, reg, long, "sensor.long_new")
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    data = entry.runtime_data.store.data
+    assert data.retention == {long: "365", "sensor.long_new": "365"}
