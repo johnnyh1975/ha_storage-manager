@@ -450,9 +450,22 @@ export const DatabaseSection = (Base) =>
     }
 
     /** Apps whose files or settings cannot be read: what they use is not known. */
-    _renderUnseen(names) {
+    _renderUnseen(style = "") {
+      const names = this._overview?.data?.usage_unseen;
       if (!names?.length) return nothing;
-      return html`<div class="banner info"><ha-icon icon="mdi:eye-off-outline"></ha-icon><div class="txt">${this.t("usage_unseen", { names: names.join(", ") })}</div></div>`;
+      const t = this.t;
+      const what = names.join(", ");
+      return html`<div class="banner info" style=${style}><ha-icon icon="mdi:eye-off-outline"></ha-icon><div class="txt">${t("usage_unseen", { names: what })}</div>
+        <button class="btn" aria-label=${t("action_for", { action: t("check_hide"), what })} @click=${() => this._hideUnseen(names)}>${t("check_hide")}</button></div>`;
+    }
+
+    async _hideUnseen(names) {
+      try {
+        await this._ws("hide_unseen", { names });
+        await this._loadOverview();
+      } catch (err) {
+        this._showToast(this._errorText(err));
+      }
     }
 
     _otherCards(usage) {
@@ -692,7 +705,7 @@ export const DatabaseSection = (Base) =>
         ${items.length === 0
           ? html`<p class="muted">${t("inbox_empty")}</p>`
           : html`
-              ${this._renderUnseen(ent.usage_unseen)}
+              ${this._renderUnseen("margin-bottom: 16px")}
               <p class="muted small" style="margin-top:-4px">${t("inbox_hint")}
                 <button class="linklike" @click=${() => this._openKinds()}>${t("kinds_link")}</button></p>
               ${items.map((a) => this._renderInboxItem(a))}

@@ -467,6 +467,10 @@ async def _keep_files(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> M
     return await c.async_keep_files(msg["key"], msg["keep"])
 
 
+async def _hide_unseen(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_hide_unseen(msg["names"])
+
+
 async def _hide_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_hide_check(msg["key"], msg["hidden"])
 
@@ -484,17 +488,18 @@ async def _thinning_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) ->
 
 
 async def _small_backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return c.small_backups_status()
+    return await c.async_small_backups_status()
 
 
 async def _small_backups_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return c.configure_small_backups({k: msg[k] for k in SMALL_DEFAULTS if k in msg})
+    c.configure_small_backups({k: msg[k] for k in SMALL_DEFAULTS if k in msg})
+    return await c.async_small_backups_status()
 
 
 async def _small_backups_run(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     await c.async_run_small_backup()
     await c.async_refresh()
-    return c.small_backups_status()
+    return await c.async_small_backups_status()
 
 
 async def _emergency_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -902,6 +907,11 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Required("hidden"): bool,
         },
         _hide_check,
+    )
+    _register(
+        hass,
+        {"type": f"{DOMAIN}/hide_unseen", vol.Required("names"): [str]},
+        _hide_unseen,
     )
     _register(hass, {"type": f"{DOMAIN}/backups"}, _backups)
     _register(

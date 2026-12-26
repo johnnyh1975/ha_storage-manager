@@ -75,6 +75,7 @@ HIDEABLE = (
     "apps_included",
     "restore_test",
     "cleaners",
+    "small_counted",
 )
 
 
@@ -703,6 +704,10 @@ def backup_checks(
 
     if small is not None:
         checks.append(_small_check(small, now))
+        counted_by = small.get("counted_by")
+        # the app sees only what the Supervisor stores: this device and its network storage
+        if counted_by and any(str(a).startswith("hassio.") for a in small.get("agents") or []):
+            checks.append(_check("small_counted", WARNING, **counted_by))
 
     kit = attestations.get("emergency_kit")
     checks.append(_check("emergency_kit", OK if kit else INFO, date=kit))
@@ -831,6 +836,8 @@ def _situation(check: dict[str, Any]) -> str:
         return ",".join(values.get("apps") or [])
     if check["key"] == "database_included":
         return "elsewhere" if values.get("elsewhere") else "on"
+    if check["key"] == "small_counted":
+        return "read" if values.get("read") else "unread"
     # a tool that stopped is not the same as no schedule at all
     return str(values.get("tool") or "on")
 
@@ -838,6 +845,9 @@ def _situation(check: dict[str, Any]) -> str:
 def _known(check: dict[str, Any], hidden: str) -> bool:
     """Whether the hidden warning was about this; fewer apps or places are nothing new."""
     now = _situation(check)
+    if check["key"] == "small_counted":
+        # "it may count them" was hidden, now it is certain; not the other way round
+        return now == hidden or now == "unread"
     if check["key"] in ("apps_included", "offsite"):
         return set(now.split(",")) <= set(hidden.split(","))
     return now == hidden

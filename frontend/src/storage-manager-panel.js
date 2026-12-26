@@ -1731,7 +1731,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       }, () => html`${scan.hogs.length === 0
           ? html`<p class="muted">${t("files_none")}</p>`
           : scan.hogs.map(
-              (h) => html`<div class="list-row">
+              (h) => html`<div class="list-row hog-line">
                 <div>
                   <div>${t(`hog_${h.key}`)} ${h.kept
                     ? html`<span class="tag">${t("hog_kept")}</span>`
@@ -1807,7 +1807,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
         ${a.measured ? html`<span class="muted small">${t("addons_total", { bytes: bytes(a.total, this.lang), n: a.items.length })}</span>` : nothing}</h2>
       <p class="muted small" style="margin-top:0">${a.measured ? t("addons_hint") : t("addons_unmeasured")}</p>
       ${a.stopped_bytes ? html`<p class="small">${t("addons_stopped", { bytes: bytes(a.stopped_bytes, this.lang) })}</p>` : nothing}
-      ${a.items.map((x) => row(x, html`<button class="linklike" @click=${() => this._navigate(`/hassio/addon/${x.slug}/info`)}>${x.name}</button>`, x.state !== "started"
+      ${a.items.map((x) => row(x, html`<button class="linklike" @click=${() => this._navigate(`/config/app/${x.slug}/info`)}>${x.name}</button>`, x.state !== "started"
         ? html` <span class="tag">${t(x.state === "stopped" ? "addons_state_stopped" : "addons_state_other", { state: x.state })}</span>`
         : nothing))}
       ${a.leftovers.length

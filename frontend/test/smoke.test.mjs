@@ -1048,7 +1048,7 @@ for (const lang of ["en", "de"]) {
       test("each add-on shows its size, and the overview leads there", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&supervisor=1");
         try {
-          const link = panel.locator(".card.disk button.btn", { hasText: lang === "de" ? "Alle Add-ons (3)" : "All add-ons (3)" });
+          const link = panel.locator(".card.disk button.btn", { hasText: lang === "de" ? "Alle Apps (3)" : "All apps (3)" });
           await link.click();
           const card = panel.locator("#addons");
           await card.waitFor();
@@ -1783,10 +1783,10 @@ describe("statistics lead to actions (1.9)", () => {
       await panel.locator(".card.disk ul.disk-legend button.linklike", { hasText: "Home Assistant" }).click();
       assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Database");
       await tab(page, panel, "overview");
-      await panel.locator(".card.disk button.btn", { hasText: /add-ons/i }).click();
+      await panel.locator(".card.disk button.btn", { hasText: /all apps/i }).click();
       await panel.locator("#addons").waitFor();
       await panel.locator("#addons button.linklike", { hasText: "MariaDB" }).click();
-      assert.match(page.url(), /\/hassio\/addon\/core_mariadb\/info$/);
+      assert.match(page.url(), /\/config\/app\/core_mariadb\/info$/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -4043,13 +4043,20 @@ describe("2.1: programs outside Home Assistant", () => {
       assert.equal(await banner.count(), 0);
       await page.evaluate(async () => {
         const p = document.querySelector("storage-manager-panel");
-        p._overview = { ...p._overview, data: { ...p._overview.data, usage_unseen: ["Node-RED"] } };
-        p._entities = { ...p._entities, usage_unseen: ["Node-RED"] };
+        window.__fixtures.overview.data.usage_unseen = ["Node-RED"];
+        await p._loadOverview();
         await p.updateComplete;
       });
       assert.equal(await banner.count(), 1);
       await tab(page, panel, "rules");
       assert.equal(await banner.count(), 1);
+      // it does not stick to the text below, and hiding it asks for exactly these apps
+      const gap = await banner.evaluate((el) => el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom);
+      assert.ok(gap >= 8, `gap ${gap}`);
+      await banner.getByRole("button", { name: /Hide/ }).click();
+      await banner.waitFor({ state: "detached" });
+      const sent = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/hide_unseen"));
+      assert.deepEqual(sent.map((c) => c.names), [["Node-RED"]]);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -4067,6 +4074,74 @@ describe("2.1: programs outside Home Assistant", () => {
       assert.match(text, /Cannot be looked into: Node-RED/);
       assert.doesNotMatch(text, /No usage found/);
       assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("2.1: the new parts on a phone", () => {
+  // what a finger has to hit and is too small: boxes under 24 px, fields and their lines under 44 px
+  const tooSmall = (page) => page.evaluate(() => {
+    const root = document.querySelector("storage-manager-panel").shadowRoot;
+    const height = (el) => Math.round(el.getBoundingClientRect().height);
+    const seen = (query) => [...root.querySelectorAll(query)].filter((el) => el.getClientRects().length);
+    return [
+      ...seen('input[type="checkbox"], input[type="radio"]').filter((el) => height(el) < 24),
+      ...seen('input[type="number"], input[type="text"], details.more-hint > summary, .small-apps summary, .setup-daily, fieldset.move-pick label, .field.toggle').filter((el) => height(el) < 44),
+    ].map((el) => `${el.tagName} ${el.type || el.className}: ${height(el)}`);
+  });
+
+  test("boxes, fields and lines are big enough for a finger", async () => {
+    const { page, panel, errors, close } = await open("en", "phone", "&supervisor=1");
+    try {
+      for (const name of TABS) {
+        await tab(page, panel, name);
+        for (const fold of await panel.locator('.fold-toggle[aria-expanded="false"]').all()) await fold.click().catch(() => {});
+        assert.deepEqual(await tooSmall(page), [], name);
+      }
+      const dialog = panel.locator(".dialog");
+      const show = (call) => page.evaluate(call);
+      await tab(page, panel, "backups");
+      await show(() => document.querySelector("storage-manager-panel")._editSmall());
+      await dialog.locator(".small-apps summary").waitFor();
+      assert.deepEqual(await tooSmall(page), [], "small backups");
+      await page.keyboard.press("Escape");
+      await show(() => {
+        const host = document.querySelector("storage-manager-panel");
+        host._retention = { recurrence: "never", used: [], own: {}, agents: [] };
+        host._askUsePlace([{ id: "a.nas", name: "NAS" }, { id: "b.cloud", name: "Cloud" }]);
+      });
+      await dialog.locator('input[type="radio"]').first().waitFor();
+      assert.deepEqual(await tooSmall(page), [], "pick a place");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a file category keeps its width, the buttons go below", async () => {
+    const { page, panel, close } = await open("de", "phone");
+    try {
+      await tab(page, panel, "cleanup");
+      await panel.locator("#sec-files .fold-toggle").click();
+      const row = panel.locator("#sec-files .hog-line").first();
+      await row.waitFor();
+      const [text, actions, width] = await row.evaluate((el) => [el.children[0].getBoundingClientRect(), el.children[2].getBoundingClientRect(), el.getBoundingClientRect().width].map((r) => r.toJSON?.() ?? r));
+      assert.ok(actions.top >= text.bottom, "buttons under the text");
+      assert.ok(text.width > width * 0.6, `text ${text.width} of ${width}`);
+    } finally {
+      await close();
+    }
+  });
+
+  test("Cancel in the list of places does not look like the main action", async () => {
+    const { page, panel, close } = await open("en", "phone");
+    try {
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._showPlaces());
+      const cancel = panel.locator(".dialog .actions button");
+      assert.equal(await cancel.textContent(), "Cancel");
+      assert.equal(await cancel.getAttribute("class"), "btn");
     } finally {
       await close();
     }
@@ -4730,6 +4805,42 @@ describe("2.1: full review", () => {
       assert.equal(await attempt.locator("button").count(), 0);
       const wide = await panel.locator(".bk-protect").evaluate((el) => el.scrollWidth > el.clientWidth);
       assert.equal(wide, false, "nothing sticks out on a phone");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("Google Drive Backup that counts the small backups: said before they are switched on, and in the checks", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      const slug = "x_hassio_google_drive_backup";
+      await backupPage(page, [warning("small_counted", { slug, read: true })]);
+      const row = panel.locator(".bk-protect .check", { hasText: "Google Drive Backup and the small backups" });
+      assert.match(await row.textContent(), /can delete older full ones.*ignore_other_backups.*no longer those of Home Assistant/s);
+      await row.locator("button", { hasText: "Hide" }).waitFor();
+      await row.locator("button.btn", { hasText: "Open app settings" }).click();
+      assert.match(page.url(), /\/config\/app\/x_hassio_google_drive_backup\/config$/);
+      await backupPage(page, [warning("small_counted", { slug, read: false })]);
+      assert.match(await row.textContent(), /settings could not be read/);
+
+      const dialog = panel.locator(".dialog");
+      const edit = () => page.evaluate(() => document.querySelector("storage-manager-panel")._editSmall());
+      const note = dialog.locator(".warn-text", { hasText: "Google Drive Backup" });
+      await small(page, { on: false, agents: ["hassio.local"], counted_by: { slug, read: true } });
+      await edit();
+      assert.match(await note.textContent(), /counts the small backups too/);
+      assert.equal(await dialog.locator("button.primary").isDisabled(), false, "a warning, not a lock");
+      await page.keyboard.press("Escape");
+      // only in a cloud, where the app does not see them, or with its setting on
+      for (const values of [{ agents: ["cloud.cloud"], encrypted: true }, { agents: ["hassio.local"], counted_by: null }]) {
+        await small(page, { counted_by: { slug, read: true }, ...values });
+        await edit();
+        await dialog.waitFor();
+        assert.equal(await note.count(), 0);
+        await page.keyboard.press("Escape");
+      }
       assert.deepEqual(errors, []);
     } finally {
       await close();

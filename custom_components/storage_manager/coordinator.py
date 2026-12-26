@@ -926,9 +926,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Switch the thinning of local backups on, change it or switch it off."""
         return await self.thinning.async_configure(on, options)
 
-    def small_backups_status(self) -> dict[str, Any]:
+    async def async_small_backups_status(self) -> dict[str, Any]:
         """Settings and last result of the small backups in between."""
-        return self.small_backups.status()
+        return await self.small_backups.async_status()
 
     def configure_small_backups(self, changes: dict[str, Any]) -> dict[str, Any]:
         """Change the settings of the small backups."""
@@ -1377,6 +1377,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_entity_rows(self) -> dict[str, Any]:
         """All entities with recording info and advice, sorted by size."""
         return await self.entity_list.async_entity_rows()
+
+    async def async_hide_unseen(self, names: list[str]) -> dict[str, Any]:
+        """Hide the notice about apps that cannot be looked into."""
+        return await self.entity_list.async_hide_unseen(names)
 
     async def async_usage(self, entity_ids: set[str]) -> dict[str, usage_mod.EntityUsage]:
         """Usage of entities, cached for USAGE_MAX_AGE seconds."""
