@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from copy import deepcopy
 from itertools import pairwise
 import logging
 from pathlib import Path
@@ -67,7 +68,6 @@ ROW_BYTES = 200
 # what was read is thrown away when nobody goes on with it
 KEEP_SCAN = 3600
 CHUNK = 5000
-SHOWN = 50
 DAY = 86400
 
 _COLUMNS = ("metadata_id", "start_ts", *salvage.KEPT)
@@ -193,16 +193,29 @@ class Rescue:
         found = await self._c.hass.async_add_executor_job(copies, self._c.hass.config.config_dir)
         return {"copies": found}
 
+    def _now_reading(self) -> tuple[str, asyncio.Task[dict[str, Any]]] | None:
+        """The copy being read; one whose answer is there no longer counts."""
+        return None if self._reading is None or self._reading[1].done() else self._reading
+
+    def status(self) -> dict[str, str | None]:
+        """Which copy is being read, or was read and waits for a yes."""
+        reading = self._now_reading()
+        return {
+            "reading": reading[0] if reading is not None else None,
+            "read": self._scan["copy"]["name"] if self._scan is not None else None,
+        }
+
     async def async_preview(self, name: str) -> dict[str, Any]:
         """Read a copy and say what it would bring back. Changes nothing.
 
         Reading a large file takes minutes. Who asks again meanwhile (the panel
-        after a lost connection) gets the answer of the same reading.
+        after a lost connection) gets the answer of the same reading, and who
+        asks later the one that was read, while nothing changed that it hangs on.
         """
         if self._c.hass.state is not CoreState.running:
             raise HomeAssistantError("rescue_not_ready")
-        if self._reading is not None:
-            running, task = self._reading
+        if (reading := self._now_reading()) is not None:
+            running, task = reading
             if running != name:
                 raise HomeAssistantError("rescue_reading")
             return await asyncio.shield(task)
@@ -214,11 +227,14 @@ class Rescue:
 
         @callback
         def ended(done: asyncio.Task[dict[str, Any]]) -> None:
-            self._reading = None
+            if self._reading is not None and self._reading[1] is done:
+                self._reading = None
             if not done.cancelled():
                 done.exception()  # seen, also when nobody waits for it any more
+            self._c.notify()
 
         task.add_done_callback(ended)
+        self._c.notify()  # the panel shows it, also after the page was left
         return await asyncio.shield(task)
 
     async def _async_read(self, name: str) -> dict[str, Any]:
@@ -229,12 +245,16 @@ class Rescue:
             raise HomeAssistantError("rescue_gone")
         if not (await self._c.async_schema())["ok"]:
             raise HomeAssistantError("schema_unknown")
+        work = work_dir(config_dir) / f"{secrets.token_hex(8)}.db"
+        now = await database.async_read(hass, _now)
+        since, energy, limits = await self._async_since()
+        basis = deepcopy((copy, now, energy, limits, self._c.store.data.renamed))
+        if self._scan is not None and self._scan["basis"] == basis:
+            self._keep()
+            return {**self._scan["answer"], "free": int(self._c.data["disk"]["free"])}
         await self.async_forget()
         self._stop.clear()
         path = Path(config_dir) / name
-        work = work_dir(config_dir) / f"{secrets.token_hex(8)}.db"
-        now = await database.async_read(hass, _now)
-        since, energy = await self._async_since()
         try:
             known = await hass.async_add_executor_job(salvage.read_meta, path)
             wanted, items, left = self._match(known, now, since, copy["damaged_at"])
@@ -263,11 +283,10 @@ class Rescue:
         hours = sum(i["rows"] for i in items)
         scan_id = work.stem
         self._scan = {"id": scan_id, "copy": copy, "work": work, "items": items, "hours": hours}
-        self._forget = async_call_later(
-            hass, KEEP_SCAN, HassJob(self._async_expire, cancel_on_shutdown=True)
-        )
+        self._scan["basis"] = basis
+        self._keep()
         need = self._space(hours)
-        return {
+        answer = {
             "id": scan_id,
             **copy,
             "statistics": len(items),
@@ -276,13 +295,9 @@ class Rescue:
             "energy": sum(i["statistic_id"] in energy for i in items),
             "first": min((i["first"] for i in items), default=None),
             "last": max((i["last"] for i in items), default=None),
-            "items": [
-                {k: i[k] for k in ("statistic_id", "rows", "first", "last")} for i in items[:SHOWN]
-            ],
-            # what the copy knows and stays there: how many, and some names
-            "left": {
-                k: {"count": len(v), "names": sorted(v)[:SHOWN]} for k, v in left.items() if v
-            },
+            "items": [{k: i[k] for k in ("statistic_id", "rows", "first", "last")} for i in items],
+            # what the copy knows and stays there: how many, and which
+            "left": {k: {"count": len(v), "names": sorted(v)} for k, v in left.items() if v},
             "lost": found["lost"],
             "open_end": found["open_end"],
             "bad": found["bad"] + sum(i["bad"] for i in items),
@@ -290,6 +305,16 @@ class Rescue:
             "need": need,
             "free": int(self._c.data["disk"]["free"]),
         }
+        self._scan["answer"] = answer
+        return answer
+
+    def _keep(self) -> None:
+        """What was read stays for an hour from now."""
+        if self._forget is not None:
+            self._forget()
+        self._forget = async_call_later(
+            self._c.hass, KEEP_SCAN, HassJob(self._async_expire, cancel_on_shutdown=True)
+        )
 
     def _space(self, hours: int) -> int:
         """Room the hours need on this disk (none when the database is on a server)."""
@@ -297,14 +322,17 @@ class Rescue:
             return 0
         return int(hours * ROW_BYTES + safety.MIN_FREE)
 
-    async def _async_since(self) -> tuple[Any, set[str]]:
-        """From when on each statistic is kept: older hours would only go again."""
+    async def _async_since(self) -> tuple[Any, set[str], dict[str, Any] | None]:
+        """From when on each statistic is kept: older hours would only go again.
+
+        Also the Energy dashboard's statistics and the limits this follows.
+        """
         status = self._c.statistics_age.status()
         try:
             energy = await usage_mod.async_energy_statistics(self._c.hass)
         except Exception:  # noqa: BLE001 - without it nothing is left out for its age
             _LOGGER.debug("Energy dashboard statistics not readable", exc_info=True)
-            return (lambda _sid: 0.0), set()
+            return (lambda _sid: 0.0), set(), None
         forever = set(status["forever"])
         now = time.time()
 
@@ -314,7 +342,7 @@ class Rescue:
                 return 0.0
             return float(now - months * DAYS_PER_MONTH * DAY)
 
-        return since, energy
+        return since, energy, status
 
     def _match(
         self, known: dict[int, dict[str, Any]], now: dict[str, Any], since: Any, damaged_at: float
@@ -394,6 +422,7 @@ class Rescue:
         # not while its hours are being written
         if not self._c.lock.locked():
             await self.async_forget()
+            self._c.notify()
 
     async def async_forget(self) -> None:
         """Throw away what was read from a copy."""
@@ -419,7 +448,7 @@ class Rescue:
     async def async_bring(self, scan_id: str) -> dict[str, Any]:
         """Write the hours the preview ``scan_id`` showed."""
         scan = self._scan
-        if scan is None or scan["id"] != scan_id or self._reading is not None:
+        if scan is None or scan["id"] != scan_id or self._now_reading() is not None:
             raise HomeAssistantError("rescue_expired")
         if not scan["items"]:
             raise HomeAssistantError("rescue_nothing")

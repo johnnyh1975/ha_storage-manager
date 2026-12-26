@@ -600,6 +600,26 @@ async def test_home_assistant_goes_on_from_the_new_total(hass: HomeAssistant, co
     assert all(0 <= c <= 0.5 * (preview["lost"] + 1) for c in changes[:-5] + changes[-4:])
 
 
+async def test_the_answer_stays(hass: HomeAssistant, copy: Path) -> None:
+    """Asked again, a copy is read again only when something changed."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    start = await _today(hass)
+    first = await coordinator.async_rescue_preview(DAMAGED)
+    with patch.object(salvage, "collect", side_effect=AssertionError("read again")):
+        again = await coordinator.async_rescue_preview(DAMAGED)
+    # the panel sees it also after the page was left
+    assert coordinator.rescue_status() == {"reading": None, "read": DAMAGED}
+    assert again == {**first, "free": again["free"]}
+    # hours imported in front: another gap to fill
+    await _import_older(hass, start - 60 * HOUR)
+    changed = await coordinator.async_rescue_preview(DAMAGED)
+    assert changed["id"] != first["id"]
+    with pytest.raises(HomeAssistantError, match="rescue_expired"):
+        await coordinator.async_rescue(first["id"])
+    assert (await coordinator.async_rescue(changed["id"]))["done"]
+    assert coordinator.rescue_status() == {"reading": None, "read": None}
+
+
 async def test_what_stays_in_the_copy(hass: HomeAssistant) -> None:
     """Another unit, no statistic today, no hour yet, another source: counted and named."""
     path = Path(hass.config.path(DAMAGED))

@@ -1737,7 +1737,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
                     ? html`<span class="tag">${t("hog_kept")}</span>`
                     : html`<span class=${h.safety === "safe" ? "tag ok" : "tag warn"}>${t(`safety_${h.safety}`)}</span>`}</div>
                   ${h.key === "corrupt_databases" ? html`<div class="muted small">${t("hog_corrupt_hint")}</div>
-                    <button class="btn" ?disabled=${busy} @click=${() => this._askRescue()}>${t("rescue_button")}</button>` : nothing}
+                    ${this._rescueButton()}` : nothing}
                   ${this._hogSummary(h)}
                 </div>
                 <div class="num"><b>${bytes(h.size_bytes, this.lang)}</b></div>

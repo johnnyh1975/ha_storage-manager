@@ -196,6 +196,7 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
         "history": c.store.recent(20, undo_available),
         "undo_available": undo_available,
         "options": c.options,
+        "rescue": c.rescue_status(),
         "gui_recorder": bool(hass.config_entries.async_entries("gui_recorder")),
         "gui_recorder_imported": "gui_recorder" in c.store.data.migrated_from,
         # switching over from other integrations (a notice or an import, once)

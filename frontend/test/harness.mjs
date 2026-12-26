@@ -632,8 +632,9 @@ window.hass = {
       ] };
     }
     if (type === "rescue_preview") {
+      if (window.__rescueWait) await window.__rescueWait;
       return { id: "0123456789abcdef", name: msg.name, statistics: 61, hours: 512345, meters: 12, energy: 4, first: 1704067200, last: 1790820000,
-        items: [{ statistic_id: "sensor.energy_meter", rows: 24000, first: 1704067200, last: 1790820000 }],
+        items: ["energy_meter", ...Array.from({ length: 60 }, (_, i) => "meter_" + i)].map((x) => ({ statistic_id: "sensor." + x, rows: 8400, first: 1704067200, last: 1790820000 })),
         left: { missing: { count: 3, names: ["sensor.old_plug", "sensor.old_lamp", "sensor.old_fan"] } },
         lost: 57, bad: 2, open_end: true, whole: false, need: 7e8, free: 5e10, ...window.__rescue };
     }

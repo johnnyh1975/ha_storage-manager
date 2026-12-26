@@ -78,7 +78,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - A summary beside the list adds up what is chosen, shows the free space before and after, and says what is saved first. **One button** previews the whole selection; nothing goes before you confirm.
 - While it runs, the cleanup shows its steps (files and backups, checks and backup, deleting in the database, making the file smaller) and ends with what was freed.
 - **Look at each part**: dead entities (unavailable for at least 7 days, or no longer provided by their integration for a week), helpers and automations switched off for 30 days, sensors the Energy dashboard no longer makes, statistics nobody needs, events by type, caches and old logs, and the largest files.
-- **Bring statistics back from a damaged database**: after damage Home Assistant starts an empty database and puts the old one aside. *Bring statistics back*, beside *Corrupt database copies*, reads the hourly values that are still in that copy and puts them in front of today's, before you delete it.
+- **Bring statistics back from a damaged database**: after damage Home Assistant starts an empty database and puts the old one aside. *Bring statistics back*, beside *Corrupt database copies* and under *Database → Database health*, reads the hourly values that are still in that copy and puts them in front of today's, before you delete it.
 - **Keep a cache you want to have**: under *Files that can be cleaned*, *Keep* takes a category out of the recommendations and out of every cleanup, also of the action, for example the text-to-speech cache, so that announcements already made still play when the cloud service is down.
 
 ### Database: what fills it?

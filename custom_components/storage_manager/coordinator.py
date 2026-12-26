@@ -1257,6 +1257,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """The damaged database copies there are."""
         return await self.rescue.async_copies()
 
+    def rescue_status(self) -> dict[str, str | None]:
+        """Which damaged copy is being read or was read."""
+        return self.rescue.status()
+
     async def async_rescue_preview(self, name: str) -> dict[str, Any]:
         """Read a damaged copy and say what it would bring back."""
         return await self.rescue.async_preview(name)

@@ -65,6 +65,7 @@
     "history",
     "options",
     "recommendations",
+    "rescue",
     "rs_db_hygiene",
     "rs_db_hygiene_seen",
     "undo_available"
