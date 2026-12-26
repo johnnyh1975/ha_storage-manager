@@ -2,7 +2,7 @@
 import { html, nothing, svg } from "lit";
 import { live } from "lit/directives/live.js";
 import { bytes, number, percent, relativeTime, dateTime, dateOnly, uses12h, hourClock, dayHour } from "./format.js";
-import { TM_COLORS, changeCount, rate, readableOn, squarify, inactiveName, sentences } from "./util.js";
+import { TM_COLORS, changeCount, rate, readableOn, squarify, inactiveName, outsideText, sentences } from "./util.js";
 
 export { rate };
 
@@ -449,6 +449,12 @@ export const DatabaseSection = (Base) =>
       );
     }
 
+    /** Apps whose files or settings cannot be read: what they use is not known. */
+    _renderUnseen(names) {
+      if (!names?.length) return nothing;
+      return html`<div class="banner info"><ha-icon icon="mdi:eye-off-outline"></ha-icon><div class="txt">${this.t("usage_unseen", { names: names.join(", ") })}</div></div>`;
+    }
+
     _otherCards(usage) {
       // dashboards that show the entity without needing its history
       const shown = new Set([...(usage.dashboards || []).map((d) => d.dashboard), ...(usage.statistics_cards || [])]);
@@ -465,6 +471,7 @@ export const DatabaseSection = (Base) =>
       count("dead_used_helpers", (used.helpers || []).length);
       count("dead_used_dashboards", new Set([...(used.dashboard_cards || []), ...(used.statistics_cards || []), ...(used.dashboards || []).map((d) => d.dashboard)]).size);
       count("dead_used_yaml", (used.yaml || []).length);
+      count("dead_used_outside", new Set((used.outside || []).map((o) => o.app)).size);
       if (used.energy) parts.push(t("dead_used_energy"));
       return parts.join(", ");
     }
@@ -685,6 +692,7 @@ export const DatabaseSection = (Base) =>
         ${items.length === 0
           ? html`<p class="muted">${t("inbox_empty")}</p>`
           : html`
+              ${this._renderUnseen(ent.usage_unseen)}
               <p class="muted small" style="margin-top:-4px">${t("inbox_hint")}
                 <button class="linklike" @click=${() => this._openKinds()}>${t("kinds_link")}</button></p>
               ${items.map((a) => this._renderInboxItem(a))}
@@ -1973,6 +1981,7 @@ export const DatabaseSection = (Base) =>
       if (s.type === "dashboard") return t("detail_dashboard", { title: s.dashboard, card: s.card, days: s.days });
       if (s.type === "statistics_card") return t("tpl_switch_statistics", { title: s.dashboard });
       if (s.type === "helper") return t("detail_helper", { title: s.title, domain: s.domain });
+      if (s.type === "outside") return outsideText(t, s);
       return t("note_energy");
     }
 
