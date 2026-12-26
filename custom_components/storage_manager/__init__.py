@@ -27,6 +27,7 @@ from . import (
     panel,
     recorder_config,
     repairs,
+    rescue,
     services,
     websocket_api,
 )
@@ -93,6 +94,8 @@ async def _async_setup_entry(
 ) -> bool:
     coordinator = StorageCoordinator(hass, entry, store)
     await coordinator.async_prepare()
+    # what a restart left behind while a damaged copy was read
+    await hass.async_add_executor_job(rescue.clear_work, hass.config.config_dir)
     # the note of a change a stop cut short stays until its settings are back:
     # a setup that fails before keeps it for the next start
     running = store.data.running if isinstance(store.data.running, dict) else None
@@ -305,6 +308,8 @@ async def _async_setup_entry(
         coordinator.stop_analysis()
         # a folder scan (of /media, say) would keep a thread busy in the shutdown
         coordinator.cancel_folder_scan()
+        # reading a damaged copy too; hours being written end after a statistic
+        coordinator.rescue.stop()
 
     entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stopping))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
