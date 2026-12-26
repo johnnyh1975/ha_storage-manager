@@ -4,6 +4,9 @@ Several tools help with a full disk or a large recorder database in Home Assista
 
 **Who wrote this, and how.** This page is written by the maintainer of Storage Manager, so read it with that in mind. Every other tool was read from its source code, README, documentation, changelog and screenshots at the version below, on 15 and 16 December 2026; Database Doctor, Recorder Studio, History Cleaner and the newer versions of GUI Recorder and Storage Monitor followed on 25 and 26 December; the forum threads were read for reported behaviour. None of them was run here, except Home Assistant itself. "–" means the function was not found in the code or the documentation; it does not mean it is impossible. Tools change quickly: if something here is wrong or out of date, please [open an issue](https://github.com/johnnyh1975/ha_storage-manager/issues) and it will be corrected.
 
+<details>
+<summary>Versions read, with links to every tool</summary>
+
 | Tool | Version read | Source |
 |---|---|---|
 | Storage Manager | 2.1.0b1 (26 Dec 2026, public beta); 2.0.1 without what is marked 2.1 | [johnnyh1975/ha_storage-manager](https://github.com/johnnyh1975/ha_storage-manager) |
@@ -19,7 +22,27 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Recorder Studio | 0.6.0 (26 Nov 2026) | [r3mcos3/recorder-studio](https://github.com/r3mcos3/recorder-studio) |
 | Disk Usage Explorer | 0.3.4 (5 Nov 2026) | [jeromelefeuvre/ha-disk-usage-explorer](https://github.com/jeromelefeuvre/ha-disk-usage-explorer) |
 
+</details>
+
 ## Which one for what
+
+| | You want to … | Take a look at |
+|:-:|---|---|
+| 👀 | only see what fills the database | Home Assistant itself, nothing to install |
+| 🎚️ | switch recording on and off per entity and device | GUI Recorder, or Recorder Studio (SQLite) |
+| 📝 | manage includes and excludes, also for the logbook | Recorder Expert |
+| 🧮 | write detailed retention rules and work with tables | RS DB Hygiene Manager |
+| 🏠 | look after the whole installation | HA Housekeeper |
+| ⚡ | correct the Energy dashboard, or let Zigbee devices save less often | Database Doctor |
+| 🗓️ | run several backup schedules from automations | Auto Backup |
+| ☁️ | keep backups in Google Drive | Google Drive Backup |
+| 📈 | clean up InfluxDB 1.x as well | History Cleaner (beta) |
+| 📊 | have a card with disk, add-ons and backups | Storage Monitor |
+| 📁 | find the folders that take the space | Disk Usage Explorer |
+| 🧹 | free space and keep it small, with preview, backup and undo | Storage Manager, or DB Storage Manager for the database alone |
+
+<details>
+<summary>More about each choice, with its limits</summary>
 
 - **You only want to see what fills the database:** Home Assistant 2026.12 does this itself (*Settings → System → Storage → Database*): size, tables, unused space and the entities by size. Nothing to install. The card does not change or delete anything; a click opens the entity's settings. Home Assistant itself purges history older than its retention every night and repacks the file once a month.
 - **You want to switch recording on and off, also for a whole device, on one page:** GUI Recorder. It writes the recorder configuration for you; it has no retention per entity and deletes without a preview or a backup.
@@ -35,7 +58,12 @@ Several tools help with a full disk or a large recorder database in Home Assista
 - **You want to see which folders take the space:** Disk Usage Explorer (read-only), or the folder explorer of Storage Manager or HA Housekeeper.
 - **You want to free space and keep it small, with a preview, a backup and undo, from one place for the database, backups and files:** Storage Manager or, for the database alone, DB Storage Manager.
 
+</details>
+
 ## At a glance
+
+<details>
+<summary>Kind, scope, databases, versions and languages of each tool</summary>
 
 | | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper | Database Doctor | Recorder Expert | Storage Monitor | Disk Usage Explorer |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -47,11 +75,23 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Home Assistant from | 2026.10 | – | 2026.11 | 2026.10 | 2024.1 | 2026.8 | 2026.10 | not stated | 2025.2 | 2025.1 |
 | Languages | 8 | all of Home Assistant's | English | German, English | English | 10 | 6 | English, Dutch, Polish | Polish, English | English, French |
 
+</details>
+
 ## The database
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/comparison-database-dark.svg">
+  <img src="images/comparison-database-light.svg" alt="Chart of the four tables below: which tool has which database function, fully, partly or not found" width="600">
+</picture>
+
+The chart shows the marks of the tables below. How many marks a tool has says little: the rows are the ones Storage Manager cares about, and some tools do other things on purpose. The limits are in the tables, and so is what Storage Manager has only since 2.1, which is still a beta.
 
 ✓ yes · ◐ partly · – not found
 
 ### Seeing what fills it
+
+<details>
+<summary>Eight functions in detail</summary>
 
 | | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper | Database Doctor |
 |---|---|---|---|---|---|---|---|
@@ -64,7 +104,12 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Sudden heavy writers | ✓ health check and repair issue | – | – | ◐ rule type "heavy writers" | – | ✓ "storms" | – |
 | A nightly purge that does not get through | ✓ health check and repair issue, with the reason where it can be told (2.1) | – only an error in the log | – | – | – | – | ✓ health check, with a button that starts the purge again |
 
+</details>
+
 ### Deciding
+
+<details>
+<summary>Four functions in detail</summary>
 
 | | Storage Manager | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper | Database Doctor |
 |---|---|---|---|---|---|---|
@@ -73,7 +118,12 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Programs outside Home Assistant that use an entity | ✓ AppDaemon, Node-RED, NetDaemon, pyscript and the settings of apps, where their files can be read; names the others (2.1) | – (says so in the panel) | ◐ pyscript and `python_scripts` | – | – (says so in the panel) | ✓ AppDaemon, Node-RED, NetDaemon, pyscript and the settings of apps, where they can be read; also names Grafana and access tokens in use |
 | Explain why a retention applies to one entity | ✓ with the rules it overrides | – | ✓ with the rules it overrides | – | – | – |
 
+</details>
+
 ### Acting
+
+<details>
+<summary>Thirteen functions in detail</summary>
 
 | | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper | Database Doctor |
 |---|---|---|---|---|---|---|---|
@@ -91,7 +141,12 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Make the database file smaller (repack) | ✓ on demand, also in small steps with little space | ✓ monthly, and with `recorder.purge` | ✓ after every nightly run | ◐ a sensor for the potential, repack by your own automation | ✓ optional after a purge | – | ✓ after a cleanup on SQLite, on demand on the others |
 | Keeps Home Assistant's nightly purge on | ✓ | ✓ | ✓ | – asks to switch it off and to keep everything 10 years | ✓ | ✓ | ✓ |
 
+</details>
+
 ### Safety
+
+<details>
+<summary>Five functions in detail</summary>
 
 | | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper | Database Doctor |
 |---|---|---|---|---|---|---|---|
@@ -101,7 +156,17 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Integrity check before writing (SQLite) | ✓ | ◐ at start after an unclean shutdown; a damaged file is moved aside | – | – | – | ✓ | – |
 | Typed confirmation for large deletions | ✓ from 25 entities | – | ✓ above 25 entities | ◐ limits per run, master switch | – | ✓ a typed word, protection levels | – |
 
+</details>
+
 ## Beyond the database
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/comparison-beyond-dark.svg">
+  <img src="images/comparison-beyond-light.svg" alt="Chart of the table below: which tool has which function for disk, backups, files and notifications" width="600">
+</picture>
+
+<details>
+<summary>Ten functions in detail</summary>
 
 | | Storage Manager | Home Assistant | HA Housekeeper | Storage Monitor | Disk Usage Explorer |
 |---|---|---|---|---|---|
@@ -116,7 +181,9 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Notifications to phones | ✓ disk almost full or full soon, backups red, database damaged; once per problem, with a test | ◐ repair issues only | ✓ for new rule violations (off at first) | ✓ disk almost full or full soon, each disk on its own, failed backup, with a test | – |
 | View for users who are not administrators | ◐ its sensors on your own dashboards | – | ◐ the numbers on its cards | ◐ a sensor pair an administrator picks | – |
 
-Database Doctor is not in this table, but looks beyond the database as well: the parts of the disk and what grew (Supervisor), what makes a backup big, the text-to-speech cache and old log files, and the number of automatic backups to keep.
+</details>
+
+Database Doctor is not in this chart, but looks beyond the database as well: the parts of the disk and what grew (Supervisor), what makes a backup big, the text-to-speech cache and old log files, and the number of automatic backups to keep.
 
 ## Where others are ahead of Storage Manager
 

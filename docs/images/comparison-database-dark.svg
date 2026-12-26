@@ -1,0 +1,288 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1228" width="600" height="1228" role="img" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-size="15">
+<title>The database: which tool does what</title>
+<rect width="600" height="1228" rx="8" fill="#0d1117"/>
+<text transform="translate(257.7 172) rotate(-64)" font-weight="600" fill="#f0f6fc">Storage Manager</text>
+<text transform="translate(303.1 172) rotate(-64)" font-weight="400" fill="#f0f6fc">Home Assistant</text>
+<text transform="translate(348.6 172) rotate(-64)" font-weight="400" fill="#f0f6fc">DB Storage Manager</text>
+<text transform="translate(394.0 172) rotate(-64)" font-weight="400" fill="#f0f6fc">RS DB Hygiene Manager</text>
+<text transform="translate(439.4 172) rotate(-64)" font-weight="400" fill="#f0f6fc">GUI Recorder</text>
+<text transform="translate(484.9 172) rotate(-64)" font-weight="400" fill="#f0f6fc">HA Housekeeper</text>
+<text transform="translate(530.3 172) rotate(-64)" font-weight="400" fill="#f0f6fc">Database Doctor</text>
+<text x="16" y="209" font-weight="600" fill="#f0f6fc">Seeing what fills it</text>
+<path d="M16 220H584" stroke="#3d444d"/>
+<text x="16" y="239.0" fill="#f0f6fc">Size per entity in bytes</text>
+<circle cx="252.7" cy="234.0" r="8" fill="#4493f8"/>
+<circle cx="298.1" cy="234.0" r="8" fill="#4493f8"/>
+<circle cx="343.6" cy="234.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="234.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M389.0 227.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="434.4" cy="234.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M434.4 227.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="479.9" cy="234.0" r="8" fill="#4493f8"/>
+<circle cx="525.3" cy="234.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M525.3 227.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M16 248H584" stroke="#3d444d"/>
+<text x="16" y="267.0" fill="#f0f6fc">By integration and device</text>
+<circle cx="252.7" cy="262.0" r="8" fill="#4493f8"/>
+<path d="M294.1 262.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="343.6" cy="262.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="262.0" r="8" fill="#4493f8"/>
+<circle cx="434.4" cy="262.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M434.4 255.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="479.9" cy="262.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M479.9 255.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="525.3" cy="262.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M525.3 255.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M16 276H584" stroke="#3d444d"/>
+<text x="16" y="295.0" fill="#f0f6fc">Over time</text>
+<circle cx="252.7" cy="290.0" r="8" fill="#4493f8"/>
+<path d="M294.1 290.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="343.6" cy="290.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="290.0" r="8" fill="#4493f8"/>
+<path d="M430.4 290.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="290.0" r="8" fill="#4493f8"/>
+<circle cx="525.3" cy="290.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M525.3 283.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M16 304H584" stroke="#3d444d"/>
+<text x="16" y="323.0" fill="#f0f6fc">Attributes that cost space</text>
+<circle cx="252.7" cy="318.0" r="8" fill="#4493f8"/>
+<path d="M294.1 318.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="343.6" cy="318.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M343.6 311.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="389.0" cy="318.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M389.0 311.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M430.4 318.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="318.0" r="8" fill="#4493f8"/>
+<path d="M521.3 318.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M16 332H584" stroke="#3d444d"/>
+<text x="16" y="351.0" fill="#f0f6fc">Forecast</text>
+<circle cx="252.7" cy="346.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M252.7 339.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M294.1 346.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="343.6" cy="346.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M343.6 339.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="389.0" cy="346.0" r="8" fill="#4493f8"/>
+<path d="M430.4 346.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="346.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M479.9 339.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="525.3" cy="346.0" r="8" fill="#4493f8"/>
+<path d="M16 360H584" stroke="#3d444d"/>
+<text x="16" y="379.0" fill="#f0f6fc">Statistics check</text>
+<circle cx="252.7" cy="374.0" r="8" fill="#4493f8"/>
+<circle cx="298.1" cy="374.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M298.1 367.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M339.6 374.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M385.0 374.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M430.4 374.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="374.0" r="8" fill="#4493f8"/>
+<circle cx="525.3" cy="374.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M525.3 367.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M16 388H584" stroke="#3d444d"/>
+<text x="16" y="407.0" fill="#f0f6fc">Sudden heavy writers</text>
+<circle cx="252.7" cy="402.0" r="8" fill="#4493f8"/>
+<path d="M294.1 402.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M339.6 402.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="389.0" cy="402.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M389.0 395.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M430.4 402.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="402.0" r="8" fill="#4493f8"/>
+<path d="M521.3 402.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M16 416H584" stroke="#3d444d"/>
+<text x="16" y="435.0" fill="#f0f6fc">Notices a stuck nightly purge</text>
+<circle cx="252.7" cy="430.0" r="8" fill="#4493f8"/>
+<path d="M294.1 430.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M339.6 430.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M385.0 430.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M430.4 430.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M475.9 430.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="525.3" cy="430.0" r="8" fill="#4493f8"/>
+<text x="16" y="471" font-weight="600" fill="#f0f6fc">Deciding</text>
+<path d="M16 482H584" stroke="#3d444d"/>
+<text x="16" y="501.0" fill="#f0f6fc">Recommendations with reason</text>
+<circle cx="252.7" cy="496.0" r="8" fill="#4493f8"/>
+<circle cx="343.6" cy="496.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="496.0" r="8" fill="#4493f8"/>
+<path d="M430.4 496.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="496.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M479.9 489.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="525.3" cy="496.0" r="8" fill="#4493f8"/>
+<path d="M16 510H584" stroke="#3d444d"/>
+<text x="16" y="529.0" fill="#f0f6fc">Protects what is in use</text>
+<circle cx="252.7" cy="524.0" r="8" fill="#4493f8"/>
+<circle cx="343.6" cy="524.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="524.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M389.0 517.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M430.4 524.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="524.0" r="8" fill="#4493f8"/>
+<circle cx="525.3" cy="524.0" r="8" fill="#4493f8"/>
+<path d="M16 538H584" stroke="#3d444d"/>
+<text x="16" y="557.0" fill="#f0f6fc">Use by outside programs</text>
+<circle cx="252.7" cy="552.0" r="8" fill="#4493f8"/>
+<path d="M339.6 552.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="389.0" cy="552.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M389.0 545.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M430.4 552.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M475.9 552.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="525.3" cy="552.0" r="8" fill="#4493f8"/>
+<path d="M16 566H584" stroke="#3d444d"/>
+<text x="16" y="585.0" fill="#f0f6fc">Explains which rule applies</text>
+<circle cx="252.7" cy="580.0" r="8" fill="#4493f8"/>
+<path d="M339.6 580.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="389.0" cy="580.0" r="8" fill="#4493f8"/>
+<path d="M430.4 580.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M475.9 580.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M521.3 580.0h8" stroke="#9198a1" stroke-width="2"/>
+<text x="16" y="621" font-weight="600" fill="#f0f6fc">Acting</text>
+<path d="M16 632H584" stroke="#3d444d"/>
+<text x="16" y="651.0" fill="#f0f6fc">Retention per entity</text>
+<circle cx="252.7" cy="646.0" r="8" fill="#4493f8"/>
+<circle cx="298.1" cy="646.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M298.1 639.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="343.6" cy="646.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="646.0" r="8" fill="#4493f8"/>
+<path d="M430.4 646.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="646.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M479.9 639.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="525.3" cy="646.0" r="8" fill="#4493f8"/>
+<path d="M16 660H584" stroke="#3d444d"/>
+<text x="16" y="679.0" fill="#f0f6fc">Retention per device</text>
+<circle cx="252.7" cy="674.0" r="8" fill="#4493f8"/>
+<circle cx="298.1" cy="674.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M298.1 667.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M339.6 674.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="389.0" cy="674.0" r="8" fill="#4493f8"/>
+<path d="M430.4 674.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M475.9 674.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M521.3 674.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M16 688H584" stroke="#3d444d"/>
+<text x="16" y="707.0" fill="#f0f6fc">Retention by kind of sensor</text>
+<circle cx="252.7" cy="702.0" r="8" fill="#4493f8"/>
+<path d="M294.1 702.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M339.6 702.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="389.0" cy="702.0" r="8" fill="#4493f8"/>
+<path d="M430.4 702.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M475.9 702.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="525.3" cy="702.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M525.3 695.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M16 716H584" stroke="#3d444d"/>
+<text x="16" y="735.0" fill="#f0f6fc">Attributes kept shorter</text>
+<circle cx="252.7" cy="730.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M252.7 723.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M294.1 730.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M339.6 730.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="389.0" cy="730.0" r="8" fill="#4493f8"/>
+<path d="M430.4 730.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M475.9 730.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M521.3 730.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M16 744H584" stroke="#3d444d"/>
+<text x="16" y="763.0" fill="#f0f6fc">Events by type</text>
+<circle cx="252.7" cy="758.0" r="8" fill="#4493f8"/>
+<circle cx="298.1" cy="758.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M298.1 751.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M339.6 758.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="389.0" cy="758.0" r="8" fill="#4493f8"/>
+<circle cx="434.4" cy="758.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M434.4 751.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M475.9 758.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M521.3 758.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M16 772H584" stroke="#3d444d"/>
+<text x="16" y="791.0" fill="#f0f6fc">Long-term statistics by age</text>
+<circle cx="252.7" cy="786.0" r="8" fill="#4493f8"/>
+<circle cx="298.1" cy="786.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M298.1 779.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="343.6" cy="786.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="786.0" r="8" fill="#4493f8"/>
+<path d="M430.4 786.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="786.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M479.9 779.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M521.3 786.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M16 800H584" stroke="#3d444d"/>
+<text x="16" y="819.0" fill="#f0f6fc">Don&#x27;t record, without YAML</text>
+<circle cx="252.7" cy="814.0" r="8" fill="#4493f8"/>
+<path d="M294.1 814.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="343.6" cy="814.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M343.6 807.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M385.0 814.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="434.4" cy="814.0" r="8" fill="#4493f8"/>
+<circle cx="479.9" cy="814.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M479.9 807.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="525.3" cy="814.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M525.3 807.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M16 828H584" stroke="#3d444d"/>
+<text x="16" y="847.0" fill="#f0f6fc">Dead entities</text>
+<circle cx="252.7" cy="842.0" r="8" fill="#4493f8"/>
+<path d="M294.1 842.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="343.6" cy="842.0" r="8" fill="#4493f8"/>
+<path d="M385.0 842.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M430.4 842.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="842.0" r="8" fill="#4493f8"/>
+<circle cx="525.3" cy="842.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M525.3 835.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M16 856H584" stroke="#3d444d"/>
+<text x="16" y="875.0" fill="#f0f6fc">Statistic after a device swap</text>
+<circle cx="252.7" cy="870.0" r="8" fill="#4493f8"/>
+<path d="M294.1 870.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M339.6 870.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M385.0 870.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M430.4 870.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="870.0" r="8" fill="#4493f8"/>
+<path d="M521.3 870.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M16 884H584" stroke="#3d444d"/>
+<text x="16" y="903.0" fill="#f0f6fc">Repair meter outliers</text>
+<path d="M248.7 898.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="298.1" cy="898.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M298.1 891.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M339.6 898.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M385.0 898.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M430.4 898.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="898.0" r="8" fill="#4493f8"/>
+<circle cx="525.3" cy="898.0" r="8" fill="#4493f8"/>
+<path d="M16 912H584" stroke="#3d444d"/>
+<text x="16" y="931.0" fill="#f0f6fc">Unused attributes</text>
+<circle cx="252.7" cy="926.0" r="8" fill="#4493f8"/>
+<path d="M294.1 926.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M339.6 926.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="389.0" cy="926.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M389.0 919.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M430.4 926.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M475.9 926.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M521.3 926.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M16 940H584" stroke="#3d444d"/>
+<text x="16" y="959.0" fill="#f0f6fc">Repack the database file</text>
+<circle cx="252.7" cy="954.0" r="8" fill="#4493f8"/>
+<circle cx="298.1" cy="954.0" r="8" fill="#4493f8"/>
+<circle cx="343.6" cy="954.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="954.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M389.0 947.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<circle cx="434.4" cy="954.0" r="8" fill="#4493f8"/>
+<path d="M475.9 954.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="525.3" cy="954.0" r="8" fill="#4493f8"/>
+<path d="M16 968H584" stroke="#3d444d"/>
+<text x="16" y="987.0" fill="#f0f6fc">Nightly purge stays on</text>
+<circle cx="252.7" cy="982.0" r="8" fill="#4493f8"/>
+<circle cx="298.1" cy="982.0" r="8" fill="#4493f8"/>
+<circle cx="343.6" cy="982.0" r="8" fill="#4493f8"/>
+<path d="M385.0 982.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="434.4" cy="982.0" r="8" fill="#4493f8"/>
+<circle cx="479.9" cy="982.0" r="8" fill="#4493f8"/>
+<circle cx="525.3" cy="982.0" r="8" fill="#4493f8"/>
+<text x="16" y="1023" font-weight="600" fill="#f0f6fc">Safety</text>
+<path d="M16 1034H584" stroke="#3d444d"/>
+<text x="16" y="1053.0" fill="#f0f6fc">Preview before deleting</text>
+<circle cx="252.7" cy="1048.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M252.7 1041.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M294.1 1048.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="343.6" cy="1048.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="1048.0" r="8" fill="#4493f8"/>
+<path d="M430.4 1048.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="1048.0" r="8" fill="#4493f8"/>
+<circle cx="525.3" cy="1048.0" r="8" fill="#4493f8"/>
+<path d="M16 1062H584" stroke="#3d444d"/>
+<text x="16" y="1081.0" fill="#f0f6fc">Backup before deleting</text>
+<circle cx="252.7" cy="1076.0" r="8" fill="#4493f8"/>
+<path d="M294.1 1076.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="343.6" cy="1076.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="1076.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M389.0 1069.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M430.4 1076.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="1076.0" r="8" fill="#4493f8"/>
+<circle cx="525.3" cy="1076.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M525.3 1069.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M16 1090H584" stroke="#3d444d"/>
+<text x="16" y="1109.0" fill="#f0f6fc">Undo of deleted rows</text>
+<circle cx="252.7" cy="1104.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M252.7 1097.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M294.1 1104.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="343.6" cy="1104.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M343.6 1097.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M385.0 1104.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M430.4 1104.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M475.9 1104.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M521.3 1104.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M16 1118H584" stroke="#3d444d"/>
+<text x="16" y="1137.0" fill="#f0f6fc">Integrity check first</text>
+<circle cx="252.7" cy="1132.0" r="8" fill="#4493f8"/>
+<circle cx="298.1" cy="1132.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M298.1 1125.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M339.6 1132.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M385.0 1132.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M430.4 1132.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="1132.0" r="8" fill="#4493f8"/>
+<path d="M521.3 1132.0h8" stroke="#9198a1" stroke-width="2"/>
+<path d="M16 1146H584" stroke="#3d444d"/>
+<text x="16" y="1165.0" fill="#f0f6fc">Typed confirmation</text>
+<circle cx="252.7" cy="1160.0" r="8" fill="#4493f8"/>
+<path d="M294.1 1160.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="343.6" cy="1160.0" r="8" fill="#4493f8"/>
+<circle cx="389.0" cy="1160.0" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M389.0 1153.0a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<path d="M430.4 1160.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="479.9" cy="1160.0" r="8" fill="#4493f8"/>
+<path d="M521.3 1160.0h8" stroke="#9198a1" stroke-width="2"/>
+<circle cx="24" cy="1204" r="8" fill="#4493f8"/>
+<text x="38" y="1209" fill="#9198a1">yes</text>
+<circle cx="86" cy="1204" r="7" fill="none" stroke="#4493f8" stroke-width="2"/><path d="M86 1197a7 7 0 0 0 0 14z" fill="#4493f8"/>
+<text x="100" y="1209" fill="#9198a1">partly</text>
+<path d="M164 1204h8" stroke="#9198a1" stroke-width="2"/>
+<text x="182" y="1209" fill="#9198a1">not found</text>
+<text x="270" y="1209" fill="#9198a1">empty: not compared</text>
+</svg>
