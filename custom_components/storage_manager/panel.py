@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
-from homeassistant.components.http.server import StaticPathConfig
 from homeassistant.core import HomeAssistant, callback
 
+from .compat import StaticPathConfig
 from .const import (
     DOMAIN,
     NAME,

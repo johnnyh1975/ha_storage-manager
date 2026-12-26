@@ -12,6 +12,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 import pytest
+from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.components.recorder.common import (
+    async_wait_recording_done,
+)
+from sqlalchemy import text
 
 from custom_components.storage_manager import database, repairs
 from custom_components.storage_manager.const import DOMAIN, ISSUE_SCHEMA
@@ -268,3 +273,84 @@ async def test_the_idle_probe_waits_by_the_back_off(hass: HomeAssistant) -> None
     ):
         assert await database.async_wait_idle(hass, 30)
     assert asked == list(range(len(asked))) and len(asked) >= 4
+
+
+HOUSE = ("sensor.other", "light.a", "light.b", "group.other")
+
+
+async def _history(hass: HomeAssistant, *groups: tuple[str, list[str] | None]) -> None:
+    """Two rows for every entity of the house, and for groups with these members."""
+    for value in ("1", "2"):
+        for entity_id in HOUSE:
+            hass.states.async_set(entity_id, value)
+        for entity_id, members in groups:
+            hass.states.async_set(entity_id, value, {"entity_id": members or []})
+        await async_wait_recording_done(hass)
+    for entity_id, members in groups:
+        if members is None:  # an orphan: its history stays, its state is gone
+            hass.states.async_remove(entity_id)
+    await async_wait_recording_done(hass)
+
+
+async def _rows(hass: HomeAssistant) -> dict[str, int]:
+    """Rows per entity, straight from the tables."""
+    found = await database.async_read(
+        hass,
+        lambda s: s.execute(
+            text(
+                "SELECT m.entity_id, COUNT(*) FROM states s JOIN states_meta m"
+                " ON m.metadata_id = s.metadata_id WHERE s.state IS NOT NULL GROUP BY m.entity_id"
+            )
+        ).all(),
+    )
+    return {str(entity_id): int(rows) for entity_id, rows in found}
+
+
+@pytest.mark.usefixtures("prepared_hass")
+@pytest.mark.parametrize(
+    ("members", "others"),
+    [
+        (["light.a", "light.b"], []),
+        ([], []),
+        (None, []),
+        (["group.other", "light.a"], []),
+        (["light.a"], ["sensor.gone"]),
+        (None, ["sensor.gone"]),
+    ],
+    ids=["members", "empty", "without a state", "nested", "mixed", "mixed without a state"],
+)
+async def test_purging_a_group_spares_every_other_entity(
+    hass: HomeAssistant, members: list[str] | None, others: list[str]
+) -> None:
+    """Against the real recorder: a group's own history goes, nothing else.
+
+    Before 2026.9 Home Assistant purged the members instead, and with no
+    members the history of every entity.
+    """
+    await _history(hass, ("group.gone", members), ("sensor.gone", None))
+    before = await _rows(hass)
+    assert set(before) >= {*HOUSE, "group.gone", "sensor.gone"}
+    gone = {"group.gone", *others}
+    with patch.object(database, "PURGE_WAIT_TIMEOUT", 10):
+        assert await database.async_purge_entities(hass, sorted(gone), 0) == 0
+    await async_wait_recording_done(hass)
+    after = await _rows(hass)
+    assert after == {e: n for e, n in before.items() if e not in gone}
+
+
+async def test_a_purge_never_goes_out_without_an_entity(hass: HomeAssistant) -> None:
+    """Every call names what it purges, and groups only as a pattern."""
+    calls = async_mock_service(hass, "recorder", "purge_entities")
+    ids = [f"group.g{i}" for i in range(3)] + [f"sensor.s{i}" for i in range(3)]
+    with patch.object(database, "PURGE_CALL_BYTES", 24):
+        await database.async_purge_entities(hass, ids, 5, wait=False)
+    assert len(calls) > 2
+    named: list[str] = []
+    for call in calls:
+        entities = call.data.get("entity_id", [])
+        patterns = call.data.get("entity_globs", [])
+        assert entities or patterns
+        assert not [e for e in entities if e.startswith("group.")]
+        assert call.data["keep_days"] == 5
+        named += [*entities, *patterns]
+    assert sorted(named) == ids

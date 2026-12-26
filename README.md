@@ -2,7 +2,7 @@
 
 [![Marketplace](https://img.shields.io/badge/Marketplace-custom%20repository-orange.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=johnnyh1975&repository=ha_storage-manager&category=integration)
 [![Version](https://img.shields.io/badge/version-2.1.0b1-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.10%2B-blue.svg)](https://www.home-assistant.io/)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.12%2B-blue.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/johnnyh1975/ha_storage-manager/blob/main/LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/johnnyh1975/ha_storage-manager/total?label=downloads)](https://github.com/johnnyh1975/ha_storage-manager/releases)
 
@@ -160,7 +160,7 @@ Light and dark follow your Home Assistant theme:
 
 ## Requirements
 
-- Home Assistant **2026.10** or newer.
+- Home Assistant **2025.12** or newer (Storage Manager 2.0 needs 2026.10).
 - The recorder with SQLite (the default), MariaDB, MySQL or PostgreSQL; see [Databases](https://github.com/johnnyh1975/ha_storage-manager#databases).
 - The disk breakdown by area, add-on sizes and the Docker cleanup need Home Assistant OS or Supervised. Everything else works on every installation type.
 - The panel is for administrators.
@@ -178,7 +178,7 @@ Light and dark follow your Home Assistant theme:
 2. Select **Install**, then **Restart Home Assistant**.
 3. Add the integration (next section).
 
-### HACS (Home Assistant 2026.10)
+### HACS (Home Assistant 2025.12 to 2026.10)
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=johnnyh1975&repository=ha_storage-manager&category=integration)
 

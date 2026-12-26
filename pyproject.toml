@@ -1,7 +1,8 @@
 # Tooling configuration only - this repository is not a Python package.
 
 [tool.ruff]
-target-version = "py314"
+# Home Assistant 2025.12, the oldest supported, runs on Python 3.13
+target-version = "py313"
 line-length = 100
 extend-exclude = ["frontend/node_modules"]
 
