@@ -74,6 +74,7 @@ from .keep_longer import KeepLonger
 from .lean_templates import LeanTemplates
 from .notifications import Notifier
 from .outlook import Outlook
+from .purge_watch import PurgeWatch
 from .recorder_settings import RecorderSettings
 from .renames import Renames
 from .retention import Retention
@@ -112,6 +113,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.notifier = Notifier(self)
         self.event_retention = EventRetention(self)
         self.keep_longer = KeepLonger(self)
+        self.purge_watch = PurgeWatch(self)
         self.outlook = Outlook(self)
         self.statistic_move = StatisticMove(self)
         self.lean_templates = LeanTemplates(self)
@@ -468,6 +470,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
             },
             "heavy_writers": self.store.data.heavy_writers,
+            "nightly_purge": self.purge_watch.status(),
             "unused_statistics": unused,
             "dead_entities": dead,
             "switched_off": switched_off,
@@ -691,7 +694,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     file_bytes, int(sum(table_sizes.values())) if table_sizes else file_bytes
                 )
             self.invalidate_usage()
-            self.advice.update_writers(result)
+            await self.purge_watch.async_update(result)
+            self.advice.update_writers(result)  # also asks for new health checks
             self.store.schedule_save()
             # it ran through: a Stop or failure before is over
             self._auto_analysis_after = self._stopped_until = 0.0

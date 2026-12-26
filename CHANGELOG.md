@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Notices when Home Assistant's nightly cleanup is stuck.** When history stays in the database for days after Home Assistant should have deleted it, a repair issue and *Database health* say so, and *Growth* names it as the reason instead of a heavy writer. They tell why where that can be known: the database is damaged, the disk is almost full, or Home Assistant is off or restarted at that time of the night. *Clean up now* is right beside it. History you keep longer on purpose, rows brought back by Undo and a large first cleanup that is getting there are not reported. The overview data has a new field `nightly_purge`.
+
 ## 2.1.0b1 – 2026-12-26 (public beta)
 
 ### New

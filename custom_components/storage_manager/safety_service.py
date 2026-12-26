@@ -183,6 +183,7 @@ class Safety:
             statistics_issues=stat_issues,
             now=time.time(),
             writers=self._c.store.data.heavy_writers,
+            purge=self._c.purge_watch.status(),
         )
         backup_checks = health.backup_checks(
             info,

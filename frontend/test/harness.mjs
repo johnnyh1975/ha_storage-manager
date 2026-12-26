@@ -185,6 +185,17 @@ if (params.get("checks")) {
   bk.status = "error";
   Object.assign(bk.checks.find((c) => c.key === "newest"), { status: "error", values: {} });
 }
+// Home Assistant's nightly purge does not get through; the value is the reason ("unknown": none found)
+if (params.get("purge")) {
+  const cause = params.get("purge") === "unknown" ? null : params.get("purge");
+  const db = fixtures.health.database;
+  const stuck = { state: "stuck", cause, days: 41, keep_days: 10, rows: 812345 };
+  db.status = "warning";
+  Object.assign(db.checks.find((c) => c.key === "purge"), { status: "warning", values: stuck });
+  Object.assign(db.checks.find((c) => c.key === "growth"), { status: "warning", values: { bytes: 900 * 1024 ** 2, per_day: 128 * 1024 ** 2, before_per_day: 12 * 1024 ** 2, stuck: true } });
+  fixtures.overview.data.nightly_purge = stuck;
+  fixtures.overview.data.database.obsolete = { states: 812000, events: 345, bytes: 160 * 1024 ** 2, keep_days: 10 };
+}
 // since 1.10: reported unavailable (the status filter), how many files and
 // how old (the files tab), a large write-ahead log (its restart button)
 {
@@ -357,7 +368,7 @@ fixtures.entities.group_rules = fixtures.entities.group_rules || {};
   const integrity = fixtures.health.database.checks.find((c) => c.key === "integrity");
   if (integrity?.values) integrity.values.at = Date.now() / 1000 - 86400;
   const growth = fixtures.health.database.checks.find((c) => c.key === "growth");
-  if (growth && !params.get("checks")) Object.assign(growth, { values: { bytes: 14 * 1024 ** 2, per_day: 2 * 1024 ** 2, before_per_day: 2 * 1024 ** 2 } });
+  if (growth && !params.get("checks") && !params.get("purge")) Object.assign(growth, { values: { bytes: 14 * 1024 ** 2, per_day: 2 * 1024 ** 2, before_per_day: 2 * 1024 ** 2 } });
 }
 // the socket's subscriptions; __reconnect drops them all and fires "ready"
 // as home-assistant-js-websocket does after it connected again

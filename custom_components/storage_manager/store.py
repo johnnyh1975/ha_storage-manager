@@ -60,6 +60,21 @@ def _number(value: Any, kind: type[int] | type[float]) -> Any:
     )
 
 
+def _purge_backlog(value: Any) -> dict[str, Any] | None:
+    """The backlog of the nightly purge as stored; a damaged one starts afresh."""
+    raw = _mapping(value)
+    numbers = [raw.get(k) for k in ("since", "oldest", "at", "rows", "keep_days")]
+    samples = raw.get("samples")
+    if not isinstance(samples, list) or not samples:
+        return None
+    if not all(isinstance(s, list) and len(s) == 2 for s in samples):
+        return None
+    numbers += [n for s in samples for n in s]
+    if not all(isinstance(n, int | float) and not isinstance(n, bool) for n in numbers):
+        return None
+    return {**raw, "cause": raw.get("cause")}
+
+
 def _usage_check(value: Any) -> dict[str, Any]:
     """The plausibility state as stored, damaged values left out (a damaged base starts afresh)."""
     raw = _mapping(value)
@@ -198,6 +213,8 @@ class ManagerData:
     baselines_at: float = 0.0
     # entities that currently write far more than usual (None = not checked yet)
     heavy_writers: list[dict[str, Any]] | None = None
+    # rows Home Assistant's nightly purge should have deleted (purge_watch.py)
+    purge_backlog: dict[str, Any] | None = None
     # plausibility of the usage check {"base", "low", "low_at"} (usage.check_plausible)
     usage_check: dict[str, Any] = field(default_factory=dict)
     # rules per device/integration: {"seen": {entity: days the last run kept},
@@ -335,6 +352,7 @@ class ManagerData:
             },
             baselines_at=_number(data.get("baselines_at"), float),
             heavy_writers=data.get("heavy_writers"),
+            purge_backlog=_purge_backlog(data.get("purge_backlog")),
             usage_check=_usage_check(data.get("usage_check")),
             rule_watch=_rule_watch(data.get("rule_watch")),
             rule_excluded=sorted({str(e) for e in _sequence(data.get("rule_excluded"))}),
@@ -448,6 +466,7 @@ class ManagerData:
             "rate_baselines": self.rate_baselines,
             "baselines_at": self.baselines_at,
             "heavy_writers": self.heavy_writers,
+            "purge_backlog": self.purge_backlog,
             "usage_check": self.usage_check,
             "rule_watch": self.rule_watch,
             "rule_excluded": self.rule_excluded,
