@@ -10,7 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
 from . import errors as errors_mod
-from . import recorder_config
+from . import purge_watch, recorder_config
 from .const import (
     CONF_FORECAST_DAYS,
     CONF_LOW_SPACE_PERCENT,
@@ -23,6 +23,7 @@ from .const import (
     ISSUE_NOT_TAKEN_OVER,
     ISSUE_PACKAGES,
     ISSUE_POST_DISABLE,
+    ISSUE_PURGE_STUCK,
     ISSUE_RESTART,
     ISSUE_RULE_NOTICE,
     ISSUE_SCHEMA,
@@ -211,6 +212,25 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_HEAVY_WRITERS)
 
+    purge = coordinator.purge_watch.status() or {}
+    cause = purge.get("cause")
+    # a damaged database has an issue of its own, which says what to do
+    if purge.get("state") == purge_watch.STUCK and cause != purge_watch.DAMAGED:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_PURGE_STUCK,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=f"{ISSUE_PURGE_STUCK}_{cause}" if cause else ISSUE_PURGE_STUCK,
+            translation_placeholders={
+                "days": str(purge["days"]),
+                "keep": str(purge["keep_days"]),
+            },
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_PURGE_STUCK)
+
     check = coordinator.store.data.usage_check
     if "low" in check:
         ir.async_create_issue(
@@ -312,6 +332,7 @@ def async_clear_issues(hass: HomeAssistant) -> None:
         ISSUE_NOT_TAKEN_OVER,
         ISSUE_DATABASE_DAMAGED,
         ISSUE_HEAVY_WRITERS,
+        ISSUE_PURGE_STUCK,
         ISSUE_SCHEMA,
         ISSUE_THINNING,
         ISSUE_USAGE_DROPPED,

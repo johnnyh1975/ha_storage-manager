@@ -248,7 +248,8 @@ def test_a_sum_that_jumps_away_and_back() -> None:
     for n in range(7, 20):
         rows[n]["sum"] = 9000.0 + n / 2
     assert salvage.without_spikes(rows) == rows
-    assert salvage.without_spikes(rows[:2]) == rows[:2]
+    # two hours cannot say which of them is right: one is enough to start from
+    assert salvage.without_spikes(rows[:2]) == rows[:1]
 
 
 def _meter(count: int = 40) -> list[dict[str, Any]]:

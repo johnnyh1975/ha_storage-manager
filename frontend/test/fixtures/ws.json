@@ -4044,6 +4044,13 @@
      }
     },
     {
+     "key": "purge",
+     "status": "ok",
+     "values": {
+      "state": "ok"
+     }
+    },
+    {
      "key": "integrity",
      "status": "ok",
      "values": {
