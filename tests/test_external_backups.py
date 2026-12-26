@@ -620,3 +620,50 @@ def test_a_lost_app_from_before_a_tool_took_over() -> None:
     same = _backup(5, made_here=True, apps=["mqtt"], failed_apps=["zigbee"])
     found = _checks(_info([same]), [_tool()], installed=["mqtt", "zigbee"])
     assert found["parts"]["status"] == health.WARNING
+
+
+APP = "cebe7a76_hassio_google_drive_backup"
+
+
+@pytest.mark.parametrize(
+    ("options", "state", "found"),
+    [
+        ({"max_backups_in_ha": 4, "max_backups_in_google_drive": 4}, "started", True),
+        ({}, "started", True),
+        ({"ignore_other_backups": True}, "started", None),
+        ({"ignore_other_snapshots": True}, "started", None),
+        ({"ignore_other_backups": False}, "stopped", None),
+        # 0 keeps every backup, unless they go after the upload
+        ({"max_backups_in_ha": 0, "max_backups_in_google_drive": 0}, "started", None),
+        (
+            {
+                "max_backups_in_ha": 0,
+                "max_backups_in_google_drive": 0,
+                "delete_after_upload": True,
+            },
+            "started",
+            True,
+        ),
+        ({"max_backups_in_ha": 0}, "started", True),
+        (None, "started", False),
+    ],
+)
+async def test_google_drive_backup_that_counts_ours(
+    hass: HomeAssistant, options: dict[str, Any] | None, state: str, found: bool | None
+) -> None:
+    """Its settings decide; when they cannot be read, that is said."""
+    apps = [{"slug": "core_ssh", "state": "started"}, {"slug": APP, "state": state}]
+    with (
+        patch.object(external_backups.addons, "async_installed", AsyncMock(return_value=apps)),
+        patch.object(external_backups.addons, "async_options", AsyncMock(return_value=options)),
+    ):
+        counted = await external_backups.async_counts_ours(hass)
+    assert counted == (None if found is None else {"slug": APP, "read": found})
+
+
+async def test_no_google_drive_backup_here(hass: HomeAssistant) -> None:
+    """Without the Supervisor, or with other apps only."""
+    assert await external_backups.async_counts_ours(hass) is None
+    apps = [{"slug": "core_samba", "state": "started"}]
+    with patch.object(external_backups.addons, "async_installed", AsyncMock(return_value=apps)):
+        assert await external_backups.async_counts_ours(hass) is None

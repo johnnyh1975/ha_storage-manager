@@ -1786,7 +1786,7 @@ describe("statistics lead to actions (1.9)", () => {
       await panel.locator(".card.disk button.btn", { hasText: /all apps/i }).click();
       await panel.locator("#addons").waitFor();
       await panel.locator("#addons button.linklike", { hasText: "MariaDB" }).click();
-      assert.match(page.url(), /\/hassio\/addon\/core_mariadb\/info$/);
+      assert.match(page.url(), /\/config\/app\/core_mariadb\/info$/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -4805,6 +4805,42 @@ describe("2.1: full review", () => {
       assert.equal(await attempt.locator("button").count(), 0);
       const wide = await panel.locator(".bk-protect").evaluate((el) => el.scrollWidth > el.clientWidth);
       assert.equal(wide, false, "nothing sticks out on a phone");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("Google Drive Backup that counts the small backups: said before they are switched on, and in the checks", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "backups");
+      const slug = "x_hassio_google_drive_backup";
+      await backupPage(page, [warning("small_counted", { slug, read: true })]);
+      const row = panel.locator(".bk-protect .check", { hasText: "Google Drive Backup and the small backups" });
+      assert.match(await row.textContent(), /can delete older full ones.*ignore_other_backups.*no longer those of Home Assistant/s);
+      await row.locator("button", { hasText: "Hide" }).waitFor();
+      await row.locator("button.btn", { hasText: "Open app settings" }).click();
+      assert.match(page.url(), /\/config\/app\/x_hassio_google_drive_backup\/config$/);
+      await backupPage(page, [warning("small_counted", { slug, read: false })]);
+      assert.match(await row.textContent(), /settings could not be read/);
+
+      const dialog = panel.locator(".dialog");
+      const edit = () => page.evaluate(() => document.querySelector("storage-manager-panel")._editSmall());
+      const note = dialog.locator(".warn-text", { hasText: "Google Drive Backup" });
+      await small(page, { on: false, agents: ["hassio.local"], counted_by: { slug, read: true } });
+      await edit();
+      assert.match(await note.textContent(), /counts the small backups too/);
+      assert.equal(await dialog.locator("button.primary").isDisabled(), false, "a warning, not a lock");
+      await page.keyboard.press("Escape");
+      // only in a cloud, where the app does not see them, or with its setting on
+      for (const values of [{ agents: ["cloud.cloud"], encrypted: true }, { agents: ["hassio.local"], counted_by: null }]) {
+        await small(page, { counted_by: { slug, read: true }, ...values });
+        await edit();
+        await dialog.waitFor();
+        assert.equal(await note.count(), 0);
+        await page.keyboard.press("Escape");
+      }
       assert.deepEqual(errors, []);
     } finally {
       await close();
