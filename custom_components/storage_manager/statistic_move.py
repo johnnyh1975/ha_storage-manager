@@ -596,6 +596,8 @@ class StatisticMove:
                     note["undo"] = undo_info
                 elif safety_result.get("backup"):
                     note["backup"] = safety_result["backup"]["name"]
+                # old hours come to the target: the sweep must not clear them
+                self._c.store.data.stats_off_sweep.pop(target, None)
                 await self._c.store.async_mark_running(ACTION, note)
                 try:
                     if not await async_run_on_recorder(hass, job):  # pragma: no cover

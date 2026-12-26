@@ -17,6 +17,8 @@
 - On the Backups page *Back up now* is only at the top. A failed attempt has *See the error* instead, which opens the log, and a place in use without a recent copy leads to the locations.
 
 ### Fixed
+- **An Undo that was cut off can be finished.** When bringing statistics back failed halfway (a full disk, a restart), the second attempt took the statistics the first had created for ones created anew, skipped their rows and still counted the change as undone. Now it carries on where the first stopped.
+- **Long-term statistics that took the name of a switched-off one stay.** After *Switch off* for the statistics of a sensor, the daily run deleted everything under its entity ID for good, without Undo: also the history of another sensor renamed to that ID later, or of an old statistic moved to it. It now clears once, after the restart, only the hours the sensor compiled since you switched it off.
 - **A damaged database is said on the overview**, instead of "Well kept!", and *Database health* names the way out: open repairs, restore a backup, check again. Buttons that delete from the database wait until then.
 - **A rule left over from a deleted entity no longer shortens another one.** When a new sensor is renamed to an ID that still had a shorter retention, the next run deleted its history by that rule. The rule goes now, and the activity says so; an exclusion or switched-off statistics stay in force and are named there.
 - *Escape* closes a dialog or the detail sheet also after a click on its text.

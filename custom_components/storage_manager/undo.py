@@ -43,6 +43,8 @@ FORMAT = 2
 READABLE_FORMATS = frozenset({1, 2})
 UNDO_DIR = ".storage/storage_manager/undo"
 SUFFIX = ".ndjson.gz"
+# beside a file while it is being restored: the statistics the restore created
+STARTED_SUFFIX = ".started.json"
 PAGE = 5000
 CHUNK = 2000
 COMMIT_EVERY = 20
@@ -195,6 +197,19 @@ def path_for(config_dir: str, undo_id: str) -> Path:
     return undo_dir(config_dir) / f"{undo_id}{SUFFIX}"
 
 
+def _started_path(path: Path) -> Path:
+    return path.with_name(path.name.removesuffix(SUFFIX) + STARTED_SUFFIX)
+
+
+def _started(path: Path) -> set[int]:
+    """Metadata ids an earlier restore of the file created and did not finish filling."""
+    try:
+        ids = json.loads(_started_path(path).read_text(encoding="utf-8"))
+        return {int(i) for i in ids}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
 def new_id() -> str:
     return f"{int(time.time())}-{secrets.token_hex(4)}"
 
@@ -237,6 +252,7 @@ def prune(
         own = keep is not None and path.name == f"{keep}{SUFFIX}"
         if not own and (mtime < limit or total + size > max_bytes):
             path.unlink(missing_ok=True)
+            _started_path(path).unlink(missing_ok=True)
             removed.append(path.name[: -len(SUFFIX)])
             continue
         total += size
@@ -642,6 +658,22 @@ def _lookup(session: Session, table: Any, pk: Any, match: dict[str, Any]) -> int
     return int(found) if found is not None else None
 
 
+def _is_empty(session: Session, metadata_id: int, unit: Any) -> bool:
+    """Whether a statistic has this unit and no row at all."""
+    if (
+        session.execute(
+            select(StatisticsMeta.unit_of_measurement).where(StatisticsMeta.id == metadata_id)
+        ).scalar()
+        != unit
+    ):
+        return False
+    return all(
+        session.execute(select(table.id).where(table.metadata_id == metadata_id).limit(1)).first()
+        is None
+        for table in (Statistics, StatisticsShortTerm)
+    )
+
+
 def _insert_one(session: Session, table: Any, values: dict[str, Any]) -> int:
     result: Any = session.execute(table.__table__.insert().values(**values))
     return int(result.inserted_primary_key[0])
@@ -744,6 +776,9 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
     attrs: dict[int, int] = {}
     smeta: dict[int, int | None] = {}
     recreated: list[str] = []
+    # statistics this restore created, now or in an attempt that was cut off
+    started = _started(path)
+    created: set[int] = set()
     etypes: dict[int, int] = {}
     edata: dict[int, int] = {}
     # pass 1: lookup rows
@@ -770,14 +805,26 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
             found = _lookup(
                 session, StatisticsMeta, StatisticsMeta.id, {"statistic_id": values["statistic_id"]}
             )
-            if found is not None and line.get("gone"):
+            ours = found is not None and (
+                found in started
+                # left empty by an attempt before 2.1.0b2 noted them: no new sum to mix with
+                or _is_empty(session, found, values.get("unit_of_measurement"))
+            )
+            if found is not None and ours:
+                created.add(found)
+                smeta[int(line["id"])] = found
+            elif found is not None and line.get("gone"):
                 # deleted with the change, so it exists again only because its
                 # integration created it anew: the old rows would run ahead of a
                 # new sum (or carry another unit); they stay in the file
                 smeta[int(line["id"])] = None
                 recreated.append(str(values["statistic_id"]))
+            elif found is not None:
+                smeta[int(line["id"])] = found
             else:
-                smeta[int(line["id"])] = found or _insert_one(session, StatisticsMeta, values)
+                new = _insert_one(session, StatisticsMeta, values)
+                created.add(new)
+                smeta[int(line["id"])] = new
         elif kind == "etype":
             event_type = line["event_type"]
             etypes[int(line["id"])] = _lookup(
@@ -791,6 +838,13 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
                 EventData.data_id,
                 {"hash": values.get("hash"), "shared_data": values.get("shared_data")},
             ) or _insert_one(session, EventData, values)
+    if created - started:
+        # before the commit: a second attempt has to know these are not
+        # statistics their integration created anew. No note, no commit
+        note = _started_path(path)
+        tmp = note.with_name(note.name + ".tmp")
+        tmp.write_text(json.dumps(sorted(created)), encoding="utf-8")
+        tmp.replace(note)
     session.commit()
 
     # pass 2: data rows
@@ -827,6 +881,11 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
     for batch in (states, stats, short, events):
         batch.flush()
     session.commit()
+    try:
+        # complete: the database may give these ids to other statistics later
+        _started_path(path).unlink(missing_ok=True)
+    except OSError:
+        _LOGGER.warning("Could not remove %s", _started_path(path), exc_info=True)
     return {
         "added": {
             "states": states.added,

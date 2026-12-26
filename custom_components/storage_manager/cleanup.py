@@ -809,6 +809,8 @@ class CleanupService:
         if switch_off:
             data = self._c.store.data
             data.stats_off = sorted({*data.stats_off, *switch_off})
+            # they compile until the restart: the sweep clears those hours, no older ones
+            data.stats_off_sweep.update(dict.fromkeys(switch_off, time.time()))
             # in the entry at once: Undo after a cut-short run switches them on again.
             # Every one, not a shortened list: Undo switches on what is named here,
             # and the sweep would clear the restored rows of the rest

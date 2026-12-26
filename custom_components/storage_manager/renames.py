@@ -90,6 +90,9 @@ class Renames:
         del data.renamed[:-RENAMES_KEPT]
         self._c.store.schedule_save()
         move_item(data.stats_off, "stats_off")
+        # the statistic under the new id may be another sensor's: never swept
+        for entity_id in (old, new):
+            data.stats_off_sweep.pop(entity_id, None)
         if old in data.stats_forever and new not in data.stats_forever:
             # the old id stays too: its rows do when the new one has statistics
             # already. Forgotten once nothing is left (statistics_age.forget_gone)
