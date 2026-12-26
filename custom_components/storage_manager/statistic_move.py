@@ -45,6 +45,7 @@ from sqlalchemy.orm import Session
 
 from . import database, safety, undo
 from . import usage as usage_mod
+from .const import CARRY_TS
 from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
 
@@ -93,6 +94,15 @@ def _span(session: Session, table: str, metadata_id: int) -> dict[str, Any]:
     return {"rows": int(count or 0), "first": first, "last": last}
 
 
+def _first_hour(session: Session, metadata_id: int) -> float | None:
+    """The first hour to show: a total carried on (database.py) is none."""
+    first = session.execute(
+        text("SELECT MIN(start_ts) FROM statistics WHERE metadata_id = :m AND start_ts > :carry"),
+        {"m": metadata_id, "carry": CARRY_TS},
+    ).scalar()
+    return float(first) if first is not None else None
+
+
 def _newest_sum(session: Session, metadata_id: int) -> float:
     """The sum of the row that ends last, of both tables (an hour may not be compiled yet)."""
     best: tuple[float, float] | None = None
@@ -121,7 +131,7 @@ def _side(session: Session, meta: dict[str, Any]) -> dict[str, Any]:
         "source": meta.get("source"),
         "rows": spans[LONG]["rows"],
         "short_rows": spans[SHORT]["rows"],
-        "first": spans[LONG]["first"],
+        "first": _first_hour(session, int(meta["id"])),
         "last": spans[LONG]["last"],
         "written": max(lasts) if lasts else None,
         "spans": spans,

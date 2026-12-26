@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
 from . import activity
+from .const import CARRY_TS
 from .recorder_tasks import async_run_on_recorder
 
 _LOGGER = logging.getLogger(__name__)
@@ -1521,9 +1522,9 @@ def _old_statistics(session: Session, cutoff: float) -> list[tuple[str, int, int
         text(
             "SELECT m.statistic_id, m.id, COUNT(*), MIN(s.start_ts) FROM statistics s "
             "JOIN statistics_meta m ON m.id = s.metadata_id "
-            "WHERE s.start_ts < :cutoff GROUP BY m.statistic_id, m.id"
+            "WHERE s.start_ts < :cutoff AND s.start_ts > :carry GROUP BY m.statistic_id, m.id"
         ),
-        {"cutoff": cutoff},
+        {"cutoff": cutoff, "carry": CARRY_TS},
     )
     return [(str(sid), int(mid), int(n), float(oldest)) for sid, mid, n, oldest in rows]
 
@@ -1535,27 +1536,62 @@ async def async_old_statistics(
     return list(await async_read(hass, lambda s: _old_statistics(s, cutoff)))
 
 
+def _carry_total(session: Session, metadata_id: int, total: float, state: float | None) -> None:
+    """Put ``total`` before the hours that are left, or nothing when none is left.
+
+    Without rows Home Assistant starts the meter at 0 again.
+    """
+    session.execute(
+        text("DELETE FROM statistics WHERE metadata_id = :m AND start_ts = :carry"),
+        {"m": metadata_id, "carry": CARRY_TS},
+    )
+    left = session.execute(
+        text("SELECT 1 FROM statistics WHERE metadata_id = :m LIMIT 1"), {"m": metadata_id}
+    ).first()
+    if left is not None:
+        session.execute(
+            text(
+                "INSERT INTO statistics (created_ts, metadata_id, start_ts, state, sum) "
+                "VALUES (:created, :m, :carry, :state, :sum)"
+            ),
+            {
+                # as late as Home Assistant writes an hour: no import (Q_IMPORTED)
+                "created": CARRY_TS + 3600,
+                "m": metadata_id,
+                "carry": CARRY_TS,
+                "state": state,
+                "sum": total,
+            },
+        )
+
+
 def delete_statistics_chunk(
     session: Session, metadata_ids: list[int], cutoff: float, limit: int
 ) -> int:
-    """Delete up to ``limit`` long-term rows before ``cutoff`` of these statistics."""
-    ids = [
-        int(row[0])
-        for row in session.execute(
-            text(
-                "SELECT id FROM statistics WHERE metadata_id IN :m AND start_ts < :c LIMIT :n"
-            ).bindparams(bindparam("m", expanding=True)),
-            {"m": metadata_ids, "c": cutoff, "n": limit},
-        )
-    ]
-    if ids:
+    """Delete up to ``limit`` long-term rows before ``cutoff`` of these statistics.
+
+    The oldest go first, and a meter's total is carried on in the same
+    transaction: its use stays right also when the run is cut off.
+    """
+    rows = session.execute(
+        text(
+            "SELECT id, metadata_id, sum, state FROM statistics "
+            "WHERE metadata_id IN :m AND start_ts < :c AND start_ts > :carry "
+            "ORDER BY metadata_id, start_ts LIMIT :n"
+        ).bindparams(bindparam("m", expanding=True)),
+        {"m": metadata_ids, "c": cutoff, "carry": CARRY_TS, "n": limit},
+    ).all()
+    if rows:
         session.execute(
             text("DELETE FROM statistics WHERE id IN :ids").bindparams(
                 bindparam("ids", expanding=True)
             ),
-            {"ids": ids},
+            {"ids": [int(row[0]) for row in rows]},
         )
-    return len(ids)
+    totals = {int(m): (float(total), state) for _id, m, total, state in rows if total is not None}
+    for metadata_id, (total, state) in totals.items():
+        _carry_total(session, metadata_id, total, state)
+    return len(rows)
 
 
 async def async_delete_old_statistics(

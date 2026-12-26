@@ -39,6 +39,7 @@ from custom_components.storage_manager import (
     sqlite_pages,
     undo,
 )
+from custom_components.storage_manager.const import CARRY_TS
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from .conftest import setup_entry
@@ -235,6 +236,22 @@ def test_values_that_cannot_be_right(tmp_path: Path) -> None:
     assert len(salvage.hours(work, 2)) == 45
     assert rows[0]["created_ts"] == start + HOUR + 10
     assert rows[0]["last_reset_ts"] is None
+
+
+def test_a_total_carried_on_is_no_hour(tmp_path: Path) -> None:
+    """The row the age limit leaves before a meter's hours: neither brought back nor broken."""
+    path, work = tmp_path / "old.db", tmp_path / "work.db"
+    start = _old_file(path, 50)
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute(
+            "INSERT INTO statistics (created_ts, metadata_id, start_ts, state, sum) "
+            "VALUES (?, 1, ?, 999, 5)",
+            (CARRY_TS + HOUR, CARRY_TS),
+        )
+        conn.commit()
+    result = _all(path, work)
+    assert result["bad"] == 0
+    assert salvage.hours(work, 1)[0]["start"] == start
 
 
 def test_a_sum_that_jumps_away_and_back() -> None:

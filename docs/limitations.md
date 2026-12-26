@@ -46,6 +46,8 @@ A large database is covered by [load tests](load-tests.md) with ten million stat
   - Only the copies Home Assistant puts aside itself (SQLite) can be read, not backups or other old database files.
 - **Much older statistics wait for your yes.** The nightly run deletes only statistics that passed the age limit in the last weeks. One with much older rows (imported, taken over from a predecessor, or no longer in the Energy dashboard) gets a repair issue instead.
 - **Deleting long-term statistics by age** removes the older periods from statistics cards and the Energy dashboard for good. Undo covers only the first run, not what the nightly run deletes afterwards.
+- **A wrong first hour from before 2.1.0.** Up to 2.1.0b2, the first hour kept of a meter shows its whole total as use. With the limits still on, the next nightly run puts that right. With the limits off, set the value of that hour to 0 under **Settings > Tools > Statistics** (**Developer tools > Statistics** before 2026.8), with _Adjust sum_.
+- **Older hours imported after the limit deleted some** can show a jump where they begin: the total carried on is newer than they are.
 - **Imported statistics** (such as the old years of a meter) stay out of the cleanup when Storage Manager recognizes them. It misses single imported hours, some imports made before Home Assistant 2025.1, and imported values that replaced existing hours, when they carry no name. See [Imported statistics](how-it-works.md#imported-statistics).
 
 ## Backup limits

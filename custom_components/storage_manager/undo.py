@@ -31,8 +31,10 @@ from stat import S_ISREG
 import time
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+
+from .const import CARRY_TS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -853,6 +855,7 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
     short = _Batch(session, StatisticsShortTerm, "metadata_id", "start_ts")
     events = _Batch(session, Events, "event_type_id", "time_fired_ts")
     skipped_recreated = 0
+    carried: set[int] = set()
     for line in _lines(path):
         kind = line.get("t")
         if kind == "state":
@@ -872,6 +875,15 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
                 skipped_recreated += 1
                 continue
             values["metadata_id"] = metadata_id
+            if kind == "stat" and metadata_id not in carried:
+                # the hours the carried total stood for come back; an older
+                # one the file holds comes back with them
+                carried.add(metadata_id)
+                session.execute(
+                    delete(Statistics).where(
+                        Statistics.metadata_id == metadata_id, Statistics.start_ts == CARRY_TS
+                    )
+                )
             (stats if kind == "stat" else short).add(values)
         elif kind == "event":
             values = _columns(Events, line["r"], columns.get("event", set()), ("event_id",))

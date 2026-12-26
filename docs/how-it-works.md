@@ -181,6 +181,7 @@ Home Assistant has no purge for long-term statistics. Storage Manager deletes ro
 
 - **The first run** goes through the preview, the safety chain, and a targeted backup. After that the nightly run keeps the limit.
 - **Keep long-term statistics forever** in the detail sheet leaves a statistic out of every limit. When you take that back, the nightly run waits until you apply the limits once more.
+- **The use of a meter stays right.** Home Assistant works out the use of an hour from the total of the hour before, and counts from 0 when there is none: without more, the first hour kept would show the whole total as use. So Storage Manager leaves one row per meter with the last deleted total, dated 1 January 1971. It moves on with every run, and Undo takes it away again. A chart that reaches back to 1971 shows the total there.
 
 ## Imported statistics
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Long-term statistics by age no longer make a meter's use jump.** After the old hours were deleted, Home Assistant showed the whole meter total as use in the first hour kept, for example 1,752 instead of 0.2 kWh, also in the Energy dashboard. The total of the last deleted hour is now carried on. Where it already happened (since 1.1.0), the next nightly run puts it right while the limits are on; otherwise see *Known limitations*.
+
 ## 2.1.0b2 – 2026-12-26 (public beta)
 
 ### New

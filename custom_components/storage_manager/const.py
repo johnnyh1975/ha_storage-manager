@@ -183,3 +183,8 @@ ORPHAN_QUIET_HOURS: Final = 24
 # after Home Assistant has started, rules per device and integration wait
 # this long: YAML helpers that read history may still be setting up
 RULES_START_GRACE: Final = 600
+
+# start of the row that carries a meter's total on when its old hours go (1 Jan
+# 1971 UTC). Home Assistant counts the first hour it finds as use from 0; this
+# row takes that place, far from every period anyone looks at
+CARRY_TS = 365 * 86400.0

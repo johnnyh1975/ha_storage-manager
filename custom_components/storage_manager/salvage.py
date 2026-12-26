@@ -36,6 +36,7 @@ import time
 from typing import Any
 
 from . import sqlite_pages
+from .const import CARRY_TS
 
 HOUR = 3600
 # further than any id: a search that gets here found nothing readable behind the damage
@@ -440,8 +441,8 @@ class _Collector:
         if self.seen % BATCH == 0:
             self.flush()
         known = self.wanted.get(row["metadata_id"])
-        if known is None:
-            return
+        if known is None or _stamp(row, "start") == CARRY_TS:
+            return  # a carried total is no hour: the sums are fitted anyway
         kept = _checked(row, known[2], self.now)
         if kept is None:
             self.bad += 1
