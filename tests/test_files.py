@@ -262,3 +262,18 @@ async def test_a_log_written_after_the_scan_the_person_saw_stays(
     assert msg["success"], msg
     assert not old.exists()
     assert new.exists()
+
+
+def test_a_kept_category_does_not_count(tmp_path: Path) -> None:
+    """Marked and out of the reclaimable sum; the cached scan stays as it was."""
+    (tmp_path / "tts").mkdir()
+    (tmp_path / "tts" / "a.mp3").write_bytes(b"s" * 30)
+    (tmp_path / "core.42").write_bytes(b"\x7fELF" + b"x" * 6)
+    scan = files.scan(str(tmp_path))
+    result = files.with_kept(scan, ["tts_cache"])
+    assert {h["key"]: h["kept"] for h in result["hogs"]} == {"tts_cache": True, "core_dumps": False}
+    assert result["reclaimable_safe"] == 10
+    assert scan["reclaimable_safe"] == 40
+    assert files.with_kept(scan, [])["reclaimable_safe"] == 40
+    # what is only listed for review is never recommended: nothing to keep
+    assert "corrupt_databases" not in files.KEEPABLE

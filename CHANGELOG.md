@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Keep a cache you want to have** ([#50](https://github.com/johnnyh1975/ha_storage-manager/issues/50)). Under *Files that can be cleaned*, *Keep* takes a category such as the text-to-speech cache out of the recommendations, the reclaimable space and every cleanup, also the action `cleanup`, until you let it go again. Over the WebSocket: `storage_manager/keep_files`.
+
+### Fixed
+- The nightly run with a shorter time for many hundred entities no longer logs *Event data for call_service exceed maximum size* ([#49](https://github.com/johnnyh1975/ha_storage-manager/issues/49)): the entities go to the recorder in several calls. The history was deleted correctly before, too.
+
 ## 2.1.0b1 – 2026-12-26 (public beta)
 
 ### New
