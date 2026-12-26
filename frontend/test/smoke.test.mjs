@@ -1592,13 +1592,13 @@ describe("statistics lead to actions (1.9)", () => {
       assert.ok((await card.locator(".check").count()) > 3, "the folded checks open");
       await card.locator(".check.warning .btn", { hasText: "Set up a schedule" }).click();
       assert.match(page.url(), /\/config\/backup\/settings$/);
-      await card.locator(".check.error .btn", { hasText: "Back up now" }).click();
+      await card.locator(".bk-head .btn.primary", { hasText: "Back up now" }).click();
       await panel.locator(".dialog .actions button.primary").click();
       await page.waitForTimeout(100);
       assert.equal((await sent(page, "service/backup.create_automatic")).length, 1);
       // no location for automatic backups yet: a sentence and the place to choose one
       await page.evaluate(() => (window.__noBackupAgents = true));
-      await card.locator(".check.error .btn", { hasText: "Back up now" }).click();
+      await card.locator(".bk-head .btn.primary", { hasText: "Back up now" }).click();
       await panel.locator(".dialog .actions button.primary").click();
       await panel.locator(".toast", { hasText: "Automatic backups have no location yet" }).waitFor();
       assert.match(page.url(), /\/config\/backup\/settings$/);
@@ -2954,7 +2954,7 @@ describe("2.0: Backups", () => {
       ]);
       await page.keyboard.press("Escape");
       // in use now: what is missing is a backup there
-      await row("Copy off this device").locator("button.btn", { hasText: "Back up now" }).waitFor();
+      await row("Copy off this device").locator("button.btn", { hasText: "Open locations" }).waitFor();
       // the encryption key Home Assistant sends along is not kept
       const kept = await page.evaluate(() => JSON.stringify(document.querySelector("storage-manager-panel")._backupSetup));
       assert.doesNotMatch(kept, /SECRET/);
@@ -4702,8 +4702,7 @@ describe("2.1: full review", () => {
       ]);
       const row = (name) => panel.locator(".bk-protect .check", { hasText: name });
       const parts = row("Backup contents");
-      assert.match(await parts.textContent(), /saving it failed: Zigbee app, gone_app, \/media, \/addons\/local\./);
-      await parts.locator("button.btn", { hasText: "Back up now" }).waitFor();
+      assert.match(await parts.textContent(), /saving it failed: Zigbee app, gone_app, the media folder, the folder of the local apps\./);
       assert.equal(await parts.locator("button", { hasText: "Hide" }).count(), 0, "a failure cannot be hidden");
       const offsite = row("Copy off this device");
       assert.match(await offsite.textContent(), /but outdated at: Google Drive \(partner\)\./);
@@ -4715,7 +4714,20 @@ describe("2.1: full review", () => {
       assert.equal(lines[3], "nas: no copy yet");
       assert.match(lines[4], /: not reachable$/);
       assert.match(lines[5], /^Samba Backup: /);
-      await offsite.locator("button.btn", { hasText: "Back up now" }).waitFor();
+      assert.equal(await panel.locator(".bk-protect button", { hasText: "Back up now" }).count(), 1, "one main action, at the top");
+      await offsite.locator("button.btn").click();
+      assert.match(page.url(), /\/config\/backup\/settings$/);
+      await parts.locator("button.btn", { hasText: "See the error" }).click();
+      assert.match(page.url(), /\/config\/logs\?provider=supervisor$/);
+      // a failed run leads to its error, too; an app that uploads by itself shows it there
+      const attempt = row("Last automatic attempt");
+      await backupPage(page, [{ key: "last_attempt", status: "error", values: {} }, warning("newest", { date, hours: 90 })]);
+      await attempt.locator("button.btn", { hasText: "See the error" }).click();
+      assert.match(page.url(), /\/config\/logs$/);
+      assert.equal(await panel.locator(".bk-protect button", { hasText: "Back up now" }).count(), 1);
+      await backupPage(page, [warning("last_attempt", { tool: "samba_backup", date })]);
+      await panel.locator(".bk-protect .check", { hasText: "Samba Backup reports a problem" }).waitFor();
+      assert.equal(await attempt.locator("button").count(), 0);
       const wide = await panel.locator(".bk-protect").evaluate((el) => el.scrollWidth > el.clientWidth);
       assert.equal(wide, false, "nothing sticks out on a phone");
       assert.deepEqual(errors, []);

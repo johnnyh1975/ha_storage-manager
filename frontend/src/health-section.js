@@ -28,6 +28,13 @@ const BACKUP_TOOLS = {
 };
 // a warning a person may have good reasons for (health.HIDEABLE)
 const HIDEABLE = new Set(["schedule", "offsite", "encryption", "database_included", "apps_included", "restore_test", "cleaners"]);
+// the Supervisor's folders, by the names of the backup plan
+const PART_FOLDERS = {
+  media: "plan_folder_media",
+  share: "plan_folder_share",
+  ssl: "plan_folder_ssl",
+  "addons/local": "plan_folder_local_addons",
+};
 const BACKUP_PLACES = {
   schedule: ["backup_set_schedule", "/config/backup/settings"],
   database_included: ["backup_open_settings", "/config/backup/settings"],
@@ -256,8 +263,7 @@ export const HealthSection = (Base) =>
     /** The apps and folders a backup lost, by name. */
     _partNames({ apps, folders }) {
       const names = apps?.length ? [this._appNames(apps)] : [];
-      // the Supervisor's names; local apps lie in "addons/local"
-      return [...names, ...(folders || []).map((f) => `/${f}`)].join(", ");
+      return [...names, ...(folders || []).map((f) => (PART_FOLDERS[f] ? this.t(PART_FOLDERS[f]) : `/${f}`))].join(", ");
     }
 
     /** A backup location with its own name: two of one kind can be told apart. */
@@ -519,6 +525,12 @@ export const HealthSection = (Base) =>
       }
     }
 
+    _errorButton(check, path) {
+      const t = this.t;
+      return html`<button class="btn" aria-label=${t("action_for", { action: t("check_see_error"), what: t(`check_${check.key}`) })}
+        @click=${() => this._navigate(path)}>${t("check_see_error")}</button>`;
+    }
+
     _checkAction(check) {
       const t = this.t;
       if (check.key === "integrity")
@@ -551,8 +563,14 @@ export const HealthSection = (Base) =>
       if (check.key === "wal" && check.status === "warning")
         return html`<button class="btn" @click=${() => this._confirmRestart()}>${t("restart")}</button>`;
       if (!NEEDS_LOOK.has(check.status)) return nothing;
-      if (check.key === "newest" || check.key === "last_attempt" || check.key === "parts")
-        return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._confirmBackupNow()}>${t("backup_now")}</button>`;
+      // "Back up now" is the page's main action, at the top: a row leads to its own cause
+      if (check.key === "newest") return nothing;
+      if (check.key === "last_attempt") {
+        // an app that uploads past Home Assistant shows the reason itself
+        if (check.values?.tool && !check.values.failed) return nothing;
+        return this._errorButton(check, "/config/logs");
+      }
+      if (check.key === "parts") return this._errorButton(check, "/config/logs?provider=supervisor");
       if (check.key === "small")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._runSmall()}>${t("small_run")}</button>`;
       // a database elsewhere: nothing to set here
