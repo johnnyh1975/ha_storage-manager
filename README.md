@@ -45,6 +45,16 @@ See whether your backups would save you, also when another tool makes them.
 
 ![Backups: the verdict and your backup plan (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/readme-backups.png)
 
+### And also
+
+- **A warning before the disk is full**, as a message on your phone if you like.
+- **After a device swap**, the new sensor takes over the old long-term statistics, so the Energy dashboard keeps its years.
+- **After database damage**, the hourly statistics can be brought back from the damaged copy.
+- **Small backups in between**, every 1 to 12 hours.
+- **Dead entities, caches, and old logs** found and cleaned up.
+- **For automations**: [sensors and events](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/entities.md), [actions](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/actions.md), and a [dashboard card to copy](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/examples.md).
+- **Eight languages**, light and dark, on a phone too.
+
 More pictures and every function: [The panel, page by page](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/panel.md).
 
 ## Safe by design
