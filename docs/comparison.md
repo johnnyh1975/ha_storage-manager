@@ -185,7 +185,7 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 | Cleaning up caches, logs, Docker images | ✓ catalogued paths only | – | – | ◐ text-to-speech cache and old logs, on a click | – | – |
 | Folder sizes | ✓ map, largest files | – | ◐ largest under `/config` | ◐ largest under `/config` | – | ✓ |
 | Emergency path for a full disk | ✓ | – | – | – | – | – |
-| Dashboard card | ◐ none of its own: its sensors, with a [ready example](../README.md#sensors-actions-and-automations) of Home Assistant's own cards | – | ✓ ten cards | – | ✓ | ✓ |
+| Dashboard card | ◐ none of its own: its sensors, with a [ready example](../README.md#examples) of Home Assistant's own cards | – | ✓ ten cards | – | ✓ | ✓ |
 | Notifications to phones | ✓ disk almost full or full soon, backups red, database damaged; once per problem, with a test | ◐ repair issues only | ✓ for new rule violations (off at first) | ◐ in Home Assistant only: something grew, wrong energy numbers, weekly report | ✓ disk almost full or full soon, each disk on its own, failed backup, with a test | – |
 | View for users who are not administrators | ◐ its sensors on your own dashboards | – | ◐ the numbers on its cards | – | ◐ a sensor pair an administrator picks | – |
 

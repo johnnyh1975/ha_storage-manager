@@ -1,0 +1,83 @@
+# How it works
+
+This page explains what Storage Manager does behind the panel. For installation, options, and actions, see the [README](../README.md).
+
+## Data updates
+
+Disk usage is read every 15 minutes (configurable), backups hourly (and at once when a backup finishes), the app breakdown every 10 minutes, the file scan every 6 hours. The database analysis runs nightly and on demand in the recorder's own database executor, in steps with progress and **Stop**, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`). Where Home Assistant offers its own database report (`recorder/database_usage`, Home Assistant 2026.12 and newer), the bytes per entity and per statistic are taken from it after each analysis, so they match what Home Assistant shows: Storage Manager asks Home Assistant to measure again at most once an hour (that measurement reads the database); opening a page never starts one. If Home Assistant already holds a report (after **Calculate** on its Database card), the map shows its sizes before the first own analysis. The analysis keeps what the report does not have: rows per day, the newest row, attributes and recommendations.
+
+## Retention
+
+Retention is enforced with `recorder.purge_entities`: hourly for _last hour only_, nightly for the other tiers, right after Home Assistant's own nightly purge. These tiers shorten the global retention; for longer ones see below. The most exact rule wins: an entity's own tier or exclusion (or **Standard, even against rules**), then its device, then its integration, then the standard. An entity a dashboard card or a history helper (statistics, history stats, filter) reads for longer stays at the standard, and so does every entity whose use cannot be read. A new or shorter rule for a device or an integration deletes what it no longer keeps right away, after a preview and the safety steps, with Undo; when a safety step stops, the rule is not set. When a rule reaches older history without such a preview (an entity moved to a device with a rule, a dashboard card that no longer reads it for longer), it waits at least a day first and a repair issue names those entities; new entities with young history are not held. The dialog of a rule shows how much history its entities hold in the long run, so far and after the change. The **Why does this retention apply?** box on the Rules page also names the rules an entity's own setting or its device's rule overrides. A removed device takes its rule along. Long-term statistics (hourly mean, min, max and sum) are kept by Home Assistant regardless; Storage Manager can limit them by age.
+
+## Keeping single entities longer
+
+Home Assistant has one number of days for everything (`purge_keep_days`). When you keep an entity for 30 days, 90 days, 1 or 2 years, Storage Manager raises that number in its package file to the longest choice, and every day at 04:37 deletes what the standard no longer keeps: the states of everything else, and all events and 5-minute statistics (also with the nightly maintenance switched off, because Home Assistant would have done it). An entity kept longer keeps its states; logbook entries that come from events, such as a triggered automation, go with the standard.
+
+- Choosing it deletes nothing. It takes effect with the next restart; history already deleted does not come back.
+- Home Assistant's own nightly purge stays on. If Storage Manager stops running or is removed, nothing is lost: the database grows until everything has the age of the longest choice. To go back, set the number in the package file.
+- Going back to the standard or to a shorter time shows what goes, with a backup of these rows and Undo.
+- With Home Assistant's nightly purge switched off (`auto_purge: false`) nothing is deleted here either: everything stays.
+- **With `purge_keep_days` in your own `configuration.yaml`** (or without the packages line) that number is yours to change. Choose the longer time and select **Apply** first; the panel then shows what to write: the longest time you chose, for example `purge_keep_days: 365` under `recorder:`, then restart. Your number until then stays the standard for everything else, and you can change it under **Rules > Recorder settings**. Until the restart nothing changes. Only make the number larger, do not delete the line: without it Home Assistant keeps 10 days. A number the panel did not ask for applies to everything. If you remove Storage Manager, set the line back to your own number.
+- An Undo of _back to the standard_ needs a restart the same day, before Home Assistant's purge at 04:12; the panel says so.
+- **Before you go back to 2.0** (not needed when your own `configuration.yaml` holds the number), set the retention under **Rules > Recorder settings** to your longest time and restart: 2.0 does not know longer times, would write the package file without the raised number, and Home Assistant would delete the older history the night after the next restart. Statistics you keep forever are safe: 2.0 finds the age limits not confirmed and cuts nothing until you confirm them there; from then on it cuts these as well. Small backups with the database count as full ones in 2.0: with **Thin out local copies** on they can take the day of a complete one here, so switch the thinning or the small backups off first.
+
+## Events by type
+
+Excluding an event type only stops new ones. Existing rows can be deleted right away, and a retention per event type (7, 3 or 1 day) deletes what is older when you set it (preview, safety steps, Undo) and then every night.
+
+## Before deleting from the database
+
+Before it deletes, Storage Manager checks that the recorder schema is the expected one, checks the free space, runs SQLite's full integrity check (a clean result is reused for three days; when the full check takes too long, SQLite's quicker `quick_check` runs instead; a check that cannot run or runs out of time stops the deletion too) and saves what goes. The space it asks for is the room for the deletion plus the targeted backup, or the size of your last backup with the database when a full one is needed; for a database on another machine only what is written here counts. If any step fails, nothing is deleted. The activity names the backup and what was deleted.
+
+## Preview and cleanup are bound
+
+The preview stores what it found and returns a plan id. The cleanup with that id deletes only what the plan lists and is still valid when it runs. Event deletion stops at the newest event when the cleanup starts. A plan is valid for 15 minutes and is used once; only a run the safety chain stopped can be repeated with it. The `cleanup` action has no preview; it selects when it runs, with the same safety chain.
+
+## Targeted backup and undo
+
+Storage Manager reads the rows it is about to delete (states with their attributes, long-term and short-term statistics with their metadata, events with their data) and writes them to a compressed file under `.storage/storage_manager/undo/`, then reads the file back to check it is complete. **Undo** runs on the recorder thread: entity ids, attributes, statistic metadata and event types are matched to what the database holds now, rows that exist already are skipped, so undoing twice adds nothing and what was recorded since stays. It also enables dead entities again, switches statistics back on and puts back retention tiers and rules you did not change since; one that would hand entities to a shorter rule set since (a tier of their own over a newer one-day rule for their integration, say) stays as it is, and the Undo dialog says so. An entity renamed in the meantime gets its rows and settings back under its new id. After a Home Assistant update that changed the schema, the columns are matched; only a file that lacks a column the current schema needs is refused. Files are kept 14 days and 1 GB at most; they are part of Home Assistant's own backups. Undo first waits for a purge of the recorder still running (up to five minutes, or it refuses and changes nothing) and checks the free space: about the room the rows take again in the file plus a margin (for a database server only the margin here). More than 5 million rows, or too little space: the full backup runs instead. When a restart cuts an Undo short, the settings it puts back are applied at the next start, before any run could delete the restored rows again; **Undo** once more brings back the rest.
+
+## A statistic to its successor
+
+Only a statistic whose sensor Home Assistant no longer knows, that has not been written for a day (a YAML sensor whose integration did not load is not taken for gone) and only once Home Assistant has started. The successor must be a sensor with a state class of the same kind (meter or average) and the same unit. When it has no statistic yet, the old one is renamed to it. When it has one, the old hours are put in front of the new ones, which needs the same unit, the same kind and no hour both have. A meter runs on without a drop: Home Assistant continues a sum from the newest 5-minute row, so the successor's sums are raised by the old total, or, without 5-minute rows of its own, one row carrying the old total and the current reading is added. The Energy dashboard is named in the preview when it still uses the old statistic. Both statistics are saved first; **Undo** puts the old hours back under the old name, removes the added row and takes the raise off the new sums, also those compiled since. Undo is refused once the successor's statistic was deleted or created anew, or a statistic of the old name exists again.
+
+## Statistics from a damaged database
+
+Storage Manager reads the damaged copy (`home-assistant_v2.db.corrupt.…`) in small pieces and skips only the pages that are broken; in tests with simulated damage a broken page cost only the rows on it. The copy is only read, never changed. The preview says how many hours come back for which statistics, what is lost and what stays in the copy. Then the hours go into the database, one statistic at a time on the recorder thread, only where today's statistic has the same unit and kind, and only before its first hour: no value of today is replaced. Hours beyond your limits for long-term statistics are left out. The sums of meters started at 0 again after the damage; today's sums are raised by the old total and what the meter counted in between, so the Energy dashboard shows no jump. When the reading does not fit (the meter was reset or replaced), nothing is made up for the time in between. **Undo** takes exactly these hours out again; when it is cut off (a full disk, a restart), press it once more and it carries on where it stopped.
+
+## The statistics check
+
+The statistics check uses Home Assistant's own validation (the same as **Settings > Tools > Statistics**; **Developer tools > Statistics** before 2026.8), lists the problems per statistic and links there to fix them. Hours without any statistics in the last 30 days are rare: after a restart Home Assistant compiles missed hours itself. A gap stays when it was off longer than the history reaches back, the compile failed or the clock jumped; nothing can fill it, but it explains a gap or a jump in an energy graph. Duplicate hours are counted only where the database lacks the unique index that prevents them.
+
+## Is the nightly purge stuck?
+
+Every night at 04:12 Home Assistant deletes what is older than its number of days. When that fails, the database grows although nothing records more. After every analysis Storage Manager looks at the oldest state or event. If it is more than three days older than it should be, still is two days later, and the old rows do not get fewer, a repair issue and **Database health** say so. They name the reason where it can be told: the database is damaged, the disk is almost full, or Home Assistant was off at 04:12 or stopped within two hours in the last three nights. Any other reason, usually an error of the recorder, is only in Home Assistant's log. The number of days is the one the recorder runs with, so what you keep longer on purpose is not reported; while you keep something for a year, a stuck purge shows only once rows are older than that year. With `auto_purge: false` nothing is checked.
+
+## Long-term statistics by age
+
+Home Assistant has no purge for long-term statistics. Storage Manager deletes rows of the hourly `statistics` table older than the limit, in chunks on the recorder thread, separately for the statistics the Energy dashboard reads and for all others. The first run goes through the preview, the safety chain and a targeted backup; after that the nightly run keeps the limit. A statistic with **Keep long-term statistics forever** in its detail sheet is left out of every limit; when you take that back, the nightly run waits until you apply the limits once more.
+
+## Making the database file smaller
+
+Purging frees space inside the database file; the file shrinks only after a repack. This is called a repack. It deletes no history: it only gives the free space inside the file back to the disk. An ordinary repack needs about twice the data that remains as free space, not twice the file. Storage Manager reads the file's free pages and picks what fits: small steps (almost no extra space), an ordinary repack, or one with the temporary copy in RAM. Small steps need a one-time ordinary repack first, which converts the file.
+
+## Emergency path
+
+Below 1 GB free the normal chain usually cannot run: it needs room for a backup. The emergency path then deletes the history of deleted entities and excluded event types in small steps (an entity, or a chunk of events, at a time), needing only 64 MB per step, without a backup or undo and only after you type the number to confirm (from two items on). It reads the free space before every entity and before the events, and stops when the next step would go below that; the events then go in chunks without a new reading. It is not offered for a database on another machine or disk: deleting there frees nothing here.
+
+## Usage detection
+
+Usage detection covers automations and scripts (switched-off ones listed separately), UI and YAML helpers, every card on every dashboard (UI and YAML mode) with its time span (a dashboard that cannot be read protects what a rule reaches), the Energy dashboard and literal mentions in YAML files.
+
+## Programs outside Home Assistant
+
+AppDaemon, Node-RED, NetDaemon, pyscript and `python_scripts` are read when their folder is in the configuration folder or in `/share`; Predbat and EMHASS by their settings files there. A file with a call that reads history marks the entities it names (in AppDaemon's `apps.yaml` those of the app that makes the call); in Node-RED it is the node, or its whole tab when the node gets the entity from a message. Such an entity is protected from every rule and recommendation; one that is only read for its current value counts as used. The settings of installed apps are asked from the Supervisor: an entity named there is protected too, because the app may read its history. Settings can hold passwords: only the ids of known entities are kept, in memory, and nothing of them is logged. An AppDaemon app that calls another one (`get_app`, `dependencies`) counts like the one it calls, and Node-RED tabs joined by link nodes or subflows count together. While the Supervisor does not answer after a start, or a file or folder of such a program refuses to be read, and for a day after its folder vanished (a share that is not mounted), the use counts as unknown and rules wait.
+
+## Renamed entities
+
+Renamed entities keep their rules: retention, exclusion, switched-off statistics, dismissed recommendations and lean copies move to the new id. A shorter retention the new id still had from a deleted entity goes, so that it does not delete the history of the renamed one; an exclusion there stays. The activity names both.
+
+## Schema guard
+
+Storage Manager's own queries need certain tables and columns of the recorder. At every start, and before the functions that use them, it checks that they are there. If a Home Assistant update renamed or removed one, the analysis, the cleanups in the database, the retention per event type and the limit for long-term statistics switch off with a repair issue and a note in the panel; backups, files, retention, the recorder settings and undo keep working. CI also runs the tests against the next Home Assistant with every change and every night.
