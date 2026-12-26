@@ -18,7 +18,7 @@
 <circle cx="261.8" cy="224.0" r="8" fill="#0969da"/>
 <circle cx="325.4" cy="224.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M325.4 217.0a7 7 0 0 0 0 14z" fill="#0969da"/>
 <circle cx="389.0" cy="224.0" r="8" fill="#0969da"/>
-<circle cx="452.6" cy="224.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M452.6 217.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="452.6" cy="224.0" r="8" fill="#0969da"/>
 <path d="M512.2 224.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M16 238H584" stroke="#d1d9e0"/>
 <text x="16" y="257.0" fill="#1f2328">Backup checks</text>
