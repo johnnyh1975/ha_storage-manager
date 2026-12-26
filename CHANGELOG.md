@@ -17,6 +17,8 @@
 - On the Backups page *Back up now* is only at the top. A failed attempt has *See the error* instead, which opens the log, and a place in use without a recent copy leads to the locations.
 
 ### Fixed
+- **An Undo that was cut off can be finished.** When bringing statistics back failed halfway (a full disk, a restart), the second attempt took the statistics the first had created for ones created anew, skipped their rows and still counted the change as undone. Now it carries on where the first stopped.
+- **Long-term statistics that took the name of a switched-off one stay.** After *Switch off* for the statistics of a sensor, the daily run deleted everything under its entity ID for good, without Undo: also the history of another sensor renamed to that ID later, or of an old statistic moved to it. It now clears once, after the restart, only the hours the sensor compiled since you switched it off.
 - An app in the list *Apps* opens its page in Home Assistant again; the address had changed.
 - One name for one thing: the overview calls them apps now, like the rest of the panel, instead of add-ons, in all eight languages.
 - On a phone, the file categories under *Files that can be cleaned* keep their width, with the buttons below; boxes to tick, fields and *More about it* are big enough for a finger. *Cancel* in the list of backup places no longer looks like the main action.

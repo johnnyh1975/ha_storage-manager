@@ -1632,6 +1632,29 @@ async def async_imported_statistics(hass: HomeAssistant, statistic_ids: list[str
     return await instance.async_add_executor_job(read)
 
 
+async def async_statistics_with_older_rows(
+    hass: HomeAssistant, before: dict[str, float]
+) -> set[str]:
+    """Those of the ids (id -> timestamp) that hold a row from before their timestamp."""
+    if not before:
+        return set()
+
+    def read(session: Session) -> set[str]:
+        found: set[str] = set()
+        for table in ("statistics", "statistics_short_term"):
+            query = text(
+                f"SELECT 1 FROM {table} s JOIN statistics_meta m ON m.id = s.metadata_id "  # noqa: S608 - fixed name
+                "WHERE m.statistic_id = :sid AND s.start_ts < :before LIMIT 1"
+            )
+            for sid, limit in before.items():
+                if session.execute(query, {"sid": sid, "before": limit}).first() is not None:
+                    found.add(sid)
+        return found
+
+    result: set[str] = await async_read(hass, read)
+    return result
+
+
 async def async_clear_statistics(hass: HomeAssistant, statistic_ids: list[str]) -> None:
     """Delete long-term statistics of the given ids."""
     if statistic_ids:

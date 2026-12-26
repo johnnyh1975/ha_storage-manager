@@ -115,23 +115,36 @@ class UnusedStatistics:
 
         Until Home Assistant restarts with the customize entry, the sensor keeps
         compiling hourly rows. Once its state has no state_class any more,
-        whatever is left is cleared.
+        what came since is cleared, once. A statistic with older rows is left
+        alone: they came from elsewhere (another sensor renamed to this id,
+        hours moved or restored), and nothing would bring them back.
         """
         if self._c.lock.locked():
             # a change runs (an Undo may be putting such rows back): next time
             return []
         async with self._c.lock:
-            ids = [
+            data = self._c.store.data
+            waiting = {e: t for e, t in data.stats_off_sweep.items() if e in data.stats_off}
+            due = [
                 entity_id
-                for entity_id in self._c.store.data.stats_off
+                for entity_id in sorted(waiting)
                 if (state := self._c.hass.states.get(entity_id)) is not None
                 and state.attributes.get("state_class") is None
             ]
             # imported under the id since: not what the sensor compiled
-            imported = await database.async_imported_statistics(self._c.hass, ids)
-            ids = [i for i in ids if i not in imported]
+            spare = await database.async_imported_statistics(self._c.hass, due)
+            spare |= await database.async_statistics_with_older_rows(
+                # the first hour compiled began before the switch
+                self._c.hass,
+                {e: waiting[e] - 3600 for e in due},
+            )
+            ids = [i for i in due if i not in spare]
             if ids:
                 await database.async_clear_statistics(self._c.hass, ids)
+            left = {e: t for e, t in waiting.items() if e not in due}
+            if left != data.stats_off_sweep:
+                data.stats_off_sweep = left
+                self._c.store.schedule_save()
             return ids
 
     async def async_statistics_on(self, entity_ids: list[str]) -> dict[str, Any]:

@@ -160,6 +160,7 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
     assert result["blocked"] is None
     assert sorted(clear.call_args.args[1]) == sorted(["sensor.kitchen_rssi", off.entity_id])
     assert coordinator.store.data.stats_off == ["sensor.kitchen_rssi"]
+    assert list(coordinator.store.data.stats_off_sweep) == ["sensor.kitchen_rssi"]
     package = yaml.safe_load((tmp_path / "packages" / "storage_manager.yaml").read_text())
     assert package["homeassistant"]["customize"] == {"sensor.kitchen_rssi": {"state_class": None}}
     assert "sensor.kitchen_rssi" not in coordinator.store.data.analysis["statistics"]
