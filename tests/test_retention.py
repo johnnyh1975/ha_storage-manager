@@ -6,8 +6,11 @@ import asyncio
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
-from homeassistant.core import HomeAssistant
+from homeassistant.components.recorder.db_schema import MAX_EVENT_DATA_BYTES
+from homeassistant.const import EVENT_CALL_SERVICE
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.json import json_bytes
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
@@ -417,3 +420,22 @@ async def test_saving_rules_without_deleting_does_not_wait_for_a_running_change(
         assert coordinator.retention.tier_of("sensor.b") == "3"
         with pytest.raises(HomeAssistantError, match="Another cleanup is running"):
             await coordinator.async_apply_recorder_changes(retention={"sensor.c": "3"})
+
+
+async def test_many_entities_fit_into_the_recorders_events(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The recorder refuses the data of an event over its limit with a warning: the
+    nightly run hands over many entities in several calls, each of them once (#49)."""
+    coordinator = (await _setup(hass)).runtime_data
+    ids = [f"sensor.{'long_name_' * 4}{i:04}" for i in range(1500)]
+    coordinator.store.data.retention = dict.fromkeys(ids, "3")
+    calls: list[Event] = []
+    hass.bus.async_listen(EVENT_CALL_SERVICE, callback(lambda event: calls.append(event)))
+    assert await coordinator.async_run_retention(include_drop=True, include_daily=True) == 1500
+    await async_wait_recording_done(hass)
+    purges = [e.data for e in calls if e.data["service"] == "purge_entities"]
+    assert len(purges) > 1
+    assert all(len(json_bytes(data)) <= MAX_EVENT_DATA_BYTES for data in purges)
+    assert [e for data in purges for e in data["service_data"]["entity_id"]] == sorted(ids)
+    assert "exceed maximum size" not in caplog.text

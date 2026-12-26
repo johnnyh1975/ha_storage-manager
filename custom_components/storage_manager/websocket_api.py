@@ -450,6 +450,10 @@ async def _attest(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_health()
 
 
+async def _keep_files(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_keep_files(msg["key"], msg["keep"])
+
+
 async def _hide_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_hide_check(msg["key"], msg["hidden"])
 
@@ -833,6 +837,15 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Optional("seen_at"): vol.Coerce(float),
         },
         _clean,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/keep_files",
+            vol.Required("key"): vol.In(list(files.KEEPABLE)),
+            vol.Required("keep"): bool,
+        },
+        _keep_files,
     )
     _register(hass, {"type": f"{DOMAIN}/check_integrity"}, _check_integrity)
     _register(hass, {"type": f"{DOMAIN}/emergency_plan"}, _emergency_plan)

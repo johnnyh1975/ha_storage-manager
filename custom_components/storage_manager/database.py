@@ -83,6 +83,27 @@ Q_STATS_CHUNK = (
     "WHERE id >= :lo AND id < :hi GROUP BY metadata_id"
 )
 
+# Statistics (long-term, by metadata_id) with hours the sensor cannot have
+# compiled itself, read from when each row was written (created_ts):
+# - Home Assistant writes one hour of a statistic at a time, also when it
+#   catches up after days off: each has a time of its own. An import writes
+#   all its hours with one and the same time (Home Assistant 2025.1 and newer).
+# - Older versions gave each imported row its own time. Then only the delay
+#   tells: catching up goes back as far as the history is kept, never further.
+# - Home Assistant always writes the time; a row without one is not from it.
+Q_IMPORTED = (
+    "SELECT DISTINCT metadata_id FROM ("
+    "SELECT metadata_id FROM statistics WHERE {where} "
+    "AND (created_ts IS NULL OR created_ts - start_ts > :late) "
+    "GROUP BY metadata_id, created_ts "
+    "HAVING COUNT(*) > 1 OR created_ts IS NULL OR MAX(created_ts - start_ts) > :too_late"
+    ") found"
+)
+# an hour is written about an hour after its start
+IMPORT_LATE = 2 * 3600
+# the history may have been kept longer once than it is now
+CATCH_UP_DAYS = 31
+
 Q_EVENTS_CHUNK = text(
     """
     SELECT event_type_id, COUNT(*),
@@ -195,7 +216,17 @@ SCHEMA_NEEDS: dict[str, tuple[str, ...]] = {
     ),
     "states_meta": ("metadata_id", "entity_id"),
     "state_attributes": ("attributes_id", "shared_attrs"),
-    "statistics": ("id", "metadata_id", "start_ts", "mean", "min", "max", "sum", "state"),
+    "statistics": (
+        "id",
+        "metadata_id",
+        "created_ts",
+        "start_ts",
+        "mean",
+        "min",
+        "max",
+        "sum",
+        "state",
+    ),
     "statistics_short_term": ("id", "metadata_id", "start_ts"),
     "statistics_meta": ("id", "statistic_id", "source", "unit_of_measurement", "has_sum", "name"),
     "events": ("event_id", "event_type_id", "data_id", "time_fired_ts"),
@@ -407,6 +438,14 @@ def _chunks(
             time.sleep(control.pause)
 
 
+def _import_delays(keep_days: int) -> dict[str, float]:
+    """The delays Q_IMPORTED compares with, in seconds."""
+    return {
+        "late": IMPORT_LATE,
+        "too_late": (max(keep_days, CATCH_UP_DAYS) + 1) * 86400,
+    }
+
+
 def _report(control: AnalysisControl, phase: str, share: float) -> None:
     if control.progress is not None:
         control.progress(phase, round(share, 3))
@@ -502,6 +541,14 @@ def _analyze(
 
         return run
 
+    import_rows: set[int] = set()
+    find_imports = text(Q_IMPORTED.format(where="id >= :lo AND id < :hi"))
+
+    def long_term_chunk(session: Session, low: int, high: int) -> None:
+        stats_chunk("statistics")(session, low, high)
+        params = {"lo": low, "hi": high, **_import_delays(keep_days)}
+        import_rows.update(int(m) for (m,) in session.execute(find_imports, params))
+
     event_rows: dict[int | None, int] = {}
 
     def events_chunk(session: Session, low: int, high: int) -> None:
@@ -514,7 +561,7 @@ def _analyze(
 
     _chunks(hass, control, "states", states_chunk)
     _chunks(hass, control, "state_attributes", attrs_chunk)
-    _chunks(hass, control, "statistics", stats_chunk("statistics"))
+    _chunks(hass, control, "statistics", long_term_chunk)
     _chunks(hass, control, "statistics_short_term", stats_chunk("statistics_short_term"))
     _chunks(hass, control, "events", events_chunk)
     if control.stop.is_set():
@@ -577,8 +624,8 @@ def _analyze(
         statistic_id, source, named = known
         item = statistics.setdefault(statistic_id, {"source": source, "rows": 0, "last": None})
         item["rows"] += cnt
-        if named:
-            # a sensor's statistic never has a name: this one was imported
+        if named or meta in import_rows:
+            # a sensor's statistic never has a name, nor hours written together
             item["imported"] = True
         if meta in stat_last:
             item["last"] = max(item["last"] or 0.0, stat_last[meta])
@@ -1098,29 +1145,50 @@ async def async_last_values(
     return await get_instance(hass).async_add_executor_job(_last_values, hass, sorted(entity_ids))
 
 
+# The recorder stores every action call as an event and refuses the data of one
+# over 32768 bytes with a warning (MAX_EVENT_DATA_BYTES in its db_schema); the
+# rest of the call takes about 100 bytes
+PURGE_CALL_BYTES = 30000
+
+
+def _purge_calls(entity_ids: list[str]) -> list[list[str]]:
+    """The entities in as many calls as it takes to stay below PURGE_CALL_BYTES."""
+    calls: list[list[str]] = [[]]
+    size = 0
+    for entity_id in entity_ids:
+        cost = len(entity_id.encode()) + 3  # its quotes and the comma
+        if calls[-1] and size + cost > PURGE_CALL_BYTES:
+            calls.append([])
+            size = 0
+        calls[-1].append(entity_id)
+        size += cost
+    return calls
+
+
 async def async_purge_entities(
     hass: HomeAssistant, entity_ids: list[str], keep_days: int, *, wait: bool = True
 ) -> int:
     """Purge recorded states of entities older than keep_days (0 = everything).
 
     The service only queues the purge, and a large purge queues itself again
-    in batches, so the call returns long before the rows are gone. With
-    ``wait`` this polls until no row older than the cut-off is left and
+    in batches, so the call returns long before the rows are gone. Many
+    entities go in several calls (see PURGE_CALL_BYTES). With ``wait`` this polls until no row older than the cut-off is left and
     returns how many were still there at the timeout (0 = done).
     """
     if not entity_ids:
         return 0
     before = time.time() - keep_days * 86400
-    await hass.services.async_call(
-        "recorder",
-        "purge_entities",
-        {"entity_id": sorted(entity_ids), "keep_days": keep_days},
-        blocking=True,
-    )
+    ids = sorted(entity_ids)
+    for part in _purge_calls(ids):
+        await hass.services.async_call(
+            "recorder",
+            "purge_entities",
+            {"entity_id": part, "keep_days": keep_days},
+            blocking=True,
+        )
     if not wait:
         return 0
     instance = get_instance(hass)
-    ids = sorted(entity_ids)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + PURGE_WAIT_TIMEOUT
     while True:
@@ -1500,25 +1568,41 @@ async def async_delete_old_statistics(
     return total
 
 
-async def async_named_statistics(hass: HomeAssistant, statistic_ids: list[str]) -> set[str]:
-    """Those of the ids whose statistic carries a name, read from the database now.
+async def async_imported_statistics(hass: HomeAssistant, statistic_ids: list[str]) -> set[str]:
+    """Those of the ids that hold imported hours, read from the database now.
 
-    Home Assistant writes none for a sensor's statistic; an import brings one.
+    Told by a name (Home Assistant writes none for a sensor's statistic) or by
+    when the hours were written (Q_IMPORTED).
     """
     if not statistic_ids:
         return set()
+    wanted = set(statistic_ids)
+    instance = get_instance(hass)
+    delays = _import_delays(instance.keep_days)
+    query = text(Q_IMPORTED.format(where="metadata_id IN :ids")).bindparams(
+        bindparam("ids", expanding=True)
+    )
 
     def read() -> set[str]:
+        found: set[str] = set()
+        ids: dict[int, str] = {}
         with session_scope(hass=hass, read_only=True) as session:
-            return {
-                str(sid)
-                for sid, name in session.execute(
-                    text("SELECT statistic_id, name FROM statistics_meta")
-                )
-                if name
-            }
+            for meta, sid, name in session.execute(
+                text("SELECT id, statistic_id, name FROM statistics_meta")
+            ):
+                if sid not in wanted:
+                    continue
+                if name:
+                    found.add(str(sid))
+                else:
+                    ids[int(meta)] = str(sid)
+            ordered = sorted(ids)
+            for i in range(0, len(ordered), 500):
+                params = {"ids": ordered[i : i + 500], **delays}
+                found.update(ids[int(m)] for (m,) in session.execute(query, params))
+        return found
 
-    return set(statistic_ids) & await get_instance(hass).async_add_executor_job(read)
+    return await instance.async_add_executor_job(read)
 
 
 async def async_clear_statistics(hass: HomeAssistant, statistic_ids: list[str]) -> None:

@@ -4792,6 +4792,48 @@ describe("2.1: full review", () => {
     }
   });
 
+  test("a cache can be kept, and let go again", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "cleanup");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const kept = new Set();
+        const show = () => {
+          const hogs = [
+            { key: "tts_cache", safety: "safe", size_bytes: 3e6, paths: ["tts"], path_count: 1, kept: kept.has("tts_cache") },
+            { key: "rotated_logs", safety: "review", size_bytes: 1e6, paths: ["home-assistant.log.1"], path_count: 1, kept: false },
+          ];
+          host._overview = { ...host._overview, data: { ...host._overview.data, files: { ...host._overview.data.files, hogs } } };
+        };
+        show();
+        host._loadOverview = async () => show();
+        const ws = host._ws.bind(host);
+        host._ws = async (type, msg) => {
+          if (type !== "keep_files") return ws(type, msg);
+          kept[msg.keep ? "add" : "delete"](msg.key);
+          return { kept: [...kept] };
+        };
+      });
+      const toggle = panel.locator("#sec-files .fold-toggle");
+      if ((await toggle.count()) && (await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      const row = panel.locator("#sec-files .list-row", { hasText: "Text-to-speech cache" });
+      const logs = panel.locator("#sec-files .list-row", { hasText: "Old log files" });
+      assert.equal(await logs.locator(".keep-hog").count(), 0, "never recommended: nothing to keep");
+      assert.equal(await row.locator(".keep-hog").getAttribute("aria-label"), "Keep: Text-to-speech cache");
+      await row.locator(".keep-hog").click();
+      await row.locator(".tag", { hasText: "kept" }).waitFor();
+      assert.equal(await row.locator("button.danger").count(), 0, "no way to delete it by mistake");
+      assert.match(await panel.locator(".toast").textContent(), /no longer recommended and not cleaned up/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await row.locator(".keep-hog", { hasText: "Stop keeping" }).click();
+      await row.locator("button.danger").waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("small backups say what goes at each location, and when they are readable", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {

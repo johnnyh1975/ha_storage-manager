@@ -237,7 +237,9 @@ def _generate(instance: Any, rows: int) -> dict[str, Any]:
             for metadata_id in stat_ids:
                 for h in range(hours):
                     value = float(h % 50)
-                    yield (now, metadata_id, first_hour + h * 3600, value, value, value + 1)
+                    start = first_hour + h * 3600
+                    # written when the hour was over, not all at once like an import
+                    yield (start + 3610, metadata_id, start, value, value, value + 1)
 
         w.insert(
             "statistics",

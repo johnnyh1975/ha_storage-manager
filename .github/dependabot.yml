@@ -21,6 +21,11 @@ updates:
     # pulled by then
     cooldown:
       default-days: 7
+    # init and analyze must have the same version, or the CodeQL checks fail
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action/*"
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:

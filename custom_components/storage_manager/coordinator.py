@@ -343,6 +343,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 FILES_MAX_AGE,
                 lambda: hass.async_add_executor_job(files.scan, hass.config.config_dir),
             )
+        if files_scan is not None:
+            files_scan = files.with_kept(files_scan, self.store.data.kept_files)
         backup_list = await self.cached(
             "backups", BACKUPS_MAX_AGE, lambda: backup_mod.async_list(hass)
         )
@@ -1027,6 +1029,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_clean(self, targets: list[str], **kwargs: Any) -> dict[str, Any]:
         """Run cleanup targets."""
         return await self.cleanup.async_clean(targets, **kwargs)
+
+    async def async_keep_files(self, key: str, keep: bool) -> dict[str, Any]:
+        """Keep a file category out of every cleanup, or let it go again."""
+        return await self.cleanup.async_keep_files(key, keep)
 
     async def async_undo_preview(self, undo_id: str) -> dict[str, Any]:
         """What Undo would bring back and set back."""
