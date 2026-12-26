@@ -1,0 +1,9 @@
+# The oldest supported Home Assistant (hacs.json), for the jobs "oldest" and
+# "engines" in .github/workflows/validate.yml. It stays as it is until the
+# minimum version changes: Dependabot leaves it alone.
+# pytest-homeassistant-custom-component 0.13.301 = Home Assistant 2025.12.4
+pytest-homeassistant-custom-component==0.13.301
+# as in requirements_test.txt
+habluetooth<10
+# the frontend Home Assistant 2025.12.4 comes with
+home-assistant-frontend==20251203.3

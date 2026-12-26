@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
 import time
+from typing import Any
 from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 import pytest
@@ -23,6 +26,13 @@ pytestmark = pytest.mark.usefixtures("prepared_hass")
 
 H = 3600
 AT = 1_000_000.0
+
+
+def _via(dev_reg: dr.DeviceRegistry, parent: dr.DeviceEntry) -> dict[str, Any]:
+    """The link to the parent device: by id, before Home Assistant 2026 by identifier."""
+    if "via_device_id" in inspect.signature(dev_reg.async_get_or_create).parameters:
+        return {"via_device_id": parent.id}
+    return {"via_device": next(iter(parent.identifiers))}
 
 
 def _watch(**watched: float | None) -> dict:
@@ -271,7 +281,7 @@ async def test_neighbours_by_device(hass: HomeAssistant) -> None:
         config_entry_id=hub.entry_id,
         identifiers={("z", "child")},
         name="Child",
-        via_device_id=plug.id,
+        **_via(dev_reg, plug),
     )
     other = dev_reg.async_get_or_create(
         config_entry_id=hub.entry_id, identifiers={("z", "other")}, name="Other"
@@ -333,7 +343,7 @@ async def test_hub_device_watches_only_itself(hass: HomeAssistant) -> None:
             config_entry_id=hub.entry_id,
             identifiers={("z", f"d{i}")},
             name=f"D{i}",
-            via_device_id=bridge.id,
+            **_via(dev_reg, bridge),
         )
         add(f"d{i}_battery", device.id, "80")
     coordinator.disable_entities([version])
@@ -363,7 +373,7 @@ async def test_devices_as_a_collection(hass: HomeAssistant) -> None:
         config_entry_id=hub.entry_id, identifiers={("z", "p")}, name="P"
     )
     child = dev_reg.async_get_or_create(
-        config_entry_id=hub.entry_id, identifiers={("z", "c")}, name="C", via_device_id=plug.id
+        config_entry_id=hub.entry_id, identifiers={("z", "c")}, name="C", **_via(dev_reg, plug)
     )
     reg = er.async_get(hass)
     dead = reg.async_get_or_create(

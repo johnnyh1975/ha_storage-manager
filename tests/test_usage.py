@@ -1140,3 +1140,27 @@ async def test_the_overview_says_when_the_use_cannot_be_read(hass: HomeAssistant
     coordinator.entity_list._usage = {"sensor.a": EntityUsage(unreadable=["Overview"])}
     await coordinator.async_refresh()
     assert coordinator.data["usage_unknown"] is True
+
+
+async def test_energy_statistics_in_every_form_the_preferences_had(hass: HomeAssistant) -> None:
+    """Deleting by age spares them: also the grid of 2025.12, with lists of meters.
+
+    Later versions store one pair of meters per grid connection.
+    """
+    nested = {
+        "type": "grid",
+        "flow_from": [{"stat_energy_from": "sensor.in_1"}, {"stat_energy_from": "sensor.in_2"}],
+        "flow_to": [{"stat_energy_to": "sensor.out", "stat_compensation": "sensor.paid"}],
+        "power": [{"stat_rate": "sensor.power"}],
+    }
+    flat = {"type": "grid", "stat_energy_from": "sensor.in_1", "stat_energy_to": "sensor.out"}
+    for source, expected in (
+        (nested, {"sensor.in_1", "sensor.in_2", "sensor.out", "sensor.paid", "sensor.power"}),
+        (flat, {"sensor.in_1", "sensor.out"}),
+    ):
+        manager = SimpleNamespace(data={"energy_sources": [source]})
+        with patch(
+            "homeassistant.components.energy.data.async_get_manager",
+            AsyncMock(return_value=manager),
+        ):
+            assert await usage.async_energy_statistics(hass) == expected

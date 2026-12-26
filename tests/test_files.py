@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 from pathlib import Path
 import time
@@ -223,7 +224,9 @@ def test_a_file_to_review_that_vanished_is_skipped(tmp_path: Path) -> None:
 
     (tmp_path / "home-assistant_v2.db.corrupt.2026").write_bytes(b"c" * 50)
     hog = files.HOGS_BY_KEY["corrupt_databases"]
-    with patch.object(Path, "lstat", side_effect=FileNotFoundError):
+    # with its error number, as the system raises it: Python 3.13 looks at it
+    gone = FileNotFoundError(errno.ENOENT, "gone")
+    with patch.object(Path, "lstat", side_effect=gone):
         assert files._delete_paths(str(tmp_path), hog, 10**12) == 0  # noqa: SLF001
 
 

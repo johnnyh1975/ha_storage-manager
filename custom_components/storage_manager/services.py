@@ -14,9 +14,9 @@ from homeassistant.core import (
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
-import probatio as vol
 
 from . import errors
+from .compat import vol
 from .const import ACTION_TIERS, DOMAIN
 from .coordinator import StorageCoordinator
 from .small_backups import FOLDERS, async_create_from_action

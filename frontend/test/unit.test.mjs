@@ -2,7 +2,7 @@
 //
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost } from "../src/util.js";
+import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost, pagePath } from "../src/util.js";
 import { loadLanguage, translator } from "../src/i18n.js";
 import { fr } from "../src/lang/fr.js";
 import { bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock, hourClock, uses12h } from "../src/format.js";
@@ -235,4 +235,15 @@ test("no language says statistics stay forever", async () => {
     const t = translator({ language: lang });
     for (const key of ["unused_disabled_hint", "unused_excluded_hint"]) assert.doesNotMatch(t(key), re, `${lang} ${key}`);
   }
+});
+
+test("the page of an app is where the running Home Assistant has it", () => {
+  const page = "/config/app/core_mariadb/config";
+  for (const version of ["2025.12.0", "2025.12.4", "2026.1.3"]) {
+    assert.equal(pagePath(page, version), "/hassio/addon/core_mariadb/config", version);
+  }
+  for (const version of ["2026.2.0", "2026.12.1", "2027.1.0b0", undefined]) {
+    assert.equal(pagePath(page, version), page, String(version));
+  }
+  assert.equal(pagePath("/config/backup/settings", "2025.12.0"), "/config/backup/settings");
 });

@@ -11,10 +11,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.util import slugify
 import yaml
+
+from .compat import BinarySensorDeviceClass
 
 # domains whose state is on/off: a binary sensor fits better than a sensor
 BINARY_DOMAINS = frozenset(

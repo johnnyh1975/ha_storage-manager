@@ -72,7 +72,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Changes data | yes | yes: its nightly purge, a monthly repack, the actions `recorder.purge` and `recorder.purge_entities` (settings in YAML) | yes | yes | yes | yes | yes | writes YAML | no | no |
 | Installation types | all (disk breakdown, add-ons and Docker need the Supervisor) | all | no restriction found | Home Assistant OS and Supervised, 64-bit | no restriction found | no restriction found | no restriction found (disk breakdown needs the Supervisor) | Home Assistant OS and Supervised | card: Supervisor | no restriction found |
 | Databases | SQLite, MariaDB, MySQL, PostgreSQL, each tested in CI | all the recorder supports | SQLite, MariaDB/MySQL, PostgreSQL (since 1.1.0; its README names no CI database matrix) | SQLite | SQLite, MariaDB, MySQL, PostgreSQL (CI: SQLite) | size on all three (no database CI matrix) | SQLite, MariaDB/MySQL, PostgreSQL (no database CI matrix) | – | – | – |
-| Home Assistant from | 2026.10 | – | 2026.11 | 2026.10 | 2024.1 | 2026.8 | 2026.10 | not stated | 2025.2 | 2025.1 |
+| Home Assistant from | 2025.12 (2.1); 2026.10 (2.0) | – | 2026.11 | 2026.10 | 2024.1 | 2026.8 | 2026.10 | not stated | 2025.2 | 2025.1 |
 | Languages | 8 | all of Home Assistant's | English | German, English | English | 10 | 6 | English, Dutch, Polish | Polish, English | English, French |
 
 </details>

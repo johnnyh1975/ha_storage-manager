@@ -197,7 +197,7 @@ def engine(hass: HomeAssistant) -> dict[str, str | None]:
     if dialect == "mysql":
         try:
             name = "MariaDB" if int(str(getattr(version, "major", None))) >= 10 else "MySQL"
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             # no version, or one that is not a number: either of the two
             name = "MariaDB/MySQL"
     return {"name": name, "version": str(version) if version is not None else None}
@@ -1175,6 +1175,22 @@ def _purge_calls(entity_ids: list[str]) -> list[list[str]]:
     return calls
 
 
+def _purge_targets(entity_ids: list[str]) -> dict[str, list[str]]:
+    """Name the entities so that every Home Assistant purges these and no others.
+
+    Before 2026.9 the action replaces a ``group.*`` in ``entity_id`` by the
+    members of the group: their history went instead of its own. A group
+    without members, or one that no longer exists, left no entity at all, and
+    a purge without any entity purges all of them. A pattern is never replaced,
+    and an entity ID has no character with a meaning in one.
+    """
+    targets = {
+        "entity_id": [e for e in entity_ids if not e.startswith("group.")],
+        "entity_globs": [e for e in entity_ids if e.startswith("group.")],
+    }
+    return {key: ids for key, ids in targets.items() if ids}
+
+
 async def async_purge_entities(
     hass: HomeAssistant, entity_ids: list[str], keep_days: int, *, wait: bool = True
 ) -> int:
@@ -1182,8 +1198,9 @@ async def async_purge_entities(
 
     The service only queues the purge, and a large purge queues itself again
     in batches, so the call returns long before the rows are gone. Many
-    entities go in several calls (see PURGE_CALL_BYTES). With ``wait`` this polls until no row older than the cut-off is left and
-    returns how many were still there at the timeout (0 = done).
+    entities go in several calls (see PURGE_CALL_BYTES). With ``wait`` this
+    polls until no row older than the cut-off is left and returns how many
+    were still there at the timeout (0 = done).
     """
     if not entity_ids:
         return 0
@@ -1193,7 +1210,7 @@ async def async_purge_entities(
         await hass.services.async_call(
             "recorder",
             "purge_entities",
-            {"entity_id": part, "keep_days": keep_days},
+            {**_purge_targets(part), "keep_days": keep_days},
             blocking=True,
         )
     if not wait:

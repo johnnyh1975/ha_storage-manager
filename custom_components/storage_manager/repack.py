@@ -94,7 +94,7 @@ def mem_available(meminfo: Path = Path("/proc/meminfo")) -> int | None:
         for line in meminfo.read_text(encoding="ascii").splitlines():
             if line.startswith("MemAvailable:"):
                 return int(line.split()[1]) * 1024
-    except OSError, ValueError, IndexError:
+    except (OSError, ValueError, IndexError):
         return None
     return None
 

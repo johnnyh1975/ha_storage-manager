@@ -416,7 +416,11 @@ def test_core_entity_options_detection() -> None:
     """2026.10 can only read the option; a writer would switch Storage Manager over."""
     from custom_components.storage_manager import recorder_config
 
-    assert recorder_config.core_entity_options() == "read_only"
+    # Home Assistant's own module where there is one (not yet in 2025.12)
+    if recorder_config.core_entity_options() is not None:
+        assert recorder_config.core_entity_options() == "read_only"
+    readable = SimpleNamespace(async_setup=None, ws_get_entity_options=None)
+    assert recorder_config.core_entity_options(readable) == "read_only"
     writable = SimpleNamespace(async_setup=None, ws_update_entity_options=None)
     assert recorder_config.core_entity_options(writable) == "writable"
     with patch.object(recorder_config, "_entity_options_module", return_value=None):

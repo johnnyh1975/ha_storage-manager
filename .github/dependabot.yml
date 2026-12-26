@@ -2,6 +2,9 @@ version: 2
 updates:
   - package-ecosystem: "pip"
     directory: "/"
+    # pins the oldest supported Home Assistant on purpose
+    exclude-paths:
+      - "requirements_oldest.txt"
     schedule:
       interval: "weekly"
     # a new version waits a week: a broken or hijacked release is usually

@@ -188,7 +188,7 @@ def package_readable(info: PackagesInfo) -> bool:
         return True
     try:
         yaml.safe_load(info.file.read_text(encoding="utf-8"))
-    except OSError, yaml.YAMLError:
+    except (OSError, yaml.YAMLError):
         return False
     return True
 
@@ -204,7 +204,7 @@ def read_package(info: PackagesInfo) -> dict[str, Any]:
         return {}
     try:
         data = yaml.safe_load(info.file.read_text(encoding="utf-8")) or {}
-    except OSError, yaml.YAMLError:
+    except (OSError, yaml.YAMLError):
         return {}
     if isinstance(data, dict) and PACKAGE_NAME in data:
         data = data[PACKAGE_NAME] or {}
