@@ -1,7 +1,7 @@
 # Storage Manager for Home Assistant
 
 [![Marketplace](https://img.shields.io/badge/Marketplace-custom%20repository-orange.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=johnnyh1975&repository=ha_storage-manager&category=integration)
-[![Version](https://img.shields.io/badge/version-2.1.0b1-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
+[![Version](https://img.shields.io/badge/version-2.1.0b2-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.12%2B-blue.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/johnnyh1975/ha_storage-manager/blob/main/LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/johnnyh1975/ha_storage-manager/total?label=downloads)](https://github.com/johnnyh1975/ha_storage-manager/releases)
@@ -565,7 +565,7 @@ A large database is covered by [load tests](https://github.com/johnnyh1975/ha_st
 | MariaDB, MySQL and PostgreSQL tested, emergency path, schema guard, load tests | ✅ Shipped (1.5–1.8) |
 | Apps one by one, include assistant, six more languages, problem sensor | ✅ Shipped (1.6–1.9) |
 | Five pages by question; database map; retention per device, integration and event type; automatic backup thinning; backup timeline; statistics check per statistic; statistics to a successor; write heatmap; Home Assistant's own database report | ✅ Shipped (2.0) |
-| Single entities kept longer than the standard, a statistic kept forever; the backup plan with small backups in between, a number per location and backups of other tools; the database size in a year; statistics back from a damaged database | 🧪 In beta (2.1) |
+| Single entities kept longer than the standard, a statistic kept forever; the backup plan with small backups in between, a number per location and backups of other tools; the database size in a year; statistics back from a damaged database; use by programs outside Home Assistant; caches you want to keep | 🧪 In beta (2.1) |
 | Home Assistant's native per-entity recording option instead of the package file | ⏳ Once Home Assistant can write it ([architecture#1276](https://github.com/home-assistant/architecture/discussions/1276)) |
 | Database migration SQLite → MariaDB/PostgreSQL | ❌ Not planned |
 

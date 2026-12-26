@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0b2 – 2026-12-26 (public beta)
 
 ### New
 - **Bring statistics back from a damaged database.** After damage Home Assistant starts an empty database, and the graphs and the Energy dashboard begin anew. Under *Cleanup*, beside *Corrupt database copies*, and under *Database → Database health*, *Bring statistics back* reads the hourly values from the damaged copy, also when parts of it are broken, and shows what it found before anything is written. The hours go in front of today's, no value of today is replaced, and meters run on without a jump. With *Undo* for up to 14 days. Limits: only hourly long-term statistics, only for sensors that have a statistic with the same unit and kind today, not the history of single changes. Over the WebSocket: `storage_manager/rescue_copies`, `rescue_preview` and `rescue_statistics`; the overview has `rescue`, the copy being read or already read.
