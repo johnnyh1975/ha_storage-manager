@@ -31,7 +31,7 @@ SHORT = {
     "Days to keep taken from the longest graph": "Days from the longest graph",
     "Check all rules for ones without effect or in each other's way": "Checks the rules themselves",
     "Retention rules by name pattern": "Retention by name pattern",
-    "Statistics back from a backup or another database": "Statistics from a backup",
+    "Statistics back from a damaged database, a backup or another database": "Statistics from an old file",
     "Rename an entity with its references": "Rename with references",
     "Retention per device or integration": "Retention per device",
     "Retention by kind of sensor, new sensors automatically": "Retention by kind of sensor",

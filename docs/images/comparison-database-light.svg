@@ -249,8 +249,8 @@
 <circle cx="479.9" cy="1038.0" r="8" fill="#0969da"/>
 <circle cx="525.3" cy="1038.0" r="8" fill="#0969da"/>
 <path d="M16 1052H584" stroke="#d1d9e0"/>
-<text x="16" y="1071.0" fill="#1f2328">Statistics from a backup</text>
-<path d="M248.7 1066.0h8" stroke="#59636e" stroke-width="2"/>
+<text x="16" y="1071.0" fill="#1f2328">Statistics from an old file</text>
+<circle cx="252.7" cy="1066.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M252.7 1059.0a7 7 0 0 0 0 14z" fill="#0969da"/><text x="263.7" y="1063.0" font-size="11" fill="#1f2328">2.1</text>
 <path d="M294.1 1066.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M339.6 1066.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M385.0 1066.0h8" stroke="#59636e" stroke-width="2"/>

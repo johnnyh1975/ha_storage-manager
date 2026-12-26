@@ -142,7 +142,7 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 | Dead entities (disable, delete history, check afterwards) | ✓ | – | ✓ | – | – | ✓ with a 14-day quarantine | ◐ deletes the history of entities that are gone and used nowhere |
 | Statistic to its successor after a device swap | ✓ | – | – | – | – | ✓ (merging meters marked experimental) | – |
 | Repair meter outliers | – | ◐ adjust a sum, or delete the bad time range, in *Settings → Tools → Statistics* | – | – | – | ✓ | ✓ also gaps, with undo |
-| Statistics back from a backup or another database | – | – | – | – | – | – | ✓ hourly statistics, from an unencrypted backup, a damaged or another database |
+| Statistics back from a damaged database, a backup or another database | ◐ (2.1) hourly statistics from a damaged database Home Assistant put aside, with a preview and undo; not from a backup or another database | – | – | – | – | – | ✓ hourly statistics, from an unencrypted backup, a damaged or another database |
 | Rename an entity with its references | ◐ its own rules follow the new name | ◐ history and statistics move along | – | ◐ finds its rules that still use the old name | – | ✓ in automations, scripts, scenes and dashboards, with undo | – |
 | Make devices send less often | – | – | – | – | – | – | ✓ Zigbee2MQTT devices with nothing but sensors, by profile, with undo |
 | Attributes no history uses any more (a purge leaves them) | ✓ | – | – | ◐ those its own attribute rules set free | – | – | – |
