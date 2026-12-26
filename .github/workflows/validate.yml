@@ -177,7 +177,7 @@ jobs:
         run: python -m pytest tests/ -q -n auto -p no:randomly --dburl="$DBURL" --drop-existing-db
 
   beta:
-    # an early warning: the next Home Assistant (beta or dev) may change the
+    # an early warning: the next Home Assistant (its beta) may change the
     # recorder schema; this job may fail without blocking a release
     name: Test Suite (next Home Assistant)
     runs-on: ubuntu-latest
@@ -193,13 +193,13 @@ jobs:
           python-version: "3.14"
       - name: Install uv
         run: python -m pip install "uv==0.12.18"
-      - name: Install the newest test package, pre-releases included
-        run: |
-          grep -v '^pytest-homeassistant-custom-component' requirements_test.txt > /tmp/req.txt
-          uv pip install --system --prerelease=allow -r /tmp/req.txt pytest-homeassistant-custom-component
-          python -c "import homeassistant.const as c; print('Home Assistant', c.__version__)"
+      - name: Install the newest Home Assistant, betas included
+        # the "b0" lets uv choose betas, of Home Assistant only
+        run: bash scripts/install_home_assistant.sh "homeassistant>=2026.1.0b0"
       - name: Run full test suite
-        run: python -m pytest tests/ -q -n auto -p no:randomly
+        env:
+          PYTHONPATH: scripts
+        run: python -m pytest tests/ -q -n auto -p no:randomly -p newer_home_assistant
 
   versions:
     # nightly and on demand: Home Assistant versions between the oldest one
@@ -278,14 +278,7 @@ jobs:
       - name: Install uv
         run: python -m pip install "uv==0.12.18"
       - name: Install the current Home Assistant and the newest test package
-        run: |
-          uv pip install --system homeassistant
-          VERSION=$(python -c "import homeassistant.const as c; print(c.__version__)")
-          CONSTRAINTS=$(python -c "import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name('package_constraints.txt'))")
-          { cat "$CONSTRAINTS"; echo "homeassistant==$VERSION"; } > "$RUNNER_TEMP/overrides.txt"
-          uv pip install --system --override "$RUNNER_TEMP/overrides.txt" \
-            home-assistant-frontend pytest-homeassistant-custom-component
-          echo "Home Assistant $VERSION"
+        run: bash scripts/install_home_assistant.sh homeassistant
       - name: Run full test suite
         env:
           PYTHONPATH: scripts

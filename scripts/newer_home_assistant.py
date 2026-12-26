@@ -1,8 +1,9 @@
 """Pytest plugin: run the test package on a Home Assistant newer than its own.
 
 pytest-homeassistant-custom-component pins one Home Assistant and can lag
-months behind. The nightly job "versions" puts the current release over it and
-loads this module first (``-p newer_home_assistant``, scripts/ on PYTHONPATH).
+months behind. The jobs "current" and "beta" in validate.yml put a newer release
+over it (scripts/install_home_assistant.sh) and load this module first
+(``-p newer_home_assistant``, scripts/ on PYTHONPATH).
 Remove what a newer test package no longer needs.
 """
 
