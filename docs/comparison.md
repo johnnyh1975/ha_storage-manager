@@ -84,14 +84,14 @@ Several tools help with a full disk or a large recorder database in Home Assista
   <img src="images/comparison-database-light.svg" alt="Chart of the four tables below: which tool has which database function, fully, partly or not found" width="600">
 </picture>
 
-The chart shows the marks of the tables below. How many marks a tool has says little: the rows are the ones Storage Manager cares about, and some tools do other things on purpose. The limits are in the tables, and so is what Storage Manager has only since 2.1, which is still a beta.
+The chart shows the marks of the tables below. Do not count the marks to find a winner: the maintainer of Storage Manager chose the rows and judged what is a yes and what is partly, and some tools do other things on purpose. Rows where others are ahead are included on purpose; tell us if one is missing. **2.1** marks what Storage Manager has only in the 2.1 beta. The limits are in the tables.
 
 ✓ yes · ◐ partly · – not found
 
 ### Seeing what fills it
 
 <details>
-<summary>Eight functions in detail</summary>
+<summary>Ten functions in detail</summary>
 
 | | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper | Database Doctor |
 |---|---|---|---|---|---|---|---|
@@ -102,34 +102,39 @@ The chart shows the marks of the tables below. How many marks a tool has says li
 | Forecast | ◐ disk full (range); per rule, the history its entities hold in the long run, before and after; the size in a year, with and without the recommendations (2.1) | – | ◐ what-if for the global retention | ✓ database size per table and rule over years, with and without rules | – | ◐ growth per week | ✓ size with and without the cleanup, disk full |
 | Statistics check (unit, state class, missing and duplicate hours) | ✓ | ◐ *Settings → Tools → Statistics* (unit, state class, a sensor that is gone or no longer recorded; no missing or duplicate hours) | – | – | – | ✓ also gaps in the states | ◐ Home Assistant's own warnings, corrected in place; spikes and gaps in the Energy dashboard's statistics |
 | Sudden heavy writers | ✓ health check and repair issue | – | – | ◐ rule type "heavy writers" | – | ✓ "storms" | – |
-| A nightly purge that does not get through | ✓ health check and repair issue, with the reason where it can be told (2.1) | – only an error in the log | – | – | – | – | ✓ health check, with a button that starts the purge again |
+| A nightly purge that does not get through | ✓ (2.1) health check and repair issue, with the reason where it can be told | – only an error in the log | – | – | – | – | ✓ health check, with a button that starts the purge again |
+| Regular report | – | – | – | ✓ weekly status with a traffic light, as a ready mail for your automation | – | ◐ weekly comparison saved as a file by hand | ✓ short note every Monday, once switched on |
+| Lists as a CSV file | – | – | – | ✓ dry run and selection | – | ✓ findings and inventory | – |
 
 </details>
 
 ### Deciding
 
 <details>
-<summary>Four functions in detail</summary>
+<summary>Six functions in detail</summary>
 
 | | Storage Manager | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper | Database Doctor |
 |---|---|---|---|---|---|---|
 | Recommendations with a reason and the saving | ✓ | ✓ remove, disable, review, keep | ✓ by kind, integration and pattern | – | ◐ exclusion suggestions as YAML | ✓ one cleanup, and days to keep from the longest graph |
 | Usage protection (dashboards, automations, helpers, Energy dashboard) | ✓ | ✓ | ◐ for its recommendations and the rule type "unused", also areas, floors, labels, blueprints; other rules warn about history helpers and do not look at how many days a card shows | – | ✓ | ✓ tells apart whether the history or only the current value is used; a *Never touch* mark per entity |
-| Programs outside Home Assistant that use an entity | ✓ AppDaemon, Node-RED, NetDaemon, pyscript and the settings of apps, where their files can be read; names the others (2.1) | – (says so in the panel) | ◐ pyscript and `python_scripts` | – | – (says so in the panel) | ✓ AppDaemon, Node-RED, NetDaemon, pyscript and the settings of apps, where they can be read; also names Grafana and access tokens in use |
+| Programs outside Home Assistant that use an entity | ✓ (2.1) AppDaemon, Node-RED, NetDaemon, pyscript and the settings of apps, where their files can be read; names the others | – (says so in the panel) | ◐ pyscript and `python_scripts` | – | – (says so in the panel) | ✓ AppDaemon, Node-RED, NetDaemon, pyscript and the settings of apps, where they can be read; also names Grafana and access tokens in use |
 | Explain why a retention applies to one entity | ✓ with the rules it overrides | – | ✓ with the rules it overrides | – | – | – |
+| Days to keep taken from the longest graph | ◐ blocks a retention shorter than a history card shows, but does not suggest the days | – | – | – | – | ✓ the longest graph plus two days, with the saving |
+| Check all rules for ones without effect or in each other's way | – (only per entity) | – | ✓ also duplicate and dead patterns, with suggestions | – | – | – |
 
 </details>
 
 ### Acting
 
 <details>
-<summary>Thirteen functions in detail</summary>
+<summary>Seventeen functions in detail</summary>
 
 | | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper | Database Doctor |
 |---|---|---|---|---|---|---|---|
 | Retention per entity | ✓ 7, 3, 1 day, last hour; longer than the standard: 30, 90 days, 1, 2 years (2.1) | ◐ `recorder.purge_entities` from your own automation | ✓ 1, 3, 5, 7 days | ✓ any period | – (by design) | ◐ shorten once, as a plan | ✓ after a cleanup or a recommendation, every night |
 | Retention per device or integration | ✓ also for entities added later | ◐ `recorder.purge_entities` by domain or pattern, from your own automation | – | ✓ also by pattern, kind of sensor, heavy writers, orphaned | – | – | – |
 | Retention by kind of sensor, new sensors automatically | ✓ | – | – | ✓ | – | – | ◐ per group (energy, lights, signals, sensors, other), entities in use left out |
+| Retention rules by name pattern | – | ◐ `recorder.purge_entities` with patterns, from your own automation | – | ✓ | – | – | – |
 | Attributes kept shorter than the states | ◐ a lean copy without the costly attributes | – | – | ✓ | – | – | – |
 | Events: delete by type, retention per type | ✓ both | ◐ exclude types in YAML | – | ✓ retention per type, with wildcards | ◐ exclude types | – | – |
 | Long-term statistics by age | ✓ one age, the Energy dashboard separate, single ones kept forever (2.1) | ◐ delete a time range of one statistic by hand, with a preview (2026.11) | ✓ the same, in 6-month steps, applied once a month | ✓ per rule | – | ◐ trim one statistic as a plan | – |
@@ -137,6 +142,9 @@ The chart shows the marks of the tables below. How many marks a tool has says li
 | Dead entities (disable, delete history, check afterwards) | ✓ | – | ✓ | – | – | ✓ with a 14-day quarantine | ◐ deletes the history of entities that are gone and used nowhere |
 | Statistic to its successor after a device swap | ✓ | – | – | – | – | ✓ (merging meters marked experimental) | – |
 | Repair meter outliers | – | ◐ adjust a sum, or delete the bad time range, in *Settings → Tools → Statistics* | – | – | – | ✓ | ✓ also gaps, with undo |
+| Statistics back from a backup or another database | – | – | – | – | – | – | ✓ hourly statistics, from an unencrypted backup, a damaged or another database |
+| Rename an entity with its references | ◐ its own rules follow the new name | ◐ history and statistics move along | – | ◐ finds its rules that still use the old name | – | ✓ in automations, scripts, scenes and dashboards, with undo | – |
+| Make devices send less often | – | – | – | – | – | – | ✓ Zigbee2MQTT devices with nothing but sensors, by profile, with undo |
 | Attributes no history uses any more (a purge leaves them) | ✓ | – | – | ◐ those its own attribute rules set free | – | – | – |
 | Make the database file smaller (repack) | ✓ on demand, also in small steps with little space | ✓ monthly, and with `recorder.purge` | ✓ after every nightly run | ◐ a sensor for the potential, repack by your own automation | ✓ optional after a purge | – | ✓ after a cleanup on SQLite, on demand on the others |
 | Keeps Home Assistant's nightly purge on | ✓ | ✓ | ✓ | – asks to switch it off and to keep everything 10 years | ✓ | ✓ | ✓ |

@@ -28,6 +28,11 @@ SHORT = {
     "Usage protection (dashboards, automations, helpers, Energy dashboard)": "Protects what is in use",
     "Programs outside Home Assistant that use an entity": "Use by outside programs",
     "Explain why a retention applies to one entity": "Explains which rule applies",
+    "Days to keep taken from the longest graph": "Days from the longest graph",
+    "Check all rules for ones without effect or in each other's way": "Checks the rules themselves",
+    "Retention rules by name pattern": "Retention by name pattern",
+    "Statistics back from a backup or another database": "Statistics from a backup",
+    "Rename an entity with its references": "Rename with references",
     "Retention per device or integration": "Retention per device",
     "Retention by kind of sensor, new sensors automatically": "Retention by kind of sensor",
     "Attributes kept shorter than the states": "Attributes kept shorter",
@@ -62,6 +67,9 @@ THEMES = {
     },
 }
 
+# A cell that starts with this version in brackets, "✓ (2.1) ...", is not in a release yet.
+BETA = "2.1"
+
 WIDTH = 600
 LABEL = 230
 ROW = 28
@@ -71,7 +79,7 @@ SECTION = 38
 
 
 def read_table(text: str, heading: str) -> tuple[list[str], list[tuple[str, list[str]]]]:
-    """The tools and, per row, the first character of each cell of the table below a heading."""
+    """The tools and, per row, the mark each cell of the table below a heading starts with."""
     lines = iter(text.split(f"# {heading}\n", 1)[1].splitlines())
     table: list[list[str]] = []
     for line in lines:
@@ -81,8 +89,8 @@ def read_table(text: str, heading: str) -> tuple[list[str], list[tuple[str, list
             break
     rows = []
     for name, *cells in table[2:]:
-        marks = [cell[:1] for cell in cells]
-        if unknown := set(marks) - set("✓◐–"):
+        marks = [cell[:1] + (BETA if cell[1:].startswith(f" ({BETA})") else "") for cell in cells]
+        if unknown := {mark[:1] for mark in marks} - set("✓◐–"):
             raise SystemExit(f"{heading}, {name}: unknown mark {unknown}")
         rows.append((name, marks))
     return table[0][1:], rows
@@ -90,6 +98,9 @@ def read_table(text: str, heading: str) -> tuple[list[str], list[tuple[str, list
 
 def draw_mark(mark: str, x: float, y: float, color: dict[str, str]) -> str:
     """Yes is a full circle, partly a half one, not found a short line."""
+    if mark.endswith(BETA):
+        label = f'<text x="{x + 11}" y="{y - 3}" font-size="11" fill="{color["ink"]}">{BETA}</text>'
+        return draw_mark(mark[:1], x, y, color) + label
     if mark == "✓":
         return f'<circle cx="{x}" cy="{y}" r="8" fill="{color["mark"]}"/>'
     if mark == "◐":
@@ -140,6 +151,13 @@ def draw(text: str, headings: tuple[str, ...], title: str, color: dict[str, str]
     if any(len(names) < len(tools) for names, _ in tables.values()):
         body.append(
             f'<text x="{x + 8}" y="{y + 5}" fill="{color["muted"]}">empty: not compared</text>'
+        )
+    if any(
+        mark.endswith(BETA) for _, rows in tables.values() for _, marks in rows for mark in marks
+    ):
+        y += 24
+        body.append(
+            f'<text x="16" y="{y + 5}" fill="{color["muted"]}">{BETA} beside a mark: only in the beta so far</text>'
         )
     height = y + 24
     return (
