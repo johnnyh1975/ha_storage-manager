@@ -34,7 +34,10 @@ Going back needs Home Assistant 2026.10 or newer. When you keep entities longer,
 
 ### Nightly thinning of backups
 
-The backup rotation in the options now also thins out local copies every night (at 04:37), not only in a cleanup. It counts every local backup, also the ones you made by hand, and deletes those outside the daily, weekly and monthly schedule (with **Only delete if stored elsewhere** on, only those also kept off this device). If the rotation was already on in 1.x, the nightly thinning waits: a repair issue says how many copies it would delete and asks for your yes (switching the rotation off and on again counts too; until then it thins out only in a cleanup, as in 1.x). Look at the timeline on **Backups** first. New installations have the rotation off until you switch it on.
+The backup rotation in the options now also thins out local copies every night (at 04:37), not only in a cleanup. It counts every local backup, also the ones you made by hand, and deletes those outside the daily, weekly, and monthly schedule. With **Only delete if stored elsewhere** on, it deletes only those also kept off this device.
+
+- **If the rotation was already on in 1.x**, the nightly thinning waits: a repair issue says how many copies it would delete and asks for your yes. Switching the rotation off and on again counts too. Until then it thins out only in a cleanup, as in 1.x. Look at the timeline on **Backups** first.
+- **New installations** have the rotation off until you switch it on.
 
 ### Automations that use actions or buttons
 
@@ -44,4 +47,8 @@ The backup rotation in the options now also thins out local copies every night (
 
 ### Going back to 1.9.1
 
-Going back is possible in HACS, but 1.9.1 does not know the rules per device, integration and event type, the "Don't record" rules or the renames: once 1.9.1 has saved its settings they are gone, and entities that only a "Don't record" rule kept out are recorded again after the next restart. Nothing is deleted by going back. Coming forward again after the options were saved in 1.9.1, the nightly thinning of backups waits for your yes once more.
+Going back is possible in HACS, and nothing is deleted by it. But 1.9.1 does not know the rules per device, integration, and event type, the **Don't record** rules, or the renames:
+
+- Once 1.9.1 has saved its settings, they are gone.
+- Entities that only a **Don't record** rule kept out are recorded again after the next restart.
+- Coming forward again after the options were saved in 1.9.1, the nightly thinning of backups waits for your yes once more.

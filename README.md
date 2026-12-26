@@ -203,27 +203,45 @@ To change the options, go to **Settings > Devices & services > Storage Manager >
 
 - **Warn below free space** (default: 15 %): A repair issue below this value.
 - **Warn when full within** (default: 14 days): A repair issue from the growth trend.
-- **Thin out local copies** (default: off): Thins out local backup copies every night with the nightly maintenance (needs that option on; listed in the activity; held while the database is damaged, and a backup made before a change of the last 14 days stays) and includes the rotation in the safe cleanup.
+- **Thin out local copies** (default: off): Thins out local backup copies every night and includes them in the safe cleanup.
+  - It needs the nightly maintenance on, and is listed in the activity.
+  - It waits while the database is damaged, and a backup made before a change of the last 14 days stays.
 - **Keep daily / weekly / monthly** (default: 7 / 4 / 6): Rotation schedule for local copies.
 - **Only delete if stored elsewhere** (default: on): Never deletes the only copy of a backup.
-- **Back up before deleting from the database** (default: on): Creates and verifies a backup with the database first when the targeted backup is off or not possible; one made in the last 10 minutes is reused. Off: such a deletion stops (a cleanup asks whether to go on without a copy); with the targeted backup off as well, nothing is saved before deleting.
-- **Nightly maintenance at 04:37** (default: on): Applies the retention (per entity, device, integration and event type), the limits for long-term statistics and the backup thinning every night and fires `storage_manager_nightly_run`. Switch it off to start `storage_manager.run_nightly` from your own automation instead. With neither, retention tiers, rules and statistics limits act only once, when you set them, and the backups are thinned out only by a cleanup; _last hour only_ still runs hourly.
-- **Targeted backup with undo instead of a full backup** (default: on): For deleted history, statistics, dead entities, events, long-term statistics by age (the first run), retention changes applied at once, rules per device, integration and event type, and moved statistics, only the rows concerned are saved and can be brought back. Falls back to the full backup when that is not possible.
+- **Back up before deleting from the database** (default: on): Creates and verifies a backup with the database first when the targeted backup is off or not possible. One made in the last 10 minutes is reused.
+  - Off: such a deletion stops; a cleanup asks whether to go on without a copy.
+  - Off, and the targeted backup off as well: nothing is saved before deleting.
+- **Nightly maintenance at 04:37** (default: on): Every night applies the retention (per entity, device, integration, and event type), the limits for long-term statistics, and the backup thinning, and fires `storage_manager_nightly_run`.
+  - Switch it off to start `storage_manager.run_nightly` from your own automation instead.
+  - With neither, retention tiers, rules, and statistics limits act only once, when you set them, and the backups are thinned out only by a cleanup. _Last hour only_ still runs hourly.
+- **Targeted backup with undo instead of a full backup** (default: on): Saves only the rows that go, so they can be brought back. Falls back to the full backup when that is not possible. [What Undo covers](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/data-safety.md#what-undo-covers) lists the deletions this applies to.
 - **Update interval** (default: 15 min): How often the disk is read; backups are read hourly and when one finishes.
 - **Daily database analysis at** (default: 3): The hour of the analysis (always at :05); it also runs on demand.
 - **More folders for the folder explorer** (default: none): Absolute paths the folder explorer may also scan, for example a mounted drive. Read-only. `/`, `/proc`, `/sys`, `/dev`, `/run` and symbolic links are refused.
-- **Send notifications to** (default: none): Phones (the Home Assistant app) or other notify services that get a message when the disk is almost full or full soon, the backup protection is red or the database is damaged. Each problem is announced once when it starts, again only after it was gone for a day, and not again after a restart; a phone opens Storage Manager from it (the panel is for administrators only). Three switches choose which kinds (all on), and **Send a test notification when saving** checks the choice.
+- **Send notifications to** (default: none): Phones (the Home Assistant app) or other notify services that get a message when the disk is almost full or full soon, the backup protection is red, or the database is damaged.
+  - Each problem is announced once when it starts, again only after it was gone for a day, and not again after a restart.
+  - A phone opens Storage Manager from the message (the panel is for administrators only).
+  - Three switches choose which kinds (all on), and **Send a test notification when saving** checks the choice.
 
 ### Recorder exclusions and packages
 
-Home Assistant reads recorder filters only from YAML and only at startup. Storage Manager writes `packages/storage_manager.yaml`; packages merge lists, so your own `recorder:` block stays untouched. Lean copies you set up from the detail sheet also go into that file, under `template:`; they need a reload of the templates, not a restart. Storage Manager never changes your `configuration.yaml`. Without packages, a repair issue shows the lines to add yourself; once they are there, confirm the repair and restart:
+Home Assistant reads recorder filters only from YAML and only at startup. Storage Manager therefore writes them to a file of its own, `packages/storage_manager.yaml`, and never changes your `configuration.yaml`. Packages merge lists, so your own `recorder:` block stays untouched.
+
+Lean copies you set up from the detail sheet also go into that file, under `template:`. They need a reload of the templates, not a restart.
+
+Without packages, a repair issue shows the lines to add yourself. Once they are there, confirm the repair and restart:
 
 ```yaml
 homeassistant:
   packages: !include_dir_named packages
 ```
 
-A **Don't record** rule for a device or an integration writes its entities into the same file, also the ones added later (the nightly maintenance takes them in; each change needs a restart). Setting the rule deletes the history its entities have so far, after a preview and with Undo; an entity added later is only no longer recorded, and its older history goes with the standard retention. An entity that is not recorded gets no new long-term statistics either. An entity whose history a recognized dashboard card shows (see [Known limitations](#known-limitations)), that a history helper reads, whose long-term statistics the Energy dashboard or a statistics card needs, or that a custom card of another kind names stays recorded.
+A **Don't record** rule for a device or an integration writes its entities into the same file:
+
+- **Entities added later** are included too. The nightly maintenance takes them in, and each change needs a restart.
+- **The history so far** is deleted when you set the rule, after a preview and with Undo. An entity added later is only no longer recorded; its older history goes with the standard retention.
+- **Long-term statistics** get no new values either for an entity that is not recorded.
+- **Entities that stay recorded**: those whose history a [recognized dashboard card](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#history-cards) shows or a history helper reads, whose long-term statistics the Energy dashboard or a statistics card needs, or that a custom card of another kind names.
 
 If your `configuration.yaml` already has a `homeassistant:` section, add only the `packages:` line under it. A recorder key you set yourself (in `configuration.yaml` or another package) is never written again and shows as locked in the panel.
 
@@ -274,11 +292,23 @@ Storage Manager creates a repair issue for:
 
 ### Events
 
-When the nightly maintenance is done (scheduled or by the action), Storage Manager fires the event `storage_manager_nightly_run` with `trigger` (`schedule` or `action`), `entities` (entities purged to their retention), `statistics_rows` (long-term statistics rows deleted by age), `event_rows` (events deleted by the retention per event type), `backups_bytes` (local backup copies thinned out, when the rotation is on), `seconds` and `errors` (empty when every step worked), and `interrupted: true` when a reload cut the run short.
+When the nightly maintenance is done, Storage Manager fires the event `storage_manager_nightly_run` with this data:
+
+- `trigger`: `schedule` or `action`.
+- `entities`: entities purged to their retention.
+- `statistics_rows`: long-term statistics rows deleted by age.
+- `event_rows`: events deleted by the retention per event type.
+- `backups_bytes`: local backup copies thinned out, when the rotation is on.
+- `seconds`: how long it took.
+- `errors`: empty when every step worked.
+- `interrupted`: `true` when a reload cut the run short.
 
 ### Permissions
 
-Storage Manager is for administrators only, on purpose. It deletes history and backups, disables entities, changes the recorder settings, writes a package file and restarts Home Assistant, which only administrators may do elsewhere in Home Assistant too. Even looking would show too much: file names in `/media` and `/share`, backups and where they are kept, and which automations and YAML files use which entity.
+Storage Manager is for administrators only, on purpose:
+
+- It deletes history and backups, disables entities, changes the recorder settings, writes a package file, and restarts Home Assistant. Only administrators may do that elsewhere in Home Assistant too.
+- Even looking would show too much: file names in `/media` and `/share`, backups and where they are kept, and which automations and YAML files use which entity.
 
 | | Administrators | Other users |
 |---|---|---|
@@ -288,7 +318,9 @@ Storage Manager is for administrators only, on purpose. It deletes history and b
 | Repair issues | yes | not shown (Home Assistant shows them to administrators only) |
 | Sensors | yes | yes, like every entity |
 
-Home Assistant has no permissions per entity, so every user can see the sensors. They hold numbers and the ids of the open recommendations, no names, paths or file contents. A test checks that the panel and every command refuse a user without admin rights. Automations may still call the actions: they run without a user, as Home Assistant's own administrator-only actions do.
+Home Assistant has no permissions per entity, so every user can see the sensors. They hold numbers and the ids of the open recommendations, no names, paths, or file contents. A test checks that the panel and every command refuse a user without admin rights.
+
+Automations may still call the actions: they run without a user, as Home Assistant's own administrator-only actions do.
 
 An example card for everyone else in the household is under [Examples](#examples).
 
@@ -303,7 +335,13 @@ The `storage_manager.cleanup` action cleans up and returns what was or would be 
 - `targets` (optional): what to clean: `backups`, `files`, `orphans`, `statistics`, `purge`, `unused_statistics`, `events`, `unused_attributes`, `repack`, `docker`. Dead entities, moved statistics, and long-term statistics by age are only in the panel, with a selection and a preview.
 - `dry_run` (optional, default `false`): only report what would be freed.
 
-Without `targets`, the action runs the safe targets: files Home Assistant makes again by itself (the ESPHome build cache, the TTS cache, Zigbee2MQTT logs, core dumps; Home Assistant's own old logs are only listed for review) except those you keep, and the backups when the rotation is on. `orphans`, `statistics`, `unused_statistics` and `events` (events of types the recorder excludes) take everything that qualifies (imported statistics without new hours only in the panel, where you see them first), also statistics the panel leaves unticked because they could move to a successor. There is no preview: it selects when it runs, with the safety chain. Files and backups go first; when a safety step then stops the database part, the action fails with the reason and nothing is deleted from the database. `unused_statistics` switches the statistics off in the package file (it removes their `state_class` via `customize`); that takes effect after a restart, which a repair asks for. `backups` deletes nothing while the rotation is off in the options.
+There is no preview: the action selects when it runs, with the safety chain.
+
+- **Without `targets`** it runs the safe ones: files Home Assistant makes again by itself, except those you keep, and the backups when the rotation is on. These files are the ESPHome build cache, the TTS cache, Zigbee2MQTT logs, and core dumps; Home Assistant's own old logs are only listed for review.
+- **`orphans`, `statistics`, `unused_statistics`, and `events`** take everything that qualifies, also statistics the panel leaves unticked because they could move to a successor. `events` means events of types the recorder excludes. Imported statistics without new hours are only in the panel, where you see them first.
+- **`unused_statistics`** switches the statistics off in the package file (it removes their `state_class` via `customize`). That takes effect after a restart, which a repair asks for.
+- **`backups`** deletes nothing while the rotation is off in the options.
+- **Order**: files and backups go first. When a safety step then stops the database part, the action fails with the reason, and nothing is deleted from the database.
 
 ### Action: Analyze database
 
@@ -317,7 +355,10 @@ The `storage_manager.set_retention` action sets how long the history of entities
 - `tier` (required): `default`, `7`, `3`, `1` (days), or `drop` (_last hour only_). The longer times (30 days to 2 years) are set only in the panel.
 - `purge_now` (optional, default `true`): delete older history right away instead of at the next scheduled run.
 
-Deleting older history goes through the safety chain and has Undo. It does not apply the usage protection the panel shows: a history a dashboard reads is shortened too. `tier: default` removes the entity's own tier, so a rule for its device or integration applies again. When a safety step stops it, the action fails and nothing is changed.
+Deleting older history goes through the safety chain and has Undo. When a safety step stops it, the action fails and nothing is changed.
+
+- **No usage protection**: unlike the panel, the action also shortens a history a dashboard reads.
+- **`tier: default`** removes the entity's own tier, so a rule for its device or integration applies again.
 
 ### Action: Run the nightly maintenance
 
@@ -337,9 +378,21 @@ The `storage_manager.create_backup` action makes a backup of everything minus wh
 - `series` (optional): a name for the backups that belong together, such as `daily`. Needed for `keep`.
 - `keep` (optional): how many backups of this series stay at each location.
 
-**Names and locations.** The action takes names or slugs of apps (add-ons), also with `*`, and names or ids of backup locations (without them, those of the automatic backups). A name that matches nothing does not stop the backup: it is listed under `not_found` in the answer. Apps and folders need Home Assistant OS or Supervised. With the MariaDB app, `include_database` takes that app along; a database on another server is in no backup of Home Assistant, and the answer says `database: false`. Without an encryption key (Home Assistant's backup setup is not finished) the action fails when one of the locations is off this device, and stores nothing: the backup would be readable there.
+#### Names and locations
 
-**What it deletes.** The action deletes nothing unless you give `keep`: then at most that many backups of the same `series` stay at each location (on this device **Thin out local copies** may leave fewer), and older ones of that series go for good, after the new one is stored there complete. `keep` without `series` is refused, so two automations never delete each other's backups. None goes while the new one lacks an app or folder it should hold, or while the database is damaged. While the Supervisor does not answer, the action fails instead of making a backup without your apps. **Thin out local copies** keeps its daily, weekly and monthly copies of the action's backups apart from the full ones, because the action may leave apps out; every `series`, and every combination of what to include or exclude, counts for itself.
+- Apps (add-ons) go by name or slug, also with `*`; backup locations by name or id.
+- A name that matches nothing does not stop the backup: it is listed under `not_found` in the answer.
+- Apps and folders need Home Assistant OS or Supervised. While the Supervisor does not answer, the action fails instead of making a backup without your apps.
+- With the MariaDB app, `include_database` takes that app along. A database on another server is in no backup of Home Assistant, and the answer says `database: false`.
+- Without an encryption key (Home Assistant's backup setup is not finished), the action fails when one of the locations is off this device, and stores nothing: the backup would be readable there.
+
+#### What it deletes
+
+The action deletes nothing unless you give `keep`. Then at most that many backups of the same `series` stay at each location, and older ones of that series go for good, after the new one is stored there complete.
+
+- `keep` without `series` is refused, so two automations never delete each other's backups.
+- None goes while the new one lacks an app or folder it should hold, or while the database is damaged.
+- On this device **Thin out local copies** may leave fewer. It keeps its daily, weekly, and monthly copies of the action's backups apart from the full ones, because the action may leave apps out; every `series`, and every combination of what to include or exclude, counts for itself.
 
 ### Action: Send a test notification
 
@@ -467,35 +520,41 @@ entities:
 ### Retention and history
 
 - **Last hour only** still writes the data and removes it hourly. Use **Don't record** to avoid the writes.
-- **When is data written?** and _who wrote when_ count the rows still in the database: hours older than the recorder's retention are shown as gone, and entities with a shorter retention have fewer rows there.
-- Dead entities only count `unavailable`; entities that stay `unknown` are not listed, because many are `unknown` on purpose. Home Assistant shows entities disabled as dead as _disabled by the user_: it has no separate marker for an integration doing it.
-- Undo matches rows by entity and timestamp (events by type and time); rows that were there before it started are skipped, so rows sharing a time all come back. Rows come back with new ids, so the link from a state to the state before it (`old_state_id`) is not restored; Home Assistant does not need it for history or statistics.
-- Home Assistant has started on native per-entity recorder options (`recorder/entity_options`, read-only so far). Storage Manager will switch to it once it can be written.
+- **When is data written?** and _who wrote when_ count only the rows still in the database. Hours older than the recorder's retention are shown as gone, and entities with a shorter retention have fewer rows there.
+- **Dead entities** are only those that are `unavailable`. Entities that stay `unknown` are not listed, because many are `unknown` on purpose.
+- **Entities disabled as dead** show as _disabled by the user_: Home Assistant has no separate marker for an integration doing it.
+- **Undo** gives rows new ids, so the link from a state to the state before it (`old_state_id`) is not restored. Home Assistant does not need it for history or statistics.
+- **Home Assistant's own options per entity** (`recorder/entity_options`) are read-only so far. Storage Manager will switch to them once they can be written.
 
 ### Databases and sizes
 
-- Some SQLite builds (for example on Home Assistant OS) have no `dbstat`. Sizes are then scaled to the bytes in use in the file; the split between tables stays an estimate. Home Assistant's own report has no sizes then either.
-- The integrity check and the repack options exist for SQLite. MariaDB, MySQL and PostgreSQL use Home Assistant's own repack, and MariaDB and MySQL report table sizes only as estimates. With a database server, Storage Manager cannot see its free space, and Home Assistant's backups do not contain it: back it up yourself.
-- The folder explorer reads up to 200,000 entries per scan and shows sizes as the file system reports them (logical size, not the space on disk).
+- **Sizes can be estimates.** Some SQLite builds (for example on Home Assistant OS) have no `dbstat`: sizes are then scaled to the bytes in use in the file, and the split between tables stays an estimate. Home Assistant's own report has no sizes then either. MariaDB and MySQL report table sizes only as estimates.
+- **Only for SQLite**: the integrity check and the choice of repack. MariaDB, MySQL, and PostgreSQL use Home Assistant's own repack.
+- **Database servers**: Storage Manager cannot see their free space, and Home Assistant's backups do not contain them. Back them up yourself.
+- **The folder explorer** reads up to 200,000 entries per scan and shows the logical size of files, not the space on disk.
 
 ### Long-term statistics
 
-- A statistic can only go to a successor with the same unit and kind, only when no hour is in both, and only a day after it was last written; for anything else use **Settings > Tools > Statistics**.
-- A damaged database gives back only the hourly long-term statistics of sensors that have a statistic today, with the same unit and kind (renamed ones are followed). The history of single changes, 5-minute values, events and statistics an integration writes itself stay in the copy. The last minutes before the damage can be missing, because the write-ahead file Home Assistant puts aside with it is not read. Only the copies Home Assistant puts aside itself (SQLite) can be read, not backups or other old database files.
-- The nightly run deletes only statistics that passed the age limit in the last weeks. One with much older rows (imported, taken over from a predecessor, or no longer in the Energy dashboard) waits for your yes, with a repair issue.
-- Deleting long-term statistics by age removes the older periods from statistics cards and the Energy dashboard for good. Undo covers only the first run; what the nightly run deletes afterwards does not come back.
-- Imported long-term statistics (such as the old years of a meter) are told from the remains of a deleted sensor by their name, which Home Assistant never writes for a sensor, or by when their hours were written: an import writes many hours at once, a sensor one after the other, also when Home Assistant catches up after days off. This works for the integration **Import Statistics** too, which writes no name. A statistic with such hours stays out of the cleanup as a whole, with the hours the sensor recorded itself; delete it under **Settings > Tools > Statistics** (**Developer tools > Statistics** before 2026.8) if you want it gone. Without a name, these are not recognized: a single hour, or hours imported with a Home Assistant older than 2025.1, when they were less than about a month old at the import (or less than your retention, if that is longer); and imported values that replaced hours already there. A _dead entity_ you tick yourself goes with its whole statistic, imported hours included.
+- **Moving a statistic to a successor** needs the same unit and kind, no hour that is in both, and a day since it was last written. For anything else use **Settings > Tools > Statistics**.
+- **A damaged database gives back only hourly statistics**, of sensors that have a statistic today with the same unit and kind (renamed ones are followed).
+  - The history of single changes, 5-minute values, events, and statistics an integration writes itself stay in the copy.
+  - The last minutes before the damage can be missing, because the write-ahead file put aside with the copy is not read.
+  - Only the copies Home Assistant puts aside itself (SQLite) can be read, not backups or other old database files.
+- **Much older statistics wait for your yes.** The nightly run deletes only statistics that passed the age limit in the last weeks. One with much older rows (imported, taken over from a predecessor, or no longer in the Energy dashboard) gets a repair issue instead.
+- **Deleting long-term statistics by age** removes the older periods from statistics cards and the Energy dashboard for good. Undo covers only the first run, not what the nightly run deletes afterwards.
+- **Imported statistics** (such as the old years of a meter) stay out of the cleanup when Storage Manager recognizes them. It misses single imported hours, some imports made before Home Assistant 2025.1, and imported values that replaced existing hours, when they carry no name. See [Imported statistics](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#imported-statistics).
 
 ### Backup limits
 
-- The emergency kit and the restore test can't be detected; you confirm them yourself in the panel.
-- The backup made before a deletion goes to the locations of your automatic backups. Storage Manager thins out only the copies on this device; those at other locations stay until you delete them.
+- **The emergency kit and the restore test** can't be detected; you confirm them yourself in the panel.
+- **The backup made before a deletion** goes to the locations of your automatic backups. Storage Manager thins out only the copies on this device; those at other locations stay until you delete them.
 
 ### Usage detection
 
-- Usage detection does not see templates or programs that build entity ids, nor anything that reads from another machine or straight from the database (Grafana, scripts elsewhere); check those before shortening a history they read.
-- On Home Assistant OS, an app keeps its files in a folder of its own (`/addon_configs`) that Home Assistant itself cannot open. The flows of the Node-RED app and the AppDaemon app's own folder are therefore usually not readable; the panel names these apps instead, under **Recommendations** and **Cleanup**. You can hide that notice; it comes back when another such app is there, and the detail sheet always names them. AppDaemon's apps are read when they are in the configuration folder (`appdaemon`, set with `app_dir`), and flows you export to `/share/node-red/flows.json` are read as well; export them again after a change. Files over 2 MB (flows: 30 MB) are not read, and their program is named as well. NetDaemon is always named, because most of its apps use generated classes instead of entity ids.
-- History cards Storage Manager recognizes: history graph, sensor, logbook, map, the trend graph on a tile card, statistics graph and statistic, and the custom mini-graph, ApexCharts and history-explorer cards, with their time span including months, years and a shift back in time (ApexCharts offsets and span start, history-explorer's default time offset); a span Storage Manager cannot read protects the entity from every rule. Another custom card, or a custom feature on a tile, keeps its entities out of a **Don't record** rule (it may draw history), but not out of a shorter retention: check it first. Dashboards that Home Assistant generates by itself (strategies) are not read, nor ApexCharts templates (`config_templates`), wildcard entities or entities added in the history-explorer card's own interface, nor cards inside auto-entities or decluttering cards. For an entity that is not recorded, the history in its more-info dialog, on the History page and in the Logbook stays empty too.
+- **Not seen**: templates and programs that build entity ids, and anything that reads from another machine or straight from the database (Grafana, scripts elsewhere). Check those before shortening a history they read.
+- **Node-RED and AppDaemon on Home Assistant OS** are usually not readable, because Home Assistant cannot open their app folders. The panel names these apps instead. See [Programs outside Home Assistant](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#programs-outside-home-assistant) for how to make them readable.
+- **Other custom cards** (and custom features on a tile) keep their entities out of a **Don't record** rule, but not out of a shorter retention. Check them first.
+- **Dashboards made by a strategy**, and cards inside auto-entities or decluttering cards, are not read. [History cards](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#history-cards) lists what is recognized and what is not.
 
 ## Troubleshooting
 
@@ -515,7 +574,13 @@ entities:
 
 **Description**: Since the last start the recorder runs without the number of days or the exclusions Storage Manager wrote.
 
-**Resolution**: Restart once more first: Storage Manager has already solved what it can. When your own YAML sets the same key, it takes its own out of the package file; when the file is gone, it writes it again. Do **not** delete a `purge_keep_days` line for this: without any number Home Assistant keeps 10 days. For entities kept longer the panel names the number to write there. If the message stays, check the packages line and search the log for `storage_manager`. A Home Assistant version that keeps recorder settings somewhere else has the same effect; set the days there until Storage Manager supports it.
+**Resolution**:
+
+1. Restart once more. Storage Manager has already solved what it can: when your own YAML sets the same key, it takes its own out of the package file; when the file is gone, it writes it again.
+2. If the message stays, check the packages line and search the log for `storage_manager`.
+3. For entities kept longer, write the number the panel names into your own YAML.
+
+Do **not** delete a `purge_keep_days` line for this: without any number Home Assistant keeps 10 days. A Home Assistant version that keeps recorder settings somewhere else has the same effect; set the days there until Storage Manager supports it.
 
 ### Message: "Nothing deleted from the database"
 
@@ -572,11 +637,21 @@ Nothing is lost; your rules, dismissed recommendations, undo files, and history 
 
 ### What stays after removing
 
-Removing the integration deletes the stored settings and empties the package file. Recorder settings you made under **Rules > Recorder settings** (how many days, the commit interval, the nightly cleanup and repack) stay in that file, and a notification says so (with none, the file is deleted; a file edited by hand that cannot be read is left as it is): without them the recorder would fall back to 10 days and delete older history the next night. Delete the file yourself when you want Home Assistant's defaults. Entities disabled as dead stay disabled; enable them under **Settings > Entities**. The `packages:` line in `configuration.yaml` is yours and stays. Lean copies set up from the panel are in that file too: they go with it, so first switch dashboards, helpers or the Energy dashboard that use a copy back to the original, and remove the copies' leftover entries under **Settings > Entities**. Statistics switched off as **Statistics nobody needs** (their `state_class` removed in that file) are compiled again after the restart. Undo files stay under `.storage/storage_manager/undo/`; delete that folder by hand.
+Removing the integration deletes the stored settings and empties the package file.
+
+- **Recorder settings** you made under **Rules > Recorder settings** (how many days, the commit interval, the nightly cleanup and repack) stay in that file, and a notification says so. Without them the recorder would fall back to 10 days and delete older history the next night. Delete the file yourself when you want Home Assistant's defaults.
+- **The package file** is deleted when there are no such settings. A file edited by hand that cannot be read is left as it is.
+- **Entities disabled as dead** stay disabled. Enable them under **Settings > Entities**.
+- **The `packages:` line** in `configuration.yaml` is yours and stays.
+- **Lean copies** go with the package file. Remove their leftover entries under **Settings > Entities**.
+- **Statistics nobody needs** that were switched off (their `state_class` removed in that file) are compiled again after the restart.
+- **Undo files** stay under `.storage/storage_manager/undo/`. Delete that folder by hand.
 
 ### Undo exclusions without removing
 
-To undo exclusions, set the entities back to **Standard** in the panel and restart, and do not delete `packages/storage_manager.yaml` for it: the file also holds the number of days history is kept (raised for entities kept longer), and without it Home Assistant would delete everything older than 10 days the next night.
+Set the entities back to **Standard** in the panel and restart.
+
+Do not delete `packages/storage_manager.yaml` for it. The file also holds the number of days history is kept (raised for entities kept longer), and without it Home Assistant would delete everything older than 10 days the next night.
 
 ## Community and contributing
 
