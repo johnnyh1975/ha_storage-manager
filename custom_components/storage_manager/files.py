@@ -143,7 +143,7 @@ def _files(path: Path) -> tuple[int, float | None]:
 def _inside(base: Path, candidate: Path) -> bool:
     try:
         candidate.resolve().relative_to(base.resolve())
-    except ValueError, OSError:
+    except (ValueError, OSError):
         return False
     return candidate.resolve() != base.resolve()
 

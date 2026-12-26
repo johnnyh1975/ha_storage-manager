@@ -60,7 +60,7 @@ class KeepLonger:
         """The number the user's own YAML sets."""
         try:
             return int(self._c.locked_settings[KEEP_DAYS])
-        except KeyError, TypeError, ValueError:
+        except (KeyError, TypeError, ValueError):
             return None
 
     def _longest(self) -> int:

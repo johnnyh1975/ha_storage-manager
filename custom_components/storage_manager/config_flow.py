@@ -13,9 +13,9 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers import selector
-import probatio as vol
 
 from . import explorer, notifications
+from .compat import vol
 from .const import (
     CONF_ANALYSIS_HOUR,
     CONF_BACKUP_BEFORE_DELETE,

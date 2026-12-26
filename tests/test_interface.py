@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-import probatio as vol
 import pytest
 
+from custom_components.storage_manager.compat import vol
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry

@@ -11,6 +11,7 @@
 - **Keep a cache you want to have** ([#50](https://github.com/johnnyh1975/ha_storage-manager/issues/50)). Under *Files that can be cleaned*, *Keep* takes a category such as the text-to-speech cache out of the recommendations, the reclaimable space and every cleanup, also the action `cleanup`, until you let it go again. Over the WebSocket: `storage_manager/keep_files`.
 
 ### Changed
+- **Runs from Home Assistant 2025.12**, before it was 2026.10. Every change is tested with 2025.12 too, on SQLite, MariaDB and PostgreSQL.
 - On the Backups page *Back up now* is only at the top. A failed attempt has *See the error* instead, which opens the log, and a place in use without a recent copy leads to the locations.
 
 ### Fixed

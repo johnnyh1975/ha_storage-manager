@@ -72,7 +72,7 @@ def _date(value: Any) -> str | None:
 def _count(value: Any) -> int:
     try:
         return int(value)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return 0
 
 

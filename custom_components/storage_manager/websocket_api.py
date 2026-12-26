@@ -20,7 +20,6 @@ from homeassistant.components.websocket_api.messages import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-import probatio as vol
 from sqlalchemy.exc import (
     DBAPIError,
     DisconnectionError,
@@ -31,6 +30,7 @@ from sqlalchemy.exc import (
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from . import advisor, database, files, include_assistant
+from .compat import vol
 from .const import (
     ALL_TIERS,
     CONF_KEEP_DAILY,

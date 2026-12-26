@@ -423,7 +423,7 @@ def _as_expected(done: dict[str, Any], expect: dict[str, Any]) -> bool:
     """Whether a plan still is the one confirmed: same mode, same raise of the sums."""
     try:
         wanted = float(expect.get("adjustment") or 0)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return False
     return (
         math.isfinite(wanted)

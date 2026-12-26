@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
+from homeassistant.components.repairs import RepairsFlow
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
@@ -35,6 +35,9 @@ from .const import (
 from .recorder_config import packages_snippet
 
 if TYPE_CHECKING:
+    # typing only: Home Assistant 2025.12 does not have it yet
+    from homeassistant.components.repairs import RepairsFlowResult
+
     from .coordinator import StorageCoordinator
 
 

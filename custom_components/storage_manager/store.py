@@ -518,7 +518,7 @@ def _months(value: Any) -> int | None:
     """A positive number of months (or days); None for anything else."""
     try:
         months = int(value)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return None
     return months if months > 0 else None
 

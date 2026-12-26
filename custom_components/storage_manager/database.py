@@ -197,7 +197,7 @@ def engine(hass: HomeAssistant) -> dict[str, str | None]:
     if dialect == "mysql":
         try:
             name = "MariaDB" if int(str(getattr(version, "major", None))) >= 10 else "MySQL"
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             # no version, or one that is not a number: either of the two
             name = "MariaDB/MySQL"
     return {"name": name, "version": str(version) if version is not None else None}
