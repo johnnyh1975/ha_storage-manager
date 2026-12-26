@@ -1,7 +1,7 @@
 {
   "name": "storage-manager-panel",
   "private": true,
-  "version": "2.1.0b1",
+  "version": "2.1.0b2",
   "type": "module",
   "scripts": {
     "prebuild": "node scripts/clean.mjs",
