@@ -926,9 +926,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Switch the thinning of local backups on, change it or switch it off."""
         return await self.thinning.async_configure(on, options)
 
-    def small_backups_status(self) -> dict[str, Any]:
+    async def async_small_backups_status(self) -> dict[str, Any]:
         """Settings and last result of the small backups in between."""
-        return self.small_backups.status()
+        return await self.small_backups.async_status()
 
     def configure_small_backups(self, changes: dict[str, Any]) -> dict[str, Any]:
         """Change the settings of the small backups."""

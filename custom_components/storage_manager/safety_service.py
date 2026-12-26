@@ -148,7 +148,7 @@ class Safety:
     async def async_health(self, *, force: bool = False) -> dict[str, Any]:
         """Health checks for the database and the backups (cached)."""
         if force:
-            self._c.invalidate("health", "statistics_issues", "backup_info")
+            self._c.invalidate("health", "statistics_issues", "backup_info", "counted_by")
         health = await self._c.cached("health", HEALTH_MAX_AGE, self._async_build_health)
         if health is None:
             # failed (logged): tried again with the next look, not in ten minutes
@@ -193,7 +193,7 @@ class Safety:
             external=self._c.external_backups(),
             auto=external_backups.auto_backup(self._c.hass),
             rotation=bool(self._c.options[CONF_BACKUP_ROTATION]) and not self._c.thinning.paused(),
-            small=self._c.small_backups_status() if self._c.small_backups.on else None,
+            small=await self._c.async_small_backups_status() if self._c.small_backups.on else None,
             installed=[a["slug"] for a in (data.get("addons") or {}).get("items") or []],
         )
         if health.mark_hidden(backup_checks, self._c.store.data.hidden_checks):

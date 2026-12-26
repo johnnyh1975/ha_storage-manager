@@ -36,7 +36,7 @@ from homeassistant.util import dt as dt_util
 
 from . import addons as addons_mod
 from . import backups as backup_mod
-from . import database, safety
+from . import database, external_backups, safety
 from .const import DOMAIN, NAME
 
 if TYPE_CHECKING:
@@ -61,6 +61,8 @@ AHEAD_OF_SCHEDULE = timedelta(minutes=60)
 SPACE_MIN = 1024**3
 SPACE_FACTOR = 2
 ERROR_LENGTH = 200
+# the settings of an app are asked for again after this many seconds
+APP_MAX_AGE = 60
 
 META_ID = "storage_manager.id"
 # the action's names -> the Supervisor's; it always adds "ssl" itself
@@ -299,6 +301,13 @@ class SmallBackups:
                 for k in ("last", "size", "error", "detail", "failed_at", "gone_addons")
             },
         }
+
+    async def async_status(self) -> dict[str, Any]:
+        """The same, with the app that would count them among its own (``counted_by``)."""
+        counted_by = await self._c.cached(
+            "counted_by", APP_MAX_AGE, lambda: external_backups.async_counts_ours(self._c.hass)
+        )
+        return {**self.status(), "counted_by": counted_by}
 
     def _agents(self, manager: Any) -> list[str]:
         """Where they go: the chosen places that exist, else this device."""
