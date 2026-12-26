@@ -128,7 +128,7 @@ class Renames:
         return moved
 
     def remember(self) -> None:
-        """Note the registry id of every entity kept longer or forever."""
+        """Note the registry id of every entity with a rule on its history."""
         data = self._c.store.data
         registry = er.async_get(self._c.hass)
         kept = {e for e, tier in data.retention.items() if tier in LONG_TIERS}
@@ -140,12 +140,55 @@ class Renames:
         if refs != data.entity_refs:
             data.entity_refs = refs
             self._c.store.schedule_save()
+        # an entity that is gone keeps its registry id: it can come back
+        short = {
+            entity_id: entry.id
+            if (entry := registry.async_get(entity_id)) is not None
+            else data.short_refs.get(entity_id, "")
+            for entity_id, tier in sorted(data.retention.items())
+            if tier in RETENTION_TIERS
+        }
+        if short or data.short_refs:
+            data.short_refs = short
+            data.short_refs_at = time.time()
+            self._c.store.schedule_save()
+
+    def _drop_leftovers(self) -> None:
+        """Shorter times whose id another entity took while this was not loaded.
+
+        As in async_follow. An entity created since the ids were noted is a new
+        one, not a renamed one: the rule stays, as after swapping a device.
+        """
+        registry = er.async_get(self._c.hass)
+        data = self._c.store.data
+        for entity_id, ref in list(data.short_refs.items()):
+            entry = registry.async_get(entity_id)
+            if (
+                data.retention.get(entity_id) not in RETENTION_TIERS
+                or entry is None
+                or entry.id == ref
+                or entry.created_at.timestamp() >= data.short_refs_at
+            ):
+                continue
+            dropped = data.retention.pop(entity_id)
+            if entity_id in data.auto_applied:
+                data.auto_applied.remove(entity_id)
+            still = [
+                name
+                for name, items in (("excluded", data.excluded), ("stats_off", data.stats_off))
+                if entity_id in items
+            ]
+            self._c.store.log(
+                "rename_leftover", 0, {"to": entity_id, "still": still, "dropped": dropped}
+            )
+            self._c.store.schedule_save()
 
     async def async_catch_up(self) -> None:
         """At the start, before any run: renames made while Storage Manager was not loaded."""
         registry = er.async_get(self._c.hass)
         data = self._c.store.data
         failed: dict[str, str] = {}
+        self._drop_leftovers()  # first: a rule that moves here below stays
         for old, ref in list(data.entity_refs.items()):
             entry = registry.entities.get_entry(ref)
             if entry is None or entry.entity_id == old:

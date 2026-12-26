@@ -329,3 +329,63 @@ async def test_a_leftover_rule_does_not_shorten_the_renamed_entity(
     await database.async_wait_idle(hass)
     await async_wait_recording_done(hass)
     assert len(await _query(hass, Q_STATES, new)) == before
+
+
+@pytest.mark.parametrize("gone_first", [True, False])
+async def test_a_leftover_rule_and_a_rename_while_not_loaded(
+    hass: HomeAssistant, gone_first: bool
+) -> None:
+    """The entity with the rule goes and another gets its id, all or partly meanwhile."""
+    entry, reg, other = await _setup(hass)
+    coordinator = entry.runtime_data
+    taken = reg.async_get_or_create(
+        "sensor", "demo", "old_1", suggested_object_id="power"
+    ).entity_id
+    if gone_first:
+        reg.async_remove(taken)
+    await coordinator.async_apply_recorder_changes(retention={taken: "drop"})
+    coordinator.store.data.auto_applied = [taken]
+    coordinator.store.data.stats_off = [taken]
+    for value in range(20):
+        hass.states.async_set(other, str(value))
+    await async_wait_recording_done(hass)
+    await hass.config_entries.async_unload(entry.entry_id)
+    if not gone_first:
+        reg.async_remove(taken)
+    await _rename(hass, reg, other, taken)
+    await async_wait_recording_done(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    coordinator = entry.runtime_data
+    data = coordinator.store.data
+    assert data.retention == {}
+    assert data.auto_applied == []
+    logged = [h for h in data.history if h["action"] == "rename_leftover"]
+    assert [h["details"] for h in logged] == [
+        {"to": taken, "still": ["stats_off"], "dropped": "drop"}
+    ]
+    await coordinator.async_run_retention(include_drop=True, include_daily=False)
+    await async_wait_recording_done(hass)
+    assert len(await _query(hass, Q_STATES, taken)) >= 20
+
+
+async def test_a_short_rule_stays_with_a_swapped_device(hass: HomeAssistant) -> None:
+    """Same entity, one that came back, or a new device under the same id: the rule holds."""
+    entry, reg, same = await _setup(hass)
+    back = reg.async_get_or_create("sensor", "demo", "back", suggested_object_id="back").entity_id
+    swap = reg.async_get_or_create("sensor", "demo", "swap", suggested_object_id="swap").entity_id
+    rules = {same: "3", back: "3", swap: "3"}
+    coordinator = entry.runtime_data
+    await coordinator.async_apply_recorder_changes(retention=rules)
+    reg.async_remove(back)
+    coordinator.renames.remember()
+    await hass.config_entries.async_unload(entry.entry_id)
+    reg.async_get_or_create("sensor", "demo", "back", suggested_object_id="back")
+    reg.async_remove(swap)
+    reg.async_get_or_create("sensor", "demo", "swap_new", suggested_object_id="swap")
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    data = entry.runtime_data.store.data
+    assert data.retention == rules
+    assert data.short_refs == {e: reg.async_get(e).id for e in rules}
