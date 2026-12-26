@@ -135,10 +135,60 @@ def test_limits(tmp_path: Path) -> None:
     assert set(found) == {"sensor.lux"} and read == set()
     with patch.object(outside_usage, "MAX_BYTES", 13):
         found, read = _scan(tmp_path, files)
+        out, _ = outside_usage.scan_folders(str(tmp_path / "config"), WANTED)
     assert set(found) == {"sensor.lux"} and read == set()
+    assert out.unseen == ["AppDaemon"] and out.unknown is False
+
+
+async def test_unreadable_files_make_the_use_unknown(hass: HomeAssistant, tmp_path: Path) -> None:
+    """A history protected yesterday must not be cut because its file refuses to be read today."""
+    hass.config.config_dir = str(tmp_path / "config")
+    _write(tmp_path, {"config/appdaemon/a.py": "get_history('sensor.lux')\n"})
+    assert (await outside_usage.async_collect(hass, WANTED)).unknown is False
     with patch("builtins.open", side_effect=PermissionError("no")):
-        out, read = outside_usage.scan_folders(str(tmp_path / "config"), WANTED)
-    assert out.refs == {} and read == set()
+        assert (await outside_usage.async_collect(hass, WANTED)).unknown is True
+    # a folder that refuses, such as a share that does not answer
+    with patch.object(outside_usage.os, "scandir", side_effect=OSError("stale")):
+        assert (await outside_usage.async_collect(hass, WANTED)).unknown is True
+    # deleted while it was read: gone, not refused
+    with patch("builtins.open", side_effect=FileNotFoundError("gone")):
+        assert (await outside_usage.async_collect(hass, WANTED)).unknown is False
+
+
+async def test_too_large_is_named_without_a_supervisor(hass: HomeAssistant, tmp_path: Path) -> None:
+    """Files left out for their size are said, also where there is no Supervisor."""
+    hass.config.config_dir = str(tmp_path / "config")
+    _write(tmp_path, {"config/appdaemon/a.py": "get_history('sensor.lux')\n"})
+    _write(tmp_path, {"config/netdaemon5/a.cs": "x\n"})
+    with patch.object(outside_usage, "MAX_BYTES", 5):
+        found = await usage.async_collect(hass, WANTED)
+    assert found["sensor.lux"].unseen == ["AppDaemon", "NetDaemon"]
+
+
+def test_appdaemon_app_calls_another_app(tmp_path: Path) -> None:
+    """get_app and dependencies: the caller reads what the app it calls reads."""
+    found, _ = _scan(
+        tmp_path,
+        {
+            "config/appdaemon/reader.py": "def past(self, e): return self.get_history(e)\n",
+            "config/appdaemon/caller.py": (
+                "X = 'sensor.lux'\nself.get_app('hist').past(X)\nself.get_app('desk')\n"
+            ),
+            "config/appdaemon/open.py": "Y = 'sensor.other'\nself.get_app(self.args['app'])\n",
+            "config/appdaemon/plain.py": "Z = 'light.desk'\n",
+            "config/appdaemon/apps.yaml": (
+                "hist:\n  module: reader\n"
+                "desk:\n  module: plain\n"
+                "one:\n  module: caller\n  s: sensor.temp\n"
+                "two:\n  module: plain\n  dependencies: hist\n  s: sensor.power\n"
+            ),
+        },
+    )
+    assert found["sensor.lux"] == {"appdaemon/caller.py": "history"}
+    assert found["sensor.other"] == {"appdaemon/open.py": "history"}
+    assert found["sensor.temp"] == {"appdaemon/apps.yaml": "history"}
+    assert found["sensor.power"] == {"appdaemon/apps.yaml": "history"}
+    assert found["light.desk"] == {"appdaemon/plain.py": "value"}
 
 
 def test_places_are_limited_but_not_how_it_is_read() -> None:
@@ -223,6 +273,28 @@ def test_node_red_entity_from_the_message(tmp_path: Path) -> None:
     # nothing to follow: every entity of the file counts
     found = _flows(tmp_path, {"flows": [*nodes[1:2], {**nodes[4], "z": "gone"}, nodes[9]]})
     assert found == {"sensor.temp": {"Two": "history"}}
+
+
+def test_node_red_link_nodes(tmp_path: Path) -> None:
+    """The entity comes over a link from another tab, while the own tab names a different one."""
+    nodes = [
+        {"type": "inject", "z": "a", "payload": "sensor.lux"},
+        {"id": "o", "type": "link out", "z": "a", "links": ["i", "gone"]},
+        {"id": "i", "type": "link in", "z": "b", "links": ["o"]},
+        {"type": "api-get-history", "z": "b", "entityId": ""},
+        {"type": "inject", "z": "b", "payload": "sensor.temp"},
+        {"type": "inject", "z": "c", "payload": "sensor.power"},
+    ]
+    found = _flows(tmp_path, nodes)
+    place = "node-red/flows.json"
+    assert {e: r[place] for e, r in found.items()} == {
+        "sensor.lux": "history",
+        "sensor.temp": "history",
+        "sensor.power": "value",
+    }
+    # a call whose target the message names may go to any tab
+    found = _flows(tmp_path, [*nodes, {"type": "link call", "z": "c", "linkType": "dynamic"}])
+    assert found["sensor.power"] == {place: "history"}
 
 
 def test_node_red_damaged_or_other_files(tmp_path: Path) -> None:

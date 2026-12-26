@@ -63,6 +63,9 @@ STATISTICS_RE = re.compile(
 )
 IMPORT_RE = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import\s+(.+)|import\s+(.+))$", re.MULTILINE)
 MODULE_RE = re.compile(r"^\s+module\s*:\s*[\"']?([\w.]+)", re.MULTILINE)
+# an AppDaemon app that calls another one, by the name it has in apps.yaml
+GET_APP_RE = re.compile(r"\bget_app\(\s*(?:[\"'](\w+)[\"']\s*\))?")
+BLOCK_NAME_RE = re.compile(r"[\"']?(\w+)[\"']?\s*:")
 BLOCK_RE = re.compile(r"^(?=[^\s#])", re.MULTILINE)
 
 SKIP_DIRS = frozenset({"node_modules", "__pycache__", "site-packages", "venv", "logs", "backups"})
@@ -102,8 +105,11 @@ KINDS = (
 
 @dataclass
 class Outside:
-    """What was found: entity -> uses, the apps that could not be read, and whether
-    the Supervisor could not be asked at all."""
+    """What was found: entity -> uses, and the programs that could not be read completely.
+
+    ``unknown``: reading failed (a file or folder refused, no answer from the
+    Supervisor). What was protected yesterday may be missing: nothing is cut.
+    """
 
     refs: dict[str, list[dict[str, str]]] = field(default_factory=dict)
     unseen: list[str] = field(default_factory=list)
@@ -186,8 +192,20 @@ def _imports(text: str) -> set[str]:
     return found
 
 
-def _module_reads(texts: dict[str, str]) -> dict[str, str]:
-    """Python module -> how it reads, including what the modules it imports do."""
+def _app_modules(texts: dict[str, str]) -> dict[str, str]:
+    """AppDaemon app -> the module it runs, from its settings files."""
+    found: dict[str, str] = {}
+    for rel, text in texts.items():
+        if rel.endswith((".yaml", ".yml")):
+            for block in BLOCK_RE.split(text):
+                name, module = BLOCK_NAME_RE.match(block), MODULE_RE.search(block)
+                if name and module:
+                    found[name[1]] = module[1].rsplit(".", 1)[-1]
+    return found
+
+
+def _module_reads(texts: dict[str, str], apps: dict[str, str], strongest: str) -> dict[str, str]:
+    """Python module -> how it reads, including the modules it imports and the apps it calls."""
     reads: dict[str, str] = {}
     imports: dict[str, set[str]] = {}
     for rel, text in texts.items():
@@ -195,6 +213,12 @@ def _module_reads(texts: dict[str, str]) -> dict[str, str]:
             module = _module(rel)
             reads[module] = _stronger(reads.get(module, VALUE), _reads(text))
             imports.setdefault(module, set()).update(_imports(text))
+            for name in GET_APP_RE.findall(text):
+                if apps.get(name) is None:
+                    # which app is called cannot be told: it may be the one that reads
+                    reads[module] = _stronger(reads[module], strongest)
+                else:
+                    imports[module].add(apps[name])
     changed = True
     while changed:
         changed = False
@@ -211,13 +235,14 @@ def scan_code(texts: dict[str, str], wanted: set[str], app: str, out: Outside) -
 
     A file with a call that reads history marks every entity it names. The
     entities usually stand in a settings file instead (AppDaemon's apps.yaml):
-    a block there is judged by the module it names, one without a module by
-    the strongest call anywhere.
+    a block there is judged by the module it names and by the apps it names
+    (its dependencies), one without a module by the strongest call anywhere.
     """
-    modules = _module_reads(texts)
     strongest = VALUE
-    for level in (*modules.values(), *(_reads(t) for t in texts.values())):
-        strongest = _stronger(strongest, level)
+    for text in texts.values():
+        strongest = _stronger(strongest, _reads(text))
+    apps = _app_modules(texts)
+    modules = _module_reads(texts, apps, strongest)
     for rel, text in texts.items():
         if rel.endswith(".py"):
             out.add(_named(text, wanted), app, rel, modules[_module(rel)])
@@ -226,6 +251,8 @@ def scan_code(texts: dict[str, str], wanted: set[str], app: str, out: Outside) -
         else:
             for block in BLOCK_RE.split(text):
                 names = MODULE_RE.findall(block)
+                if names:
+                    names += [apps[w] for w in set(re.findall(r"\w+", block)) & apps.keys()]
                 level = strongest
                 if names and all(n.rsplit(".", 1)[-1] in modules for n in names):
                     level = VALUE
@@ -250,16 +277,34 @@ def _pattern_ids(node: dict[str, Any], wanted: set[str]) -> set[str]:
     return {e for e in wanted if found.search(e)}
 
 
-def _tabs_using(tab: str, nodes: list[dict[str, Any]]) -> set[str]:
-    """A tab, and for a subflow every tab that uses it (also through other subflows)."""
+def _connections(nodes: list[dict[str, Any]]) -> dict[str, set[str]]:
+    """Tab -> the tabs messages can reach it from or go to: link nodes and subflows."""
+    tab_of = {str(n.get("id")): str(n.get("z") or "") for n in nodes}
+    found: dict[str, set[str]] = {}
+    for node in nodes:
+        tab, kind = str(node.get("z") or ""), str(node.get("type"))
+        others: set[str] = set()
+        if kind.startswith("subflow:"):
+            others = {kind.removeprefix("subflow:")}
+        elif kind == "link call" and node.get("linkType") == "dynamic":
+            others = set(tab_of.values())  # the message names the target: any tab
+        elif kind.startswith("link ") and isinstance(node.get("links"), list):
+            others = {tab_of[str(link)] for link in node["links"] if str(link) in tab_of}
+        for other in others:
+            found.setdefault(tab, set()).add(other)
+            found.setdefault(other, set()).add(tab)
+    return found
+
+
+def _connected(tab: str, connections: dict[str, set[str]]) -> set[str]:
+    """A tab and every tab connected to it, also through others."""
     found: set[str] = set()
     todo = [tab]
     while todo:
         current = todo.pop()
-        if current in found:
-            continue
-        found.add(current)
-        todo += [str(n.get("z")) for n in nodes if n.get("type") == f"subflow:{current}"]
+        if current not in found:
+            found.add(current)
+            todo += connections.get(current, ())
     return found
 
 
@@ -267,8 +312,8 @@ def scan_flows(text: str, rel: str, wanted: set[str], out: Outside) -> bool:
     """A Node-RED flow file; False when the file holds no flows.
 
     A node that reads history marks the entities it names. When it gets them
-    from the message before it, every entity of its tab counts, and when the
-    tab names none, every entity of the file.
+    from the message before it, every entity of its tab and of the tabs
+    connected to it counts, and when these name none, every entity of the file.
     """
     app = "Node-RED"
     try:
@@ -298,8 +343,9 @@ def scan_flows(text: str, rel: str, wanted: set[str], out: Outside) -> bool:
         out.add(named, app, labels.get(tab) or rel, level)
         if level != VALUE and not named:
             open_reads.append((tab, level))
+    connections = _connections(nodes) if open_reads else {}
     for tab, level in open_reads:
-        tabs = {t for t in _tabs_using(tab, nodes) if by_tab.get(t)}
+        tabs = {t for t in _connected(tab, connections) if by_tab.get(t)}
         for used in tabs or by_tab:
             out.add(by_tab[used], app, labels.get(used) or rel, level)
     return True
@@ -312,18 +358,22 @@ def _flow_text_reads(text: str) -> str:
 # --------------------------------------------------------------- folders
 
 
-def _files(root: str, suffixes: tuple[str, ...], limit: int) -> tuple[dict[str, str], bool]:
-    """Relative path (with the folder's name) -> text, and whether everything was read."""
+def _failed(err: OSError, out: Outside) -> None:
+    """A file or folder that is there but cannot be read; one that is gone is no failure."""
+    if not isinstance(err, FileNotFoundError | NotADirectoryError):
+        _LOGGER.warning("Not readable, rules wait until it is: %s", err)
+        out.unknown = True
+
+
+def _files(
+    root: str, suffixes: tuple[str, ...], limit: int, out: Outside
+) -> tuple[dict[str, str], bool]:
+    """Relative path (with the folder's name) -> text, and whether nothing was too large."""
     texts: dict[str, str] = {}
     complete = True
 
-    def failed(err: OSError) -> None:
-        nonlocal complete
-        _LOGGER.debug("Folder not readable: %s", err)
-        complete = False
-
     parent = os.path.dirname(root)
-    for folder, dirs, names in os.walk(root, onerror=failed):
+    for folder, dirs, names in os.walk(root, onerror=lambda err: _failed(err, out)):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
         for name in sorted(names):
             if (
@@ -345,16 +395,17 @@ def _files(root: str, suffixes: tuple[str, ...], limit: int) -> tuple[dict[str, 
                 with open(path, encoding="utf-8", errors="replace") as handle:
                     texts[os.path.relpath(path, parent)] = handle.read()
             except OSError as err:
-                failed(err)
+                _failed(err, out)
     return texts, complete
 
 
-def _subfolders(parent: str) -> list[str]:
+def _subfolders(parent: str, out: Outside) -> list[str]:
     try:
         with os.scandir(parent) as entries:
             return sorted(e.name for e in entries if e.is_dir())
-    except OSError:
-        return []  # not there: no app can have its files in it
+    except OSError as err:
+        _failed(err, out)
+        return []
 
 
 def kind_of(name: str) -> Kind | None:
@@ -364,9 +415,14 @@ def kind_of(name: str) -> Kind | None:
 
 
 def _scan_folder(root: str, kind: Kind, wanted: set[str], out: Outside) -> bool:
-    """Read one program's folder; True when its files are there and all could be read."""
+    """Read one program's folder; True when its files are there and all could be read.
+
+    A program whose files are there but not understood completely is named.
+    """
     flows = kind.key == "nodered"
-    texts, complete = _files(root, kind.suffixes, MAX_FLOW_BYTES if flows else MAX_BYTES)
+    texts, complete = _files(root, kind.suffixes, MAX_FLOW_BYTES if flows else MAX_BYTES, out)
+    if kind.app and (not complete or (texts and not kind.proof)):
+        out.unseen.append(kind.name)
     if flows:
         found = [scan_flows(text, rel, wanted, out) for rel, text in texts.items()]
         return complete and any(found)
@@ -384,7 +440,7 @@ def scan_folders(config_dir: str, wanted: set[str]) -> tuple[Outside, set[str]]:
     out = Outside()
     read: dict[str, bool] = {}
     for parent in (config_dir, SHARE, APP_CONFIGS):
-        for name in _subfolders(parent):
+        for name in _subfolders(parent, out):
             # an app's own folder starts with the id of its repository: a0d7b954_nodered
             kind = kind_of(name.split("_", 1)[-1] if parent == APP_CONFIGS else name)
             if kind is None:
@@ -392,6 +448,7 @@ def scan_folders(config_dir: str, wanted: set[str]) -> tuple[Outside, set[str]]:
             complete = _scan_folder(os.path.join(parent, name), kind, wanted, out)
             # one folder that could not be read is enough to say so
             read[kind.key] = read.get(kind.key, True) and complete
+    out.unseen = sorted(set(out.unseen))
     return out, {key for key, complete in read.items() if complete}
 
 
@@ -447,7 +504,7 @@ async def async_collect(hass: HomeAssistant, wanted: set[str]) -> Outside:
     if apps is None:
         out.unknown = True
         return out
-    unseen: set[str] = set()
+    unseen = set(out.unseen)
     for app in apps.installed:
         slug, name = app["slug"], app["name"]
         if slug in apps.named:
