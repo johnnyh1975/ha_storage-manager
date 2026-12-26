@@ -1139,7 +1139,7 @@ export const fr = {
   check_small_warning: "La dernière le {date}, aucune depuis.",
   check_small_counted: "Google Drive Backup et les petites sauvegardes",
   check_small_counted_warning: "Google Drive Backup compte aussi les petites sauvegardes et peut supprimer pour elles d'anciennes sauvegardes complètes, sur cet appareil et dans Google Drive. Le réglage « Ignore Other Backups » (ignore_other_backups) de l'application l'évite. Elle n'envoie alors que ses propres sauvegardes.",
-  check_small_counted_warning_unread: "Google Drive Backup fonctionne ici, mais ses réglages n'ont pas pu être lus. Par défaut, il compte aussi les petites sauvegardes et peut supprimer pour elles d'anciennes sauvegardes complètes. Vérifie dans l'application si « Ignore Other Backups » (ignore_other_backups) est activé. Elle n'envoie alors que ses propres sauvegardes.",
+  check_small_counted_warning_unread: "Google Drive Backup fonctionne ici, mais ses réglages n'ont pas pu être lus. Par défaut, il compte aussi les petites sauvegardes et peut supprimer pour elles d'anciennes sauvegardes complètes. Vérifiez dans l'application si « Ignore Other Backups » (ignore_other_backups) est activé. Elle n'envoie alors que ses propres sauvegardes.",
   app_open_settings: "Ouvrir les réglages de l'application",
   bk_reason_small: "Petite, nombre propre",
   ret_title: "Sauvegardes automatiques par emplacement",

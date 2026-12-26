@@ -1140,7 +1140,7 @@ export const pt = {
   check_small_warning: "A última em {date}, e nenhuma desde então.",
   check_small_counted: "Google Drive Backup e as cópias pequenas",
   check_small_counted_warning: "O Google Drive Backup também conta as cópias pequenas e pode apagar por elas cópias completas mais antigas, neste dispositivo e no Google Drive. A definição «Ignore Other Backups» (ignore_other_backups) da aplicação evita-o. Nesse caso só envia as cópias que ela própria faz.",
-  check_small_counted_warning_unread: "O Google Drive Backup está em execução aqui, mas não foi possível ler as suas definições. De origem também conta as cópias pequenas e pode apagar por elas cópias completas mais antigas. Verifica na aplicação se «Ignore Other Backups» (ignore_other_backups) está ligado. Nesse caso só envia as cópias que ela própria faz.",
+  check_small_counted_warning_unread: "O Google Drive Backup está em execução aqui, mas não foi possível ler as suas definições. De origem também conta as cópias pequenas e pode apagar por elas cópias completas mais antigas. Verifique na aplicação se «Ignore Other Backups» (ignore_other_backups) está ligado. Nesse caso só envia as cópias que ela própria faz.",
   app_open_settings: "Abrir as definições da aplicação",
   bk_reason_small: "Pequena, número próprio",
   ret_title: "Cópias automáticas por local",

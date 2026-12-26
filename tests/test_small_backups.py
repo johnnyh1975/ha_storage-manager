@@ -1440,6 +1440,13 @@ async def test_an_app_that_counts_them_is_named(
         assert (check["status"], check["values"]) == (health.WARNING, counted)
         hidden: dict[str, str] = {}
         assert health.hide([check], "small_counted", hidden)
+        # its settings cannot be read for a while: nothing new
+        unread = {**check, "values": {**counted, "read": False}}
+        assert not health.mark_hidden([unread], hidden)
+        # "may count them" was hidden, now it is certain
+        unsure = {"small_counted": "unread"}
+        assert health.mark_hidden([check], unsure)
+        assert "hidden" not in check
         # not on this device: the app does not see them
         manager.backup_agents["cloud.x"] = SimpleNamespace(name="x")
         c.configure_small_backups({"agents": ["cloud.x"]})

@@ -227,6 +227,7 @@ async def async_counts_ours(hass: HomeAssistant) -> dict[str, Any] | None:
     if options is None:
         return {"slug": app["slug"], "read": False}
     # its older names still count when they are set
+    # (with delete_ignored_after_days it still deletes them by age: the user's own choice)
     if options.get("ignore_other_backups", options.get("ignore_other_snapshots")):
         return None
     here = options.get("max_backups_in_ha", options.get("max_snapshots_in_hassio", 4))
