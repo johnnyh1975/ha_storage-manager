@@ -4743,7 +4743,7 @@ describe("2.1: full review", () => {
       const slug = "x_hassio_google_drive_backup";
       await backupPage(page, [warning("small_counted", { slug, read: true })]);
       const row = panel.locator(".bk-protect .check", { hasText: "Google Drive Backup and the small backups" });
-      assert.match(await row.textContent(), /can delete older full ones.*ignore_other_backups/s);
+      assert.match(await row.textContent(), /can delete older full ones.*ignore_other_backups.*no longer those of Home Assistant/s);
       await row.locator("button", { hasText: "Hide" }).waitFor();
       await row.locator("button.btn", { hasText: "Open app settings" }).click();
       assert.match(page.url(), /\/config\/app\/x_hassio_google_drive_backup\/config$/);
