@@ -4753,6 +4753,58 @@ describe("2.1: full review", () => {
     }
   });
 
+  test("statistics come back from a damaged copy: choose, read, look, bring back", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "cleanup");
+      const toggle = panel.locator("#sec-files .fold-toggle");
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      const row = panel.locator("#sec-files .list-row", { hasText: "Corrupt database copies" });
+      const button = row.getByRole("button", { name: "Bring statistics back" });
+      const dialog = panel.locator(".dialog");
+      const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)), type);
+
+      await button.click();
+      assert.equal(await dialog.locator("input[type=radio]").count(), 2);
+      assert.equal((await calls("rescue_preview")).length, 0, "nothing is read before the button");
+      await dialog.locator("input[type=radio]").nth(1).check();
+      await dialog.getByRole("button", { name: "Read the copy" }).click();
+      await dialog.locator(".rescue-found").waitFor();
+      assert.equal((await calls("rescue_preview"))[0].name, "home-assistant_v2.db.corrupt.2026-03-02");
+      const text = await dialog.textContent();
+      assert.match(text, /512,345 hourly values for 61 statistics/);
+      assert.match(text, /at most 57 hourly values/);
+      assert.match(text, /because the entity is gone: 3\.\s*sensor\.old_plug/);
+      assert.match(text, /from 1\/1\/24 to/);
+      await page.addScriptTag({ content: AXE });
+      const found = await page.evaluate(async () => {
+        const box = document.querySelector("storage-manager-panel").renderRoot.querySelector(".dialog");
+        const result = await window.axe.run(box, { resultTypes: ["violations"] });
+        return result.violations.map((v) => v.id);
+      });
+      assert.deepEqual(found, [], "axe on what was found");
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      await dialog.getByRole("button", { name: "Bring back" }).click();
+      await panel.locator(".dialog", { hasText: "are back" }).waitFor();
+      assert.equal((await calls("rescue_statistics"))[0].scan, "0123456789abcdef");
+      await dialog.getByRole("button", { name: "OK" }).click();
+
+      // too little room, then nothing found: there is no yes to give
+      for (const [answer, words] of [[{ free: 1e8 }, /free/i], [{ hours: 0, statistics: 0, items: [] }, /nothing that is missing/]]) {
+        await page.evaluate((a) => { window.__rescue = a; window.__copies = [{ name: "x", size: 1, damaged_at: 1 }]; }, answer);
+        await button.click();
+        assert.equal(await dialog.locator("input[type=radio]").count(), 0);
+        await dialog.getByRole("button", { name: "Read the copy" }).click();
+        await until(async () => words.test(await dialog.textContent()), true, "the answer");
+        assert.equal(await dialog.getByRole("button", { name: "Bring back" }).isDisabled(), true);
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a cache can be kept, and let go again", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {

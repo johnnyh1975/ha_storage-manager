@@ -275,6 +275,18 @@ async def _move_statistic(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) 
     )
 
 
+async def _rescue_copies(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_rescue_copies()
+
+
+async def _rescue_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_rescue_preview(msg["name"])
+
+
+async def _rescue(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_rescue(msg["scan"])
+
+
 async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_group_rule(
         msg["key"], msg.get("tier"), dry_run=msg["dry_run"], expect=msg.get("expect")
@@ -650,6 +662,24 @@ def async_setup(hass: HomeAssistant) -> None:
             },
         },
         _move_statistic,
+    )
+    _register(hass, {"type": f"{DOMAIN}/rescue_copies"}, _rescue_copies)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/rescue_preview",
+            vol.Required("name"): vol.All(str, vol.Length(max=255)),
+        },
+        _rescue_preview,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/rescue_statistics",
+            # the preview the person said yes to
+            vol.Required("scan"): vol.All(str, vol.Match(r"^[0-9a-f]{16}$")),
+        },
+        _rescue,
     )
     _register(
         hass,

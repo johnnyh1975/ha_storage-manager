@@ -303,6 +303,14 @@ class UndoService:
         if (entry or {}).get("action") == ACTION_MOVED and isinstance(moved, dict):
             # a move is undone by moving back, not by restoring the file
             info["moved"] = {k: moved.get(k) for k in ("statistic_id", "target", "mode")}
+        spec = info.get("spec") or {}
+        if (rescued := spec.pop("rescued", None)) is not None:
+            # hours that were added go again; the list itself is long
+            info["rescued"] = {
+                "statistics": len(rescued),
+                "copy": details.get("copy"),
+                "hours": details.get("hours"),
+            }
         # the rows grow back in the database: on a server that is its disk,
         # not this one (here only the file is read)
         info["need"] = (
@@ -564,6 +572,13 @@ class UndoService:
                 if preview.get("moved"):
                     entry_moved = self.entry(undo_id) or {}
                     result["added"] = await self._c.statistic_move.async_revert(entry_moved)
+                elif preview.get("rescued"):
+                    header = await self._c.hass.async_add_executor_job(undo.describe, path)
+                    result.update(
+                        await self._c.rescue.async_revert(
+                            header["spec"]["rescued"], float(header["created"])
+                        )
+                    )
                 elif not await async_run_on_recorder(self._c.hass, job):  # pragma: no cover
                     raise HomeAssistantError("undo_unavailable")
             except Exception as err:

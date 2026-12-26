@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- **Bring statistics back from a damaged database.** After damage Home Assistant starts an empty database, and the graphs and the Energy dashboard begin anew. Under *Cleanup*, beside *Corrupt database copies*, *Bring statistics back* reads the hourly values from the damaged copy, also when parts of it are broken, and shows what it found before anything is written. The hours go in front of today's, no value of today is replaced, and meters run on without a jump. With *Undo* for up to 14 days. Limits: only hourly long-term statistics, only for sensors that have a statistic with the same unit and kind today, not the history of single changes. Over the WebSocket: `storage_manager/rescue_copies`, `rescue_preview` and `rescue_statistics`.
 - **Keep a cache you want to have** ([#50](https://github.com/johnnyh1975/ha_storage-manager/issues/50)). Under *Files that can be cleaned*, *Keep* takes a category such as the text-to-speech cache out of the recommendations, the reclaimable space and every cleanup, also the action `cleanup`, until you let it go again. Over the WebSocket: `storage_manager/keep_files`.
 
 ### Fixed

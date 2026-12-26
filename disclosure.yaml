@@ -35,8 +35,10 @@ home_assistant_access:
     purpose: >-
       Measures the recorder database, backups and catalogued files under the
       configuration folder; reads the dashboards, energy settings and YAML
-      files to see where entities are used; writes its own settings, Undo
-      files and the recorder package file.
+      files to see where entities are used; reads damaged database copies when
+      you ask for their statistics (the hours wait in a file of its own until
+      you confirm, at most an hour); writes its own settings, Undo files and
+      the recorder package file.
   - uses: other_apps_settings
     purpose: >-
       Reads the stored settings of GUI Recorder and DB Storage Manager to

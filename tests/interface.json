@@ -264,6 +264,17 @@
     "storage_manager/remove_exclusion_orphans": {
       "request_id": "optional"
     },
+    "storage_manager/rescue_copies": {
+      "request_id": "optional"
+    },
+    "storage_manager/rescue_preview": {
+      "name": "required",
+      "request_id": "optional"
+    },
+    "storage_manager/rescue_statistics": {
+      "request_id": "optional",
+      "scan": "required"
+    },
     "storage_manager/retention_whatif": {
       "days": "required",
       "request_id": "optional"

@@ -76,6 +76,7 @@ from .notifications import Notifier
 from .outlook import Outlook
 from .recorder_settings import RecorderSettings
 from .renames import Renames
+from .rescue import Rescue
 from .retention import Retention
 from .safety_service import Safety
 from .small_backups import SmallBackups
@@ -114,6 +115,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.keep_longer = KeepLonger(self)
         self.outlook = Outlook(self)
         self.statistic_move = StatisticMove(self)
+        self.rescue = Rescue(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)
@@ -563,12 +565,14 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ClosingLock); this instance changes nothing any more.
         """
         self.stop_analysis()
+        self.rescue.stop()
         await self.folders.async_close()
         if self._lock.closed:
             return  # closed already (an unload tried before)
         if self._lock.locked():
             _LOGGER.info("Waiting for the running change to finish before unloading")
         await self._lock.async_close()
+        await self.rescue.async_close()
 
     def reopen_changes(self) -> None:
         """The unload failed: this instance stays and may change the database again."""
@@ -1240,6 +1244,20 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return await self.statistic_move.async_move(
             statistic_id, target, dry_run=dry_run, expect=expect
         )
+
+    # ---- statistics out of a damaged copy (rescue.py) ------------------
+
+    async def async_rescue_copies(self) -> dict[str, Any]:
+        """The damaged database copies there are."""
+        return await self.rescue.async_copies()
+
+    async def async_rescue_preview(self, name: str) -> dict[str, Any]:
+        """Read a damaged copy and say what it would bring back."""
+        return await self.rescue.async_preview(name)
+
+    async def async_rescue(self, scan_id: str) -> dict[str, Any]:
+        """Bring back the hours a preview showed."""
+        return await self.rescue.async_bring(scan_id)
 
     # ---- rules per device and integration (group_rules.py) -------------
 

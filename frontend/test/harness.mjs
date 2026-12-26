@@ -605,6 +605,22 @@ window.hass = {
       if (msg.dry_run) return preview;
       return { ...preview, done: true, undo: { id: "9-move" } };
     }
+    // a damaged database copy: which there are, what is in one, bring it back
+    if (type === "rescue_copies") {
+      return { copies: window.__copies || [
+        { name: "home-assistant_v2.db.corrupt.2026-10-01", size: 3e9, damaged_at: 1790823600 },
+        { name: "home-assistant_v2.db.corrupt.2026-03-02", size: 1e9, damaged_at: 1772420400 },
+      ] };
+    }
+    if (type === "rescue_preview") {
+      return { id: "0123456789abcdef", name: msg.name, statistics: 61, hours: 512345, meters: 12, energy: 4, first: 1704067200, last: 1790820000,
+        items: [{ statistic_id: "sensor.energy_meter", rows: 24000, first: 1704067200, last: 1790820000 }],
+        left: { missing: { count: 3, names: ["sensor.old_plug", "sensor.old_lamp", "sensor.old_fan"] } },
+        lost: 57, bad: 2, open_end: true, whole: false, need: 7e8, free: 5e10, ...window.__rescue };
+    }
+    if (type === "rescue_statistics") {
+      return { done: true, statistics: 61, hours: 512345, changed: 0, undo: { id: "9-rescue" }, ...window.__rescued };
+    }
     // the whole activity: the overview's latest and what came before
     if (type === "history") {
       return structuredClone({ history: [...fixtures.overview.history, ...(window.__olderHistory || [])], undo_available: fixtures.overview.undo_available });

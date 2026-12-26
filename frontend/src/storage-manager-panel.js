@@ -8,6 +8,7 @@ import { RulesSection } from "./rules-section.js";
 import { BackupsSection } from "./backups-section.js";
 import { BackupSetup } from "./backup-setup.js";
 import { BackupPlan } from "./backup-plan.js";
+import { RescueSection } from "./rescue-section.js";
 import { SmallBackups } from "./small-backups.js";
 import { styles } from "./styles.js";
 import "./components/sm-dialog.js";
@@ -40,7 +41,7 @@ const READS = new Set([
   "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
   "switched_off", "undo_preview", "unused_statistics", "writers", "write_heatmap",
-  "statistic_successors", "history", "gui_recorder_preview", "db_storage_preview",
+  "statistic_successors", "rescue_copies", "rescue_preview", "history", "gui_recorder_preview", "db_storage_preview",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
 // after a lost answer: up to ten minutes to get back (a slow start), half
@@ -91,7 +92,7 @@ const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const REFRESH = "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z";
 const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
 
-class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSection(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement))))))))) {
+class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement)))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -541,7 +542,10 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
     this._dialog = {
       title: t("undo_title"),
-      body: html`<p>${t("undo_body", { date: dateTime(p.created, this.lang) })}</p>
+      body: p.rescued
+        ? html`<p>${t("undo_rescued", { count: number(p.rescued.statistics, this.lang) })}</p>
+          ${blocked ? html`<p class="warn-text">${t(blocked, { need: bytes(p.need, this.lang), missing: (p.missing || []).join(", ") })}</p>` : nothing}`
+        : html`<p>${t("undo_body", { date: dateTime(p.created, this.lang) })}</p>
         ${p.moved
           ? html`<p>${t("undo_moved", { old: p.moved.statistic_id, target: p.moved.target })}</p>`
           : html`<ul>${rows.map(([k, n]) => html`<li>${t(`undo_rows_${k}`, { n: number(n, this.lang) })}</li>`)}</ul>`}
@@ -605,7 +609,9 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
           info: true,
         };
       } else {
-        this._showToast(t("undo_success", { n: number(added, this.lang) }));
+        this._showToast(res.removed === undefined
+          ? t("undo_success", { n: number(added, this.lang) })
+          : t("undo_rescued_done", { n: number(res.removed, this.lang) }));
       }
       await this._loadOverview();
       if (this._unused) await this._loadUnused();
@@ -1730,7 +1736,8 @@ class StorageManagerPanel extends BackupPlan(SmallBackups(BackupSetup(BackupsSec
                   <div>${t(`hog_${h.key}`)} ${h.kept
                     ? html`<span class="tag">${t("hog_kept")}</span>`
                     : html`<span class=${h.safety === "safe" ? "tag ok" : "tag warn"}>${t(`safety_${h.safety}`)}</span>`}</div>
-                  ${h.key === "corrupt_databases" ? html`<div class="muted small">${t("hog_corrupt_hint")}</div>` : nothing}
+                  ${h.key === "corrupt_databases" ? html`<div class="muted small">${t("hog_corrupt_hint")}</div>
+                    <button class="btn" ?disabled=${busy} @click=${() => this._askRescue()}>${t("rescue_button")}</button>` : nothing}
                   ${this._hogSummary(h)}
                 </div>
                 <div class="num"><b>${bytes(h.size_bytes, this.lang)}</b></div>
