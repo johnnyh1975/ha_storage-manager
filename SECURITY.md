@@ -19,7 +19,7 @@ Only the newest release gets fixes. Update before reporting, if you can.
 Nothing outside your Home Assistant installation:
 
 - **Home Assistant** itself, through its own interfaces (registries, recorder, backup and repair functions).
-- **The Supervisor**, on Home Assistant OS and Supervised installations, for disk usage, add-on sizes and the Docker clean-up.
+- **The Supervisor**, on Home Assistant OS and Supervised installations, for disk usage, the sizes and settings of installed apps (add-ons) and the Docker clean-up. The settings are read to see which entities an app names. They can hold passwords: only the ids of known entities are kept, in memory; nothing else is stored, shown or logged.
 - **The recorder's database**, through the recorder's own connection: the SQLite file, or your MariaDB, MySQL or PostgreSQL server.
 
 It sends no telemetry and loads nothing from the internet; the panel and its language files come from your Home Assistant. When Storage Manager creates a safety backup before deleting, it asks Home Assistant's backup function to do so, and that backup goes to the backup locations you configured, which may be a cloud service.
