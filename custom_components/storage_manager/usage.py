@@ -13,6 +13,8 @@ Sources:
   scenes, ...) for literal entity ids, and templates that loop over a whole
   domain (states.sensor, expand(), area_entities(), ...), which no scan can
   resolve to single entities
+- programs outside Home Assistant (outside_usage.py): AppDaemon, Node-RED and
+  others where their files can be read, and the settings of installed apps
 
 Plausibility check: the number of entities the dashboards, the helpers
 (UI and YAML) and the Energy dashboard name is kept. When it falls by more than
@@ -36,6 +38,8 @@ from homeassistant.const import STATE_OFF
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+
+from . import outside_usage
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -144,11 +148,34 @@ class EntityUsage:
     implausible: bool = False
     # the Energy dashboard could not be read and this is a total it may read
     energy_unknown: bool = False
+    # programs outside Home Assistant that name it: {"app", "where", "reads"}
+    outside: list[dict[str, str]] = field(default_factory=list)
+    # installed apps that could use it, but whose files or settings cannot be read
+    unseen: list[str] = field(default_factory=list)
+    # the Supervisor could not be asked which apps there are
+    outside_unknown: bool = False
 
     @property
     def unknown(self) -> bool:
         """What reads this entity cannot be told now: a rule leaves it alone."""
-        return bool(self.unreadable) or self.implausible
+        return bool(self.unreadable) or self.implausible or self.outside_unknown
+
+    @property
+    def outside_history(self) -> bool:
+        """A program outside Home Assistant reads its history, or an app's settings name it."""
+        return any(
+            o["reads"] in (outside_usage.HISTORY, outside_usage.SETTINGS) for o in self.outside
+        )
+
+    @property
+    def outside_reads(self) -> bool:
+        """A program outside Home Assistant is seen to read its history (not only named)."""
+        return any(o["reads"] == outside_usage.HISTORY for o in self.outside)
+
+    @property
+    def outside_statistics(self) -> bool:
+        """Its long-term statistics may be read outside Home Assistant."""
+        return any(o["reads"] != outside_usage.VALUE for o in self.outside)
 
     @property
     def history_readers(self) -> list[dict[str, str]]:
@@ -176,6 +203,8 @@ class EntityUsage:
             "dashboard_cards": self.dashboard_cards,
             "inactive": self.inactive,
             "unknown": self.unknown,
+            "outside": self.outside,
+            "unseen": self.unseen,
         }
 
     @property
@@ -190,12 +219,13 @@ class EntityUsage:
             or self.statistics_cards
             or self.yaml
             or self.dashboard_cards
+            or self.outside
         )
 
     @property
     def needs_statistics(self) -> bool:
         """Long-term statistics of this entity are shown or used somewhere (or may be)."""
-        return self.energy or bool(self.statistics_cards) or self.unknown
+        return self.energy or bool(self.statistics_cards) or self.outside_statistics or self.unknown
 
 
 def _entity_refs(value: Any) -> Iterable[str]:
@@ -645,11 +675,13 @@ async def async_collect(
     entity_ids: Iterable[str],
     plausibility: dict[str, Any] | None = None,
     now: float = 0.0,
+    folders: dict[str, float | None] | None = None,
 ) -> dict[str, EntityUsage]:
     """Usage for the given entities (others are skipped for speed).
 
     ``plausibility``: the state of check_plausible, updated in place; when
     the use is not believable, every entity's use counts as unknown.
+    ``folders``: the same for the folders of outside programs (check_folders).
     """
     wanted = set(entity_ids)
     dashboards, mentions, unreadable, custom = await _dashboards(hass)
@@ -683,6 +715,7 @@ async def async_collect(
     except Exception as err:  # noqa: BLE001 - an unreadable config folder is no reason to fail
         _LOGGER.debug("YAML scan failed: %s", err)
         yaml_refs, dynamic = {}, {}
+    outside = await outside_usage.async_collect(hass, wanted, folders, now)
     automations_fn = scripts_fn = None
     if "automation" in hass.config.components:
         from homeassistant.components.automation import (  # noqa: PLC0415
@@ -726,7 +759,12 @@ async def async_collect(
             statistics_cards=sorted(
                 {d["dashboard"] for d in dashboards.get(entity_id, []) if not d["days"]}
             ),
-            yaml=yaml_refs.get(entity_id, []),
+            # AppDaemon's apps.yaml is listed with AppDaemon, not a second time as YAML
+            yaml=[
+                y
+                for y in yaml_refs.get(entity_id, [])
+                if not any(o["where"] == y["file"] for o in outside.refs.get(entity_id, []))
+            ],
             # only templates that loop over the entity's own domain; expand()
             # or area_entities() could reach anything and would flag everything
             dynamic=dynamic.get(entity_id.split(".", 1)[0], []),
@@ -734,6 +772,9 @@ async def async_collect(
             custom_cards=sorted(custom.get(entity_id, set())),
             unreadable=unreadable,
             implausible=implausible,
+            outside=outside.refs.get(entity_id, []),
+            unseen=outside.unseen,
+            outside_unknown=outside.unknown,
         )
         result[entity_id] = usage
     return result

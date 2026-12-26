@@ -93,6 +93,12 @@ export function inactiveName(t, hass, ref) {
   return name ? t(`inactive_${ref.type}`, { name }) : ref.id;
 }
 
+/** How a program outside Home Assistant uses an entity (usage "outside"). */
+export function outsideText(t, ref) {
+  const app = ref.where ? `${ref.app} (${ref.where})` : ref.app;
+  return t(`detail_outside_${ref.reads}`, { app });
+}
+
 /** The sentences of a text (the whole text where the browser cannot split it). */
 export function sentences(text, lang) {
   if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return [text];

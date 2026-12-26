@@ -269,6 +269,8 @@ def _conflict(facts: EntityFacts, usage: EntityUsage | None) -> tuple[str, str] 
         return None
     if usage.history_readers:
         return "default", "conflict_history_reader"
+    if usage.outside_reads:
+        return "default", "conflict_outside"
     if facts.current == EXCLUDED and usage.energy:
         return "3", "conflict_energy"
     min_days = usage.min_days
@@ -312,6 +314,9 @@ def recommend(
         return result
     if usage is not None and usage.history_readers:
         result["protected"] = "history_reader"
+        return result
+    if usage is not None and usage.outside_history:
+        result["protected"] = "outside"
         return result
 
     threshold = max(MIN_BYTES, total_bytes * MIN_SHARE)

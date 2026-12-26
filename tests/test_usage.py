@@ -26,6 +26,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import (
     entity_list,
+    outside_usage,
     usage,
 )
 from custom_components.storage_manager.const import DOMAIN, ISSUE_USAGE_DROPPED
@@ -852,6 +853,63 @@ async def test_new_sensors_get_no_automatic_rule_while_the_use_is_unknown(
     data = coordinator.store.data
     assert ent.entity_id not in data.retention and not data.auto_applied
     assert await coordinator.async_apply_kind_auto() == [ent.entity_id]
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_nothing_is_cut_for_a_day_after_a_programs_folder_vanished(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    """A share that is not mounted: group rules, the automatic rule and "don't record" wait."""
+    share = tmp_path / "share"
+    flows = share / "node-red" / "flows.json"
+    flows.parent.mkdir(parents=True)
+    reg = er.async_get(hass)
+    ent = reg.async_get_or_create("sensor", "sm_test", "n", suggested_object_id="new_rssi")
+    flows.write_text(f'[{{"type": "api-get-history", "z": "t", "entityId": "{ent.entity_id}"}}]')
+    with patch.object(outside_usage, "SHARE", str(share)):
+        coordinator = (await setup_entry(hass)).runtime_data
+        await hass.async_block_till_done(wait_background_tasks=True)
+        coordinator.set_kind_auto({"noise": True})
+        later = reg.async_get_or_create("sensor", "sm_test", "l", suggested_object_id="late_rssi")
+        text = flows.read_text().replace(ent.entity_id, f"{ent.entity_id}, {later.entity_id}")
+        flows.write_text(text)
+        for i in range(5):
+            hass.states.async_set(later.entity_id, str(-60 - i), {"state_class": "measurement"})
+        await async_wait_recording_done(hass)
+        data = coordinator.store.data
+        with patch.object(database_mod, "async_purge_entities"):
+            await coordinator.async_run_analysis()
+
+        async def cuts() -> tuple[bool, bool, bool]:
+            """Which of the three ways would act on the entity now."""
+            coordinator.entity_list._usage_at = 0  # noqa: SLF001 - no cached usage
+            data.group_rules = {"integration:sm_test": "1"}
+            group = later.entity_id in await coordinator.group_rules.async_enforced()
+            data.group_rules = {"integration:sm_test": "excluded"}
+            data.rule_excluded = []
+            with patch.object(coordinator, "async_sync_package", AsyncMock()):
+                await coordinator.group_rules.async_refresh_excluded({later.entity_id})
+            excluded = later.entity_id in data.rule_excluded
+            data.group_rules, data.rule_excluded = {}, []
+            auto = later.entity_id in await coordinator.async_apply_kind_auto()
+            return group, excluded, auto
+
+        assert await cuts() == (False, False, False)
+        flows.rename(tmp_path / "flows.json")
+        flows.parent.rmdir()
+        assert await cuts() == (False, False, False)
+        assert list(data.outside_folders) == [str(flows.parent)]
+        # back within the day: protected as before
+        flows.parent.mkdir()
+        (tmp_path / "flows.json").rename(flows)
+        assert await cuts() == (False, False, False)
+        assert data.outside_folders == {str(flows.parent): None}
+        # gone for longer than a day: the program was removed
+        flows.unlink()
+        assert await cuts() == (False, False, False)
+        data.outside_folders[str(flows.parent)] -= outside_usage.GONE_SECONDS  # type: ignore[operator]
+        assert await cuts() == (True, True, True)
+        assert data.outside_folders == {}
 
 
 def test_a_tiles_trend_graph_and_unknown_custom_cards_count() -> None:

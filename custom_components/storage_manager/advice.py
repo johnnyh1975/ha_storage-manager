@@ -169,6 +169,7 @@ class Advice:
                     "yaml": len(entity_usage.yaml),
                     "statistics_cards": len(entity_usage.statistics_cards),
                     "dynamic": len(entity_usage.dynamic),
+                    "outside": len(entity_usage.outside),
                 }
                 if entity_usage
                 else None
