@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+from functools import cache
 from itertools import count
 from types import SimpleNamespace
 from typing import Any
@@ -53,7 +54,9 @@ def _meta(statistic_id: str, unit: str = "kWh", *, has_sum: bool = True) -> dict
     }
 
 
+@cache
 def _hour0() -> datetime:
+    """Five days ago; the same for the whole run, also when the hour changes within a test."""
     return dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(days=5)
 
 
