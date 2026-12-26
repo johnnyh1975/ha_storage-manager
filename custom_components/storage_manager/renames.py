@@ -40,6 +40,8 @@ class Renames:
         # until the start looked for renames, the notes of the last run count:
         # an interrupted Undo puts its settings back before that
         self._caught_up = False
+        # renames the start could not follow: the next one tries them again
+        self._failed: dict[str, str] = {}
 
     async def async_follow(self, old: str, new: str) -> list[str]:
         """Move everything kept for old to new. Returns what moved."""
@@ -140,12 +142,16 @@ class Renames:
             return
         data = self._c.store.data
         registry = er.async_get(self._c.hass)
-        kept = {e for e, tier in data.retention.items() if tier in LONG_TIERS}
+        kept = {
+            *(e for e, tier in data.retention.items() if tier in LONG_TIERS),
+            *data.stats_forever,
+        }
         refs = {
             entity_id: entry.id
-            for entity_id in sorted({*kept, *data.stats_forever})
+            for entity_id in sorted(kept)
             if (entry := registry.async_get(entity_id)) is not None
         }
+        refs |= {old: ref for old, ref in self._failed.items() if old in kept}
         if refs != data.entity_refs:
             data.entity_refs = refs
             self._c.store.schedule_save()
@@ -196,7 +202,7 @@ class Renames:
         """At the start, before any run: renames made while Storage Manager was not loaded."""
         registry = er.async_get(self._c.hass)
         data = self._c.store.data
-        failed: dict[str, str] = {}
+        self._failed = {}
         self._drop_leftovers()  # first: a rule that moves here below stays
         for old, ref in list(data.entity_refs.items()):
             entry = registry.entities.get_entry(ref)
@@ -206,9 +212,6 @@ class Renames:
                 await self.async_follow(old, entry.entity_id)
             except Exception:  # noqa: BLE001 - logged; the others are followed all the same
                 _LOGGER.warning("The rename of %s was not followed", old, exc_info=True)
-                failed[old] = ref
+                self._failed[old] = ref
         self._caught_up = True
         self.remember()
-        if failed:  # the next start tries these again
-            data.entity_refs = {**data.entity_refs, **failed}
-            self._c.store.schedule_save()

@@ -287,6 +287,8 @@ async def test_one_rename_that_fails_does_not_stop_the_others(hass: HomeAssistan
     # the one that failed is tried again at the next start
     failed = follow.await_args_list[0].args[0]
     assert coordinator.store.data.entity_refs[failed] == refs[failed]
+    coordinator.renames.remember()  # as every day
+    assert coordinator.store.data.entity_refs[failed] == refs[failed]
 
 
 async def test_settings_an_undo_puts_back_are_followed_too(hass: HomeAssistant) -> None:
