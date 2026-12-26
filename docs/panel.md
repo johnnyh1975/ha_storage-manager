@@ -85,6 +85,8 @@ The verdict says whether the backups protect. It checks:
 
 A check that needs a look leads to its own cause: **Set up a schedule**, **Set up a place**, **See the error**.
 
+![Two backup checks that need a look: an app and a folder missing in the newest backup, and an outdated copy at one place (example data)](images/backup-checks.png)
+
 - **Back up now** is at the top and makes a backup with the settings of the automatic ones. Afterwards Home Assistant deletes its oldest automatic ones beyond its number, so do not make several in a row while something is broken.
 - **How old the copy is at each place.** With copies at more than one place off this device, the newest at each is listed. A place of your automatic backups that has fallen behind by more than 8 days gets a warning, even when another place has a fresh copy. Places Home Assistant's schedule does not use are only listed.
 - **Only your own backups count.** When several Home Assistants store on the same share, the ones of another installation protect nothing here, and nothing here is deleted for them. A backup without an installation id (made by the Supervisor itself, for example with `hassio.backup_full`) counts for the checks, but not as the safety backup before a deletion.

@@ -163,6 +163,8 @@ Every night at 04:12 Home Assistant deletes what is older than its number of day
 
 **How it is noticed.** After every analysis Storage Manager looks at the oldest state or event. A repair issue and **Database health** report it when that is more than three days older than it should be, still is two days later, and the old rows do not get fewer.
 
+![Database health with a stuck nightly cleanup: how old the oldest history is, the likely reason, and what to do (example data)](images/stuck-cleanup.png)
+
 **The reason** is named where it can be told:
 
 - the database is damaged,
