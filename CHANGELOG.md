@@ -8,6 +8,7 @@
 
 ### Fixed
 - The nightly run with a shorter time for many hundred entities no longer logs *Event data for call_service exceed maximum size* ([#49](https://github.com/johnnyh1975/ha_storage-manager/issues/49)): the entities go to the recorder in several calls. The history was deleted correctly before, too.
+- **Statistics imported without a name are recognized too**, for example those of the integration *Import Statistics*, which never writes one. Once their entity was deleted, they were offered for deletion, and the `cleanup` action with the target `statistics` deleted them. Storage Manager now also looks at when the hours were written: an import writes many at once, Home Assistant one after the other, also when it catches up after days off. This holds for `unused_statistics` as well, and is checked again right before a deletion. What still cannot be told apart is in the README under *Known limitations*.
 
 ## 2.1.0b1 – 2026-12-26 (public beta)
 

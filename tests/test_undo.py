@@ -1083,6 +1083,15 @@ async def test_undo_of_a_switched_off_statistic_that_is_compiled_again(
         ],
     )
     await async_wait_recording_done(hass)
+    # as the sensor compiled them: each hour when it was over, not all at once
+
+    def compiled(instance) -> None:
+        database.run_write(
+            instance,
+            lambda s: s.execute(text("UPDATE statistics SET created_ts = start_ts + 3610")),
+        )
+
+    assert await async_run_on_recorder(hass, compiled)
     hass.states.async_set(sid, "-60", attrs)
     await async_wait_recording_done(hass)
     assert await _stat_count(hass, sid) == 24
