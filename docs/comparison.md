@@ -41,6 +41,8 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | 📁 | find the folders that take the space | Disk Usage Explorer |
 | 🧹 | free space and keep it small, with preview, backup and undo | Storage Manager, or DB Storage Manager for the database alone |
 
+**Goes well with Storage Manager:** [HA System Hub](https://github.com/juju35/ha-system-hub) looks after the rest of your system: updates, security, batteries, silent devices and broken references.
+
 <details>
 <summary>More about each choice, with its limits</summary>
 
