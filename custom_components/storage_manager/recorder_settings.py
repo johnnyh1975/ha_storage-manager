@@ -83,8 +83,9 @@ class RecorderSettings:
         data = self._c.store.data
         written = recorder_config.block_items(data.package_written)
         at_start = recorder_config.block_items(self._c.package_at_start)
-        if not self._c.packages.available:
-            # nothing is read from the file: no restart helps, the packages line does
+        if not self._c.packages.available or self._c.package_by_hand:
+            # nothing is read from the file: no restart helps, the packages line does;
+            # nor does one when the file is the user's and is not written again
             written = at_start = set()
         desired = recorder_config.block_items(self.desired_block())
         instance = get_instance(self._c.hass)
@@ -114,6 +115,48 @@ class RecorderSettings:
             },
         }
 
+    async def async_compare_file(self, current: dict[str, Any]) -> None:
+        """At a start: the package file is not the one stored as written.
+
+        Edited or emptied by hand, or a crash between writing the file and
+        saving the store. No restart brings the two together, so the file is
+        written again by the sync of this start; the restart after that ends
+        the notice. History comes first: a longer retention found in the file
+        is kept. A file with something of the user's own in it stays as it is.
+        """
+        data = self._c.store.data
+        written = data.package_written
+        if recorder_config.block_items(current) == recorder_config.block_items(written):
+            return
+        ours = await self._c.hass.async_add_executor_job(
+            recorder_config.package_only_ours, self._c.packages
+        )
+        templates = written.get(recorder_config.TEMPLATE_KEY) or []
+        added = [t for t in current.get(recorder_config.TEMPLATE_KEY) or [] if t not in templates]
+        if not ours or added:
+            self._c.package_by_hand = True
+            _LOGGER.warning(
+                "%s was edited by hand and is left as it is; the next change in "
+                "Storage Manager writes it again",
+                self._c.packages.file,
+            )
+            return
+        longer = {
+            key: value
+            for key, value in recorder_config.longer_settings(current, self.desired_block()).items()
+            if key not in self._c.locked_settings
+        }
+        data.settings = {**data.settings, **longer}
+        if days := longer.get("purge_keep_days"):
+            self._c.keep_longer.set_standard(days)
+        _LOGGER.warning(
+            "%s is not as Storage Manager wrote it; it is written again%s",
+            self._c.packages.file,
+            f", keeping {longer} from it" if longer else "",
+        )
+        data.package_written = dict(current)
+        self._c.store.schedule_save()
+
     async def async_sync_package(self) -> bool:
         """Write the package file if it differs. False when packages are missing.
 
@@ -141,6 +184,7 @@ class RecorderSettings:
         await self._c.hass.async_add_executor_job(
             recorder_config.write_package, self._c.packages, desired
         )
+        self._c.package_by_hand = False
         data.package_written = desired
         data.excluded_written = list(data.excluded)
         self._c.store.schedule_save()

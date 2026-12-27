@@ -26,6 +26,14 @@ Find your symptom or message below.
 
 Do **not** delete a `purge_keep_days` line for this: without any number Home Assistant keeps 10 days. A Home Assistant version that keeps recorder settings somewhere else has the same effect; set the days there until Storage Manager supports it.
 
+## Message: "Restart to apply recorder changes" comes back
+
+**Description**: Up to 2.0.1 it stayed for good when `packages/storage_manager.yaml` was not as Storage Manager had written it, for example after an edit by hand. Since 2.1.0 the start writes the file again.
+
+**Resolution**: Restart once more. In 2.0.1, change a recorder setting or an exclusion in the panel first; that writes the whole file.
+
+A file with something of your own in it, or one that cannot be read, is left alone, with a line in the log. The next change in the panel writes it again without your part: keep your own settings in a file of their own.
+
 ## Message: "Nothing deleted from the database"
 
 **Description**: One of the safety steps failed; the dialog says which.

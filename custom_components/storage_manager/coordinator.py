@@ -145,6 +145,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.excluded_at_start: list[str] = []
         self.package_at_start: dict[str, Any] = {}
         self.package_expected: dict[str, Any] = {}
+        # the package file holds something of the user's: left alone until a change here
+        self.package_by_hand = False
         self.locked_settings: dict[str, Any] = {}
         self.core_entity_options = recorder_config.core_entity_options()
         self.yaml_filters: dict[str, Any] = {}
@@ -256,6 +258,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.warning("The recorder package file is missing; it is written again")
             data.package_written = {}
             self.store.schedule_save()
+        elif self.packages.available:
+            await self.recorder_settings.async_compare_file(current)
         data.excluded_written = recorder_config.block_entities(data.package_written)
         self.yaml_filters = recorder_config.summarize_filters(
             await recorder_config.async_yaml_recorder_config(self.hass)

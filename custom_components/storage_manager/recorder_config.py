@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.recorder import get_instance
 import yaml
 
-from .const import PACKAGE_FILE, PACKAGE_NAME
+from .const import HA_DEFAULT_KEEP_DAYS, PACKAGE_FILE, PACKAGE_NAME
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -196,6 +196,54 @@ def package_readable(info: PackagesInfo) -> bool:
 def package_exists(info: PackagesInfo) -> bool:
     """Whether the managed package file is there (blocking)."""
     return info.file is not None and info.file.exists()
+
+
+def package_only_ours(info: PackagesInfo) -> bool:
+    """Whether the file holds only what Storage Manager writes there (blocking).
+
+    Anything else was added by hand (a ``db_url``, a sensor, a tag that cannot
+    be read here) and would be lost when the file is written again.
+    """
+    if info.file is None or not info.file.exists():
+        return True
+    try:
+        data = yaml.safe_load(info.file.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return False
+    if info.mode == "include_dir_merge_named" and isinstance(data, dict) and data:
+        if set(data) != {PACKAGE_NAME}:
+            return False
+        data = data[PACKAGE_NAME] or {}
+    if not isinstance(data, dict) or not set(data) <= {"recorder", TEMPLATE_KEY, "homeassistant"}:
+        return False
+    recorder = data.get("recorder") or {}
+    core = data.get("homeassistant") or {}
+    if not isinstance(recorder, dict) or not set(recorder) <= {"exclude", *SETTING_KEYS}:
+        return False
+    exclude = recorder.get("exclude") or {}
+    if not isinstance(exclude, dict) or not set(exclude) <= {"entities", *FILTER_KEYS}:
+        return False
+    if not all(isinstance(values, list | None) for values in exclude.values()):
+        return False
+    if not isinstance(core, dict) or not set(core) <= {CUSTOMIZE_KEY}:
+        return False
+    customize = core.get(CUSTOMIZE_KEY) or {}
+    return isinstance(customize, dict) and all(
+        value == {"state_class": None} for value in customize.values()
+    )
+
+
+def longer_settings(found: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """Settings of the file that keep more history than the stored ones."""
+    out: dict[str, Any] = {}
+    days, highest = found.get("purge_keep_days"), SETTING_KEYS["purge_keep_days"][2]
+    if isinstance(days, int) and not isinstance(days, bool):
+        days = min(days, highest)
+        if days > int(stored.get("purge_keep_days") or HA_DEFAULT_KEEP_DAYS):
+            out["purge_keep_days"] = days
+    if found.get("auto_purge") is False and stored.get("auto_purge") is not False:
+        out["auto_purge"] = False
+    return out
 
 
 def read_package(info: PackagesInfo) -> dict[str, Any]:
