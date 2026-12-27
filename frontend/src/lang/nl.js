@@ -603,6 +603,8 @@ export const nl = {
   try_again: "Opnieuw proberen",
   pages: "Pagina's van Storage Manager",
   blocked_schema_unknown: "De recorderdatabase mist wat Storage Manager nodig heeft om te verwijderen ({detail}). Hier wordt niets verwijderd tot Storage Manager is bijgewerkt.",
+  panel_updated: "Storage Manager is bijgewerkt. Deze pagina toont nog de oude versie.",
+  panel_reload: "Pagina opnieuw laden",
   schema_banner: "De recorderdatabase (schema {version}) past niet bij deze versie van Storage Manager. De analyse, het opruimen in de database, de bewaartermijn per gebeurtenistype en de limiet voor langetermijnstatistieken staan uit; er is niets gewijzigd.",
   schema_banner_error: "Het schema van de recorderdatabase kon niet worden gecontroleerd ({error}). Storage Manager probeert het bij elke update opnieuw; tot dan staan de analyse, het opruimen in de database, de bewaartermijn per gebeurtenistype en de limiet voor langetermijnstatistieken uit.",
   apply_deletes: "Meteen ingekort voor {n} entiteiten: ongeveer {bytes}.",

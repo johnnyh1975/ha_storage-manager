@@ -177,6 +177,39 @@ describe("live updates", () => {
   });
 });
 
+describe("an update while the page stays open", () => {
+  test("the new panel loads without an error, and the old one asks for a reload", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    const banner = panel.locator(".banner.updated");
+    const from = (v) => page.evaluate((url) => {
+      document.querySelector("storage-manager-panel").panel = { config: { _panel_custom: { module_url: url } } };
+    }, `/panel.js?v=${v}`);
+    try {
+      await from(1);
+      await page.waitForTimeout(100);
+      assert.equal(await banner.count(), 0, "the version that runs: nothing to say");
+
+      // Home Assistant restarts with the update: it loads the new file into
+      // the open page, as its loadModule does
+      await page.evaluate(() => new Promise((done, failed) => {
+        const script = document.createElement("script");
+        Object.assign(script, { type: "module", src: "/panel.js?v=2", onload: done, onerror: failed });
+        document.body.appendChild(script);
+      }));
+      await from(2);
+      await banner.waitFor();
+      assert.deepEqual(errors, [], "no element is registered twice");
+
+      await page.evaluate(() => { window.__before = true; });
+      await banner.locator("button").click();
+      await page.waitForFunction(() => !window.__before && window.__ready === true);
+      assert.equal(await banner.count(), 0, "gone after the reload");
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe("the draft bar on a phone", () => {
   test("covers nothing at the end of the page", async () => {
     const { page, panel, errors, close } = await open("de", "phone");

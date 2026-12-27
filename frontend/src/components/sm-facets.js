@@ -72,4 +72,4 @@ export class SmFacets extends LightElement {
   }
 }
 
-customElements.define("sm-facets", SmFacets);
+if (!customElements.get("sm-facets")) customElements.define("sm-facets", SmFacets);

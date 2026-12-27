@@ -603,6 +603,8 @@ export const fr = {
   try_again: "Réessayer",
   pages: "Pages de Storage Manager",
   blocked_schema_unknown: "Il manque à la base de données du recorder ce dont Storage Manager a besoin pour supprimer ({detail}). Rien n'est supprimé ici tant que Storage Manager n'est pas mis à jour.",
+  panel_updated: "Storage Manager a été mis à jour. Cette page affiche encore l'ancienne version.",
+  panel_reload: "Recharger la page",
   schema_banner: "La base de données du recorder (schéma {version}) ne correspond pas à cette version de Storage Manager. L'analyse, les nettoyages dans la base de données, la conservation par type d'événement et la limite des statistiques à long terme sont désactivés ; rien n'a été modifié.",
   schema_banner_error: "Le schéma de la base de données du recorder n'a pas pu être vérifié ({error}). Storage Manager réessaie à chaque mise à jour ; d'ici là, l'analyse, les nettoyages dans la base de données, la conservation par type d'événement et la limite des statistiques à long terme sont désactivés.",
   apply_deletes: "Raccourci immédiatement pour {n} entités : environ {bytes}.",
