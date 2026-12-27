@@ -274,8 +274,8 @@ def package_exists(info: PackagesInfo) -> bool:
     return info.file is not None and info.file.exists()
 
 
-def read_package(info: PackagesInfo) -> dict[str, Any]:
-    """The recorder block currently in the managed package file (blocking)."""
+def _load_package(info: PackagesInfo) -> dict[str, Any]:
+    """The content of the managed package file, tags skipped (blocking)."""
     if info.file is None or not info.file.exists():
         return {}
     try:
@@ -285,8 +285,19 @@ def read_package(info: PackagesInfo) -> dict[str, Any]:
         return {}
     if isinstance(data, dict) and PACKAGE_NAME in data:
         data = data[PACKAGE_NAME] or {}
-    if not isinstance(data, dict):
-        return {}  # edited by hand into something else: nothing of ours to read
+    # edited by hand into something else: nothing of ours to read
+    return data if isinstance(data, dict) else {}
+
+
+def names_days(info: PackagesInfo) -> bool:
+    """Whether the file sets a number of days, also one behind a tag (blocking)."""
+    recorder = _load_package(info).get("recorder")
+    return isinstance(recorder, dict) and "purge_keep_days" in recorder
+
+
+def read_package(info: PackagesInfo) -> dict[str, Any]:
+    """The recorder block currently in the managed package file (blocking)."""
+    data = _load_package(info)
     recorder = data.get("recorder") or {}
     recorder = recorder if isinstance(recorder, dict) else {}
     # only what is ours: a db_url or an include added by hand is the user's

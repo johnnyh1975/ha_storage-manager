@@ -630,3 +630,33 @@ async def test_removing_with_a_store_that_cannot_be_read(hass: HomeAssistant) ->
         await hass.async_block_till_done()
     assert _block(hass) == {"purge_keep_days": 60}
     assert file.with_name("storage_manager.yaml.bak").read_text() == own
+
+
+@pytest.mark.parametrize("edit", ["db_url: x", "purge_keep_days: !secret days"])
+async def test_the_open_repair_asks_before_it_writes(hass: HomeAssistant, edit: str) -> None:
+    """The user's own line is gone: shown first; closed without a yes, the page protects history."""
+    coordinator = await _coordinator(hass, _yaml(10))
+    await coordinator.async_apply_recorder_changes(
+        retention={"sensor.keep": "365"}, excluded={"sensor.a": True}
+    )
+    _write_config(hass, _yaml(365))
+    coordinator = await _start(hass, coordinator, 365)
+    file = _file(coordinator)
+    content = f"recorder:\n  {edit}\n"
+    file.write_text(content)
+    (Path(hass.config.config_dir) / "secrets.yaml").write_text("days: 500\n")
+    _write_config(hass, PACKAGES_YAML)
+    _flow, shown = await _form(hass)
+    assert "+ purge_keep_days=365" in shown["changes"]
+    assert file.read_text() == content
+    with patch.object(recorder_config, "write_package", side_effect=OSError("disk full")):
+        await coordinator.async_refresh_locked()
+    await coordinator.async_refresh_locked()
+    if "secret" in edit:
+        assert file.read_text() == content, "a number is there, only not known here"
+    else:
+        assert _block(hass)["purge_keep_days"] == 365
+        assert file.with_name("storage_manager.yaml.bak").read_text() == content
+    # the line is back: nothing to protect any more
+    _write_config(hass, _yaml(365))
+    await coordinator.async_refresh_locked()

@@ -148,6 +148,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.package_expected: dict[str, Any] = {}
         # the package file as it is now
         self.package_found: dict[str, Any] = {}
+        # the user's own line is gone, and the number is not in the package file yet
+        self._days_to_write = False
         # whether Storage Manager wrote the number of days the recorder started with
         self.package_days_ours = True
         self.locked_settings: dict[str, Any] = {}
@@ -194,7 +196,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_look_at_package(self) -> None:
         """The packages line and the file as they are now (a repair is open)."""
         await self.async_detect_packages()
-        await self.async_refresh_locked()
+        await self.async_refresh_locked(ask=True)
         await self.async_read_package()
         await self.recorder_settings.async_look_who_waits()
 
@@ -929,12 +931,13 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """The size of the database in a year, as things are and with the recommendations."""
         return await self.outlook.async_get()
 
-    async def async_refresh_locked(self) -> None:
+    async def async_refresh_locked(self, *, ask: bool = False) -> None:
         """Read again which recorder settings the user's own YAML sets.
 
         A line removed there frees the setting before the restart: entities kept
         longer then need the number in the package file, or the recorder would
-        come back with its default.
+        come back with its default. ``ask``: a repair is open and asks before it
+        writes over an edited file; closed without a yes, the next call writes.
         """
         before, standard = "purge_keep_days" in self.locked_settings, self.standard_days()
         try:
@@ -946,12 +949,29 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:  # noqa: BLE001 - being edited: what was read before holds
             _LOGGER.debug("configuration.yaml not readable now", exc_info=True)
             return
-        if before and "purge_keep_days" not in self.locked_settings:
+        if "purge_keep_days" in self.locked_settings:
+            self._days_to_write = False
+            return
+        if before:
             self.keep_longer.take_over(standard)
-            await self.async_read_package()
-            # a number of the user's own in the file waits for the repair; without
-            # one the recorder would come back with its default: written, with a copy
-            await self.async_sync_package(automatic="purge_keep_days" in self.package_found)
+            self._days_to_write = True
+        if not self._days_to_write:
+            return
+        # a number of the user's own in the file waits for the repair; without
+        # one the recorder would come back with its default: written, with a copy
+        needed = "purge_keep_days" in self.recorder_settings.desired_block()
+        waits = ask or not needed
+        if not waits:
+            waits = await self.hass.async_add_executor_job(
+                recorder_config.names_days, self.packages
+            )
+        try:
+            await self.async_sync_package(automatic=waits)
+        except OSError:
+            # a full disk: tried again the next time the page is opened
+            _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
+            return
+        self._days_to_write = ask and self.recorder_settings.file_edited()
 
     def standard_days(self) -> int:
         """Days of history kept by what has no setting of its own (keep_longer.py)."""
