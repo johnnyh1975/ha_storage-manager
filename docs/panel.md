@@ -131,6 +131,8 @@ Once you switch them on, they save the configuration every 1 to 12 hours, next t
 - If the app makes your backups, switch on its setting **Ignore Other Backups**. It then uploads only its own, **no longer those of Home Assistant**.
 - If Home Assistant makes them and the app only uploads, leave that setting off, and store the small backups only in a cloud or do without them.
 
+<img src="images/small-backups-tick.png" width="300" alt="Small backups on a phone: the warning about Google Drive Backup, the box to tick in a frame, and the button that waits for it (example data)">
+
 ### Backups of other tools
 
 With Home Assistant's own schedule off, backups that arrive in a rhythm are recognized, whichever app, integration, or automation makes them.

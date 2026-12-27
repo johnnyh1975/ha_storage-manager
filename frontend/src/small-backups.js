@@ -65,9 +65,11 @@ export const SmallBackups = (Base) =>
       const counted = (d) => s.counted_by && seen(d.agents);
       const ask = (d) => counted(d) && !(s.on && seen(s.agents));
       const blocked = (d) => !d.agents.length || unsafe(d) || (ask(d) && !d.accept_counted);
+      // said at the button when only the tick is missing
+      const wait = (d) => (d.agents.length && !unsafe(d) && ask(d) && !d.accept_counted ? t("small_counted_below") : undefined);
       const set = (change) => {
         this._smallDraft = { ...this._smallDraft, ...change };
-        this._dialog = { ...this._dialog, disabled: blocked(this._smallDraft) };
+        this._dialog = { ...this._dialog, disabled: blocked(this._smallDraft), wait: wait(this._smallDraft) };
       };
       const select = (key, values, label) => html`<label class="small-field"><span>${label}</span>
         <select .value=${String(this._smallDraft[key])} @change=${(e) => set({ [key]: Number(e.target.value) })}>
@@ -109,7 +111,7 @@ export const SmallBackups = (Base) =>
             ${unsafe(d) ? html`<p class="warn-text">${t("small_readable")}</p>
               <button class="btn" @click=${() => { this._dialog = undefined; this._navigate("/config/backup"); }}>${t("setup_open")}</button>` : nothing}
             ${counted(d)
-              ? html`<p class="warn-text">${t(!s.counted_by.slug ? "small_apps_unknown" : `check_small_counted_warning${s.counted_by.read ? "" : "_unread"}`)}${ask(d) ? ` ${t("small_counted_below")}` : ""}</p>
+              ? html`<p class="warn-text">${t(!s.counted_by.slug ? "small_apps_unknown" : `check_small_counted_warning${s.counted_by.read ? "" : "_unread"}`)}</p>
                 ${ask(d)
                   ? html`<label class="setup-daily counted-yes"><input type="checkbox" .checked=${!!d.accept_counted} @change=${(e) => set({ accept_counted: e.target.checked || undefined })} />
                       <span>${t("small_counted_yes")}</span></label>`
@@ -132,6 +134,7 @@ export const SmallBackups = (Base) =>
         },
         confirm: t(s.on ? "settings_save" : "small_enable"),
         disabled: blocked(this._smallDraft),
+        wait: wait(this._smallDraft),
         action: async () => {
           const first = !s.on;
           if ((await this._setSmall({ on: true, ...this._smallDraft }, first ? null : "small_saved")) && first) await this._runSmall();

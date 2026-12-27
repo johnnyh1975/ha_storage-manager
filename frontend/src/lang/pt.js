@@ -1198,7 +1198,7 @@ export const pt = {
   check_small_counted_warning: "O Google Drive Backup também conta as cópias pequenas e pode apagar por elas cópias completas mais antigas, neste dispositivo e no Google Drive. Se é a aplicação que faz as suas cópias, ajuda a definição «Ignore Other Backups» (ignore_other_backups): passa a enviar só as próprias cópias, e já não as do Home Assistant. Se é o Home Assistant que as faz, deixe a definição desligada e guarde as cópias pequenas só numa nuvem, ou desligue-as.",
   check_small_counted_warning_unread: "O Google Drive Backup está em execução aqui, mas não foi possível ler as suas definições. De origem também conta as cópias pequenas e pode apagar por elas cópias completas mais antigas. Se é a aplicação que faz as suas cópias, ajuda a definição «Ignore Other Backups» (ignore_other_backups): passa a enviar só as próprias cópias, e já não as do Home Assistant. Se é o Home Assistant que as faz, deixe a definição desligada e guarde as cópias pequenas só numa nuvem, ou desligue-as.",
   small_counted_yes: "Sei que, por isso, podem ser apagadas definitivamente cópias completas.",
-  small_counted_below: "Para continuar, confirme-o abaixo.",
+  small_counted_below: "Marque primeiro a caixa por baixo do aviso; depois o botão funciona.",
   small_apps_unknown: "Não foi possível ler agora que aplicações estão em execução aqui. Se o Google Drive Backup for uma delas, de origem também conta as cópias pequenas e pode apagar por elas cópias completas mais antigas. Abra de novo a janela dentro de alguns minutos para ver se é assim.",
   err_small_counted: "O Google Drive Backup talvez conte as cópias pequenas. Abra de novo a janela e confirme isso primeiro.",
   bk_reason_kept: "Mantida por si",
