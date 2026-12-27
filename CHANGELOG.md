@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+### Changed
+- **Small backups that Google Drive Backup counts need a yes of their own** ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)). The app can delete older full backups for them, for good; with 2.1.0b1 that happened to a tester. While it counts them, they can be switched on for this device or a network storage only with an extra tick, not just past a warning. Those already on stay on, with the warning on the Backups page. Over the WebSocket: `small_backups_set` refuses with `small_counted` until `accept_counted` is given.
+
 ### Fixed
+- The dialog of the small backups reads the setting of Google Drive Backup each time it opens. Before, a change in the app showed only after up to a minute. Over the WebSocket: `small_backups` with `fresh`.
+- **No false alarm about debug logging** ([#74](https://github.com/johnnyh1975/ha_storage-manager/issues/74)). Some libraries, such as pyasn1 and scapy, set a logger of their own to debug when they load, without writing anything. A library now counts only when its debug logging was switched on through Home Assistant.
 - **Long-term statistics by age no longer make a meter's use jump.** After the old hours were deleted, Home Assistant showed the whole meter total as use in the first hour kept, for example 1,752 instead of 0.2 kWh, also in the Energy dashboard. The total of the last deleted hour is now carried on. Where it already happened (since 1.1.0), the next nightly run puts it right while the limits are on; otherwise see *Known limitations*.
 
 ## 2.1.0b2 – 2026-12-26 (public beta)

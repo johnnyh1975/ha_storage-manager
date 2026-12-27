@@ -1196,6 +1196,8 @@ export const fr = {
   check_small_counted: "Google Drive Backup et les petites sauvegardes",
   check_small_counted_warning: "Google Drive Backup compte aussi les petites sauvegardes et peut supprimer pour elles d'anciennes sauvegardes complètes, sur cet appareil et dans Google Drive. Si l'application fait vos sauvegardes, son réglage « Ignore Other Backups » (ignore_other_backups) aide : elle n'envoie alors que ses propres sauvegardes et n'envoie plus celles de Home Assistant. Si c'est Home Assistant qui les fait, laissez le réglage désactivé et stockez les petites sauvegardes uniquement dans un cloud, ou désactivez-les.",
   check_small_counted_warning_unread: "Google Drive Backup fonctionne ici, mais ses réglages n'ont pas pu être lus. Par défaut, il compte aussi les petites sauvegardes et peut supprimer pour elles d'anciennes sauvegardes complètes. Si l'application fait vos sauvegardes, son réglage « Ignore Other Backups » (ignore_other_backups) aide : elle n'envoie alors que ses propres sauvegardes et n'envoie plus celles de Home Assistant. Si c'est Home Assistant qui les fait, laissez le réglage désactivé et stockez les petites sauvegardes uniquement dans un cloud, ou désactivez-les.",
+  small_counted_yes: "Je sais que des sauvegardes complètes peuvent être supprimées définitivement à cause de cela.",
+  err_small_counted: "Google Drive Backup compte les petites sauvegardes. Rouvrez la boîte de dialogue et confirmez-le d'abord.",
   app_open_settings: "Ouvrir les réglages de l'application",
   bk_reason_small: "Petite, nombre propre",
   ret_title: "Sauvegardes automatiques par emplacement",

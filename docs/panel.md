@@ -116,7 +116,7 @@ Once you switch them on, they save the configuration every 1 to 12 hours, next t
 - **When they fail**: after three failures in a row the problem sensor turns on, and your phone gets a message when you chose one in the options.
 - **Without an encryption key** (Home Assistant's backup setup is not finished) none is stored away from this device, because every password in the configuration would be readable there. Finish that setup first, or keep them on this device.
 
-**With the app Google Drive Backup**: it counts the small ones by default and can delete older full backups for them. Storage Manager warns about it.
+**With the app Google Drive Backup**: it counts the small ones by default and can delete older full backups for them. Storage Manager warns about it, and switching them on for this device or a network storage then needs an extra tick.
 
 - If the app makes your backups, switch on its setting **Ignore Other Backups**. It then uploads only its own, **no longer those of Home Assistant**.
 - If Home Assistant makes them and the app only uploads, leave that setting off, and store the small backups only in a cloud or do without them.

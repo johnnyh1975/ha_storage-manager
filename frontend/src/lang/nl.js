@@ -1196,6 +1196,8 @@ export const nl = {
   check_small_counted: "Google Drive Backup en de kleine back-ups",
   check_small_counted_warning: "Google Drive Backup telt de kleine back-ups mee en kan daarvoor oudere volledige verwijderen, op dit apparaat en in Google Drive. Maakt de app je back-ups, dan helpt daar ‘Ignore Other Backups’ (ignore_other_backups): de app uploadt dan alleen haar eigen back-ups, niet meer die van Home Assistant. Maakt Home Assistant ze, laat de instelling dan uit en bewaar de kleine back-ups alleen in een cloud, of schakel ze uit.",
   check_small_counted_warning_unread: "Google Drive Backup draait hier, maar de instellingen waren niet leesbaar. Standaard telt het de kleine back-ups mee en kan het daarvoor oudere volledige verwijderen. Maakt de app je back-ups, dan helpt daar ‘Ignore Other Backups’ (ignore_other_backups): de app uploadt dan alleen haar eigen back-ups, niet meer die van Home Assistant. Maakt Home Assistant ze, laat de instelling dan uit en bewaar de kleine back-ups alleen in een cloud, of schakel ze uit.",
+  small_counted_yes: "Ik weet dat hierdoor volledige back-ups definitief verwijderd kunnen worden.",
+  err_small_counted: "Google Drive Backup telt de kleine back-ups mee. Open het venster opnieuw en bevestig dat eerst.",
   app_open_settings: "App-instellingen openen",
   bk_reason_small: "Klein, eigen aantal",
   ret_title: "Automatische back-ups per locatie",
