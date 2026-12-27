@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.components.repairs import DOMAIN as REPAIRS_DOMAIN
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 import pytest
@@ -16,6 +19,7 @@ import voluptuous as vol
 from custom_components.storage_manager import backups as backup_mod
 from custom_components.storage_manager import repairs
 from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.store import ManagerData
 
 from .conftest import setup_entry
 from .helpers import _ws
@@ -287,3 +291,70 @@ async def test_switched_on_from_the_panel_after_a_preview(
         coordinator.store.data.integrity = {"result": "corrupt", "at": 0}
         held = (await ask("thinning_preview", **rule))["result"]
         assert (held["count"], held["held"]) == (0, True)
+
+
+async def test_a_kept_backup_stays(hass: HomeAssistant, hass_ws_client) -> None:
+    """Whatever the plan says, across a restart, until the person lets it go again."""
+    coordinator = (await setup_entry(hass, {"backup_rotation": True})).runtime_data
+    client = await hass_ws_client(hass)
+
+    async def keep(backup_id: str, on: bool) -> dict[str, Any]:
+        return await _ws(
+            client, {"type": f"{DOMAIN}/keep_backup", "backup_id": backup_id, "keep": on}
+        )
+
+    deleted: list[str] = []
+
+    async def delete(backup_id: str, *, agent_ids: list[str]) -> dict[str, Any]:
+        deleted.append(backup_id)
+        return {}
+
+    manager = SimpleNamespace(async_delete_backup=delete)
+    with (
+        patch.object(backup_mod, "async_list", AsyncMock(return_value=LISTING)),
+        patch.object(backup_mod, "backup_manager", return_value=manager),
+    ):
+        coordinator.invalidate("backups")
+        await coordinator.async_refresh()
+        before = {p["backup_id"]: p for p in coordinator.backup_plan()}
+        going = [i for i, p in before.items() if p["action"] == "delete_local"]
+        first, second = going[0], going[-1]
+        due = coordinator.data["backups"]["deletable_count"]
+        answer = (await keep(first, True))["result"]
+        assert answer["summary"]["deletable_count"] == due - 1
+        plan = {p["backup_id"]: p for p in answer["plan"]}
+        assert (plan[first]["action"], plan[first]["reason"]) == ("keep", "kept")
+        assert plan[first]["goes_unkept"] is True
+        # it changes nothing for the others
+        assert {i: p for i, p in plan.items() if i != first} == {
+            i: p for i, p in before.items() if i != first
+        }
+        stays = next(i for i, p in before.items() if p["reason"] == "newest")
+        plan = {p["backup_id"]: p for p in (await keep(stays, True))["result"]["plan"]}
+        assert plan[stays]["goes_unkept"] is False
+        saved = ManagerData.from_dict(coordinator.store.data.as_dict())
+        assert saved.kept_backups == sorted([first, stays])
+
+        # one that is gone cannot be kept
+        assert not (await keep("nowhere", True))["success"]
+        with pytest.raises(HomeAssistantError, match="backup_gone"):
+            await coordinator.async_keep_backup("nowhere", True)
+        assert not coordinator.is_backup_kept("nowhere")
+
+        # kept while the deletion runs already: asked again before each one
+        real = coordinator.backup_plan
+
+        def planned(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+            made = real(*args, **kwargs)
+            coordinator.store.data.kept_backups = sorted([first, second])
+            return made
+
+        with patch.object(coordinator, "backup_plan", planned):
+            await coordinator.async_clean(["backups"])
+        assert set(deleted) == set(going) - {first, second}
+
+        deleted.clear()
+        await keep(first, False)
+        await coordinator.async_clean(["backups"])
+        assert first in deleted
+        assert second not in deleted

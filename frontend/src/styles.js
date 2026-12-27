@@ -461,6 +461,10 @@ export const styles = css`
   .card.bk-list .num { width: 80px; text-align: right; }
   .card.bk-list .where { flex: 0 1 200px; display: flex; gap: 4px; flex-wrap: wrap; }
   .card.bk-list .plan { flex: 0 1 200px; }
+  .card.bk-list .act { flex: 0 0 auto; margin-left: auto; }
+  /* the same width in every row, also without a button: the columns stay in line */
+  @media (min-width: 561px) { .card.bk-list ul.acts .act { flex: 0 0 190px; text-align: right; } }
+  .card.bk-list .bk-keep-hint { margin: 0 0 8px; }
   .card.bk-timeline h2 { margin: 0 0 8px; }
   .bk-timeline svg { width: 100%; height: auto; display: block; color: var(--primary-text-color); }
   .bk-timeline .lane { fill: var(--secondary-text-color, #727272); font-size: 12px; }

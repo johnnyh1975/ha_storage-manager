@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### New
+- **Keep a single backup for good.** *Keep* beside a backup in the list on the Backups page: the thinning, the small backups' own number and the action `create_backup` then leave it alone, at every location. It stays in sight in the list and has its own colour on the timeline. *Stop keeping* asks first when the backup would then be deleted. Automatic backups follow Home Assistant's own number, which Storage Manager cannot change, so *Keep* is offered for them only while Home Assistant keeps them all. Over the WebSocket: `storage_manager/keep_backup`; a kept one has the reason `kept` in the plan.
+
 ### Changed
 - **Small backups that Google Drive Backup counts need a yes of their own** ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)). The app can delete older full backups for them, for good; with 2.1.0b1 that happened to a tester. While it counts them, they can be switched on for this device or a network storage only with an extra tick, not just past a warning. Those already on stay on, with the warning on the Backups page. Over the WebSocket: `small_backups_set` refuses with `small_counted` until `accept_counted` is given.
 

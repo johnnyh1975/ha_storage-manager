@@ -241,6 +241,12 @@ if (params.get("manybackups")) {
   add(12, "daily", "delete_local", true);
   add(19, "daily", "delete_local", true);
   for (let m = 1; m < 6; m++) add(30 * m + 2, "monthly", "keep", true);
+  // two a person made: one from before a rebuild, kept, and one the plan no longer needs
+  if (params.get("manybackups") === "kept") {
+    plan.push({ ...plan[0], backup_id: "hand", name: "Before the new wiring", date: new Date(Date.now() - 100 * day).toISOString(), automatic: false, action: "keep", reason: "kept", was: ["rotated", "delete_local"], goes_unkept: true });
+    Object.assign(plan.find((b) => b.backup_id === "b12"), { name: "Before the update to 2026.10", automatic: false, reason: "rotated" });
+    Object.assign(plan.find((b) => b.backup_id === "b2"), { name: "Friday evening", automatic: false });
+  }
   fixtures.backups.plan = plan.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   // the summary, the disk card and the checks agree with that list: a daily
   // schedule, the newest backup today, a copy on the NAS
@@ -544,6 +550,14 @@ window.hass = {
       if (msg.on) data.backups.thinning_paused = false;
       for (const key of ["keep_daily", "keep_weekly", "keep_monthly", "require_offsite"]) if (key in msg) options[key] = msg[key];
       return { count: 0, bytes: 0, only_here: 0, held: false, backups: [] };
+    }
+    // one backup kept for good: as backups.plan_rotation tells it
+    if (type === "keep_backup") {
+      const b = fixtures.backups.plan.find((x) => x.backup_id === msg.backup_id);
+      if (!b) throw { code: "home_assistant_error", message: "backup_gone" };
+      if (msg.keep) Object.assign(b, { was: [b.reason, b.action], goes_unkept: b.action !== "keep", reason: "kept", action: "keep" });
+      else [b.reason, b.action] = b.was || [b.reason, b.action];
+      return structuredClone(fixtures.backups);
     }
     // small backups in between (small-backups.js)
     if (type.startsWith("small_backups")) {

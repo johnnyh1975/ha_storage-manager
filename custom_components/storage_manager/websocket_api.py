@@ -519,6 +519,11 @@ async def _backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return {"plan": c.backup_plan(), "summary": c.data["backups"]}
 
 
+async def _keep_backup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    await c.async_keep_backup(msg["backup_id"], msg["keep"])
+    return {"plan": c.backup_plan(), "summary": c.data["backups"]}
+
+
 async def _orphans(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return c.orphans()
 
@@ -917,6 +922,15 @@ def async_setup(hass: HomeAssistant) -> None:
         _hide_unseen,
     )
     _register(hass, {"type": f"{DOMAIN}/backups"}, _backups)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/keep_backup",
+            vol.Required("backup_id"): str,
+            vol.Required("keep"): bool,
+        },
+        _keep_backup,
+    )
     _register(
         hass, {"type": f"{DOMAIN}/thinning_preview", **THINNING_OPTIONS_SCHEMA}, _thinning_preview
     )

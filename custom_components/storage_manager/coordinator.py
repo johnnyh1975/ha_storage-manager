@@ -948,6 +948,14 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Once an hour: make a small backup when one is due."""
         return await self.small_backups.async_tick(now)
 
+    def is_backup_kept(self, backup_id: str) -> bool:
+        """A person keeps this backup."""
+        return self.thinning.is_kept(backup_id)
+
+    async def async_keep_backup(self, backup_id: str, keep: bool) -> None:
+        """Keep one backup out of every deletion here, or let it go again."""
+        await self.thinning.async_keep(backup_id, keep)
+
     def thinning_paused(self) -> bool:
         """Nightly thinning waits for a yes (rotation on since 1.x)."""
         return self.thinning.paused()

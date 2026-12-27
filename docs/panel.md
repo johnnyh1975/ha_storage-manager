@@ -106,6 +106,15 @@ The plan says how far back it takes you and has one line each for Home Assistant
 - **A number per location** for the automatic backups: how many Home Assistant keeps at each, for example 3 here and 14 in the cloud. This is Home Assistant's own setting; it deletes after its next backup.
 - **A timeline** of every backup on this device: what stays and why, what goes, and which ones exist only here.
 
+### Keep a single backup
+
+**Keep** beside a backup in the list holds a state for good, for example the one from before a big change.
+
+- Storage Manager then never deletes it: not when thinning out, not beyond the number of small backups, not with the action `create_backup`. This holds at every location.
+- **Automatic backups** are deleted by Home Assistant by its own number, so the button is not there for them, unless Home Assistant keeps them all. Make a backup by hand in Home Assistant for a state you want to hold on to.
+- **Stop keeping** asks first when the backup would then be deleted.
+- Other tools, such as Google Drive Backup, delete by their own rules and do not know about it.
+
 ### Small backups in between
 
 Once you switch them on, they save the configuration every 1 to 12 hours, next to Home Assistant's daily backup, at the locations you choose. Unless you change it, that is every 4 hours and the last 12.

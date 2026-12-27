@@ -211,6 +211,11 @@
       "keep_statistics": "optional",
       "request_id": "optional"
     },
+    "storage_manager/keep_backup": {
+      "backup_id": "required",
+      "keep": "required",
+      "request_id": "optional"
+    },
     "storage_manager/keep_files": {
       "keep": "required",
       "key": "required",

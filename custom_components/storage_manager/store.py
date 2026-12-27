@@ -200,6 +200,8 @@ class ManagerData:
     hidden_checks: dict[str, str] = field(default_factory=dict)
     # file categories the cleanup leaves alone (files.KEEPABLE)
     kept_files: list[str] = field(default_factory=list)
+    # backups a person keeps: no thinning of ours deletes them (thinning.async_keep)
+    kept_backups: list[str] = field(default_factory=list)
     # apps that cannot be looked into, their notice hidden
     hidden_unseen: list[str] = field(default_factory=list)
     # what backup tools with a sensor of their own said last (external_backups.py)
@@ -327,6 +329,7 @@ class ManagerData:
             attestations={str(k): str(v) for k, v in _mapping(data.get("attestations")).items()},
             hidden_checks={str(k): str(v) for k, v in _mapping(data.get("hidden_checks")).items()},
             kept_files=sorted({str(k) for k in _sequence(data.get("kept_files"))}),
+            kept_backups=sorted({str(b) for b in _sequence(data.get("kept_backups"))}),
             hidden_unseen=sorted({str(n) for n in _sequence(data.get("hidden_unseen"))}),
             external_backups={
                 str(k): dict(v)
@@ -485,6 +488,7 @@ class ManagerData:
             "attestations": self.attestations,
             "hidden_checks": self.hidden_checks,
             "kept_files": self.kept_files,
+            "kept_backups": self.kept_backups,
             "hidden_unseen": self.hidden_unseen,
             "external_backups": self.external_backups,
             "small_backups": self.small_backups,

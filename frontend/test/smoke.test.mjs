@@ -2895,6 +2895,65 @@ describe("2.0: Backups", () => {
     }
   });
 
+  test("one backup is kept for good, and let go only after a question when that deletes it", async () => {
+    for (const viewport of ["desktop", "phone"]) {
+      const { page, panel, errors, close } = await open("en", viewport, "&manybackups=kept&rotation=1");
+      const sent = () => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/keep_backup")).map(({ backup_id, keep }) => [backup_id, keep]));
+      try {
+        await tab(page, panel, "backups");
+        const list = panel.locator(".bk-list");
+        const row = (name) => list.locator("li", { hasText: name });
+        const dialog = panel.locator(".dialog");
+        // three months old, and in sight without "show all"
+        const old = row("Before the new wiring");
+        assert.match(await old.textContent(), /Kept by you[\s\S]*Stop keeping/);
+        assert.match(await panel.locator(".bk-legend").textContent(), /kept by you/);
+        // Home Assistant deletes the automatic ones by its own number: no promise there, but the reason
+        assert.equal(await row("Automatic backup").locator("button").count(), 0);
+        assert.match(await list.locator(".bk-keep-hint").textContent(), /never deletes what you keep\.[\s\S]*Home Assistant deletes automatic backups by its own number/);
+
+        // keep: one click, no question
+        const friday = row("Friday evening");
+        const button = friday.locator("button");
+        assert.equal(await button.getAttribute("aria-label"), "Keep: Friday evening");
+        if (viewport === "phone") assert.ok((await button.boundingBox()).height >= 44);
+        await button.click();
+        await panel.locator(".toast", { hasText: "Friday evening: stays until you let it go." }).waitFor();
+        assert.match(await friday.textContent(), /Kept by you/);
+        // the plan keeps it anyway: let go without a question
+        await button.click();
+        await friday.locator("button", { hasText: /^Keep$/ }).waitFor();
+        assert.equal(await dialog.count(), 0);
+        assert.deepEqual(await sent(), [["b2", true], ["b2", false]]);
+
+        // this one would go tonight: said first, and nothing sent before the yes
+        await old.locator("button").click();
+        assert.match(await dialog.textContent(), /Stop keeping it\?[\s\S]*Before the new wiring[\s\S]*next thinning deletes it from this device, for good[\s\S]*stays: /);
+        if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-ask-${viewport}.png` });
+        await page.keyboard.press("Escape");
+        assert.equal((await sent()).length, 2);
+        await old.locator("button").click();
+        await dialog.locator("button.danger").click();
+        await old.locator(".tag", { hasText: "Goes from this device" }).waitFor();
+        assert.deepEqual((await sent()).at(-1), ["hand", false]);
+        await noOverflow(page, `kept backups, ${viewport}`);
+
+        // gone meanwhile: said, nothing breaks
+        await page.evaluate(() => { const h = document.querySelector("storage-manager-panel"); h._backups = { ...h._backups, plan: h._backups.plan.map((b) => (b.backup_id === "b2" ? { ...b, backup_id: "nope" } : b)) }; });
+        await button.click();
+        await panel.locator(".toast", { hasText: "This backup no longer exists." }).waitFor();
+
+        // Home Assistant keeps all automatic ones: these can be kept as well
+        await page.evaluate(() => { const h = document.querySelector("storage-manager-panel"); h._retention = { ...h._retention, own: {}, retention: { copies: null, days: null } }; });
+        assert.ok((await row("Automatic backup").locator("button").count()) > 0);
+        assert.doesNotMatch(await list.locator(".bk-keep-hint").textContent(), /automatic/);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+
   test("small backups fold away in the list and have their own colour on the time axis", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
