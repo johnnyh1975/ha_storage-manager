@@ -2,7 +2,7 @@
 
 Several tools help with a full disk or a large recorder database in Home Assistant, and Home Assistant itself shows more since 2026.12. They answer different questions. This page sets them side by side, with what each one does and does not do, so you can pick the one that fits, which is not always Storage Manager.
 
-**Who wrote this, and how.** This page is written by the maintainer of Storage Manager, so read it with that in mind. Every other tool was read from its source code, README, documentation, changelog and screenshots at the version below, on 15 and 16 December 2026; Database Doctor, Recorder Studio, History Cleaner and the newer versions of RS DB Hygiene Manager, GUI Recorder and Storage Monitor followed by 26 December; the forum threads were read for reported behaviour. None of them was run here, except Home Assistant itself. "–" means the function was not found in the code or the documentation; it does not mean it is impossible. Tools change quickly: if something here is wrong or out of date, please [open an issue](https://github.com/johnnyh1975/ha_storage-manager/issues) and it will be corrected.
+**Who wrote this, and how.** This page is written by the maintainer of Storage Manager, so read it with that in mind. Every other tool was read from its source code, README, documentation, changelog and screenshots at the version below, on 15 and 16 December 2026; Database Doctor, Recorder Studio, History Cleaner and the newer versions of RS DB Hygiene Manager, GUI Recorder and Storage Monitor followed by 27 December; the forum threads were read for reported behaviour. None of them was run here, except Home Assistant itself. "–" means the function was not found in the code or the documentation; it does not mean it is impossible. Tools change quickly: if something here is wrong or out of date, please [open an issue](https://github.com/johnnyh1975/ha_storage-manager/issues) and it will be corrected.
 
 <details>
 <summary>Versions read, with links to every tool</summary>
@@ -12,7 +12,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Storage Manager | 2.1.0b2 (public beta); 2.0.1 without what is marked 2.1 | [johnnyh1975/ha_storage-manager](https://github.com/johnnyh1975/ha_storage-manager) |
 | Home Assistant | 2026.12 (Database card on the Storage page) | [release notes](https://www.home-assistant.io/blog/2026/12/02/release-202612/) |
 | DB Storage Manager | 1.1.0 (11 Dec 2026) | [giuliodali/ha-db-storage-manager](https://github.com/giuliodali/ha-db-storage-manager) |
-| RS DB Hygiene Manager | 0.7.4 (20 Dec 2026) | [Raketenschnecke/rs-db-hygiene-manager](https://github.com/Raketenschnecke/rs-db-hygiene-manager) |
+| RS DB Hygiene Manager | 0.7.5 (26 Dec 2026) | [Raketenschnecke/rs-db-hygiene-manager](https://github.com/Raketenschnecke/rs-db-hygiene-manager) |
 | GUI Recorder | 0.8.44 (21 Dec 2026) | [martinandersen84/gui-recorder](https://github.com/martinandersen84/gui-recorder) (moved from ideaalab/gui-recorder) |
 | HA Housekeeper | 2.6.0 (16 Dec 2026) | [bertel2020/HA-Housekeeper](https://github.com/bertel2020/HA-Housekeeper) |
 | Database Doctor | 0.18.0 (22 Dec 2026) | [Clahen86/ha-database-doctor](https://github.com/Clahen86/ha-database-doctor) (called Energy Doctor before 0.8) |
@@ -140,9 +140,9 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 | Long-term statistics by age | ✓ one age, the Energy dashboard separate, single ones kept forever (2.1) | ◐ delete a time range of one statistic by hand, with a preview (2026.11) | ✓ the same, in 6-month steps, applied once a month | ✓ per rule | – | ◐ trim one statistic as a plan | – |
 | Don't record, without editing YAML | ✓ per entity, and per device or integration as a rule, with *partly* shown per device; own package file (you add the packages line to `configuration.yaml` once, if it is missing) | – (YAML) | ◐ disables the entity | – | ✓ switch per entity and per device | ◐ YAML to copy | ◐ stops Zigbee2MQTT values at their source; YAML to copy for the rest |
 | Dead entities (disable, delete history, check afterwards) | ✓ | – | ✓ | – | – | ✓ with a 14-day quarantine | ◐ deletes the history of entities that are gone and used nowhere |
-| Statistic to its successor after a device swap | ✓ | – | – | – | – | ✓ (merging meters marked experimental) | – |
+| Statistic to its successor after a device swap | ✓ | – | – | ◐ copies the hours the new sensor lacks; not for meters or angles | – | ✓ (merging meters marked experimental) | – |
 | Repair meter outliers | – | ◐ adjust a sum, or delete the bad time range, in *Settings → Tools → Statistics* | – | – | – | ✓ | ✓ also gaps, with undo |
-| Statistics back from a damaged database, a backup or another database | ◐ (2.1) hourly statistics from a damaged database Home Assistant put aside, with a preview and undo; not from a backup or another database | – | – | – | – | – | ✓ hourly statistics, from an unencrypted backup, a damaged or another database; shows first what it found and makes a backup, no undo |
+| Statistics back from a damaged database, a backup or another database | ◐ (2.1) hourly statistics from a damaged database Home Assistant put aside, with a preview and undo; not from a backup or another database | – | – | ◐ missing hours from a backup, also an encrypted one, or another database file, with a preview; can replace wrong hours of one entity, with undo; not for meters or angles, not from a damaged file | – | – | ✓ hourly statistics, from an unencrypted backup, a damaged or another database; shows first what it found and makes a backup, no undo |
 | Rename an entity with its references | ◐ its own rules follow the new name | ◐ history and statistics move along | – | ◐ finds its rules that still use the old name and replaces it there | – | ✓ in automations, scripts, scenes and dashboards, with undo | – |
 | Make devices send less often | – | – | – | – | – | – | ✓ Zigbee2MQTT devices with nothing but sensors, by profile, with undo |
 | Attributes no history uses any more (a purge leaves them) | ✓ | – | – | ◐ those its own attribute rules set free | – | – | – |
@@ -160,8 +160,8 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 |---|---|---|---|---|---|---|---|
 | Preview before deleting | ◐ in the panel, and the run deletes only what the preview showed; a rule that reaches older history without a preview waits at least a day with a repair issue; the `cleanup` action and the *Safe cleanup* button select when they run | – | ✓ | ✓ plan and dry run, early warning before a rule first reaches data | – browser confirmation | ✓ plan with the end state | ✓ list with the reason per entity, checked again right before deleting; none for the nightly days per group |
 | Backup before deleting | ✓ only the rows that go, full backup as fallback (none for outdated rows the nightly purge deletes anyway, none for the nightly runs or the emergency path) | – | ✓ only the rows that go | ◐ waits while a backup runs, recommends one | – | ✓ full backup, checked in the backup list | ◐ full backup, offered in the cleanup; stops if it does not hold the database |
-| Undo of deleted rows | ◐ up to 14 days, not for the nightly runs or the emergency path | – | ◐ not for the nightly runs or the statistics limit | – | – | – (undo for registry changes) | – (undo for corrected statistics and save rates) |
-| Integrity check before writing (SQLite) | ✓ | ◐ at start after an unclean shutdown; a damaged file is moved aside | – | – | – | ✓ | – |
+| Undo of deleted rows | ◐ up to 14 days, not for the nightly runs or the emergency path | – | ◐ not for the nightly runs or the statistics limit | – (undo for replaced statistics) | – | – (undo for registry changes) | – (undo for corrected statistics and save rates) |
+| Integrity check before writing (SQLite) | ✓ | ◐ at start after an unclean shutdown; a damaged file is moved aside | – | ✓ quick check, a good result counts for 7 days | – | ✓ | – |
 | Typed confirmation for large deletions | ✓ from 25 entities | – | ✓ above 25 entities | ◐ limits per run, master switch | – | ✓ a typed word, protection levels | – |
 
 </details>
@@ -193,7 +193,7 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 
 ## Where others are ahead of Storage Manager
 
-- **RS DB Hygiene Manager** has the richer rule model: patterns, heavy writers and orphaned entities as rule types, attributes kept shorter than the states, any number of days for states and statistics, a rule check that finds rules in each other's way, a forecast of the database size over years, and a weekly report as a ready mail.
+- **RS DB Hygiene Manager** has the richer rule model: patterns, heavy writers and orphaned entities as rule types, attributes kept shorter than the states, any number of days for states and statistics, a rule check that finds rules in each other's way, a forecast of the database size over years, and a weekly report as a ready mail. It also fills missing hours of measurement sensors from a backup, encrypted ones included, or from another database file.
 - **HA Housekeeper** covers far more than storage, shows its numbers on ten dashboard cards also to users who are not administrators, repairs meter outliers, renames entities with all their references, finds gaps in the states, starts every new installation read-only, and offers saved table views with CSV export.
 - **Database Doctor** corrects spikes, negative hours and gaps in the Energy dashboard with undo, lets Zigbee2MQTT devices send less often, recommends the days to keep from the longest graph, names Grafana and access tokens as possible readers, brings hourly statistics back from an unencrypted backup or another database, guides a move from SQLite to MariaDB, and can explain your database in plain words with an AI entity you choose.
 - **GUI Recorder** keeps the recording switches of every entity and device on one page.
@@ -205,7 +205,7 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 ## What only Storage Manager does, of the tools above
 
 - One cleanup with one preview across the database, backups, files and Docker images. Database Doctor shows the database, backups, files and apps in one panel as well, with a button for each.
-- Undo together with an integrity check before deleting: DB Storage Manager has undo but no integrity check, HA Housekeeper an integrity check but no undo of deleted rows.
+- Undo together with an integrity check before deleting: DB Storage Manager has undo but no integrity check, HA Housekeeper and RS DB Hygiene Manager an integrity check but no undo of deleted rows.
 - Thinning out all local backups, once switched on (off by default), by a daily, weekly and monthly schedule, manual ones included (HA Housekeeper thins only its own), without deleting the only copy (with *Only delete if stored elsewhere*, on by default), holding every backup while the database is damaged, and keeping the backup made before a change of the last 14 days.
 - An emergency path for a nearly full disk.
 - Retention per entity, device, integration, kind of sensor and event type while Home Assistant's own nightly purge stays on.
