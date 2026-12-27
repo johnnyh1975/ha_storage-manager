@@ -159,6 +159,21 @@
         }
       }
     },
+    "package_file_edited": {
+      "title": "O ficheiro de package do recorder foi alterado",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Escrever o ficheiro de novo?",
+            "description": "{file} não está como o Storage Manager o escreveu: foi alterado à mão, ou houve uma falha pelo meio. O recorder segue o ficheiro, não o painel. Escrevê-lo de novo altera isto (+ entra, - sai):\n\n```\n{changes}\n```\n\nVerifique o número de dias: com um purge_keep_days menor, ou sem ele (então 10 dias), o Home Assistant elimina definitivamente o histórico mais antigo na noite após o reinício. Para manter o tempo mais longo, defina-o primeiro no painel.\n\nO resto que tenha acrescentado ao ficheiro também desaparece. O ficheiro atual fica ao lado como {file}.bak. Depois reinicie o Home Assistant. Se quiser manter o ficheiro como está, ignore esta mensagem."
+          }
+        },
+        "abort": {
+          "not_loaded": "O Storage Manager não está carregado.",
+          "failed": "Não funcionou: {error}"
+        }
+      }
+    },
     "packages_missing": {
       "title": "Configure os packages para deixar de registar entidades",
       "fix_flow": {

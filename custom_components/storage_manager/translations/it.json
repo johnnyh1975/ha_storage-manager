@@ -159,6 +159,21 @@
         }
       }
     },
+    "package_file_edited": {
+      "title": "Il file package del recorder è stato modificato",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Riscrivere il file?",
+            "description": "{file} non è come Storage Manager lo ha scritto: è stato modificato a mano, oppure c'è stato un arresto anomalo nel frattempo. Il recorder segue il file, non il pannello. Riscriverlo cambia questo (+ entra, - esce):\n\n```\n{changes}\n```\n\nControlla il numero di giorni: con un purge_keep_days più piccolo, o senza (allora 10 giorni), Home Assistant elimina definitivamente la cronologia più vecchia la notte dopo il riavvio. Per mantenere il tempo più lungo, impostalo prima nel pannello.\n\nAnche il resto che hai aggiunto al file sparisce. Il file attuale resta accanto come {file}.bak. Poi riavvia Home Assistant. Se vuoi lasciare il file com'è, ignora questo messaggio."
+          }
+        },
+        "abort": {
+          "not_loaded": "Storage Manager non è caricato.",
+          "failed": "Non ha funzionato: {error}"
+        }
+      }
+    },
     "packages_missing": {
       "title": "Configura i packages per non registrare più le entità",
       "fix_flow": {

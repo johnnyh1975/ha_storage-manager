@@ -26,13 +26,27 @@ Find your symptom or message below.
 
 Do **not** delete a `purge_keep_days` line for this: without any number Home Assistant keeps 10 days. A Home Assistant version that keeps recorder settings somewhere else has the same effect; set the days there until Storage Manager supports it.
 
-## Message: "Restart to apply recorder changes" comes back
+## Message: "The recorder package file was edited"
 
-**Description**: Up to 2.0.1 it stayed for good when `packages/storage_manager.yaml` was not as Storage Manager had written it, for example after an edit by hand. Since 2.1.0 the start writes the file again.
+**Description**: `packages/storage_manager.yaml` is not as Storage Manager wrote it: it was edited by hand, or Home Assistant crashed right after a change. The recorder follows the file, not the panel. Nothing is changed until you decide.
 
-**Resolution**: Restart once more. In 2.0.1, change a recorder setting or an exclusion in the panel first; that writes the whole file.
+**Resolution**:
 
-A file with something of your own in it, or one that cannot be read, is left alone, with a line in the log. The next change in the panel writes it again without your part: keep your own settings in a file of their own.
+1. Open the repair. It lists what writing the file again would add (+) and take out (-).
+2. Look at `purge_keep_days`. When the file has the larger number and you want to keep it, set it in the panel under **Rules > Recorder settings** first. Otherwise older history is deleted in the night after the restart.
+3. Confirm, then restart. The old file stays beside the new one as `storage_manager.yaml.bak`.
+
+To keep the file as it is, ignore the repair. The next change of recorder settings or exclusions in the panel writes the whole file all the same, so keep settings of your own in a package file of their own.
+
+## Message: "Restart to apply recorder changes" stays after every restart
+
+**Description**: A fault in 2.0.1 and earlier, solved in 2.1.0. It appears when the package file is not as Storage Manager wrote it, or the packages line is gone.
+
+**Resolution**: Update to 2.1.0. In 2.0.1:
+
+1. Check that the packages line is in your `configuration.yaml` (see [configuration](configuration.md)).
+2. If you wrote a number of days into the file, set the same number in the panel. Otherwise older history is deleted in the night after the restart.
+3. Change a recorder setting or an exclusion in the panel, which writes the whole file, and restart once.
 
 ## Message: "Nothing deleted from the database"
 

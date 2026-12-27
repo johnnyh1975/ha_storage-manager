@@ -145,8 +145,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.excluded_at_start: list[str] = []
         self.package_at_start: dict[str, Any] = {}
         self.package_expected: dict[str, Any] = {}
-        # the package file holds something of the user's: left alone until a change here
-        self.package_by_hand = False
+        # the package file as it is now
+        self.package_found: dict[str, Any] = {}
         self.locked_settings: dict[str, Any] = {}
         self.core_entity_options = recorder_config.core_entity_options()
         self.yaml_filters: dict[str, Any] = {}
@@ -184,12 +184,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.packages = await self.hass.async_add_executor_job(
             recorder_config.detect_packages, self.hass.config.config_dir
         )
+        self.package_found = await self.hass.async_add_executor_job(
+            recorder_config.read_package, self.packages
+        )
 
     async def async_prepare(self) -> None:
         """One-time preparation before the first refresh."""
         await self.async_detect_packages()
         hass = self.hass
-        current = await hass.async_add_executor_job(recorder_config.read_package, self.packages)
+        current = self.package_found
         # what the recorder runs with: the file as it was when Home Assistant
         # started, not as a reload finds it (the restart is still due then)
         self.package_at_start = hass.data.setdefault(PACKAGE_AT_START, current)
@@ -258,8 +261,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.warning("The recorder package file is missing; it is written again")
             data.package_written = {}
             self.store.schedule_save()
-        elif self.packages.available:
-            await self.recorder_settings.async_compare_file(current)
         data.excluded_written = recorder_config.block_entities(data.package_written)
         self.yaml_filters = recorder_config.summarize_filters(
             await recorder_config.async_yaml_recorder_config(self.hass)
@@ -1178,6 +1179,13 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         await self.group_rules.async_refresh_excluded()
         return await self.recorder_settings.async_sync_package()
+
+    async def async_rewrite_package(self) -> bool:
+        """Write the package file again although it was edited by hand (the repair asks first)."""
+        await self.group_rules.async_refresh_excluded()
+        written = await self.recorder_settings.async_sync_package(force=True)
+        await self.async_refresh()
+        return written
 
     async def async_apply_settings(
         self,

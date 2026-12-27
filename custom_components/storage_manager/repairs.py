@@ -17,6 +17,7 @@ from .const import (
     CONF_NIGHTLY_THINNING,
     DOMAIN,
     ISSUE_DATABASE_DAMAGED,
+    ISSUE_FILE_EDITED,
     ISSUE_FORECAST,
     ISSUE_HEAVY_WRITERS,
     ISSUE_LOW_SPACE,
@@ -58,6 +59,8 @@ def _human(value: float | None, language: str = "en") -> str:
 
 # backups named in the repair form; the rest are counted
 NAMED_BACKUPS = 5
+# the same for the lines of an edited package file
+NAMED_CHANGES = 20
 
 
 @callback
@@ -120,6 +123,18 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
         )
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_RESTART)
+
+    if recorder["file_edited"]:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_FILE_EDITED,
+            is_fixable=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_FILE_EDITED,
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_FILE_EDITED)
 
     if recorder["not_taken_over"]:
         ir.async_create_issue(
@@ -332,6 +347,7 @@ def async_clear_issues(hass: HomeAssistant) -> None:
         ISSUE_FORECAST,
         ISSUE_RESTART,
         ISSUE_PACKAGES,
+        ISSUE_FILE_EDITED,
         ISSUE_NOT_TAKEN_OVER,
         ISSUE_DATABASE_DAMAGED,
         ISSUE_HEAVY_WRITERS,
@@ -442,6 +458,34 @@ class RestartRepairFlow(RepairsFlow):
         return self.async_show_form(step_id="init", description_placeholders={"count": str(count)})
 
 
+class FileEditedRepairFlow(RepairsFlow):
+    """Write the package file again after an edit by hand: shown first, never on its own."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+        """Show what changes; on confirm, write the file."""
+        coordinator = _coordinator(self.hass)
+        if coordinator is None:
+            return self.async_abort(reason="not_loaded")
+        if user_input is not None:
+            try:
+                await coordinator.async_rewrite_package()
+            except (HomeAssistantError, OSError) as err:
+                return _failed(self, HomeAssistantError(str(err)))
+            return self.async_create_entry(data={})
+        changes = coordinator.recorder_settings.file_changes()
+        shown = changes[:NAMED_CHANGES]
+        if len(changes) > NAMED_CHANGES:
+            shown.append(f"… (+{len(changes) - NAMED_CHANGES})")
+        file = coordinator.packages.file
+        return self.async_show_form(
+            step_id="init",
+            description_placeholders={
+                "changes": "\n".join(shown) or "–",
+                "file": file.name if file else "",
+            },
+        )
+
+
 class ThinningRepairFlow(RepairsFlow):
     """Agree that the rotation thins out local backups every night (from 1.x)."""
 
@@ -529,6 +573,8 @@ async def async_create_fix_flow(
     """Create a fix flow for an issue."""
     if issue_id == ISSUE_RESTART:
         return RestartRepairFlow()
+    if issue_id == ISSUE_FILE_EDITED:
+        return FileEditedRepairFlow()
     if issue_id == ISSUE_PACKAGES:
         return PackagesRepairFlow()
     if issue_id == ISSUE_THINNING:

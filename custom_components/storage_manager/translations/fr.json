@@ -159,6 +159,21 @@
         }
       }
     },
+    "package_file_edited": {
+      "title": "Le fichier package du recorder a été modifié",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Réécrire le fichier ?",
+            "description": "{file} n'est pas tel que Storage Manager l'a écrit : il a été modifié à la main, ou un plantage est survenu entre-temps. Le recorder suit le fichier, pas le panneau. Le réécrire change ceci (+ entre, - sort) :\n\n```\n{changes}\n```\n\nVérifiez le nombre de jours : avec un purge_keep_days plus petit, ou sans lui (10 jours alors), Home Assistant supprime définitivement l'historique plus ancien la nuit suivant le redémarrage. Pour garder la durée plus longue, réglez-la d'abord dans le panneau.\n\nCe que vous avez ajouté d'autre au fichier disparaît aussi. Le fichier actuel reste à côté sous le nom {file}.bak. Redémarrez ensuite Home Assistant. Pour garder le fichier tel quel, ignorez ce message."
+          }
+        },
+        "abort": {
+          "not_loaded": "Storage Manager n'est pas chargé.",
+          "failed": "Cela n'a pas fonctionné : {error}"
+        }
+      }
+    },
     "packages_missing": {
       "title": "Configurer les packages pour ne plus enregistrer des entités",
       "fix_flow": {

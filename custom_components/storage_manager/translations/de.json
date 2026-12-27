@@ -159,6 +159,21 @@
         }
       }
     },
+    "package_file_edited": {
+      "title": "Die Package-Datei für den Recorder wurde geändert",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Datei neu schreiben?",
+            "description": "{file} ist nicht so, wie Storage Manager sie geschrieben hat: von Hand geändert, oder ein Absturz kam dazwischen. Der Recorder richtet sich nach der Datei, nicht nach dem Panel. Neu schreiben ändert das (+ kommt hinein, - fällt weg):\n\n```\n{changes}\n```\n\nPrüfe die Zahl der Tage: Mit einem kleineren purge_keep_days oder ohne (dann 10 Tage) löscht Home Assistant in der Nacht nach dem Neustart älteren Verlauf endgültig. Soll die längere Zeit bleiben, stelle sie zuerst im Panel ein.\n\nWas du sonst in die Datei geschrieben hast, fällt auch weg. Die jetzige Datei bleibt als {file}.bak daneben liegen. Starte danach Home Assistant neu. Soll die Datei so bleiben, ignoriere diese Meldung."
+          }
+        },
+        "abort": {
+          "not_loaded": "Storage Manager ist nicht geladen.",
+          "failed": "Das hat nicht geklappt: {error}"
+        }
+      }
+    },
     "packages_missing": {
       "title": "Packages einrichten, um Entitäten nicht aufzuzeichnen",
       "fix_flow": {

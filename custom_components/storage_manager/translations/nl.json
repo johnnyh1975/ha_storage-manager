@@ -159,6 +159,21 @@
         }
       }
     },
+    "package_file_edited": {
+      "title": "Het package-bestand van de recorder is gewijzigd",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Het bestand opnieuw schrijven?",
+            "description": "{file} is niet zoals Storage Manager het schreef: met de hand gewijzigd, of er kwam een crash tussen. De recorder volgt het bestand, niet het paneel. Opnieuw schrijven verandert dit (+ komt erin, - gaat eruit):\n\n```\n{changes}\n```\n\nControleer het aantal dagen: met een kleinere purge_keep_days, of zonder (dan 10 dagen), verwijdert Home Assistant oudere geschiedenis definitief in de nacht na de herstart. Wil je de langere tijd houden, stel die dan eerst in het paneel in.\n\nWat je verder aan het bestand hebt toegevoegd, verdwijnt ook. Het huidige bestand blijft ernaast staan als {file}.bak. Herstart daarna Home Assistant. Wil je het bestand zo laten, negeer dan deze melding."
+          }
+        },
+        "abort": {
+          "not_loaded": "Storage Manager is niet geladen.",
+          "failed": "Dat is niet gelukt: {error}"
+        }
+      }
+    },
     "packages_missing": {
       "title": "Stel packages in om entiteiten niet meer op te nemen",
       "fix_flow": {

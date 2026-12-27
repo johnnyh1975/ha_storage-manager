@@ -4,7 +4,7 @@
 
 ### Fixed
 - **After an update, a page that stayed open says so.** The browser kept the old panel, and Home Assistant's log showed `the name "sm-detail-sheet" has already been used with this registry`. The error is gone, and a notice with a button to reload the page appears instead ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)).
-- **The notice *Restart to apply recorder changes* goes after the restart** ([#84](https://github.com/johnnyh1975/ha_storage-manager/issues/84)). It stayed for good when `packages/storage_manager.yaml` was not as Storage Manager had written it: edited or emptied by hand, or after a crash. Now the start writes the file again, and one more restart ends the notice. A longer retention found in the file, or a nightly purge switched off there, is kept. A file with something of your own in it, or one that cannot be read, stays as it is until the next change in the panel, without the notice.
+- **The notice *Restart to apply recorder changes* goes after the restart** ([#84](https://github.com/johnnyh1975/ha_storage-manager/issues/84)). It stayed for good when `packages/storage_manager.yaml` was no longer as Storage Manager had written it, for example after an edit by hand or a crash. Such a file now has a repair of its own: it shows what writing the file again would add and take out, and writes it only when you confirm. Whenever Storage Manager writes over a file edited by hand, the old one stays beside it as `storage_manager.yaml.bak`.
 
 ## 2.1.0rc1 – 2026-12-27 (release candidate)
 
