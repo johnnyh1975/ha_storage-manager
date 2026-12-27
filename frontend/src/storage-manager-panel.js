@@ -365,8 +365,9 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     if (!changed.has(key)) return;
     const was = changed.get(key);
     const now = this[key];
-    // a dialog that replaces another one takes the focus too (the sheet only on opening)
-    if (now && (!was || (key === "_dialog" && now !== was))) {
+    // a dialog that replaces another one takes the focus too (the sheet only on opening);
+    // the same one with its button enabled does not: someone is typing in it
+    if (now && (!was || (key === "_dialog" && (now.body !== was.body || now.title !== was.title)))) {
       // one dialog replacing another keeps the original place to return to
       if (!was) this._returnFocus = this._returnFocus || this.renderRoot.activeElement;
       // a component renders after the panel: wait for it before moving the focus

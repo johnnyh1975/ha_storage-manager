@@ -79,6 +79,8 @@ With `purge_keep_days` in your own `configuration.yaml` (or without the packages
 - **Set the retention** under **Rules > Recorder settings** to your longest time and restart. This is not needed when your own `configuration.yaml` holds the number.
 - **Statistics you keep forever** are safe at first: 2.0 finds the age limits not confirmed and cuts nothing until you confirm them there. From then on it cuts these as well.
 - **Small backups with the database** count as full ones in 2.0. With **Thin out local copies** on they can take the day of a complete one here, so switch the thinning or the small backups off first.
+- **Backups you keep** are ordinary ones for 2.0, 2.1.0b1 and 2.1.0b2: thinning can delete them, and so can the number of small backups. Switch both off first, or store a copy elsewhere.
+- **The first hour of a meter** after an age limit shows its whole total as use again there, because these versions delete the total that is carried on. 2.1.0b1 and 2.1.0b2 ask first, with a repair issue about much older statistics.
 
 ## Events by type
 

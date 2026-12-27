@@ -1454,6 +1454,10 @@ async def test_an_app_that_counts_them_is_named(
         c.configure_small_backups({"agents": ["cloud.x"]})
         assert "small_counted" not in await checks()
         c.configure_small_backups({"agents": [HERE]})
+        # no app list is no finding, and has no app to open
+        found.return_value = {"slug": None, "read": False}
+        c.invalidate("counted_by")
+        assert "small_counted" not in await checks()
         found.return_value = None  # its setting is on now
         assert "small_counted" not in await checks()
 

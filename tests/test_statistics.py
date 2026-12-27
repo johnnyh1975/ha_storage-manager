@@ -6,6 +6,7 @@ import asyncio
 from datetime import timedelta
 from pathlib import Path
 import time
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.components.recorder.models import StatisticMeanType
@@ -745,3 +746,64 @@ async def test_a_run_cut_off_leaves_the_use_right(hass: HomeAssistant) -> None:
 
     assert await get_instance(hass).async_add_executor_job(one_step) == 2
     assert await _changes(hass, "demo:meter", 600) == pytest.approx([31.8, 0.2])
+
+
+async def _two_runs(hass: HomeAssistant, coordinator: Any, meter: str) -> tuple[str, str]:
+    """The limit shortened twice; the undo files of both runs."""
+    await _add_meter(hass, meter, {900: 0.5, 800: 1700.0, 400: 1751.8, 300: 1752.0, 10: 1752.5})
+    runs = []
+    for months in (24, 12):
+        coordinator.set_statistics_retention(months, None)
+        runs.append((await coordinator.async_clean(["statistics_age"]))["undo"]["id"])
+    assert await _carried(hass, meter) == [1751.8]
+    return runs[0], runs[1]
+
+
+@pytest.mark.parametrize("order", [(0, 1), (0, 1, 0), (1, 0, 1), (1, 1, 0)])
+async def test_two_runs_taken_back_in_any_order(hass: HomeAssistant, order: tuple) -> None:
+    """The total an undo file holds comes back only while the hours before it are gone."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    with patch.object(usage, "async_energy_statistics", AsyncMock(return_value=set())):
+        runs = await _two_runs(hass, coordinator, "demo:meter")
+        for number in order:
+            await coordinator.async_undo(runs[number])
+    await async_wait_recording_done(hass)
+    assert await _changes(hass, "demo:meter", 1000) == pytest.approx([0.5, 1699.5, 51.8, 0.2, 0.5])
+    assert await _carried(hass, "demo:meter") == []
+
+
+async def test_a_total_carried_on_is_no_import(hass: HomeAssistant) -> None:
+    """Its row must not make a meter look imported: that would keep it out of the cleanup."""
+    await setup_entry(hass)
+    meter = "sensor.meter"
+    now = int(time.time()) // 3600 * 3600
+
+    def rows(session: Any) -> None:
+        session.execute(
+            text(
+                "INSERT INTO statistics_meta (statistic_id, source, unit_of_measurement, "
+                "has_sum, mean_type) VALUES (:e, 'recorder', 'kWh', :yes, 0)"
+            ),
+            {"e": meter, "yes": True},
+        )
+        metadata_id = session.execute(
+            text("SELECT id FROM statistics_meta WHERE statistic_id = :e"), {"e": meter}
+        ).scalar()
+        for days, total in ((900, 5.0), (400, 7.0), (10, 9.0)):
+            start = now - days * 86400
+            session.execute(
+                text(
+                    "INSERT INTO statistics (created_ts, metadata_id, start_ts, sum) "
+                    "VALUES (:c, :m, :s, :t)"
+                ),
+                {"c": start + 3610, "m": metadata_id, "s": start, "t": total},
+            )
+        assert database.delete_statistics_chunk(session, [metadata_id], now - 500 * 86400, 10) == 1
+
+    def job() -> None:
+        with session_scope(hass=hass) as session:
+            rows(session)
+
+    await get_instance(hass).async_add_executor_job(job)
+    assert await _carried(hass, meter) == [5.0]
+    assert await database.async_imported_statistics(hass, [meter]) == set()

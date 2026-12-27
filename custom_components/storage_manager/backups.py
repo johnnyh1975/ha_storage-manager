@@ -25,6 +25,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # marks a backup of the small schedule (small_backups.py) in its metadata
 SMALL = "small"
+# what Home Assistant writes into the backup before an app update (hassio/backup.py)
+TAG_APP_UPDATE = "supervisor.addon_update"
 # one of the safety steps before a deletion (without apps)
 BEFORE_CLEANUP = "before_cleanup"
 # and one of the action create_backup
@@ -103,6 +105,8 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
                 "name": backup.name,
                 "date": backup.date,
                 "automatic": bool(backup.with_automatic_settings),
+                # Home Assistant keeps only its own number of these per app
+                "app_update": TAG_APP_UPDATE in meta,
                 "small": meta.get(DOMAIN) == SMALL,
                 # made by the action create_backup: the kind, by what the caller chose
                 "chosen": (

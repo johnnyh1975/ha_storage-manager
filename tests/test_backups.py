@@ -105,7 +105,10 @@ async def test_list_and_rotate(hass: HomeAssistant) -> None:
         patch.object(backups, "backup_manager", return_value=manager),
         patch.object(backups.database, "sqlite_path", return_value=None),  # no recorder here
     ):
+        # as Home Assistant marks the one before an app update
+        manager.items["b1"].extra_metadata = {"supervisor.addon_update": "core_ssh"}
         listed = await backups.async_list(hass)
+        assert [b["backup_id"] for b in listed["backups"] if b["app_update"]] == ["b1"]
         assert listed["local_total"] == 4000
         assert listed["agent_errors"] == ["cloud.cloud"]
         assert listed["backups"][0]["backup_id"] == "b0"

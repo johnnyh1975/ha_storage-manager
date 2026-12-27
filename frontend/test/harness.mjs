@@ -245,6 +245,8 @@ if (params.get("manybackups")) {
   if (params.get("manybackups") === "kept") {
     plan.push({ ...plan[0], backup_id: "hand", name: "Before the new wiring", date: new Date(Date.now() - 100 * day).toISOString(), automatic: false, action: "keep", reason: "kept", was: ["rotated", "delete_local"], goes_unkept: true });
     Object.assign(plan.find((b) => b.backup_id === "b12"), { name: "Before the update to 2026.10", automatic: false, reason: "rotated" });
+    // made by Home Assistant before an app update: it deletes these itself
+    Object.assign(plan.find((b) => b.backup_id === "b4"), { name: "File editor 5.8.0", automatic: false, app_update: true });
     Object.assign(plan.find((b) => b.backup_id === "b2"), { name: "Friday evening", automatic: false });
   }
   fixtures.backups.plan = plan.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));

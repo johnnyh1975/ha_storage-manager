@@ -108,12 +108,13 @@ The plan says how far back it takes you and has one line each for Home Assistant
 
 ### Keep a single backup
 
-**Keep** beside a backup in the list holds a state for good, for example the one from before a big change.
+The tick **Keep** beside a backup in the list holds a state for good, for example the one from before a big change.
 
 - Storage Manager then never deletes it: not when thinning out, not beyond the number of small backups, not with the action `create_backup`. This holds at every location.
-- **Automatic backups** are deleted by Home Assistant by its own number, so the button is not there for them, unless Home Assistant keeps them all. Make a backup by hand in Home Assistant for a state you want to hold on to.
-- **Stop keeping** asks first when the backup would then be deleted.
+- **Home Assistant deletes some by its own number**: automatic backups, unless it keeps them all, and those it makes before an app update. The tick is not there for them. Make a backup by hand in Home Assistant for a state you want to hold on to.
+- **Taking the tick off** asks first when the backup would then be deleted.
 - Other tools, such as Google Drive Backup, delete by their own rules and do not know about it.
+- Versions before 2.1.0b3 do not know it either, and removing the integration forgets which ones you keep. See [Going back to 2.0](upgrading.md#going-back-to-20).
 
 ### Small backups in between
 

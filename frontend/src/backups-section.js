@@ -1,6 +1,7 @@
 // The Backups page, one question after the other: do they protect, what is the
 // plan (backup-plan.js), which ones are there, and the room they take here.
 import { html, svg, nothing } from "lit";
+import { live } from "lit/directives/live.js";
 import { bytes, number, dateTime } from "./format.js";
 
 const SHOWN = 8; // backups listed before "show all"
@@ -172,8 +173,9 @@ export const BackupsSection = (Base) =>
       return history.find((h) => h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups") && !h.details.deleted?.backups_skipped);
     }
 
-    /** An automatic one goes by Home Assistant's own number: keeping it here would promise too much. */
+    /** An automatic one, or one before an app update, goes by Home Assistant's own number: keeping it here would promise too much. */
     _deletedByHa(b) {
+      if (b.app_update) return true;
       if (!b.automatic) return false;
       const s = this._retention;
       if (!s) return true; // not known: rather no promise
@@ -184,6 +186,7 @@ export const BackupsSection = (Base) =>
     }
 
     async _keepBackup(b, keep) {
+      this._keeping = { id: b.backup_id, keep }; // the box shows the click while it is saved
       this._working = "keep";
       try {
         this._backups = await this._ws("keep_backup", { backup_id: b.backup_id, keep });
@@ -193,8 +196,13 @@ export const BackupsSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
+        this._keeping = null;
         this._working = null;
       }
+      // its box was disabled meanwhile, or a dialog was open over it
+      await this.updateComplete;
+      const box = this.renderRoot.getElementById?.(`bk-${b.backup_id}`)?.querySelector(".keep-backup");
+      if (!this._dialog && !this.renderRoot.activeElement) box?.focus({ preventScroll: true });
     }
 
     /** Asks only when letting it go means that it is deleted. */
@@ -220,17 +228,17 @@ export const BackupsSection = (Base) =>
       // a dozen small ones would push the full ones out of sight
       const small = (every || []).filter((b) => b.reason === "small");
       const withSmall = this._foldOpen("backups:small", false) || small.some((b) => b.backup_id === this._bkPick);
-      const plan = every && !withSmall ? every.filter((b) => b.reason !== "small") : every;
+      const plan = every && !withSmall ? every.filter((b) => b.reason !== "small" || b.backup_id === this._bkChanged) : every;
       const rotation = !!this._overview?.data?.backups?.rotation_enabled;
       const counts = this._overview?.data?.backups || {};
       const elsewhere = Math.max(0, (counts.count || 0) - (counts.local_count || 0));
       const all = this._foldOpen("backups:all", false);
       // what the person keeps is never folded away, nor the row they just changed
       const shown = plan ? (all ? plan : plan.filter((b, i) => i < SHOWN || b.reason === "kept" || b.backup_id === this._bkChanged)) : [];
-      const byHa = (every || []).some((b) => this._deletedByHa(b));
+      const byHa = (every || []).filter((b) => this._deletedByHa(b));
       return html`<section class="card bk-list" aria-labelledby="bk-list">
         <h2 id="bk-list">${t("bk_list_title")}</h2>
-        ${every?.length ? html`<p class="muted small bk-keep-hint">${t("bk_keep_hint")}${byHa ? html` ${t("bk_keep_hint_ha")}
+        ${every?.length ? html`<p class="muted small bk-keep-hint">${t("bk_keep_hint")}${byHa.length ? html` ${t(byHa.every((b) => b.app_update) ? "bk_keep_hint_update" : "bk_keep_hint_ha")}
           <button class="linklike" @click=${() => this._navigate("/config/backup")}>${t("bk_keep_by_hand")}</button>` : nothing}</p>` : nothing}
         ${every && elsewhere ? html`<p class="muted small bk-elsewhere">${t("bk_elsewhere", { n: elsewhere })}</p>` : nothing}
         ${!plan
@@ -243,10 +251,13 @@ export const BackupsSection = (Base) =>
                 <span class="where">${b.local_agents.map((a) => html`<span class="tag" title=${a}>${this._agentName(a)}</span>`)}${b.remote_agents.map((a) => html`<span class="tag ok" title=${a}>${this._agentName(a)}</span>`)}</span>
                 <span class="plan">${b.action === "delete_local"
                   ? html`<span class=${rotation ? "tag bad" : "tag"}>${t(rotation ? "bk_reason_rotated" : "bk_reason_rotated_off")}</span>`
+                  : b.reason === "kept" && this._deletedByHa(b)
+                  ? html`<span class="tag warn">${t("bk_reason_kept_ha")}</span>`
                   : html`<span class=${HELD.includes(b.reason) ? "tag warn" : b.reason === "kept" ? "tag ok" : "tag"}>${t(`bk_reason_${b.reason}`)}</span>`}</span>
                 <span class="act">${b.reason === "kept" || !this._deletedByHa(b)
-                  ? html`<button class="btn keep-backup" ?disabled=${!!this._working} aria-label=${t("action_for", { action: t(b.reason === "kept" ? "hog_unkeep" : "hog_keep"), what: b.name })}
-                      @click=${() => (b.reason === "kept" ? this._askUnkeep(b) : this._keepBackup(b, true))}>${t(b.reason === "kept" ? "hog_unkeep" : "hog_keep")}</button>`
+                  ? html`<label class="check-line"><input type="checkbox" class="keep-backup" ?disabled=${!!this._working} aria-label=${t("action_for", { action: t("hog_keep"), what: b.name })}
+                      .checked=${live(this._keeping?.id === b.backup_id ? this._keeping.keep : b.reason === "kept")}
+                      @change=${(e) => (e.target.checked ? this._keepBackup(b, true) : this._askUnkeep(b))} /><span>${t("hog_keep")}</span></label>`
                   : nothing}</span>
               </li>`)}</ul>
               ${all ? plan.length > SHOWN : plan.length > shown.length

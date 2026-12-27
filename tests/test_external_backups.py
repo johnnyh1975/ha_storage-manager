@@ -667,3 +667,13 @@ async def test_no_google_drive_backup_here(hass: HomeAssistant) -> None:
     apps = [{"slug": "core_samba", "state": "started"}]
     with patch.object(external_backups.addons, "async_installed", AsyncMock(return_value=apps)):
         assert await external_backups.async_counts_ours(hass) is None
+
+
+async def test_the_apps_could_not_be_read(hass: HomeAssistant) -> None:
+    """A Supervisor that does not answer is no proof that the app is not there."""
+    with (
+        patch.object(external_backups.addons, "async_installed", AsyncMock(return_value=None)),
+        patch.object(external_backups, "is_hassio", return_value=True),
+    ):
+        counted = await external_backups.async_counts_ours(hass)
+    assert counted == {"slug": None, "read": False}

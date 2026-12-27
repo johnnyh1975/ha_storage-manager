@@ -462,8 +462,10 @@ export const styles = css`
   .card.bk-list .where { flex: 0 1 200px; display: flex; gap: 4px; flex-wrap: wrap; }
   .card.bk-list .plan { flex: 0 1 200px; }
   .card.bk-list .act { flex: 0 0 auto; margin-left: auto; }
-  /* the same width in every row, also without a button: the columns stay in line */
-  @media (min-width: 561px) { .card.bk-list ul.acts .act { flex: 0 0 190px; text-align: right; } }
+  .card.bk-list .act .check-line { margin: 0; align-items: center; }
+  .card.bk-list .act input { margin: 0; flex: none; }
+  /* the same width in every row, also without a box: the columns stay in line */
+  @media (min-width: 561px) { .card.bk-list ul.acts .act { flex: 0 0 110px; } }
   .card.bk-list .bk-keep-hint { margin: 0 0 8px; }
   .card.bk-timeline h2 { margin: 0 0 8px; }
   .bk-timeline svg { width: 100%; height: auto; display: block; color: var(--primary-text-color); }
@@ -703,6 +705,7 @@ export const styles = css`
   /* with a draft bar on a phone the message stays above it */
   .toast.over-draft { bottom: calc(16px + var(--sm-draftbar-h, 64px) + 12px); }
   .toast {
+    overflow-wrap: anywhere;
     position: fixed;
     left: 24px;
     right: 24px;
@@ -731,6 +734,7 @@ export const styles = css`
   /* focusable, so that a click on their text keeps the focus (and Escape) inside */
   .dialog:focus, .sheet:focus { outline: none; }
   .dialog {
+    scroll-padding-bottom: 90px; /* the fixed buttons do not cover what has the focus */
     background: var(--card-background-color, #fff);
     color: var(--primary-text-color);
     border-radius: 24px;

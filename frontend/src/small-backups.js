@@ -37,7 +37,7 @@ export const SmallBackups = (Base) =>
       try {
         this._small = await this._ws("small_backups", { fresh: true });
         // the check on the page says the same as the dialog
-        if (!before?.counted_by !== !this._small.counted_by) this._loadHealth();
+        if (before?.counted_by?.slug !== this._small.counted_by?.slug) this._loadHealth();
       } catch {
         // the dialog opens with what is known; saving asks the app again
       } finally {
@@ -109,11 +109,13 @@ export const SmallBackups = (Base) =>
             ${unsafe(d) ? html`<p class="warn-text">${t("small_readable")}</p>
               <button class="btn" @click=${() => { this._dialog = undefined; this._navigate("/config/backup"); }}>${t("setup_open")}</button>` : nothing}
             ${counted(d)
-              ? html`<p class="warn-text">${t(`check_small_counted_warning${s.counted_by.read ? "" : "_unread"}`)}</p>
-                <button class="btn" @click=${() => { this._dialog = undefined; this._navigate(`/config/app/${s.counted_by.slug}/config`); }}>${t("app_open_settings")}</button>
+              ? html`<p class="warn-text">${t(!s.counted_by.slug ? "small_apps_unknown" : `check_small_counted_warning${s.counted_by.read ? "" : "_unread"}`)}${ask(d) ? ` ${t("small_counted_below")}` : ""}</p>
                 ${ask(d)
                   ? html`<label class="setup-daily counted-yes"><input type="checkbox" .checked=${!!d.accept_counted} @change=${(e) => set({ accept_counted: e.target.checked || undefined })} />
                       <span>${t("small_counted_yes")}</span></label>`
+                  : nothing}
+                ${s.counted_by.slug
+                  ? html`<button class="btn" @click=${() => { this._dialog = undefined; this._navigate(`/config/app/${s.counted_by.slug}/config`); }}>${t("app_open_settings")}</button>`
                   : nothing}`
               : nothing}
             ${goes.map(([id, n]) => html`<p class="small small-goes"><b>${t("small_goes_at", { n, place: this._setupAgentName(places.find((p) => p.id === id) || { id }) })}</b></p>`)}
