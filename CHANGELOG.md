@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0rc1 – 2026-12-27 (release candidate)
 
 ### Changed
 - The extra tick for small backups that Google Drive Backup counts is easier to see ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)): it has a frame of its own, and beside the button that waits for it the dialog says so.
