@@ -166,6 +166,17 @@ class RecorderSettings:
             },
         }
 
+    async def async_look_who_waits(self) -> None:
+        """Whether an automatic write still waits, with the file as it is now."""
+        written = self._c.store.data.package_written
+        self._write_waits = (
+            self._write_waits
+            and self.desired_block() != written
+            and not await self._c.hass.async_add_executor_job(
+                recorder_config.holds_only, self._c.packages, written
+            )
+        )
+
     async def async_sync_package(self, *, force: bool = False, automatic: bool = False) -> bool:
         """Write the package file if it differs. False when packages are missing.
 
@@ -189,14 +200,15 @@ class RecorderSettings:
             == recorder_config.block_items(data.package_written)
             and desired == data.package_written
         ):
+            self._write_waits = False
             return True
         if not self._c.packages.available:
             return False
         await self._c.async_read_package()
-        self._write_waits = automatic and not await self._c.hass.async_add_executor_job(
+        if automatic and not await self._c.hass.async_add_executor_job(
             recorder_config.holds_only, self._c.packages, data.package_written
-        )
-        if self._write_waits:
+        ):
+            self._write_waits = True
             _LOGGER.warning(
                 "%s was edited by hand and is not written; see Settings > Repairs",
                 self._c.packages.file,
@@ -211,6 +223,7 @@ class RecorderSettings:
             recorder_config.write_package, self._c.packages, desired
         )
         self.forget_sweeps()
+        self._write_waits = False
         self._c.package_found = desired
         data.package_written = desired
         data.excluded_written = list(data.excluded)

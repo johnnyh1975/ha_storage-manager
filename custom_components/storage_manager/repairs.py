@@ -475,7 +475,7 @@ class FileEditedRepairFlow(RepairsFlow):
         if (file := coordinator.packages.file) is None:
             return self.async_abort(reason="no_packages")
         settings = coordinator.recorder_settings
-        if not settings.file_edited():
+        if not settings.file_edited() and not settings.file_changes():
             await coordinator.async_refresh()
             return self.async_abort(reason="as_written")
         now, then = settings.days_now_and_after()

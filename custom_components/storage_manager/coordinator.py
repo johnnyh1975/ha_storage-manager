@@ -194,7 +194,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_look_at_package(self) -> None:
         """The packages line and the file as they are now (a repair is open)."""
         await self.async_detect_packages()
-        await self._async_forget_missing_file()
+        await self.async_refresh_locked()
+        await self.async_read_package()
+        await self.recorder_settings.async_look_who_waits()
 
     async def async_read_package(self) -> None:
         """The file as it is now, not as the start found it (a write comes)."""
@@ -946,7 +948,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         if before and "purge_keep_days" not in self.locked_settings:
             self.keep_longer.take_over(standard)
-            await self.async_sync_package(automatic=True)
+            await self.async_read_package()
+            # a number of the user's own in the file waits for the repair; without
+            # one the recorder would come back with its default: written, with a copy
+            await self.async_sync_package(automatic="purge_keep_days" in self.package_found)
 
     def standard_days(self) -> int:
         """Days of history kept by what has no setting of its own (keep_longer.py)."""

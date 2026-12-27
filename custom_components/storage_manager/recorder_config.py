@@ -19,9 +19,9 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.recorder import get_instance
-import voluptuous as vol
 import yaml
 
+from .compat import vol
 from .const import PACKAGE_FILE, PACKAGE_NAME
 
 _LOGGER = logging.getLogger(__name__)
