@@ -17,6 +17,7 @@ Removing the integration deletes the stored settings and empties the package fil
 - **The `packages:` line** in `configuration.yaml` is yours and stays.
 - **Lean copies** go with the package file. Remove their leftover entries under **Settings > Entities**.
 - **Statistics nobody needs** that were switched off (their `state_class` removed in that file) are compiled again after the restart.
+- **Backups** stay, also those you keep. Which ones you keep is forgotten: after installing again, thinning treats them like the others.
 - **Undo files** stay under `.storage/storage_manager/undo/`. Delete that folder by hand.
 
 ## Undo exclusions without removing

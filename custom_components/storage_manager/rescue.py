@@ -49,6 +49,7 @@ from sqlalchemy.orm import Session
 
 from . import database, files, safety, salvage, undo
 from . import usage as usage_mod
+from .const import CARRY_TS
 from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
 from .statistics_age import DAYS_PER_MONTH
@@ -121,13 +122,24 @@ def _now(session: Session) -> dict[str, dict[str, Any]]:
             "has_sum": bool(row["has_sum"]),
             "mean_type": int(row["mean_type"] or 0),
             "first": None,
+            "carry": None,
         }
     by_id = {item["id"]: item for item in out.values()}
     for metadata_id, first in session.execute(
-        text("SELECT metadata_id, MIN(start_ts) FROM statistics GROUP BY metadata_id")
+        text(
+            "SELECT metadata_id, MIN(start_ts) FROM statistics "
+            "WHERE start_ts > :carry GROUP BY metadata_id"
+        ),
+        {"carry": CARRY_TS},
     ):
         if metadata_id in by_id and first is not None:
             by_id[metadata_id]["first"] = float(first)
+    for metadata_id, total, state in session.execute(
+        text("SELECT metadata_id, sum, state FROM statistics WHERE start_ts = :carry"),
+        {"carry": CARRY_TS},
+    ):
+        if metadata_id in by_id and total is not None:
+            by_id[metadata_id]["carry"] = [float(total), state]
     return out
 
 
@@ -137,9 +149,10 @@ def _first_sum(session: Session, metadata_id: int) -> dict[str, Any] | None:
         session.execute(
             text(
                 "SELECT start_ts, state, sum, last_reset_ts FROM statistics "
-                "WHERE metadata_id = :m AND sum IS NOT NULL ORDER BY start_ts LIMIT 1"
+                "WHERE metadata_id = :m AND sum IS NOT NULL AND start_ts > :carry "
+                "ORDER BY start_ts LIMIT 1"
             ),
-            {"m": metadata_id},
+            {"m": metadata_id, "carry": CARRY_TS},
         )
         .mappings()
         .first()
@@ -147,12 +160,15 @@ def _first_sum(session: Session, metadata_id: int) -> dict[str, Any] | None:
     return dict(row) if row is not None else None
 
 
-def join(rows: list[dict[str, Any]], first: dict[str, Any], falls: bool) -> tuple[float, float]:
+def join(
+    rows: list[dict[str, Any]], first: dict[str, Any], falls: bool, carried: float = 0.0
+) -> tuple[float, float]:
     """How the sums of the copy and of now fit together: ``(base, shift)``.
 
     ``base`` is taken off the hours of the copy (its first ones are lost: the
     sum would start with a jump from 0), ``shift`` is added to all sums of
     now. ``falls``: the meter may count backwards (state class ``total``).
+    ``carried``: the total before the first hour of now, of hours deleted by age.
     """
     most = max(
         (
@@ -163,7 +179,7 @@ def join(rows: list[dict[str, Any]], first: dict[str, Any], falls: bool) -> tupl
     )
     base = rows[0]["sum"] if abs(rows[0]["sum"]) > most else 0.0
     last = rows[-1]
-    use = float(first["sum"])
+    use = float(first["sum"]) - carried
     if (
         last["state"] is not None
         and first["state"] is not None
@@ -381,6 +397,7 @@ class Rescue:
                         "unit": here["unit"],
                         "sum": here["has_sum"],
                         "before": here["first"],
+                        "carry": here["carry"],
                     }
                 )
         return wanted, items, left
@@ -406,7 +423,12 @@ class Rescue:
                 if not rows:
                     continue
                 if first is not None:
-                    item["base"], item["shift"] = join(rows, first, item["statistic_id"] in falls)
+                    item["base"], item["shift"] = join(
+                        rows,
+                        first,
+                        item["statistic_id"] in falls,
+                        item["carry"][0] if item["carry"] else 0.0,
+                    )
                     item["start_sum"] = float(first["sum"])
                 item.update(rows=len(rows), first=rows[0]["start"], last=rows[-1]["start"])
             else:
@@ -478,7 +500,17 @@ class Rescue:
         self._c.set_busy("rescue")
         undo_id = undo.new_id()
         path = undo.path_for(hass.config.config_dir, undo_id)
-        keys = ("statistic_id", "metadata_id", "unit", "rows", "first", "last", "before", "shift")
+        keys = (
+            "statistic_id",
+            "metadata_id",
+            "unit",
+            "rows",
+            "first",
+            "last",
+            "before",
+            "shift",
+            "carry",
+        )
         spec = undo.Spec(rescued=[{k: i[k] for k in keys} for i in scan["items"]])
         info = await database.async_read(hass, lambda s: undo.export(s, path, spec))
         done = {"statistics": 0, "hours": 0, "changed": 0}
@@ -546,9 +578,10 @@ class Rescue:
                 text(
                     "SELECT m.statistic_id, m.unit_of_measurement, MIN(s.start_ts) "
                     "FROM statistics_meta m JOIN statistics s ON s.metadata_id = m.id "
-                    "WHERE m.id = :m GROUP BY m.statistic_id, m.unit_of_measurement"
+                    "WHERE m.id = :m AND s.start_ts > :carry "
+                    "GROUP BY m.statistic_id, m.unit_of_measurement"
                 ),
-                {"m": item["metadata_id"]},
+                {"m": item["metadata_id"], "carry": CARRY_TS},
             ).first()
             if here is None or tuple(here) != (item["statistic_id"], item["unit"], item["before"]):
                 return None
@@ -558,6 +591,8 @@ class Rescue:
                     return None
             if item["shift"]:
                 _raise_sums(session, item["metadata_id"], item["before"], item["shift"])
+            # the hours come before the first one now: no total is carried on to it any more
+            database.drop_carried_total(session, item["metadata_id"])
             for i in range(0, len(rows), CHUNK):
                 session.execute(_STATISTICS.insert(), rows[i : i + CHUNK])
             # nothing was before the first hour of now: all rows there are new
@@ -643,6 +678,22 @@ def _raise_sums(session: Session, metadata_id: int, start: float, by: float) -> 
         )
 
 
+def _carry_as_before(session: Session, item: dict[str, Any]) -> None:
+    """The total carried on before the rescue; one that is there now is of hours taken back."""
+    left = session.execute(
+        text(
+            "SELECT 1 FROM statistics "
+            "WHERE metadata_id = :m AND start_ts > :carry AND start_ts < :before LIMIT 1"
+        ),
+        {"m": item["metadata_id"], "carry": CARRY_TS, "before": item["before"]},
+    ).first()
+    if left is not None:
+        return  # hours imported meanwhile are in front
+    database.drop_carried_total(session, item["metadata_id"])
+    if item.get("carry"):
+        database.carry_total(session, item["metadata_id"], *item["carry"])
+
+
 def _take_back(session: Session, item: dict[str, Any], name: str, ids: list[int] | None) -> int:
     """Rows deleted; 0 when they are gone or the statistic is no longer the one that got them.
 
@@ -671,4 +722,6 @@ def _take_back(session: Session, item: dict[str, Any], name: str, ids: list[int]
     removed = int(getattr(gone, "rowcount", 0) or 0)
     if removed and item["shift"]:
         _raise_sums(session, item["metadata_id"], item["before"], -item["shift"])
+    if removed:
+        _carry_as_before(session, item)
     return removed

@@ -37,13 +37,16 @@ from custom_components.storage_manager import (
     safety,
     salvage,
     sqlite_pages,
+    statistics_age,
     undo,
+    usage,
 )
 from custom_components.storage_manager.const import CARRY_TS
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from .conftest import setup_entry
 from .helpers import _ws
+from .test_statistics import _carried, _changes
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -456,6 +459,16 @@ def test_join(first: dict[str, Any], falls: bool, expected: tuple[float, float])
     assert rescue.join(rows, here, falls) == expected
 
 
+def test_join_behind_a_total_carried_on() -> None:
+    """What the first hour of now used is its sum without the one of deleted hours."""
+    rows = [
+        {"start": n * HOUR, "sum": n / 2, "state": None, "last_reset_ts": None} for n in range(21)
+    ]
+    here = {"start_ts": 30 * HOUR, "sum": 80.5, "state": None, "last_reset_ts": None}
+    # the copy ends at 10: 10.5 where 80.5 was
+    assert rescue.join(rows, here, False, 80.0) == (0.0, -70.0)
+
+
 def test_join_without_the_first_hours() -> None:
     """The first hours are lost: the total starts at 0 instead of with a jump."""
     rows = [
@@ -564,6 +577,78 @@ async def test_bring_back_and_undo(hass: HomeAssistant, copy: Path) -> None:
     # once more changes nothing
     assert (await coordinator.async_undo(result["undo"]["id"]))["removed"] == 0
     assert (await _hours(hass, METER))[-1] == (now, 2.0, None, old[0][-1][3])
+
+
+async def _aged_after_a_rescue(hass: HomeAssistant, coordinator: Any) -> str:
+    """Part of the copy's hours are brought back, a night with an age limit follows."""
+    data = coordinator.store.data
+    data.stats_keep_months, data.stats_limits_applied = 6, [6, None]
+    # 6 "months" of 20 days, then of 19
+    with (
+        patch.object(rescue, "DAYS_PER_MONTH", 20 / 6),
+        patch.object(statistics_age, "DAYS_PER_MONTH", 20 / 6),
+    ):
+        preview = await coordinator.async_rescue_preview(DAMAGED)
+        result = await coordinator.async_rescue(preview["id"])
+    assert result["done"] and result["statistics"] == 2
+    with patch.object(statistics_age, "DAYS_PER_MONTH", 19 / 6):
+        assert await coordinator.async_run_statistics_age() > 0
+    assert len(await _carried(hass, METER)) == 1
+    return str(result["undo"]["id"])
+
+
+async def test_undo_after_a_night_with_an_age_limit(hass: HomeAssistant, copy: Path) -> None:
+    """The total carried on goes with the hours it stood for, and a second rescue works."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _today(hass)
+    before = await _hours(hass, METER)
+    with patch.object(usage, "async_energy_statistics", AsyncMock(return_value=set())):
+        await coordinator.async_undo(await _aged_after_a_rescue(hass, coordinator))
+        await async_wait_recording_done(hass)
+        assert await _hours(hass, METER) == before
+        with patch.object(rescue, "DAYS_PER_MONTH", 20 / 6):
+            again = await coordinator.async_rescue_preview(DAMAGED)
+    assert METER in [i["statistic_id"] for i in again["items"]]
+
+
+async def test_hours_come_before_a_total_carried_on(hass: HomeAssistant, copy: Path) -> None:
+    """The hours brought back take its place, Undo puts it back."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    start = await _today(hass)
+
+    def carry(instance: Any) -> None:
+        def write(session: Any) -> None:
+            query = text("SELECT id FROM statistics_meta WHERE statistic_id = :m")
+            metadata_id = session.execute(query, {"m": METER}).scalar()
+            database.carry_total(session, metadata_id, -3.0, None)
+
+        database.run_write(instance, write)
+
+    assert await async_run_on_recorder(hass, carry)
+    before = await _hours(hass, METER)
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    assert METER in [i["statistic_id"] for i in preview["items"]]
+    result = await coordinator.async_rescue(preview["id"])
+    assert result["statistics"] == 2 and not result["changed"]
+    await async_wait_recording_done(hass)
+    assert await _carried(hass, METER) == []
+    assert min(await _changes(hass, METER, 60)) >= 0
+
+    # hours imported in front meanwhile: the total of then has no place any more
+    await coordinator.async_undo(result["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert await _hours(hass, METER) == before
+
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    result = await coordinator.async_rescue(preview["id"])
+    early = dt_util.utc_from_timestamp(start - 2 * HOUR)
+    async_import_statistics(
+        hass, _meta(METER, "kWh", has_sum=True), [{"start": early, "sum": 1.0, "state": 1.0}]
+    )
+    await async_wait_recording_done(hass)
+    await coordinator.async_undo(result["undo"]["id"])
+    await async_wait_recording_done(hass)
+    assert await _carried(hass, METER) == []
 
 
 async def test_home_assistant_goes_on_from_the_new_total(hass: HomeAssistant, copy: Path) -> None:

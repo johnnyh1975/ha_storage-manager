@@ -358,3 +358,39 @@ async def test_a_kept_backup_stays(hass: HomeAssistant, hass_ws_client) -> None:
         await coordinator.async_clean(["backups"])
         assert first in deleted
         assert second not in deleted
+
+
+async def test_a_backup_kept_while_the_deletion_runs_stays(hass: HomeAssistant) -> None:
+    """Asked right before each one, not only when the plan is made."""
+    coordinator = (await setup_entry(hass, {"backup_rotation": True})).runtime_data
+    deleted: list[str] = []
+
+    async def delete(backup_id: str, *, agent_ids: list[str]) -> dict[str, Any]:
+        deleted.append(backup_id)
+        coordinator.store.data.kept_backups = sorted(p["backup_id"] for p in going)
+        return {}
+
+    with (
+        patch.object(backup_mod, "async_list", AsyncMock(return_value=LISTING)),
+        patch.object(
+            backup_mod,
+            "backup_manager",
+            return_value=SimpleNamespace(async_delete_backup=delete),
+        ),
+    ):
+        coordinator.invalidate("backups")
+        await coordinator.async_refresh()
+        going = [p for p in coordinator.backup_plan() if p["action"] == "delete_local"]
+        assert len(going) > 2
+        await coordinator.async_clean(["backups"])
+    assert len(deleted) == 1
+
+
+async def test_a_kept_backup_is_saved_at_once(hass: HomeAssistant, hass_storage: Any) -> None:
+    """A power cut right after the click must not cost it."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    with patch.object(backup_mod, "async_list", AsyncMock(return_value=LISTING)):
+        backup_id = LISTING["backups"][3]["backup_id"]
+        await coordinator.async_keep_backup(backup_id, True)
+    stored = [v["data"].get("kept_backups") for k, v in hass_storage.items() if DOMAIN in k]
+    assert [backup_id] in stored

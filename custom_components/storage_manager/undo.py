@@ -31,7 +31,7 @@ from stat import S_ISREG
 import time
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from .const import CARRY_TS
@@ -747,6 +747,32 @@ class _Batch:
             self.session.commit()
 
 
+def _carry_back(
+    session: Session, metadata_id: int, oldest: float | None, carried: dict[str, Any] | None
+) -> bool:
+    """Put the total before the oldest hour that came back; whether the file's one was written.
+
+    The total there now stands for hours that are back, so it goes, and the one
+    the file holds comes for the hours deleted before them. Not when older hours
+    are there: a run before this one was taken back first, and they need none.
+    """
+    older = select(Statistics.id).where(
+        Statistics.metadata_id == metadata_id, Statistics.start_ts > CARRY_TS
+    )
+    if oldest is not None:
+        older = older.where(Statistics.start_ts < oldest)
+    if session.execute(older.limit(1)).first() is not None:
+        return False
+    here = (Statistics.metadata_id == metadata_id, Statistics.start_ts == CARRY_TS)
+    now = session.execute(select(Statistics.sum).where(*here)).first()
+    if carried is not None and now is not None and now[0] == carried.get("sum"):
+        return False
+    session.execute(delete(Statistics).where(*here))
+    if carried is not None:
+        session.execute(insert(Statistics), [carried])
+    return carried is not None
+
+
 def follow(renames: list[list[Any]] | None, name: str, since: float = 0.0) -> str:
     """The id an entity (or its statistic) has now, after the renames since ``since``.
 
@@ -855,7 +881,9 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
     short = _Batch(session, StatisticsShortTerm, "metadata_id", "start_ts")
     events = _Batch(session, Events, "event_type_id", "time_fired_ts")
     skipped_recreated = 0
-    carried: set[int] = set()
+    # per statistic: the oldest hour in the file, and the total carried on it holds
+    oldest: dict[int, float] = {}
+    carried: dict[int, dict[str, Any]] = {}
     for line in _lines(path):
         kind = line.get("t")
         if kind == "state":
@@ -875,15 +903,12 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
                 skipped_recreated += 1
                 continue
             values["metadata_id"] = metadata_id
-            if kind == "stat" and metadata_id not in carried:
-                # the hours the carried total stood for come back; an older
-                # one the file holds comes back with them
-                carried.add(metadata_id)
-                session.execute(
-                    delete(Statistics).where(
-                        Statistics.metadata_id == metadata_id, Statistics.start_ts == CARRY_TS
-                    )
-                )
+            if kind == "stat":
+                start = float(values.get("start_ts") or 0)
+                if start == CARRY_TS:
+                    carried[metadata_id] = values
+                    continue
+                oldest[metadata_id] = min(start, oldest.get(metadata_id, start))
             (stats if kind == "stat" else short).add(values)
         elif kind == "event":
             values = _columns(Events, line["r"], columns.get("event", set()), ("event_id",))
@@ -892,6 +917,11 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
             events.add(values)
     for batch in (states, stats, short, events):
         batch.flush()
+    for metadata_id in {*oldest, *carried}:
+        done = _carry_back(session, metadata_id, oldest.get(metadata_id), carried.get(metadata_id))
+        if metadata_id in carried:
+            stats.added += done
+            stats.skipped += not done
     session.commit()
     try:
         # complete: the database may give these ids to other statistics later

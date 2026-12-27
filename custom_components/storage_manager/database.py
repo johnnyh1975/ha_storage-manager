@@ -1536,15 +1536,29 @@ async def async_old_statistics(
     return list(await async_read(hass, lambda s: _old_statistics(s, cutoff)))
 
 
-def _carry_total(session: Session, metadata_id: int, total: float, state: float | None) -> None:
-    """Put ``total`` before the hours that are left, or nothing when none is left.
+def carried_total(session: Session, metadata_id: int) -> tuple[float, float | None] | None:
+    """The total carried on for a meter whose older hours are deleted, and its reading."""
+    row = session.execute(
+        text("SELECT sum, state FROM statistics WHERE metadata_id = :m AND start_ts = :carry"),
+        {"m": metadata_id, "carry": CARRY_TS},
+    ).first()
+    return (float(row[0]), row[1]) if row is not None and row[0] is not None else None
 
-    Without rows Home Assistant starts the meter at 0 again.
-    """
+
+def drop_carried_total(session: Session, metadata_id: int) -> None:
+    """Take it away: the hours it stands for are there again."""
     session.execute(
         text("DELETE FROM statistics WHERE metadata_id = :m AND start_ts = :carry"),
         {"m": metadata_id, "carry": CARRY_TS},
     )
+
+
+def carry_total(session: Session, metadata_id: int, total: float, state: float | None) -> None:
+    """Put ``total`` before the hours that are left, or nothing when none is left.
+
+    Without rows Home Assistant starts the meter at 0 again.
+    """
+    drop_carried_total(session, metadata_id)
     left = session.execute(
         text("SELECT 1 FROM statistics WHERE metadata_id = :m LIMIT 1"), {"m": metadata_id}
     ).first()
@@ -1590,7 +1604,7 @@ def delete_statistics_chunk(
         )
     totals = {int(m): (float(total), state) for _id, m, total, state in rows if total is not None}
     for metadata_id, (total, state) in totals.items():
-        _carry_total(session, metadata_id, total, state)
+        carry_total(session, metadata_id, total, state)
     return len(rows)
 
 

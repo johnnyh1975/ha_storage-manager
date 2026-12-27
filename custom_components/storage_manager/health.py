@@ -707,7 +707,12 @@ def backup_checks(
         checks.append(_small_check(small, now))
         counted_by = small.get("counted_by")
         # the app sees only what the Supervisor stores: this device and its network storage
-        if counted_by and any(str(a).startswith("hassio.") for a in small.get("agents") or []):
+        # an app list that could not be read is no finding: only the dialog asks then
+        if (
+            counted_by
+            and counted_by["slug"]
+            and any(str(a).startswith("hassio.") for a in small.get("agents") or [])
+        ):
             checks.append(_check("small_counted", WARNING, **counted_by))
 
     kit = attestations.get("emergency_kit")

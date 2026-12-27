@@ -2798,6 +2798,11 @@ describe("2.0: Backups", () => {
       assert.match(await dialog.textContent(), /Like the others: the last 7[\s\S]*deletes automatic backups beyond that for good, without asking/);
       await dialog.locator("label", { hasText: "A number of its own" }).click();
       const number = dialog.locator("input[type=number]");
+      // typed digit by digit: the focus stays in the field
+      await number.fill("");
+      await number.focus();
+      await page.keyboard.type("12", { delay: 60 });
+      assert.equal(await number.inputValue(), "12");
       // how many go: only automatic ones at this location count
       await number.fill("3");
       await dialog.locator("text=After the next backup, 8 go at this location").waitFor();
@@ -2906,47 +2911,62 @@ describe("2.0: Backups", () => {
         const dialog = panel.locator(".dialog");
         // three months old, and in sight without "show all"
         const old = row("Before the new wiring");
-        assert.match(await old.textContent(), /Kept by you[\s\S]*Stop keeping/);
+        assert.match(await old.textContent(), /Kept by you[\s\S]*Keep/);
+        const box = (item) => item.locator("input[type=checkbox]");
+        assert.equal(await box(old).isChecked(), true);
         assert.match(await panel.locator(".bk-legend").textContent(), /kept by you/);
         // Home Assistant deletes the automatic ones by its own number: no promise there, but the reason
-        assert.equal(await row("Automatic backup").locator("button").count(), 0);
-        assert.match(await list.locator(".bk-keep-hint").textContent(), /never deletes what you keep\.[\s\S]*Home Assistant deletes automatic backups by its own number/);
+        assert.equal(await box(row("Automatic backup")).count(), 0);
+        assert.match(await list.locator(".bk-keep-hint").textContent(), /never deletes what you keep\.[\s\S]*Home Assistant deletes automatic backups and those before an app update by its own number/);
+        assert.equal(await box(row("File editor 5.8.0")).count(), 0);
 
         // keep: one click, no question
         const friday = row("Friday evening");
-        const button = friday.locator("button");
+        const button = box(friday);
+        assert.equal(await button.isChecked(), false);
         assert.equal(await button.getAttribute("aria-label"), "Keep: Friday evening");
-        if (viewport === "phone") assert.ok((await button.boundingBox()).height >= 44);
+        if (viewport === "phone") assert.ok((await friday.locator("label").boundingBox()).height >= 44);
         await button.click();
-        await panel.locator(".toast", { hasText: "Friday evening: stays until you let it go." }).waitFor();
+        await panel.locator(".toast", { hasText: "Friday evening: Storage Manager no longer deletes it." }).waitFor();
         assert.match(await friday.textContent(), /Kept by you/);
+        assert.equal(await button.isChecked(), true);
+        await until(() => button.evaluate((el) => el === el.getRootNode().activeElement), true, "the focus stays on the box");
         // the plan keeps it anyway: let go without a question
         await button.click();
-        await friday.locator("button", { hasText: /^Keep$/ }).waitFor();
+        await until(() => friday.textContent().then((x) => /Kept by you/.test(x)), false, "let go");
+        assert.equal(await button.isChecked(), false);
         assert.equal(await dialog.count(), 0);
         assert.deepEqual(await sent(), [["b2", true], ["b2", false]]);
 
         // this one would go tonight: said first, and nothing sent before the yes
-        await old.locator("button").click();
-        assert.match(await dialog.textContent(), /Stop keeping it\?[\s\S]*Before the new wiring[\s\S]*next thinning deletes it from this device, for good[\s\S]*stays: /);
+        await box(old).click();
+        assert.match(await dialog.textContent(), /Stop keeping it\?[\s\S]*Before the new wiring[\s\S]*next thinning deletes it from this device, for good[\s\S]*Stays at other locations: /);
         if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-ask-${viewport}.png` });
         await page.keyboard.press("Escape");
         assert.equal((await sent()).length, 2);
-        await old.locator("button").click();
+        assert.equal(await box(old).isChecked(), true, "not let go: the tick is still there");
+        await box(old).click();
         await dialog.locator("button.danger").click();
         await old.locator(".tag", { hasText: "Goes from this device" }).waitFor();
         assert.deepEqual((await sent()).at(-1), ["hand", false]);
+        await until(() => box(old).evaluate((el) => el === el.getRootNode().activeElement), true, "the focus is on its box again");
         await noOverflow(page, `kept backups, ${viewport}`);
 
         // gone meanwhile: said, nothing breaks
         await page.evaluate(() => { const h = document.querySelector("storage-manager-panel"); h._backups = { ...h._backups, plan: h._backups.plan.map((b) => (b.backup_id === "b2" ? { ...b, backup_id: "nope" } : b)) }; });
         await button.click();
         await panel.locator(".toast", { hasText: "This backup no longer exists." }).waitFor();
+        await until(() => button.isChecked(), false, "not kept: no tick");
 
         // Home Assistant keeps all automatic ones: these can be kept as well
         await page.evaluate(() => { const h = document.querySelector("storage-manager-panel"); h._retention = { ...h._retention, own: {}, retention: { copies: null, days: null } }; });
-        assert.ok((await row("Automatic backup").locator("button").count()) > 0);
-        assert.doesNotMatch(await list.locator(".bk-keep-hint").textContent(), /automatic/);
+        assert.ok((await box(row("Automatic backup")).count()) > 0);
+        assert.equal(await box(row("File editor 5.8.0")).count(), 0, "one before an app update still goes");
+        // kept, and Home Assistant deletes them again: said on the row
+        const mark = (values) => page.evaluate((v) => { const h = document.querySelector("storage-manager-panel"); h._retention = v; h._backups = { ...h._backups, plan: h._backups.plan.map((b) => (b.backup_id === "b1" ? { ...b, reason: "kept" } : b)) }; }, values);
+        await mark({ own: {}, retention: { copies: 7, days: null } });
+        await list.locator("#bk-b1 .tag.warn", { hasText: "Kept, but Home Assistant may delete it" }).waitFor();
+        assert.equal(await box(list.locator("#bk-b1")).isChecked(), true);
         assert.deepEqual(errors, []);
       } finally {
         await close();
@@ -2970,6 +2990,10 @@ describe("2.0: Backups", () => {
       assert.ok((await list.count()) > 2);
       await panel.locator(".bk-list button", { hasText: "Hide small backups" }).click();
       assert.equal(await list.count(), 2);
+      // one that was let go just now stays in sight
+      await page.evaluate(() => { const h = document.querySelector("storage-manager-panel"); h._bkChanged = "s5"; h.requestUpdate(); });
+      await panel.locator("#bk-s5").waitFor();
+      assert.equal(await list.count(), 3);
       // a dot on the axis leads to its row, also a small one
       await panel.locator(".bk-timeline .dot").nth(3).focus();
       await page.evaluate(() => document.querySelector("storage-manager-panel")._showBackupRow("s11"));
@@ -4570,6 +4594,11 @@ describe("2.1: the backup plan says what is true", () => {
       await thin.locator("button").click();
       const dialog = panel.locator(".dialog");
       assert.match(await dialog.textContent(), /keeps here: the last 3/);
+      const days = dialog.locator("input[type=number]").first();
+      await days.fill("");
+      await days.focus();
+      await page.keyboard.type("30", { delay: 60 });
+      assert.equal(await days.inputValue(), "30", "typed digit by digit, the focus stays in the field");
       await dialog.locator("input[type=number]").nth(1).fill("0");
       await dialog.locator("input[type=number]").nth(2).fill("0");
       await until(async () => /keeps here: the last 3/.test(await dialog.textContent()), false, "only daily ones wanted");
@@ -4894,8 +4923,12 @@ describe("2.1: full review", () => {
       // the app deletes full backups for them: a yes of its own first
       const yes = dialog.locator(".counted-yes input");
       assert.equal(await dialog.locator("button.primary").isDisabled(), true);
-      await yes.check();
+      assert.match(await note.textContent(), /Confirm this below to go on\./);
+      await yes.focus();
+      await page.keyboard.press("Space");
       assert.equal(await dialog.locator("button.primary").isDisabled(), false);
+      await page.waitForTimeout(100);
+      assert.equal(await yes.evaluate((el) => el === el.getRootNode().activeElement), true, "the focus stays on the box");
       await dialog.locator("button.primary").click();
       await dialog.waitFor({ state: "detached" });
       const sent = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("small_backups_set")).pop());
@@ -4907,6 +4940,14 @@ describe("2.1: full review", () => {
       await edit();
       await note.waitFor();
       assert.equal(await yes.count(), 0);
+      assert.doesNotMatch(await note.textContent(), /Confirm this below/);
+      await page.keyboard.press("Escape");
+      // the Supervisor did not say which apps are there: asked too, without a link to nowhere
+      await small(page, { on: false, agents: ["hassio.local"], counted_by: { slug: null, read: false } });
+      await edit();
+      assert.match(await note.textContent(), /Which apps run here could not be read/);
+      assert.equal(await yes.count(), 1);
+      assert.equal(await dialog.locator("button", { hasText: "Open app settings" }).count(), 0);
       await page.keyboard.press("Escape");
       await small(page, { on: false });
       // only in a cloud, where the app does not see them, or with its setting on

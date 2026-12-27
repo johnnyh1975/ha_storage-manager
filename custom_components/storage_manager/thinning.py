@@ -99,7 +99,8 @@ class BackupThinning:
             if not any(b["backup_id"] == backup_id for b in (listed or {}).get("backups", [])):
                 data.kept_backups = sorted({*data.kept_backups} - {backup_id})
                 raise HomeAssistantError("backup_gone")
-        self._c.store.schedule_save()
+        # at once: a power cut right after the click must not cost the backup
+        await self._c.store.async_save()
         self._c.invalidate("backups")
         await self._c.async_refresh()
 
