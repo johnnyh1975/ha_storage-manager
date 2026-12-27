@@ -292,12 +292,14 @@
       "settings": "optional"
     },
     "storage_manager/small_backups": {
+      "fresh": "optional",
       "request_id": "optional"
     },
     "storage_manager/small_backups_run": {
       "request_id": "optional"
     },
     "storage_manager/small_backups_set": {
+      "accept_counted": "optional",
       "addons": "optional",
       "agents": "optional",
       "database": "optional",

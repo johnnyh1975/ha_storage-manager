@@ -1198,6 +1198,8 @@ export const pl = {
   check_small_counted: "Google Drive Backup i małe kopie",
   check_small_counted_warning: "Google Drive Backup liczy też małe kopie i może przez nie usuwać starsze pełne kopie, na tym urządzeniu i w Google Drive. Jeśli kopie tworzy aplikacja, pomaga jej ustawienie „Ignore Other Backups” (ignore_other_backups): wysyła ona wtedy tylko własne kopie, a już nie kopie Home Assistant. Jeśli tworzy je Home Assistant, pozostaw to ustawienie wyłączone i zapisuj małe kopie tylko w chmurze albo je wyłącz.",
   check_small_counted_warning_unread: "Google Drive Backup działa tutaj, ale nie udało się odczytać jego ustawień. Domyślnie liczy też małe kopie i może przez nie usuwać starsze pełne kopie. Jeśli kopie tworzy aplikacja, pomaga jej ustawienie „Ignore Other Backups” (ignore_other_backups): wysyła ona wtedy tylko własne kopie, a już nie kopie Home Assistant. Jeśli tworzy je Home Assistant, pozostaw to ustawienie wyłączone i zapisuj małe kopie tylko w chmurze albo je wyłącz.",
+  small_counted_yes: "Wiem, że pełne kopie mogą przez to zostać trwale usunięte.",
+  err_small_counted: "Google Drive Backup liczy małe kopie. Otwórz okno ponownie i najpierw to potwierdź.",
   app_open_settings: "Otwórz ustawienia aplikacji",
   bk_reason_small: "Mała, własna liczba",
   ret_title: "Automatyczne kopie według lokalizacji",

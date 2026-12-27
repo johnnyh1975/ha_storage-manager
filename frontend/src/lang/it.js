@@ -1196,6 +1196,8 @@ export const it = {
   check_small_counted: "Google Drive Backup e i piccoli backup",
   check_small_counted_warning: "Google Drive Backup conta anche i piccoli backup e per questi può eliminare backup completi più vecchi, su questo dispositivo e in Google Drive. Se è l'app a fare i backup, aiuta la sua impostazione «Ignore Other Backups» (ignore_other_backups): allora carica solo i propri backup, non più quelli di Home Assistant. Se li fa Home Assistant, l'impostazione va lasciata disattivata: salva i piccoli backup solo in un cloud, oppure disattivali.",
   check_small_counted_warning_unread: "Google Drive Backup è in funzione, ma non è stato possibile leggere le sue impostazioni. Di serie conta anche i piccoli backup e per questi può eliminare backup completi più vecchi. Se è l'app a fare i backup, aiuta la sua impostazione «Ignore Other Backups» (ignore_other_backups): allora carica solo i propri backup, non più quelli di Home Assistant. Se li fa Home Assistant, l'impostazione va lasciata disattivata: salva i piccoli backup solo in un cloud, oppure disattivali.",
+  small_counted_yes: "So che per questo si possono eliminare definitivamente backup completi.",
+  err_small_counted: "Google Drive Backup conta i piccoli backup. Riapri la finestra e prima confermalo.",
   app_open_settings: "Apri le impostazioni dell'app",
   bk_reason_small: "Piccolo, numero proprio",
   ret_title: "Backup automatici per posizione",

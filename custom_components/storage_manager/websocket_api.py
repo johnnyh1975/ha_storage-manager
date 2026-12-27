@@ -488,11 +488,14 @@ async def _thinning_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) ->
 
 
 async def _small_backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_small_backups_status()
+    return await c.async_small_backups_status(fresh=msg.get("fresh", False))
 
 
 async def _small_backups_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    c.configure_small_backups({k: msg[k] for k in SMALL_DEFAULTS if k in msg})
+    await c.async_configure_small_backups(
+        {k: msg[k] for k in SMALL_DEFAULTS if k in msg},
+        accept_counted=msg.get("accept_counted", False),
+    )
     return await c.async_small_backups_status()
 
 
@@ -926,7 +929,11 @@ def async_setup(hass: HomeAssistant) -> None:
         },
         _thinning_set,
     )
-    _register(hass, {"type": f"{DOMAIN}/small_backups"}, _small_backups)
+    _register(
+        hass,
+        {"type": f"{DOMAIN}/small_backups", vol.Optional("fresh", default=False): bool},
+        _small_backups,
+    )
     _register(
         hass,
         {
@@ -937,6 +944,7 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Optional("database"): bool,
             vol.Optional("agents"): [str],
             vol.Optional("addons"): [str],
+            vol.Optional("accept_counted", default=False): bool,
         },
         _small_backups_set,
     )

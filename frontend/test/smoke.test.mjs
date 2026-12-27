@@ -2661,8 +2661,9 @@ describe("2.0: Backups", () => {
       assert.match(await dialog.textContent(), /existing small backups at this location are deleted for good: 9 \(Local\)[\s\S]*deleted for good, without asking/);
       await page.keyboard.press("Escape");
       // one location only: nothing to choose
-      await page.evaluate(() => { const h = document.querySelector("storage-manager-panel"); h._small = { ...h._small, places: h._small.places.slice(0, 1) }; });
+      await page.evaluate(() => (window.__small.places = window.__small.places.slice(0, 1)));
       await card.locator("button", { hasText: "Change" }).click();
+      await dialog.waitFor();
       assert.equal(await dialog.locator("fieldset").count(), 0);
       await page.keyboard.press("Escape");
 
@@ -4831,8 +4832,24 @@ describe("2.1: full review", () => {
       await small(page, { on: false, agents: ["hassio.local"], counted_by: { slug, read: true } });
       await edit();
       assert.match(await note.textContent(), /counts the small backups too/);
-      assert.equal(await dialog.locator("button.primary").isDisabled(), false, "a warning, not a lock");
+      // the app deletes full backups for them: a yes of its own first
+      const yes = dialog.locator(".counted-yes input");
+      assert.equal(await dialog.locator("button.primary").isDisabled(), true);
+      await yes.check();
+      assert.equal(await dialog.locator("button.primary").isDisabled(), false);
+      await dialog.locator("button.primary").click();
+      await dialog.waitFor({ state: "detached" });
+      const sent = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("small_backups_set")).pop());
+      assert.equal(sent.accept_counted, true);
+      // every look asks the app: its setting may have changed a moment ago
+      assert.ok(await page.evaluate(() => window.__calls.some((c) => c.type.endsWith("/small_backups") && c.fresh)));
+      // they run there already: warned, not asked again
+      await small(page, { on: true, agents: ["hassio.local"], counted_by: { slug, read: true } });
+      await edit();
+      await note.waitFor();
+      assert.equal(await yes.count(), 0);
       await page.keyboard.press("Escape");
+      await small(page, { on: false });
       // only in a cloud, where the app does not see them, or with its setting on
       for (const values of [{ agents: ["cloud.cloud"], encrypted: true }, { agents: ["hassio.local"], counted_by: null }]) {
         await small(page, { counted_by: { slug, read: true }, ...values });

@@ -468,7 +468,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "emergency": usage["free"] < safety.EMERGENCY_BELOW,
             "retention_potential": potential,
             "logging": {
-                "debug": logs.debug_sources(),
+                "debug": logs.debug_sources(hass),
                 "log_bytes": await hass.async_add_executor_job(
                     logs.log_file_size, hass.config.config_dir
                 ),
@@ -926,13 +926,19 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Switch the thinning of local backups on, change it or switch it off."""
         return await self.thinning.async_configure(on, options)
 
-    async def async_small_backups_status(self) -> dict[str, Any]:
+    async def async_small_backups_status(self, *, fresh: bool = False) -> dict[str, Any]:
         """Settings and last result of the small backups in between."""
-        return await self.small_backups.async_status()
+        return await self.small_backups.async_status(fresh=fresh)
 
     def configure_small_backups(self, changes: dict[str, Any]) -> dict[str, Any]:
         """Change the settings of the small backups."""
         return self.small_backups.configure(changes)
+
+    async def async_configure_small_backups(
+        self, changes: dict[str, Any], *, accept_counted: bool = False
+    ) -> dict[str, Any]:
+        """The same for a person: asks first when another app counts them."""
+        return await self.small_backups.async_configure(changes, accept_counted=accept_counted)
 
     async def async_run_small_backup(self) -> dict[str, Any]:
         """Make a small backup now."""

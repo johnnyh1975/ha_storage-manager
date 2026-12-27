@@ -5,10 +5,13 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 import time
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
 import pytest
 
 from custom_components.storage_manager import advisor, health, logs, repairs
@@ -79,18 +82,55 @@ def test_find_writers_and_baselines() -> None:
     assert check["status"] == health.WARNING and check["values"]["count"] == 2
 
 
+def _hass_with(overrides: dict[str, int] | None) -> Any:
+    """What Home Assistant's logger integration keeps, or nothing."""
+    data = {} if overrides is None else {"logger": SimpleNamespace(overrides=overrides)}
+    return SimpleNamespace(data=data)
+
+
+def test_a_library_that_sets_its_own_logger_is_no_debug_logging() -> None:
+    """pyasn1 and scapy do so when they load: only what Home Assistant set counts (#74)."""
+    manager = logging.Manager(logging.RootLogger(logging.WARNING))
+    for name in ("pyasn1", "scapy.interactive", "pyhap", "custom_components.roomba_plus"):
+        manager.getLogger(name).setLevel(logging.DEBUG)
+    hass = _hass_with({"pyhap": logging.DEBUG, "scapy": logging.WARNING})
+    assert logs.debug_sources(hass, manager) == ["pyhap", "roomba_plus"]
+    # switched on by hand: reported as before
+    hass = _hass_with({"pyasn1": logging.DEBUG})
+    assert logs.debug_sources(hass, manager) == ["pyasn1", "roomba_plus"]
+
+
+async def test_debug_logging_switched_on_through_home_assistant(hass: HomeAssistant) -> None:
+    """The real logger integration: its action counts for a library, the library's own does not."""
+    assert await async_setup_component(hass, "logger", {})
+    logger = logging.getLogger("sm_test_library")
+    try:
+        logger.setLevel(logging.DEBUG)
+        logging.getLogger("sm_test_other").setLevel(logging.DEBUG)
+        await hass.services.async_call(
+            "logger", "set_level", {"sm_test_library": "debug"}, blocking=True
+        )
+        found = logs.debug_sources(hass)
+        assert "sm_test_library" in found
+        assert "sm_test_other" not in found
+    finally:
+        for name in ("sm_test_library", "sm_test_other"):
+            logging.getLogger(name).setLevel(logging.NOTSET)
+
+
 def test_debug_sources(tmp_path: Path) -> None:
     """Explicit debug levels count; inherited levels and placeholders do not."""
+    hass = _hass_with(None)  # Home Assistant does not say: every explicit level counts
     manager = logging.Manager(logging.RootLogger(logging.WARNING))
     manager.getLogger("homeassistant.components.mqtt.client").setLevel(logging.DEBUG)
     manager.getLogger("custom_components.roomba_plus").setLevel(logging.DEBUG)
     manager.getLogger("pyhap.accessory").setLevel(logging.DEBUG)
     manager.getLogger("homeassistant.components.zha").setLevel(logging.INFO)
     manager.getLogger("aiohttp.access")  # leaves a PlaceHolder for "aiohttp"
-    assert logs.debug_sources(manager) == ["mqtt", "pyhap", "roomba_plus"]
+    assert logs.debug_sources(hass, manager) == ["mqtt", "pyhap", "roomba_plus"]
     manager.root.setLevel(logging.DEBUG)
-    assert "default" in logs.debug_sources(manager)
-    assert isinstance(logs.debug_sources(), list)
+    assert "default" in logs.debug_sources(hass, manager)
+    assert isinstance(logs.debug_sources(hass), list)
 
     assert logs.log_file_size(str(tmp_path)) is None
     (tmp_path / logs.LOG_FILE).write_text("x" * 10)
