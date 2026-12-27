@@ -729,7 +729,7 @@ window.hass = {
     },
   },
 };
-await import("/panel.js");
+await import("/panel.js?v=1");
 const panel = document.createElement("storage-manager-panel");
 panel.hass = window.hass;
 panel.narrow = innerWidth < 870;

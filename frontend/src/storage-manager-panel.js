@@ -21,6 +21,11 @@ import { before, changeCount, connectionLost, notReady, pagePath } from "./util.
 import { TYPED_FROM, bytes, number, relativeTime, dateTime, setTimeSettings, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
+// The address this code was loaded from ends in its version. After an update
+// the open page keeps the old code (an element cannot be registered twice)
+// while Home Assistant already names the new address.
+const versionOf = (url) => (url ? new URL(url, location.href).searchParams.get("v") : null);
+const LOADED = versionOf(import.meta.url);
 // 2.0: five areas; the activity is a page of its own without a tab
 const TABS = ["overview", "cleanup", "database", "rules", "backups"];
 // links and bookmarks from 1.x keep working
@@ -1354,6 +1359,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       ${this._overview ? this._renderStatusLine() : nothing}
       <main>
         ${this._error && this._overview ? html`<div class="banner"><div class="txt">${this._errorText({ message: this._error })}</div></div>` : nothing}
+        ${this._updatedBanner()}
         ${this._busyBanner()}
         ${!this._overview && this._error
           ? html`<div class="center load-failed" role="alert">
@@ -1370,6 +1376,13 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       ${this._renderDetailSheet()}
       <sm-dialog .host=${this} .dialog=${this._dialog} @close=${() => (this._dialog = undefined)}></sm-dialog>
     `;
+  }
+
+  _updatedBanner() {
+    const current = versionOf(this.panel?.config?._panel_custom?.module_url);
+    if (!LOADED || !current || current === LOADED) return nothing;
+    return html`<div class="banner info updated" role="status"><div class="txt">${this.t("panel_updated")}</div>
+      <button class="btn primary" @click=${() => location.reload()}>${this.t("panel_reload")}</button></div>`;
   }
 
   _busyBanner() {

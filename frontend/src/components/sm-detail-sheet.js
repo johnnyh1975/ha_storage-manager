@@ -366,4 +366,4 @@ export class SmDetailSheet extends LightElement {
   }
 }
 
-customElements.define("sm-detail-sheet", SmDetailSheet);
+if (!customElements.get("sm-detail-sheet")) customElements.define("sm-detail-sheet", SmDetailSheet);
