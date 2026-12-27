@@ -9,7 +9,7 @@
 | MariaDB, MySQL and PostgreSQL tested, emergency path, schema guard, load tests | ✅ Shipped (1.5–1.8) |
 | Apps one by one, include assistant, six more languages, problem sensor | ✅ Shipped (1.6–1.9) |
 | Five pages by question; database map; retention per device, integration and event type; automatic backup thinning; backup timeline; statistics check per statistic; statistics to a successor; write heatmap; Home Assistant's own database report | ✅ Shipped (2.0) |
-| Single entities kept longer than the standard, a statistic kept forever; the backup plan with small backups in between, a number per location and backups of other tools; the database size in a year; statistics back from a damaged database; use by programs outside Home Assistant; caches you want to keep | 🧪 In beta (2.1) |
+| Single entities kept longer than the standard, a statistic kept forever; the backup plan with small backups in between, a number per location and backups of other tools; the database size in a year; statistics back from a damaged database; use by programs outside Home Assistant; caches and single backups you want to keep | 🧪 In beta (2.1) |
 | Home Assistant's native per-entity recording option instead of the package file | ⏳ Once Home Assistant can write it ([architecture#1276](https://github.com/home-assistant/architecture/discussions/1276)) |
 | Database migration from SQLite to MariaDB or PostgreSQL | ❌ Not planned |
 
