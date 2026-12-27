@@ -34,7 +34,7 @@ Do **not** delete a `purge_keep_days` line for this: without any number Home Ass
 
 - **Use the panel's settings**: confirm, then restart. With fewer days than now, older history is deleted for good in the night after the restart.
 - **Keep the days of the file**: enter that number in the panel under **Rules > Recorder settings** and save. That already writes the file with everything else set in the panel; then only the restart is left.
-- **Leave the file alone**: ignore the repair. The next change of recorder settings or exclusions in the panel writes the file all the same, so move lines of your own to a package file of their own.
+- **Leave the file alone**: ignore the repair. Until the file is written again, changes such as a renamed entity do not reach the recorder. The next change of recorder settings or exclusions in the panel writes the file all the same, so move lines of your own to a package file of their own.
 
 The old file stays beside the new one as `storage_manager.yaml.bak` (`.bak1` and so on for later ones). Home Assistant does not read it. Delete it when you no longer need it; it can hold a password you wrote into the file.
 

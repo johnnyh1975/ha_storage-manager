@@ -366,7 +366,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
         # its default, and the next nightly purge deletes what was meant to stay
         kept = {k: block[k] for k in recorder_config.SETTING_KEYS if k in block}
         # something of the user's own in it stays beside it
-        await hass.async_add_executor_job(recorder_config.keep_edited, info, block)
+        written = (await ManagerStore(hass).async_load()).package_written
+        await hass.async_add_executor_job(recorder_config.keep_edited, info, written)
         await hass.async_add_executor_job(recorder_config.write_package, info, kept)
         if kept:
             await _async_tell_settings_kept(hass, info, kept)

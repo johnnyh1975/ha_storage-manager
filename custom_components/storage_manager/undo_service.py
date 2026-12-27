@@ -661,7 +661,7 @@ class UndoService:
         checked, _kept, _again = await self.async_without_shortening(back)
         done = self._apply_settings(checked)
         try:
-            await self._c.async_sync_package()
+            await self._c.async_sync_package(automatic=True)
         except OSError:
             # the settings are back; the panel shows the file as not written
             _LOGGER.warning("Writing the recorder package file failed", exc_info=True)

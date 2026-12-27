@@ -231,7 +231,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not data.package_written and data.excluded_written:
             # stored by 0.1.x: only entities were managed
             data.package_written = recorder_config.build_block(data.excluded_written, {}, {})
-        if not data.package_written and current:
+        adopted = not data.package_written and bool(current)
+        if adopted:
             # package file exists but the store was lost: adopt the file
             data.excluded = recorder_config.block_entities(current)
             data.filters = recorder_config.block_filters(current)
@@ -242,10 +243,13 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             self.lean_templates.adopt(current)
             # templates of the user's own are not taken over: they stay in the file
-            key = recorder_config.TEMPLATE_KEY
-            data.package_written = {k: v for k, v in current.items() if k != key}
-            if own := self.recorder_settings.desired_block().get(key):
-                data.package_written[key] = own
+            data.package_written = recorder_config.build_block(
+                data.excluded,
+                data.filters,
+                data.settings,
+                data.stats_off,
+                self.recorder_settings.desired_block().get(recorder_config.TEMPLATE_KEY),
+            )
         try:
             # types and ranges only: a setting locked in YAML since is no damage
             recorder_config.validate_settings(data.settings, set())
@@ -278,9 +282,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 data.settings["purge_keep_days"] = kept
             data.unreadable = []
             self.store.schedule_save()
+        # a file taken over: only the number an entity kept longer needs is ours
+        ours = self.keep_longer.recorder_setting() if adopted else None
         self.package_days_ours = hass.data.setdefault(
             PACKAGE_DAYS_OURS,
-            current.get("purge_keep_days") == data.package_written.get("purge_keep_days"),
+            current.get("purge_keep_days") == (ours or data.package_written.get("purge_keep_days")),
         )
         self.recorder_settings.forget_sweeps()
         # what should have been in force since the start, also when the file is gone
@@ -940,7 +946,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         if before and "purge_keep_days" not in self.locked_settings:
             self.keep_longer.take_over(standard)
-            await self.async_sync_package()
+            await self.async_sync_package(automatic=True)
 
     def standard_days(self) -> int:
         """Days of history kept by what has no setting of its own (keep_longer.py)."""

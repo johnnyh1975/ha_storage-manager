@@ -32,6 +32,8 @@ class RecorderSettings:
         """Keep the coordinator: data, store and hass come from it."""
         self._c = coordinator
         self._package_lock = asyncio.Lock()
+        # an automatic write found something of the user's own in the file
+        self._write_waits = False
 
     def desired_block(self) -> dict[str, Any]:
         """The recorder block the package file should contain."""
@@ -79,10 +81,15 @@ class RecorderSettings:
         return out or None
 
     def file_edited(self) -> bool:
-        """Whether the package file is not the one written: edited, or a crash came between."""
-        return self._c.packages.available and recorder_config.block_items(
-            self._c.package_found
-        ) != recorder_config.block_items(self._c.store.data.package_written)
+        """Whether the package file is not the one written: edited, or a crash came between.
+
+        Lines of the user's own beside ours count once an automatic write waits for them.
+        """
+        return self._c.packages.available and (
+            self._write_waits
+            or recorder_config.block_items(self._c.package_found)
+            != recorder_config.block_items(self._c.store.data.package_written)
+        )
 
     def file_changes(self) -> list[str]:
         """What writing the file again adds (+) and takes out (-), the settings first."""
@@ -92,11 +99,21 @@ class RecorderSettings:
         lines += [f"+ {i}" for i in sorted(desired - found)]
         return sorted(lines, key=lambda line: "=" not in line)
 
-    def days_after_writing(self) -> int:
-        """Days of history the recorder keeps with the file written again."""
-        key = "purge_keep_days"
-        days = self.desired_block().get(key) or self._c.locked_settings.get(key)
-        return int(days or HA_DEFAULT_KEEP_DAYS)
+    def days_now_and_after(self) -> tuple[int | None, int | None]:
+        """Days of history now and with the file written again; None: nothing is deleted.
+
+        For what has no longer time of its own: with one entity kept longer the
+        recorder gets the higher number, and the daily run cuts the rest.
+        """
+        data, instance = self._c.store.data, get_instance(self._c.hass)
+        after = {**self._c.locked_settings, **self.desired_block()}
+        days = int(after.get("purge_keep_days") or HA_DEFAULT_KEEP_DAYS)
+        if self._c.keep_longer.recorder_setting() or days in data.standard_asked:
+            days = data.standard_days or data.settings.get("purge_keep_days") or days
+        return (
+            self._c.standard_days() if instance.auto_purge else None,
+            days if after.get("auto_purge", True) else None,
+        )
 
     def forget_sweeps(self) -> None:
         """Statistics switched on again in the file: nothing compiled since is cleared.
@@ -176,7 +193,10 @@ class RecorderSettings:
         if not self._c.packages.available:
             return False
         await self._c.async_read_package()
-        if automatic and self.file_edited():
+        self._write_waits = automatic and not await self._c.hass.async_add_executor_job(
+            recorder_config.holds_only, self._c.packages, data.package_written
+        )
+        if self._write_waits:
             _LOGGER.warning(
                 "%s was edited by hand and is not written; see Settings > Repairs",
                 self._c.packages.file,

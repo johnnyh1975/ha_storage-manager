@@ -17,7 +17,9 @@ import shutil
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.recorder import get_instance
+import voluptuous as vol
 import yaml
 
 from .const import PACKAGE_FILE, PACKAGE_NAME
@@ -194,6 +196,33 @@ def package_readable(info: PackagesInfo) -> bool:
     return True
 
 
+# comment lines earlier versions wrote; none of them is an edit
+OLD_HEADERS = (
+    "# Entities listed here are not written to the recorder database.",
+    "# Recorder exclusions and settings chosen in the Storage Manager panel.",
+)
+
+
+def holds_only(info: PackagesInfo, block: dict[str, Any], *, comments: bool = False) -> bool:
+    """Whether the file holds what writing ``block`` puts there and nothing else (blocking).
+
+    A missing file holds nothing that could be lost. ``comments``: a comment
+    added by hand counts as something else.
+    """
+    if info.file is None or not info.file.exists():
+        return True
+    try:
+        text = info.file.read_text(encoding="utf-8")
+        found = yaml.safe_load(text) or {}
+    except (UnicodeDecodeError, yaml.YAMLError):
+        return False  # not readable here: certainly not what was written
+    if found != (yaml.safe_load(render_package(block, info.mode)) or {}):
+        return False
+    own = {*HEADER.splitlines(), *OLD_HEADERS}
+    lines = (line for line in text.splitlines() if line.lstrip().startswith("#"))
+    return not comments or all(line in own for line in lines)
+
+
 def keep_edited(info: PackagesInfo, block: dict[str, Any]) -> Path | None:
     """Copy the package file aside when it is not what ``block`` wrote (blocking).
 
@@ -201,19 +230,9 @@ def keep_edited(info: PackagesInfo, block: dict[str, Any]) -> Path | None:
     with the next write. Home Assistant does not read the copy, and a copy
     already there is never written over.
     """
-    if info.file is None or not info.file.exists():
+    if info.file is None or holds_only(info, block, comments=True):
         return None
     raw = info.file.read_bytes()
-    try:
-        text = raw.decode("utf-8")
-        same = (yaml.safe_load(text) or {}) == (
-            yaml.safe_load(render_package(block, info.mode)) or {}
-        )
-        own = HEADER.splitlines()
-        if same and all(line in own for line in text.splitlines() if line.lstrip().startswith("#")):
-            return None
-    except (UnicodeDecodeError, yaml.YAMLError):
-        pass  # not readable here: certainly not what was written
     number = 0
     while True:
         copy = info.file.with_name(f"{info.file.name}.bak{number or ''}")
@@ -229,11 +248,25 @@ class _TolerantLoader(yaml.SafeLoader):
     """Reads past ``!secret`` and other tags of Home Assistant: what they stand for is not ours."""
 
 
-def _tag(loader: yaml.SafeLoader, _suffix: str, _node: yaml.Node) -> str:
-    return "!"
+class _Tagged:
+    """A value behind a tag: known to be there, not what it is."""
+
+
+def _tag(_loader: yaml.SafeLoader, _suffix: str, _node: yaml.Node) -> _Tagged:
+    return _Tagged()
 
 
 _TolerantLoader.add_multi_constructor("!", _tag)
+
+
+def _setting(key: str, value: Any) -> int | bool | None:
+    """A setting as Home Assistant reads it (``"365"``, ``"off"``); None: not known here."""
+    try:
+        if SETTING_KEYS[key][0] is bool:
+            return cv.boolean(value)
+        return None if isinstance(value, bool) else int(value)
+    except (TypeError, ValueError, OverflowError, vol.Invalid):
+        return None
 
 
 def package_exists(info: PackagesInfo) -> bool:
@@ -257,12 +290,16 @@ def read_package(info: PackagesInfo) -> dict[str, Any]:
     recorder = data.get("recorder") or {}
     recorder = recorder if isinstance(recorder, dict) else {}
     # only what is ours: a db_url or an include added by hand is the user's
-    block = {key: recorder[key] for key in SETTING_KEYS if key in recorder}
+    block: dict[str, Any] = {
+        key: value
+        for key in SETTING_KEYS
+        if (value := _setting(key, recorder.get(key))) is not None
+    }
     exclude = recorder.get("exclude")
     if isinstance(exclude, dict):
         lists = {
-            # by hand one value may stand without a list
-            key: [values] if isinstance(values, str) else values
+            # by hand one value, or several with commas, may stand without a list
+            key: [v.strip() for v in values.split(",")] if isinstance(values, str) else values
             for key in ("entities", *FILTER_KEYS)
             if isinstance(values := exclude.get(key), str | list)
         }

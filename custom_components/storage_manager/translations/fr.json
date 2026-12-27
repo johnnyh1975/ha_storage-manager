@@ -164,14 +164,18 @@
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Réécrire le fichier ?",
-            "description": "{file} n'est pas tel que Storage Manager l'a écrit : il a été modifié à la main, ou un plantage est survenu entre-temps. Le recorder suit le fichier, pas le panneau.\n\n**Jours d'historique : maintenant {now}, après l'écriture et un redémarrage {then}.** Avec moins de jours, Home Assistant supprime définitivement l'historique plus ancien la nuit suivant le redémarrage. Pour en garder plus, saisissez le nombre dans le panneau, dans les réglages du recorder des règles, et enregistrez : cela écrit aussi le fichier.\n\nLe réécrire change ceci (+ entre, - sort). Les entités nommées ici sont celles qui ne sont *pas* enregistrées ; statistics_off signifie sans statistiques à long terme :\n\n```\n{changes}\n```\n\nCe que vous avez ajouté d'autre au fichier disparaît aussi. Le fichier actuel reste à côté sous forme de copie ({file}.bak). Redémarrez ensuite Home Assistant.\n\nPour laisser le fichier tel quel, ignorez ce message. La prochaine modification des réglages du recorder ou des exclusions dans le panneau l'écrira quand même ; mettez vos propres lignes dans un fichier package à part."
+            "title": "Réécrire le fichier ?",
+            "description": "{file} n'est pas tel que Storage Manager l'a écrit : il a été modifié à la main, ou un plantage est survenu entre-temps. Le recorder suit le fichier, pas le panneau.\n\n**Jours d'historique : maintenant {now}, après l'écriture et un redémarrage {then}** (∞ : rien n'est supprimé). Les entités que vous gardez plus longtemps ont leur propre nombre. Avec moins de jours, Home Assistant supprime définitivement l'historique plus ancien la nuit suivant le redémarrage. Pour en garder plus, saisissez le nombre dans le panneau, sous Règles → Réglages du recorder, et enregistrez : cela écrit aussi le fichier.\n\nLe réécrire change ceci (+ entre, - sort). Les entités nommées ici sont celles qui ne sont *pas* enregistrées ; statistics_off signifie sans statistiques à long terme :\n\n```\n{changes}\n```\n\nCe que vous avez ajouté d'autre au fichier disparaît aussi. Le fichier actuel reste à côté sous forme de copie ({file}.bak). Redémarrez ensuite Home Assistant.\n\nPour laisser le fichier tel quel, ignorez ce message. Tant qu'il n'est pas réécrit, des changements comme une entité renommée n'atteignent pas le recorder. La prochaine modification des réglages du recorder ou des exclusions dans le panneau écrira quand même le fichier ; mettez vos propres lignes dans un fichier package à part."
           }
         },
         "abort": {
           "not_loaded": "Storage Manager n'est pas chargé.",
           "failed": "Cela n'a pas fonctionné : {error}",
-          "no_packages": "La ligne packages n'est pas encore dans configuration.yaml."
+          "no_packages": "La ligne packages: ne se trouve pas dans configuration.yaml.",
+          "as_written": "Le fichier est de nouveau tel que Storage Manager l'a écrit. Il n'y a plus rien à faire."
+        },
+        "error": {
+          "changed": "Le fichier a changé entre-temps. Vérifiez-le à nouveau."
         }
       }
     },

@@ -8,7 +8,6 @@ from homeassistant.components.repairs import RepairsFlow
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.recorder import get_instance
 
 from . import errors as errors_mod
 from . import purge_watch, recorder_config
@@ -476,6 +475,10 @@ class FileEditedRepairFlow(RepairsFlow):
         if (file := coordinator.packages.file) is None:
             return self.async_abort(reason="no_packages")
         settings = coordinator.recorder_settings
+        if not settings.file_edited():
+            await coordinator.async_refresh()
+            return self.async_abort(reason="as_written")
+        now, then = settings.days_now_and_after()
         changes = settings.file_changes()
         # the settings come first, and the number of days has a line of its own
         lines = changes[:NAMED_CHANGES]
@@ -484,13 +487,16 @@ class FileEditedRepairFlow(RepairsFlow):
         placeholders = {
             "changes": "\n".join(lines) or "–",
             "file": file.name,
-            "now": str(get_instance(self.hass).keep_days),
-            "then": str(settings.days_after_writing()),
+            "now": "∞" if now is None else str(now),
+            "then": "∞" if then is None else str(then),
         }
         if user_input is None or placeholders != self._shown:
             # first, or not what was confirmed any more: the question again
+            errors = {"base": "changed"} if user_input is not None else {}
             self._shown = placeholders
-            return self.async_show_form(step_id="init", description_placeholders=placeholders)
+            return self.async_show_form(
+                step_id="init", description_placeholders=placeholders, errors=errors
+            )
         try:
             await coordinator.async_rewrite_package()
         except (HomeAssistantError, OSError) as err:

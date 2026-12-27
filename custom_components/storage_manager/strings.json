@@ -165,13 +165,17 @@
         "step": {
           "init": {
             "title": "Write the file again?",
-            "description": "{file} is not as Storage Manager wrote it: edited by hand, or a crash came in between. The recorder follows the file, not the panel.\n\n**Days of history: now {now}, after writing the file and a restart {then}.** With fewer days, Home Assistant deletes the older history for good in the night after the restart. To keep more, enter the number in the panel under Rules → Recorder settings and save: that writes the file too.\n\nWriting it again changes this (+ comes in, - goes out). Entities named here are the ones that are *not* recorded; statistics_off means no long-term statistics:\n\n```\n{changes}\n```\n\nWhat else you added to the file goes too. The file as it is now stays beside it as a copy ({file}.bak). Restart Home Assistant afterwards.\n\nTo leave the file alone, ignore this message. The next change of recorder settings or exclusions in the panel writes it all the same, so keep lines of your own in a package file of their own."
+            "description": "{file} is not as Storage Manager wrote it: edited by hand, or a crash came in between. The recorder follows the file, not the panel.\n\n**Days of history: now {now}, after writing the file and a restart {then}** (∞: nothing is deleted). Entities you keep longer have a number of their own. With fewer days, Home Assistant deletes the older history for good in the night after the restart. To keep more, enter the number in the panel under Rules → Recorder settings and save: that writes the file too.\n\nWriting it again changes this (+ comes in, - goes out). Entities named here are the ones that are *not* recorded; statistics_off means no long-term statistics:\n\n```\n{changes}\n```\n\nWhat else you added to the file goes too. The file as it is now stays beside it as a copy ({file}.bak). Restart Home Assistant afterwards.\n\nTo leave the file alone, ignore this message. Until it is written again, changes such as a renamed entity do not reach the recorder. The next change of recorder settings or exclusions in the panel writes the file all the same, so keep lines of your own in a package file of their own."
           }
         },
         "abort": {
           "not_loaded": "Storage Manager is not loaded.",
           "failed": "That did not work: {error}",
-          "no_packages": "The packages line is not in configuration.yaml yet."
+          "no_packages": "The packages line is not in configuration.yaml.",
+          "as_written": "The file is as Storage Manager wrote it again. There is nothing left to do."
+        },
+        "error": {
+          "changed": "The file changed in the meantime. Please check it again."
         }
       }
     },
