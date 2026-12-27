@@ -1515,3 +1515,40 @@ async def test_the_dialog_reads_the_apps_setting_anew(
         asked = await _ws(client, {"type": f"{DOMAIN}/small_backups", "fresh": True})
         assert asked["result"]["counted_by"] == counted
         assert await warned()
+
+
+async def test_a_kept_small_backup_stays_at_every_location(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """Beyond the number it stays, here and elsewhere, and takes no place of the newer ones."""
+    c = await _setup(hass, manager, keep=2, agents=[HERE, NAS])
+    for hours in (4, 8, 12):
+        manager.add(f"s{hours}", hours, agents=[HERE, NAS])
+    await c.async_keep_backup("s12", True)
+    await c.async_keep_backup("s4", True)
+    plan = {p["backup_id"]: p for p in c.backup_plan()}
+    assert (plan["s12"]["reason"], plan["s12"]["goes_unkept"]) == ("kept", True)
+    assert (plan["s4"]["reason"], plan["s4"]["goes_unkept"]) == ("kept", False)
+    assert plan["s8"]["reason"] == backups.SMALL
+    await c.small_backups.async_run()
+    assert [name for name, _ in manager.deleted] == ["s8"]
+    await c.async_keep_backup("s12", False)
+    await c.small_backups.async_run()
+    assert ("s12", [HERE, NAS]) in manager.deleted
+
+
+async def test_the_action_leaves_a_kept_backup(hass: HomeAssistant, manager: _Manager) -> None:
+    """A series with a number of its own deletes around it."""
+    c = await _setup(hass, manager, on=False)
+    meta = {DOMAIN: backups.CHOSEN, backups.META_SERIES: "weekly"}
+    for hours in (24, 48):
+        manager.add(f"w{hours}", hours, meta=meta)
+    await c.async_keep_backup("w48", True)
+    await hass.services.async_call(
+        DOMAIN,
+        "create_backup",
+        {"series": "weekly", "keep": 1, "locations": [HERE]},
+        blocking=True,
+        return_response=True,
+    )
+    assert [name for name, _ in manager.deleted] == ["w24"]

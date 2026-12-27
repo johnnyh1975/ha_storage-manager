@@ -174,6 +174,7 @@ async def async_thin(
     made: dict[str, Any],
     *,
     damaged: Callable[[], Awaitable[bool]],
+    is_kept: Callable[[str], bool],
     lost: Iterable[str] = (),
 ) -> tuple[list[str], int]:
     """Per location that got the new one: the copies beyond ``keep`` go.
@@ -186,7 +187,8 @@ async def async_thin(
     damaged database (asked only when one that holds it would go) those that
     hold it stay: an older one may be the last healthy one. ``lost`` are
     add-ons that no new backup holds any more (removed since): the newest
-    copy of each stays.
+    copy of each stays. Those a person keeps (``is_kept``, asked right before
+    each goes) stay at every location.
     """
     manager = backup_mod.backup_manager(hass)
     if manager is None:
@@ -227,6 +229,8 @@ async def async_thin(
             del gone[backup_id]
     deleted: list[str] = []
     for backup_id, agent_ids in gone.items():
+        if is_kept(backup_id):
+            continue
         sizes = {a: int(getattr(listed[backup_id].agents[a], "size", 0) or 0) for a in agent_ids}
         try:
             errors = await manager.async_delete_backup(backup_id, agent_ids=agent_ids)
@@ -460,6 +464,7 @@ class SmallBackups:
                     self.settings["keep"],
                     made,
                     damaged=lambda: async_damaged(self._c),
+                    is_kept=self._c.is_backup_kept,
                     lost=made["gone_addons"],
                 )
                 if deleted:
@@ -673,6 +678,7 @@ async def async_create_from_action(
             keep,
             made,
             damaged=lambda: async_damaged(coordinator),
+            is_kept=coordinator.is_backup_kept,
         )
         if deleted:
             coordinator.store.log_daily("backup_series", freed, len(deleted), series=series)

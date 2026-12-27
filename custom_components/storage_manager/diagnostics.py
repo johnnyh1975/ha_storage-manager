@@ -71,6 +71,7 @@ async def async_get_config_entry_diagnostics(
         "dismissed": coordinator.store.data.dismissed,
         "hidden_checks": sorted(coordinator.store.data.hidden_checks),
         "kept_files": coordinator.store.data.kept_files,
+        "kept_backups": len(coordinator.store.data.kept_backups),
         "external_backups": sorted(coordinator.store.data.external_backups),
         "small_backups": {
             # places carry the names people gave their storage: only how many

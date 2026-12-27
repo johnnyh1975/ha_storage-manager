@@ -52,6 +52,7 @@ export const BackupsSection = (Base) =>
       const color = (b) => {
         if (b.action === "delete_local") return "var(--error-color, #db4437)";
         if (b.reason === "small") return "var(--sm-c7)";
+        if (b.reason === "kept") return "var(--sm-c2)";
         if (b.reason === "weekly") return "var(--sm-c3)";
         if (b.reason === "monthly") return "var(--sm-c5)";
         if (HELD.includes(b.reason)) return "var(--warning-color, #ffa600)";
@@ -92,6 +93,7 @@ export const BackupsSection = (Base) =>
           <li><span class="key" style="background:var(--sm-c3)"></span>${t("bk_tl_leg_weekly")}</li>
           <li><span class="key" style="background:var(--sm-c5)"></span>${t("bk_tl_leg_monthly")}</li>
           ${plan.some((b) => b.reason === "small") ? html`<li><span class="key" style="background:var(--sm-c7)"></span>${t("plan_leg_small")}</li>` : nothing}
+          ${plan.some((b) => b.reason === "kept") ? html`<li><span class="key" style="background:var(--sm-c2)"></span>${t("bk_tl_leg_kept")}</li>` : nothing}
           <li><span class="key" style="background:var(--warning-color, #ffa600)"></span>${t("bk_tl_leg_held")}</li>
           <li><span class="key" style="background:var(--error-color, #db4437)"></span>${t(off ? "bk_tl_go_off" : "bk_tl_go")}</li>
           <li><span class="key filled"></span>${t("bk_tl_leg_filled")}</li>
@@ -170,6 +172,48 @@ export const BackupsSection = (Base) =>
       return history.find((h) => h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups") && !h.details.deleted?.backups_skipped);
     }
 
+    /** An automatic one goes by Home Assistant's own number: keeping it here would promise too much. */
+    _deletedByHa(b) {
+      if (!b.automatic) return false;
+      const s = this._retention;
+      if (!s) return true; // not known: rather no promise
+      return [...b.local_agents, ...b.remote_agents].some((id) => {
+        const rule = s.own[id] || s.retention;
+        return !!(rule?.copies || rule?.days);
+      });
+    }
+
+    async _keepBackup(b, keep) {
+      this._working = "keep";
+      try {
+        this._backups = await this._ws("keep_backup", { backup_id: b.backup_id, keep });
+        this._bkChanged = b.backup_id;
+        await this._loadOverview();
+        this._showToast(this.t(keep ? "bk_keep_toast" : "bk_unkeep_toast", { what: b.name }));
+      } catch (err) {
+        this._showToast(this._errorText(err));
+      } finally {
+        this._working = null;
+      }
+    }
+
+    /** Asks only when letting it go means that it is deleted. */
+    _askUnkeep(b) {
+      const small = b.small && this._small?.on;
+      if (!b.goes_unkept || !(small || this._overview?.data?.backups?.rotation_enabled)) return this._keepBackup(b, false);
+      const t = this.t;
+      const names = (ids) => ids.map((a) => this._agentName(a)).join(", ");
+      this._dialog = {
+        title: t("bk_unkeep_title"),
+        body: html`<p><b>${b.name}</b><br /><span class="muted small">${dateTime(b.date, this.lang)} · ${bytes(b.local_size, this.lang)}</span></p>
+          <p>${t(small ? "bk_unkeep_small" : "bk_unkeep_plan")}</p>
+          ${small ? nothing : html`<p>${b.remote_agents.length ? t("bk_unkeep_elsewhere", { places: names(b.remote_agents) }) : t("bk_unkeep_only")}</p>`}`,
+        confirm: t("hog_unkeep"),
+        danger: true,
+        action: () => this._keepBackup(b, false),
+      };
+    }
+
     _renderBackupList() {
       const t = this.t;
       const every = this._backups?.plan;
@@ -181,23 +225,31 @@ export const BackupsSection = (Base) =>
       const counts = this._overview?.data?.backups || {};
       const elsewhere = Math.max(0, (counts.count || 0) - (counts.local_count || 0));
       const all = this._foldOpen("backups:all", false);
-      const shown = plan ? (all ? plan : plan.slice(0, SHOWN)) : [];
+      // what the person keeps is never folded away, nor the row they just changed
+      const shown = plan ? (all ? plan : plan.filter((b, i) => i < SHOWN || b.reason === "kept" || b.backup_id === this._bkChanged)) : [];
+      const byHa = (every || []).some((b) => this._deletedByHa(b));
       return html`<section class="card bk-list" aria-labelledby="bk-list">
         <h2 id="bk-list">${t("bk_list_title")}</h2>
+        ${every?.length ? html`<p class="muted small bk-keep-hint">${t("bk_keep_hint")}${byHa ? html` ${t("bk_keep_hint_ha")}
+          <button class="linklike" @click=${() => this._navigate("/config/backup")}>${t("bk_keep_by_hand")}</button>` : nothing}</p>` : nothing}
         ${every && elsewhere ? html`<p class="muted small bk-elsewhere">${t("bk_elsewhere", { n: elsewhere })}</p>` : nothing}
         ${!plan
           ? html`<div class="center"><span class="spinner"></span></div>`
           : every.length === 0
           ? html`<p class="muted">${t("bk_none")}</p>`
-          : html`<ul>${shown.map((b) => html`<li id=${`bk-${b.backup_id}`} class=${this._bkPick === b.backup_id ? "picked" : ""}>
+          : html`<ul class=${shown.some((b) => b.reason === "kept" || !this._deletedByHa(b)) ? "acts" : ""}>${shown.map((b) => html`<li id=${`bk-${b.backup_id}`} class=${this._bkPick === b.backup_id ? "picked" : ""}>
                 <div class="name"><div>${b.name}</div><div class="muted small">${dateTime(b.date, this.lang)}</div></div>
                 <span class="num">${bytes(b.local_size, this.lang)}</span>
                 <span class="where">${b.local_agents.map((a) => html`<span class="tag" title=${a}>${this._agentName(a)}</span>`)}${b.remote_agents.map((a) => html`<span class="tag ok" title=${a}>${this._agentName(a)}</span>`)}</span>
                 <span class="plan">${b.action === "delete_local"
                   ? html`<span class=${rotation ? "tag bad" : "tag"}>${t(rotation ? "bk_reason_rotated" : "bk_reason_rotated_off")}</span>`
-                  : html`<span class=${HELD.includes(b.reason) ? "tag warn" : "tag"}>${t(`bk_reason_${b.reason}`)}</span>`}</span>
+                  : html`<span class=${HELD.includes(b.reason) ? "tag warn" : b.reason === "kept" ? "tag ok" : "tag"}>${t(`bk_reason_${b.reason}`)}</span>`}</span>
+                <span class="act">${b.reason === "kept" || !this._deletedByHa(b)
+                  ? html`<button class="btn keep-backup" ?disabled=${!!this._working} aria-label=${t("action_for", { action: t(b.reason === "kept" ? "hog_unkeep" : "hog_keep"), what: b.name })}
+                      @click=${() => (b.reason === "kept" ? this._askUnkeep(b) : this._keepBackup(b, true))}>${t(b.reason === "kept" ? "hog_unkeep" : "hog_keep")}</button>`
+                  : nothing}</span>
               </li>`)}</ul>
-              ${plan.length > SHOWN
+              ${all ? plan.length > SHOWN : plan.length > shown.length
                 ? html`<button class="linklike" @click=${() => this._setFold("backups:all", !all)}>${all ? t("exc_fewer") : t("exc_all", { n: plan.length })}</button>`
                 : nothing}`}
         ${small.length

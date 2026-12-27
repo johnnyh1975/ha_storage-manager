@@ -161,6 +161,8 @@ class Emergency:
             recent=self._backups_before_changes(),
             small_on=self._c.small_backups.on,
             damaged=backup_list.get("damaged") or (),
+            kept=self._c.store.data.kept_backups,
+            small_keep=int(self._c.small_backups.settings["keep"]),
         )
 
     def _backups_before_changes(self) -> frozenset[str]:
