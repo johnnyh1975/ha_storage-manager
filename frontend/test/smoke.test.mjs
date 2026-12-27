@@ -4924,12 +4924,16 @@ describe("2.1: full review", () => {
       // the app deletes full backups for them: a yes of its own first
       const yes = dialog.locator(".counted-yes input");
       assert.equal(await dialog.locator("button.primary").isDisabled(), true);
-      assert.match(await note.textContent(), /Confirm this below to go on\./);
+      // why the button waits is said beside it, where it is always in sight
+      const wait = dialog.locator(".actions .typed-wait");
+      assert.match(await wait.textContent(), /Tick the box under the warning first/);
+      assert.equal(await dialog.locator("button.primary").getAttribute("aria-describedby"), "typed-wait");
       await yes.focus();
       await page.keyboard.press("Space");
       assert.equal(await dialog.locator("button.primary").isDisabled(), false);
       await page.waitForTimeout(100);
       assert.equal(await yes.evaluate((el) => el === el.getRootNode().activeElement), true, "the focus stays on the box");
+      assert.equal(await wait.count(), 0);
       await dialog.locator("button.primary").click();
       await dialog.waitFor({ state: "detached" });
       const sent = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("small_backups_set")).pop());
@@ -4941,7 +4945,7 @@ describe("2.1: full review", () => {
       await edit();
       await note.waitFor();
       assert.equal(await yes.count(), 0);
-      assert.doesNotMatch(await note.textContent(), /Confirm this below/);
+      assert.equal(await wait.count(), 0);
       await page.keyboard.press("Escape");
       // the Supervisor did not say which apps are there: asked too, without a link to nowhere
       await small(page, { on: false, agents: ["hassio.local"], counted_by: { slug: null, read: false } });

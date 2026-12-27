@@ -734,7 +734,7 @@ export const styles = css`
   /* focusable, so that a click on their text keeps the focus (and Escape) inside */
   .dialog:focus, .sheet:focus { outline: none; }
   .dialog {
-    scroll-padding-bottom: 90px; /* the fixed buttons do not cover what has the focus */
+    scroll-padding-bottom: 130px; /* the fixed buttons do not cover what has the focus */
     background: var(--card-background-color, #fff);
     color: var(--primary-text-color);
     border-radius: 24px;
@@ -1101,6 +1101,12 @@ export const styles = css`
   .small-apps summary { cursor: pointer; padding: 6px 0; }
   .small-field { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; }
   .setup-daily { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; margin: 8px 0; }
+  /* easy to miss under a long warning: a frame of its own */
+  .setup-daily.counted-yes {
+    margin: 12px 0; padding: 12px; font-weight: 500; border-radius: 8px;
+    border: 2px solid var(--warning-color, #ffa600);
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 12%, var(--card-background-color, #fff));
+  }
   .dialog details > summary { cursor: pointer; }
   .dialog ul.rescue-list { max-height: 40vh; overflow: auto; }
   @media (pointer: coarse) {

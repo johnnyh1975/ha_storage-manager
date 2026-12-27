@@ -1,7 +1,7 @@
 // The confirmation dialog: title, body, optional typed confirmation, actions.
 //
 // `dialog` is { title, body (template or function), confirm, action,
-// danger?, disabled?, typed?, info?, close? }. `info`: only explains, one button to close (`close`: its label for a button that is not the main action, else OK). Closing sends a `close` event; the panel
+// danger?, disabled?, wait? (why it is disabled), typed?, info?, close? }. `info`: only explains, one button to close (`close`: its label for a button that is not the main action, else OK). Closing sends a `close` event; the panel
 // keeps the dialog object, so Escape and the focus handling stay with it.
 import { html, nothing } from "lit";
 import { LightElement } from "./light-element.js";
@@ -25,6 +25,7 @@ export class SmDialog extends LightElement {
     const d = this.dialog;
     if (!d) return nothing;
     const t = this.t;
+    const wait = d.typed && this._typed !== String(d.typed) ? t("typed_wait", { n: d.typed }) : d.disabled && d.wait;
     return html`<div class="scrim" @click=${(e) => e.target === e.currentTarget && this._close()}>
       <div class="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="dialog-title">
         <h2 id="dialog-title">${d.title}</h2>
@@ -35,15 +36,13 @@ export class SmDialog extends LightElement {
                 @input=${(e) => (this._typed = e.target.value.trim())} /></label>`
           : nothing}
         <div class="actions">
-          ${d.typed && this._typed !== String(d.typed)
-            ? html`<p class="muted small typed-wait" id="typed-wait">${t("typed_wait", { n: d.typed })}</p>`
-            : nothing}
+          ${wait ? html`<p class="muted small typed-wait" id="typed-wait">${wait}</p>` : nothing}
           ${d.info
             ? html`<button class=${d.close ? "btn" : "btn primary"} @click=${() => this._close()}>${d.close || t("ok")}</button>`
             : html`<button class="btn" @click=${() => this._close()}>${t("cancel")}</button>
           <button class=${d.danger ? "btn primary danger" : "btn primary"}
             ?disabled=${!!d.disabled || (d.typed && this._typed !== String(d.typed))}
-            aria-describedby=${d.typed && this._typed !== String(d.typed) ? "typed-wait" : nothing}
+            aria-describedby=${wait ? "typed-wait" : nothing}
             @click=${() => { this._close(); d.action(); }}>${d.confirm}</button>`}
         </div>
       </div>
