@@ -2962,6 +2962,7 @@ describe("2.0: Backups", () => {
         await page.evaluate(() => { const h = document.querySelector("storage-manager-panel"); h._retention = { ...h._retention, own: {}, retention: { copies: null, days: null } }; });
         assert.ok((await box(row("Automatic backup")).count()) > 0);
         assert.equal(await box(row("File editor 5.8.0")).count(), 0, "one before an app update still goes");
+        assert.match(await list.locator(".bk-keep-hint").textContent(), /Home Assistant deletes backups made before an app update by its own number/);
         // kept, and Home Assistant deletes them again: said on the row
         const mark = (values) => page.evaluate((v) => { const h = document.querySelector("storage-manager-panel"); h._retention = v; h._backups = { ...h._backups, plan: h._backups.plan.map((b) => (b.backup_id === "b1" ? { ...b, reason: "kept" } : b)) }; }, values);
         await mark({ own: {}, retention: { copies: 7, days: null } });

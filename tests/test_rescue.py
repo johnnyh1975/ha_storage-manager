@@ -611,7 +611,10 @@ async def test_undo_after_a_night_with_an_age_limit(hass: HomeAssistant, copy: P
     assert METER in [i["statistic_id"] for i in again["items"]]
 
 
-async def test_hours_come_before_a_total_carried_on(hass: HomeAssistant, copy: Path) -> None:
+@pytest.mark.parametrize("reading", [True, False])
+async def test_hours_come_before_a_total_carried_on(
+    hass: HomeAssistant, copy: Path, reading: bool
+) -> None:
     """The hours brought back take its place, Undo puts it back."""
     coordinator = (await setup_entry(hass)).runtime_data
     start = await _today(hass)
@@ -621,6 +624,8 @@ async def test_hours_come_before_a_total_carried_on(hass: HomeAssistant, copy: P
             query = text("SELECT id FROM statistics_meta WHERE statistic_id = :m")
             metadata_id = session.execute(query, {"m": METER}).scalar()
             database.carry_total(session, metadata_id, -3.0, None)
+            if not reading:
+                session.execute(text("UPDATE statistics SET state = NULL"))
 
         database.run_write(instance, write)
 
@@ -632,7 +637,10 @@ async def test_hours_come_before_a_total_carried_on(hass: HomeAssistant, copy: P
     assert result["statistics"] == 2 and not result["changed"]
     await async_wait_recording_done(hass)
     assert await _carried(hass, METER) == []
-    assert min(await _changes(hass, METER, 60)) >= 0
+    changes = await _changes(hass, METER, 60)
+    assert min(changes) >= 0
+    # without a reading the first hour of now keeps its use: 0 after -3
+    assert changes[-5:] == pytest.approx([20.0 if reading else 3.0, 0.5, 0.5, 0.5, 0.5])
 
     # hours imported in front meanwhile: the total of then has no place any more
     await coordinator.async_undo(result["undo"]["id"])

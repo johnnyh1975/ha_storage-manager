@@ -201,7 +201,8 @@ export const BackupsSection = (Base) =>
       }
       // its box was disabled meanwhile, or a dialog was open over it
       await this.updateComplete;
-      if (!this._dialog && this._tab === "backups") this.renderRoot.getElementById?.(`bk-${b.backup_id}`)?.querySelector(".keep-backup")?.focus({ preventScroll: true });
+      const box = this.renderRoot.getElementById?.(`bk-${b.backup_id}`)?.querySelector(".keep-backup");
+      if (!this._dialog && !this.renderRoot.activeElement) box?.focus({ preventScroll: true });
     }
 
     /** Asks only when letting it go means that it is deleted. */
@@ -234,10 +235,10 @@ export const BackupsSection = (Base) =>
       const all = this._foldOpen("backups:all", false);
       // what the person keeps is never folded away, nor the row they just changed
       const shown = plan ? (all ? plan : plan.filter((b, i) => i < SHOWN || b.reason === "kept" || b.backup_id === this._bkChanged)) : [];
-      const byHa = (every || []).some((b) => this._deletedByHa(b));
+      const byHa = (every || []).filter((b) => this._deletedByHa(b));
       return html`<section class="card bk-list" aria-labelledby="bk-list">
         <h2 id="bk-list">${t("bk_list_title")}</h2>
-        ${every?.length ? html`<p class="muted small bk-keep-hint">${t("bk_keep_hint")}${byHa ? html` ${t("bk_keep_hint_ha")}
+        ${every?.length ? html`<p class="muted small bk-keep-hint">${t("bk_keep_hint")}${byHa.length ? html` ${t(byHa.every((b) => b.app_update) ? "bk_keep_hint_update" : "bk_keep_hint_ha")}
           <button class="linklike" @click=${() => this._navigate("/config/backup")}>${t("bk_keep_by_hand")}</button>` : nothing}</p>` : nothing}
         ${every && elsewhere ? html`<p class="muted small bk-elsewhere">${t("bk_elsewhere", { n: elsewhere })}</p>` : nothing}
         ${!plan

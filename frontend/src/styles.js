@@ -734,6 +734,7 @@ export const styles = css`
   /* focusable, so that a click on their text keeps the focus (and Escape) inside */
   .dialog:focus, .sheet:focus { outline: none; }
   .dialog {
+    scroll-padding-bottom: 90px; /* the fixed buttons do not cover what has the focus */
     background: var(--card-background-color, #fff);
     color: var(--primary-text-color);
     border-radius: 24px;
