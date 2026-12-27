@@ -165,12 +165,13 @@
         "step": {
           "init": {
             "title": "Zapisać plik ponownie?",
-            "description": "{file} nie jest taki, jak zapisał go Storage Manager: zmieniono go ręcznie albo w międzyczasie nastąpiła awaria. Recorder kieruje się plikiem, a nie panelem. Ponowny zapis zmieni to (+ dochodzi, - znika):\n\n```\n{changes}\n```\n\nSprawdź liczbę dni: przy mniejszym purge_keep_days lub bez niego (wtedy 10 dni) Home Assistant trwale usunie starszą historię w nocy po restarcie. Aby zachować dłuższy czas, najpierw ustaw go w panelu.\n\nZniknie też wszystko inne, co dodano do pliku. Obecny plik zostanie obok jako {file}.bak. Potem uruchom ponownie Home Assistant. Jeśli plik ma pozostać bez zmian, zignoruj ten komunikat."
+            "description": "{file} nie jest taki, jak zapisał go Storage Manager: zmieniono go ręcznie albo w międzyczasie nastąpiła awaria. Recorder kieruje się plikiem, a nie panelem.\n\n**Dni historii: teraz {now}, po zapisie i restarcie {then}.** Przy mniejszej liczbie dni Home Assistant trwale usunie starszą historię w nocy po restarcie. Aby zachować więcej, wpisz liczbę w panelu, w ustawieniach recordera w regułach, i zapisz: to też zapisuje plik.\n\nPonowny zapis zmieni to (+ dochodzi, - znika). Wymienione tu encje to te, które *nie* są zapisywane; statistics_off oznacza brak statystyk długoterminowych:\n\n```\n{changes}\n```\n\nZniknie też wszystko inne, co dodano do pliku. Obecny plik zostanie obok jako kopia ({file}.bak). Potem uruchom ponownie Home Assistant.\n\nJeśli plik ma pozostać bez zmian, zignoruj ten komunikat. Następna zmiana ustawień recordera lub wykluczeń w panelu i tak go zapisze, więc własne wiersze trzymaj w osobnym pliku pakietu."
           }
         },
         "abort": {
           "not_loaded": "Storage Manager nie jest załadowany.",
-          "failed": "Nie udało się: {error}"
+          "failed": "Nie udało się: {error}",
+          "no_packages": "Wiersza packages nie ma jeszcze w configuration.yaml."
         }
       }
     },

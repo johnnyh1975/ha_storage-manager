@@ -56,6 +56,7 @@ from .const import (
     EVENT_NIGHTLY_RUN,
     FILES_MAX_AGE,
     PACKAGE_AT_START,
+    PACKAGE_DAYS_OURS,
     PACKAGE_EXPECTED,
     RULES_START_GRACE,
     SAMPLE_INTERVAL_MIN,
@@ -147,6 +148,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.package_expected: dict[str, Any] = {}
         # the package file as it is now
         self.package_found: dict[str, Any] = {}
+        # whether Storage Manager wrote the number of days the recorder started with
+        self.package_days_ours = True
         self.locked_settings: dict[str, Any] = {}
         self.core_entity_options = recorder_config.core_entity_options()
         self.yaml_filters: dict[str, Any] = {}
@@ -188,6 +191,30 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             recorder_config.read_package, self.packages
         )
 
+    async def async_look_at_package(self) -> None:
+        """The packages line and the file as they are now (a repair is open)."""
+        await self.async_detect_packages()
+        await self._async_forget_missing_file()
+
+    async def async_read_package(self) -> None:
+        """The file as it is now, not as the start found it (a write comes)."""
+        self.package_found = await self.hass.async_add_executor_job(
+            recorder_config.read_package, self.packages
+        )
+        await self._async_forget_missing_file()
+
+    async def _async_forget_missing_file(self) -> None:
+        # with a folder, but without the file (one that cannot be read stays as it is)
+        gone = self.packages.available and not await self.hass.async_add_executor_job(
+            recorder_config.package_exists, self.packages
+        )
+        if gone and self.store.data.package_written:
+            # deleted, or not restored with a backup: what is stored as written is
+            # not there, so the next write brings the file back
+            _LOGGER.warning("The recorder package file is missing; it is written again")
+            self.store.data.package_written = {}
+            self.store.schedule_save()
+
     async def async_prepare(self) -> None:
         """One-time preparation before the first refresh."""
         await self.async_detect_packages()
@@ -213,8 +240,12 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data.stats_off = sorted(
                 e for e in current.get(recorder_config.CUSTOMIZE_KEY) or [] if isinstance(e, str)
             )
-            data.package_written = dict(current)
             self.lean_templates.adopt(current)
+            # templates of the user's own are not taken over: they stay in the file
+            key = recorder_config.TEMPLATE_KEY
+            data.package_written = {k: v for k, v in current.items() if k != key}
+            if own := self.recorder_settings.desired_block().get(key):
+                data.package_written[key] = own
         try:
             # types and ranges only: a setting locked in YAML since is no damage
             recorder_config.validate_settings(data.settings, set())
@@ -247,20 +278,16 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 data.settings["purge_keep_days"] = kept
             data.unreadable = []
             self.store.schedule_save()
+        self.package_days_ours = hass.data.setdefault(
+            PACKAGE_DAYS_OURS,
+            current.get("purge_keep_days") == data.package_written.get("purge_keep_days"),
+        )
+        self.recorder_settings.forget_sweeps()
         # what should have been in force since the start, also when the file is gone
         self.package_expected = hass.data.setdefault(
             PACKAGE_EXPECTED, current or dict(data.package_written)
         )
-        # with a folder, but without the file (one that cannot be read stays as it is)
-        gone = self.packages.available and not await hass.async_add_executor_job(
-            recorder_config.package_exists, self.packages
-        )
-        if gone and data.package_written:
-            # deleted, or not restored with a backup: what is stored as written is
-            # not there, so the next write brings the file back
-            _LOGGER.warning("The recorder package file is missing; it is written again")
-            data.package_written = {}
-            self.store.schedule_save()
+        await self._async_forget_missing_file()
         data.excluded_written = recorder_config.block_entities(data.package_written)
         self.yaml_filters = recorder_config.summarize_filters(
             await recorder_config.async_yaml_recorder_config(self.hass)
@@ -280,7 +307,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.database_ready = True
         self.keep_longer.settle()
         try:
-            await self.async_sync_package()  # the standard it took over
+            await self.async_sync_package(automatic=True)  # the standard it took over
         except OSError:
             # a full disk: the panel shows the file as not written
             _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
@@ -1172,13 +1199,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Status of tiers/exclusions/settings incl. pending restart."""
         return self.recorder_settings.status()
 
-    async def async_sync_package(self) -> bool:
+    async def async_sync_package(self, *, automatic: bool = False) -> bool:
         """Write the package file if it differs. False when packages are missing.
 
         The exclusions of "don't record" rules are brought up to date first.
+        ``automatic``: nobody changed anything in the panel (a start, a rename,
+        the nightly run); a file edited by hand then waits for its repair.
         """
         await self.group_rules.async_refresh_excluded()
-        return await self.recorder_settings.async_sync_package()
+        return await self.recorder_settings.async_sync_package(automatic=automatic)
 
     async def async_rewrite_package(self) -> bool:
         """Write the package file again although it was edited by hand (the repair asks first)."""

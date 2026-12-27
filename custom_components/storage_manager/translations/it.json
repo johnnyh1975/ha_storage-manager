@@ -165,12 +165,13 @@
         "step": {
           "init": {
             "title": "Riscrivere il file?",
-            "description": "{file} non è come Storage Manager lo ha scritto: è stato modificato a mano, oppure c'è stato un arresto anomalo nel frattempo. Il recorder segue il file, non il pannello. Riscriverlo cambia questo (+ entra, - esce):\n\n```\n{changes}\n```\n\nControlla il numero di giorni: con un purge_keep_days più piccolo, o senza (allora 10 giorni), Home Assistant elimina definitivamente la cronologia più vecchia la notte dopo il riavvio. Per mantenere il tempo più lungo, impostalo prima nel pannello.\n\nAnche il resto che hai aggiunto al file sparisce. Il file attuale resta accanto come {file}.bak. Poi riavvia Home Assistant. Se vuoi lasciare il file com'è, ignora questo messaggio."
+            "description": "{file} non è come Storage Manager lo ha scritto: è stato modificato a mano, oppure c'è stato un arresto anomalo nel frattempo. Il recorder segue il file, non il pannello.\n\n**Giorni di cronologia: ora {now}, dopo la scrittura e un riavvio {then}.** Con meno giorni, Home Assistant elimina definitivamente la cronologia più vecchia la notte dopo il riavvio. Per tenerne di più, inserisci il numero nel pannello, nelle impostazioni del recorder delle regole, e salva: anche questo scrive il file.\n\nRiscriverlo cambia questo (+ entra, - esce). Le entità indicate qui sono quelle che *non* vengono registrate; statistics_off significa senza statistiche a lungo termine:\n\n```\n{changes}\n```\n\nAnche il resto che hai aggiunto al file sparisce. Il file attuale resta accanto come copia ({file}.bak). Poi riavvia Home Assistant.\n\nPer lasciare il file com'è, ignora questo messaggio. La prossima modifica delle impostazioni del recorder o delle esclusioni nel pannello lo scriverà comunque; metti le tue righe in un file package a parte."
           }
         },
         "abort": {
           "not_loaded": "Storage Manager non è caricato.",
-          "failed": "Non ha funzionato: {error}"
+          "failed": "Non ha funzionato: {error}",
+          "no_packages": "La riga packages non è ancora in configuration.yaml."
         }
       }
     },

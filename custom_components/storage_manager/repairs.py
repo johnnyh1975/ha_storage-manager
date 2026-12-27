@@ -8,6 +8,7 @@ from homeassistant.components.repairs import RepairsFlow
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.recorder import get_instance
 
 from . import errors as errors_mod
 from . import purge_watch, recorder_config
@@ -461,29 +462,40 @@ class RestartRepairFlow(RepairsFlow):
 class FileEditedRepairFlow(RepairsFlow):
     """Write the package file again after an edit by hand: shown first, never on its own."""
 
+    def __init__(self) -> None:
+        """Nothing shown yet."""
+        self._shown: dict[str, str] | None = None
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         """Show what changes; on confirm, write the file."""
         coordinator = _coordinator(self.hass)
         if coordinator is None:
             return self.async_abort(reason="not_loaded")
-        if user_input is not None:
-            try:
-                await coordinator.async_rewrite_package()
-            except (HomeAssistantError, OSError) as err:
-                return _failed(self, HomeAssistantError(str(err)))
-            return self.async_create_entry(data={})
-        changes = coordinator.recorder_settings.file_changes()
-        shown = changes[:NAMED_CHANGES]
+        # as the file is now: it can have been edited since the start
+        await coordinator.async_look_at_package()
+        if (file := coordinator.packages.file) is None:
+            return self.async_abort(reason="no_packages")
+        settings = coordinator.recorder_settings
+        changes = settings.file_changes()
+        # the settings come first, and the number of days has a line of its own
+        lines = changes[:NAMED_CHANGES]
         if len(changes) > NAMED_CHANGES:
-            shown.append(f"… (+{len(changes) - NAMED_CHANGES})")
-        file = coordinator.packages.file
-        return self.async_show_form(
-            step_id="init",
-            description_placeholders={
-                "changes": "\n".join(shown) or "–",
-                "file": file.name if file else "",
-            },
-        )
+            lines.append(f"… (+{len(changes) - NAMED_CHANGES})")
+        placeholders = {
+            "changes": "\n".join(lines) or "–",
+            "file": file.name,
+            "now": str(get_instance(self.hass).keep_days),
+            "then": str(settings.days_after_writing()),
+        }
+        if user_input is None or placeholders != self._shown:
+            # first, or not what was confirmed any more: the question again
+            self._shown = placeholders
+            return self.async_show_form(step_id="init", description_placeholders=placeholders)
+        try:
+            await coordinator.async_rewrite_package()
+        except (HomeAssistantError, OSError) as err:
+            return _failed(self, HomeAssistantError(str(err)))
+        return self.async_create_entry(data={})
 
 
 class ThinningRepairFlow(RepairsFlow):
@@ -522,7 +534,7 @@ class PackagesRepairFlow(RepairsFlow):
             coordinator = _coordinator(self.hass)
             if coordinator is not None:
                 try:
-                    await coordinator.async_detect_packages()
+                    await coordinator.async_look_at_package()
                     if coordinator.packages.available:
                         await coordinator.async_apply_recorder_changes(purge_now=False)
                         return self.async_create_entry(data={})

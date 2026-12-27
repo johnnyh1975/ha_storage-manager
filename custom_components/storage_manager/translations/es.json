@@ -165,12 +165,13 @@
         "step": {
           "init": {
             "title": "¿Escribir el archivo de nuevo?",
-            "description": "{file} no está como lo escribió Storage Manager: se modificó a mano o hubo un fallo entre medias. El recorder sigue el archivo, no el panel. Escribirlo de nuevo cambia esto (+ entra, - sale):\n\n```\n{changes}\n```\n\nCompruebe el número de días: con un purge_keep_days menor, o sin él (entonces 10 días), Home Assistant borra definitivamente el historial más antiguo la noche después del reinicio. Para conservar el tiempo más largo, configúrelo antes en el panel.\n\nLo demás que haya añadido al archivo también desaparece. El archivo actual se conserva al lado como {file}.bak. Después reinicie Home Assistant. Si quiere dejar el archivo como está, ignore este mensaje."
+            "description": "{file} no está como lo escribió Storage Manager: se modificó a mano o hubo un fallo entre medias. El recorder sigue el archivo, no el panel.\n\n**Días de historial: ahora {now}, tras escribir el archivo y reiniciar {then}.** Con menos días, Home Assistant borra definitivamente el historial más antiguo la noche después del reinicio. Para conservar más, introduzca el número en el panel, en los ajustes del recorder de las reglas, y guarde: eso también escribe el archivo.\n\nEscribirlo de nuevo cambia esto (+ entra, - sale). Las entidades nombradas aquí son las que *no* se registran; statistics_off significa sin estadísticas a largo plazo:\n\n```\n{changes}\n```\n\nLo demás que haya añadido al archivo también desaparece. El archivo actual se conserva al lado como copia ({file}.bak). Después reinicie Home Assistant.\n\nPara dejar el archivo como está, ignore este mensaje. El próximo cambio de ajustes del recorder o de exclusiones en el panel lo escribirá de todos modos; ponga sus propias líneas en un archivo de paquete aparte."
           }
         },
         "abort": {
           "not_loaded": "Storage Manager no está cargado.",
-          "failed": "No ha funcionado: {error}"
+          "failed": "No ha funcionado: {error}",
+          "no_packages": "La línea packages aún no está en configuration.yaml."
         }
       }
     },

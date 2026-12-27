@@ -197,20 +197,43 @@ def package_readable(info: PackagesInfo) -> bool:
 def keep_edited(info: PackagesInfo, block: dict[str, Any]) -> Path | None:
     """Copy the package file aside when it is not what ``block`` wrote (blocking).
 
-    Something added by hand (a ``db_url``, a sensor) would be gone with the
-    next write. Home Assistant does not read the copy.
+    Something added by hand (a ``db_url``, a sensor, a comment) would be gone
+    with the next write. Home Assistant does not read the copy, and a copy
+    already there is never written over.
     """
     if info.file is None or not info.file.exists():
         return None
+    raw = info.file.read_bytes()
     try:
-        found = yaml.safe_load(info.file.read_text(encoding="utf-8")) or {}
-        if found == (yaml.safe_load(render_package(block, info.mode)) or {}):
+        text = raw.decode("utf-8")
+        same = (yaml.safe_load(text) or {}) == (
+            yaml.safe_load(render_package(block, info.mode)) or {}
+        )
+        own = HEADER.splitlines()
+        if same and all(line in own for line in text.splitlines() if line.lstrip().startswith("#")):
             return None
     except (UnicodeDecodeError, yaml.YAMLError):
         pass  # not readable here: certainly not what was written
-    copy = info.file.with_name(f"{info.file.name}.bak")
-    shutil.copy2(info.file, copy)
-    return copy
+    number = 0
+    while True:
+        copy = info.file.with_name(f"{info.file.name}.bak{number or ''}")
+        if not copy.exists():
+            shutil.copy2(info.file, copy)
+            return copy
+        if copy.is_file() and copy.read_bytes() == raw:
+            return copy
+        number += 1
+
+
+class _TolerantLoader(yaml.SafeLoader):
+    """Reads past ``!secret`` and other tags of Home Assistant: what they stand for is not ours."""
+
+
+def _tag(loader: yaml.SafeLoader, _suffix: str, _node: yaml.Node) -> str:
+    return "!"
+
+
+_TolerantLoader.add_multi_constructor("!", _tag)
 
 
 def package_exists(info: PackagesInfo) -> bool:
@@ -223,7 +246,8 @@ def read_package(info: PackagesInfo) -> dict[str, Any]:
     if info.file is None or not info.file.exists():
         return {}
     try:
-        data = yaml.safe_load(info.file.read_text(encoding="utf-8")) or {}
+        # a SafeLoader that skips tags
+        data = yaml.load(info.file.read_text(encoding="utf-8"), Loader=_TolerantLoader) or {}  # noqa: S506
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return {}
     if isinstance(data, dict) and PACKAGE_NAME in data:
@@ -231,14 +255,20 @@ def read_package(info: PackagesInfo) -> dict[str, Any]:
     if not isinstance(data, dict):
         return {}  # edited by hand into something else: nothing of ours to read
     recorder = data.get("recorder") or {}
-    block = dict(recorder) if isinstance(recorder, dict) else {}
-    if "exclude" in block:
-        # by hand: one value may stand without a list, anything else is not ours to read
-        exclude = block["exclude"] if isinstance(block["exclude"], dict) else {}
-        block["exclude"] = {
+    recorder = recorder if isinstance(recorder, dict) else {}
+    # only what is ours: a db_url or an include added by hand is the user's
+    block = {key: recorder[key] for key in SETTING_KEYS if key in recorder}
+    exclude = recorder.get("exclude")
+    if isinstance(exclude, dict):
+        lists = {
+            # by hand one value may stand without a list
             key: [values] if isinstance(values, str) else values
-            for key, values in exclude.items()
-            if isinstance(values, str | list)
+            for key in ("entities", *FILTER_KEYS)
+            if isinstance(values := exclude.get(key), str | list)
+        }
+        block["exclude"] = {
+            key: [value for value in values if isinstance(value, str)]
+            for key, values in lists.items()
         }
     templates = data.get("template")
     if isinstance(templates, list) and templates:
@@ -361,7 +391,7 @@ def summarize_filters(recorder_conf: dict[str, Any]) -> dict[str, Any]:
                 str(v) for v in ([block[key]] if isinstance(block[key], str) else block[key])
             )
             for key in ("domains", "entity_globs", "entities", "event_types")
-            if block.get(key)
+            if isinstance(block.get(key), str | list) and block[key]
         }
         if filters:
             out[section] = filters

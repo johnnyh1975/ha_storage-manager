@@ -13,7 +13,7 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.helpers.storage import Store
 
 from . import recorder_config
-from .const import RETENTION_TIERS
+from .const import HA_DEFAULT_KEEP_DAYS, RETENTION_TIERS
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -85,12 +85,30 @@ class RecorderSettings:
         ) != recorder_config.block_items(self._c.store.data.package_written)
 
     def file_changes(self) -> list[str]:
-        """What writing the file again adds (+) and takes out (-)."""
+        """What writing the file again adds (+) and takes out (-), the settings first."""
         found = recorder_config.block_items(self._c.package_found)
         desired = recorder_config.block_items(self.desired_block())
-        return [f"- {i}" for i in sorted(found - desired)] + [
-            f"+ {i}" for i in sorted(desired - found)
-        ]
+        lines = [f"- {i}" for i in sorted(found - desired)]
+        lines += [f"+ {i}" for i in sorted(desired - found)]
+        return sorted(lines, key=lambda line: "=" not in line)
+
+    def days_after_writing(self) -> int:
+        """Days of history the recorder keeps with the file written again."""
+        key = "purge_keep_days"
+        days = self.desired_block().get(key) or self._c.locked_settings.get(key)
+        return int(days or HA_DEFAULT_KEEP_DAYS)
+
+    def forget_sweeps(self) -> None:
+        """Statistics switched on again in the file: nothing compiled since is cleared.
+
+        The sweep only clears what came between switching off and the restart.
+        """
+        off, data = recorder_config.CUSTOMIZE_KEY, self._c.store.data
+        for entity_id in set(data.package_written.get(off) or []) - set(
+            self._c.package_found.get(off) or []
+        ):
+            if data.stats_off_sweep.pop(entity_id, None) is not None:
+                self._c.store.schedule_save()
 
     def status(self) -> dict[str, Any]:
         """Status of tiers/exclusions/settings incl. pending restart."""
@@ -131,18 +149,18 @@ class RecorderSettings:
             },
         }
 
-    async def async_sync_package(self, *, force: bool = False) -> bool:
+    async def async_sync_package(self, *, force: bool = False, automatic: bool = False) -> bool:
         """Write the package file if it differs. False when packages are missing.
 
         One write at a time, each with the settings as they are when its turn
         comes: several renames at once (a device renamed with its entities)
         must not write over each other. ``force`` writes also over a file
-        edited by hand while nothing changed here.
+        edited by hand while nothing changed here; ``automatic`` never does.
         """
         async with self._package_lock:
-            return await self._async_sync_package(force)
+            return await self._async_sync_package(force, automatic)
 
-    async def _async_sync_package(self, force: bool) -> bool:
+    async def _async_sync_package(self, force: bool, automatic: bool) -> bool:
         if self._c.store.closed:
             # unloaded (a reload, the removal): the next instance writes the file
             return False
@@ -157,6 +175,13 @@ class RecorderSettings:
             return True
         if not self._c.packages.available:
             return False
+        await self._c.async_read_package()
+        if automatic and self.file_edited():
+            _LOGGER.warning(
+                "%s was edited by hand and is not written; see Settings > Repairs",
+                self._c.packages.file,
+            )
+            return True
         copy = await self._c.hass.async_add_executor_job(
             recorder_config.keep_edited, self._c.packages, data.package_written
         )
@@ -165,12 +190,7 @@ class RecorderSettings:
         await self._c.hass.async_add_executor_job(
             recorder_config.write_package, self._c.packages, desired
         )
-        # switched on again in the file: what was compiled since is no leftover to clear
-        off = recorder_config.CUSTOMIZE_KEY
-        for entity_id in set(data.package_written.get(off) or []) - set(
-            self._c.package_found.get(off) or []
-        ):
-            data.stats_off_sweep.pop(entity_id, None)
+        self.forget_sweeps()
         self._c.package_found = desired
         data.package_written = desired
         data.excluded_written = list(data.excluded)

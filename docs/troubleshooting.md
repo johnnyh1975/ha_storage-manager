@@ -28,15 +28,15 @@ Do **not** delete a `purge_keep_days` line for this: without any number Home Ass
 
 ## Message: "The recorder package file was edited"
 
-**Description**: `packages/storage_manager.yaml` is not as Storage Manager wrote it: it was edited by hand, or Home Assistant crashed right after a change. The recorder follows the file, not the panel. Nothing is changed until you decide.
+**Description**: `packages/storage_manager.yaml` is not as Storage Manager wrote it: it was edited by hand, or Home Assistant crashed right after a change. The recorder follows the file, not the panel. Nothing is written until you decide.
 
-**Resolution**:
+**Resolution**: Open the repair. It names the days of history kept now and after writing, and what comes in (+) and goes out (-). Then one of these:
 
-1. Open the repair. It lists what writing the file again would add (+) and take out (-).
-2. Look at `purge_keep_days`. When the file has the larger number and you want to keep it, set it in the panel under **Rules > Recorder settings** first. Otherwise older history is deleted in the night after the restart.
-3. Confirm, then restart. The old file stays beside the new one as `storage_manager.yaml.bak`.
+- **Use the panel's settings**: confirm, then restart. With fewer days than now, older history is deleted for good in the night after the restart.
+- **Keep the days of the file**: enter that number in the panel under **Rules > Recorder settings** and save. That already writes the file with everything else set in the panel; then only the restart is left.
+- **Leave the file alone**: ignore the repair. The next change of recorder settings or exclusions in the panel writes the file all the same, so move lines of your own to a package file of their own.
 
-To keep the file as it is, ignore the repair. The next change of recorder settings or exclusions in the panel writes the whole file all the same, so keep settings of your own in a package file of their own.
+The old file stays beside the new one as `storage_manager.yaml.bak` (`.bak1` and so on for later ones). Home Assistant does not read it. Delete it when you no longer need it; it can hold a password you wrote into the file.
 
 ## Message: "Restart to apply recorder changes" stays after every restart
 

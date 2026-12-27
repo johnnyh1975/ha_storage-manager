@@ -352,7 +352,7 @@ class Retention:
         data = self._c.store.data
         if include_daily and (data.group_rules or data.rule_excluded):
             try:
-                await self._c.async_sync_package()
+                await self._c.async_sync_package(automatic=True)
             except Exception:  # noqa: BLE001 - the retention still runs
                 _LOGGER.warning("The package file could not be brought up to date", exc_info=True)
         return await self._async_run_retention(

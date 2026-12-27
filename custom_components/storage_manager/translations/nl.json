@@ -165,12 +165,13 @@
         "step": {
           "init": {
             "title": "Het bestand opnieuw schrijven?",
-            "description": "{file} is niet zoals Storage Manager het schreef: met de hand gewijzigd, of er kwam een crash tussen. De recorder volgt het bestand, niet het paneel. Opnieuw schrijven verandert dit (+ komt erin, - gaat eruit):\n\n```\n{changes}\n```\n\nControleer het aantal dagen: met een kleinere purge_keep_days, of zonder (dan 10 dagen), verwijdert Home Assistant oudere geschiedenis definitief in de nacht na de herstart. Wil je de langere tijd houden, stel die dan eerst in het paneel in.\n\nWat je verder aan het bestand hebt toegevoegd, verdwijnt ook. Het huidige bestand blijft ernaast staan als {file}.bak. Herstart daarna Home Assistant. Wil je het bestand zo laten, negeer dan deze melding."
+            "description": "{file} is niet zoals Storage Manager het schreef: met de hand gewijzigd, of er kwam een crash tussen. De recorder volgt het bestand, niet het paneel.\n\n**Dagen geschiedenis: nu {now}, na het schrijven en een herstart {then}.** Bij minder dagen verwijdert Home Assistant de oudere geschiedenis definitief in de nacht na de herstart. Wil je meer houden, vul het aantal dan in het paneel in bij de recorderinstellingen van de regels en sla op: ook dat schrijft het bestand.\n\nOpnieuw schrijven verandert dit (+ komt erin, - gaat eruit). De genoemde entiteiten zijn die welke *niet* worden opgenomen; statistics_off betekent geen langetermijnstatistieken:\n\n```\n{changes}\n```\n\nWat je verder aan het bestand hebt toegevoegd, verdwijnt ook. Het huidige bestand blijft ernaast staan als kopie ({file}.bak). Herstart daarna Home Assistant.\n\nWil je het bestand zo laten, negeer dan deze melding. De volgende wijziging van recorderinstellingen of uitsluitingen in het paneel schrijft het toch; zet eigen regels daarom in een eigen package-bestand."
           }
         },
         "abort": {
           "not_loaded": "Storage Manager is niet geladen.",
-          "failed": "Dat is niet gelukt: {error}"
+          "failed": "Dat is niet gelukt: {error}",
+          "no_packages": "De regel packages staat nog niet in configuration.yaml."
         }
       }
     },

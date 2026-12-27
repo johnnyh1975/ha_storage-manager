@@ -130,7 +130,7 @@ class Renames:
         if _IN_PACKAGE & set(moved):
             # without packages the stored rule still moves; the repair issue
             # for missing packages tells the user, as for any other exclusion
-            await self._c.async_sync_package()
+            await self._c.async_sync_package(automatic=True)
         self._c.store.schedule_save()
         self._c.invalidate_usage()
         await self._c.async_request_refresh()
