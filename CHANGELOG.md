@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0b3 – 2026-12-27 (public beta)
 
 ### New
 - **Keep a single backup for good.** A tick *Keep* beside each backup in the list on the Backups page: the thinning, the small backups' own number and the action `create_backup` then leave it alone, at every location. It stays in sight in the list and has its own colour on the timeline. Taking it off asks first when the backup would then be deleted. Home Assistant deletes automatic backups and those before an app update by its own number, so *Keep* is offered for automatic ones only while Home Assistant keeps them all, and never for those before an app update. Earlier versions do not know kept backups: see *Going back* in the documentation. Over the WebSocket: `storage_manager/keep_backup`; a kept one has the reason `kept` in the plan.
