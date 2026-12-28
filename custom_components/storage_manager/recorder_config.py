@@ -349,8 +349,8 @@ def settles_days(info: PackagesInfo) -> bool:
         data = _parse(info.file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return True
-    if isinstance(data, dict):
-        data = data.get(PACKAGE_NAME, data)
+    if isinstance(data, dict) and info.mode == "include_dir_merge_named":
+        data = data.get(PACKAGE_NAME)  # at the top nothing is read
     recorder = data.get("recorder") if isinstance(data, dict) else data
     if isinstance(recorder, dict):
         purges = _setting("auto_purge", recorder.get("auto_purge", True))
@@ -369,14 +369,17 @@ def add_days(info: PackagesInfo, days: int) -> bool:
     try:
         text = info.file.read_text(encoding="utf-8")
         root, before = _compose(text), _parse(text)
-        package = _entry(root, PACKAGE_NAME) or root
+        named = _entry(root, PACKAGE_NAME)
+        if (named is not None) is not (info.mode == "include_dir_merge_named"):
+            return False  # written for the other kind of include: not read there
+        package = named or root
         recorder = _entry(package, "recorder")
         if isinstance(recorder, yaml.MappingNode) and recorder.value:
             first = recorder.value[0][0].start_mark
             lines = text.splitlines(keepends=True)
             lines.insert(first.line, f"{' ' * first.column}{line}\n")
             new = "".join(lines)
-        elif recorder is None and package is root and info.mode == "include_dir_named":
+        elif recorder is None and package is root:
             new = f"{text.rstrip()}\nrecorder:\n  {line}\n"
         else:
             return False

@@ -718,7 +718,6 @@ async def test_a_file_edited_after_the_yes_waits_again(hass: HomeAssistant) -> N
     [
         "recorder: !include ../rec.yaml\n",
         "!include ../rec.yaml\n",
-        "storage_manager: !include ../rec.yaml\n",
     ],
 )
 async def test_a_file_that_may_set_the_days_is_asked_about(
@@ -775,6 +774,43 @@ def test_only_the_line_for_the_days_comes_in(
         file.write_text(before)
     assert recorder_config.add_days(info, 90) is (after is not None)
     assert (file.read_text() if before is not None else None) == (after or before)
+
+
+@pytest.mark.parametrize(
+    ("packages", "content"),
+    [
+        (MERGE_NAMED, "recorder:\n  db_url: x\n"),
+        (PACKAGES_YAML, "storage_manager:\n  recorder:\n    db_url: x\n"),
+        (MERGE_NAMED, "recorder:\n  purge_keep_days: 500\n"),
+        (PACKAGES_YAML, "storage_manager:\n  recorder:\n    purge_keep_days: 500\n"),
+    ],
+)
+async def test_a_file_for_the_other_kind_of_include(
+    hass: HomeAssistant, packages: str, content: str
+) -> None:
+    """Home Assistant reads nothing from it: written as a whole, in the right form."""
+    coordinator, file = await _kept_longer(hass, content)
+    _write_config(hass, packages)
+    await coordinator.async_detect_packages()
+    await coordinator.async_refresh_locked()
+    data = yaml.safe_load(file.read_text())
+    block = data["storage_manager"] if packages == MERGE_NAMED else data
+    assert block["recorder"]["purge_keep_days"] == 365
+    assert file.with_name("storage_manager.yaml.bak").read_text() == content
+
+
+def test_the_line_goes_under_our_name(tmp_path: Path) -> None:
+    """With ``!include_dir_merge_named`` the block stands one level deeper."""
+    file = tmp_path / "storage_manager.yaml"
+    info = recorder_config.PackagesInfo(
+        mode="include_dir_merge_named", directory=tmp_path, file=file
+    )
+    file.write_text("storage_manager:\n  recorder:\n    db_url: x\n")
+    assert recorder_config.add_days(info, 90) is True
+    assert file.read_text() == (
+        "storage_manager:\n  recorder:\n    purge_keep_days: 90\n    db_url: x\n"
+    )
+    assert recorder_config.settles_days(info) is True
 
 
 async def test_a_purge_switched_off_by_hand_stays_off(hass: HomeAssistant) -> None:
