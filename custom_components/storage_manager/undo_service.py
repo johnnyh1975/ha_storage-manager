@@ -255,6 +255,49 @@ class UndoService:
                 return found
         return None
 
+    def _statistics_of(self, undo_id: str, header: dict[str, Any]) -> tuple[set[str], bool]:
+        """Which statistics a change touched, by their id now, and whether it shifted sums."""
+        entry = self.entry(undo_id) or {}
+        details = entry.get("details") or {}
+        spec = header.get("spec") or {}
+        rescued = spec.get("rescued")
+        if rescued is not None:
+            # only those it got to and has not taken back
+            wrote = {*(details.get("written") or {}), str(details.get("open"))}
+            names = {str(i["statistic_id"]) for i in rescued if str(i["metadata_id"]) in wrote}
+        else:
+            names = {*(spec.get("statistics") or []), *(spec.get("old_statistics") or [])}
+        since, renamed = float(header.get("created") or 0), self._c.store.data.renamed
+        moved = ACTION_MOVED in (entry.get("action"), details.get("interrupted_action"))
+        return {undo.follow(renamed, n, since) for n in names}, moved or rescued is not None
+
+    async def async_later(self, undo_id: str) -> bool:
+        """Whether a newer change of the same statistics has to be undone first.
+
+        A rescue and a move raise the sums of a statistic. Hours deleted by age
+        before or after that carry the sums of their time: taken back in
+        another order, they stand in the statistic with the wrong total.
+        """
+        config_dir = self._c.hass.config.config_dir
+
+        def heads() -> dict[str, dict[str, Any]]:
+            return {i: undo.head(undo.path_for(config_dir, i)) for i in undo.existing(config_dir)}
+
+        found = await self._c.hass.async_add_executor_job(heads)
+        own = found.pop(undo_id, None)
+        if not own:
+            return False
+        names, shifts = self._statistics_of(undo_id, own)
+        for other, header in found.items():
+            if float(header.get("created") or 0) <= float(own.get("created") or 0) or (
+                (self.entry(other) or {}).get("details") or {}
+            ).get("undone"):
+                continue
+            theirs, also = self._statistics_of(other, header)
+            if (shifts or also) and names & theirs:
+                return True
+        return False
+
     async def async_preview(self, undo_id: str) -> dict[str, Any]:
         """What restoring would bring back and undo."""
         path = undo.path_for(self._c.hass.config.config_dir, undo_id)
@@ -300,6 +343,8 @@ class UndoService:
             # cut short before the write was known to be done: restoring the
             # file would put the old hours back next to the moved ones
             raise HomeAssistantError("move_interrupted")
+        if await self.async_later(undo_id):
+            raise HomeAssistantError("undo_later")
         if (entry or {}).get("action") == ACTION_MOVED and isinstance(moved, dict):
             # a move is undone by moving back, not by restoring the file
             info["moved"] = {k: moved.get(k) for k in ("statistic_id", "target", "mode")}

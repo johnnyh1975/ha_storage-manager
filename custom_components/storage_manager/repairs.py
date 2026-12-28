@@ -561,8 +561,8 @@ class PackagesRepairFlow(AskFirstFlow):
                     if coordinator.packages.available:
                         await coordinator.async_apply_recorder_changes(purge_now=False)
                         return self.async_create_entry(data={})
-                except HomeAssistantError as err:
-                    return _failed(self, err)
+                except (HomeAssistantError, OSError) as err:
+                    return _failed(self, HomeAssistantError(str(err)))
             errors["base"] = "not_found"
         return self.async_show_form(
             step_id="init",

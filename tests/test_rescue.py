@@ -491,6 +491,29 @@ def test_join_before_a_total_nobody_can_explain() -> None:
     assert rescue.join(rows, here, False) == (0.0, -1790.0)
 
 
+@pytest.mark.parametrize("hours", [1, 30])
+def test_join_a_first_hour_that_used_more_than_the_copy_knows(hours: int) -> None:
+    """A short copy: its largest use is no limit for a real hour of now."""
+    rows = [
+        {"start": n * HOUR, "sum": n * 0.2, "state": None, "last_reset_ts": None}
+        for n in range(hours)
+    ]
+    here = {"start_ts": hours * HOUR, "sum": 2.72, "state": None, "last_reset_ts": None}
+    _base, shift = rescue.join(rows, here, False)
+    assert here["sum"] + shift - rows[-1]["sum"] == pytest.approx(2.72)
+
+
+def test_join_a_reading_that_fell() -> None:
+    """A meter that only rises was reset or replaced: a lower reading is no use."""
+    rows = [
+        {"start": n * HOUR, "sum": n / 2, "state": 1000 + n / 2, "last_reset_ts": None}
+        for n in range(21)
+    ]
+    here = {"start_ts": 30 * HOUR, "sum": 0.5, "state": 1009.0, "last_reset_ts": None}
+    assert rescue.join(rows, here, False) == (0.0, 10.0)
+    assert rescue.join(rows, here, True) == (0.0, 8.5)
+
+
 def test_join_without_the_first_hours() -> None:
     """The first hours are lost: the total starts at 0 instead of with a jump."""
     rows = [
@@ -631,6 +654,64 @@ async def test_undo_after_a_night_with_an_age_limit(hass: HomeAssistant, copy: P
         with patch.object(rescue, "DAYS_PER_MONTH", 20 / 6):
             again = await coordinator.async_rescue_preview(DAMAGED)
     assert METER in [i["statistic_id"] for i in again["items"]]
+
+
+async def test_undo_in_the_natural_order_with_an_age_limit(hass: HomeAssistant, copy: Path) -> None:
+    """Hours deleted by age and brought back are still known as the rescue's."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _today(hass)
+    before = (await _hours(hass, METER), await _hours(hass, TEMP))
+    with patch.object(usage, "async_energy_statistics", AsyncMock(return_value=set())):
+        preview = await coordinator.async_rescue_preview(DAMAGED)
+        rescued = (await coordinator.async_rescue(preview["id"]))["undo"]["id"]
+        all_hours = await _hours(hass, METER)
+        coordinator.store.data.stats_keep_months = 6
+        with patch.object(statistics_age, "DAYS_PER_MONTH", 19 / 6):
+            aged = (await coordinator.async_clean(["statistics_age"]))["undo"]["id"]
+        await async_wait_recording_done(hass)
+        assert len(await _hours(hass, METER)) < len(all_hours)
+        # the other way round the hours of the age limit would come back with a wrong total
+        for refused in (coordinator.async_undo_preview, coordinator.async_undo):
+            with pytest.raises(HomeAssistantError, match="undo_later"):
+                await refused(rescued)
+        await coordinator.async_undo(aged)
+        await async_wait_recording_done(hass)
+        assert await _hours(hass, METER) == all_hours
+        assert (await coordinator.async_undo(rescued))["removed"] == preview["hours"]
+        await async_wait_recording_done(hass)
+    assert (await _hours(hass, METER), await _hours(hass, TEMP)) == before
+
+
+async def test_undo_of_a_move_before_a_rescue_waits(hass: HomeAssistant, copy: Path) -> None:
+    """Both raised the same sums: the newer change goes first, then all is as it was."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    start = await _today(hass)
+    gone = "sensor.gone"
+    async_import_statistics(
+        hass,
+        _meta(gone, "kWh", has_sum=True),
+        [
+            {"start": dt_util.utc_from_timestamp(start - (72 - h) * HOUR), "sum": h, "state": h}
+            for h in range(5)
+        ],
+    )
+    await async_wait_recording_done(hass)
+    hass.states.async_set(
+        METER,
+        "1221.5",
+        {"state_class": "total_increasing", "unit_of_measurement": "kWh", "device_class": "energy"},
+    )
+    before = (await _hours(hass, METER), await _hours(hass, gone))
+    moved = (await coordinator.async_move_statistic(gone, METER))["undo"]["id"]
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    assert METER in [i["statistic_id"] for i in preview["items"]]
+    rescued = (await coordinator.async_rescue(preview["id"]))["undo"]["id"]
+    with pytest.raises(HomeAssistantError, match="undo_later"):
+        await coordinator.async_undo(moved)
+    await coordinator.async_undo(rescued)
+    await coordinator.async_undo(moved)
+    await async_wait_recording_done(hass)
+    assert (await _hours(hass, METER), await _hours(hass, gone)) == before
 
 
 @pytest.mark.parametrize("reading", [True, False])

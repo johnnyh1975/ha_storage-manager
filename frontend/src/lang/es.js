@@ -1112,6 +1112,7 @@ export const es = {
   undo_error_move_taken: "Ya vuelve a haber una estadística con el nombre antiguo. Para no mezclar nada, ya no se puede deshacer.",
   undo_error_move_changed: "La estadística del sucesor se eliminó o se creó de nuevo desde entonces. Deshacer cambiaría los valores equivocados, así que ya no es posible.",
   undo_error_move_done: "Este traspaso ya se deshizo.",
+  undo_error_later: "Después se volvió a cambiar la misma estadística: horas recuperadas, traspasadas o eliminadas por antigüedad. Deshaz primero ese cambio más reciente y luego este. De lo contrario, los totales serían incorrectos.",
   err_move_not_orphan: "El sensor todavía existe: su estadística se queda con él.",
   err_move_missing: "Esta estadística ya no existe.",
   undo_moved: "La estadística de {old} vuelve de {target} a su nombre anterior; se retira el aumento de la suma, también en las horas desde entonces.",

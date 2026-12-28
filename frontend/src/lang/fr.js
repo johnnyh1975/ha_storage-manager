@@ -1112,6 +1112,7 @@ export const fr = {
   undo_error_move_taken: "Il existe de nouveau une statistique sous l'ancien nom. Pour ne rien mélanger, l'annulation n'est plus possible.",
   undo_error_move_changed: "La statistique du successeur a été supprimée ou recréée depuis. Restaurer modifierait les mauvaises valeurs, ce n'est donc plus possible.",
   undo_error_move_done: "Ce transfert a déjà été annulé.",
+  undo_error_later: "La même statistique a encore été modifiée ensuite : heures récupérées, transférées ou supprimées selon leur âge. Annulez d’abord cette modification plus récente, puis celle-ci. Sinon, les totaux seraient faux.",
   err_move_not_orphan: "Le capteur existe encore : sa statistique reste avec lui.",
   err_move_missing: "Cette statistique n'existe plus.",
   undo_moved: "La statistique de {old} revient de {target} à son ancien nom ; la hausse de la somme est retirée, aussi pour les heures depuis.",

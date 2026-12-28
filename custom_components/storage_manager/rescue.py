@@ -66,6 +66,8 @@ WORK_DIR = ".storage/storage_manager/rescue"
 HOUR = 3600
 # a row with its two indexes, generously
 ROW_BYTES = 200
+# a total this many times the largest possible use is not the use of one hour
+UNEXPLAINED = 100
 # what was read is thrown away when nobody goes on with it
 KEEP_SCAN = 3600
 CHUNK = 5000
@@ -181,9 +183,10 @@ def join(
     last = rows[-1]
     possible = most * (first["start_ts"] - last["start"]) / HOUR
     use = float(first["sum"]) - carried
-    if not carried and abs(use) > possible:
+    if not carried and 0 < possible * UNEXPLAINED < abs(use):
         # hours before it were deleted elsewhere: the whole total is not the
-        # use of one hour, and would stand in the graphs as a jump
+        # use of one hour, and would stand in the graphs as a jump. A first
+        # hour that only used more than any in a short copy keeps its use
         use = 0.0
     if (
         last["state"] is not None

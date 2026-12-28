@@ -5,6 +5,11 @@
 ### Fixed
 - The sensor *Freed in total* may go down after an Undo. Home Assistant wrote a warning to the log (`its state is not strictly increasing`), and took a big step down for a new start of the count, so that its long-term statistics grew too large.
 - Bringing back statistics from a damaged database could leave a jump where the old hours meet the new ones: for a meter with exactly the same use every hour, or when older hours had been deleted by something else. The whole total then counted as the use of one hour.
+- Undo of statistics brought back from a damaged database could say it was done and leave hours behind, when an age limit had deleted hours of the same statistics afterwards. Now all of them come back or go. When the same statistic was changed again later, by bringing hours back, moving it or an age limit, Storage Manager asks you to undo the newer change first; otherwise the totals would be wrong.
+- A total nobody can explain no longer counts as the use of the first hour brought back.
+- **Days of history raised by hand in `storage_manager.yaml` stay.** A later change in the panel wrote the lower number again without a word, and the next night would have deleted the older history. A higher number, or a purge switched off there, now stays until you confirm the repair *The recorder package file was edited* or change that setting in the panel.
+- An entity whose name Home Assistant no longer accepts (such as `sensor.a__b`, from an old database) can no longer be excluded from recording: with it in the file, the recorder would not have started again.
+- The repair *Set up packages* says what went wrong when its file cannot be written, for example on a full disk.
 
 ## 2.1.0rc2 – 2026-12-28 (release candidate)
 

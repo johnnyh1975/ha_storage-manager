@@ -1114,6 +1114,7 @@ export const pl = {
   undo_error_move_taken: "Pod starą nazwą znów jest statystyka. Aby niczego nie pomieszać, cofnięcie nie jest już możliwe.",
   undo_error_move_changed: "Statystyka następcy została od tego czasu usunięta lub utworzona na nowo. Cofnięcie zmieniłoby niewłaściwe wartości, więc nie jest już możliwe.",
   undo_error_move_done: "To przeniesienie zostało już cofnięte.",
+  undo_error_later: "Potem ta sama statystyka została jeszcze raz zmieniona: godziny odzyskano, przeniesiono lub usunięto według wieku. Najpierw cofnij tę nowszą zmianę, a potem tę. Inaczej sumy byłyby błędne.",
   err_move_not_orphan: "Czujnik nadal istnieje: jego statystyka zostaje przy nim.",
   err_move_missing: "Ta statystyka już nie istnieje.",
   undo_moved: "Statystyka {old} wraca od {target} do dawnej nazwy; podniesienie sumy jest cofane, także dla godzin od tamtej pory.",

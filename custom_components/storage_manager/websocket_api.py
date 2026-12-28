@@ -17,7 +17,7 @@ from homeassistant.components.websocket_api.messages import (
     BASE_COMMAND_MESSAGE_SCHEMA,
     event_message,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from sqlalchemy.exc import (
@@ -55,6 +55,20 @@ from .targets import ALL_CLEAN_TARGETS
 _LOGGER = logging.getLogger(__name__)
 
 ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
+
+
+def _excluded(value: dict[str, bool]) -> dict[str, bool]:
+    """What is excluded goes into the recorder's configuration, which must stay valid.
+
+    A database can still hold ids Home Assistant takes no longer
+    (``sensor.a__b``): those can be cleaned up and included, not excluded.
+    """
+    if wrong := [e for e, flag in value.items() if flag and not valid_entity_id(e)]:
+        raise vol.Invalid(f"Home Assistant does not accept {wrong[0]} as an entity id")
+    return value
+
+
+EXCLUDED = vol.All({ENTITY_ID: bool}, _excluded)
 
 # the rotation of local backups, with the limits of the options (config_flow.py)
 THINNING_OPTIONS = (CONF_KEEP_DAILY, CONF_KEEP_WEEKLY, CONF_KEEP_MONTHLY, CONF_REQUIRE_OFFSITE)
@@ -583,7 +597,7 @@ def async_setup(hass: HomeAssistant) -> None:
         {
             "type": f"{DOMAIN}/apply",
             vol.Optional("retention"): {ENTITY_ID: vol.In(ALL_TIERS)},
-            vol.Optional("excluded"): {ENTITY_ID: bool},
+            vol.Optional("excluded"): EXCLUDED,
             vol.Optional("purge_now", default=True): bool,
             vol.Optional("skip_backup", default=False): bool,
             # the entities the confirmed preview named: no other is purged at once
@@ -596,7 +610,7 @@ def async_setup(hass: HomeAssistant) -> None:
         {
             "type": f"{DOMAIN}/apply_preview",
             vol.Optional("retention"): {ENTITY_ID: vol.In(ALL_TIERS)},
-            vol.Optional("excluded"): {ENTITY_ID: bool},
+            vol.Optional("excluded"): EXCLUDED,
         },
         _apply_preview,
     )

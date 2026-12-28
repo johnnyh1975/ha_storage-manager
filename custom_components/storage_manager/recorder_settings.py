@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection
 from fnmatch import fnmatch
 import logging
 from typing import TYPE_CHECKING, Any
@@ -177,16 +178,41 @@ class RecorderSettings:
             )
         )
 
-    async def async_sync_package(self, *, force: bool = False, automatic: bool = False) -> bool:
+    def _kept_by_hand(self, desired: dict[str, Any], decided: Collection[str]) -> dict[str, Any]:
+        """What was set by hand in the file and keeps more history than ``desired``.
+
+        A change in the panel writes the file without a word about it, and
+        after the restart the history would be gone. It stays until the repair
+        is answered, or until this very setting is changed (``decided``).
+        """
+        found = recorder_config.block_settings(self._c.package_found)
+        written = recorder_config.block_settings(self._c.store.data.package_written)
+        open_keys = {
+            k
+            for k in found
+            if found[k] != written.get(k) and k not in decided and k not in self._c.locked_settings
+        }
+        kept: dict[str, Any] = {}
+        days = "purge_keep_days"
+        if days in open_keys and found[days] > int(desired.get(days) or HA_DEFAULT_KEEP_DAYS):
+            kept[days] = found[days]
+        if "auto_purge" in open_keys and not found["auto_purge"]:
+            kept["auto_purge"] = False
+        return kept
+
+    async def async_sync_package(
+        self, *, force: bool = False, automatic: bool = False, decided: Collection[str] = ()
+    ) -> bool:
         """Write the package file if it differs. False when packages are missing.
 
         One write at a time, each with the settings as they are when its turn
         comes: several renames at once (a device renamed with its entities)
         must not write over each other. ``force`` writes also over a file
         edited by hand while nothing changed here; ``automatic`` never does.
+        ``decided``: settings the user has just chosen in the panel.
         """
         async with self._package_lock:
-            return await self._async_sync_package(force, automatic)
+            return await self._async_sync_package(force, automatic, decided)
 
     async def async_add_days(self, days: int) -> bool:
         """Put the number of days an entity needs into the file. False: nothing to write to.
@@ -217,7 +243,9 @@ class RecorderSettings:
             self._c.store.schedule_save()
             return True
 
-    async def _async_sync_package(self, force: bool, automatic: bool) -> bool:
+    async def _async_sync_package(
+        self, force: bool, automatic: bool, decided: Collection[str] = ()
+    ) -> bool:
         if self._c.store.closed:
             # unloaded (a reload, the removal): the next instance writes the file
             return False
@@ -243,17 +271,19 @@ class RecorderSettings:
                 self._c.packages.file,
             )
             return True
+        kept = {} if force else self._kept_by_hand(desired, decided)
         copy = await self._c.hass.async_add_executor_job(
-            recorder_config.keep_edited, self._c.packages, data.package_written
+            recorder_config.keep_edited, self._c.packages, {**data.package_written, **kept}
         )
         if copy:
             _LOGGER.warning("The recorder package file was edited by hand; it is kept as %s", copy)
         await self._c.hass.async_add_executor_job(
-            recorder_config.write_package, self._c.packages, desired
+            recorder_config.write_package, self._c.packages, {**desired, **kept}
         )
         self.forget_sweeps()
         self._write_waits = self._c.days_to_write = False
-        self._c.package_found = desired
+        # what was kept differs from what counts as written: the repair stays
+        self._c.package_found = {**desired, **kept}
         data.package_written = desired
         data.excluded_written = list(data.excluded)
         self._c.store.schedule_save()
@@ -271,6 +301,7 @@ class RecorderSettings:
             raise HomeAssistantError(f"Unknown filter {', '.join(sorted(unknown))}")
         before = data.settings.get("purge_keep_days")
         standard = None
+        decided = frozenset(settings or ())
         if settings is not None:
             # all of it is checked before any of it changes
             try:
@@ -300,7 +331,7 @@ class RecorderSettings:
                 # only a change of this number, not every save, moves the standard
                 self._c.keep_longer.set_standard(data.settings.get("purge_keep_days"))
         self._c.store.schedule_save()
-        written = await self.async_sync_package()
+        written = await self.async_sync_package(decided=decided)
         self._c.store.log("recorder_changes", 0, {"settings": True})
         await self._c.async_refresh()
         status = self.status()

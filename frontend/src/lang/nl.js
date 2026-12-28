@@ -1112,6 +1112,7 @@ export const nl = {
   undo_error_move_taken: "Er is weer een statistiek onder de oude naam. Om niets te vermengen, kan het niet meer ongedaan worden.",
   undo_error_move_changed: "De statistiek van de opvolger is sindsdien verwijderd of opnieuw aangemaakt. Ongedaan maken zou de verkeerde waarden wijzigen en kan daarom niet meer.",
   undo_error_move_done: "Deze overzetting is al ongedaan gemaakt.",
+  undo_error_later: "Daarna is dezelfde statistiek nog eens gewijzigd: uren teruggehaald, overgezet of op leeftijd verwijderd. Maak eerst die nieuwere wijziging ongedaan, daarna deze. Anders kloppen de totalen niet.",
   err_move_not_orphan: "De sensor bestaat nog: de statistiek blijft bij hem.",
   err_move_missing: "Deze statistiek bestaat niet meer.",
   undo_moved: "De statistiek van {old} gaat van {target} terug naar de oude naam; de verhoging van de som wordt teruggedraaid, ook voor de uren sindsdien.",

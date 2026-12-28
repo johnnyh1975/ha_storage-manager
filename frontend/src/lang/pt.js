@@ -1113,6 +1113,7 @@ export const pt = {
   undo_error_move_taken: "Já volta a haver uma estatística com o nome antigo. Para não misturar nada, já não é possível anular.",
   undo_error_move_changed: "A estatística do sucessor foi apagada ou criada de novo entretanto. Anular alteraria os valores errados, por isso já não é possível.",
   undo_error_move_done: "Esta passagem já foi anulada.",
+  undo_error_later: "Depois disto, a mesma estatística voltou a ser alterada: horas recuperadas, passadas ou apagadas por idade. Anule primeiro essa alteração mais recente e depois esta. Caso contrário, os totais ficariam errados.",
   err_move_not_orphan: "O sensor ainda existe: a estatística fica com ele.",
   err_move_missing: "Esta estatística já não existe.",
   undo_moved: "A estatística de {old} volta de {target} ao nome antigo; o aumento da soma é retirado, também nas horas desde então.",
