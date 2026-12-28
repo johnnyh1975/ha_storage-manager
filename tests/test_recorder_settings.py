@@ -273,6 +273,30 @@ def test_packages_detection_and_render(tmp_path: Path) -> None:
     assert not info.file.exists()
 
 
+@pytest.mark.parametrize(
+    ("content", "found"),
+    [
+        ("homeassistant:\n  packages: !include_dir_named packages\n", True),
+        (
+            "\ufeffhomeassistant: # core\n\n# note\n    packages: !include_dir_named packages\n",
+            True,
+        ),
+        ('"homeassistant":\n  name: Home\n  packages: !include_dir_named packages\n', True),
+        # Home Assistant: Integration 'packages' not found (#84)
+        ("packages: !include_dir_named packages\n", False),
+        ("homeassistant:\n  name: Home\npackages: !include_dir_named packages\n", False),
+        ("homeassistant:\nother:\n  packages: !include_dir_named packages\n", False),
+        ("homeassistant:\n#  packages: !include_dir_named packages\n", False),
+    ],
+)
+def test_the_packages_line_counts_only_where_it_is_read(
+    tmp_path: Path, content: str, found: bool
+) -> None:
+    """Under ``homeassistant:``, as Home Assistant reads it."""
+    (tmp_path / "configuration.yaml").write_text(content, encoding="utf-8")
+    assert recorder_config.detect_packages(str(tmp_path)).available is found
+
+
 def test_packages_outside_config_rejected(tmp_path: Path) -> None:
     """A packages dir outside the config dir is not used."""
     (tmp_path / "configuration.yaml").write_text(

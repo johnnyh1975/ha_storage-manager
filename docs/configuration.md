@@ -46,4 +46,4 @@ A **Don't record** rule for a device or an integration writes its entities into 
 - **Long-term statistics** get no new values either for an entity that is not recorded.
 - **Entities that stay recorded**: those whose history a [recognized dashboard card](how-it-works.md#history-cards) shows or a history helper reads, whose long-term statistics the Energy dashboard or a statistics card needs, or that a custom card of another kind names.
 
-If your `configuration.yaml` already has a `homeassistant:` section, add only the `packages:` line under it. A recorder key you set yourself (in `configuration.yaml` or another package) is never written again and shows as locked in the panel.
+If your `configuration.yaml` already has a `homeassistant:` section, add only the `packages:` line under it. The line must be indented: at the left edge, Home Assistant takes it for an integration, reports `Integration 'packages' not found` and reads no package. A recorder key you set yourself (in `configuration.yaml` or another package) is never written again and shows as locked in the panel.

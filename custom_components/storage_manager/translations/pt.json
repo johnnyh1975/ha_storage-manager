@@ -171,7 +171,7 @@
         "abort": {
           "not_loaded": "O Storage Manager não está carregado.",
           "failed": "Não funcionou: {error}",
-          "no_packages": "A linha packages: não está em configuration.yaml.",
+          "no_packages": "Em configuration.yaml não há nenhuma linha packages: com avanço sob homeassistant:.",
           "as_written": "O ficheiro está de novo como o Storage Manager o escreveu. Não há mais nada a fazer."
         },
         "error": {
@@ -189,7 +189,7 @@
           }
         },
         "error": {
-          "not_found": "A linha packages ainda não está no configuration.yaml."
+          "not_found": "Em configuration.yaml não há nenhuma linha packages: com avanço sob homeassistant:."
         },
         "abort": {
           "failed": "Não funcionou: {error}"

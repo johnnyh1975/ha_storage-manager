@@ -171,7 +171,7 @@
         "abort": {
           "not_loaded": "Storage Manager nie jest załadowany.",
           "failed": "Nie udało się: {error}",
-          "no_packages": "W configuration.yaml nie ma wiersza packages:.",
+          "no_packages": "W configuration.yaml nie ma wiersza packages: z wcięciem pod homeassistant:.",
           "as_written": "Plik jest znowu taki, jak zapisał go Storage Manager. Nie trzeba nic więcej robić."
         },
         "error": {
@@ -189,7 +189,7 @@
           }
         },
         "error": {
-          "not_found": "Wiersza packages nie ma jeszcze w configuration.yaml."
+          "not_found": "W configuration.yaml nie ma wiersza packages: z wcięciem pod homeassistant:."
         },
         "abort": {
           "failed": "Nie udało się: {error}"

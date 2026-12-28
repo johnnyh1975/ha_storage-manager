@@ -171,7 +171,7 @@
         "abort": {
           "not_loaded": "Storage Manager is niet geladen.",
           "failed": "Dat is niet gelukt: {error}",
-          "no_packages": "De regel packages: staat niet in configuration.yaml.",
+          "no_packages": "In configuration.yaml staat geen regel packages: ingesprongen onder homeassistant:.",
           "as_written": "Het bestand is weer zoals Storage Manager het schreef. Er is niets meer te doen."
         },
         "error": {
@@ -189,7 +189,7 @@
           }
         },
         "error": {
-          "not_found": "De regel packages staat nog niet in configuration.yaml."
+          "not_found": "In configuration.yaml staat geen regel packages: ingesprongen onder homeassistant:."
         },
         "abort": {
           "failed": "Dat is niet gelukt: {error}"

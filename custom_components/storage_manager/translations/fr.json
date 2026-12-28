@@ -171,7 +171,7 @@
         "abort": {
           "not_loaded": "Storage Manager n'est pas chargé.",
           "failed": "Cela n'a pas fonctionné : {error}",
-          "no_packages": "La ligne packages: ne se trouve pas dans configuration.yaml.",
+          "no_packages": "Dans configuration.yaml, aucune ligne packages: n'est indentée sous homeassistant:.",
           "as_written": "Le fichier est de nouveau tel que Storage Manager l'a écrit. Il n'y a plus rien à faire."
         },
         "error": {
@@ -189,7 +189,7 @@
           }
         },
         "error": {
-          "not_found": "La ligne packages n'est pas encore dans configuration.yaml."
+          "not_found": "Dans configuration.yaml, aucune ligne packages: n'est indentée sous homeassistant:."
         },
         "abort": {
           "failed": "Cela n'a pas fonctionné : {error}"

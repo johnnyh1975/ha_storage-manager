@@ -171,7 +171,7 @@
         "abort": {
           "not_loaded": "Storage Manager is not loaded.",
           "failed": "That did not work: {error}",
-          "no_packages": "The packages line is not in configuration.yaml.",
+          "no_packages": "There is no packages: line indented under homeassistant: in configuration.yaml.",
           "as_written": "The file is as Storage Manager wrote it again. There is nothing left to do."
         },
         "error": {
@@ -189,7 +189,7 @@
           }
         },
         "error": {
-          "not_found": "The packages line is not in configuration.yaml yet."
+          "not_found": "There is no packages: line indented under homeassistant: in configuration.yaml."
         },
         "abort": {
           "failed": "That did not work: {error}"

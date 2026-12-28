@@ -27,9 +27,9 @@ from .const import PACKAGE_FILE, PACKAGE_NAME
 _LOGGER = logging.getLogger(__name__)
 
 PACKAGES_RE = re.compile(
-    r"^\s*packages\s*:\s*!(include_dir_named|include_dir_merge_named)\s+['\"]?([^'\"\s#]+)",
-    re.MULTILINE,
+    r"\s+packages\s*:\s*!(include_dir_named|include_dir_merge_named)\s+['\"]?([^'\"\s#]+)"
 )
+SECTION_RE = re.compile(r"['\"]?(\w+)['\"]?\s*:")
 HEADER = (
     "# Managed by Storage Manager - do not edit, changes are overwritten.\n"
     "# Recorder exclusions, settings and lean template copies chosen in the Storage Manager panel.\n"
@@ -57,14 +57,29 @@ class PackagesInfo:
         }
 
 
+def _packages_line(content: str) -> re.Match[str] | None:
+    """The packages line under ``homeassistant:``.
+
+    At the left edge Home Assistant takes it for an integration and reads no
+    package at all.
+    """
+    section = None
+    for line in content.splitlines():
+        if found := SECTION_RE.match(line):
+            section = found.group(1)
+        elif section == "homeassistant" and (match := PACKAGES_RE.match(line)):
+            return match
+    return None
+
+
 def detect_packages(config_dir: str) -> PackagesInfo:
     """Find a directory based packages include in configuration.yaml (blocking)."""
     config_file = Path(config_dir) / "configuration.yaml"
     try:
-        content = config_file.read_text(encoding="utf-8")
+        content = config_file.read_text(encoding="utf-8-sig")
     except OSError:
         return PackagesInfo(mode=None, directory=None, file=None)
-    match = PACKAGES_RE.search(content)
+    match = _packages_line(content)
     if not match:
         return PackagesInfo(mode=None, directory=None, file=None)
     mode, rel_dir = match.group(1), match.group(2)
