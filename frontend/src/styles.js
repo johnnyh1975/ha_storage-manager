@@ -469,6 +469,7 @@ export const styles = css`
   .card.bk-list .bk-keep-hint { margin: 0 0 8px; }
   .card.bk-timeline h2 { margin: 0 0 8px; }
   .bk-timeline svg { width: 100%; height: auto; display: block; color: var(--primary-text-color); }
+  .bk-timeline svg:has(.dot:focus-visible) .dot-top { display: none; }
   .bk-timeline .lane { fill: var(--secondary-text-color, #727272); font-size: 12px; }
   .bk-timeline .ax { fill: var(--secondary-text-color, #727272); font-size: 12px; }
   .bk-timeline .axis, .bk-timeline .tick { stroke: currentColor; opacity: 0.15; }

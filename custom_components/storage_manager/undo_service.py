@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
+from sqlalchemy import text
 
 from . import database, safety, statistic_move, undo
 from .const import (
@@ -288,6 +289,17 @@ class UndoService:
             return True  # cut short: what it did is not known
         return bool(moved.get("adjustment") or moved.get("continuity"))
 
+    async def _async_left(self, details: dict[str, Any]) -> bool:
+        """Whether hours an Undo of a rescue had to leave are still there."""
+        written = details.get("written") or {}
+        if not written:
+            return False
+        there = await database.async_read(
+            self._c.hass,
+            lambda s: {str(i) for (i,) in s.execute(text("SELECT id FROM statistics_meta"))},
+        )
+        return bool(there & set(written))
+
     async def _async_stuck(self, undo_id: str) -> bool:
         """Whether a change can never be undone: its file is damaged, or the move cannot go back."""
         path = undo.path_for(self._c.hass.config.config_dir, undo_id)
@@ -342,8 +354,9 @@ class UndoService:
             if float(header.get("created") or 0) <= float(own.get("created") or 0):
                 continue
             details = (self.entry(other) or {}).get("details") or {}
-            if details.get("undone") and not details.get("written"):
-                continue  # a rescue that left hours behind is still in the way
+            # a rescue that left hours behind is still in the way, while they are there
+            if details.get("undone") and not await self._async_left(details):
+                continue
             theirs, also = self._statistics_of(other, header)
             shared = names & theirs
             if not (shifts or also) or not shared:

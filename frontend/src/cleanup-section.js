@@ -140,7 +140,7 @@ export const CleanupSection = (Base) =>
           ${steps.map((s) => {
             const st = state(s);
             return html`<li class=${st}><span class="mark" aria-hidden="true">${st === "done" ? "✓" : st === "now" ? "●" : st === "stopped" ? "✕" : st === "unknown" ? "?" : "○"}</span>
-              <span>${t(s.key === "safety" && unsaved ? "run_step_checks" : `run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}<span class="sr-only"> (${t(`run_state_${st}`)})</span></span></li>`;
+              <span>${t(s.key === "safety" && unsaved ? "run_step_checks" : `run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}<span class="sr-only"> (${st === "unknown" && run.code === "no_entry" ? t("value_unavailable") : t(`run_state_${st}`)})</span></span></li>`;
           })}
         </ol>
         </div>

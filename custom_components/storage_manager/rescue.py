@@ -651,20 +651,22 @@ class Rescue:
             ):
                 continue  # this run did not get to it, or left it as it was
             name = undo.follow(self._c.store.data.renamed, str(item["statistic_id"]), since)
-            out: list[int] = []
+            out: list[int | None] = []
 
             def job(
                 instance: Any,
                 item: dict[str, Any] = item,
                 name: str = name,
                 ids: list[int] | None = ids,
-                out: list[int] = out,
+                out: list[int | None] = out,
             ) -> None:
                 out.append(database.run_write(instance, lambda s: _take_back(s, item, name, ids)))
 
             if not await async_run_on_recorder(self._c.hass, job):  # pragma: no cover
                 raise HomeAssistantError("undo_unavailable")
-            if out[-1]:
+            if out[-1] is None:
+                pass  # the whole statistic was deleted, and the raised sums with it
+            elif out[-1]:
                 result["removed"] += out[-1]
             elif ids is not None:
                 result["changed"] += 1
@@ -722,8 +724,12 @@ def _hours(session: Session, where: str, span: dict[str, Any]) -> tuple[Any, ...
     )
 
 
-def _take_back(session: Session, item: dict[str, Any], name: str, ids: list[int] | None) -> int:
+def _take_back(
+    session: Session, item: dict[str, Any], name: str, ids: list[int] | None
+) -> int | None:
     """Rows deleted; 0 when they are gone or the statistic is no longer the one that got them.
+
+    None: the statistic was deleted.
 
     Without ``ids`` Home Assistant stopped while this statistic was written:
     its rows are there only when exactly the announced hours are.
@@ -732,7 +738,9 @@ def _take_back(session: Session, item: dict[str, Any], name: str, ids: list[int]
         text("SELECT statistic_id, unit_of_measurement FROM statistics_meta WHERE id = :m"),
         {"m": item["metadata_id"]},
     ).first()
-    if here is None or tuple(here) != (name, item["unit"]):
+    if here is None:
+        return None
+    if tuple(here) != (name, item["unit"]):
         return 0
     span = {"m": item["metadata_id"], "first": item["first"], "before": item["before"]}
     where = "WHERE metadata_id = :m AND start_ts >= :first AND start_ts < :before"

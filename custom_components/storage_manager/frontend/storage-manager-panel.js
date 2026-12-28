@@ -707,7 +707,7 @@ import{a as M}from"./chunk-O2XFH626.js";var Ae=globalThis,De=Ae.ShadowRoot&&(Ae.
         <div role="status">
         <ol class="run-steps">
           ${s.map(y=>{let w=g(y);return i`<li class=${w}><span class="mark" aria-hidden="true">${w==="done"?"\u2713":w==="now"?"\u25CF":w==="stopped"?"\u2715":w==="unknown"?"?":"\u25CB"}</span>
-              <span>${t(y.key==="safety"&&b?"run_step_checks":`run_step_${y.key}`)}${w==="now"&&n?i` <span class="muted small">· ${this._busyText(n)}</span>`:d}<span class="sr-only"> (${t(`run_state_${w}`)})</span></span></li>`})}
+              <span>${t(y.key==="safety"&&b?"run_step_checks":`run_step_${y.key}`)}${w==="now"&&n?i` <span class="muted small">· ${this._busyText(n)}</span>`:d}<span class="sr-only"> (${w==="unknown"&&e.code==="no_entry"?t("value_unavailable"):t(`run_state_${w}`)})</span></span></li>`})}
         </ol>
         </div>
         ${e.state==="running"?i`<p class="muted small" style="margin:0">${t("run_leave")}</p>`:d}
@@ -1563,6 +1563,7 @@ import{a as M}from"./chunk-O2XFH626.js";var Ae=globalThis,De=Ae.ShadowRoot&&(Ae.
   .card.bk-list .bk-keep-hint { margin: 0 0 8px; }
   .card.bk-timeline h2 { margin: 0 0 8px; }
   .bk-timeline svg { width: 100%; height: auto; display: block; color: var(--primary-text-color); }
+  .bk-timeline svg:has(.dot:focus-visible) .dot-top { display: none; }
   .bk-timeline .lane { fill: var(--secondary-text-color, #727272); font-size: 12px; }
   .bk-timeline .ax { fill: var(--secondary-text-color, #727272); font-size: 12px; }
   .bk-timeline .axis, .bk-timeline .tick { stroke: currentColor; opacity: 0.15; }

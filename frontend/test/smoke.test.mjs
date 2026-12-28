@@ -5772,6 +5772,9 @@ describe("found in the review before 2.1.0", () => {
       // by keyboard in the order of the dates; the list folds without a stray word
       const names = await panel.locator(".bk-timeline .dot").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label").split(" · ")[0]));
       assert.deepEqual(names, Array.from({ length: 14 }, (_, i) => `Backup ${i}`));
+      await panel.locator(".bk-timeline .dot").first().focus();
+      await page.keyboard.press("Tab");
+      assert.equal(await panel.locator(".bk-timeline .dot-top").first().evaluate((e) => getComputedStyle(e).display), "none", "nothing covers the focus");
       const list = panel.locator(".bk-list");
       assert.doesNotMatch(await list.textContent(), /true|false/);
       await panel.evaluate((p) => p._setFold("backups:all", true));

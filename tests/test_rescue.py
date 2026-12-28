@@ -836,6 +836,12 @@ async def test_a_rescue_left_behind_keeps_older_hours_out(hass: HomeAssistant, c
     assert result["changed"] == 1
     with pytest.raises(HomeAssistantError, match="undo_never"):
         await coordinator.async_undo_preview(aged)
+    # the statistic deleted, and the raised sums with it: nothing is in the way any more
+    get_instance(hass).async_clear_statistics([METER])
+    await async_wait_recording_done(hass)
+    assert await coordinator.async_undo_preview(aged)
+    assert (await coordinator.async_undo(rescued))["changed"] == 0
+    assert not coordinator.undo.entry(rescued)["details"]["written"]
 
 
 async def test_what_stands_in_the_way_of_an_undo(hass: HomeAssistant) -> None:
