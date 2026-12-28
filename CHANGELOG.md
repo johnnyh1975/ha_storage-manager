@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0rc3 – 2026-12-28 (release candidate)
 
 ### Changed
 - **The options ask before nightly deletion of backups starts.** Switching on *Thin out local copies* in the integration's options, or numbers that take more copies, now shows how many go for good and how many of them are stored nowhere else. Nothing is saved before you confirm, nor when the options were changed elsewhere in the meantime. The repair about the nightly thinning says the same.
