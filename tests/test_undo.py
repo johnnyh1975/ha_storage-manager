@@ -275,6 +275,9 @@ async def test_clean_with_undo(hass: HomeAssistant, hass_ws_client) -> None:
     msg = await _ws(client, {"type": f"{DOMAIN}/undo", "undo_id": undo_id})
     assert msg["success"], msg
     assert coordinator.store.data.freed_total == max(total - freed, 0)
+    # the sensor goes down with it: Home Assistant must not take that for a new count
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_freed_total")
+    assert hass.states.get(entity_id).attributes["state_class"] == "total"
     assert msg["result"]["added"]["states"] >= 3
     await async_wait_recording_done(hass)
     assert await _query(hass, Q_STATES, "sensor.gone") == before

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- The sensor *Freed in total* may go down after an Undo. Home Assistant wrote a warning to the log (`its state is not strictly increasing`), and took a big step down for a new start of the count, so that its long-term statistics grew too large.
+
 ## 2.1.0rc2 – 2026-12-28 (release candidate)
 
 ### Fixed
