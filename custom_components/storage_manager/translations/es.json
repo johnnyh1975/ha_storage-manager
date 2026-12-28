@@ -185,7 +185,7 @@
         "step": {
           "init": {
             "title": "Configurar packages",
-            "description": "Storage Manager escribe las exclusiones del recorder en su propio archivo package y nunca cambia tu configuration.yaml. Añade tú estas líneas (si ya tiene una sección homeassistant:, añade solo la línea packages: debajo), confirma aquí y reinicia:\n\n```yaml\n{snippet}```"
+            "description": "Storage Manager escribe las exclusiones del recorder en su propio archivo package y nunca cambia tu configuration.yaml. Añade tú estas líneas (si ya tiene una sección homeassistant:, añade solo la línea packages: debajo; si esa línea está en el borde izquierdo, muévela ahí con una sangría de dos espacios), confirma aquí y reinicia:\n\n```yaml\n{snippet}```"
           }
         },
         "error": {

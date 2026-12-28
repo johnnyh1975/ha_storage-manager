@@ -8,7 +8,7 @@ Find your symptom or message below.
 
 ## "Don't record" has no effect
 
-**Resolution**: Check for the restart repair issue, and that `packages/storage_manager.yaml` exists in a folder included as packages. With an `include:` list in your recorder, an exclude only matters for entities the include matches.
+**Resolution**: Check for the restart repair issue, and that `packages/storage_manager.yaml` exists in a folder included as packages (the `packages:` line stands indented under `homeassistant:`, see [configuration](configuration.md)). With an `include:` list in your recorder, an exclude only matters for entities the include matches.
 
 ## The analysis takes long
 

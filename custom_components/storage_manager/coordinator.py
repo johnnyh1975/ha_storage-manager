@@ -187,7 +187,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_detect_packages(self) -> None:
         """(Re-)detect the packages directory."""
         self.packages = await self.hass.async_add_executor_job(
-            recorder_config.detect_packages, self.hass.config.config_dir
+            recorder_config.detect_packages, self.hass.config.config_dir, self.packages
         )
         self.package_found = await self.hass.async_add_executor_job(
             recorder_config.read_package, self.packages

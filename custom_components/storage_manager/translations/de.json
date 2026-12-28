@@ -185,7 +185,7 @@
         "step": {
           "init": {
             "title": "Packages einrichten",
-            "description": "Storage Manager schreibt Recorder-Ausschlüsse in eine eigene Package-Datei und ändert deine configuration.yaml nie. Füge diese Zeilen selbst ein (gibt es schon einen Abschnitt homeassistant:, dann nur die Zeile packages: darunter), bestätige hier und starte neu:\n\n```yaml\n{snippet}```"
+            "description": "Storage Manager schreibt Recorder-Ausschlüsse in eine eigene Package-Datei und ändert deine configuration.yaml nie. Füge diese Zeilen selbst ein (gibt es schon einen Abschnitt homeassistant:, dann nur die Zeile packages: darunter; steht diese Zeile ganz links, verschiebe sie dorthin und rücke sie um zwei Leerzeichen ein), bestätige hier und starte neu:\n\n```yaml\n{snippet}```"
           }
         },
         "error": {
