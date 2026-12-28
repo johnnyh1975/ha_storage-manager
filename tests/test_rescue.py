@@ -469,6 +469,28 @@ def test_join_behind_a_total_carried_on() -> None:
     assert rescue.join(rows, here, False, 80.0) == (0.0, -70.0)
 
 
+def test_join_with_the_same_use_every_hour() -> None:
+    """Rounding must not hide that the reading goes on: no jump at the seam."""
+    rows, total = [], 0.0
+    for n in range(400):
+        total += 0.2
+        rows.append({"start": n * HOUR, "sum": total, "state": 1000 + total, "last_reset_ts": None})
+    first = rows.pop() | {"start_ts": 399 * HOUR}
+    base, shift = rescue.join(rows, first, False)
+    step = first["sum"] + shift - (rows[-1]["sum"] - base)
+    assert step == pytest.approx(0.2)
+
+
+def test_join_before_a_total_nobody_can_explain() -> None:
+    """Hours deleted elsewhere: what is left of the total is not the use of one hour."""
+    rows = [
+        {"start": n * HOUR, "sum": n / 2, "state": None, "last_reset_ts": None} for n in range(21)
+    ]
+    here = {"start_ts": 30 * HOUR, "sum": 1800.0, "state": None, "last_reset_ts": None}
+    # the copy ends at 10: 10 where 1800 was
+    assert rescue.join(rows, here, False) == (0.0, -1790.0)
+
+
 def test_join_without_the_first_hours() -> None:
     """The first hours are lost: the total starts at 0 instead of with a jump."""
     rows = [

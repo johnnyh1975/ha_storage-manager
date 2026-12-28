@@ -179,15 +179,21 @@ def join(
     )
     base = rows[0]["sum"] if abs(rows[0]["sum"]) > most else 0.0
     last = rows[-1]
+    possible = most * (first["start_ts"] - last["start"]) / HOUR
     use = float(first["sum"]) - carried
+    if not carried and abs(use) > possible:
+        # hours before it were deleted elsewhere: the whole total is not the
+        # use of one hour, and would stand in the graphs as a jump
+        use = 0.0
     if (
         last["state"] is not None
         and first["state"] is not None
         and last["last_reset_ts"] == first["last_reset_ts"]
     ):
         counted = float(first["state"]) - last["state"]
-        time_between = (first["start_ts"] - last["start"]) / HOUR
-        if (counted >= 0 or falls) and abs(counted) <= most * time_between:
+        # a meter with the same use every hour is equal but for the rounding
+        slack = 1e-9 * max(abs(first["state"]), abs(last["state"]), 1.0)
+        if (counted >= 0 or falls) and abs(counted) <= possible + slack:
             use = counted
     return base, last["sum"] - base + use - float(first["sum"])
 

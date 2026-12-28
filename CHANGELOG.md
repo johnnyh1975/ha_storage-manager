@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Bringing back statistics from a damaged database could leave a jump where the old hours meet the new ones: for a meter with exactly the same use every hour, or when older hours had been deleted by something else. The whole total then counted as the use of one hour.
+
 ## 2.1.0rc2 – 2026-12-28 (release candidate)
 
 ### Fixed
