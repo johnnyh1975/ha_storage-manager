@@ -1,6 +1,6 @@
 # Storage Manager for Home Assistant
 
-[![Version](https://img.shields.io/badge/version-2.1.0rc3-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
+[![Version](https://img.shields.io/badge/version-2.1.0-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.12%2B-blue.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/johnnyh1975/ha_storage-manager/blob/main/LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/johnnyh1975/ha_storage-manager/total?label=downloads)](https://github.com/johnnyh1975/ha_storage-manager/releases)

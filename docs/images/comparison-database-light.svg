@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1476" width="600" height="1476" role="img" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-size="15">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1452" width="600" height="1452" role="img" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-size="15">
 <title>The database: which tool does what</title>
-<rect width="600" height="1476" rx="8" fill="#ffffff"/>
+<rect width="600" height="1452" rx="8" fill="#ffffff"/>
 <text transform="translate(257.7 172) rotate(-64)" font-weight="600" fill="#1f2328">Storage Manager</text>
 <text transform="translate(303.1 172) rotate(-64)" font-weight="400" fill="#1f2328">Home Assistant</text>
 <text transform="translate(348.6 172) rotate(-64)" font-weight="400" fill="#1f2328">DB Storage Manager</text>
@@ -74,7 +74,7 @@
 <path d="M521.3 402.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M16 416H584" stroke="#d1d9e0"/>
 <text x="16" y="435.0" fill="#1f2328">Notices a stuck nightly purge</text>
-<circle cx="252.7" cy="430.0" r="8" fill="#0969da"/><text x="263.7" y="435.0" font-size="14" font-weight="600" fill="#1f2328">2.1</text>
+<circle cx="252.7" cy="430.0" r="8" fill="#0969da"/>
 <path d="M294.1 430.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M339.6 430.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M385.0 430.0h8" stroke="#59636e" stroke-width="2"/>
@@ -118,7 +118,7 @@
 <circle cx="525.3" cy="580.0" r="8" fill="#0969da"/>
 <path d="M16 594H584" stroke="#d1d9e0"/>
 <text x="16" y="613.0" fill="#1f2328">Use by outside programs</text>
-<circle cx="252.7" cy="608.0" r="8" fill="#0969da"/><text x="263.7" y="613.0" font-size="14" font-weight="600" fill="#1f2328">2.1</text>
+<circle cx="252.7" cy="608.0" r="8" fill="#0969da"/>
 <path d="M339.6 608.0h8" stroke="#59636e" stroke-width="2"/>
 <circle cx="389.0" cy="608.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M389.0 601.0a7 7 0 0 0 0 14z" fill="#0969da"/>
 <path d="M430.4 608.0h8" stroke="#59636e" stroke-width="2"/>
@@ -250,7 +250,7 @@
 <circle cx="525.3" cy="1038.0" r="8" fill="#0969da"/>
 <path d="M16 1052H584" stroke="#d1d9e0"/>
 <text x="16" y="1071.0" fill="#1f2328">Statistics from an old file</text>
-<circle cx="252.7" cy="1066.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M252.7 1059.0a7 7 0 0 0 0 14z" fill="#0969da"/><text x="263.7" y="1071.0" font-size="14" font-weight="600" fill="#1f2328">2.1</text>
+<circle cx="252.7" cy="1066.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M252.7 1059.0a7 7 0 0 0 0 14z" fill="#0969da"/>
 <path d="M294.1 1066.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M339.6 1066.0h8" stroke="#59636e" stroke-width="2"/>
 <circle cx="389.0" cy="1066.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M389.0 1059.0a7 7 0 0 0 0 14z" fill="#0969da"/>
@@ -355,5 +355,4 @@
 <path d="M164 1428h8" stroke="#59636e" stroke-width="2"/>
 <text x="182" y="1433" fill="#59636e">not found</text>
 <text x="270" y="1433" fill="#59636e">empty: not compared</text>
-<text x="16" y="1457" fill="#59636e">2.1 beside a mark: only in the beta so far</text>
 </svg>

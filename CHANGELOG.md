@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 – 2026-12-28
+How long does your history stay, and how far back do your backups take you? Single entities can be kept longer than the rest, the Backups page has one plan with small backups in between, statistics come back from a damaged database, and programs outside Home Assistant count as use. Runs from Home Assistant 2025.12. Coming from 2.0, read [From 2.0 to 2.1](docs/upgrading.md#from-20-to-21) first.
+
+Everything new since 2.0.1 is in the sections 2.1.0b1 to 2.1.0rc3 below; this section lists what came after the last release candidate.
 
 ### Changed
 - The repair *Set up packages* warns that the `packages:` line must be indented, says where it goes in a split configuration, asks for *Check configuration* before the restart, and links to the [instructions](docs/configuration.md#set-up-packages), so that they can be found again ([#84](https://github.com/johnnyh1975/ha_storage-manager/issues/84)).
