@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -872,6 +873,11 @@ async def test_encrypted_also_while_the_usual_place_is_away(
 
 async def test_the_hour_makes_one(hass: HomeAssistant, manager: _Manager) -> None:
     """The schedule itself: at minute 52, and at no other."""
+    # not while the real clock passes it: the run would then be due during the test
+    while (
+        abs((dt_util.utcnow() - dt_util.utcnow().replace(minute=52, second=0)).total_seconds()) < 5
+    ):
+        await asyncio.sleep(1)
     await _setup(hass, manager)
     due = dt_util.utcnow().replace(minute=52, second=0, microsecond=0)
     if due <= dt_util.utcnow():
