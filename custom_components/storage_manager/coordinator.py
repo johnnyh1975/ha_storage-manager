@@ -972,17 +972,21 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         if ask:
             self._days_asked_at = time.monotonic()
-        # a number of the user's own in the file waits for the repair; without
-        # one the recorder would come back with its default: written, with a copy.
+        # a number of the user's own in the file, or a purge switched off, waits for
+        # the repair; without them the recorder would come back with its default.
         # A number that is no higher protects nothing, so it waits too
-        needed = self.recorder_settings.desired_block().get("purge_keep_days") or 0
-        waits = ask or int(needed) <= HA_DEFAULT_KEEP_DAYS
-        if not waits:
-            waits = await self.hass.async_add_executor_job(
-                recorder_config.names_days, self.packages
-            )
+        needed = int(self.recorder_settings.desired_block().get("purge_keep_days") or 0)
+        waits = (
+            ask
+            or needed <= HA_DEFAULT_KEEP_DAYS
+            or self.locked_settings.get("auto_purge", True) is False
+            or await self.hass.async_add_executor_job(recorder_config.settles_days, self.packages)
+        )
         try:
-            written = await self.async_sync_package(automatic=waits, force=not waits)
+            if waits:
+                written = await self.async_sync_package(automatic=True)
+            else:
+                written = await self.recorder_settings.async_add_days(needed)
         except OSError:
             # a full disk: tried again with the next update or opening of the page
             _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
@@ -1247,16 +1251,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Status of tiers/exclusions/settings incl. pending restart."""
         return self.recorder_settings.status()
 
-    async def async_sync_package(self, *, automatic: bool = False, force: bool = False) -> bool:
+    async def async_sync_package(self, *, automatic: bool = False) -> bool:
         """Write the package file if it differs. False when packages are missing.
 
         The exclusions of "don't record" rules are brought up to date first.
         ``automatic``: nobody changed anything in the panel (a start, a rename,
         the nightly run); a file edited by hand then waits for its repair.
-        ``force``: also when only the file changed.
         """
         await self.group_rules.async_refresh_excluded()
-        return await self.recorder_settings.async_sync_package(automatic=automatic, force=force)
+        return await self.recorder_settings.async_sync_package(automatic=automatic)
 
     async def async_rewrite_package(self) -> bool:
         """Write the package file again although it was edited by hand (the repair asks first)."""

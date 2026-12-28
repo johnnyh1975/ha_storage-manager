@@ -28,7 +28,7 @@ Do **not** delete a `purge_keep_days` line for this: without any number Home Ass
 
 ## Message: "The recorder package file was edited"
 
-**Description**: `packages/storage_manager.yaml` is not as Storage Manager wrote it: it was edited by hand, or Home Assistant crashed right after a change. The recorder follows the file, not the panel. Nothing is written until you decide, with one exception: when your own `purge_keep_days` line is gone and the file has none either, a number above 10 set in the panel is written, so that Home Assistant does not fall back to 10 days.
+**Description**: `packages/storage_manager.yaml` is not as Storage Manager wrote it: it was edited by hand, or Home Assistant crashed right after a change. The recorder follows the file, not the panel. Nothing is written until you decide, with one exception: when your own `purge_keep_days` line is gone and the file has none either, a number above 10 set in the panel is added to the file within minutes, so that Home Assistant does not fall back to 10 days. Your own lines in it stay, and with `auto_purge: false` nothing is added.
 
 **Resolution**: Open the repair. It names the days of history kept now and after writing, and what comes in (+) and goes out (-). Then one of these:
 

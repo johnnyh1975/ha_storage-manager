@@ -188,6 +188,35 @@ class RecorderSettings:
         async with self._package_lock:
             return await self._async_sync_package(force, automatic)
 
+    async def async_add_days(self, days: int) -> bool:
+        """Put the number of days an entity needs into the file. False: nothing to write to.
+
+        Nobody was asked: in a file edited by hand only this line comes in, the
+        rest waits for the repair.
+        """
+        async with self._package_lock:
+            data, packages = self._c.store.data, self._c.packages
+            if self._c.store.closed or not packages.available:
+                return False
+            run = self._c.hass.async_add_executor_job
+            if await run(recorder_config.holds_only, packages, data.package_written) or not (
+                await run(recorder_config.add_days, packages, days)
+            ):
+                return await self._async_sync_package(force=True, automatic=False)
+            _LOGGER.warning(
+                "purge_keep_days: %s was added to %s, which was edited by hand: without it "
+                "the recorder would keep %s days",
+                days,
+                packages.file,
+                HA_DEFAULT_KEEP_DAYS,
+            )
+            await self._c.async_read_package()
+            data.package_written = {**data.package_written, "purge_keep_days": days}
+            self._write_waits = self.desired_block() != data.package_written
+            self._c.days_to_write = False
+            self._c.store.schedule_save()
+            return True
+
     async def _async_sync_package(self, force: bool, automatic: bool) -> bool:
         if self._c.store.closed:
             # unloaded (a reload, the removal): the next instance writes the file
