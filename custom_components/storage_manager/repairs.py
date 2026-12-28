@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.components.repairs import RepairsFlow
@@ -377,6 +378,22 @@ def _coordinator(hass: HomeAssistant) -> StorageCoordinator | None:
     return cast("StorageCoordinator", entries[0].runtime_data) if entries else None
 
 
+class AskFirstFlow(RepairsFlow):
+    """A repair that shows its question before it does anything.
+
+    Home Assistant opens a flow with the issue's id as the input of the first
+    step. Taken for the answer, opening the repair would already carry it out.
+    """
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+        """The question when opened, then the answer to it."""
+        return await self.async_ask(None if "issue_id" in (user_input or {}) else user_input)
+
+    @abstractmethod
+    async def async_ask(self, user_input: dict[str, Any] | None) -> RepairsFlowResult:
+        """None: show the form; otherwise it was confirmed."""
+
+
 class CleanupRepairFlow(RepairsFlow):
     """Offer the safe cleanup with a preview."""
 
@@ -441,10 +458,10 @@ class CleanupRepairFlow(RepairsFlow):
         )
 
 
-class RestartRepairFlow(RepairsFlow):
+class RestartRepairFlow(AskFirstFlow):
     """Restart Home Assistant to apply recorder exclusions."""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+    async def async_ask(self, user_input: dict[str, Any] | None) -> RepairsFlowResult:
         """Confirm restart."""
         if user_input is not None:
             try:
@@ -458,14 +475,14 @@ class RestartRepairFlow(RepairsFlow):
         return self.async_show_form(step_id="init", description_placeholders={"count": str(count)})
 
 
-class FileEditedRepairFlow(RepairsFlow):
+class FileEditedRepairFlow(AskFirstFlow):
     """Write the package file again after an edit by hand: shown first, never on its own."""
 
     def __init__(self) -> None:
         """Nothing shown yet."""
         self._shown: dict[str, str] | None = None
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+    async def async_ask(self, user_input: dict[str, Any] | None) -> RepairsFlowResult:
         """Show what changes; on confirm, write the file."""
         coordinator = _coordinator(self.hass)
         if coordinator is None:
@@ -504,10 +521,10 @@ class FileEditedRepairFlow(RepairsFlow):
         return self.async_create_entry(data={})
 
 
-class ThinningRepairFlow(RepairsFlow):
+class ThinningRepairFlow(AskFirstFlow):
     """Agree that the rotation thins out local backups every night (from 1.x)."""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+    async def async_ask(self, user_input: dict[str, Any] | None) -> RepairsFlowResult:
         """Say what goes every night; on confirm, switch it on."""
         coordinator = _coordinator(self.hass)
         if coordinator is None:
@@ -525,7 +542,7 @@ class ThinningRepairFlow(RepairsFlow):
         )
 
 
-class PackagesRepairFlow(RepairsFlow):
+class PackagesRepairFlow(AskFirstFlow):
     """Show the packages include for the user to add; never edit their YAML.
 
     configuration.yaml is the user's file: an append can break a layout with
@@ -533,7 +550,7 @@ class PackagesRepairFlow(RepairsFlow):
     they are there it writes Storage Manager's own package file.
     """
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+    async def async_ask(self, user_input: dict[str, Any] | None) -> RepairsFlowResult:
         """Show the lines; on confirm, check they are there."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -554,14 +571,14 @@ class PackagesRepairFlow(RepairsFlow):
         )
 
 
-class PostDisableRepairFlow(RepairsFlow):
+class PostDisableRepairFlow(AskFirstFlow):
     """A neighbour failed after disabling: enable the entities again."""
 
     def __init__(self, watch_id: str) -> None:
         """Remember which watch the hint belongs to."""
         self._watch_id = watch_id
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+    async def async_ask(self, user_input: dict[str, Any] | None) -> RepairsFlowResult:
         """Show what is disabled and what failed; on confirm enable it again."""
         coordinator = _coordinator(self.hass)
         if coordinator is None:
