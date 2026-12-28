@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0rc2 – 2026-12-28 (release candidate)
 
 ### Fixed
 - **After an update, a page that stayed open says so.** The browser kept the old panel, and Home Assistant's log showed `the name "sm-detail-sheet" has already been used with this registry`. The error is gone, and a notice with a button to reload the page appears instead ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)).
