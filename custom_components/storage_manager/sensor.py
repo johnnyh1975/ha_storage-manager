@@ -127,7 +127,8 @@ SENSORS: tuple[StorageSensorDescription, ...] = (
     ),
     StorageSensorDescription(
         key="freed_total",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        # an Undo takes the space again: not only increasing
+        state_class=SensorStateClass.TOTAL,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: d["freed_total"],
         **_bytes(),
