@@ -73,8 +73,9 @@ def _no_run_by_the_real_clock():
 
     def tracked(hass: HomeAssistant, action: Any, **when: Any) -> Any:
         async def asked_for(now: datetime) -> None:
-            # the test's own time is far from the real one (freezegun leaves this clock)
-            if abs(now.timestamp() - time.clock_gettime(time.CLOCK_REALTIME)) > 30:
+            # started by the real clock: due this moment or just before it. A test's
+            # own time lies ahead, if only by seconds (freezegun leaves this clock)
+            if not 0 <= time.clock_gettime(time.CLOCK_REALTIME) - now.timestamp() < 30:
                 await action(now)
 
         return async_track_time_change(hass, asked_for, **when)

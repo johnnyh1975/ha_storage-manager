@@ -32,6 +32,7 @@ from .const import (
     ISSUE_STATISTICS_WAIT,
     ISSUE_THINNING,
     ISSUE_USAGE_DROPPED,
+    PACKAGES_DOCS,
     PANEL_URL_PATH,
 )
 from .recorder_config import packages_snippet
@@ -157,7 +158,7 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
             is_fixable=True,
             severity=ir.IssueSeverity.WARNING,
             translation_key=ISSUE_PACKAGES,
-            translation_placeholders={"snippet": packages_snippet()},
+            translation_placeholders={"snippet": packages_snippet(), "docs": PACKAGES_DOCS},
         )
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_PACKAGES)
@@ -572,7 +573,7 @@ class PackagesRepairFlow(AskFirstFlow):
             errors["base"] = "not_found"
         return self.async_show_form(
             step_id="init",
-            description_placeholders={"snippet": packages_snippet()},
+            description_placeholders={"snippet": packages_snippet(), "docs": PACKAGES_DOCS},
             errors=errors,
         )
 

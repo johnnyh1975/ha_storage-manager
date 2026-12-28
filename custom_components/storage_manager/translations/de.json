@@ -195,7 +195,7 @@
         "step": {
           "init": {
             "title": "Packages einrichten",
-            "description": "Storage Manager schreibt Recorder-Ausschlüsse in eine eigene Package-Datei und ändert deine configuration.yaml nie. Füge diese Zeilen selbst ein (gibt es schon einen Abschnitt homeassistant:, dann nur die Zeile packages: darunter; steht diese Zeile ganz links, verschiebe sie dorthin und rücke sie um zwei Leerzeichen ein), bestätige hier und starte neu:\n\n```yaml\n{snippet}```"
+            "description": "Storage Manager schreibt Recorder-Ausschlüsse in eine eigene Package-Datei und ändert deine configuration.yaml nie. Füge diese Zeilen selbst ein:\n\n```yaml\n{snippet}```\n\n> [!WARNING]\n> Die Zeile packages: muss unter homeassistant: stehen, um zwei Leerzeichen eingerückt. Ganz links meldet Home Assistant einen Fehler und liest kein Package.\n\n- Gibt es schon einen Abschnitt homeassistant:, füge nur die Zeile packages: darunter ein.\n- Ist deine Konfiguration aufgeteilt und steht dort homeassistant: !include, füge die Zeile packages: in die eingebundene Datei ein, dort ohne Einrückung. Der Ordner wird dann neben dieser Datei gesucht.\n\nFühre in Home Assistant *Konfiguration prüfen* aus. Erscheint kein Fehler, bestätige hier und starte neu.\n\n[Ausführliche Anleitung]({docs})"
           }
         },
         "error": {

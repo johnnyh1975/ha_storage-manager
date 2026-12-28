@@ -195,7 +195,7 @@
         "step": {
           "init": {
             "title": "Skonfiguruj packages",
-            "description": "Storage Manager zapisuje wykluczenia recordera we własnym pliku package i nigdy nie zmienia Twojego configuration.yaml. Dodaj do niego te wiersze samodzielnie (jeśli ma już sekcję homeassistant:, dodaj pod nią tylko wiersz packages:; jeśli ten wiersz stoi przy lewej krawędzi, przenieś go tam i wetnij o dwie spacje), a następnie potwierdź tutaj i uruchom ponownie:\n\n```yaml\n{snippet}```"
+            "description": "Storage Manager zapisuje wykluczenia recordera we własnym pliku package i nigdy nie zmienia Twojego configuration.yaml. Dodaj do niego te wiersze samodzielnie:\n\n```yaml\n{snippet}```\n\n> [!WARNING]\n> Wiersz packages: musi stać pod homeassistant:, wcięty o dwie spacje. Przy lewej krawędzi Home Assistant zgłasza błąd i nie czyta żadnego package.\n\n- Jeśli sekcja homeassistant: już istnieje, dodaj pod nią tylko wiersz packages:.\n- Jeśli Twoja konfiguracja jest podzielona i zawiera homeassistant: !include, dodaj wiersz packages: do dołączonego pliku, tam bez wcięcia. Folder jest wtedy szukany obok tego pliku.\n\nUruchom *Sprawdź konfigurację* w Home Assistant. Jeśli nie pojawi się błąd, potwierdź tutaj i uruchom ponownie.\n\n[Pełna instrukcja]({docs})"
           }
         },
         "error": {
