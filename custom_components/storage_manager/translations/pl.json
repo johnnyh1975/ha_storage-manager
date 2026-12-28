@@ -171,7 +171,7 @@
         "abort": {
           "not_loaded": "Storage Manager nie jest załadowany.",
           "failed": "Nie udało się: {error}",
-          "no_packages": "W configuration.yaml nie ma wiersza packages:.",
+          "no_packages": "W configuration.yaml nie ma wiersza packages: z wcięciem pod homeassistant:.",
           "as_written": "Plik jest znowu taki, jak zapisał go Storage Manager. Nie trzeba nic więcej robić."
         },
         "error": {
@@ -185,11 +185,11 @@
         "step": {
           "init": {
             "title": "Skonfiguruj packages",
-            "description": "Storage Manager zapisuje wykluczenia recordera we własnym pliku package i nigdy nie zmienia Twojego configuration.yaml. Dodaj do niego te wiersze samodzielnie (jeśli ma już sekcję homeassistant:, dodaj pod nią tylko wiersz packages:), a następnie potwierdź tutaj i uruchom ponownie:\n\n```yaml\n{snippet}```"
+            "description": "Storage Manager zapisuje wykluczenia recordera we własnym pliku package i nigdy nie zmienia Twojego configuration.yaml. Dodaj do niego te wiersze samodzielnie (jeśli ma już sekcję homeassistant:, dodaj pod nią tylko wiersz packages:; jeśli ten wiersz stoi przy lewej krawędzi, przenieś go tam i wetnij o dwie spacje), a następnie potwierdź tutaj i uruchom ponownie:\n\n```yaml\n{snippet}```"
           }
         },
         "error": {
-          "not_found": "Wiersza packages nie ma jeszcze w configuration.yaml."
+          "not_found": "W configuration.yaml nie ma wiersza packages: z wcięciem pod homeassistant:."
         },
         "abort": {
           "failed": "Nie udało się: {error}"

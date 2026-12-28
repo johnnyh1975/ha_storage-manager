@@ -9,6 +9,7 @@ from unittest.mock import patch
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util.yaml import load_yaml_dict
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 import yaml
@@ -271,6 +272,78 @@ def test_packages_detection_and_render(tmp_path: Path) -> None:
     ]
     recorder_config.write_package(info, {})
     assert not info.file.exists()
+
+
+@pytest.mark.parametrize(
+    ("content", "found"),
+    [
+        ("homeassistant:\n  packages: !include_dir_named packages\n", True),
+        (
+            "\ufeffhomeassistant: # core\n\n# note\n    packages: !include_dir_named packages\n",
+            True,
+        ),
+        ('"homeassistant":\n  name: Home\n  packages: !include_dir_named packages\n', True),
+        # Home Assistant: Integration 'packages' not found (#84)
+        ("packages: !include_dir_named packages\n", False),
+        ("homeassistant:\n  name: Home\npackages: !include_dir_named packages\n", False),
+        ("homeassistant:\nother:\n  packages: !include_dir_named packages\n", False),
+        ("homeassistant:\n#  packages: !include_dir_named packages\n", False),
+        # rarer ways to write it, all read by Home Assistant
+        ("homeassistant:\n  packages:\n    !include_dir_named packages\n", True),
+        ("homeassistant:\n  packages: !include_dir_named\n    packages\n", True),
+        ('homeassistant:\n  "packages": !include_dir_named packages\n', True),
+        (" homeassistant:\n   packages: !include_dir_named packages\n other: 1\n", True),
+        ("homeassistant: {name: Home,\npackages: !include_dir_named packages}\n", True),
+        ("? homeassistant\n: packages: !include_dir_named packages\n", True),
+        (
+            "x: &core\n  packages: !include_dir_named packages\nhomeassistant:\n  <<: *core\n",
+            True,
+        ),
+        (
+            "x: &x\n  packages: !include_dir_named packages\nhomeassistant:\n  <<: [*x]\n  packages: {}\n",
+            False,
+        ),
+        # a tab elsewhere, which only libyaml reads past
+        (
+            "logger:\n  default: info\t# x\nhomeassistant:\n"
+            "  packages: !include_dir_named packages\n",
+            True,
+        ),
+        ("a: [1,\t2]\nhomeassistant:\n  packages: !include_dir_named packages\n", True),
+        # looks right, but is not read
+        ("homeassistant:\n  customize:\n    packages: !include_dir_named packages\n", False),
+        ("homeassistant:\nmy-key:\n  packages: !include_dir_named packages\n", False),
+        ("homeassistant:\n  packages: !include_dir_named packages\nhomeassistant:\n", False),
+        ("homeassistant:\n  name: |\n    packages: !include_dir_named packages\n", False),
+        ("- homeassistant\n", False),
+        ("", False),
+    ],
+)
+def test_the_packages_line_counts_only_where_it_is_read(
+    tmp_path: Path, content: str, found: bool
+) -> None:
+    """Under ``homeassistant:``, as Home Assistant reads it."""
+    (tmp_path / "configuration.yaml").write_text(content, encoding="utf-8")
+    info = recorder_config.detect_packages(str(tmp_path))
+    assert info.available is found
+    (tmp_path / "packages").mkdir()
+    (tmp_path / "packages" / "storage_manager.yaml").write_text("recorder: {}\n")
+    config = load_yaml_dict(str(tmp_path / "configuration.yaml")) if content[:1] != "-" else {}
+    read = (config.get("homeassistant") or {}).get("packages")
+    assert (read == {"storage_manager": {"recorder": {}}}) is found
+
+
+def test_the_packages_folder_keeps_its_name(tmp_path: Path) -> None:
+    """A folder with a space, and the last answer while the file is being edited."""
+    config = tmp_path / "configuration.yaml"
+    config.write_text('homeassistant:\n  packages: !include_dir_named "my packages" # mine\n')
+    info = recorder_config.detect_packages(str(tmp_path))
+    assert info.directory == (tmp_path / "my packages").resolve()
+    config.write_text("homeassistant:\n  packages: [unclosed\n")
+    assert recorder_config.detect_packages(str(tmp_path), info) == info
+    assert recorder_config.detect_packages(str(tmp_path)).available is False
+    config.write_text("homeassistant:\n  name: Home\n")
+    assert recorder_config.detect_packages(str(tmp_path), info).available is False
 
 
 def test_packages_outside_config_rejected(tmp_path: Path) -> None:

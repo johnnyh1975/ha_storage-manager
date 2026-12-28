@@ -171,7 +171,7 @@
         "abort": {
           "not_loaded": "Storage Manager is niet geladen.",
           "failed": "Dat is niet gelukt: {error}",
-          "no_packages": "De regel packages: staat niet in configuration.yaml.",
+          "no_packages": "In configuration.yaml staat geen regel packages: ingesprongen onder homeassistant:.",
           "as_written": "Het bestand is weer zoals Storage Manager het schreef. Er is niets meer te doen."
         },
         "error": {
@@ -185,11 +185,11 @@
         "step": {
           "init": {
             "title": "Packages instellen",
-            "description": "Storage Manager schrijft recorder-uitsluitingen in zijn eigen package-bestand en wijzigt nooit je configuration.yaml. Voeg deze regels er zelf aan toe (als er al een homeassistant:-sectie is, voeg dan alleen de regel packages: daaronder toe), bevestig hier en herstart:\n\n```yaml\n{snippet}```"
+            "description": "Storage Manager schrijft recorder-uitsluitingen in zijn eigen package-bestand en wijzigt nooit je configuration.yaml. Voeg deze regels er zelf aan toe (als er al een homeassistant:-sectie is, voeg dan alleen de regel packages: daaronder toe; staat die regel helemaal links, verplaats hem dan daarheen en spring twee spaties in), bevestig hier en herstart:\n\n```yaml\n{snippet}```"
           }
         },
         "error": {
-          "not_found": "De regel packages staat nog niet in configuration.yaml."
+          "not_found": "In configuration.yaml staat geen regel packages: ingesprongen onder homeassistant:."
         },
         "abort": {
           "failed": "Dat is niet gelukt: {error}"

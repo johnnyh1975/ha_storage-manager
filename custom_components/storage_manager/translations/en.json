@@ -171,7 +171,7 @@
         "abort": {
           "not_loaded": "Storage Manager is not loaded.",
           "failed": "That did not work: {error}",
-          "no_packages": "The packages line is not in configuration.yaml.",
+          "no_packages": "There is no packages: line indented under homeassistant: in configuration.yaml.",
           "as_written": "The file is as Storage Manager wrote it again. There is nothing left to do."
         },
         "error": {
@@ -185,11 +185,11 @@
         "step": {
           "init": {
             "title": "Set up packages",
-            "description": "Storage Manager writes recorder exclusions into its own package file and never changes your configuration.yaml. Add these lines to it yourself (if it already has a homeassistant: section, add only the packages: line under it), then confirm here and restart:\n\n```yaml\n{snippet}```"
+            "description": "Storage Manager writes recorder exclusions into its own package file and never changes your configuration.yaml. Add these lines to it yourself (if it already has a homeassistant: section, add only the packages: line under it; if that line stands at the left edge, move it there and indent it by two spaces), then confirm here and restart:\n\n```yaml\n{snippet}```"
           }
         },
         "error": {
-          "not_found": "The packages line is not in configuration.yaml yet."
+          "not_found": "There is no packages: line indented under homeassistant: in configuration.yaml."
         },
         "abort": {
           "failed": "That did not work: {error}"

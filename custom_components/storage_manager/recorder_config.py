@@ -11,7 +11,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import logging
 from pathlib import Path
-import re
 import secrets
 import shutil
 from typing import Any
@@ -26,10 +25,10 @@ from .const import PACKAGE_FILE, PACKAGE_NAME
 
 _LOGGER = logging.getLogger(__name__)
 
-PACKAGES_RE = re.compile(
-    r"^\s*packages\s*:\s*!(include_dir_named|include_dir_merge_named)\s+['\"]?([^'\"\s#]+)",
-    re.MULTILINE,
-)
+PACKAGE_TAGS = ("!include_dir_named", "!include_dir_merge_named")
+MERGE_TAG = "tag:yaml.org,2002:merge"
+# the order Home Assistant reads in: libyaml takes some files the Python loader refuses
+LOADERS = (getattr(yaml, "CSafeLoader", yaml.SafeLoader), yaml.SafeLoader)
 HEADER = (
     "# Managed by Storage Manager - do not edit, changes are overwritten.\n"
     "# Recorder exclusions, settings and lean template copies chosen in the Storage Manager panel.\n"
@@ -57,23 +56,57 @@ class PackagesInfo:
         }
 
 
-def detect_packages(config_dir: str) -> PackagesInfo:
-    """Find a directory based packages include in configuration.yaml (blocking)."""
+def _compose(text: str) -> yaml.Node | None:
+    """The nodes only: tags such as !secret are not followed."""
+    fast, slow = LOADERS
+    try:
+        return yaml.compose(text, Loader=fast)
+    except yaml.YAMLError:
+        return yaml.compose(text, Loader=slow)
+
+
+def _entry(node: yaml.Node | None, key: str) -> yaml.Node | None:
+    """The value of ``key`` as Home Assistant reads it: the last one, before what ``<<`` brings."""
+    if not isinstance(node, yaml.MappingNode):
+        return None
+    own = merged = None
+    for name, value in node.value:
+        if name.tag == MERGE_TAG:
+            sources = value.value if isinstance(value, yaml.SequenceNode) else [value]
+            found = (_entry(source, key) for source in sources)
+            merged = next((entry for entry in found if entry is not None), merged)
+        elif isinstance(name, yaml.ScalarNode) and name.value == key:
+            own = value
+    return own if own is not None else merged
+
+
+def detect_packages(config_dir: str, known: PackagesInfo | None = None) -> PackagesInfo:
+    """Find a directory based packages include in configuration.yaml (blocking).
+
+    Only under ``homeassistant:``: at the left edge Home Assistant takes it for
+    an integration and reads no package. ``known`` holds while the file is not
+    valid YAML, being edited for example.
+    """
+    missing = PackagesInfo(mode=None, directory=None, file=None)
     config_file = Path(config_dir) / "configuration.yaml"
     try:
-        content = config_file.read_text(encoding="utf-8")
+        root = _compose(config_file.read_text(encoding="utf-8-sig"))
+        line = _entry(_entry(root, "homeassistant"), "packages")
     except OSError:
-        return PackagesInfo(mode=None, directory=None, file=None)
-    match = PACKAGES_RE.search(content)
-    if not match:
-        return PackagesInfo(mode=None, directory=None, file=None)
-    mode, rel_dir = match.group(1), match.group(2)
-    directory = (Path(config_dir) / rel_dir).resolve()
+        return missing
+    except (UnicodeDecodeError, yaml.YAMLError, RecursionError):
+        _LOGGER.debug("configuration.yaml not readable now", exc_info=True)
+        return known or missing
+    if not isinstance(line, yaml.ScalarNode) or line.tag not in PACKAGE_TAGS or not line.value:
+        return missing
+    directory = (Path(config_dir) / line.value).resolve()
     try:
         directory.relative_to(Path(config_dir).resolve())
     except ValueError:
-        return PackagesInfo(mode=None, directory=None, file=None)
-    return PackagesInfo(mode=mode, directory=directory, file=directory / PACKAGE_FILE)
+        return missing
+    return PackagesInfo(
+        mode=line.tag.removeprefix("!"), directory=directory, file=directory / PACKAGE_FILE
+    )
 
 
 def packages_snippet() -> str:

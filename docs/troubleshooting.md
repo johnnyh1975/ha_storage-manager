@@ -8,7 +8,7 @@ Find your symptom or message below.
 
 ## "Don't record" has no effect
 
-**Resolution**: Check for the restart repair issue, and that `packages/storage_manager.yaml` exists in a folder included as packages. With an `include:` list in your recorder, an exclude only matters for entities the include matches.
+**Resolution**: Check for the restart repair issue, and that `packages/storage_manager.yaml` exists in a folder included as packages (the `packages:` line stands indented under `homeassistant:`, see [configuration](configuration.md)). With an `include:` list in your recorder, an exclude only matters for entities the include matches.
 
 ## The analysis takes long
 
@@ -44,7 +44,7 @@ The old file stays beside the new one as `storage_manager.yaml.bak` (`.bak1` and
 
 **Resolution**: Update to 2.1.0. In 2.0.1:
 
-1. Check that the packages line is in your `configuration.yaml` (see [configuration](configuration.md)).
+1. Check that the packages line is in your `configuration.yaml`, indented under `homeassistant:` (see [configuration](configuration.md)).
 2. If you wrote a number of days into the file, set the same number in the panel. Otherwise older history is deleted in the night after the restart.
 3. Change a recorder setting or an exclusion in the panel, which writes the whole file, and restart once.
 

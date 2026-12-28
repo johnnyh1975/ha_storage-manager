@@ -171,7 +171,7 @@
         "abort": {
           "not_loaded": "Storage Manager ist nicht geladen.",
           "failed": "Das hat nicht geklappt: {error}",
-          "no_packages": "Die Zeile packages: steht nicht in der configuration.yaml.",
+          "no_packages": "In der configuration.yaml steht keine Zeile packages: eingerückt unter homeassistant:.",
           "as_written": "Die Datei ist wieder so, wie Storage Manager sie geschrieben hat. Es ist nichts mehr zu tun."
         },
         "error": {
@@ -185,11 +185,11 @@
         "step": {
           "init": {
             "title": "Packages einrichten",
-            "description": "Storage Manager schreibt Recorder-Ausschlüsse in eine eigene Package-Datei und ändert deine configuration.yaml nie. Füge diese Zeilen selbst ein (gibt es schon einen Abschnitt homeassistant:, dann nur die Zeile packages: darunter), bestätige hier und starte neu:\n\n```yaml\n{snippet}```"
+            "description": "Storage Manager schreibt Recorder-Ausschlüsse in eine eigene Package-Datei und ändert deine configuration.yaml nie. Füge diese Zeilen selbst ein (gibt es schon einen Abschnitt homeassistant:, dann nur die Zeile packages: darunter; steht diese Zeile ganz links, verschiebe sie dorthin und rücke sie um zwei Leerzeichen ein), bestätige hier und starte neu:\n\n```yaml\n{snippet}```"
           }
         },
         "error": {
-          "not_found": "Die Zeile packages: steht noch nicht in der configuration.yaml."
+          "not_found": "In der configuration.yaml steht keine Zeile packages: eingerückt unter homeassistant:."
         },
         "abort": {
           "failed": "Das hat nicht geklappt: {error}"
