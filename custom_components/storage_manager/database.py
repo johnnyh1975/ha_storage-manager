@@ -438,7 +438,15 @@ def _chunks(
             raise AnalysisCancelled("Analysis stopped")
         began = time.monotonic()
         with session_scope(hass=hass, read_only=True) as session:
-            run(session, current, current + step)
+            try:
+                run(session, current, current + step)
+            except Exception:
+                # Home Assistant stops and closed the database under this chunk:
+                # no fault, and the session would log it as one
+                if not control.stop.is_set():
+                    raise
+        if control.stop.is_set():
+            raise AnalysisCancelled("Analysis stopped")
         took = max(time.monotonic() - began, 0.001)
         current += step
         done = min((current - low) / (high - low + 1), 1.0)

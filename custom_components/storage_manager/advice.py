@@ -170,6 +170,8 @@ class Advice:
                     "statistics_cards": len(entity_usage.statistics_cards),
                     "dynamic": len(entity_usage.dynamic),
                     "outside": len(entity_usage.outside),
+                    # a helper or a program outside Home Assistant reads the history itself
+                    "history": bool(entity_usage.history_readers) or entity_usage.outside_reads,
                 }
                 if entity_usage
                 else None

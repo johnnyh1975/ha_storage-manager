@@ -70,6 +70,7 @@ export const DatabaseSection = (Base) =>
       if (used.automations || used.scripts)
         chips.push(html`<span class="tag" title=${t("note_automation_hint")}>${t("note_automation", { n: used.automations + used.scripts })}</span>`);
       if (used.min_days) chips.push(html`<span class="tag">${t("note_dashboard", { days: used.min_days })}</span>`);
+      if (used.history && !advice.protected) chips.push(html`<span class="tag" title=${t("why_history")}>${t("note_history")}</span>`);
       if (used.energy) chips.push(html`<span class="tag">${t("note_energy")}</span>`);
       if (advice.facts?.state_class) chips.push(html`<span class="tag" title=${t("note_statistics_hint")}>${t("note_statistics")}</span>`);
       if (advice.facts?.entity_category === "diagnostic") chips.push(html`<span class="tag">${t("note_diagnostic")}</span>`);
@@ -107,10 +108,13 @@ export const DatabaseSection = (Base) =>
     }
 
     async _openDetail(entityId, { at } = {}) {
-      this._detail = { entity_id: entityId, loading: true };
+      const loading = { entity_id: entityId, loading: true };
+      this._detail = loading;
       if (this._statsRet === undefined) this._loadStatsRetention(); // "keep forever" in the sheet
       try {
-        this._detail = await this._ws("entity_detail", { entity_id: entityId });
+        const detail = await this._ws("entity_detail", { entity_id: entityId });
+        if (this._detail !== loading) return; // closed meanwhile, or another one opened
+        this._detail = detail;
         if (at) {
           await this.updateComplete;
           const sheet = this.renderRoot.querySelector("sm-detail-sheet");
@@ -118,6 +122,7 @@ export const DatabaseSection = (Base) =>
           sheet?.renderRoot.querySelector(`#detail-${at}`)?.scrollIntoView({ block: "start" });
         }
       } catch (err) {
+        if (this._detail !== loading) return;
         this._detail = undefined;
         this._showToast(this._errorText(err));
       }
@@ -708,14 +713,14 @@ export const DatabaseSection = (Base) =>
               ${this._renderUnseen("margin-bottom: 16px")}
               <p class="muted small" style="margin-top:-4px">${t("inbox_hint")}
                 <button class="linklike" @click=${() => this._openKinds()}>${t("kinds_link")}</button></p>
+              ${pending.length
+                ? html`<div class="row" style="margin-bottom:12px"><span class="spacer"></span>
+                    <button class="btn primary" @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button></div>`
+                : nothing}
               ${items.map((a) => this._renderInboxItem(a))}
               <div class="row" style="margin-top:12px">
                 ${ent.dismissed_count
                   ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
-                  : nothing}
-                <span class="spacer"></span>
-                ${pending.length
-                  ? html`<button class="btn primary" @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>`
                   : nothing}
               </div>`}
         ${!items.length && ent.dismissed_count
@@ -1555,7 +1560,7 @@ export const DatabaseSection = (Base) =>
         ${this._selected.size
           ? html`<div class="banner info" style="margin-bottom:8px">
               <div class="txt">${t("selected", { n: this._selected.size })}</div>
-              ${this._tierSelect(null, (v) => this._setValue(ent.rows.filter((r) => this._selected.has(r.entity_id)), v), t("set_for_selection"))}
+              ${this._tierSelect(null, (v) => this._setSelected(ent, v), t("set_for_selection"))}
               <button class="btn" @click=${() => (this._selected = new Set())}>${t("clear_selection")}</button>
             </div>`
           : nothing}
@@ -1653,6 +1658,15 @@ export const DatabaseSection = (Base) =>
       </select>`;
     }
 
+    /** One tier for everything ticked; what something reads for longer stays, as in its own list. */
+    _setSelected(ent, tier) {
+      const picked = ent.rows.filter((r) => this._selected.has(r.entity_id));
+      const free = picked.filter((r) => !this._tierLocked(r, tier));
+      this._setValue(free, tier);
+      const n = picked.length - free.length;
+      if (n) this._showToast(this.t("bulk_locked", { n }));
+    }
+
     /** Whether longer is possible and in force, and what is left to do by hand (keep_longer.py). */
     _keepLonger() {
       return this._entities?.keep_longer || this._overview?.data?.recorder?.keep_longer || {};
@@ -1688,11 +1702,16 @@ export const DatabaseSection = (Base) =>
     }
 
     /**
-     * Usage protection: a tier shorter than what a dashboard or automation reads is offered locked,
-     * unless the entity already keeps less, so raising it towards the need stays possible.
+     * Usage protection: a tier shorter than what a dashboard shows is offered locked, and one shorter
+     * than the standard when a helper or a program outside Home Assistant reads the history itself,
+     * unless the entity already keeps less, so raising it towards the need stays possible. What is
+     * saved now can always be chosen again.
      */
     _tierLocked(row, tier) {
-      const min = row?.advice?.used?.min_days || 0;
+      const used = row?.advice?.used;
+      if (!used || tier === this._original(row)) return false;
+      const standard = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
+      const min = Math.max(used.min_days || 0, used.history ? standard : 0);
       if (!min || !(tier in TIER_DAYS) || TIER_DAYS[tier] >= min) return false;
       const now = this._effective(row);
       return !(now in TIER_DAYS) || TIER_DAYS[tier] < TIER_DAYS[now];

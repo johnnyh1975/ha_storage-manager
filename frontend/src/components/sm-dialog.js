@@ -31,7 +31,7 @@ export class SmDialog extends LightElement {
         <h2 id="dialog-title">${d.title}</h2>
         ${typeof d.body === "function" ? d.body() : d.body}
         ${d.typed
-          ? html`<label class="typed">${t("typed_confirm", { n: d.typed })}
+          ? html`<label class="typed">${t(d.typedText || "typed_confirm", { n: d.typed })}
               <input type="text" inputmode="numeric" .value=${this._typed || ""}
                 @input=${(e) => (this._typed = e.target.value.trim())} /></label>`
           : nothing}

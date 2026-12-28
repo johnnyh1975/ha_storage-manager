@@ -346,14 +346,21 @@ def _aged(session: Session, metadata_id: int, split: float) -> bool:
     )
 
 
-def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
-    """Put the old hours back under the old name; take the raise off the new sums."""
+def not_revertible(session: Session, moved: dict[str, Any]) -> str | None:
+    """Why a move cannot be taken back; None when it can."""
     new_meta = _meta(session, moved["target"])
     if new_meta is None or int(new_meta["id"]) != int(moved["target_metadata_id"]):
         # deleted or created anew since: not the statistic the move wrote to
-        raise HomeAssistantError("move_undo_changed")
-    if _meta(session, moved["statistic_id"]) is not None:
-        raise HomeAssistantError("move_undo_taken")
+        return "move_undo_changed"
+    return "move_undo_taken" if _meta(session, moved["statistic_id"]) is not None else None
+
+
+def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
+    """Put the old hours back under the old name; take the raise off the new sums."""
+    if reason := not_revertible(session, moved):
+        raise HomeAssistantError(reason)
+    new_meta = _meta(session, moved["target"])
+    assert new_meta is not None  # noqa: S101 - checked just now
     target_id = int(new_meta["id"])
     if (row := moved.get("continuity")) is not None:
         session.execute(

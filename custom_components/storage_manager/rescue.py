@@ -66,8 +66,12 @@ WORK_DIR = ".storage/storage_manager/rescue"
 HOUR = 3600
 # a row with its two indexes, generously
 ROW_BYTES = 200
+# a total this many times the largest use of an hour is not the use of one hour
+UNEXPLAINED = 20
 # what was read is thrown away when nobody goes on with it
 KEEP_SCAN = 3600
+# hours of now that show how much a meter uses
+FIRST_HOURS = 48
 CHUNK = 5000
 DAY = 86400
 
@@ -144,20 +148,29 @@ def _now(session: Session) -> dict[str, dict[str, Any]]:
 
 
 def _first_sum(session: Session, metadata_id: int) -> dict[str, Any] | None:
-    """The first hour of a meter that has a sum."""
-    row = (
+    """The first hour of a meter that has a sum, and the largest use of those after it."""
+    rows = (
         session.execute(
             text(
                 "SELECT start_ts, state, sum, last_reset_ts FROM statistics "
                 "WHERE metadata_id = :m AND sum IS NOT NULL AND start_ts > :carry "
-                "ORDER BY start_ts LIMIT 1"
+                "ORDER BY start_ts LIMIT :hours"
             ),
-            {"m": metadata_id, "carry": CARRY_TS},
+            {"m": metadata_id, "carry": CARRY_TS, "hours": FIRST_HOURS},
         )
         .mappings()
-        .first()
+        .all()
     )
-    return dict(row) if row is not None else None
+    if not rows:
+        return None
+    return {**rows[0], "most": _most([(float(r["start_ts"]), float(r["sum"])) for r in rows])}
+
+
+def _most(sums: list[tuple[float, float]]) -> float:
+    """The largest use of an hour in ``(start, sum)``."""
+    return max(
+        (abs(b[1] - a[1]) / max((b[0] - a[0]) / HOUR, 1) for a, b in pairwise(sums)), default=0.0
+    )
 
 
 def join(
@@ -170,20 +183,17 @@ def join(
     now. ``falls``: the meter may count backwards (state class ``total``).
     ``carried``: the total before the first hour of now, of hours deleted by age.
     """
-    most = max(
-        (
-            abs(b["sum"] - a["sum"]) / max((b["start"] - a["start"]) / HOUR, 1)
-            for a, b in pairwise(rows)
-        ),
-        default=0.0,
-    )
+    most = _most([(r["start"], r["sum"]) for r in rows])
     base = rows[0]["sum"] if abs(rows[0]["sum"]) > most else 0.0
     last = rows[-1]
-    possible = most * (first["start_ts"] - last["start"]) / HOUR
+    hours = (first["start_ts"] - last["start"]) / HOUR
+    possible = most * hours
     use = float(first["sum"]) - carried
-    if not carried and abs(use) > possible:
+    if not carried and abs(use) > max(most, first.get("most", 0.0)) * max(hours, UNEXPLAINED):
         # hours before it were deleted elsewhere: the whole total is not the
-        # use of one hour, and would stand in the graphs as a jump
+        # use of one hour, and would stand in the graphs as a jump. A first
+        # hour that only used more than any in a short copy keeps its use. A
+        # meter with no use in the copy nor now has nothing to compare with
         use = 0.0
     if (
         last["state"] is not None
@@ -525,6 +535,8 @@ class Rescue:
             **done,
             "written": written,
             "open": None,
+            # whose sums it raises: these can only be undone newest first
+            "shifted": [i["statistic_id"] for i in scan["items"] if i["shift"]],
             "copy": scan["copy"]["name"],
             "undo": {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]},
         }
@@ -639,20 +651,22 @@ class Rescue:
             ):
                 continue  # this run did not get to it, or left it as it was
             name = undo.follow(self._c.store.data.renamed, str(item["statistic_id"]), since)
-            out: list[int] = []
+            out: list[int | None] = []
 
             def job(
                 instance: Any,
                 item: dict[str, Any] = item,
                 name: str = name,
                 ids: list[int] | None = ids,
-                out: list[int] = out,
+                out: list[int | None] = out,
             ) -> None:
                 out.append(database.run_write(instance, lambda s: _take_back(s, item, name, ids)))
 
             if not await async_run_on_recorder(self._c.hass, job):  # pragma: no cover
                 raise HomeAssistantError("undo_unavailable")
-            if out[-1]:
+            if out[-1] is None:
+                pass  # the whole statistic was deleted, and the raised sums with it
+            elif out[-1]:
                 result["removed"] += out[-1]
             elif ids is not None:
                 result["changed"] += 1
@@ -700,8 +714,22 @@ def _carry_as_before(session: Session, item: dict[str, Any]) -> None:
         database.carry_total(session, item["metadata_id"], *item["carry"])
 
 
-def _take_back(session: Session, item: dict[str, Any], name: str, ids: list[int] | None) -> int:
+def _hours(session: Session, where: str, span: dict[str, Any]) -> tuple[Any, ...]:
+    """How many hours there are, the first and the last."""
+    return tuple(
+        session.execute(
+            text(f"SELECT COUNT(*), MIN(start_ts), MAX(start_ts) FROM statistics {where}"),  # noqa: S608 - fixed text
+            span,
+        ).one()
+    )
+
+
+def _take_back(
+    session: Session, item: dict[str, Any], name: str, ids: list[int] | None
+) -> int | None:
     """Rows deleted; 0 when they are gone or the statistic is no longer the one that got them.
+
+    None: the statistic was deleted.
 
     Without ``ids`` Home Assistant stopped while this statistic was written:
     its rows are there only when exactly the announced hours are.
@@ -710,20 +738,23 @@ def _take_back(session: Session, item: dict[str, Any], name: str, ids: list[int]
         text("SELECT statistic_id, unit_of_measurement FROM statistics_meta WHERE id = :m"),
         {"m": item["metadata_id"]},
     ).first()
-    if here is None or tuple(here) != (name, item["unit"]):
+    if here is None:
+        return None
+    if tuple(here) != (name, item["unit"]):
         return 0
     span = {"m": item["metadata_id"], "first": item["first"], "before": item["before"]}
     where = "WHERE metadata_id = :m AND start_ts >= :first AND start_ts < :before"
-    if ids is None:
-        found = session.execute(
-            text(f"SELECT COUNT(*), MIN(start_ts), MAX(start_ts) FROM statistics {where}"),  # noqa: S608 - fixed text
-            span,
-        ).one()
-        if tuple(found) != (item["rows"], item["first"], item["last"]):
+    found = _hours(session, where, span)
+    if found != (item["rows"], item["first"], item["last"]):
+        if ids is None:
             return 0
-    else:
         where += " AND id >= :low AND id <= :high"
         span |= {"low": ids[0], "high": ids[1]}
+        known = _hours(session, where, span)[0]
+        if known < item["rows"] and known < found[0]:
+            # some were deleted and came back with another id: which of the
+            # hours left are the rescue's can no longer be told
+            return 0
     gone = session.execute(text(f"DELETE FROM statistics {where}"), span)  # noqa: S608 - fixed text
     removed = int(getattr(gone, "rowcount", 0) or 0)
     if removed and item["shift"]:

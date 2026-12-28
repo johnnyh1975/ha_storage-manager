@@ -13,7 +13,7 @@ from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
-from custom_components.storage_manager import repairs
+from custom_components.storage_manager import errors, repairs
 from custom_components.storage_manager.const import DOMAIN, PACKAGE_FILE
 
 from .conftest import setup_entry
@@ -258,10 +258,10 @@ async def test_restart_fix_flow_confirms(hass: HomeAssistant) -> None:
 
 def test_human_sizes() -> None:
     """Byte formatting for fix flow placeholders."""
-    assert repairs._human(0) == "0 B"
-    assert repairs._human(1536) == "1.5 KB"
-    assert repairs._human(5 * GB) == "5.0 GB"
-    assert repairs._human(None) == "0 B"
+    assert errors.human_size(0) == "0 B"
+    assert errors.human_size(1536) == "1.5 KB"
+    assert errors.human_size(5 * GB) == "5.0 GB"
+    assert errors.human_size(None) == "0 B"
 
 
 async def test_packages_fix_flow_never_writes_configuration(hass: HomeAssistant) -> None:

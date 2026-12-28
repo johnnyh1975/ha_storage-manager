@@ -12,6 +12,7 @@ from . import StorageConfigEntry
 # names people give their backups, file paths and own folders can be private:
 # a diagnostics file is meant to be posted in an issue
 TO_REDACT = {
+    "notify_services",  # the names of phones and their people
     "extra_folders",
     "name",
     "path",
@@ -27,7 +28,11 @@ def _numbers(data: dict[str, Any] | None) -> dict[str, Any]:
     """The coordinator's data; how many small backups, not where."""
     backups = (data or {}).get("backups") or {}
     small = sorted((backups.get("small") or {}).values())
-    return {**(data or {}), "backups": {**backups, "small": small}}
+    base = dict((data or {}).get("database") or {})
+    if (base.get("schema") or {}).get("error"):
+        # what the driver said may name the server, its address and the user
+        base["schema"] = {**base["schema"], "error": True}
+    return {**(data or {}), "backups": {**backups, "small": small}, "database": base}
 
 
 def _entry(item: dict[str, Any]) -> dict[str, Any]:

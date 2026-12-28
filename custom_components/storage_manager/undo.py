@@ -26,6 +26,7 @@ import gzip
 import json
 import logging
 from pathlib import Path
+import re
 import secrets
 from stat import S_ISREG
 import time
@@ -192,6 +193,9 @@ def undo_dir(config_dir: str) -> Path:
     return Path(config_dir) / UNDO_DIR
 
 
+UNDO_ID = re.compile(r"[0-9]+-[0-9a-f]+")
+
+
 def path_for(config_dir: str, undo_id: str) -> Path:
     """The file of an undo id; refuses ids that would leave the folder."""
     if not undo_id or any(c not in "0123456789abcdef-" for c in undo_id):
@@ -298,7 +302,9 @@ def existing(config_dir: str) -> set[str]:
     folder = undo_dir(config_dir)
     if not folder.is_dir():
         return set()
-    return {p.name[: -len(SUFFIX)] for p in folder.glob(f"*{SUFFIX}")}
+    found = {p.name[: -len(SUFFIX)] for p in folder.glob(f"*{SUFFIX}")}
+    # not a copy somebody put there
+    return {i for i in found if UNDO_ID.fullmatch(i)}
 
 
 # ----------------------------------------------------------------------
@@ -484,7 +490,8 @@ def export(session: Session, path: Path, spec: Spec) -> dict[str, Any]:
                 put(out, {"t": "smeta", "id": meta_id, "r": _row(smeta, ("id",))})
                 where = (st_long.c.metadata_id == meta_id) & (st_long.c.start_ts < before)
                 for stat in _paged(session, st_long, st_long.c.id, where):
-                    put(out, {"t": "stat", "m": meta_id, "r": _row(stat, ("id", "metadata_id"))})
+                    # with its id: a rescue knows the hours it brought back by theirs
+                    put(out, {"t": "stat", "m": meta_id, "r": _row(stat, ("metadata_id",))})
         # events with their types and data
         types = _ids(session, EventTypes.event_type, EventTypes.event_type_id, spec.event_types)
         ev = Events.__table__
@@ -628,6 +635,14 @@ def read_header(path: Path) -> tuple[dict[str, Any], dict[str, int], dict[str, s
     return header, counted, columns
 
 
+def head(path: Path) -> dict[str, Any]:
+    """Only the header, without reading the rows (blocking); empty when it cannot be read."""
+    try:
+        return next(_lines(path), {})
+    except UndoError:
+        return {}
+
+
 def describe(path: Path) -> dict[str, Any]:
     """What a restore would bring back (blocking).
 
@@ -707,6 +722,35 @@ class _Batch:
         # stamps this restore inserted: rows of the file that share a time are no duplicate
         self.ours: dict[int, set[float]] = {}
 
+    def _split(
+        self, rows: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Rows that get their old id again, and rows that get a new one.
+
+        An old id is taken only while it is free and below the newest one: the
+        database has counted past it and never gives it to another row.
+        """
+        ids = [int(r["id"]) for r in rows if r.get("id") is not None]
+        if not ids:
+            return [], rows
+        column = self.table.__table__.c.id
+        newest = self.session.execute(select(func.max(column))).scalar() or 0
+        taken = {
+            int(i)
+            for at in range(0, len(ids), 500)
+            for i in self.session.execute(
+                select(column).where(column.in_(ids[at : at + 500]))
+            ).scalars()
+        }
+        old, new = [], []
+        for row in rows:
+            row_id = row.get("id")
+            if row_id is not None and int(row_id) < newest and int(row_id) not in taken:
+                old.append(row)
+            else:
+                new.append({k: v for k, v in row.items() if k != "id"})
+        return old, new
+
     def add(self, values: dict[str, Any]) -> None:
         self.pending.append(values)
         if len(self.pending) >= CHUNK:
@@ -739,7 +783,10 @@ class _Batch:
                     ours.add(float(stamp))
                 fresh.append(r)
         if fresh:
-            self.session.execute(self.table.__table__.insert(), fresh)
+            old, new = self._split(fresh)
+            for part in (old, new):
+                if part:
+                    self.session.execute(self.table.__table__.insert(), part)
             self.added += len(fresh)
         self.pending = []
         self.chunks += 1
@@ -769,7 +816,7 @@ def _carry_back(
         return False
     session.execute(delete(Statistics).where(*here))
     if carried is not None:
-        session.execute(insert(Statistics), [carried])
+        session.execute(insert(Statistics), [{k: v for k, v in carried.items() if k != "id"}])
     return carried is not None
 
 
@@ -903,6 +950,8 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
                 skipped_recreated += 1
                 continue
             values["metadata_id"] = metadata_id
+            if line["r"].get("id") is not None:
+                values["id"] = line["r"]["id"]
             if kind == "stat":
                 start = float(values.get("start_ts") or 0)
                 if start == CARRY_TS:

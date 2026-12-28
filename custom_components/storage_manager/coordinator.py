@@ -183,6 +183,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._running_since: float | None = 0.0 if hass.state is CoreState.running else None
         self.busy: str | None = None
         self._analysis_control: database.AnalysisControl | None = None
+        self._failing: set[str] = set()  # cached parts that could not be read last time
         self.analysis_progress: dict[str, Any] | None = None
         self._progress_sent = 0.0
 
@@ -344,8 +345,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             try:
                 self._cache[key] = await factory()
             except Exception as err:  # noqa: BLE001 - keep other data flowing
-                _LOGGER.warning("Collecting %s failed: %s", key, err)
+                # tried again with later updates: said once, and when it works again
+                level = logging.DEBUG if key in self._failing else logging.WARNING
+                _LOGGER.log(level, "Collecting %s failed: %s", key, err)
+                self._failing.add(key)
                 self._cache.setdefault(key, None)
+            else:
+                if key in self._failing:
+                    self._failing.discard(key)
+                    _LOGGER.info("Collecting %s works again", key)
             self._cache_at[key] = time.time()
         return self._cache[key]
 
@@ -724,6 +732,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_analyze(self, force_sizes: bool) -> dict[str, Any]:
         """One analysis run (async_run_analysis starts it and lets others join)."""
+        if self.hass.is_stopping:
+            raise database.AnalysisCancelled("Analysis stopped")
         await self.async_require_schema()
         self.analysis_running = True
         self.analysis_progress = {"phase": "states", "share": 0.0}
@@ -1044,10 +1054,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Nightly thinning waits for a yes (rotation on since 1.x)."""
         return self.thinning.paused()
 
-    def thinning_due_if_on(self) -> int:
-        """Local copies the nightly thinning would delete once agreed."""
-        return self.thinning.due_if_on()
-
     def cancel_folder_scan(self) -> dict[str, Any]:
         """Stop the running folder scan; it returns what it has seen so far."""
         return self.folders.cancel()
@@ -1133,6 +1139,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_clean(self, targets: list[str], **kwargs: Any) -> dict[str, Any]:
         """Run cleanup targets."""
         return await self.cleanup.async_clean(targets, **kwargs)
+
+    def cleanup_running(self) -> dict[str, Any] | None:
+        """The cleanup that runs now: its targets and since when."""
+        return self.cleanup.running
 
     async def async_keep_files(self, key: str, keep: bool) -> dict[str, Any]:
         """Keep a file category out of every cleanup, or let it go again."""

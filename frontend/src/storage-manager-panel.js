@@ -97,6 +97,9 @@ const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const REFRESH = "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z";
 const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
 
+// marks the browser history step of an open dialog or detail sheet
+const OWN_STEP = "storageManagerOpen";
+
 class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement)))))))))) {
   static properties = {
     hass: { attribute: false },
@@ -205,10 +208,29 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
 
   connectedCallback() {
     super.connectedCallback();
+    this._path = window.location.pathname;
     this._hashListener = () => {
-      const tab = route(window.location.hash.replace("#", ""));
-      if (tab && tab !== this._tab) this._setTab(tab, false);
+      // Back from another area to the address without one: the overview
+      const hash = window.location.hash.replace("#", "");
+      const tab = route(hash) || (!hash && window.location.pathname === this._path ? "overview" : undefined);
+      if (!tab || tab === this._tab) return;
+      this._dialog = this._detail = undefined;
+      this._setTab(tab, false);
     };
+    // Back closes what is open first, as on a phone. For that, an open dialog or
+    // detail sheet has a step of its own in the browser's history (see updated)
+    this._ownStep = !!history.state?.[OWN_STEP];
+    this._backListener = () => {
+      const had = this._ownStep;
+      this._ownStep = !!history.state?.[OWN_STEP];
+      const hash = window.location.hash.replace("#", "");
+      if (window.location.pathname !== this._path || (hash ? route(hash) : "overview") !== this._tab) return;
+      if (this._dialog || this._detail) {
+        this._closeTop();
+        this._addStep(); // the sheet under the dialog
+      } else if (had && !this._ownStep) history.back(); // closed before: its step is none for the person
+    };
+    window.addEventListener("popstate", this._backListener);
     window.addEventListener("hashchange", this._hashListener);
     this._resizeListener = () => {
       this._tabsEdge();
@@ -222,9 +244,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
         return;
       }
       if (e.key !== "Escape") return;
-      if (this._dialog) this._dialog = undefined;
-      else if (this._detail) this._detail = undefined;
-      else return;
+      if (!this._dialog && !this._detail) return;
+      this._closeTop();
       e.stopPropagation();
     };
     this.addEventListener("keydown", this._keyListener);
@@ -235,6 +256,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
   disconnectedCallback() {
     super.disconnectedCallback();
     window.removeEventListener("hashchange", this._hashListener);
+    window.removeEventListener("popstate", this._backListener);
     window.removeEventListener("resize", this._resizeListener);
     this.removeEventListener("keydown", this._keyListener);
     this._unwatch();
@@ -257,6 +279,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     // the dialog's body may read the panel's state (a function body): it is
     // drawn again with every render of the panel, as when it was part of it
     if (this._dialog && !changed.has("_dialog")) this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
+    if (changed.has("_dialog") || changed.has("_detail")) this._addStep();
     this._manageFocus(changed, "_dialog", ".dialog label.typed input, .dialog .actions .btn");
     this._manageFocus(changed, "_detail", ".sheet .icon-btn");
     this._runFocus(changed);
@@ -397,6 +420,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     if (!changed.has("_run")) return;
     const was = changed.get("_run");
     if (this._run && !was) {
+      // found running after a reload: nobody clicked, so the focus stays
+      if (this._run.adopted) return;
       this._runReturn = this.renderRoot.activeElement || undefined;
       this.renderRoot.querySelector("#run-title")?.focus({ preventScroll: false });
     } else if (!this._run && was) {
@@ -467,6 +492,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     try {
       this._overview = await this._ws("overview");
       this._error = undefined;
+      this._runAdopt(this._overview);
       this._runSeen(this._overview?.data?.busy);
     } catch (err) {
       this._error = err.message || String(err);
@@ -528,16 +554,22 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       @click=${() => this._previewUndo(u.id)}>${this.t("undo_button")}</button>`;
   }
 
+  /** Why an Undo does not go; "undo_later:1767…" names the time of the newer change. */
+  _undoError(err) {
+    const [reason, when] = (err.message || "").replace("undo_", "").split(":");
+    const key = `undo_error_${reason}`;
+    const text = this.t(key, { date: when ? dateTime(new Date(Number(when) * 1000).toISOString(), this.lang) : "" });
+    return text !== key ? text : this._errorText(err);
+  }
+
   async _previewUndo(undoId) {
     const t = this.t;
     let p;
     try {
       p = await this._ws("undo_preview", { undo_id: undoId });
     } catch (err) {
-      const key = `undo_error_${(err.message || "").replace("undo_", "")}`;
-      const text = t(key) !== key ? t(key) : this._errorText(err);
       // why there is no Undo is worth a message that stays
-      this._dialog = { title: t("undo_title"), body: html`<p>${text}</p>`, info: true };
+      this._dialog = { title: t("undo_title"), body: html`<p>${this._undoError(err)}</p>`, info: true };
       return;
     }
     const rows = Object.entries(p.rows).filter(([, n]) => n);
@@ -615,7 +647,13 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
           info: true,
         };
       } else {
-        this._showToast(res.removed === undefined
+        if (res.changed) {
+          this._dialog = {
+            title: t("undo_partial_title"),
+            body: html`<p>${t("undo_rescued_done", { n: number(res.removed, this.lang) })}</p><p>${t("undo_rescued_left", { n: number(res.changed, this.lang) })}</p>`,
+            info: true,
+          };
+        } else this._showToast(res.removed === undefined
           ? t("undo_success", { n: number(added, this.lang) })
           : t("undo_rescued_done", { n: number(res.removed, this.lang) }));
       }
@@ -623,8 +661,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       if (this._unused) await this._loadUnused();
       if (this._dead) await this._loadDead();
     } catch (err) {
-      const key = `undo_error_${(err.message || "").replace("undo_", "")}`;
-      this._showToast(t(key) !== key ? t(key) : this._errorText(err));
+      this._showToast(this._undoError(err));
     } finally {
       this._working = null;
     }
@@ -758,9 +795,28 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     }
   }
 
+  /** A step in the browser's history for what is open, so that Back closes it. */
+  _addStep() {
+    if (this._ownStep || !(this._dialog || this._detail)) return;
+    history.pushState({ ...history.state, [OWN_STEP]: true }, "");
+    this._ownStep = true;
+  }
+
+  /** Close the open dialog, or else the detail sheet. */
+  _closeTop() {
+    if (this._dialog) this._dialog = undefined;
+    else this._detail = undefined;
+  }
+
   _setTab(tab, pushHash = true) {
+    // each area is a step of its own: Back in the browser returns to the one before
+    if (pushHash && tab !== this._tab) {
+      const { [OWN_STEP]: own, ...state } = history.state || {};
+      // the step of a dialog closed by now becomes that of the area
+      history[own ? "replaceState" : "pushState"](state, "", `#${tab}`);
+      this._ownStep = false;
+    }
     this._tab = tab;
-    if (pushHash) history.replaceState(null, "", `#${tab}`);
     this._loadTab(tab);
   }
 
@@ -902,6 +958,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     this._dialog = {
       title: this.t("confirm_title"),
       typed: entities >= TYPED_FROM ? entities : 0,
+      typedText: "typed_confirm_entities",
       body: () => html`<p>${this.t(repackOnly ? "confirm_repack_only" : "confirm_cleanup")}</p>
         ${[
           ["good", "confirm_group_good"],
@@ -1245,13 +1302,30 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       }
       if (value !== before) changes.push({ name: row.name || entityId, before, after: value, row });
     }
-    const count = new Set([...Object.keys(retention), ...Object.keys(excluded)]).size;
-    if (!count) return;
+    if (!Object.keys(retention).length && !Object.keys(excluded).length) return;
     let preview;
     try {
       preview = await this._ws("apply_preview", { retention, excluded });
     } catch (err) {
       this._showToast(this._errorText(err));
+      return;
+    }
+    // ids of an old database Home Assistant no longer takes: the rest goes on without them
+    const refused = preview.not_accepted || [];
+    if (refused.length) {
+      const draft = new Map(this._draft);
+      for (const id of refused) {
+        draft.delete(id);
+        delete excluded[id];
+        const i = changes.findIndex((c) => c.row.entity_id === id);
+        if (i >= 0) changes.splice(i, 1);
+      }
+      this._draft = draft;
+    }
+    const refusedText = refused.length ? t("apply_not_accepted", { names: refused.join(", ") }) : "";
+    const count = new Set([...Object.keys(retention), ...Object.keys(excluded)]).size;
+    if (!count) {
+      this._dialog = { title: t("confirm_title"), body: html`<p>${refusedText}</p>`, info: true };
       return;
     }
     const shown = changes.slice(0, 8);
@@ -1267,6 +1341,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
         <ul class="changes">${shown.map(
           (c) => html`<li>${c.name}: ${this._beforeLabel(c.row, c.before)} → <b>${this._tierLabel(c.after)}</b></li>`
         )}${changes.length > shown.length ? html`<li class="muted">${t("apply_more", { n: changes.length - shown.length })}</li>` : nothing}</ul>
+        ${refusedText ? html`<p>${refusedText}</p>` : nothing}
         ${preview.overrides?.length
           ? html`<p class="muted small">${t("apply_overrides", { n: number(preview.overrides.length, this.lang) })}</p>`
           : nothing}
@@ -1284,6 +1359,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
           : html`<p>${t("apply_no_delete")}</p>`}
         ${count >= TYPED_FROM ? html`<p>${t("apply_many", { n: count })}</p>` : nothing}`,
       typed: count >= TYPED_FROM ? count : undefined,
+      typedText: "typed_confirm_entities",
       confirm: t("apply"),
       danger: !!preview.entities,
       // only what this dialog named is purged at once
@@ -1313,6 +1389,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
         if (res.backup) parts.push(this.t("backup_used", { name: res.backup.name }));
         // the recorder's purge outlasted the wait: it goes on by itself, the sizes follow later
         if (res.rows_left) parts.push(this.t("clean_err_purge_running", { n: number(res.rows_left, this.lang), detail: "" }));
+        if (res.undo) parts.push(this.t("undo_saved"));
         this._showToast(parts.join(" "));
       }
       if (after) await after();

@@ -40,10 +40,6 @@ class BackupThinning:
             CONF_NIGHTLY_THINNING, False
         )
 
-    def due_if_on(self) -> int:
-        """How many local copies the nightly thinning would delete once agreed."""
-        return sum(1 for p in self._c.backup_plan() if p["action"] == "delete_local")
-
     def due(self) -> int:
         """How many local copies the plan would delete now (0 with the rotation off)."""
         if not self._c.options[CONF_BACKUP_ROTATION] or self.paused():

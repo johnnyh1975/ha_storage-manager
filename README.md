@@ -61,7 +61,7 @@ More pictures and every function: [The panel, page by page](https://github.com/j
 
 - **Preview first.** Nothing you start in the panel is deleted before you confirm it.
 - **Undo for up to 14 days** for most of what goes from the database. Deleted files and backups are gone for good.
-- **Used history is protected**: dashboards, automations, helpers, and the Energy dashboard are checked first.
+- **Used history is protected**: dashboards, helpers that read history, the Energy dashboard, and programs such as AppDaemon are checked first.
 - **Your `configuration.yaml` is never changed.** No cloud, no telemetry.
 
 The exceptions are listed under [Data safety and Undo](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/data-safety.md).

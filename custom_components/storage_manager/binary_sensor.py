@@ -13,6 +13,9 @@ from .compat import BinarySensorDeviceClass
 from .coordinator import StorageCoordinator
 from .entity import StorageEntity
 
+# the coordinator reads for all of them
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,

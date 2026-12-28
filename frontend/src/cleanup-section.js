@@ -54,6 +54,19 @@ export const CleanupSection = (Base) =>
       if (i > this._run.reached) this._run = { ...this._run, reached: i };
     }
 
+    /** A cleanup that runs without this page having started it (loaded again, another window). */
+    _runAdopt(ov) {
+      const now = ov?.cleaning;
+      if (now && !this._run && !this._working) this._run = { targets: now.targets, since: now.since, reached: -1, state: "running", adopted: true };
+      if (now || !this._run?.adopted || this._run.state !== "running") return;
+      // over: the activity says how it went
+      const entry = (ov?.history || []).find((h) => h.time >= this._run.since && (h.action === "cleanup" || h.details?.interrupted_action === "cleanup"));
+      const d = entry?.details || {};
+      if (!entry || entry.action !== "cleanup") this._runEnd(null, this.t(entry ? "run_interrupted" : "run_no_entry"), entry ? undefined : "no_entry");
+      else if (d.failed) this._run = { ...this._run, state: "failed", details: d };
+      else this._runEnd({ ...d, freed: entry.freed_bytes, blocked: d.blocked ? { reason: d.blocked } : null });
+    }
+
     _runEnd(result, error, code, details) {
       if (!this._run) return;
       if (error) this._run = { ...this._run, state: "failed", error, code, details };
@@ -103,6 +116,8 @@ export const CleanupSection = (Base) =>
         ? (r?.freed > 0 ? t("done_freed", { bytes: bytes(r.freed, this.lang) }) : t("done"))
         : run.state === "blocked"
         ? t("run_blocked")
+        : run.code === "no_entry"
+        ? t("run_ended")
         : refusedTitle
         ? t("run_not_started")
         : run.code === "lost_ran" && run.details?.blocked
@@ -117,7 +132,7 @@ export const CleanupSection = (Base) =>
           <span class="spacer"></span>
           ${run.state === "running"
             ? nothing
-            : html`${refusedTitle ? nothing : html`<button class="btn" @click=${() => this._setTab("activity")}>${t("run_activity")}</button>`}
+            : html`${refusedTitle || run.code === "no_entry" ? nothing : html`<button class="btn" @click=${() => this._setTab("activity")}>${t("run_activity")}</button>`}
                 <button class="btn" @click=${() => (this._run = undefined)}>${t("run_close")}</button>`}
         </div>
         <div role="status">
@@ -125,12 +140,12 @@ export const CleanupSection = (Base) =>
           ${steps.map((s) => {
             const st = state(s);
             return html`<li class=${st}><span class="mark" aria-hidden="true">${st === "done" ? "✓" : st === "now" ? "●" : st === "stopped" ? "✕" : st === "unknown" ? "?" : "○"}</span>
-              <span>${t(s.key === "safety" && unsaved ? "run_step_checks" : `run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}<span class="sr-only"> (${t(`run_state_${st}`)})</span></span></li>`;
+              <span>${t(s.key === "safety" && unsaved ? "run_step_checks" : `run_step_${s.key}`)}${st === "now" && busy ? html` <span class="muted small">· ${this._busyText(busy)}</span>` : nothing}<span class="sr-only"> (${st === "unknown" && run.code === "no_entry" ? t("value_unavailable") : t(`run_state_${st}`)})</span></span></li>`;
           })}
         </ol>
         </div>
         ${run.state === "running" ? html`<p class="muted small" style="margin:0">${t("run_leave")}</p>` : nothing}
-        ${run.state === "failed" ? html`<p class="small warn-text" style="margin:0">${run.error}</p>` : nothing}
+        ${run.state === "failed" && run.error ? html`<p class="small warn-text" style="margin:0">${run.error}</p>` : nothing}
         ${run.state === "done" && r?.errors?.length
           ? html`<p class="small warn-text" style="margin:0">${r.errors.map((e) => this._cleanErrorText(e)).join(" ")}</p>`
           : nothing}

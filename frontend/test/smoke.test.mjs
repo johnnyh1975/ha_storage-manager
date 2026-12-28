@@ -496,7 +496,7 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
     }
   });
 
-  test("the timeline's lane names fit beside the chart in every language", async () => {
+  test("the timeline's lane names fit beside the chart in every language, and its times beside each other", async () => {
     for (const lang of ["de", "en", "es", "fr", "it", "nl", "pl", "pt"]) {
       const { page, panel, errors, close } = await open(lang, "phone", "&manybackups=1");
       try {
@@ -508,6 +508,11 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
           return [...svg.querySelectorAll("text.lane")].map((el) => [el.textContent, el.getBBox().width, start]).filter(([, w, x]) => w > x - 4);
         });
         assert.deepEqual(over, [], `${lang}: lane names run into the chart`);
+        const across = await panel.locator(".bk-timeline svg text.ax").evaluateAll((els) => {
+          const boxes = els.map((el) => ({ text: el.textContent, x: el.getBBox().x, right: el.getBBox().x + el.getBBox().width })).sort((a, b) => a.x - b.x);
+          return boxes.slice(1).filter((b, i) => b.x < boxes[i].right + 2).map((b) => b.text);
+        });
+        assert.deepEqual(across, [], `${lang}: the times below the chart run into each other`);
         assert.deepEqual(errors, []);
       } finally {
         await close();
@@ -5547,6 +5552,326 @@ describe("the panel review before 2.1.0b2", () => {
     try {
       const faded = await panel.locator("nav.tabs button").evaluateAll((els) => els.map((e) => getComputedStyle(e).opacity));
       assert.deepEqual([...new Set(faded)], ["1"]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("found in the review before 2.1.0", () => {
+  test("a cleanup that runs already shows its steps in a page loaded meanwhile, and how it ended", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    const since = "2099-01-01T10:00:00+00:00";
+    const load = (change) => page.evaluate(async ([since, change]) => {
+      const p = document.querySelector("storage-manager-panel");
+      const o = window.__fixtures.overview;
+      o.cleaning = change.on ? { targets: ["files", "orphans"], since } : null;
+      o.data.busy = change.busy || null;
+      if (change.entry) o.history = [{ action: "cleanup", time: "2099-01-01T10:01:00+00:00", ...change.entry }, ...o.history];
+      await p._loadOverview();
+      await p.updateComplete;
+    }, [since, change]);
+    try {
+      const run = panel.locator(".card.run");
+      await load({ on: true, busy: "orphans:40" });
+      assert.deepEqual(await run.locator("ol.run-steps li").evaluateAll((els) => els.map((e) => e.className)), ["done", "done", "now"]);
+      assert.notEqual(await panel.evaluate((el) => el.shadowRoot.activeElement?.id), "run-title", "nobody clicked: the focus stays");
+      await load({ entry: { freed_bytes: 31 * 1024 ** 2, details: { targets: ["files", "orphans"], results: { orphans: 5 }, errors: [] } } });
+      assert.match(await run.locator("h2").textContent(), /31(\.0)? MB freed/);
+      await run.locator("button", { hasText: "Close" }).click();
+      await load({ on: true });
+      await load({ entry: { freed_bytes: 0, details: { failed: "no" } } });
+      assert.equal(await run.evaluate((el) => el.className), "card run failed");
+      await run.locator("button", { hasText: "Close" }).click();
+      await load({ on: true });
+      await load({ entry: { freed_bytes: 0, details: { blocked: "no_space" } } });
+      assert.equal(await run.evaluate((el) => el.className), "card run blocked");
+      await run.locator("button", { hasText: "Close" }).click();
+      // a restart in between, or an end that is not in the activity: said, not just gone
+      await load({ on: true });
+      await load({ entry: { action: "interrupted", freed_bytes: 0, details: { interrupted_action: "cleanup" } } });
+      assert.match(await run.textContent(), /Cleanup failed[\s\S]*restarted in the meantime/);
+      await run.locator("button", { hasText: "Close" }).click();
+      await page.evaluate(() => { const o = window.__fixtures.overview; o.history = o.history.filter((h) => !h.time.startsWith("2099")); });
+      await load({ on: true });
+      await load({});
+      assert.match(await run.textContent(), /Cleanup ended[\s\S]*not in the activity/);
+      assert.equal(await run.locator("button").count(), 1, "nothing to look at in the activity");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("Back in the browser returns to the area before, not out of the panel", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const at = () => panel.locator('nav.tabs [aria-current="page"]').textContent();
+      const address = page.url();
+      await tab(page, panel, "backups");
+      await tab(page, panel, "rules");
+      await tab(page, panel, "rules"); // the same again is no step
+      await page.goBack();
+      await until(at, "Backups");
+      await page.goBack();
+      await until(at, "Overview");
+      assert.equal(page.url(), address);
+      await page.goForward();
+      await until(at, "Backups");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("Back closes the dialog or the details first, then it leaves the area", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const at = () => panel.locator('nav.tabs [aria-current="page"]').textContent();
+      const address = page.url();
+      await tab(page, panel, "rules");
+      await tab(page, panel, "backups");
+      await panel.evaluate((p) => { p._detail = { entity_id: "sensor.x", loading: true }; p._dialog = { title: "Ask", body: "", confirm: "OK", action() {} }; });
+      const dialog = panel.locator(".dialog", { hasText: "Ask" });
+      await dialog.waitFor();
+      await page.goBack();
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(await panel.evaluate((p) => !!p._detail), true, "one at a time");
+      await page.goBack();
+      await until(() => panel.evaluate((p) => String(!!p._detail)), "false");
+      await until(at, "Backups");
+      await page.goBack();
+      await until(at, "Rules");
+      await page.goBack();
+      await until(at, "Overview");
+      assert.equal(page.url(), address);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a dialog on the first page is a step for Back, and none once it is closed", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const at = () => panel.locator('nav.tabs [aria-current="page"]').textContent();
+      const show = async () => {
+        await panel.evaluate((p) => { p._dialog = { title: "Ask", body: "", confirm: "OK", action() {} }; });
+        await panel.locator(".dialog", { hasText: "Ask" }).waitFor();
+      };
+      const gone = () => panel.locator(".dialog").waitFor({ state: "detached" });
+      await show();
+      await page.goBack();
+      await gone();
+      assert.equal(await at(), "Overview", "still in the panel");
+      // closed with Escape: one Back leaves the area, without a press that does nothing
+      await tab(page, panel, "backups");
+      await show();
+      await page.keyboard.press("Escape");
+      await gone();
+      await page.goBack();
+      await until(at, "Overview");
+      // the area opened after it takes its step
+      await show();
+      await page.keyboard.press("Escape");
+      await gone();
+      await tab(page, panel, "rules");
+      await page.goBack();
+      await until(at, "Overview");
+      await page.goForward();
+      await until(at, "Rules");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a detail sheet closed while it loads stays closed", async () => {
+    const { panel, errors, close } = await open("en", "desktop");
+    try {
+      const state = await panel.evaluate(async (p) => {
+        const ws = p._ws.bind(p);
+        let answer;
+        p._ws = (type, data) => (type === "entity_detail" ? new Promise((r) => (answer = r)) : ws(type, data));
+        const opened = p._openDetail("sensor.x");
+        p._detail = undefined;
+        answer({ entity_id: "sensor.x" });
+        await opened;
+        p._ws = ws;
+        return p._detail === undefined;
+      });
+      assert.equal(state, true);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the thinning is off: the way to what could go opens its dialog, not a page without it", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    const set = (on) => page.evaluate(async (on) => {
+      const p = document.querySelector("storage-manager-panel");
+      window.__fixtures.overview.options.backup_rotation = on;
+      window.__fixtures.overview.data.backups.deletable_count = 3;
+      await p._loadOverview();
+      await p.updateComplete;
+    }, on);
+    try {
+      await tab(page, panel, "backups");
+      await set(false);
+      const card = panel.locator("section.card", { has: page.locator(".kpis") }).first();
+      await card.locator("button", { hasText: "Look at the thinning" }).click();
+      await panel.locator(".dialog", { hasText: "Thin out local copies" }).waitFor();
+      await page.keyboard.press("Escape");
+      await set(true);
+      await card.locator("button", { hasText: "Cleanup" }).click();
+      await until(() => panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("large enough to hit: the buttons of the header and the backups on the timeline", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      for (const box of await panel.locator("header .icon-btn").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()))) {
+        assert.ok(box.width >= 44 && box.height >= 44, `${box.width} x ${box.height}`);
+      }
+      await tab(page, panel, "backups");
+      const reach = await panel.locator(".bk-timeline .dot-area").first().evaluate((e) => e.getBoundingClientRect().width);
+      assert.ok(reach >= 24, `${reach}px`);
+      // fourteen daily backups: their areas overlap, and each dot still opens its own
+      const wrong = await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        const day = 86400000;
+        const plan = Array.from({ length: 14 }, (_, i) => ({
+          ...window.__fixtures.backups.plan[0], backup_id: `b${i}`, name: `Backup ${i}`, date: new Date(Date.now() - (i + 0.5) * day).toISOString(),
+          local_size: 9e8, remote_agents: i % 3 ? ["nas"] : [], action: "keep", reason: "daily",
+        }));
+        window.__fixtures.backups.plan = plan;
+        await p._loadBackups();
+        await p.updateComplete;
+        let opened;
+        p._showBackupRow = (id) => (opened = id);
+        const svg = p.renderRoot.querySelector(".bk-timeline svg");
+        svg.scrollIntoView({ block: "center" });
+        const dots = [...svg.querySelectorAll(".dot")];
+        const off = [];
+        for (const dot of dots) {
+          const box = dot.getBoundingClientRect();
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          p.renderRoot.elementFromPoint(x, y).dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: x, clientY: y, detail: 1 }));
+          const own = plan.find((b) => dot.getAttribute("aria-label").startsWith(`${b.name} `)).backup_id;
+          if (opened !== own) off.push([own, opened]);
+        }
+        return { dots: dots.length, off };
+      });
+      assert.deepEqual(wrong, { dots: 14, off: [] });
+      // by keyboard in the order of the dates; the list folds without a stray word
+      const names = await panel.locator(".bk-timeline .dot").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label").split(" · ")[0]));
+      assert.deepEqual(names, Array.from({ length: 14 }, (_, i) => `Backup ${i}`));
+      await panel.locator(".bk-timeline .dot").first().focus();
+      await page.keyboard.press("Tab");
+      assert.equal(await panel.locator(".bk-timeline .dot-top").first().evaluate((e) => getComputedStyle(e).display), "none", "nothing covers the focus");
+      const list = panel.locator(".bk-list");
+      assert.doesNotMatch(await list.textContent(), /true|false/);
+      await panel.evaluate((p) => p._setFold("backups:all", true));
+      await list.locator("button", { hasText: "Show fewer" }).waitFor();
+      assert.doesNotMatch(await list.textContent(), /true|false/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("what a helper reads is not offered shorter than the standard, an automation alone locks nothing", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const locked = await panel.evaluate((p) => {
+        const row = (used, tier = "default") => ({ entity_id: "sensor.x", tier, advice: { used: { min_days: 0, ...used } } });
+        const all = (r) => ["7", "3", "1", "drop"].map((tier) => p._tierLocked(r, tier));
+        // drafted up from 3 days: the 3 days that are saved can be chosen again
+        const back = row({ history: true }, "3");
+        p._draft = new Map([["sensor.x", { value: "7", row: back }]]);
+        const saved = all(back);
+        p._draft = new Map();
+        return { saved, history: all(row({ history: true })), automation: all(row({ automations: 1 })), dashboard: all(row({ min_days: 3 })) };
+      });
+      assert.deepEqual(locked, {
+        saved: [false, false, true, true],
+        history: [true, true, true, true],
+        automation: [false, false, false, false],
+        dashboard: [false, false, true, true],
+      });
+      // the same for many at once, and the reason is said
+      const many = await panel.evaluate((p) => {
+        const row = (id, used) => ({ entity_id: id, name: id, tier: "default", advice: { used } });
+        const rows = [row("sensor.read", { min_days: 0, history: true }), row("sensor.free", { min_days: 0 })];
+        p._selected = new Set(rows.map((r) => r.entity_id));
+        p._setSelected({ rows }, "1");
+        const drafted = [...p._draft.keys()];
+        p._draft = new Map();
+        p._selected = new Set();
+        return { drafted, toast: p._toast?.text || p._toast, why: p._whyLines(rows[0]).map((l) => l.text).join(" ") };
+      });
+      assert.deepEqual(many.drafted, ["sensor.free"]);
+      assert.match(JSON.stringify(many.toast), /1 entity stays as it is/);
+      assert.match(many.why, /[Aa] helper or a program outside Home Assistant reads the history/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a name Home Assistant no longer takes is named, the rest of the draft goes on", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const draft = (ids) => panel.evaluate(async (p, ids) => {
+        window.__fixtures.apply_preview = { entities: 0, bytes: 0, entity_ids: [], not_accepted: ["sensor.a__b"] };
+        const row = (id) => ({ entity_id: id, name: id, tier: "default", excluded: false });
+        p._draft = new Map(ids.map((id) => [id, { value: "excluded", row: row(id) }]));
+        await p._applyDraft();
+        await p.updateComplete;
+      }, ids);
+      const dialog = panel.locator(".dialog");
+      await draft(["sensor.a__b", "sensor.good"]);
+      assert.match(await dialog.textContent(), /no longer accepts these names[^:]*: sensor\.a__b/);
+      assert.deepEqual(await dialog.locator("ul.changes li").count(), 1);
+      await page.keyboard.press("Escape");
+      await draft(["sensor.a__b"]);
+      assert.equal(await dialog.locator("button", { hasText: "Apply" }).count(), 0);
+      assert.equal(await panel.evaluate((p) => p._draft.size), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("why an Undo waits: the time of the newer change is said", async () => {
+    const { panel, errors, close } = await open("en", "desktop");
+    try {
+      const say = (message) => panel.evaluate((p, message) => p._undoError({ message }), message);
+      assert.match(await say("undo_later:1767225600"), /changed again on .*202[56].*Undo that newer change first/);
+      assert.match(await say("undo_never:1767225600"), /202[56].*can no longer be undone/);
+      assert.match(await say("undo_missing"), /no longer exists/);
+      assert.match(await say("move_undo_done"), /already undone/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("Accept all stands above the recommendations", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      const all = panel.locator("button", { hasText: /^\s*Accept all/ });
+      const one = panel.locator("button", { hasText: /^\s*Accept\s*$/ }).first();
+      await one.waitFor();
+      const y = (l) => l.evaluate((e) => e.getBoundingClientRect().top);
+      assert.ok((await y(all)) < (await y(one)));
       assert.deepEqual(errors, []);
     } finally {
       await close();

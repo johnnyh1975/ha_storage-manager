@@ -42,11 +42,17 @@ Before anything is deleted from the database, Storage Manager checks the free sp
 History is protected when one of these reads it:
 
 - a [dashboard card that Storage Manager recognizes](how-it-works.md#history-cards),
-- an automation or a helper,
+- a helper that reads history (statistics, history stats, or filter),
 - the Energy dashboard,
 - a program outside Home Assistant, such as AppDaemon or Node-RED (see [Programs outside Home Assistant](how-it-works.md#programs-outside-home-assistant)).
 
-A shorter retention is then offered locked, and statistics the Energy dashboard needs are never excluded.
+What the protection does:
+
+- **Recommendations** never go below what is read, and statistics the Energy dashboard needs are never excluded.
+- **The list of tiers in the panel** offers a shorter one locked: shorter than a dashboard shows, or shorter than the standard when a helper or a program outside Home Assistant reads the history. What is saved now can always be chosen again. Setting many entities at once leaves these out and says how many.
+- **A rule per device or integration** leaves out an entity that something reads for longer. The panel names those entities.
+
+An automation or a script usually reads only the current value. The panel names it with the recommendation, but it locks nothing. The action `storage_manager.set_retention` does what you tell it, without this protection.
 
 **When Storage Manager is not sure, it waits.** These protect every entity a rule per device or integration would reach:
 
@@ -85,6 +91,8 @@ These can be undone from the activity:
 - statistics brought back from a damaged database.
 
 Undo works as long as the file is kept: up to 14 days, and 1 GB for all files together. A file older than 14 days goes first; one inside its days is never pushed out by a new one.
+
+**The newer change first**: when statistics were brought back from a damaged database or moved to a successor, and the same statistics were changed again afterwards, Undo asks you to undo the newer change first. Otherwise the totals would be wrong. The message names the time of the newer change. When that one can no longer be undone, for example because its file is damaged, and it raised the totals, the older one cannot be undone either; the message says so.
 
 Undo matches rows by entity and time (events by type and time). Rows that were there before it started are skipped, and rows sharing a time all come back.
 

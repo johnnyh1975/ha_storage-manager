@@ -16,7 +16,7 @@ import secrets
 import shutil
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.recorder import get_instance
 import yaml
@@ -150,11 +150,13 @@ def build_block(
     block: dict[str, Any] = {}
     if templates:
         block[TEMPLATE_KEY] = [dict(t) for t in templates]
-    if stats_off:
-        block[CUSTOMIZE_KEY] = sorted(set(stats_off))
+    # an id Home Assistant does not accept (from an old database) would make the
+    # whole recorder configuration invalid, and nothing would be recorded
+    if off := sorted({e for e in stats_off or [] if valid_entity_id(e)}):
+        block[CUSTOMIZE_KEY] = off
     exclude: dict[str, list[str]] = {}
-    if entities:
-        exclude["entities"] = sorted(set(entities))
+    if named := sorted({e for e in entities if valid_entity_id(e)}):
+        exclude["entities"] = named
     for key in FILTER_KEYS:
         values = sorted({str(v) for v in filters.get(key) or [] if str(v).strip()})
         if values:
@@ -389,8 +391,12 @@ def add_days(info: PackagesInfo, days: int) -> bool:
     # read again: the number is in, and nothing else changed
     block = after.get(PACKAGE_NAME, after) if isinstance(after, dict) else None
     settings = block.get("recorder") if isinstance(block, dict) else None
-    if not isinstance(settings, dict) or settings.pop("purge_keep_days", None) != days:
+    if not isinstance(block, dict) or not isinstance(settings, dict):
         return False
+    if settings.get("purge_keep_days") != days:
+        return False
+    # a block of its own: what an alias (``*name``) repeats elsewhere keeps the number
+    block["recorder"] = {k: v for k, v in settings.items() if k != "purge_keep_days"}
     if recorder is None:
         del after["recorder"]
     if after != (before or {}):

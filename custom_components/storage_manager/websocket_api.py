@@ -17,7 +17,7 @@ from homeassistant.components.websocket_api.messages import (
     BASE_COMMAND_MESSAGE_SCHEMA,
     event_message,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from sqlalchemy.exc import (
@@ -55,6 +55,21 @@ from .targets import ALL_CLEAN_TARGETS
 _LOGGER = logging.getLogger(__name__)
 
 ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
+
+
+def _not_accepted(msg: Msg) -> list[str]:
+    """Take what cannot be excluded out of the draft, and name it.
+
+    What is excluded goes into the recorder's configuration, which must stay
+    valid. A database can still hold ids Home Assistant takes no longer
+    (``sensor.a__b``): those can be cleaned up and included, not excluded.
+    """
+    excluded = msg.get("excluded") or {}
+    wrong = sorted(e for e, flag in excluded.items() if flag and not valid_entity_id(e))
+    if wrong:
+        msg["excluded"] = {e: flag for e, flag in excluded.items() if e not in wrong}
+    return wrong
+
 
 # the rotation of local backups, with the limits of the options (config_flow.py)
 THINNING_OPTIONS = (CONF_KEEP_DAILY, CONF_KEEP_WEEKLY, CONF_KEEP_MONTHLY, CONF_REQUIRE_OFFSITE)
@@ -192,6 +207,7 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
     undo_available = await c.async_undo_available()
     return {
         "data": data,
+        "cleaning": c.cleanup_running(),
         "recommendations": c.recommendations(),
         "history": c.store.recent(20, undo_available),
         "undo_available": undo_available,
@@ -309,19 +325,23 @@ async def _ack_writers(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> 
 
 
 async def _apply(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_apply_recorder_changes(
+    wrong = _not_accepted(msg)
+    done = await c.async_apply_recorder_changes(
         retention=msg.get("retention") or {},
         excluded=msg.get("excluded") or {},
         purge_now=msg.get("purge_now", True),
         skip_backup=msg.get("skip_backup", False),
         expect=msg.get("expect"),
     )
+    return {**done, "not_accepted": wrong}
 
 
 async def _apply_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_apply_preview(
+    wrong = _not_accepted(msg)
+    preview = await c.async_apply_preview(
         retention=msg.get("retention") or {}, excluded=msg.get("excluded") or {}
     )
+    return {**preview, "not_accepted": wrong}
 
 
 async def _analyze(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:

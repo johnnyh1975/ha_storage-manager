@@ -456,6 +456,7 @@ export const RulesSection = (Base) =>
         ].filter(Boolean).join(", ");
         lines.push({ text: t("why_floor", { days: used.min_days, who: who || t("why_something") }) });
       }
+      if (used.history) lines.push({ text: t("why_history") });
       if (used.energy) lines.push({ text: t("why_energy") });
       return lines;
     }

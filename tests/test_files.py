@@ -9,6 +9,7 @@ import time
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
+import pytest
 
 from custom_components.storage_manager import files
 from custom_components.storage_manager.const import DOMAIN
@@ -280,3 +281,32 @@ def test_a_kept_category_does_not_count(tmp_path: Path) -> None:
     assert files.with_kept(scan, [])["reclaimable_safe"] == 40
     # what is only listed for review is never recommended: nothing to keep
     assert "corrupt_databases" not in files.KEEPABLE
+
+
+@pytest.mark.parametrize("linked", ["zigbee2mqtt/log", "zigbee2mqtt"])
+def test_nothing_behind_a_link_is_deleted(tmp_path: Path, linked: str) -> None:
+    """A folder that points out of the config folder, itself or through its parent, stays."""
+    config, outside = tmp_path / "config", tmp_path / "outside"
+    config.mkdir()
+    logs = outside / Path("zigbee2mqtt/log").relative_to(linked)
+    logs.mkdir(parents=True)
+    (logs / "mine.txt").write_text("x" * 1000)
+    link = config / linked
+    link.parent.mkdir(exist_ok=True)
+    link.symlink_to(outside, target_is_directory=True)
+    hog = files.HOGS_BY_KEY["zigbee2mqtt_logs"]
+    assert (config / "zigbee2mqtt/log/mine.txt").is_file()
+    assert files.matches(str(config), hog.key) == []
+    assert files._delete_paths(str(config), hog) == 0
+    assert (logs / "mine.txt").is_file()
+
+
+def test_a_link_inside_the_config_folder_is_not_followed(tmp_path: Path) -> None:
+    """A link to another folder of the configuration: what it points to is not catalogued."""
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "a.txt").write_text("x" * 1000)
+    (tmp_path / "zigbee2mqtt").mkdir()
+    (tmp_path / "zigbee2mqtt/log").symlink_to(mine, target_is_directory=True)
+    assert files._delete_paths(str(tmp_path), files.HOGS_BY_KEY["zigbee2mqtt_logs"]) == 0
+    assert (mine / "a.txt").is_file()

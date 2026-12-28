@@ -893,3 +893,16 @@ async def test_an_import_kept_forever_is_not_offered_as_unused(hass: HomeAssista
     coordinator.store.data.stats_forever = ["demo:kept"]
     found = await coordinator.async_unused_statistics()
     assert [i["statistic_id"] for i in found["items"]] == ["demo:left"]
+
+
+async def test_the_standard_beside_a_line_of_the_users_own(hass: HomeAssistant) -> None:
+    """Nothing goes into a package file there: a missing folder is no problem."""
+    coordinator = await _coordinator(hass, "recorder:\n  purge_keep_days: 365\n")
+    data = coordinator.store.data
+    data.retention, data.standard_days = {"sensor.keep": "365"}, 30
+    data.standard_asked = [365]
+    with patch.object(get_instance(hass), "keep_days", 365):
+        await coordinator.async_refresh()
+        saved = await coordinator.async_apply_settings(settings={"purge_keep_days": 20})
+    assert saved["packages_missing"] is False
+    assert data.standard_days == 20

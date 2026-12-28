@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection
 from fnmatch import fnmatch
 import logging
 from typing import TYPE_CHECKING, Any
@@ -155,7 +156,7 @@ class RecorderSettings:
             "tiers": dict(RETENTION_TIERS),
             "filters": {k: data.filters.get(k, []) for k in recorder_config.FILTER_KEYS},
             "exclusion_orphans": self.exclusion_orphans(),
-            "settings": data.settings,
+            "settings": self.settings_shown(),
             "locked_settings": self._c.keep_longer.locked_settings(),
             "keep_longer": self._c.keep_longer.status(),
             "effective_settings": {
@@ -177,16 +178,77 @@ class RecorderSettings:
             )
         )
 
-    async def async_sync_package(self, *, force: bool = False, automatic: bool = False) -> bool:
+    def _kept_by_hand(self, desired: dict[str, Any], decided: Collection[str]) -> dict[str, Any]:
+        """What was set by hand in the file and keeps more history than ``desired``.
+
+        A change in the panel writes the file without a word about it, and
+        after the restart the history would be gone. It stays until the repair
+        is answered, or until this very setting is changed (``decided``).
+        """
+        found = self._set_by_hand(decided)
+        kept: dict[str, Any] = {}
+        days = "purge_keep_days"
+        if days in found and found[days] > int(desired.get(days) or HA_DEFAULT_KEEP_DAYS):
+            kept[days] = found[days]
+        if not found.get("auto_purge", True):
+            kept["auto_purge"] = False
+        return kept
+
+    def _set_by_hand(self, decided: Collection[str] = ()) -> dict[str, Any]:
+        """The settings in the file that nobody chose here and no repair has settled."""
+        found = recorder_config.block_settings(self._c.package_found)
+        written = recorder_config.block_settings(self._c.store.data.package_written)
+        return {
+            k: v
+            for k, v in found.items()
+            if v != written.get(k) and k not in decided and k not in self._c.locked_settings
+        }
+
+    def settings_shown(self) -> dict[str, Any]:
+        """The settings for the panel's form, with what was set by hand and stays."""
+        return {
+            **self._c.store.data.settings,
+            **self._kept_by_hand(self.desired_block(), ()),
+        }
+
+    def _raised_standard(self, desired: dict[str, Any], decided: Collection[str]) -> bool:
+        """Take over a number raised by hand when an entity is kept as long or longer.
+
+        The file then gets the entity's number, and the one set by hand would
+        be gone from it without a word: everything else would be cut to the
+        old standard. It becomes the standard instead.
+        """
+        data = self._c.store.data
+        days = self._set_by_hand(decided).get("purge_keep_days")
+        if (
+            days is None
+            or not self._c.keep_longer.recorder_setting()
+            or not int(data.settings.get("purge_keep_days") or HA_DEFAULT_KEEP_DAYS)
+            < days
+            <= int(desired["purge_keep_days"])
+        ):
+            return False
+        _LOGGER.warning(
+            "purge_keep_days: %s was set by hand in the recorder package file; it is "
+            "the standard now, and entities with a longer retention keep theirs",
+            days,
+        )
+        data.settings["purge_keep_days"] = data.standard_days = days
+        return True
+
+    async def async_sync_package(
+        self, *, force: bool = False, automatic: bool = False, decided: Collection[str] = ()
+    ) -> bool:
         """Write the package file if it differs. False when packages are missing.
 
         One write at a time, each with the settings as they are when its turn
         comes: several renames at once (a device renamed with its entities)
         must not write over each other. ``force`` writes also over a file
         edited by hand while nothing changed here; ``automatic`` never does.
+        ``decided``: settings the user has just chosen in the panel.
         """
         async with self._package_lock:
-            return await self._async_sync_package(force, automatic)
+            return await self._async_sync_package(force, automatic, decided)
 
     async def async_add_days(self, days: int) -> bool:
         """Put the number of days an entity needs into the file. False: nothing to write to.
@@ -217,21 +279,26 @@ class RecorderSettings:
             self._c.store.schedule_save()
             return True
 
-    async def _async_sync_package(self, force: bool, automatic: bool) -> bool:
+    async def _async_sync_package(
+        self, force: bool, automatic: bool, decided: Collection[str] = ()
+    ) -> bool:
         if self._c.store.closed:
             # unloaded (a reload, the removal): the next instance writes the file
             return False
         data = self._c.store.data
         desired = self.desired_block()
+        available = self._c.packages.available
         if (
             not force
+            # chosen once more, over what stands in the file
+            and not (decided and available)
             and recorder_config.block_items(desired)
             == recorder_config.block_items(data.package_written)
             and desired == data.package_written
         ):
             self._write_waits = False
             return True
-        if not self._c.packages.available:
+        if not available:
             return False
         await self._c.async_read_package()
         if automatic and not await self._c.hass.async_add_executor_job(
@@ -243,17 +310,21 @@ class RecorderSettings:
                 self._c.packages.file,
             )
             return True
+        if not force and self._raised_standard(desired, decided):
+            desired = self.desired_block()
+        kept = {} if force else self._kept_by_hand(desired, decided)
         copy = await self._c.hass.async_add_executor_job(
-            recorder_config.keep_edited, self._c.packages, data.package_written
+            recorder_config.keep_edited, self._c.packages, {**data.package_written, **kept}
         )
         if copy:
             _LOGGER.warning("The recorder package file was edited by hand; it is kept as %s", copy)
         await self._c.hass.async_add_executor_job(
-            recorder_config.write_package, self._c.packages, desired
+            recorder_config.write_package, self._c.packages, {**desired, **kept}
         )
         self.forget_sweeps()
         self._write_waits = self._c.days_to_write = False
-        self._c.package_found = desired
+        # what was kept differs from what counts as written: the repair stays
+        self._c.package_found = {**desired, **kept}
         data.package_written = desired
         data.excluded_written = list(data.excluded)
         self._c.store.schedule_save()
@@ -271,6 +342,9 @@ class RecorderSettings:
             raise HomeAssistantError(f"Unknown filter {', '.join(sorted(unknown))}")
         before = data.settings.get("purge_keep_days")
         standard = None
+        # the form sends all settings: only those that differ from what it showed were chosen
+        shown = self.settings_shown()
+        decided = frozenset(k for k, v in (settings or {}).items() if v != shown.get(k))
         if settings is not None:
             # all of it is checked before any of it changes
             try:
@@ -300,7 +374,7 @@ class RecorderSettings:
                 # only a change of this number, not every save, moves the standard
                 self._c.keep_longer.set_standard(data.settings.get("purge_keep_days"))
         self._c.store.schedule_save()
-        written = await self.async_sync_package()
+        written = await self.async_sync_package(decided=decided)
         self._c.store.log("recorder_changes", 0, {"settings": True})
         await self._c.async_refresh()
         status = self.status()

@@ -57,6 +57,7 @@
     "usage_unseen"
   ],
   "overview": [
+    "cleaning",
     "data",
     "db_storage_imported",
     "db_storage_manager",
