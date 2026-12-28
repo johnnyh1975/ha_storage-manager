@@ -122,6 +122,10 @@ ISSUE_LOW_SPACE: Final = "low_space"
 ISSUE_FORECAST: Final = "disk_full_forecast"
 ISSUE_RESTART: Final = "restart_required"
 ISSUE_PACKAGES: Final = "packages_missing"
+PACKAGES_DOCS: Final = (
+    "https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/configuration.md"
+    "#set-up-packages"
+)
 ISSUE_HEAVY_WRITERS: Final = "heavy_writers"
 ISSUE_PURGE_STUCK: Final = "purge_stuck"
 ISSUE_DATABASE_DAMAGED: Final = "database_damaged"

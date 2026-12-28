@@ -26,6 +26,7 @@ from .const import PACKAGE_FILE, PACKAGE_NAME
 
 _LOGGER = logging.getLogger(__name__)
 
+INCLUDE_TAG = "!include"
 PACKAGE_TAGS = ("!include_dir_named", "!include_dir_merge_named")
 MERGE_TAG = "tag:yaml.org,2002:merge"
 # the order Home Assistant reads in: libyaml takes some files the Python loader refuses
@@ -86,18 +87,29 @@ def _entry(node: yaml.Node | None, key: str) -> yaml.Node | None:
     return own if own is not None else merged
 
 
+def _follow(node: yaml.Node | None, folder: Path) -> tuple[yaml.Node | None, Path]:
+    """The content of an ``!include``, and the folder its own includes count from."""
+    if not isinstance(node, yaml.ScalarNode) or node.tag != INCLUDE_TAG:
+        return node, folder
+    file = folder / node.value
+    return _compose(file.read_text(encoding="utf-8-sig")), file.parent
+
+
 def detect_packages(config_dir: str, known: PackagesInfo | None = None) -> PackagesInfo:
     """Find a directory based packages include in configuration.yaml (blocking).
 
     Only under ``homeassistant:``: at the left edge Home Assistant takes it for
-    an integration and reads no package. ``known`` holds while the file is not
+    an integration and reads no package. A split configuration may keep that
+    section in a file of its own (``homeassistant: !include ...``); the packages
+    folder then counts from that file. ``known`` holds while the file is not
     valid YAML, being edited for example.
     """
     missing = PackagesInfo(mode=None, directory=None, file=None)
     config_file = Path(config_dir) / "configuration.yaml"
     try:
         root = _compose(config_file.read_text(encoding="utf-8-sig"))
-        line = _entry(_entry(root, "homeassistant"), "packages")
+        core, folder = _follow(_entry(root, "homeassistant"), Path(config_dir))
+        line = _entry(core, "packages")
     except OSError:
         return missing
     except (UnicodeDecodeError, yaml.YAMLError, RecursionError):
@@ -105,7 +117,7 @@ def detect_packages(config_dir: str, known: PackagesInfo | None = None) -> Packa
         return known or missing
     if not isinstance(line, yaml.ScalarNode) or line.tag not in PACKAGE_TAGS or not line.value:
         return missing
-    directory = (Path(config_dir) / line.value).resolve()
+    directory = (folder / line.value).resolve()
     try:
         directory.relative_to(Path(config_dir).resolve())
     except ValueError:

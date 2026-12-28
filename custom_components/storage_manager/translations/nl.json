@@ -195,7 +195,7 @@
         "step": {
           "init": {
             "title": "Packages instellen",
-            "description": "Storage Manager schrijft recorder-uitsluitingen in zijn eigen package-bestand en wijzigt nooit je configuration.yaml. Voeg deze regels er zelf aan toe (als er al een homeassistant:-sectie is, voeg dan alleen de regel packages: daaronder toe; staat die regel helemaal links, verplaats hem dan daarheen en spring twee spaties in), bevestig hier en herstart:\n\n```yaml\n{snippet}```"
+            "description": "Storage Manager schrijft recorder-uitsluitingen in zijn eigen package-bestand en wijzigt nooit je configuration.yaml. Voeg deze regels er zelf aan toe:\n\n```yaml\n{snippet}```\n\n> [!WARNING]\n> De regel packages: moet onder homeassistant: staan, twee spaties ingesprongen. Helemaal links meldt Home Assistant een fout en leest het geen package.\n\n- Als er al een homeassistant:-sectie is, voeg dan alleen de regel packages: daaronder toe.\n- Is je configuratie opgesplitst en staat er homeassistant: !include, voeg de regel packages: dan toe aan het ingevoegde bestand, daar zonder inspringing. De map wordt dan naast dat bestand gezocht.\n\nVoer *Configuratie controleren* uit in Home Assistant. Verschijnt er geen fout, bevestig dan hier en herstart.\n\n[Volledige uitleg]({docs})"
           }
         },
         "error": {

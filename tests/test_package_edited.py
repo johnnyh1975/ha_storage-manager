@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -291,6 +292,23 @@ async def test_the_packages_repair_writes_a_missing_file(hass: HomeAssistant) ->
     assert (await flow.async_step_init({}))["type"] == "create_entry"
     assert _block(hass)["exclude"]["entities"] == ["sensor.a", "sensor.b"]
     assert _issues(hass) == {ISSUE_RESTART}
+
+
+async def test_the_packages_repair_links_to_the_instructions(hass: HomeAssistant) -> None:
+    """Found again later, in every language, and the heading it names is there (#84)."""
+    flow = await repairs.async_create_fix_flow(hass, "packages_missing", None)
+    flow.hass = hass
+    form = await flow.async_step_init(None)
+    link = form["description_placeholders"]["docs"]
+    root = Path(repairs.__file__).parents[2]
+    assert link.endswith("/docs/configuration.md#set-up-packages")
+    assert "\n### Set up packages\n" in (root / "docs" / "configuration.md").read_text()
+    for file in (Path(repairs.__file__).parent / "translations").glob("*.json"):
+        text = json.loads(file.read_text())["issues"]["packages_missing"]["fix_flow"]["step"]
+        description = text["init"]["description"]
+        assert "> [!WARNING]\n> " in description, file.name
+        assert "]({docs})" in description, file.name
+        assert "homeassistant: !include" in description, file.name
 
 
 async def test_a_copy_is_never_written_over(hass: HomeAssistant) -> None:

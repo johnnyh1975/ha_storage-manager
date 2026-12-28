@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- The repair *Set up packages* warns that the `packages:` line must be indented, says where it goes in a split configuration, asks for *Check configuration* before the restart, and links to the [instructions](docs/configuration.md#set-up-packages), so that they can be found again ([#84](https://github.com/johnnyh1975/ha_storage-manager/issues/84)).
+
+### Fixed
+- The `packages:` line is also found when your `homeassistant:` section is in a file of its own (`homeassistant: !include ...`). Storage Manager said the line was missing, although Home Assistant read it.
+
 ## 2.1.0rc3 – 2026-12-28 (release candidate)
 
 ### Changed

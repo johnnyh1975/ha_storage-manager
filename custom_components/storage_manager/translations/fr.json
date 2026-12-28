@@ -195,7 +195,7 @@
         "step": {
           "init": {
             "title": "Configurer les packages",
-            "description": "Storage Manager écrit les exclusions du recorder dans son propre fichier package et ne modifie jamais votre configuration.yaml. Ajoutez-y vous-même ces lignes (s'il a déjà une section homeassistant:, ajoutez seulement la ligne packages: en dessous ; si cette ligne est tout à gauche, déplacez-la là et indentez-la de deux espaces), puis confirmez ici et redémarrez :\n\n```yaml\n{snippet}```"
+            "description": "Storage Manager écrit les exclusions du recorder dans son propre fichier package et ne modifie jamais votre configuration.yaml. Ajoutez-y vous-même ces lignes :\n\n```yaml\n{snippet}```\n\n> [!WARNING]\n> La ligne packages: doit se trouver sous homeassistant:, indentée de deux espaces. Tout à gauche, Home Assistant signale une erreur et ne lit aucun package.\n\n- S'il y a déjà une section homeassistant:, ajoutez seulement la ligne packages: en dessous.\n- Si votre configuration est répartie et contient homeassistant: !include, ajoutez la ligne packages: au fichier inclus, là sans indentation. Le dossier est alors cherché à côté de ce fichier.\n\nLancez *Vérifier la configuration* dans Home Assistant. Si aucune erreur ne s'affiche, confirmez ici et redémarrez.\n\n[Instructions complètes]({docs})"
           }
         },
         "error": {

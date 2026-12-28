@@ -333,6 +333,35 @@ def test_the_packages_line_counts_only_where_it_is_read(
     assert (read == {"storage_manager": {"recorder": {}}}) is found
 
 
+@pytest.mark.parametrize(
+    ("core", "found"),
+    [
+        ("name: Home\npackages: !include_dir_named packages\n", True),
+        ("homeassistant:\n  packages: !include_dir_named packages\n", False),
+        ("name: Home\n", False),
+    ],
+)
+def test_the_packages_line_in_an_included_file(tmp_path: Path, core: str, found: bool) -> None:
+    """A split configuration: the folder counts from the file that names it (#84)."""
+    folder = tmp_path / "core" / "packages"
+    folder.mkdir(parents=True)
+    (folder / "storage_manager.yaml").write_text("recorder: {}\n")
+    (tmp_path / "configuration.yaml").write_text("homeassistant: !include core/base.yaml\n")
+    base = tmp_path / "core" / "base.yaml"
+    base.write_text(core)
+    info = recorder_config.detect_packages(str(tmp_path))
+    assert info.available is found
+    read = load_yaml_dict(str(tmp_path / "configuration.yaml"))["homeassistant"].get("packages")
+    assert (read == {"storage_manager": {"recorder": {}}}) is found
+    if found:
+        assert info.directory == folder.resolve()
+        # being edited: the last answer holds; gone: it does not
+        base.write_text("packages: [unclosed\n")
+        assert recorder_config.detect_packages(str(tmp_path), info) == info
+        base.unlink()
+        assert recorder_config.detect_packages(str(tmp_path), info).available is False
+
+
 def test_the_packages_folder_keeps_its_name(tmp_path: Path) -> None:
     """A folder with a space, and the last answer while the file is being edited."""
     config = tmp_path / "configuration.yaml"
