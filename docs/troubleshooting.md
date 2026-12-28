@@ -35,7 +35,7 @@ One exception protects your history. Without any number of days, Home Assistant 
 **Resolution**: Open the repair. It names the days of history kept now and after writing, and what comes in (+) and goes out (-). Then one of these:
 
 - **Use the panel's settings**: confirm, then restart. With fewer days than now, older history is deleted for good in the night after the restart.
-- **Keep the days of the file**: enter that number in the panel under **Rules > Recorder settings** and save. That already writes the file with everything else set in the panel; then only the restart is left.
+- **Keep the days of the file**: the panel shows a higher number under **Rules > Recorder settings**; save there. Enter a lower one yourself. That already writes the file with everything else set in the panel; then only the restart is left.
 - **Leave the file alone**: ignore the repair. Until the file is written again, changes such as a renamed entity do not reach the recorder.
 
 **The next change of recorder settings or exclusions in the panel** writes the file all the same. A higher number of days in it, or `auto_purge: false`, stays even then, until you confirm the repair or change that setting in the panel. Everything else you added goes, so move lines of your own to a package file of their own.

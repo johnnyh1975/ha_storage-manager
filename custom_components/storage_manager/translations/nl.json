@@ -53,12 +53,12 @@
           "keep_weekly": "Voor elk van deze weken blijft één lokale kopie. 0 schakelt dit uit.",
           "keep_monthly": "Voor elk van deze maanden blijft één lokale kopie. 0 schakelt dit uit.",
           "update_interval": "Hoe vaak de vrije ruimte en de sensoren worden bijgewerkt, in minuten. Back-ups worden hoe dan ook eens per uur gelezen.",
-          "analysis_hour": "Het uur waarin de hele database wordt gelezen (om vijf over). Liefst op een rustig moment; er wordt niets gewijzigd."
+          "analysis_hour": "Het uur waarin de hele database wordt gelezen (5 minuten na het hele uur). Liefst op een rustig moment; er wordt niets gewijzigd."
         }
       },
       "thinning": {
         "title": "Lokale kopieën elke nacht uitdunnen?",
-        "description": "Met deze opties wordt bij de volgende run definitief van dit apparaat verwijderd:\n\n- lokale kopieën: **{count}** ({size})\n- daarvan nergens anders opgeslagen: **{only_here}**\n\nDit loopt elke nacht met het onderhoud en bij elke opruiming, zonder opnieuw te vragen. Voor back-ups bestaat geen ongedaan maken. Wat verwijderd is, staat daarna in de activiteit. De namen staan op de pagina Back-ups van [Storage Manager]({panel}) onder *Lokale kopieën uitdunnen*.\n\nBevestig om alle opties op te slaan. Wil je de aantallen wijzigen of het uitdunnen uit laten, sluit dan dit venster: er wordt dan niets opgeslagen."
+        "description": "Met deze opties wordt bij de volgende run definitief van dit apparaat verwijderd:\n\n- lokale kopieën: **{count}** ({size})\n- daarvan nergens anders opgeslagen: **{only_here}**\n\nDit loopt bij elke opruiming en, zolang het nachtelijke onderhoud aanstaat, elke nacht, zonder opnieuw te vragen. Voor back-ups bestaat geen ongedaan maken. Wat verwijderd is, staat daarna in de activiteit. De namen staan op de pagina Back-ups van [Storage Manager]({panel}) onder *Lokale kopieën uitdunnen*.\n\nBevestig om alle opties op te slaan. Wil je de aantallen wijzigen of het uitdunnen uit laten, sluit dan dit venster: er wordt dan niets opgeslagen."
       }
     },
     "error": {
@@ -68,7 +68,8 @@
       "folder_missing": "Die map bestaat niet of is niet zichtbaar voor Home Assistant.",
       "notify_no_services": "Kies minstens één dienst om de test naartoe te sturen.",
       "notify_test_failed": "Geen van de gekozen diensten heeft het testbericht aangenomen. De reden staat in het logboek.",
-      "notify_not_loaded": "Storage Manager draait niet; de test kan nu niet worden verstuurd."
+      "notify_not_loaded": "Storage Manager draait niet; de test kan nu niet worden verstuurd.",
+      "options_changed": "De opties zijn intussen ergens anders gewijzigd. Dit zijn de huidige: maak je wijzigingen opnieuw."
     }
   },
   "entity": {
@@ -255,7 +256,7 @@
         "step": {
           "init": {
             "title": "Elke nacht uitdunnen?",
-            "description": "Sinds versie 2.0 worden lokale back-ups ook elke nacht uitgedund, niet alleen bij een opruiming. Het uitdunnen stond al aan, dus de nachtelijke run wacht op je akkoord.\n\nBij de volgende run zou het {count} lokale kopieën definitief verwijderen, waarvan {only_here} nergens anders opgeslagen: elke lokale back-up buiten het dagelijkse, wekelijkse en maandelijkse schema, ook de handmatig gemaakte (met „Alleen verwijderen als elders opgeslagen” alleen die ook buiten dit apparaat staan). Bekijk eerst de tijdlijn onder Back-ups in [Storage Manager]({panel}).\n\nBevestig om elke nacht uit te dunnen. Tot dan wordt alleen bij een opschoning uitgedund, zoals in 1.x; zet je het uitdunnen uit, dan ook daar niet meer."
+            "description": "Sinds versie 2.0 worden lokale back-ups ook elke nacht uitgedund, niet alleen bij een opruiming. Het uitdunnen stond al aan, dus de nachtelijke run wacht op je akkoord.\n\nBij de volgende run zou het lokale kopieën definitief verwijderen (aantal: {count}, nergens anders opgeslagen: {only_here}): elke lokale back-up buiten het dagelijkse, wekelijkse en maandelijkse schema, ook de handmatig gemaakte (met „Alleen verwijderen als elders opgeslagen” alleen die ook buiten dit apparaat staan). Bekijk eerst de tijdlijn onder Back-ups in [Storage Manager]({panel}).\n\nBevestig om elke nacht uit te dunnen. Tot dan wordt alleen bij een opschoning uitgedund, zoals in 1.x; zet je het uitdunnen uit, dan ook daar niet meer."
           }
         },
         "abort": {
@@ -402,7 +403,7 @@
       "message": "De betrokken rijen konden niet eerst worden opgeslagen, en een volledige back-up staat uit in de opties. Daarom wordt er niets verwijderd: er zou geen ongedaan maken zijn."
     },
     "stopped_undo_failed_purge": {
-      "message": "Verouderde rijen komen in geen bestand voor ongedaan maken, en ‘Back-up maken voor verwijderen uit de database’ staat uit. Daarom is er nog niets uit de database verwijderd. Je kunt zonder kopie verdergaan: de verouderde rijen zijn dan voorgoed weg."
+      "message": "Verouderde rijen kunnen niet worden bewaard om ongedaan te maken, en de volledige back-up staat uit in de opties („Back-up maken voor verwijderen uit de database”). Daarom is er niets uit de database verwijderd. Zet die optie aan, of ruim op in het paneel: daar kun je zonder kopie doorgaan."
     },
     "stopped_no_space": {
       "message": "Verwijderen en de veiligheidsback-up vereisen ongeveer {detail} vrije ruimte. Ruim eerst back-ups, bestanden of Docker-images op."

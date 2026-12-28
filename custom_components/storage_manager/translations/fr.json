@@ -53,12 +53,12 @@
           "keep_weekly": "Pour chacune de ces semaines, une copie locale reste. 0 désactive cette règle.",
           "keep_monthly": "Pour chacun de ces mois, une copie locale reste. 0 désactive cette règle.",
           "update_interval": "À quelle fréquence, en minutes, l'espace libre et les capteurs sont actualisés. Les sauvegardes sont de toute façon lues une fois par heure.",
-          "analysis_hour": "L'heure à laquelle toute la base de données est lue (à cinq). De préférence à un moment calme ; rien n'est modifié."
+          "analysis_hour": "L'heure à laquelle toute la base de données est lue (5 minutes après l'heure pile). De préférence à un moment calme ; rien n'est modifié."
         }
       },
       "thinning": {
         "title": "Éclaircir les copies locales chaque nuit ?",
-        "description": "Avec ces options, la prochaine exécution supprime définitivement de cet appareil :\n\n- copies locales : **{count}** ({size})\n- dont absentes de tout autre emplacement : **{only_here}**\n\nL'éclaircissage s'exécute chaque nuit avec la maintenance et lors de chaque nettoyage, sans redemander. Aucune annulation n'est possible pour les sauvegardes. Ce qui a été supprimé est ensuite indiqué dans l'activité. Les noms figurent sur la page Sauvegardes de [Storage Manager]({panel}), sous *Éclaircir les copies locales*.\n\nConfirmez pour enregistrer toutes les options. Pour changer les nombres ou laisser l'éclaircissage désactivé, fermez cette boîte de dialogue : rien n'est alors enregistré."
+        "description": "Avec ces options, la prochaine exécution supprime définitivement de cet appareil :\n\n- copies locales : **{count}** ({size})\n- dont absentes de tout autre emplacement : **{only_here}**\n\nL'éclaircissage s'exécute lors de chaque nettoyage et, tant que la maintenance nocturne est activée, chaque nuit, sans redemander. Aucune annulation n'est possible pour les sauvegardes. Ce qui a été supprimé est ensuite indiqué dans l'activité. Les noms figurent sur la page Sauvegardes de [Storage Manager]({panel}), sous *Éclaircir les copies locales*.\n\nConfirmez pour enregistrer toutes les options. Pour changer les nombres ou laisser l'éclaircissage désactivé, fermez cette boîte de dialogue : rien n'est alors enregistré."
       }
     },
     "error": {
@@ -68,7 +68,8 @@
       "folder_missing": "Ce dossier n'existe pas ou n'est pas visible pour Home Assistant.",
       "notify_no_services": "Choisissez au moins un service auquel envoyer le test.",
       "notify_test_failed": "Aucun des services choisis n'a accepté le message de test. La raison figure dans le journal.",
-      "notify_not_loaded": "Storage Manager ne fonctionne pas ; le test ne peut pas être envoyé maintenant."
+      "notify_not_loaded": "Storage Manager ne fonctionne pas ; le test ne peut pas être envoyé maintenant.",
+      "options_changed": "Les options ont été modifiées ailleurs entre-temps. Voici les options actuelles : refaites vos modifications."
     }
   },
   "entity": {
@@ -255,7 +256,7 @@
         "step": {
           "init": {
             "title": "Éclaircir chaque nuit ?",
-            "description": "Depuis la version 2.0, les sauvegardes locales sont aussi éclaircies chaque nuit, pas seulement lors d'un nettoyage. L'éclaircissage était déjà activé : l'exécution nocturne attend donc votre accord.\n\nLa prochaine exécution supprimerait définitivement {count} copies locales, dont {only_here} absentes de tout autre emplacement : chaque sauvegarde locale hors du plan quotidien, hebdomadaire et mensuel, y compris celles faites à la main (avec « Supprimer seulement si stockée ailleurs », seulement celles qui existent aussi hors de cet appareil). Regardez d'abord la frise sous Sauvegardes dans [Storage Manager]({panel}).\n\nConfirmez pour alléger chaque nuit. D'ici là, l'éclaircissage n'a lieu que lors d'un nettoyage, comme en 1.x ; le désactiver l'arrête aussi là."
+            "description": "Depuis la version 2.0, les sauvegardes locales sont aussi éclaircies chaque nuit, pas seulement lors d'un nettoyage. L'éclaircissage était déjà activé : l'exécution nocturne attend donc votre accord.\n\nLa prochaine exécution supprimerait définitivement des copies locales (nombre : {count}, absentes de tout autre emplacement : {only_here}) : chaque sauvegarde locale hors du plan quotidien, hebdomadaire et mensuel, y compris celles faites à la main (avec « Supprimer seulement si stockée ailleurs », seulement celles qui existent aussi hors de cet appareil). Regardez d'abord la frise sous Sauvegardes dans [Storage Manager]({panel}).\n\nConfirmez pour éclaircir chaque nuit. D'ici là, l'éclaircissage n'a lieu que lors d'un nettoyage, comme en 1.x ; le désactiver l'arrête aussi là."
           }
         },
         "abort": {
@@ -402,7 +403,7 @@
       "message": "Les lignes concernées n'ont pas pu être sauvegardées d'abord, et la sauvegarde complète est désactivée dans les options. Rien n'est donc supprimé : il n'y aurait pas de retour arrière."
     },
     "stopped_undo_failed_purge": {
-      "message": "Les lignes périmées n'entrent dans aucun fichier d'annulation et « Sauvegarder avant de supprimer dans la base de données » est désactivé. Rien n'a donc encore été supprimé de la base de données. Vous pouvez continuer sans copie : les lignes périmées disparaissent alors définitivement."
+      "message": "Les lignes périmées ne peuvent pas être enregistrées pour une annulation, et la sauvegarde complète est désactivée dans les options (« Sauvegarder avant de supprimer dans la base de données »). Rien n'a donc été supprimé dans la base de données. Activez cette option, ou nettoyez dans le panneau : vous pouvez y continuer sans copie."
     },
     "stopped_no_space": {
       "message": "La suppression et la sauvegarde de sécurité nécessitent environ {detail} d'espace libre. Nettoyez d'abord les sauvegardes, les fichiers ou les images Docker."

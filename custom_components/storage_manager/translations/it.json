@@ -53,12 +53,12 @@
           "keep_weekly": "Per ognuna di queste settimane resta una copia locale. 0 la disattiva.",
           "keep_monthly": "Per ognuno di questi mesi resta una copia locale. 0 la disattiva.",
           "update_interval": "Ogni quanti minuti vengono aggiornati lo spazio libero e i sensori. I backup vengono comunque letti una volta all'ora.",
-          "analysis_hour": "L'ora in cui viene letto l'intero database (ai cinque minuti). Meglio in un momento tranquillo; non cambia nulla."
+          "analysis_hour": "L'ora in cui viene letto l'intero database (5 minuti dopo l'ora esatta). Meglio in un momento tranquillo; non cambia nulla."
         }
       },
       "thinning": {
         "title": "Sfoltire le copie locali ogni notte?",
-        "description": "Con queste opzioni, alla prossima esecuzione vengono eliminate per sempre da questo dispositivo:\n\n- copie locali: **{count}** ({size})\n- di cui non presenti altrove: **{only_here}**\n\nViene eseguito ogni notte con la manutenzione e a ogni pulizia, senza chiedere di nuovo. I backup eliminati non si possono ripristinare. Ciò che è stato eliminato compare poi nell'attività. I nomi sono nella pagina Backup di [Storage Manager]({panel}), sotto *Sfoltire le copie locali*.\n\nConferma per salvare tutte le opzioni. Per cambiare i numeri o lasciare disattivato lo sfoltimento, chiudi questa finestra: non viene salvato nulla."
+        "description": "Con queste opzioni, alla prossima esecuzione vengono eliminate per sempre da questo dispositivo:\n\n- copie locali: **{count}** ({size})\n- di cui non presenti altrove: **{only_here}**\n\nViene eseguito a ogni pulizia e, finché la manutenzione notturna è attiva, ogni notte, senza chiedere di nuovo. I backup eliminati non si possono ripristinare. Ciò che è stato eliminato compare poi nell'attività. I nomi sono nella pagina Backup di [Storage Manager]({panel}), sotto *Sfoltire le copie locali*.\n\nConferma per salvare tutte le opzioni. Per cambiare i numeri o lasciare disattivato lo sfoltimento, chiudi questa finestra: non viene salvato nulla."
       }
     },
     "error": {
@@ -68,7 +68,8 @@
       "folder_missing": "Quella cartella non esiste o non è visibile a Home Assistant.",
       "notify_no_services": "Scegli almeno un servizio a cui inviare la prova.",
       "notify_test_failed": "Nessuno dei servizi scelti ha accettato il messaggio di prova. Il motivo è nel registro.",
-      "notify_not_loaded": "Storage Manager non è in esecuzione; la prova non può essere inviata ora."
+      "notify_not_loaded": "Storage Manager non è in esecuzione; la prova non può essere inviata ora.",
+      "options_changed": "Nel frattempo le opzioni sono state modificate altrove. Ecco quelle attuali: ripeti le tue modifiche."
     }
   },
   "entity": {
@@ -255,7 +256,7 @@
         "step": {
           "init": {
             "title": "Sfoltire ogni notte?",
-            "description": "Dalla versione 2.0 i backup locali vengono sfoltiti anche ogni notte, non solo durante una pulizia. Lo sfoltimento era già attivo, quindi quello notturno attende il tuo consenso.\n\nAlla prossima esecuzione eliminerebbe per sempre {count} copie locali, di cui {only_here} non presenti altrove: ogni backup locale fuori dal piano giornaliero, settimanale e mensile, anche quelli fatti a mano (con «Elimina solo se salvato altrove», solo quelli presenti anche fuori da questo dispositivo). Guarda prima la linea temporale in Backup di [Storage Manager]({panel}).\n\nConferma per sfoltire ogni notte. Fino ad allora si sfoltisce solo durante una pulizia, come in 1.x; disattivarlo lo ferma anche lì."
+            "description": "Dalla versione 2.0 i backup locali vengono sfoltiti anche ogni notte, non solo durante una pulizia. Lo sfoltimento era già attivo, quindi quello notturno attende il tuo consenso.\n\nAlla prossima esecuzione eliminerebbe per sempre copie locali (numero: {count}, non presenti altrove: {only_here}): ogni backup locale fuori dal piano giornaliero, settimanale e mensile, anche quelli fatti a mano (con «Elimina solo se salvato altrove», solo quelli presenti anche fuori da questo dispositivo). Guarda prima la linea temporale in Backup di [Storage Manager]({panel}).\n\nConferma per sfoltire ogni notte. Fino ad allora si sfoltisce solo durante una pulizia, come in 1.x; disattivarlo lo ferma anche lì."
           }
         },
         "abort": {
@@ -402,7 +403,7 @@
       "message": "Non è stato possibile salvare prima le righe interessate, e il backup completo è disattivato nelle opzioni. Per questo non viene eliminato nulla: non ci sarebbe modo di annullare."
     },
     "stopped_undo_failed_purge": {
-      "message": "Le righe scadute non entrano in nessun file di annullamento e «Esegui un backup prima di eliminare dal database» è disattivato. Per questo nel database non è ancora stato eliminato nulla. Puoi continuare senza copia: le righe scadute sono poi perse per sempre."
+      "message": "Le righe scadute non si possono salvare per un annullamento, e il backup completo è disattivato nelle opzioni («Esegui un backup prima di eliminare dal database»). Quindi nel database non è stato eliminato nulla. Attiva quell'opzione, oppure pulisci nel pannello: lì puoi continuare senza copia."
     },
     "stopped_no_space": {
       "message": "L'eliminazione e il backup di sicurezza richiedono circa {detail} di spazio libero. Pulisci prima backup, file o immagini Docker."

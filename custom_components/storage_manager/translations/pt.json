@@ -53,12 +53,12 @@
           "keep_weekly": "Por cada uma destas semanas fica uma cópia local. 0 desliga esta regra.",
           "keep_monthly": "Por cada um destes meses fica uma cópia local. 0 desliga esta regra.",
           "update_interval": "De quantos em quantos minutos são atualizados o espaço livre e os sensores. As cópias de segurança são lidas de qualquer modo uma vez por hora.",
-          "analysis_hour": "A hora em que toda a base de dados é lida (aos cinco minutos). De preferência numa altura calma; não altera nada."
+          "analysis_hour": "A hora em que toda a base de dados é lida (5 minutos depois da hora certa). De preferência numa altura calma; não altera nada."
         }
       },
       "thinning": {
         "title": "Reduzir as cópias locais todas as noites?",
-        "description": "Com estas opções, a próxima execução elimina para sempre deste dispositivo:\n\n- cópias locais: **{count}** ({size})\n- das quais não existem noutro local: **{only_here}**\n\nÉ executado todas as noites com a manutenção e em cada limpeza, sem voltar a perguntar. As cópias de segurança eliminadas não podem ser restauradas. O que foi eliminado aparece depois na atividade. Os nomes estão na página Cópias de segurança do [Storage Manager]({panel}), em *Reduzir as cópias locais*.\n\nConfirme para guardar todas as opções. Para mudar os números ou deixar a redução desligada, feche esta janela: nesse caso nada é guardado."
+        "description": "Com estas opções, a próxima execução elimina para sempre deste dispositivo:\n\n- cópias locais: **{count}** ({size})\n- das quais não existem noutro local: **{only_here}**\n\nÉ executado em cada limpeza e, enquanto a manutenção noturna estiver ligada, todas as noites, sem voltar a perguntar. As cópias de segurança eliminadas não podem ser restauradas. O que foi eliminado aparece depois na atividade. Os nomes estão na página Cópias de segurança do [Storage Manager]({panel}), em *Reduzir as cópias locais*.\n\nConfirme para guardar todas as opções. Para mudar os números ou deixar a redução desligada, feche esta janela: nesse caso nada é guardado."
       }
     },
     "error": {
@@ -68,7 +68,8 @@
       "folder_missing": "Essa pasta não existe ou não é visível para o Home Assistant.",
       "notify_no_services": "Escolha pelo menos um serviço para onde enviar o teste.",
       "notify_test_failed": "Nenhum dos serviços escolhidos aceitou a mensagem de teste. O motivo está no registo.",
-      "notify_not_loaded": "O Storage Manager não está em execução; o teste não pode ser enviado agora."
+      "notify_not_loaded": "O Storage Manager não está em execução; o teste não pode ser enviado agora.",
+      "options_changed": "Entretanto, as opções foram alteradas noutro local. Aqui estão as atuais: faça de novo as suas alterações."
     }
   },
   "entity": {
@@ -255,7 +256,7 @@
         "step": {
           "init": {
             "title": "Reduzir todas as noites?",
-            "description": "Desde a versão 2.0, as cópias locais também são reduzidas todas as noites, não só numa limpeza. A redução já estava ligada, por isso a noturna aguarda a sua confirmação.\n\nNa próxima execução eliminaria para sempre {count} cópias locais, {only_here} das quais não existem noutro local: cada cópia local fora do plano diário, semanal e mensal, também as feitas à mão (com «Só eliminar se guardada noutro local», só as que também existem fora deste dispositivo). Veja primeiro a linha temporal em Cópias de segurança no [Storage Manager]({panel}).\n\nConfirme para reduzir todas as noites. Até lá, só são reduzidas quando corre uma limpeza, como no 1.x; desligar a redução para-a também aí."
+            "description": "Desde a versão 2.0, as cópias locais também são reduzidas todas as noites, não só numa limpeza. A redução já estava ligada, por isso a noturna aguarda a sua confirmação.\n\nNa próxima execução eliminaria cópias locais para sempre (número: {count}, sem cópia noutro local: {only_here}): cada cópia local fora do plano diário, semanal e mensal, também as feitas à mão (com «Só eliminar se guardada noutro local», só as que também existem fora deste dispositivo). Veja primeiro a linha temporal em Cópias de segurança no [Storage Manager]({panel}).\n\nConfirme para reduzir todas as noites. Até lá, só são reduzidas quando corre uma limpeza, como no 1.x; desligar a redução para-a também aí."
           }
         },
         "abort": {
@@ -402,7 +403,7 @@
       "message": "Não foi possível guardar primeiro as linhas afetadas, e a cópia completa está desligada nas opções. Por isso nada é eliminado: não haveria forma de anular."
     },
     "stopped_undo_failed_purge": {
-      "message": "As linhas desatualizadas não entram em nenhum ficheiro para anular e «Fazer cópia antes de eliminar da base de dados» está desligada. Por isso ainda nada foi eliminado da base de dados. Pode continuar sem cópia: as linhas desatualizadas desaparecem então para sempre."
+      "message": "As linhas desatualizadas não podem ser guardadas para anular, e a cópia completa está desligada nas opções («Fazer cópia antes de eliminar da base de dados»). Por isso, nada foi eliminado da base de dados. Ligue essa opção ou limpe no painel: aí pode continuar sem cópia."
     },
     "stopped_no_space": {
       "message": "Eliminar e a cópia de proteção precisam de cerca de {detail} de espaço livre. Limpe primeiro cópias de segurança, ficheiros ou imagens Docker."

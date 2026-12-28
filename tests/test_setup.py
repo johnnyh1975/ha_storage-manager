@@ -819,6 +819,10 @@ async def test_actions_and_buttons_fail_when_nothing_was_deleted(hass: HomeAssis
                 await errors.async_blocked(hass, stopped["blocked"], what="cleanup_blocked")
             ).translation_placeholders["reason"]
         )
+        # outdated rows go into no undo file: a reason of its own, with the option to change
+        purge = {"reason": "undo_failed", "detail": "purge"}
+        said = await errors.async_blocked(hass, purge, what="cleanup_blocked")
+        assert "Veraltete Einträge" in said.translation_placeholders["reason"]
         # a later reason without a text yet
         later = await errors.async_blocked(hass, {"reason": "new"}, what="cleanup_blocked")
         assert later.translation_placeholders == {"reason": "new"}

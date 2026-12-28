@@ -77,6 +77,8 @@ async def async_blocked(
     reason, detail = str(stopped["reason"]), str(stopped.get("detail") or "")
     if reason == "no_space" and detail.isdigit():
         detail = human_size(int(detail), hass.config.language)
+    if (reason, detail) == ("undo_failed", "purge"):
+        reason = "undo_failed_purge"
     texts = await async_get_translations(hass, hass.config.language, "exceptions", {DOMAIN})
     said = texts.get(f"component.{DOMAIN}.exceptions.stopped_{reason}.message", reason)
     return HomeAssistantError(

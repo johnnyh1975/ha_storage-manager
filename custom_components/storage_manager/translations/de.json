@@ -53,12 +53,12 @@
           "keep_weekly": "Für jede dieser Wochen bleibt eine lokale Kopie. 0 schaltet das aus.",
           "keep_monthly": "Für jeden dieser Monate bleibt eine lokale Kopie. 0 schaltet das aus.",
           "update_interval": "Wie oft freier Speicher und Sensoren aktualisiert werden, in Minuten. Backups werden ohnehin einmal pro Stunde gelesen.",
-          "analysis_hour": "Die Stunde, in der die ganze Datenbank gelesen wird (um fünf nach). Am besten zu einer ruhigen Zeit; geändert wird dabei nichts."
+          "analysis_hour": "Die Stunde, in der die ganze Datenbank gelesen wird (5 Minuten nach der vollen Stunde). Am besten zu einer ruhigen Zeit; geändert wird dabei nichts."
         }
       },
       "thinning": {
         "title": "Lokale Kopien jede Nacht ausdünnen?",
-        "description": "Mit diesen Optionen wird beim nächsten Lauf auf diesem Gerät endgültig gelöscht:\n\n- lokale Kopien: **{count}** ({size})\n- davon nirgends sonst vorhanden: **{only_here}**\n\nDas läuft jede Nacht mit der Wartung und bei jedem Aufräumen, ohne weitere Rückfrage. Für Backups gibt es kein Rückgängig. Was ging, steht danach in der Aktivität. Die Namen stehen auf der Seite Backups von [Storage Manager]({panel}) unter *Lokale Kopien ausdünnen*.\n\nBestätige, um alle Optionen zu speichern. Willst du die Zahlen ändern oder das Ausdünnen auslassen, schließe diesen Dialog: Dann wird nichts gespeichert."
+        "description": "Mit diesen Optionen wird beim nächsten Lauf auf diesem Gerät endgültig gelöscht:\n\n- lokale Kopien: **{count}** ({size})\n- davon nirgends sonst vorhanden: **{only_here}**\n\nDas läuft bei jedem Aufräumen und, solange die nächtliche Wartung an ist, jede Nacht, ohne weitere Rückfrage. Für Backups gibt es kein Rückgängig. Was ging, steht danach in der Aktivität. Die Namen stehen auf der Seite Backups von [Storage Manager]({panel}) unter *Lokale Kopien ausdünnen*.\n\nBestätige, um alle Optionen zu speichern. Willst du die Zahlen ändern oder das Ausdünnen auslassen, schließe diesen Dialog: Dann wird nichts gespeichert."
       }
     },
     "error": {
@@ -68,7 +68,8 @@
       "folder_missing": "Den Ordner gibt es nicht, oder Home Assistant sieht ihn nicht.",
       "notify_no_services": "Wähle mindestens einen Dienst, an den der Test gehen soll.",
       "notify_test_failed": "Keiner der gewählten Dienste hat die Testnachricht angenommen. Der Grund steht im Protokoll.",
-      "notify_not_loaded": "Storage Manager läuft nicht; der Test kann jetzt nicht gesendet werden."
+      "notify_not_loaded": "Storage Manager läuft nicht; der Test kann jetzt nicht gesendet werden.",
+      "options_changed": "Die Optionen wurden inzwischen an anderer Stelle geändert. Hier stehen die aktuellen: Bitte ändere sie noch einmal."
     }
   },
   "entity": {
@@ -255,7 +256,7 @@
         "step": {
           "init": {
             "title": "Jede Nacht ausdünnen?",
-            "description": "Seit Version 2.0 werden lokale Backups auch jede Nacht ausgedünnt, nicht nur beim Aufräumen. Das Ausdünnen war schon eingeschaltet, darum wartet der nächtliche Lauf auf dein Ja.\n\nBeim nächsten Lauf würden {count} lokale Kopien endgültig gelöscht, {only_here} davon nirgends sonst vorhanden: jedes lokale Backup außerhalb des täglichen, wöchentlichen und monatlichen Plans, auch die von Hand erstellten (mit „Nur löschen, wenn extern vorhanden“ nur die, die auch außerhalb dieses Geräts liegen). Sieh dir vorher den Zeitstrahl unter Backups in [Storage Manager]({panel}) an.\n\nBestätige, um jede Nacht auszudünnen. Bis dahin wird nur beim Aufräumen ausgedünnt, wie in 1.x; schaltest du das Ausdünnen aus, auch dort nicht mehr."
+            "description": "Seit Version 2.0 werden lokale Backups auch jede Nacht ausgedünnt, nicht nur beim Aufräumen. Das Ausdünnen war schon eingeschaltet, darum wartet der nächtliche Lauf auf dein Ja.\n\nBeim nächsten Lauf würden lokale Kopien endgültig gelöscht (Anzahl: {count}, davon nirgends sonst vorhanden: {only_here}): jedes lokale Backup außerhalb des täglichen, wöchentlichen und monatlichen Plans, auch die von Hand erstellten (mit „Nur löschen, wenn extern vorhanden“ nur die, die auch außerhalb dieses Geräts liegen). Sieh dir vorher den Zeitstrahl unter Backups in [Storage Manager]({panel}) an.\n\nBestätige, um jede Nacht auszudünnen. Bis dahin wird nur beim Aufräumen ausgedünnt, wie in 1.x; schaltest du das Ausdünnen aus, auch dort nicht mehr."
           }
         },
         "abort": {
@@ -402,7 +403,7 @@
       "message": "Die gezielte Sicherung der betroffenen Einträge war nicht möglich, und ein volles Backup ist in den Optionen ausgeschaltet. Darum wird nichts gelöscht: Es gäbe kein Rückgängig."
     },
     "stopped_undo_failed_purge": {
-      "message": "Veraltete Einträge kommen in keine Rückgängig-Datei, und „Vor dem Löschen in der Datenbank sichern“ ist aus. Darum ist in der Datenbank noch nichts gelöscht. Du kannst ohne Kopie weitermachen: Die veralteten Einträge sind dann endgültig weg."
+      "message": "Veraltete Einträge lassen sich nicht für ein Rückgängig sichern, und das volle Backup ist in den Optionen ausgeschaltet („Vor dem Löschen in der Datenbank sichern“). Darum wurde in der Datenbank nichts gelöscht. Schalte diese Option ein, oder räume im Panel auf: Dort kannst du ohne Kopie weitermachen."
     },
     "stopped_no_space": {
       "message": "Für Löschen und Sicherung sind etwa {detail} freier Speicher nötig. Räume zuerst Backups, Dateien oder Docker-Images auf."

@@ -217,6 +217,31 @@ def test_programs_outside_home_assistant() -> None:
     assert _rec(short, by("settings"))["action"] is None
 
 
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_panel_hears_who_reads_the_history(hass: HomeAssistant) -> None:
+    """A history helper or a program that reads history locks a shorter tier; a mention does not."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    names = ("helper", "program", "mention", "nobody")
+    for name in names:
+        hass.states.async_set(f"sensor.{name}", "1")
+    coordinator.store.data.analysis = {
+        "entities": {f"sensor.{n}": {"rows": 10, "est_bytes": 10} for n in names}
+    }
+
+    def outside(reads: str) -> usage.EntityUsage:
+        return usage.EntityUsage(outside=[{"app": "A", "where": "", "reads": reads}])
+
+    used = {
+        "sensor.helper": usage.EntityUsage(helpers=[{"domain": "history_stats", "title": "H"}]),
+        "sensor.program": outside("history"),
+        "sensor.mention": outside("settings"),
+    }
+    with patch.object(coordinator, "async_usage", AsyncMock(return_value=used)):
+        advice = await coordinator.advice.async_advice()
+    history = {n: (advice[f"sensor.{n}"]["used"] or {}).get("history") for n in names}
+    assert history == {"helper": True, "program": True, "mention": False, "nobody": None}
+
+
 def test_saving_and_top() -> None:
     """Savings scale with kept days; top marks the 80 % head."""
     assert advisor.saving(BASE, "excluded") == 5 * MB

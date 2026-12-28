@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import database, safety, undo
+from . import database, safety, statistic_move, undo
 from .const import (
     ALL_TIERS,
     CONF_BACKUP_BEFORE_DELETE,
@@ -265,14 +265,52 @@ class UndoService:
             # only those it got to and has not taken back
             wrote = {*(details.get("written") or {}), str(details.get("open"))}
             names = {str(i["statistic_id"]) for i in rescued if str(i["metadata_id"]) in wrote}
-        else:
+        elif spec:
             names = {*(spec.get("statistics") or []), *(spec.get("old_statistics") or [])}
+        else:
+            # the file cannot be read: what the activity knows of it
+            moved_by = details.get("moved") or {}
+            names = {*(details.get("shifted") or []), *_names([moved_by.get("statistic_id")])}
+            names |= _names([moved_by.get("target")])
         since, renamed = float(header.get("created") or 0), self._c.store.data.renamed
+        shifts = rescued is not None or bool(details.get("shifted"))
         moved = ACTION_MOVED in (entry.get("action"), details.get("interrupted_action"))
-        return {undo.follow(renamed, n, since) for n in names}, moved or rescued is not None
+        return {undo.follow(renamed, n, since) for n in names}, moved or shifts
 
-    async def async_later(self, undo_id: str) -> bool:
-        """Whether a newer change of the same statistics has to be undone first.
+    def _shifted(self, undo_id: str, header: dict[str, Any], names: set[str]) -> bool:
+        """Whether a change raised the sums of one of these statistics."""
+        details = (self.entry(undo_id) or {}).get("details") or {}
+        if (shifted := details.get("shifted")) is not None:
+            since, renamed = float(header["created"]), self._c.store.data.renamed
+            return any(undo.follow(renamed, str(name), since) in names for name in shifted)
+        moved = details.get("moved")
+        if not isinstance(moved, dict):
+            return True  # cut short: what it did is not known
+        return bool(moved.get("adjustment") or moved.get("continuity"))
+
+    async def _async_stuck(self, undo_id: str) -> bool:
+        """Whether a change can never be undone: its file is damaged, or the move cannot go back."""
+        path = undo.path_for(self._c.hass.config.config_dir, undo_id)
+        try:
+            await self._c.hass.async_add_executor_job(undo.read_header, path)
+        except undo.UndoError:
+            return True
+        entry = self.entry(undo_id) or {}
+        details = entry.get("details") or {}
+        if ACTION_MOVED not in (entry.get("action"), details.get("interrupted_action")):
+            return False
+        moved = details.get("moved")
+        return not isinstance(moved, dict) or bool(
+            await database.async_read(
+                self._c.hass, lambda s: statistic_move.not_revertible(s, moved)
+            )
+        )
+
+    async def async_later(self, undo_id: str) -> str | None:
+        """The error when a newer change of the same statistics has to be undone first.
+
+        With the time of that change. ``undo_never``: it cannot be undone any
+        more, and without that the sums would be wrong for good.
 
         A rescue and a move raise the sums of a statistic. Hours deleted by age
         before or after that carry the sums of their time: taken back in
@@ -281,22 +319,36 @@ class UndoService:
         config_dir = self._c.hass.config.config_dir
 
         def heads() -> dict[str, dict[str, Any]]:
-            return {i: undo.head(undo.path_for(config_dir, i)) for i in undo.existing(config_dir)}
+            return {
+                # the id starts with the second, for a file whose start is damaged too
+                i: undo.head(undo.path_for(config_dir, i))
+                or {"created": int(i.partition("-")[0]) + 1}
+                for i in undo.existing(config_dir)
+            }
 
         found = await self._c.hass.async_add_executor_job(heads)
         own = found.pop(undo_id, None)
         if not own:
-            return False
+            return None
         names, shifts = self._statistics_of(undo_id, own)
-        for other, header in found.items():
+        newest_first = sorted(found.items(), key=lambda i: -float(i[1].get("created") or 0))
+        for other, header in newest_first:
             if float(header.get("created") or 0) <= float(own.get("created") or 0) or (
                 (self.entry(other) or {}).get("details") or {}
             ).get("undone"):
                 continue
             theirs, also = self._statistics_of(other, header)
-            if (shifts or also) and names & theirs:
-                return True
-        return False
+            shared = names & theirs
+            if not (shifts or also) or not shared:
+                continue
+            when = int(float(header["created"]))
+            if not await self._async_stuck(other):
+                return f"undo_later:{when}"
+            # what never comes back cannot come back in the wrong order; only
+            # the sums the newer change raised stay in the way
+            if also and self._shifted(other, header, shared):
+                return f"undo_never:{when}"
+        return None
 
     async def async_preview(self, undo_id: str) -> dict[str, Any]:
         """What restoring would bring back and undo."""
@@ -343,8 +395,8 @@ class UndoService:
             # cut short before the write was known to be done: restoring the
             # file would put the old hours back next to the moved ones
             raise HomeAssistantError("move_interrupted")
-        if await self.async_later(undo_id):
-            raise HomeAssistantError("undo_later")
+        if later := await self.async_later(undo_id):
+            raise HomeAssistantError(later)
         if (entry or {}).get("action") == ACTION_MOVED and isinstance(moved, dict):
             # a move is undone by moving back, not by restoring the file
             info["moved"] = {k: moved.get(k) for k in ("statistic_id", "target", "mode")}

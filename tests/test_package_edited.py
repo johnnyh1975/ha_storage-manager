@@ -881,6 +881,50 @@ async def test_days_raised_by_hand_survive_a_change_in_the_panel(hass: HomeAssis
     assert ISSUE_FILE_EDITED not in _issues(hass)
 
 
+@pytest.mark.parametrize("tier", ["90", "365", "730"])
+async def test_days_raised_by_hand_survive_a_longer_entity(hass: HomeAssistant, tier: str) -> None:
+    """Keeping one entity longer must not cut everything else to the old standard."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    file.write_text(file.read_text().replace("60", "365"))
+    coordinator = await _start(hass, coordinator, 365)
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": tier})
+    days = _block(hass)["purge_keep_days"]
+    assert days == max(365, int(tier))
+    coordinator = await _start(hass, coordinator, days)
+    assert coordinator.standard_days() == 365
+    assert coordinator.keep_longer.enforced() is (tier == "730")
+    # and it stays so once the entity is like the others again
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "default"})
+    assert _block(hass)["purge_keep_days"] == 365
+
+
+async def test_saving_another_setting_does_not_decide_the_days(hass: HomeAssistant) -> None:
+    """The form sends all settings; it shows the days in the file, and only a change counts."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    file.write_text(file.read_text().replace("60", "365") + "  auto_purge: false\n")
+    coordinator = await _start(hass, coordinator, 365)
+    shown = coordinator.recorder_settings.status()["settings"]
+    assert (shown["purge_keep_days"], shown["auto_purge"]) == (365, False)
+    for settings in ({"commit_interval": 10}, {**shown, "commit_interval": 20}):
+        await coordinator.async_apply_settings(settings=settings)
+        block = _block(hass)
+        assert (block["purge_keep_days"], block["auto_purge"]) == (365, False)
+        assert block["commit_interval"] == settings["commit_interval"]
+
+
+async def test_the_old_days_chosen_again_in_the_panel_count(hass: HomeAssistant) -> None:
+    """60 stands in the store already: choosing it over the 365 in the file is a decision."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    file.write_text(file.read_text().replace("60", "365"))
+    coordinator = await _start(hass, coordinator, 365)
+    await coordinator.async_apply_settings(settings={"purge_keep_days": 60})
+    assert _block(hass)["purge_keep_days"] == 60
+    assert ISSUE_FILE_EDITED not in _issues(hass)
+
+
 async def test_fewer_days_by_hand_do_not_survive(hass: HomeAssistant) -> None:
     """Only what keeps more history waits; a purge switched off by hand does."""
     coordinator = await _with_exclusions(hass)
@@ -897,15 +941,15 @@ async def test_fewer_days_by_hand_do_not_survive(hass: HomeAssistant) -> None:
 async def test_ids_home_assistant_refuses_never_reach_the_file(
     hass: HomeAssistant, hass_ws_client
 ) -> None:
-    """One of them and the recorder would not start: refused, and left out if stored."""
+    """One of them and the recorder would not start: named and left out, the rest goes on."""
     coordinator = await _with_exclusions(hass)
     client = await hass_ws_client(hass)
     for command in ("apply", "apply_preview"):
-        msg = await _ws(
-            client, {"type": f"{DOMAIN}/{command}", "excluded": {"sensor.old__name": True}}
-        )
-        assert not msg["success"] and msg["error"]["code"] == "invalid_format"
+        chosen = {"sensor.old__name": True, "sensor.good": True}
+        msg = await _ws(client, {"type": f"{DOMAIN}/{command}", "excluded": chosen})
+        assert msg["result"]["not_accepted"] == ["sensor.old__name"]
     data = coordinator.store.data
+    assert data.excluded == ["sensor.a", "sensor.b", "sensor.good"]
     data.excluded = ["sensor.a", "sensor.old__name"]
     data.stats_off = ["sensor.old__name"]
     await coordinator.async_sync_package()

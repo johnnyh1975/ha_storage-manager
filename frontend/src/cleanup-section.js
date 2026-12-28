@@ -60,9 +60,9 @@ export const CleanupSection = (Base) =>
       if (now && !this._run && !this._working) this._run = { targets: now.targets, since: now.since, reached: -1, state: "running", adopted: true };
       if (now || !this._run?.adopted || this._run.state !== "running") return;
       // over: the activity says how it went
-      const entry = (ov?.history || []).find((h) => h.action === "cleanup" && h.time >= this._run.since);
+      const entry = (ov?.history || []).find((h) => h.time >= this._run.since && (h.action === "cleanup" || h.details?.interrupted_action === "cleanup"));
       const d = entry?.details || {};
-      if (!entry) this._run = undefined;
+      if (!entry || entry.action !== "cleanup") this._runEnd(null, this.t(entry ? "run_interrupted" : "run_no_entry"));
       else if (d.failed) this._run = { ...this._run, state: "failed", details: d };
       else this._runEnd({ ...d, freed: entry.freed_bytes, blocked: d.blocked ? { reason: d.blocked } : null });
     }

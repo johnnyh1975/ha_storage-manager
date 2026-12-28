@@ -408,7 +408,8 @@ async def test_the_options_say_what_goes_before_it_starts(hass: HomeAssistant) -
 
     def preview(options: dict[str, Any]) -> dict[str, Any]:
         count = counts[int(options.get("keep_daily", coordinator.options["keep_daily"]))]
-        return {"count": count, "bytes": count * 1024**3, "only_here": 1}
+        gone = [{"name": f"b{n}", "date": f"2026-01-0{n + 1}"} for n in range(count)]
+        return {"count": count, "bytes": count * 1024**3, "only_here": 1, "backups": gone}
 
     async def save(**changes: Any) -> dict[str, Any]:
         opened = await hass.config_entries.options.async_init(entry.entry_id)
@@ -445,4 +446,49 @@ async def test_the_options_say_what_goes_before_it_starts(hass: HomeAssistant) -
     asked = await save(keep_daily=5)
     assert asked["description_placeholders"]["count"] == "4"
     assert entry.options["keep_daily"] == 7
+    # not read yet: asked whenever fewer copies may stay, not for more
+    known = None
+    assert (await save(keep_daily=5))["step_id"] == "thinning"
+    assert (await save(require_offsite=False))["step_id"] == "thinning"
+    assert (await save(update_interval=20))["type"] == "create_entry"
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert (await save(backup_rotation=False))["type"] == "create_entry"
+
+
+async def test_an_old_question_about_the_thinning_saves_nothing(hass: HomeAssistant) -> None:
+    """Options changed in the panel meanwhile stay; other backups by now are asked again."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    count = 3
+
+    def preview(options: dict[str, Any]) -> dict[str, Any]:
+        return {"count": count, "bytes": 0, "only_here": 0, "backups": []}
+
+    async def ask() -> dict[str, Any]:
+        opened = await hass.config_entries.options.async_init(entry.entry_id)
+        values = {
+            key.schema: entry.options.get(key.schema, key.default())
+            for key in opened["data_schema"].schema
+            if key.default is not vol.UNDEFINED
+        }
+        return await hass.config_entries.options.async_configure(
+            opened["flow_id"], {**values, "backup_rotation": True}
+        )
+
+    async def confirm(asked: dict[str, Any]) -> dict[str, Any]:
+        return await hass.config_entries.options.async_configure(asked["flow_id"], {})
+
+    with (
+        patch.object(coordinator, "thinning_preview", preview),
+        patch.object(coordinator, "cached_value", return_value={"backups": []}),
+    ):
+        asked = await ask()
+        count = 4
+        again = await confirm(asked)
+        assert (again["step_id"], again["description_placeholders"]["count"]) == ("thinning", "4")
+        assert not entry.options.get("backup_rotation")
+        await coordinator.async_configure_thinning(False, {"keep_daily": 20})
+        stale = await confirm(again)
+        assert (stale["step_id"], stale["errors"]) == ("init", {"base": "options_changed"})
+    assert entry.options["backup_rotation"] is False
+    assert entry.options["keep_daily"] == 20

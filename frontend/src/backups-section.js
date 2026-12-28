@@ -68,6 +68,12 @@ export const BackupsSection = (Base) =>
       }
       const goes = plan.filter((b) => b.action === "delete_local").length;
       const label = t(off ? "bk_tl_label_off" : "bk_tl_label", { n: plan.length, keep: plan.length - goes, go: goes });
+      const laneOf = (b) => (b.action === "delete_local" ? lanes.go : lanes.keep);
+      const nearest = (ev) => {
+        const at = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(ev.currentTarget.ownerSVGElement.getScreenCTM().inverse());
+        const away = plan.map((b, i) => Math.hypot(x(ages[i]) - at.x, laneOf(b) - at.y));
+        this._showBackupRow(plan[away.indexOf(Math.min(...away))].backup_id);
+      };
       return html`<section class="card bk-timeline" aria-labelledby="bk-tl">
         <h2 id="bk-tl">${t("bk_tl_title")}</h2>
         <svg viewBox="0 0 ${W} 132" role="group" aria-label=${label}>
@@ -76,16 +82,18 @@ export const BackupsSection = (Base) =>
           <line class="axis" x1=${L} x2=${W - R} y1="108" y2="108"></line>
           ${ticks.map(([d, name], i) => svg`<line class="tick" x1=${x(d)} x2=${x(d)} y1="16" y2="112"></line>
             <text class="ax" x=${x(d)} y="128" text-anchor=${i === 0 ? "end" : "middle"}>${name}</text>`)}
+          ${/* a larger area to hit under every dot; where areas and dots overlap, the nearest one counts */ ""}
+          ${plan.map((b, i) => svg`<circle class="dot-area" cx=${x(ages[i])} cy=${laneOf(b)} r="13" aria-hidden="true" @click=${nearest}></circle>`)}
           ${/* copies only here are drawn last: their ring stays visible where dots overlap */ ""}
           ${plan.map((b, i) => [b, i]).sort(([a], [b]) => ((b.remote_agents || []).length > 0) - ((a.remote_agents || []).length > 0)).map(([b, i]) => {
             const r = 4 + 5 * Math.sqrt((b.local_size || 0) / maxSize);
             const offsite = (b.remote_agents || []).length > 0;
             const c = color(b);
-            const y = b.action === "delete_local" ? lanes.go : lanes.keep;
+            const y = laneOf(b);
             const text = `${b.name} · ${b.action === "delete_local" ? t(goKey) : t(`bk_reason_${b.reason}`)} · ${offsite ? t("bk_tl_offsite") : t("bk_tl_local_only")}`;
             const open = () => this._showBackupRow(b.backup_id);
-            return svg`<circle class="dot-area" cx=${x(ages[i])} cy=${y} r="13" aria-hidden="true" @click=${open}></circle><circle class="dot" cx=${x(ages[i])} cy=${y} r=${r} fill=${offsite ? c : "var(--card-background-color, #fff)"}
-              stroke=${c} stroke-width="2" tabindex="0" role="button" aria-label=${text} @click=${open}
+            return svg`<circle class="dot" cx=${x(ages[i])} cy=${y} r=${r} fill=${offsite ? c : "var(--card-background-color, #fff)"}
+              stroke=${c} stroke-width="2" tabindex="0" role="button" aria-label=${text} @click=${(ev) => (ev.detail ? nearest(ev) : open())}
               @keydown=${(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } }}><title>${text}</title></circle>`;
           })}
         </svg>

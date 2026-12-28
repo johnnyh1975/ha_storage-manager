@@ -6,6 +6,7 @@ import asyncio
 from contextlib import closing
 import copy as copy_module
 from datetime import datetime, timedelta
+import gzip
 from pathlib import Path
 import random
 import sqlite3
@@ -491,6 +492,22 @@ def test_join_before_a_total_nobody_can_explain() -> None:
     assert rescue.join(rows, here, False) == (0.0, -1790.0)
 
 
+@pytest.mark.parametrize(
+    ("use", "copied", "gap", "total"),
+    [(0.5, 1000, 240, 1790), (2, 1000, 72, 5000), (2, 1000, 720, 50000), (0, 1000, 24, 1790)]
+    + [(0.5, 1, 24, 1790), (0.5, 1000, 24, 1300)],
+)
+def test_join_a_long_time_later(use: float, copied: int, gap: int, total: float) -> None:
+    """A long gap or a copy without any use does not make a whole total the use of one hour."""
+    rows = [
+        {"start": n * HOUR, "sum": n * use, "state": None, "last_reset_ts": None}
+        for n in range(copied)
+    ]
+    here = {"start_ts": (copied - 1 + gap) * HOUR, "sum": total, "state": None}
+    base, shift = rescue.join(rows, {**here, "last_reset_ts": None, "most": use}, False)
+    assert here["sum"] + shift == rows[-1]["sum"] - base
+
+
 @pytest.mark.parametrize("hours", [1, 30])
 def test_join_a_first_hour_that_used_more_than_the_copy_knows(hours: int) -> None:
     """A short copy: its largest use is no limit for a real hour of now."""
@@ -499,6 +516,7 @@ def test_join_a_first_hour_that_used_more_than_the_copy_knows(hours: int) -> Non
         for n in range(hours)
     ]
     here = {"start_ts": hours * HOUR, "sum": 2.72, "state": None, "last_reset_ts": None}
+    here["most"] = 0.3  # the hours after it
     _base, shift = rescue.join(rows, here, False)
     assert here["sum"] + shift - rows[-1]["sum"] == pytest.approx(2.72)
 
@@ -682,6 +700,110 @@ async def test_undo_in_the_natural_order_with_an_age_limit(hass: HomeAssistant, 
     assert (await _hours(hass, METER), await _hours(hass, TEMP)) == before
 
 
+async def _rescued(hass: HomeAssistant) -> tuple[Any, dict[str, Any], str]:
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _today(hass)
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    return coordinator, preview, (await coordinator.async_rescue(preview["id"]))["undo"]["id"]
+
+
+async def _age(hass: HomeAssistant, coordinator: Any, days: float) -> str:
+    coordinator.store.data.stats_keep_months = 6
+    with patch.object(statistics_age, "DAYS_PER_MONTH", days / 6):
+        undo_id: str = (await coordinator.async_clean(["statistics_age"]))["undo"]["id"]
+    await async_wait_recording_done(hass)
+    return undo_id
+
+
+@pytest.fixture
+def no_energy() -> Any:
+    with patch.object(usage, "async_energy_statistics", AsyncMock(return_value=set())):
+        yield
+
+
+@pytest.mark.usefixtures("no_energy")
+@pytest.mark.parametrize("written_between", [False, True])
+async def test_undo_when_the_newest_rows_went_by_age(
+    hass: HomeAssistant, copy: Path, written_between: bool
+) -> None:
+    """Their ids cannot be given back: the rescue still knows its hours, all of them."""
+    coordinator, preview, rescued = await _rescued(hass)
+    full = await _hours(hass, METER)
+    aged = await _age(hass, coordinator, 9)
+    if written_between:
+        start = _top() - 50 * HOUR
+        async_import_statistics(
+            hass,
+            _meta("sensor.fresh", "°C", has_sum=False),
+            [
+                {"start": dt_util.utc_from_timestamp(start + h * HOUR), "mean": 1.0}
+                for h in range(40)
+            ],
+        )
+        await async_wait_recording_done(hass)
+    await coordinator.async_undo(aged)
+    await async_wait_recording_done(hass)
+    assert await _hours(hass, METER) == full
+    assert (await coordinator.async_undo(rescued))["removed"] == preview["hours"]
+    await async_wait_recording_done(hass)
+    assert not {h[0] for h in await _hours(hass, METER)} & {
+        h[0] for h in full if h[0] < _top() - 9 * 24 * HOUR
+    }
+
+
+@pytest.mark.usefixtures("no_energy")
+async def test_undo_never_guesses_which_hours_are_its_own(hass: HomeAssistant, copy: Path) -> None:
+    """Some hours have another id by now and others are gone: nothing is taken, and it says so."""
+    coordinator, _preview, rescued = await _rescued(hass)
+    before = len(await _hours(hass, METER))
+
+    def scramble(session: Any) -> None:
+        meta = session.execute(
+            text("SELECT id FROM statistics_meta WHERE statistic_id = :s"), {"s": METER}
+        ).scalar()
+        ids = (
+            session.execute(
+                text(
+                    "SELECT id FROM statistics WHERE metadata_id = :m AND start_ts > 0 "
+                    "ORDER BY start_ts LIMIT 5"
+                ),
+                {"m": meta},
+            )
+            .scalars()
+            .all()
+        )
+        newest = session.execute(text("SELECT MAX(id) FROM statistics")).scalar()
+        session.execute(text("DELETE FROM statistics WHERE id = :i"), {"i": ids[1]})
+        session.execute(
+            text("UPDATE statistics SET id = :n WHERE id = :i"), {"n": newest + 9, "i": ids[2]}
+        )
+
+    await async_run_on_recorder(hass, lambda i: database.run_write(i, scramble))
+    result = await coordinator.async_undo(rescued)
+    await async_wait_recording_done(hass)
+    assert result["changed"] == 1
+    assert len(await _hours(hass, METER)) == before - 1
+
+
+def _damage(hass: HomeAssistant, undo_id: str) -> None:
+    """The end of the file is missing."""
+    file = undo.path_for(hass.config.config_dir, undo_id)
+    lines = gzip.decompress(file.read_bytes()).splitlines(keepends=True)
+    file.write_bytes(gzip.compress(b"".join(lines[:-3])))
+
+
+@pytest.mark.usefixtures("no_energy")
+async def test_a_newer_change_that_cannot_come_back(hass: HomeAssistant, copy: Path) -> None:
+    """Hours deleted by age whose file is damaged stay gone: they block nothing."""
+    coordinator, _preview, rescued = await _rescued(hass)
+    aged = await _age(hass, coordinator, 19)
+    with pytest.raises(HomeAssistantError, match=r"undo_later:\d+$"):
+        await coordinator.async_undo_preview(rescued)
+    _damage(hass, aged)
+    await coordinator.async_undo_preview(rescued)
+    assert (await coordinator.async_undo(rescued))["removed"]
+
+
 async def test_undo_of_a_move_before_a_rescue_waits(hass: HomeAssistant, copy: Path) -> None:
     """Both raised the same sums: the newer change goes first, then all is as it was."""
     coordinator = (await setup_entry(hass)).runtime_data
@@ -708,6 +830,13 @@ async def test_undo_of_a_move_before_a_rescue_waits(hass: HomeAssistant, copy: P
     rescued = (await coordinator.async_rescue(preview["id"]))["undo"]["id"]
     with pytest.raises(HomeAssistantError, match="undo_later"):
         await coordinator.async_undo(moved)
+    # its file damaged, the rescue can never be undone: said, instead of waiting for it
+    file = undo.path_for(hass.config.config_dir, rescued)
+    whole = file.read_bytes()
+    _damage(hass, rescued)
+    with pytest.raises(HomeAssistantError, match=r"undo_never:\d+$"):
+        await coordinator.async_undo(moved)
+    file.write_bytes(whole)
     await coordinator.async_undo(rescued)
     await coordinator.async_undo(moved)
     await async_wait_recording_done(hass)

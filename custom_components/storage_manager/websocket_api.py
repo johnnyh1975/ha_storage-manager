@@ -57,18 +57,19 @@ _LOGGER = logging.getLogger(__name__)
 ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
 
 
-def _excluded(value: dict[str, bool]) -> dict[str, bool]:
-    """What is excluded goes into the recorder's configuration, which must stay valid.
+def _not_accepted(msg: Msg) -> list[str]:
+    """Take what cannot be excluded out of the draft, and name it.
 
-    A database can still hold ids Home Assistant takes no longer
+    What is excluded goes into the recorder's configuration, which must stay
+    valid. A database can still hold ids Home Assistant takes no longer
     (``sensor.a__b``): those can be cleaned up and included, not excluded.
     """
-    if wrong := [e for e, flag in value.items() if flag and not valid_entity_id(e)]:
-        raise vol.Invalid(f"Home Assistant does not accept {wrong[0]} as an entity id")
-    return value
+    excluded = msg.get("excluded") or {}
+    wrong = sorted(e for e, flag in excluded.items() if flag and not valid_entity_id(e))
+    if wrong:
+        msg["excluded"] = {e: flag for e, flag in excluded.items() if e not in wrong}
+    return wrong
 
-
-EXCLUDED = vol.All({ENTITY_ID: bool}, _excluded)
 
 # the rotation of local backups, with the limits of the options (config_flow.py)
 THINNING_OPTIONS = (CONF_KEEP_DAILY, CONF_KEEP_WEEKLY, CONF_KEEP_MONTHLY, CONF_REQUIRE_OFFSITE)
@@ -324,19 +325,23 @@ async def _ack_writers(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> 
 
 
 async def _apply(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_apply_recorder_changes(
+    wrong = _not_accepted(msg)
+    done = await c.async_apply_recorder_changes(
         retention=msg.get("retention") or {},
         excluded=msg.get("excluded") or {},
         purge_now=msg.get("purge_now", True),
         skip_backup=msg.get("skip_backup", False),
         expect=msg.get("expect"),
     )
+    return {**done, "not_accepted": wrong}
 
 
 async def _apply_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_apply_preview(
+    wrong = _not_accepted(msg)
+    preview = await c.async_apply_preview(
         retention=msg.get("retention") or {}, excluded=msg.get("excluded") or {}
     )
+    return {**preview, "not_accepted": wrong}
 
 
 async def _analyze(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -598,7 +603,7 @@ def async_setup(hass: HomeAssistant) -> None:
         {
             "type": f"{DOMAIN}/apply",
             vol.Optional("retention"): {ENTITY_ID: vol.In(ALL_TIERS)},
-            vol.Optional("excluded"): EXCLUDED,
+            vol.Optional("excluded"): {ENTITY_ID: bool},
             vol.Optional("purge_now", default=True): bool,
             vol.Optional("skip_backup", default=False): bool,
             # the entities the confirmed preview named: no other is purged at once
@@ -611,7 +616,7 @@ def async_setup(hass: HomeAssistant) -> None:
         {
             "type": f"{DOMAIN}/apply_preview",
             vol.Optional("retention"): {ENTITY_ID: vol.In(ALL_TIERS)},
-            vol.Optional("excluded"): EXCLUDED,
+            vol.Optional("excluded"): {ENTITY_ID: bool},
         },
         _apply_preview,
     )

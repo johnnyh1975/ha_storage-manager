@@ -152,6 +152,8 @@ class StorageManagerOptionsFlow(OptionsFlow):
     def __init__(self) -> None:
         """Nothing chosen yet."""
         self._chosen: dict[str, Any] = {}
+        # the options when the question about the thinning was asked
+        self._asked_with: dict[str, Any] = {}
         self._thinning: dict[str, str] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -188,14 +190,18 @@ class StorageManagerOptionsFlow(OptionsFlow):
                         ),
                     }
                 )
+                self._asked_with = dict(self.config_entry.options)
                 if self._deletes_more():
                     return await self.async_step_thinning()
                 return self.async_create_entry(data=self._chosen)
+        return self._form(user_input or {}, errors)
+
+    def _form(self, chosen: dict[str, Any], errors: dict[str, str]) -> ConfigFlowResult:
+        """All options, with what was entered so far."""
         return self.async_show_form(
             step_id="init",
             data_schema=_schema(
-                {**self.config_entry.options, **(user_input or {})},
-                notifications.targets(self.hass),
+                {**self.config_entry.options, **chosen}, notifications.targets(self.hass)
             ),
             errors=errors,
         )
@@ -206,12 +212,12 @@ class StorageManagerOptionsFlow(OptionsFlow):
         if not (chosen.get(CONF_BACKUP_ROTATION) and chosen[CONF_NIGHTLY_THINNING]):
             return False
         coordinator = getattr(self.config_entry, "runtime_data", None)
-        plan, now = None, 0
+        plan, now = None, set()
         if coordinator is not None and coordinator.cached_value("backups"):
             plan = coordinator.thinning_preview(
                 {k: chosen[k] for k in THINNING_NUMBERS if k in chosen}
             )
-            now = coordinator.thinning_preview({})["count"]
+            now = {(b["name"], b["date"]) for b in coordinator.thinning_preview({})["backups"]}
         self._thinning = {
             "count": str(plan["count"]) if plan else "?",
             "size": human_size(plan["bytes"], self.hass.config.language) if plan else "?",
@@ -220,14 +226,24 @@ class StorageManagerOptionsFlow(OptionsFlow):
         }
         if not (before.get(CONF_BACKUP_ROTATION) and before.get(CONF_NIGHTLY_THINNING)):
             return True
-        return plan is not None and plan["count"] > now
+        if plan is not None:
+            return any((b["name"], b["date"]) not in now for b in plan["backups"])
+        # the backups are not read yet: ask whenever fewer copies may stay
+        old, new = ({**DEFAULT_OPTIONS, **o} for o in (before, chosen))
+        return any(new[k] < old[k] for k in THINNING_NUMBERS)
 
     async def async_step_thinning(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Say what goes for good before the nightly thinning starts or takes more."""
         if user_input is not None:
-            return self.async_create_entry(data=self._chosen)
+            if dict(self.config_entry.options) != self._asked_with:
+                # saved elsewhere (the panel) while the question was open
+                return self._form({}, {"base": "options_changed"})
+            shown = self._thinning
+            if not self._deletes_more() or shown == self._thinning:
+                return self.async_create_entry(data=self._chosen)
+            # other backups by now: the question again, with the new numbers
         return self.async_show_form(
             step_id="thinning", data_schema=vol.Schema({}), description_placeholders=self._thinning
         )

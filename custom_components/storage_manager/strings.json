@@ -53,12 +53,12 @@
           "keep_weekly": "For each of this many weeks, one local copy stays. 0 switches it off.",
           "keep_monthly": "For each of this many months, one local copy stays. 0 switches it off.",
           "update_interval": "How often the free space and the sensors are refreshed, in minutes. Backups are read once an hour in any case.",
-          "analysis_hour": "The hour in which the whole database is read (at five minutes past). Best at a quiet time; it changes nothing."
+          "analysis_hour": "The hour in which the whole database is read (5 minutes past the hour). Best at a quiet time; it changes nothing."
         }
       },
       "thinning": {
         "title": "Thin out local copies every night?",
-        "description": "With these options, this is deleted from this device for good at the next run:\n\n- local copies: **{count}** ({size})\n- of these, stored nowhere else: **{only_here}**\n\nIt runs every night with the maintenance and in every cleanup, without asking again. There is no Undo for backups. What went is listed in the activity afterwards. The names are on the Backups page of [Storage Manager]({panel}) under *Thin out local copies*.\n\nConfirm to save all options. To change the numbers or leave the thinning off, close this dialog: nothing is saved then."
+        "description": "With these options, this is deleted from this device for good at the next run:\n\n- local copies: **{count}** ({size})\n- of these, stored nowhere else: **{only_here}**\n\nIt runs in every cleanup and, while the nightly maintenance is on, every night, without asking again. There is no Undo for backups. What went is listed in the activity afterwards. The names are on the Backups page of [Storage Manager]({panel}) under *Thin out local copies*.\n\nConfirm to save all options. To change the numbers or leave the thinning off, close this dialog: nothing is saved then."
       }
     },
     "error": {
@@ -68,7 +68,8 @@
       "folder_missing": "That folder does not exist or is not visible to Home Assistant.",
       "notify_no_services": "Choose at least one service to send the test to.",
       "notify_test_failed": "None of the chosen services took the test message. See the log for the reason.",
-      "notify_not_loaded": "Storage Manager is not running; the test cannot be sent now."
+      "notify_not_loaded": "Storage Manager is not running; the test cannot be sent now.",
+      "options_changed": "The options were changed elsewhere in the meantime. Here are the current ones: please make your changes again."
     }
   },
   "entity": {
@@ -255,7 +256,7 @@
         "step": {
           "init": {
             "title": "Thin out every night?",
-            "description": "Since version 2.0 local backups are also thinned out every night, not only in a cleanup. The thinning was already on, so the nightly run waits for your yes.\n\nAt the next run it would delete {count} local copies for good, {only_here} of them stored nowhere else: every local backup outside the daily, weekly and monthly schedule, also the ones you made by hand (with *Only delete if stored elsewhere* on, only those also kept off this device). Look at the timeline under Backups in [Storage Manager]({panel}) first.\n\nConfirm to thin out every night. Until you do, it thins out only when a cleanup runs, as in 1.x; switching it off stops it in a cleanup too."
+            "description": "Since version 2.0 local backups are also thinned out every night, not only in a cleanup. The thinning was already on, so the nightly run waits for your yes.\n\nAt the next run it would delete local copies for good (number: {count}, stored nowhere else: {only_here}): every local backup outside the daily, weekly and monthly schedule, also the ones you made by hand (with *Only delete if stored elsewhere* on, only those also kept off this device). Look at the timeline under Backups in [Storage Manager]({panel}) first.\n\nConfirm to thin out every night. Until you do, it thins out only when a cleanup runs, as in 1.x; switching it off stops it in a cleanup too."
           }
         },
         "abort": {
@@ -402,7 +403,7 @@
       "message": "The rows that would go could not be saved first, and a full backup is switched off in the options. So nothing is deleted: there would be no Undo."
     },
     "stopped_undo_failed_purge": {
-      "message": "Outdated rows go into no Undo file, and “Back up before deleting from the database” is off. So nothing has been deleted from the database yet. You can go on without a copy: the outdated rows are then gone for good."
+      "message": "Outdated rows cannot be saved for an Undo, and a full backup is switched off in the options (“Back up before deleting from the database”). So nothing was deleted from the database. Switch that option on, or clean up in the panel: there you can go on without a copy."
     },
     "stopped_no_space": {
       "message": "Deleting and the safety backup need about {detail} of free space. Clean up backups, files or Docker images first."

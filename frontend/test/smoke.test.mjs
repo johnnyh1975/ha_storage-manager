@@ -5582,6 +5582,16 @@ describe("found in the review before 2.1.0", () => {
       await load({ on: true });
       await load({ entry: { freed_bytes: 0, details: { blocked: "no_space" } } });
       assert.equal(await run.evaluate((el) => el.className), "card run blocked");
+      await run.locator("button", { hasText: "Close" }).click();
+      // a restart in between, or an end that is not in the activity: said, not just gone
+      await load({ on: true });
+      await load({ entry: { action: "interrupted", freed_bytes: 0, details: { interrupted_action: "cleanup" } } });
+      assert.match(await run.textContent(), /Cleanup failed[\s\S]*restarted in the meantime/);
+      await run.locator("button", { hasText: "Close" }).click();
+      await page.evaluate(() => { const o = window.__fixtures.overview; o.history = o.history.filter((h) => !h.time.startsWith("2099")); });
+      await load({ on: true });
+      await load({});
+      assert.match(await run.textContent(), /not in the activity/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -5603,6 +5613,33 @@ describe("found in the review before 2.1.0", () => {
       assert.equal(page.url(), address);
       await page.goForward();
       await until(at, "Backups");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("Back closes the dialog or the details first, then it leaves the area", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const at = () => panel.locator('nav.tabs [aria-current="page"]').textContent();
+      const address = page.url();
+      await tab(page, panel, "rules");
+      await tab(page, panel, "backups");
+      await panel.evaluate((p) => { p._detail = { entity_id: "sensor.x", loading: true }; p._dialog = { title: "Ask", body: "", confirm: "OK", action() {} }; });
+      const dialog = panel.locator(".dialog", { hasText: "Ask" });
+      await dialog.waitFor();
+      await page.goBack();
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(await panel.evaluate((p) => !!p._detail), true, "one at a time");
+      await page.goBack();
+      await until(() => panel.evaluate((p) => String(!!p._detail)), "false");
+      await until(at, "Backups");
+      await page.goBack();
+      await until(at, "Rules");
+      await page.goBack();
+      await until(at, "Overview");
+      assert.equal(page.url(), address);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -5643,6 +5680,33 @@ describe("found in the review before 2.1.0", () => {
       await tab(page, panel, "backups");
       const reach = await panel.locator(".bk-timeline .dot-area").first().evaluate((e) => e.getBoundingClientRect().width);
       assert.ok(reach >= 24, `${reach}px`);
+      // fourteen daily backups: their areas overlap, and each dot still opens its own
+      const wrong = await page.evaluate(async () => {
+        const p = document.querySelector("storage-manager-panel");
+        const day = 86400000;
+        const plan = Array.from({ length: 14 }, (_, i) => ({
+          ...window.__fixtures.backups.plan[0], backup_id: `b${i}`, name: `Backup ${i}`, date: new Date(Date.now() - (i + 0.5) * day).toISOString(),
+          local_size: 9e8, remote_agents: i % 3 ? ["nas"] : [], action: "keep", reason: "daily",
+        }));
+        window.__fixtures.backups.plan = plan;
+        await p._loadBackups();
+        await p.updateComplete;
+        let opened;
+        p._showBackupRow = (id) => (opened = id);
+        const svg = p.renderRoot.querySelector(".bk-timeline svg");
+        svg.scrollIntoView({ block: "center" });
+        const dots = [...svg.querySelectorAll(".dot")];
+        const off = [];
+        for (const dot of dots) {
+          const box = dot.getBoundingClientRect();
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          p.renderRoot.elementFromPoint(x, y).dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: x, clientY: y, detail: 1 }));
+          const own = plan.find((b) => dot.getAttribute("aria-label").startsWith(`${b.name} `)).backup_id;
+          if (opened !== own) off.push([own, opened]);
+        }
+        return { dots: dots.length, off };
+      });
+      assert.deepEqual(wrong, { dots: 14, off: [] });
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -5655,13 +5719,71 @@ describe("found in the review before 2.1.0", () => {
       const locked = await panel.evaluate((p) => {
         const row = (used, tier = "default") => ({ entity_id: "sensor.x", tier, advice: { used: { min_days: 0, ...used } } });
         const all = (r) => ["7", "3", "1", "drop"].map((tier) => p._tierLocked(r, tier));
-        return { history: all(row({ history: true })), automation: all(row({ automations: 1 })), dashboard: all(row({ min_days: 3 })) };
+        // drafted up from 3 days: the 3 days that are saved can be chosen again
+        const back = row({ history: true }, "3");
+        p._draft = new Map([["sensor.x", { value: "7", row: back }]]);
+        const saved = all(back);
+        p._draft = new Map();
+        return { saved, history: all(row({ history: true })), automation: all(row({ automations: 1 })), dashboard: all(row({ min_days: 3 })) };
       });
       assert.deepEqual(locked, {
+        saved: [false, false, true, true],
         history: [true, true, true, true],
         automation: [false, false, false, false],
         dashboard: [false, false, true, true],
       });
+      // the same for many at once, and the reason is said
+      const many = await panel.evaluate((p) => {
+        const row = (id, used) => ({ entity_id: id, name: id, tier: "default", advice: { used } });
+        const rows = [row("sensor.read", { min_days: 0, history: true }), row("sensor.free", { min_days: 0 })];
+        p._selected = new Set(rows.map((r) => r.entity_id));
+        p._setSelected({ rows }, "1");
+        const drafted = [...p._draft.keys()];
+        p._draft = new Map();
+        p._selected = new Set();
+        return { drafted, toast: p._toast?.text || p._toast, why: p._whyLines(rows[0]).map((l) => l.text).join(" ") };
+      });
+      assert.deepEqual(many.drafted, ["sensor.free"]);
+      assert.match(JSON.stringify(many.toast), /1 entity stays as it is/);
+      assert.match(many.why, /a helper or a program outside Home Assistant reads the history/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a name Home Assistant no longer takes is named, the rest of the draft goes on", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const draft = (ids) => panel.evaluate(async (p, ids) => {
+        window.__fixtures.apply_preview = { entities: 0, bytes: 0, entity_ids: [], not_accepted: ["sensor.a__b"] };
+        const row = (id) => ({ entity_id: id, name: id, tier: "default", excluded: false });
+        p._draft = new Map(ids.map((id) => [id, { value: "excluded", row: row(id) }]));
+        await p._applyDraft();
+        await p.updateComplete;
+      }, ids);
+      const dialog = panel.locator(".dialog");
+      await draft(["sensor.a__b", "sensor.good"]);
+      assert.match(await dialog.textContent(), /no longer accepts these names[^:]*: sensor\.a__b/);
+      assert.deepEqual(await dialog.locator("ul.changes li").count(), 1);
+      await page.keyboard.press("Escape");
+      await draft(["sensor.a__b"]);
+      assert.equal(await dialog.locator("button", { hasText: "Apply" }).count(), 0);
+      assert.equal(await panel.evaluate((p) => p._draft.size), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("why an Undo waits: the time of the newer change is said", async () => {
+    const { panel, errors, close } = await open("en", "desktop");
+    try {
+      const say = (message) => panel.evaluate((p, message) => p._undoError({ message }), message);
+      assert.match(await say("undo_later:1767225600"), /changed again on .*202[56].*Undo that newer change first/);
+      assert.match(await say("undo_never:1767225600"), /202[56].*can no longer be undone/);
+      assert.match(await say("undo_missing"), /no longer exists/);
+      assert.match(await say("move_undo_done"), /already undone/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

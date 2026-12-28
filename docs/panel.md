@@ -48,7 +48,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 |---|---|
 | ![New states per hour over seven days, the busiest hour marked (example data)](images/heatmap.png) | ![The entities that wrote most in one hour, with rows and bytes (example data)](images/time-window.png) |
 
-![Detail sheet of an entity: rows per day and by time of day, the attributes that keep changing, usage and the suggestion (example data)](images/detail.png)
+![Detail sheet of an entity: rows per day and by time of day, the attributes that keep changing, usage and the recommendation (example data)](images/detail.png)
 
 ## Rules: what applies for good
 

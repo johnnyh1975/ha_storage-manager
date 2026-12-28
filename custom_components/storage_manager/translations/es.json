@@ -53,12 +53,12 @@
           "keep_weekly": "Por cada una de estas semanas se queda una copia local. 0 lo desactiva.",
           "keep_monthly": "Por cada uno de estos meses se queda una copia local. 0 lo desactiva.",
           "update_interval": "Cada cuántos minutos se actualizan el espacio libre y los sensores. Las copias de seguridad se leen de todos modos una vez por hora.",
-          "analysis_hour": "La hora en que se lee toda la base de datos (a y cinco). Mejor en un momento tranquilo; no cambia nada."
+          "analysis_hour": "La hora en que se lee toda la base de datos (5 minutos después de la hora en punto). Mejor en un momento tranquilo; no cambia nada."
         }
       },
       "thinning": {
         "title": "¿Reducir las copias locales cada noche?",
-        "description": "Con estas opciones, en la próxima ejecución se elimina de este dispositivo para siempre:\n\n- copias locales: **{count}** ({size})\n- de ellas, sin copia en otro lugar: **{only_here}**\n\nSe ejecuta cada noche con el mantenimiento y en cada limpieza, sin volver a preguntar. Las copias de seguridad no se pueden restaurar. Lo eliminado aparece después en la actividad. Los nombres están en la página Copias de seguridad de [Storage Manager]({panel}), en *Reducir las copias locales*.\n\nConfirme para guardar todas las opciones. Para cambiar los números o dejar la reducción desactivada, cierre este diálogo: entonces no se guarda nada."
+        "description": "Con estas opciones, en la próxima ejecución se elimina de este dispositivo para siempre:\n\n- copias locales: **{count}** ({size})\n- de ellas, sin copia en otro lugar: **{only_here}**\n\nSe ejecuta en cada limpieza y, mientras el mantenimiento nocturno esté activado, cada noche, sin volver a preguntar. Las copias de seguridad no se pueden restaurar. Lo eliminado aparece después en la actividad. Los nombres están en la página Copias de seguridad de [Storage Manager]({panel}), en *Reducir las copias locales*.\n\nConfirme para guardar todas las opciones. Para cambiar los números o dejar la reducción desactivada, cierre este diálogo: entonces no se guarda nada."
       }
     },
     "error": {
@@ -68,7 +68,8 @@
       "folder_missing": "Esa carpeta no existe o Home Assistant no la ve.",
       "notify_no_services": "Elige al menos un servicio al que enviar la prueba.",
       "notify_test_failed": "Ninguno de los servicios elegidos aceptó el mensaje de prueba. El motivo está en el registro.",
-      "notify_not_loaded": "Storage Manager no está en marcha; la prueba no se puede enviar ahora."
+      "notify_not_loaded": "Storage Manager no está en marcha; la prueba no se puede enviar ahora.",
+      "options_changed": "Las opciones se han cambiado entretanto en otro lugar. Aquí están las actuales: vuelva a hacer sus cambios."
     }
   },
   "entity": {
@@ -255,7 +256,7 @@
         "step": {
           "init": {
             "title": "¿Reducir cada noche?",
-            "description": "Desde la versión 2.0, las copias locales también se reducen cada noche, no solo en una limpieza. La reducción ya estaba activada, por eso la nocturna espera su confirmación.\n\nEn la próxima ejecución borraría para siempre {count} copias locales, {only_here} de ellas sin copia en otro lugar: cada copia local fuera del plan diario, semanal y mensual, también las hechas a mano (con «Borrar solo si está guardada en otro sitio», solo las que también existen fuera de este dispositivo). Mire antes la línea de tiempo en Copias de seguridad de [Storage Manager]({panel}).\n\nConfirme para reducir cada noche. Hasta entonces, solo se reducen cuando se ejecuta una limpieza, como en 1.x; desactivarla la detiene también ahí."
+            "description": "Desde la versión 2.0, las copias locales también se reducen cada noche, no solo en una limpieza. La reducción ya estaba activada, por eso la nocturna espera su confirmación.\n\nEn la próxima ejecución borraría copias locales para siempre (cantidad: {count}, sin copia en otro lugar: {only_here}): cada copia local fuera del plan diario, semanal y mensual, también las hechas a mano (con «Borrar solo si está guardada en otro sitio», solo las que también existen fuera de este dispositivo). Mire antes la línea de tiempo en Copias de seguridad de [Storage Manager]({panel}).\n\nConfirme para reducir cada noche. Hasta entonces, solo se reducen cuando se ejecuta una limpieza, como en 1.x; desactivarla la detiene también ahí."
           }
         },
         "abort": {
@@ -402,7 +403,7 @@
       "message": "No se han podido guardar antes las filas afectadas, y la copia completa está desactivada en las opciones. Por eso no se borra nada: no habría forma de deshacerlo."
     },
     "stopped_undo_failed_purge": {
-      "message": "Las filas caducadas no entran en ningún archivo para deshacer y «Hacer copia antes de borrar de la base de datos» está desactivado. Por eso aún no se ha borrado nada de la base de datos. Puede seguir sin copia: las filas caducadas se pierden entonces para siempre."
+      "message": "Las filas caducadas no se pueden guardar para deshacer, y la copia completa está desactivada en las opciones («Hacer copia antes de borrar de la base de datos»). Por eso no se ha borrado nada de la base de datos. Active esa opción o limpie en el panel: allí puede seguir sin copia."
     },
     "stopped_no_space": {
       "message": "Eliminar y la copia de seguridad previa necesitan unos {detail} de espacio libre. Limpie primero copias de seguridad, archivos o imágenes de Docker."

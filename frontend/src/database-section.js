@@ -70,6 +70,7 @@ export const DatabaseSection = (Base) =>
       if (used.automations || used.scripts)
         chips.push(html`<span class="tag" title=${t("note_automation_hint")}>${t("note_automation", { n: used.automations + used.scripts })}</span>`);
       if (used.min_days) chips.push(html`<span class="tag">${t("note_dashboard", { days: used.min_days })}</span>`);
+      if (used.history && !advice.protected) chips.push(html`<span class="tag" title=${t("why_history")}>${t("note_history")}</span>`);
       if (used.energy) chips.push(html`<span class="tag">${t("note_energy")}</span>`);
       if (advice.facts?.state_class) chips.push(html`<span class="tag" title=${t("note_statistics_hint")}>${t("note_statistics")}</span>`);
       if (advice.facts?.entity_category === "diagnostic") chips.push(html`<span class="tag">${t("note_diagnostic")}</span>`);
@@ -1555,7 +1556,7 @@ export const DatabaseSection = (Base) =>
         ${this._selected.size
           ? html`<div class="banner info" style="margin-bottom:8px">
               <div class="txt">${t("selected", { n: this._selected.size })}</div>
-              ${this._tierSelect(null, (v) => this._setValue(ent.rows.filter((r) => this._selected.has(r.entity_id)), v), t("set_for_selection"))}
+              ${this._tierSelect(null, (v) => this._setSelected(ent, v), t("set_for_selection"))}
               <button class="btn" @click=${() => (this._selected = new Set())}>${t("clear_selection")}</button>
             </div>`
           : nothing}
@@ -1653,6 +1654,15 @@ export const DatabaseSection = (Base) =>
       </select>`;
     }
 
+    /** One tier for everything ticked; what something reads for longer stays, as in its own list. */
+    _setSelected(ent, tier) {
+      const picked = ent.rows.filter((r) => this._selected.has(r.entity_id));
+      const free = picked.filter((r) => !this._tierLocked(r, tier));
+      this._setValue(free, tier);
+      const n = picked.length - free.length;
+      if (n) this._showToast(this.t("bulk_locked", { n }));
+    }
+
     /** Whether longer is possible and in force, and what is left to do by hand (keep_longer.py). */
     _keepLonger() {
       return this._entities?.keep_longer || this._overview?.data?.recorder?.keep_longer || {};
@@ -1690,12 +1700,14 @@ export const DatabaseSection = (Base) =>
     /**
      * Usage protection: a tier shorter than what a dashboard shows is offered locked, and one shorter
      * than the standard when a helper or a program outside Home Assistant reads the history itself,
-     * unless the entity already keeps less, so raising it towards the need stays possible.
+     * unless the entity already keeps less, so raising it towards the need stays possible. What is
+     * saved now can always be chosen again.
      */
     _tierLocked(row, tier) {
       const used = row?.advice?.used;
+      if (!used || tier === this._original(row)) return false;
       const standard = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
-      const min = Math.max(used?.min_days || 0, used?.history ? standard : 0);
+      const min = Math.max(used.min_days || 0, used.history ? standard : 0);
       if (!min || !(tier in TIER_DAYS) || TIER_DAYS[tier] >= min) return false;
       const now = this._effective(row);
       return !(now in TIER_DAYS) || TIER_DAYS[tier] < TIER_DAYS[now];

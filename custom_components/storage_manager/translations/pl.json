@@ -53,12 +53,12 @@
           "keep_weekly": "Z każdego z tylu tygodni zostaje jedna lokalna kopia. 0 wyłącza tę regułę.",
           "keep_monthly": "Z każdego z tylu miesięcy zostaje jedna lokalna kopia. 0 wyłącza tę regułę.",
           "update_interval": "Co ile minut odświeżane są wolne miejsce i czujniki. Kopie zapasowe są i tak odczytywane raz na godzinę.",
-          "analysis_hour": "Godzina, o której odczytywana jest cała baza danych (pięć minut po pełnej). Najlepiej w spokojnej porze; niczego to nie zmienia."
+          "analysis_hour": "Godzina, o której odczytywana jest cała baza danych (5 minut po pełnej godzinie). Najlepiej w spokojnej porze; niczego to nie zmienia."
         }
       },
       "thinning": {
         "title": "Przerzedzać lokalne kopie co noc?",
-        "description": "Przy tych opcjach następny przebieg trwale usunie z tego urządzenia:\n\n- lokalne kopie: **{count}** ({size})\n- w tym takie, których nie ma nigdzie indziej: **{only_here}**\n\nDziała to co noc podczas konserwacji i przy każdym sprzątaniu, bez ponownego pytania. Usuniętych kopii zapasowych nie można przywrócić. To, co usunięto, widać potem w aktywności. Nazwy są na stronie Kopie zapasowe w [Storage Manager]({panel}), w *Przerzedzanie lokalnych kopii*.\n\nPotwierdź, aby zapisać wszystkie opcje. Aby zmienić liczby lub zostawić przerzedzanie wyłączone, zamknij to okno: nic nie zostanie wtedy zapisane."
+        "description": "Przy tych opcjach następny przebieg trwale usunie z tego urządzenia:\n\n- lokalne kopie: **{count}** ({size})\n- w tym takie, których nie ma nigdzie indziej: **{only_here}**\n\nDziała to przy każdym sprzątaniu, a gdy nocna konserwacja jest włączona, także co noc, bez ponownego pytania. Usuniętych kopii zapasowych nie można przywrócić. To, co usunięto, widać potem w aktywności. Nazwy są na stronie Kopie zapasowe w [Storage Manager]({panel}), w *Przerzedzanie lokalnych kopii*.\n\nPotwierdź, aby zapisać wszystkie opcje. Aby zmienić liczby lub zostawić przerzedzanie wyłączone, zamknij to okno: nic nie zostanie wtedy zapisane."
       }
     },
     "error": {
@@ -68,7 +68,8 @@
       "folder_missing": "Ten folder nie istnieje lub nie jest widoczny dla Home Assistant.",
       "notify_no_services": "Wybierz co najmniej jedną usługę, do której ma trafić test.",
       "notify_test_failed": "Żadna z wybranych usług nie przyjęła wiadomości testowej. Przyczyna jest w dzienniku.",
-      "notify_not_loaded": "Storage Manager nie działa; testu nie można teraz wysłać."
+      "notify_not_loaded": "Storage Manager nie działa; testu nie można teraz wysłać.",
+      "options_changed": "Opcje zostały w międzyczasie zmienione gdzie indziej. Oto aktualne: wprowadź zmiany jeszcze raz."
     }
   },
   "entity": {
@@ -402,7 +403,7 @@
       "message": "Nie udało się najpierw zapisać usuwanych wierszy, a pełna kopia zapasowa jest wyłączona w opcjach. Dlatego nic nie zostanie usunięte: nie byłoby cofnięcia."
     },
     "stopped_undo_failed_purge": {
-      "message": "Przestarzałe wiersze nie trafiają do pliku cofania, a „Kopia zapasowa przed usuwaniem z bazy danych” jest wyłączona. Dlatego z bazy danych nic jeszcze nie usunięto. Możesz kontynuować bez kopii: przestarzałe wiersze znikną wtedy na zawsze."
+      "message": "Przestarzałych wierszy nie można zapisać na potrzeby cofnięcia, a pełna kopia zapasowa jest wyłączona w opcjach („Kopia zapasowa przed usuwaniem z bazy danych”). Dlatego z bazy danych nic nie usunięto. Włącz tę opcję albo posprzątaj w panelu: tam można kontynuować bez kopii."
     },
     "stopped_no_space": {
       "message": "Usuwanie i kopia bezpieczeństwa wymagają około {detail} wolnego miejsca. Najpierw wyczyść kopie zapasowe, pliki lub obrazy Dockera."
