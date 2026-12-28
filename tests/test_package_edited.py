@@ -14,7 +14,7 @@ import yaml
 
 from custom_components.storage_manager import recorder_config, repairs
 from custom_components.storage_manager.const import DOMAIN, ISSUE_FILE_EDITED, ISSUE_RESTART
-from custom_components.storage_manager.coordinator import StorageCoordinator
+from custom_components.storage_manager.coordinator import REPAIR_OPEN, StorageCoordinator
 from custom_components.storage_manager.store import ManagerStore
 
 from .test_keep_longer import PACKAGES_YAML, _block, _coordinator, _start, _write_config, _yaml
@@ -660,3 +660,109 @@ async def test_the_open_repair_asks_before_it_writes(hass: HomeAssistant, edit: 
     # the line is back: nothing to protect any more
     _write_config(hass, _yaml(365))
     await coordinator.async_refresh_locked()
+
+
+async def _kept_longer(hass: HomeAssistant, content: str) -> tuple[StorageCoordinator, Path]:
+    coordinator = await _coordinator(hass, _yaml(365))
+    await coordinator.async_apply_recorder_changes(
+        retention={"sensor.keep": "365"}, excluded={"sensor.a": True}
+    )
+    coordinator = await _start(hass, coordinator, 365)
+    file = _file(coordinator)
+    file.write_text(content)
+    _write_config(hass, PACKAGES_YAML)
+    return coordinator, file
+
+
+EDITED = "recorder:\n  db_url: x\n"
+
+
+async def test_the_page_writes_after_a_repair_closed_without_a_yes(hass: HomeAssistant) -> None:
+    """The repair has read the line as gone already; the page still writes the number."""
+    coordinator, file = await _kept_longer(hass, EDITED)
+    await _form(hass)
+    assert file.read_text() == EDITED
+    with patch.object(recorder_config, "write_package", side_effect=OSError("disk full")):
+        await coordinator.entity_list.async_entity_rows()
+    assert file.read_text() == EDITED
+    await coordinator.entity_list.async_entity_rows()
+    assert _block(hass)["purge_keep_days"] == 365
+    assert file.with_name("storage_manager.yaml.bak").read_text() == EDITED
+
+
+async def test_an_update_writes_once_the_repair_had_its_time(hass: HomeAssistant) -> None:
+    """Nobody opens the page before the restart: the number is there all the same."""
+    coordinator, file = await _kept_longer(hass, EDITED)
+    await _form(hass)
+    await coordinator.async_refresh()
+    assert file.read_text() == EDITED, "the repair may still be open"
+    assert coordinator._days_asked_at is not None
+    coordinator._days_asked_at -= REPAIR_OPEN + 1
+    await coordinator.async_refresh()
+    assert _block(hass)["purge_keep_days"] == 365
+
+
+async def test_a_file_edited_after_the_yes_waits_again(hass: HomeAssistant) -> None:
+    """The yes settles it: the next edit is not written over by opening the page."""
+    coordinator, file = await _kept_longer(hass, EDITED)
+    flow, _shown = await _form(hass)
+    assert (await flow.async_step_init({}))["type"] == "create_entry"
+    assert _block(hass)["purge_keep_days"] == 365
+    file.write_text(EDITED)
+    coordinator.store.data.excluded = ["sensor.renamed"]
+    await coordinator.async_refresh_locked()
+    assert file.read_text() == EDITED
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "recorder: !include ../rec.yaml\n",
+        "!include ../rec.yaml\n",
+        "storage_manager: !include ../rec.yaml\n",
+    ],
+)
+async def test_a_file_that_may_set_the_days_is_asked_about(
+    hass: HomeAssistant, content: str
+) -> None:
+    """What stands behind a tag may be a higher number."""
+    (Path(hass.config.config_dir) / "rec.yaml").write_text("purge_keep_days: 500\n")
+    coordinator, file = await _kept_longer(hass, content)
+    await coordinator.async_refresh_locked()
+    assert "purge_keep_days" not in coordinator.locked_settings
+    assert file.read_text() == content
+
+
+def test_whether_a_file_may_set_the_days(tmp_path: Path) -> None:
+    """Not readable: it may; missing or something else entirely: it does not."""
+    file = tmp_path / "storage_manager.yaml"
+    info = recorder_config.PackagesInfo(mode="include_dir_named", directory=tmp_path, file=file)
+    assert recorder_config.names_days(info) is False
+    file.write_text("- a\n")
+    assert recorder_config.names_days(info) is False
+    file.write_text("recorder: [unclosed\n")
+    assert recorder_config.names_days(info) is True
+
+
+async def test_a_number_below_the_default_protects_nothing(hass: HomeAssistant) -> None:
+    """Five days written unasked would shorten the ten Home Assistant keeps."""
+    coordinator = await _coordinator(hass, _yaml(365))
+    coordinator.store.data.settings = {"purge_keep_days": 5}
+    file = Path(hass.config.config_dir) / "packages" / "storage_manager.yaml"
+    file.write_text(EDITED)
+    _write_config(hass, PACKAGES_YAML)
+    await coordinator.async_refresh_locked()
+    assert file.read_text() == EDITED
+
+
+async def test_the_number_stays_due_without_the_packages_line(hass: HomeAssistant) -> None:
+    """The packages line went with the own one: written once it is back."""
+    coordinator, file = await _kept_longer(hass, EDITED)
+    _write_config(hass, "homeassistant:\n  name: Home\n")
+    await coordinator.async_detect_packages()
+    await coordinator.async_refresh_locked()
+    assert file.read_text() == EDITED
+    _write_config(hass, PACKAGES_YAML)
+    await coordinator.async_detect_packages()
+    await coordinator.entity_list.async_entity_rows()
+    assert _block(hass)["purge_keep_days"] == 365

@@ -55,6 +55,7 @@ from .const import (
     DOMAIN,
     EVENT_NIGHTLY_RUN,
     FILES_MAX_AGE,
+    HA_DEFAULT_KEEP_DAYS,
     PACKAGE_AT_START,
     PACKAGE_DAYS_OURS,
     PACKAGE_EXPECTED,
@@ -92,6 +93,9 @@ from .unused_statistics import UnusedStatistics
 from .watch import PostDisableWatch
 
 _LOGGER = logging.getLogger(__name__)
+
+# seconds an open repair is given before a needed number of days is written
+REPAIR_OPEN = 600
 
 
 class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -149,7 +153,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # the package file as it is now
         self.package_found: dict[str, Any] = {}
         # the user's own line is gone, and the number is not in the package file yet
-        self._days_to_write = False
+        self.days_to_write = False
+        # when the repair last asked about it: it may still be open
+        self._days_asked_at: float | None = None
         # whether Storage Manager wrote the number of days the recorder started with
         self.package_days_ours = True
         self.locked_settings: dict[str, Any] = {}
@@ -363,6 +369,12 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # a failed check (the recorder starting, a database restarting)
             # is repeated with every update until it passes
             await self.async_schema()
+
+        if self.days_to_write and (
+            self._days_asked_at is None or time.monotonic() - self._days_asked_at > REPAIR_OPEN
+        ):
+            # the repair was closed without a yes, or the disk was full
+            await self.async_refresh_locked()
 
         now = time.time()
         if now - self._last_sample >= SAMPLE_INTERVAL_MIN * 60 - 30:
@@ -937,7 +949,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         A line removed there frees the setting before the restart: entities kept
         longer then need the number in the package file, or the recorder would
         come back with its default. ``ask``: a repair is open and asks before it
-        writes over an edited file; closed without a yes, the next call writes.
+        writes over an edited file; closed without a yes, the next call writes
+        (the entities page, or an update once the repair had its time).
         """
         before, standard = "purge_keep_days" in self.locked_settings, self.standard_days()
         try:
@@ -950,28 +963,32 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug("configuration.yaml not readable now", exc_info=True)
             return
         if "purge_keep_days" in self.locked_settings:
-            self._days_to_write = False
+            self.days_to_write = False
             return
         if before:
             self.keep_longer.take_over(standard)
-            self._days_to_write = True
-        if not self._days_to_write:
+            self.days_to_write = True
+        if not self.days_to_write:
             return
+        if ask:
+            self._days_asked_at = time.monotonic()
         # a number of the user's own in the file waits for the repair; without
-        # one the recorder would come back with its default: written, with a copy
-        needed = "purge_keep_days" in self.recorder_settings.desired_block()
-        waits = ask or not needed
+        # one the recorder would come back with its default: written, with a copy.
+        # A number that is no higher protects nothing, so it waits too
+        needed = self.recorder_settings.desired_block().get("purge_keep_days") or 0
+        waits = ask or int(needed) <= HA_DEFAULT_KEEP_DAYS
         if not waits:
             waits = await self.hass.async_add_executor_job(
                 recorder_config.names_days, self.packages
             )
         try:
-            await self.async_sync_package(automatic=waits)
+            written = await self.async_sync_package(automatic=waits, force=not waits)
         except OSError:
-            # a full disk: tried again the next time the page is opened
+            # a full disk: tried again with the next update or opening of the page
             _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
             return
-        self._days_to_write = ask and self.recorder_settings.file_edited()
+        # without the packages line nothing was written: it stays due
+        self.days_to_write = not written or (ask and self.recorder_settings.file_edited())
 
     def standard_days(self) -> int:
         """Days of history kept by what has no setting of its own (keep_longer.py)."""
@@ -1230,15 +1247,16 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Status of tiers/exclusions/settings incl. pending restart."""
         return self.recorder_settings.status()
 
-    async def async_sync_package(self, *, automatic: bool = False) -> bool:
+    async def async_sync_package(self, *, automatic: bool = False, force: bool = False) -> bool:
         """Write the package file if it differs. False when packages are missing.
 
         The exclusions of "don't record" rules are brought up to date first.
         ``automatic``: nobody changed anything in the panel (a start, a rename,
         the nightly run); a file edited by hand then waits for its repair.
+        ``force``: also when only the file changed.
         """
         await self.group_rules.async_refresh_excluded()
-        return await self.recorder_settings.async_sync_package(automatic=automatic)
+        return await self.recorder_settings.async_sync_package(automatic=automatic, force=force)
 
     async def async_rewrite_package(self) -> bool:
         """Write the package file again although it was edited by hand (the repair asks first)."""

@@ -223,7 +223,7 @@ class RecorderSettings:
             recorder_config.write_package, self._c.packages, desired
         )
         self.forget_sweeps()
-        self._write_waits = False
+        self._write_waits = self._c.days_to_write = False
         self._c.package_found = desired
         data.package_written = desired
         data.excluded_written = list(data.excluded)

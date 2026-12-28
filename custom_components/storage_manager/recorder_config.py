@@ -297,13 +297,17 @@ def package_exists(info: PackagesInfo) -> bool:
     return info.file is not None and info.file.exists()
 
 
+def _parse(file: Path) -> Any:
+    # a SafeLoader that skips tags
+    return yaml.load(file.read_text(encoding="utf-8"), Loader=_TolerantLoader)  # noqa: S506
+
+
 def _load_package(info: PackagesInfo) -> dict[str, Any]:
     """The content of the managed package file, tags skipped (blocking)."""
     if info.file is None or not info.file.exists():
         return {}
     try:
-        # a SafeLoader that skips tags
-        data = yaml.load(info.file.read_text(encoding="utf-8"), Loader=_TolerantLoader) or {}  # noqa: S506
+        data = _parse(info.file) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return {}
     if isinstance(data, dict) and PACKAGE_NAME in data:
@@ -313,9 +317,23 @@ def _load_package(info: PackagesInfo) -> dict[str, Any]:
 
 
 def names_days(info: PackagesInfo) -> bool:
-    """Whether the file sets a number of days, also one behind a tag (blocking)."""
-    recorder = _load_package(info).get("recorder")
-    return isinstance(recorder, dict) and "purge_keep_days" in recorder
+    """Whether the file sets a number of days, or may set one (blocking).
+
+    It may when the number, the block or the whole file is behind a tag
+    (``recorder: !include ...``), and when the file cannot be read.
+    """
+    if info.file is None or not info.file.exists():
+        return False
+    try:
+        data = _parse(info.file)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return True
+    if isinstance(data, dict):
+        data = data.get(PACKAGE_NAME, data)
+    recorder = data.get("recorder") if isinstance(data, dict) else data
+    if isinstance(recorder, dict):
+        return "purge_keep_days" in recorder
+    return isinstance(recorder, _Tagged)
 
 
 def read_package(info: PackagesInfo) -> dict[str, Any]:
