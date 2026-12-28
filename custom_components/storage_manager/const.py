@@ -126,6 +126,7 @@ ISSUE_HEAVY_WRITERS: Final = "heavy_writers"
 ISSUE_PURGE_STUCK: Final = "purge_stuck"
 ISSUE_DATABASE_DAMAGED: Final = "database_damaged"
 ISSUE_SCHEMA: Final = "schema_unknown"
+ISSUE_FILE_EDITED: Final = "package_file_edited"
 ISSUE_NOT_TAKEN_OVER: Final = "settings_not_taken_over"
 ISSUE_THINNING: Final = "nightly_thinning"
 ISSUE_USAGE_DROPPED: Final = "usage_dropped"
@@ -139,6 +140,7 @@ PACKAGE_FILE: Final = "storage_manager.yaml"
 # hass.data: the package file as Home Assistant started with it (kept across reloads)
 PACKAGE_AT_START: Final = "storage_manager_package_at_start"
 # the same, or what was written last when the file is gone
+PACKAGE_DAYS_OURS: Final = "storage_manager_package_days_ours"
 PACKAGE_EXPECTED: Final = "storage_manager_package_expected"
 
 SIGNAL_UPDATED: Final = f"{DOMAIN}_updated"

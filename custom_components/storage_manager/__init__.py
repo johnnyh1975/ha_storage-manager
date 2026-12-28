@@ -109,7 +109,7 @@ async def _async_setup_entry(
         # a change outside the lock that ended after the last instance closed
         # wrote its settings but not the file
         try:
-            await coordinator.async_sync_package()
+            await coordinator.async_sync_package(automatic=True)
         except OSError:
             # a full disk must not keep the panel away; it shows the file as
             # not written, and the next change writes it again
@@ -210,7 +210,7 @@ async def _async_setup_entry(
 
     async def _sync_after_device() -> None:
         try:
-            await coordinator.async_sync_package()
+            await coordinator.async_sync_package(automatic=True)
         except Exception:  # noqa: BLE001 - the next start or nightly run writes it
             _LOGGER.warning("Package file not rewritten after a device was removed", exc_info=True)
 
@@ -365,6 +365,13 @@ async def async_remove_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
         # how long history is kept stays: without it the recorder falls back to
         # its default, and the next nightly purge deletes what was meant to stay
         kept = {k: block[k] for k in recorder_config.SETTING_KEYS if k in block}
+        # something of the user's own in it stays beside it
+        written: dict[str, Any] = {}
+        try:
+            written = (await ManagerStore(hass).async_load()).package_written
+        except Exception:  # noqa: BLE001 - not readable: a copy too many does no harm
+            _LOGGER.warning("The stored settings could not be read", exc_info=True)
+        await hass.async_add_executor_job(recorder_config.keep_edited, info, written)
         await hass.async_add_executor_job(recorder_config.write_package, info, kept)
         if kept:
             await _async_tell_settings_kept(hass, info, kept)

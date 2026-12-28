@@ -159,6 +159,26 @@
         }
       }
     },
+    "package_file_edited": {
+      "title": "Die Package-Datei für den Recorder wurde geändert",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Datei neu schreiben?",
+            "description": "{file} ist nicht so, wie Storage Manager sie geschrieben hat: von Hand geändert, oder ein Absturz kam dazwischen. Der Recorder richtet sich nach der Datei, nicht nach dem Panel.\n\n**Tage Verlauf: jetzt {now}, nach dem Schreiben und einem Neustart {then}** (∞: Es wird nichts gelöscht). Für Entitäten, die du länger behältst, gilt deren eigene Zahl. Bei weniger Tagen löscht Home Assistant den älteren Verlauf in der Nacht nach dem Neustart endgültig. Soll mehr bleiben, trage die Zahl im Panel unter Regeln → Recorder-Einstellungen ein und speichere: Auch das schreibt die Datei.\n\nNeu schreiben ändert das (+ kommt hinein, - fällt weg). Die genannten Entitäten sind die, die *nicht* aufgezeichnet werden; statistics_off heißt keine Langzeitstatistik:\n\n```\n{changes}\n```\n\nWas du sonst in die Datei geschrieben hast, fällt auch weg. Die jetzige Datei bleibt als Kopie daneben liegen ({file}.bak). Starte Home Assistant danach neu.\n\nSoll die Datei so bleiben, ignoriere diese Meldung. Solange sie nicht neu geschrieben ist, kommen Änderungen wie eine umbenannte Entität nicht beim Recorder an. Die nächste Änderung an Recorder-Einstellungen oder Ausschlüssen im Panel schreibt die Datei trotzdem neu. Eigene Zeilen gehören deshalb in eine eigene Package-Datei."
+          }
+        },
+        "abort": {
+          "not_loaded": "Storage Manager ist nicht geladen.",
+          "failed": "Das hat nicht geklappt: {error}",
+          "no_packages": "Die Zeile packages: steht nicht in der configuration.yaml.",
+          "as_written": "Die Datei ist wieder so, wie Storage Manager sie geschrieben hat. Es ist nichts mehr zu tun."
+        },
+        "error": {
+          "changed": "Die Datei hat sich inzwischen geändert. Bitte prüfe sie noch einmal."
+        }
+      }
+    },
     "packages_missing": {
       "title": "Packages einrichten, um Entitäten nicht aufzuzeichnen",
       "fix_flow": {

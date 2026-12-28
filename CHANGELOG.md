@@ -4,6 +4,8 @@
 
 ### Fixed
 - **After an update, a page that stayed open says so.** The browser kept the old panel, and Home Assistant's log showed `the name "sm-detail-sheet" has already been used with this registry`. The error is gone, and a notice with a button to reload the page appears instead ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)).
+- **The notice *Restart to apply recorder changes* goes after the restart** ([#84](https://github.com/johnnyh1975/ha_storage-manager/issues/84)). It stayed for good when `packages/storage_manager.yaml` was no longer as Storage Manager had written it, for example after an edit by hand or a crash. Such a file now has a repair of its own: it shows what writing the file again would add and take out, and how many days of history are kept before and after. Until you confirm it, or change recorder settings or exclusions in the panel, the file stays as it is. One exception protects history: when your own `purge_keep_days` line is gone and the file has none either, the number set in the panel is written. Whenever Storage Manager writes over a file edited by hand, the old one stays beside it as `storage_manager.yaml.bak`.
+- **A number of days written into the package file by hand holds for everything.** While an entity was kept longer, the daily run took such a number for its own and cut the rest to the standard.
 
 ## 2.1.0rc1 – 2026-12-27 (release candidate)
 

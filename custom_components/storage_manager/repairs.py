@@ -17,6 +17,7 @@ from .const import (
     CONF_NIGHTLY_THINNING,
     DOMAIN,
     ISSUE_DATABASE_DAMAGED,
+    ISSUE_FILE_EDITED,
     ISSUE_FORECAST,
     ISSUE_HEAVY_WRITERS,
     ISSUE_LOW_SPACE,
@@ -58,6 +59,8 @@ def _human(value: float | None, language: str = "en") -> str:
 
 # backups named in the repair form; the rest are counted
 NAMED_BACKUPS = 5
+# the same for the lines of an edited package file
+NAMED_CHANGES = 20
 
 
 @callback
@@ -120,6 +123,18 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
         )
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_RESTART)
+
+    if recorder["file_edited"]:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_FILE_EDITED,
+            is_fixable=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_FILE_EDITED,
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_FILE_EDITED)
 
     if recorder["not_taken_over"]:
         ir.async_create_issue(
@@ -332,6 +347,7 @@ def async_clear_issues(hass: HomeAssistant) -> None:
         ISSUE_FORECAST,
         ISSUE_RESTART,
         ISSUE_PACKAGES,
+        ISSUE_FILE_EDITED,
         ISSUE_NOT_TAKEN_OVER,
         ISSUE_DATABASE_DAMAGED,
         ISSUE_HEAVY_WRITERS,
@@ -442,6 +458,52 @@ class RestartRepairFlow(RepairsFlow):
         return self.async_show_form(step_id="init", description_placeholders={"count": str(count)})
 
 
+class FileEditedRepairFlow(RepairsFlow):
+    """Write the package file again after an edit by hand: shown first, never on its own."""
+
+    def __init__(self) -> None:
+        """Nothing shown yet."""
+        self._shown: dict[str, str] | None = None
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+        """Show what changes; on confirm, write the file."""
+        coordinator = _coordinator(self.hass)
+        if coordinator is None:
+            return self.async_abort(reason="not_loaded")
+        # as the file is now: it can have been edited since the start
+        await coordinator.async_look_at_package()
+        if (file := coordinator.packages.file) is None:
+            return self.async_abort(reason="no_packages")
+        settings = coordinator.recorder_settings
+        if not settings.file_edited() and not settings.file_changes():
+            await coordinator.async_refresh()
+            return self.async_abort(reason="as_written")
+        now, then = settings.days_now_and_after()
+        changes = settings.file_changes()
+        # the settings come first, and the number of days has a line of its own
+        lines = changes[:NAMED_CHANGES]
+        if len(changes) > NAMED_CHANGES:
+            lines.append(f"… (+{len(changes) - NAMED_CHANGES})")
+        placeholders = {
+            "changes": "\n".join(lines) or "–",
+            "file": file.name,
+            "now": "∞" if now is None else str(now),
+            "then": "∞" if then is None else str(then),
+        }
+        if user_input is None or placeholders != self._shown:
+            # first, or not what was confirmed any more: the question again
+            errors = {"base": "changed"} if user_input is not None else {}
+            self._shown = placeholders
+            return self.async_show_form(
+                step_id="init", description_placeholders=placeholders, errors=errors
+            )
+        try:
+            await coordinator.async_rewrite_package()
+        except (HomeAssistantError, OSError) as err:
+            return _failed(self, HomeAssistantError(str(err)))
+        return self.async_create_entry(data={})
+
+
 class ThinningRepairFlow(RepairsFlow):
     """Agree that the rotation thins out local backups every night (from 1.x)."""
 
@@ -478,7 +540,7 @@ class PackagesRepairFlow(RepairsFlow):
             coordinator = _coordinator(self.hass)
             if coordinator is not None:
                 try:
-                    await coordinator.async_detect_packages()
+                    await coordinator.async_look_at_package()
                     if coordinator.packages.available:
                         await coordinator.async_apply_recorder_changes(purge_now=False)
                         return self.async_create_entry(data={})
@@ -529,6 +591,8 @@ async def async_create_fix_flow(
     """Create a fix flow for an issue."""
     if issue_id == ISSUE_RESTART:
         return RestartRepairFlow()
+    if issue_id == ISSUE_FILE_EDITED:
+        return FileEditedRepairFlow()
     if issue_id == ISSUE_PACKAGES:
         return PackagesRepairFlow()
     if issue_id == ISSUE_THINNING:

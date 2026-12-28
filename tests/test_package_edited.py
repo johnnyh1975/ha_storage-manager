@@ -1,0 +1,662 @@
+"""The package file is not the one Storage Manager stored as written (#84)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import patch
+
+from homeassistant.components.recorder import CONFIG_SCHEMA
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.recorder import get_instance
+import pytest
+import yaml
+
+from custom_components.storage_manager import recorder_config, repairs
+from custom_components.storage_manager.const import DOMAIN, ISSUE_FILE_EDITED, ISSUE_RESTART
+from custom_components.storage_manager.coordinator import StorageCoordinator
+from custom_components.storage_manager.store import ManagerStore
+
+from .test_keep_longer import PACKAGES_YAML, _block, _coordinator, _start, _write_config, _yaml
+
+pytestmark = pytest.mark.usefixtures("prepared_hass")
+
+MERGE_NAMED = "homeassistant:\n  packages: !include_dir_merge_named packages\n"
+
+
+def _issues(hass: HomeAssistant) -> set[str]:
+    """Which of the two are there."""
+    registry = ir.async_get(hass)
+    return {i for i in (ISSUE_RESTART, ISSUE_FILE_EDITED) if registry.async_get_issue(DOMAIN, i)}
+
+
+def _file(coordinator: StorageCoordinator) -> Path:
+    file = coordinator.packages.file
+    assert file is not None
+    return file
+
+
+async def _with_exclusions(
+    hass: HomeAssistant, packages: str = PACKAGES_YAML
+) -> StorageCoordinator:
+    """60 days and two exclusions, in force since a restart."""
+    coordinator = await _coordinator(hass, packages)
+    await coordinator.async_apply_settings(settings={"purge_keep_days": 60})
+    await coordinator.async_apply_recorder_changes(excluded={"sensor.a": True, "sensor.b": True})
+    assert _issues(hass) == {ISSUE_RESTART}
+    coordinator = await _start(hass, coordinator, 60)
+    assert _issues(hass) == set()
+    return coordinator
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "",
+        "recorder:\n  exclude:\n    entities: [sensor.a]\n",
+        "recorder:\n  purge_keep_days: 365\n  exclude:\n    entities: [sensor.a, sensor.b]\n",
+        "recorder:\n  exclude:\n    entities: sensor.a\n",
+        "recorder:\n  exclude: [sensor.a]\n",
+        "recorder:\n  db_url: !secret url\n",
+        "homeassistant: [a]\n",
+    ],
+)
+async def test_an_edited_file_is_asked_about_and_never_touched(
+    hass: HomeAssistant, content: str
+) -> None:
+    """No restart solves it, so none is asked for; and no start writes over it."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    file.write_text(content)
+    for _ in range(2):
+        coordinator = await _start(hass, coordinator, 60)
+        assert _issues(hass) == {ISSUE_FILE_EDITED}
+        assert file.read_text() == content
+    assert coordinator.store.data.excluded == ["sensor.a", "sensor.b"]
+
+
+async def test_a_file_in_another_encoding_does_not_stop_the_start(hass: HomeAssistant) -> None:
+    """Saved by an editor in Latin-1."""
+    coordinator = await _with_exclusions(hass)
+    _file(coordinator).write_bytes("# für mich\nrecorder: {}\n".encode("latin-1"))
+    assert not recorder_config.package_readable(coordinator.packages)
+    coordinator = await _start(hass, coordinator, 60)
+    assert _issues(hass) == {ISSUE_FILE_EDITED}
+    await coordinator.async_rewrite_package()
+    assert b"f\xfcr" in _file(coordinator).with_name("storage_manager.yaml.bak").read_bytes()
+
+
+@pytest.mark.parametrize("packages", [PACKAGES_YAML, MERGE_NAMED])
+async def test_the_repair_shows_the_changes_and_writes_it_again(
+    hass: HomeAssistant, packages: str
+) -> None:
+    """The old file stays beside it, and the restart after that ends every notice."""
+    coordinator = await _with_exclusions(hass, packages)
+    file = _file(coordinator)
+    text = file.read_text()
+    edited = text.replace("60", "365").replace("- sensor.b", "- sensor.c")
+    assert edited != text
+    file.write_text(edited)
+    coordinator = await _start(hass, coordinator, 365)
+
+    flow = await repairs.async_create_fix_flow(hass, ISSUE_FILE_EDITED, None)
+    flow.hass = hass
+    form = await flow.async_step_init()
+    assert form["description_placeholders"] == {
+        "changes": "- purge_keep_days=365\n+ purge_keep_days=60\n- sensor.c\n+ sensor.b",
+        "file": "storage_manager.yaml",
+        "now": "365",
+        "then": "60",
+    }
+    assert file.read_text() == edited, "only shown so far"
+    done = await flow.async_step_init({})
+    assert done["type"] == "create_entry"
+    assert file.read_text() == text
+    assert file.with_name("storage_manager.yaml.bak").read_text() == edited
+    assert _issues(hass) == {ISSUE_RESTART}
+    await _start(hass, coordinator, 60)
+    assert _issues(hass) == set()
+
+
+async def test_the_repair_when_it_does_not_work(hass: HomeAssistant) -> None:
+    """A full disk is said in the dialog; a long list is cut; not loaded is said as well."""
+    coordinator = await _with_exclusions(hass)
+    names = ", ".join(f"sensor.x{i}" for i in range(30))
+    _file(coordinator).write_text(f"recorder:\n  exclude:\n    entities: [{names}]\n")
+    coordinator = await _start(hass, coordinator, 10)
+    flow = await repairs.async_create_fix_flow(hass, ISSUE_FILE_EDITED, None)
+    flow.hass = hass
+    form = await flow.async_step_init()
+    lines = form["description_placeholders"]["changes"].splitlines()
+    assert len(lines) == repairs.NAMED_CHANGES + 1
+    assert lines[-1] == "… (+13)"
+    with patch.object(recorder_config, "write_package", side_effect=OSError("disk full")):
+        failed = await flow.async_step_init({})
+    assert failed["reason"] == "failed"
+    assert "disk full" in failed["description_placeholders"]["error"]
+    assert _issues(hass) == {ISSUE_FILE_EDITED}
+    entry = coordinator.config_entry
+    assert entry is not None
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert (await flow.async_step_init())["reason"] == "not_loaded"
+
+
+async def test_a_store_older_than_the_file(hass: HomeAssistant) -> None:
+    """A crash right after the file was written: the last change is in force and stays."""
+    coordinator = await _with_exclusions(hass)
+    data = coordinator.store.data
+    data.excluded = ["sensor.a", "sensor.b", "sensor.lifted"]
+    data.package_written = {
+        "purge_keep_days": 60,
+        "exclude": {"entities": ["sensor.a", "sensor.b", "sensor.lifted"]},
+    }
+    await _start(hass, coordinator, 60)
+    assert _issues(hass) == {ISSUE_FILE_EDITED}
+    assert _block(hass)["exclude"]["entities"] == ["sensor.a", "sensor.b"]
+
+
+async def test_a_reload_keeps_the_restart_that_is_due_after_an_edit(hass: HomeAssistant) -> None:
+    """Both are true then: the file was edited, and the recorder has not read it yet."""
+    coordinator = await _with_exclusions(hass)
+    await coordinator.async_apply_recorder_changes(excluded={"sensor.c": True})
+    file = _file(coordinator)
+    file.write_text(file.read_text() + "  commit_interval: 9\n")
+    entry = coordinator.config_entry
+    assert entry is not None
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _issues(hass) == {ISSUE_RESTART, ISSUE_FILE_EDITED}
+
+
+async def test_any_write_keeps_what_was_added_by_hand(hass: HomeAssistant) -> None:
+    """Also one that comes from a change in the panel; an unedited file leaves no copy."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    copy = file.with_name("storage_manager.yaml.bak")
+    assert not copy.exists()
+    edited = file.read_text() + "  db_url: sqlite:////config/other.db\n"
+    file.write_text(edited)
+    await coordinator.async_apply_recorder_changes(excluded={"sensor.c": True})
+    assert "db_url" not in file.read_text()
+    assert copy.read_text() == edited
+    # the next write finds its own file: the copy stays the edited one
+    await coordinator.async_apply_recorder_changes(excluded={"sensor.d": True})
+    assert copy.read_text() == edited
+
+
+async def test_statistics_on_again_in_the_file_are_not_cleared(hass: HomeAssistant) -> None:
+    """The sensor compiled on meanwhile: that is no leftover of switching it off."""
+    coordinator = await _with_exclusions(hass)
+    data = coordinator.store.data
+    data.stats_off = ["sensor.power", "sensor.other"]
+    data.stats_off_sweep = {"sensor.power": 1.0, "sensor.other": 1.0}
+    await coordinator.async_sync_package()
+    assert set(data.stats_off_sweep) == {"sensor.power", "sensor.other"}
+    file = _file(coordinator)
+    file.write_text(file.read_text().replace("    sensor.power:\n      state_class: null\n", ""))
+    coordinator = await _start(hass, coordinator, 60)
+    assert coordinator.recorder_settings.file_changes() == ["+ statistics_off:sensor.power"]
+    await coordinator.async_rewrite_package()
+    assert set(coordinator.store.data.stats_off_sweep) == {"sensor.other"}
+
+
+async def test_the_packages_line_back_without_a_restart(hass: HomeAssistant) -> None:
+    """The file is found again, and the recorder has not read it: a restart is due."""
+    coordinator = await _with_exclusions(hass)
+    _write_config(hass, "")
+    coordinator = await _start(hass, coordinator, 10)
+    assert _issues(hass) == set()
+    _write_config(hass, PACKAGES_YAML)
+    await coordinator.async_detect_packages()
+    await coordinator.async_refresh()
+    assert _issues(hass) == {ISSUE_RESTART}
+
+
+async def _form(hass: HomeAssistant) -> tuple[repairs.FileEditedRepairFlow, dict[str, str]]:
+    flow = await repairs.async_create_fix_flow(hass, ISSUE_FILE_EDITED, None)
+    assert isinstance(flow, repairs.FileEditedRepairFlow)
+    flow.hass = hass
+    form = await flow.async_step_init()
+    return flow, dict(form["description_placeholders"] or {})
+
+
+async def test_the_days_are_never_hidden(hass: HomeAssistant) -> None:
+    """Behind many entities, and in a file with a tag of Home Assistant's."""
+    coordinator = await _with_exclusions(hass)
+    names = ", ".join(f"binary_sensor.x{i}" for i in range(25))
+    _file(coordinator).write_text(
+        "recorder:\n  db_url: !secret url\n  purge_keep_days: 365\n"
+        f"  exclude:\n    entities: [{names}]\n"
+    )
+    await _start(hass, coordinator, 365)
+    _flow, shown = await _form(hass)
+    assert shown["changes"].splitlines()[:2] == ["- purge_keep_days=365", "+ purge_keep_days=60"]
+    assert (shown["now"], shown["then"]) == ("365", "60")
+
+
+async def test_the_form_asks_again_when_the_file_changed_meanwhile(hass: HomeAssistant) -> None:
+    """What is confirmed is what was shown."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    file.write_text("recorder:\n  purge_keep_days: 90\n")
+    await _start(hass, coordinator, 90)
+    flow, shown = await _form(hass)
+    assert "- purge_keep_days=90" in shown["changes"]
+    file.write_text("recorder:\n  purge_keep_days: 365\n")
+    again = await flow.async_step_init({})
+    assert again["type"] == "form"
+    assert "- purge_keep_days=365" in again["description_placeholders"]["changes"]
+    assert "365" in file.read_text()
+    assert (await flow.async_step_init({}))["type"] == "create_entry"
+
+
+async def test_without_the_packages_line_there_is_nothing_to_write(hass: HomeAssistant) -> None:
+    """Gone since the notice came: said, not a success over nothing."""
+    coordinator = await _with_exclusions(hass)
+    _file(coordinator).write_text("")
+    await _start(hass, coordinator, 10)
+    flow, _shown = await _form(hass)
+    _write_config(hass, "")
+    assert (await flow.async_step_init({}))["reason"] == "no_packages"
+
+
+async def test_automatic_writes_wait_for_the_repair(hass: HomeAssistant) -> None:
+    """A rename or a number moved to the user's own YAML: no change in the panel."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    content = "recorder:\n  purge_keep_days: 365\n  db_url: sqlite:////config/other.db\n"
+    file.write_text(content)
+    # a rename while Home Assistant runs: the edit is noticed although no start came between
+    await coordinator.async_follow_rename("sensor.a", "sensor.new")
+    assert set(coordinator.store.data.excluded) == {"sensor.b", "sensor.new"}
+    assert file.read_text() == content
+    _write_config(hass, _yaml(60))
+    coordinator = await _start(hass, coordinator, 60)
+    assert file.read_text() == content
+    assert ISSUE_FILE_EDITED in _issues(hass)
+    await coordinator.async_rewrite_package()
+    assert _block(hass) == {"exclude": {"entities": ["sensor.b", "sensor.new"]}}
+
+
+async def test_the_packages_repair_writes_a_missing_file(hass: HomeAssistant) -> None:
+    """The line is back, the file is not: nobody edited anything."""
+    coordinator = await _with_exclusions(hass)
+    _file(coordinator).unlink()
+    _write_config(hass, "")
+    await _start(hass, coordinator, 10)
+    _write_config(hass, PACKAGES_YAML)
+    flow = await repairs.async_create_fix_flow(hass, "packages_missing", None)
+    flow.hass = hass
+    assert (await flow.async_step_init({}))["type"] == "create_entry"
+    assert _block(hass)["exclude"]["entities"] == ["sensor.a", "sensor.b"]
+    assert _issues(hass) == {ISSUE_RESTART}
+
+
+async def test_a_copy_is_never_written_over(hass: HomeAssistant) -> None:
+    """A second edit gets a copy of its own, the same content none; a comment counts."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    own = file.read_text()
+    first, second = own + "sensor: []\n", own + "#  db_url: mine\n"
+    for content in (first, second, first):
+        file.write_text(content)
+        await coordinator.async_rewrite_package()
+        assert file.read_text() == own
+    copies = {f.name: f.read_text() for f in file.parent.glob("*.bak*")}
+    assert copies == {"storage_manager.yaml.bak": first, "storage_manager.yaml.bak1": second}
+
+
+async def test_a_lost_store_leaves_what_is_the_users(hass: HomeAssistant) -> None:
+    """The file is taken over, its own part stays, and a later write keeps a copy."""
+    content = (
+        "recorder:\n  db_url: sqlite:////config/other.db\n  exclude:\n    entities: [sensor.a]\n"
+        "template:\n  - sensor:\n      - name: mine\n        state: '1'\n"
+    )
+    _write_config(hass, PACKAGES_YAML)
+    file = Path(hass.config.config_dir) / "packages" / "storage_manager.yaml"
+    file.write_text(content)
+    coordinator = await _coordinator(hass)
+    assert coordinator.store.data.excluded == ["sensor.a"]
+    assert file.read_text() == content
+    await coordinator.async_apply_recorder_changes(excluded={"sensor.b": True})
+    assert file.with_name("storage_manager.yaml.bak").read_text() == content
+
+
+async def test_removing_keeps_a_copy_of_the_users_lines(hass: HomeAssistant) -> None:
+    """Only the recorder settings stay in the file itself."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    content = file.read_text() + "  db_url: sqlite:////config/other.db\n"
+    file.write_text(content)
+    entry = coordinator.config_entry
+    assert entry is not None
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _block(hass) == {"purge_keep_days": 60}
+    assert file.with_name("storage_manager.yaml.bak").read_text() == content
+
+
+async def test_a_number_in_the_file_is_not_cut_to_the_standard(hass: HomeAssistant) -> None:
+    """With an entity kept longer, the daily run took the user's 500 days for its own."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    coordinator = await _start(hass, coordinator, 365)
+    assert coordinator.keep_longer.enforced()
+    file = _file(coordinator)
+    file.write_text(file.read_text().replace("365", "500"))
+    coordinator = await _start(hass, coordinator, 500)
+    assert not coordinator.keep_longer.enforced()
+    assert coordinator.standard_days() == 500
+    # a reload does not forget whose number it is
+    entry = coordinator.config_entry
+    assert entry is not None
+    await coordinator.async_rewrite_package()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    coordinator = entry.runtime_data
+    assert not coordinator.keep_longer.enforced()
+    # written by Storage Manager and restarted: the standard holds again
+    coordinator = await _start(hass, coordinator, 365)
+    assert coordinator.keep_longer.enforced()
+
+
+async def test_a_line_put_back_by_hand_clears_no_statistics(hass: HomeAssistant) -> None:
+    """The sensor compiled while the line was gone; its return is no first switch-off."""
+    coordinator = await _with_exclusions(hass)
+    data = coordinator.store.data
+    data.stats_off, data.stats_off_sweep = ["sensor.power"], {"sensor.power": 1.0}
+    await coordinator.async_sync_package()
+    file = _file(coordinator)
+    own = file.read_text()
+    file.write_text("recorder:\n  purge_keep_days: 60\n")
+    coordinator = await _start(hass, coordinator, 60)
+    file.write_text(own)
+    coordinator = await _start(hass, coordinator, 60)
+    assert _issues(hass) == set()
+    assert coordinator.store.data.stats_off_sweep == {}
+
+
+async def test_odd_entries_do_not_stop_a_reload(hass: HomeAssistant) -> None:
+    """A stray colon, an empty dash, a number."""
+    coordinator = await _with_exclusions(hass)
+    entry = coordinator.config_entry
+    assert entry is not None
+    for entities in ("[{sensor.a: null}]", "[sensor.a, null]", "5"):
+        _file(coordinator).write_text(f"recorder:\n  exclude:\n    entities: {entities}\n")
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert ISSUE_FILE_EDITED in _issues(hass)
+
+
+@pytest.mark.parametrize(
+    ("content", "found"),
+    [
+        ("purge_keep_days: !secret days", {}),
+        ("auto_purge: !secret purge\n  commit_interval: !env_var X 5", {}),
+        ('purge_keep_days: "365"\n  auto_purge: "off"', {"purge_keep_days": 365, "auto_purge": 0}),
+        ("purge_keep_days: true\n  auto_purge: maybe", {}),
+        ("exclude:\n    entities: !include ex.yaml", {"exclude": {}}),
+        (
+            "exclude:\n    entities: [sensor.z, !secret e]",
+            {"exclude": {"entities": ["sensor.z"]}},
+        ),
+        (
+            "exclude:\n    entities: sensor.y, sensor.z",
+            {"exclude": {"entities": ["sensor.y", "sensor.z"]}},
+        ),
+    ],
+)
+async def test_what_a_tag_stands_for_is_never_taken_over(
+    hass: HomeAssistant, content: str, found: dict[str, object]
+) -> None:
+    """Storage Manager loads, and nothing it does not know gets into its store or file."""
+    _write_config(hass, PACKAGES_YAML)
+    file = Path(hass.config.config_dir) / "packages" / "storage_manager.yaml"
+    file.write_text(f"recorder:\n  {content}\n")
+    coordinator = await _coordinator(hass)
+    assert coordinator.package_found == found
+    await coordinator.async_apply_recorder_changes(excluded={"sensor.b": True})
+    text = file.read_text()
+    CONFIG_SCHEMA(yaml.safe_load(text))
+    assert "sensor.b" in text
+
+
+async def test_the_days_of_what_is_not_kept_longer(hass: HomeAssistant) -> None:
+    """500 by hand, one entity on 365: written again, the rest goes back to 10 days."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    coordinator = await _start(hass, coordinator, 365)
+    file = _file(coordinator)
+    file.write_text(file.read_text().replace("365", "500"))
+    await _start(hass, coordinator, 500)
+    _flow, shown = await _form(hass)
+    assert (shown["now"], shown["then"]) == ("500", "10")
+
+
+async def test_a_purge_switched_off_in_the_file(hass: HomeAssistant) -> None:
+    """Nothing is deleted now; written again, everything older than 60 days goes."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    file.write_text("recorder:\n  auto_purge: false\n  purge_keep_days: 60\n")
+    get_instance(hass).auto_purge = False
+    await _start(hass, coordinator, 60)
+    _flow, shown = await _form(hass)
+    assert (shown["now"], shown["then"]) == ("∞", "60")
+
+
+async def test_own_lines_wait_for_the_repair_too(hass: HomeAssistant) -> None:
+    """Only a db_url was added: no notice until an automatic write would take it out."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    content = file.read_text().replace("recorder:\n", "recorder:\n  db_url: sqlite:////x.db\n")
+    file.write_text(content)
+    coordinator = await _start(hass, coordinator, 60)
+    assert _issues(hass) == set()
+    await coordinator.async_follow_rename("sensor.a", "sensor.new")
+    await coordinator.async_refresh()
+    assert file.read_text() == content
+    assert _issues(hass) == {ISSUE_FILE_EDITED}
+    coordinator = await _start(hass, coordinator, 60)
+    assert _issues(hass) == {ISSUE_FILE_EDITED}, "also after a restart"
+    flow, _shown = await _form(hass)
+    assert (await flow.async_step_init({}))["type"] == "create_entry"
+    assert "db_url" not in file.read_text()
+    assert _issues(hass) == {ISSUE_RESTART}
+
+
+async def test_opening_the_page_writes_over_nothing(hass: HomeAssistant) -> None:
+    """The number moved from the user's own YAML into the package file."""
+    get_instance(hass).keep_days = 365
+    coordinator = await _coordinator(hass, _yaml(365))
+    file = Path(hass.config.config_dir) / "packages" / "storage_manager.yaml"
+    coordinator.store.data.settings = {"purge_keep_days": 60}
+    content = "recorder:\n  purge_keep_days: 365\n"
+    file.write_text(content)
+    _write_config(hass, PACKAGES_YAML)
+    await coordinator.async_refresh_locked()
+    assert file.read_text() == content
+
+
+async def test_a_lost_store_with_another_order(hass: HomeAssistant) -> None:
+    """The same exclusions in another order are no reason to write."""
+    _write_config(hass, PACKAGES_YAML)
+    file = Path(hass.config.config_dir) / "packages" / "storage_manager.yaml"
+    content = "recorder:\n  db_url: x\n  exclude:\n    entities: [sensor.b, sensor.a]\n"
+    file.write_text(content)
+    await _coordinator(hass)
+    assert file.read_text() == content
+    assert _issues(hass) == set()
+
+
+async def test_a_number_taken_over_from_the_file_is_the_users(hass: HomeAssistant) -> None:
+    """The file was gone for a moment, then written by hand with 500 days."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    coordinator = await _start(hass, coordinator, 365)
+    file = _file(coordinator)
+    own = file.read_text()
+    coordinator.store.data.package_written = {}
+    file.write_text(own.replace("365", "500"))
+    coordinator = await _start(hass, coordinator, 500)
+    assert not coordinator.keep_longer.enforced()
+    # its own number again: the standard holds
+    coordinator.store.data.package_written = {}
+    coordinator.store.data.settings = {}
+    file.write_text(own)
+    coordinator = await _start(hass, coordinator, 365)
+    assert coordinator.keep_longer.enforced()
+
+
+async def test_the_repair_ends_when_the_file_is_back(hass: HomeAssistant) -> None:
+    """Put back by hand while the dialog is open: said, and the notice goes."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    own = file.read_text()
+    file.write_text("")
+    await _start(hass, coordinator, 60)
+    flow, _shown = await _form(hass)
+    file.write_text(own)
+    assert (await flow.async_step_init({}))["reason"] == "as_written"
+    assert ISSUE_FILE_EDITED not in _issues(hass)
+
+
+async def test_removing_keeps_a_copy_of_own_templates(hass: HomeAssistant) -> None:
+    """They are not among the lean copies Storage Manager set up."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    content = file.read_text() + "template:\n  - sensor: [{name: mine, state: '1'}]\n"
+    file.write_text(content)
+    entry = coordinator.config_entry
+    assert entry is not None
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert file.with_name("storage_manager.yaml.bak").read_text() == content
+
+
+def test_the_comments_of_older_versions_are_no_edit(tmp_path: Path) -> None:
+    """A file last written by 1.5 leaves no copy; a comment of the user's own does."""
+    info = recorder_config.PackagesInfo(
+        mode="include_dir_named", directory=tmp_path, file=tmp_path / "storage_manager.yaml"
+    )
+    assert info.file is not None
+    for line in recorder_config.OLD_HEADERS:
+        info.file.write_text(f"{line}\nrecorder:\n  purge_keep_days: 60\n")
+        assert recorder_config.keep_edited(info, {"purge_keep_days": 60}) is None
+    info.file.write_text("# mine\nrecorder:\n  purge_keep_days: 60\n")
+    assert recorder_config.keep_edited(info, {"purge_keep_days": 60}) is not None
+
+
+@pytest.mark.parametrize("edit", ["db_url: x", "commit_interval: 9"])
+async def test_the_number_an_entity_needs_is_written_all_the_same(
+    hass: HomeAssistant, edit: str
+) -> None:
+    """The user's own line is gone: without the number the recorder would keep 10 days."""
+    get_instance(hass).keep_days = 10
+    coordinator = await _coordinator(hass, _yaml(10))
+    await coordinator.async_apply_recorder_changes(
+        retention={"sensor.keep": "365"}, excluded={"sensor.a": True}
+    )
+    _write_config(hass, _yaml(365))
+    coordinator = await _start(hass, coordinator, 365)
+    file = _file(coordinator)
+    content = file.read_text().replace("recorder:\n", f"recorder:\n  {edit}\n")
+    file.write_text(content)
+    _write_config(hass, PACKAGES_YAML)
+    await coordinator.async_refresh_locked()
+    assert _block(hass)["purge_keep_days"] == 365
+    assert file.with_name("storage_manager.yaml.bak").read_text() == content
+
+
+async def test_the_repair_writes_a_file_deleted_meanwhile(hass: HomeAssistant) -> None:
+    """Not "nothing left to do": the recorder would start without it."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    own = file.read_text()
+    file.write_text("")
+    await _start(hass, coordinator, 60)
+    file.unlink()
+    flow, shown = await _form(hass)
+    assert shown["changes"] == "+ purge_keep_days=60\n+ sensor.a\n+ sensor.b"
+    assert (await flow.async_step_init({}))["type"] == "create_entry"
+    assert file.read_text() == own
+
+
+async def test_the_days_after_follow_the_users_yaml_as_it_is_now(hass: HomeAssistant) -> None:
+    """Their line was taken out since the start: 10 days remain, not 365."""
+    get_instance(hass).keep_days = 365
+    coordinator = await _coordinator(hass, _yaml(365))
+    await coordinator.async_apply_recorder_changes(excluded={"sensor.a": True})
+    coordinator = await _start(hass, coordinator, 365)
+    _file(coordinator).write_text("")
+    await _start(hass, coordinator, 365)
+    _write_config(hass, PACKAGES_YAML)
+    _flow, shown = await _form(hass)
+    assert (shown["now"], shown["then"]) == ("365", "10")
+
+
+async def test_the_notice_follows_what_waits(hass: HomeAssistant) -> None:
+    """Renamed back: nothing waits any more. A write that failed: it still does."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    own = file.read_text()
+    file.write_text(own.replace("recorder:\n", "recorder:\n  db_url: x\n"))
+    settings = coordinator.recorder_settings
+    await coordinator.async_follow_rename("sensor.a", "sensor.new")
+    assert settings.file_edited()
+    await coordinator.async_follow_rename("sensor.new", "sensor.a")
+    assert not settings.file_edited()
+
+    await coordinator.async_follow_rename("sensor.a", "sensor.new")
+    flow, _shown = await _form(hass)
+    with patch.object(recorder_config, "write_package", side_effect=OSError("disk full")):
+        assert (await flow.async_step_init({}))["reason"] == "failed"
+    assert settings.file_edited()
+    # the user takes the line out: only the rename is left to write
+    file.write_text(own)
+    flow, shown = await _form(hass)
+    assert not settings.file_edited()
+    assert shown["changes"] == "- sensor.a\n+ sensor.new"
+
+
+async def test_removing_with_a_store_that_cannot_be_read(hass: HomeAssistant) -> None:
+    """The file is cleaned up all the same."""
+    coordinator = await _with_exclusions(hass)
+    file = _file(coordinator)
+    own = file.read_text()
+    entry = coordinator.config_entry
+    assert entry is not None
+    with patch.object(ManagerStore, "async_load", side_effect=NotImplementedError):
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+    assert _block(hass) == {"purge_keep_days": 60}
+    assert file.with_name("storage_manager.yaml.bak").read_text() == own
+
+
+@pytest.mark.parametrize("edit", ["db_url: x", "purge_keep_days: !secret days"])
+async def test_the_open_repair_asks_before_it_writes(hass: HomeAssistant, edit: str) -> None:
+    """The user's own line is gone: shown first; closed without a yes, the page protects history."""
+    coordinator = await _coordinator(hass, _yaml(10))
+    await coordinator.async_apply_recorder_changes(
+        retention={"sensor.keep": "365"}, excluded={"sensor.a": True}
+    )
+    _write_config(hass, _yaml(365))
+    coordinator = await _start(hass, coordinator, 365)
+    file = _file(coordinator)
+    content = f"recorder:\n  {edit}\n"
+    file.write_text(content)
+    (Path(hass.config.config_dir) / "secrets.yaml").write_text("days: 500\n")
+    _write_config(hass, PACKAGES_YAML)
+    _flow, shown = await _form(hass)
+    assert "+ purge_keep_days=365" in shown["changes"]
+    assert file.read_text() == content
+    with patch.object(recorder_config, "write_package", side_effect=OSError("disk full")):
+        await coordinator.async_refresh_locked()
+    await coordinator.async_refresh_locked()
+    if "secret" in edit:
+        assert file.read_text() == content, "a number is there, only not known here"
+    else:
+        assert _block(hass)["purge_keep_days"] == 365
+        assert file.with_name("storage_manager.yaml.bak").read_text() == content
+    # the line is back: nothing to protect any more
+    _write_config(hass, _yaml(365))
+    await coordinator.async_refresh_locked()

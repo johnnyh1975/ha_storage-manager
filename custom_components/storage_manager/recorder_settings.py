@@ -13,7 +13,7 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.helpers.storage import Store
 
 from . import recorder_config
-from .const import RETENTION_TIERS
+from .const import HA_DEFAULT_KEEP_DAYS, RETENTION_TIERS
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -32,6 +32,8 @@ class RecorderSettings:
         """Keep the coordinator: data, store and hass come from it."""
         self._c = coordinator
         self._package_lock = asyncio.Lock()
+        # an automatic write found something of the user's own in the file
+        self._write_waits = False
 
     def desired_block(self) -> dict[str, Any]:
         """The recorder block the package file should contain."""
@@ -78,10 +80,59 @@ class RecorderSettings:
             out["entities"] = len(still)
         return out or None
 
+    def file_edited(self) -> bool:
+        """Whether the package file is not the one written: edited, or a crash came between.
+
+        Lines of the user's own beside ours count once an automatic write waits for them.
+        """
+        return self._c.packages.available and (
+            self._write_waits
+            or recorder_config.block_items(self._c.package_found)
+            != recorder_config.block_items(self._c.store.data.package_written)
+        )
+
+    def file_changes(self) -> list[str]:
+        """What writing the file again adds (+) and takes out (-), the settings first."""
+        found = recorder_config.block_items(self._c.package_found)
+        desired = recorder_config.block_items(self.desired_block())
+        lines = [f"- {i}" for i in sorted(found - desired)]
+        lines += [f"+ {i}" for i in sorted(desired - found)]
+        return sorted(lines, key=lambda line: "=" not in line)
+
+    def days_now_and_after(self) -> tuple[int | None, int | None]:
+        """Days of history now and with the file written again; None: nothing is deleted.
+
+        For what has no longer time of its own: with one entity kept longer the
+        recorder gets the higher number, and the daily run cuts the rest.
+        """
+        data, instance = self._c.store.data, get_instance(self._c.hass)
+        after = {**self._c.locked_settings, **self.desired_block()}
+        days = int(after.get("purge_keep_days") or HA_DEFAULT_KEEP_DAYS)
+        if self._c.keep_longer.recorder_setting() or days in data.standard_asked:
+            days = data.standard_days or data.settings.get("purge_keep_days") or days
+        return (
+            self._c.standard_days() if instance.auto_purge else None,
+            days if after.get("auto_purge", True) else None,
+        )
+
+    def forget_sweeps(self) -> None:
+        """Statistics switched on again in the file: nothing compiled since is cleared.
+
+        The sweep only clears what came between switching off and the restart.
+        """
+        off, data = recorder_config.CUSTOMIZE_KEY, self._c.store.data
+        for entity_id in set(data.package_written.get(off) or []) - set(
+            self._c.package_found.get(off) or []
+        ):
+            if data.stats_off_sweep.pop(entity_id, None) is not None:
+                self._c.store.schedule_save()
+
     def status(self) -> dict[str, Any]:
         """Status of tiers/exclusions/settings incl. pending restart."""
         data = self._c.store.data
-        written = recorder_config.block_items(data.package_written)
+        # what a restart changes: the file as it is now against the one at the start,
+        # whoever wrote it. What the store says was written can differ for good.
+        written = recorder_config.block_items(self._c.package_found)
         at_start = recorder_config.block_items(self._c.package_at_start)
         if not self._c.packages.available:
             # nothing is read from the file: no restart helps, the packages line does
@@ -98,6 +149,7 @@ class RecorderSettings:
             "not_taken_over": self.not_taken_over(),
             "pending_restart": sorted(written ^ at_start),
             "unwritten": sorted(desired ^ written),
+            "file_edited": self.file_edited(),
             "yaml_filters": self._c.yaml_filters,
             "keep_days": self._c.standard_days(),
             "tiers": dict(RETENTION_TIERS),
@@ -114,33 +166,65 @@ class RecorderSettings:
             },
         }
 
-    async def async_sync_package(self) -> bool:
+    async def async_look_who_waits(self) -> None:
+        """Whether an automatic write still waits, with the file as it is now."""
+        written = self._c.store.data.package_written
+        self._write_waits = (
+            self._write_waits
+            and self.desired_block() != written
+            and not await self._c.hass.async_add_executor_job(
+                recorder_config.holds_only, self._c.packages, written
+            )
+        )
+
+    async def async_sync_package(self, *, force: bool = False, automatic: bool = False) -> bool:
         """Write the package file if it differs. False when packages are missing.
 
         One write at a time, each with the settings as they are when its turn
         comes: several renames at once (a device renamed with its entities)
-        must not write over each other.
+        must not write over each other. ``force`` writes also over a file
+        edited by hand while nothing changed here; ``automatic`` never does.
         """
         async with self._package_lock:
-            return await self._async_sync_package()
+            return await self._async_sync_package(force, automatic)
 
-    async def _async_sync_package(self) -> bool:
+    async def _async_sync_package(self, force: bool, automatic: bool) -> bool:
         if self._c.store.closed:
             # unloaded (a reload, the removal): the next instance writes the file
             return False
         data = self._c.store.data
         desired = self.desired_block()
         if (
-            recorder_config.block_items(desired)
+            not force
+            and recorder_config.block_items(desired)
             == recorder_config.block_items(data.package_written)
             and desired == data.package_written
         ):
+            self._write_waits = False
             return True
         if not self._c.packages.available:
             return False
+        await self._c.async_read_package()
+        if automatic and not await self._c.hass.async_add_executor_job(
+            recorder_config.holds_only, self._c.packages, data.package_written
+        ):
+            self._write_waits = True
+            _LOGGER.warning(
+                "%s was edited by hand and is not written; see Settings > Repairs",
+                self._c.packages.file,
+            )
+            return True
+        copy = await self._c.hass.async_add_executor_job(
+            recorder_config.keep_edited, self._c.packages, data.package_written
+        )
+        if copy:
+            _LOGGER.warning("The recorder package file was edited by hand; it is kept as %s", copy)
         await self._c.hass.async_add_executor_job(
             recorder_config.write_package, self._c.packages, desired
         )
+        self.forget_sweeps()
+        self._write_waits = False
+        self._c.package_found = desired
         data.package_written = desired
         data.excluded_written = list(data.excluded)
         self._c.store.schedule_save()

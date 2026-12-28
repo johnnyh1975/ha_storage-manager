@@ -159,6 +159,26 @@
         }
       }
     },
+    "package_file_edited": {
+      "title": "O ficheiro de package do recorder foi alterado",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Escrever o ficheiro de novo?",
+            "description": "{file} não está como o Storage Manager o escreveu: foi alterado à mão, ou houve uma falha pelo meio. O recorder segue o ficheiro, não o painel.\n\n**Dias de histórico: agora {now}, depois de escrever o ficheiro e reiniciar {then}** (∞: nada é eliminado). As entidades que guarda por mais tempo têm um número próprio. Com menos dias, o Home Assistant elimina definitivamente o histórico mais antigo na noite após o reinício. Para manter mais, introduza o número no painel, em Regras → Definições do recorder, e guarde: isso também escreve o ficheiro.\n\nEscrevê-lo de novo altera isto (+ entra, - sai). As entidades indicadas aqui são as que *não* são registadas; statistics_off significa sem estatísticas de longo prazo:\n\n```\n{changes}\n```\n\nO resto que tenha acrescentado ao ficheiro também desaparece. O ficheiro atual fica ao lado como cópia ({file}.bak). Depois reinicie o Home Assistant.\n\nPara deixar o ficheiro como está, ignore esta mensagem. Enquanto não for escrito de novo, alterações como uma entidade com novo nome não chegam ao recorder. A próxima alteração das definições do recorder ou das exclusões no painel escreve o ficheiro na mesma; ponha as suas próprias linhas num ficheiro de package à parte."
+          }
+        },
+        "abort": {
+          "not_loaded": "O Storage Manager não está carregado.",
+          "failed": "Não funcionou: {error}",
+          "no_packages": "A linha packages: não está em configuration.yaml.",
+          "as_written": "O ficheiro está de novo como o Storage Manager o escreveu. Não há mais nada a fazer."
+        },
+        "error": {
+          "changed": "O ficheiro mudou entretanto. Verifique-o de novo."
+        }
+      }
+    },
     "packages_missing": {
       "title": "Configure os packages para deixar de registar entidades",
       "fix_flow": {

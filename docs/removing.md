@@ -12,7 +12,7 @@ Four steps, and what stays afterwards.
 Removing the integration deletes the stored settings and empties the package file.
 
 - **Recorder settings** you made under **Rules > Recorder settings** (how many days, the commit interval, the nightly cleanup and repack) stay in that file, and a notification says so. Without them the recorder would fall back to 10 days and delete older history the next night. Delete the file yourself when you want Home Assistant's defaults.
-- **The package file** is deleted when there are no such settings. A file edited by hand that cannot be read is left as it is.
+- **The package file** is deleted when there are no such settings. A file edited by hand that cannot be read is left as it is. Lines of your own in the file stay beside it as `storage_manager.yaml.bak`.
 - **Entities disabled as dead** stay disabled. Enable them under **Settings > Entities**.
 - **The `packages:` line** in `configuration.yaml` is yours and stays.
 - **Lean copies** go with the package file. Remove their leftover entries under **Settings > Entities**.

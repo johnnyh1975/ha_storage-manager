@@ -159,6 +159,26 @@
         }
       }
     },
+    "package_file_edited": {
+      "title": "Plik pakietu recordera został zmieniony",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Zapisać plik ponownie?",
+            "description": "{file} nie jest taki, jak zapisał go Storage Manager: zmieniono go ręcznie albo w międzyczasie nastąpiła awaria. Recorder kieruje się plikiem, a nie panelem.\n\n**Dni historii: teraz {now}, po zapisie i restarcie {then}** (∞: nic nie jest usuwane). Encje przechowywane dłużej mają własną liczbę. Przy mniejszej liczbie dni Home Assistant trwale usunie starszą historię w nocy po restarcie. Aby zachować więcej, wpisz liczbę w panelu, w Reguły → Ustawienia recordera, i zapisz: to też zapisuje plik.\n\nPonowny zapis zmieni to (+ dochodzi, - znika). Wymienione tu encje to te, które *nie* są zapisywane; statistics_off oznacza brak statystyk długoterminowych:\n\n```\n{changes}\n```\n\nZniknie też wszystko inne, co dodano do pliku. Obecny plik zostanie obok jako kopia ({file}.bak). Potem uruchom ponownie Home Assistant.\n\nJeśli plik ma pozostać bez zmian, zignoruj ten komunikat. Dopóki nie zostanie zapisany ponownie, zmiany takie jak zmiana nazwy encji nie docierają do recordera. Następna zmiana ustawień recordera lub wykluczeń w panelu i tak zapisze plik, więc własne wiersze trzymaj w osobnym pliku pakietu."
+          }
+        },
+        "abort": {
+          "not_loaded": "Storage Manager nie jest załadowany.",
+          "failed": "Nie udało się: {error}",
+          "no_packages": "W configuration.yaml nie ma wiersza packages:.",
+          "as_written": "Plik jest znowu taki, jak zapisał go Storage Manager. Nie trzeba nic więcej robić."
+        },
+        "error": {
+          "changed": "Plik zmienił się w międzyczasie. Sprawdź go ponownie."
+        }
+      }
+    },
     "packages_missing": {
       "title": "Skonfiguruj packages, aby przestać zapisywać encje",
       "fix_flow": {

@@ -84,8 +84,13 @@ class KeepLonger:
             return False
         if days in data.standard_asked:
             return True
-        # the same number written by the user, unasked, is theirs
-        return self._c.package_at_start.get(KEEP_DAYS) == days and self._locked != days
+        # the same number written by the user, unasked, is theirs, and so is one
+        # they wrote into the package file: the rest is not cut to the standard then
+        return (
+            self._c.package_days_ours
+            and self._c.package_at_start.get(KEEP_DAYS) == days
+            and self._locked != days
+        )
 
     def enforced(self) -> bool:
         """Whether the rest is cut to the standard here: not while the user keeps everything."""

@@ -13,12 +13,15 @@ import logging
 from pathlib import Path
 import re
 import secrets
+import shutil
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.recorder import get_instance
 import yaml
 
+from .compat import vol
 from .const import PACKAGE_FILE, PACKAGE_NAME
 
 _LOGGER = logging.getLogger(__name__)
@@ -188,9 +191,82 @@ def package_readable(info: PackagesInfo) -> bool:
         return True
     try:
         yaml.safe_load(info.file.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return False
     return True
+
+
+# comment lines earlier versions wrote; none of them is an edit
+OLD_HEADERS = (
+    "# Entities listed here are not written to the recorder database.",
+    "# Recorder exclusions and settings chosen in the Storage Manager panel.",
+)
+
+
+def holds_only(info: PackagesInfo, block: dict[str, Any], *, comments: bool = False) -> bool:
+    """Whether the file holds what writing ``block`` puts there and nothing else (blocking).
+
+    A missing file holds nothing that could be lost. ``comments``: a comment
+    added by hand counts as something else.
+    """
+    if info.file is None or not info.file.exists():
+        return True
+    try:
+        text = info.file.read_text(encoding="utf-8")
+        found = yaml.safe_load(text) or {}
+    except (UnicodeDecodeError, yaml.YAMLError):
+        return False  # not readable here: certainly not what was written
+    if found != (yaml.safe_load(render_package(block, info.mode)) or {}):
+        return False
+    own = {*HEADER.splitlines(), *OLD_HEADERS}
+    lines = (line for line in text.splitlines() if line.lstrip().startswith("#"))
+    return not comments or all(line in own for line in lines)
+
+
+def keep_edited(info: PackagesInfo, block: dict[str, Any]) -> Path | None:
+    """Copy the package file aside when it is not what ``block`` wrote (blocking).
+
+    Something added by hand (a ``db_url``, a sensor, a comment) would be gone
+    with the next write. Home Assistant does not read the copy, and a copy
+    already there is never written over.
+    """
+    if info.file is None or holds_only(info, block, comments=True):
+        return None
+    raw = info.file.read_bytes()
+    number = 0
+    while True:
+        copy = info.file.with_name(f"{info.file.name}.bak{number or ''}")
+        if not copy.exists():
+            shutil.copy2(info.file, copy)
+            return copy
+        if copy.is_file() and copy.read_bytes() == raw:
+            return copy
+        number += 1
+
+
+class _TolerantLoader(yaml.SafeLoader):
+    """Reads past ``!secret`` and other tags of Home Assistant: what they stand for is not ours."""
+
+
+class _Tagged:
+    """A value behind a tag: known to be there, not what it is."""
+
+
+def _tag(_loader: yaml.SafeLoader, _suffix: str, _node: yaml.Node) -> _Tagged:
+    return _Tagged()
+
+
+_TolerantLoader.add_multi_constructor("!", _tag)
+
+
+def _setting(key: str, value: Any) -> int | bool | None:
+    """A setting as Home Assistant reads it (``"365"``, ``"off"``); None: not known here."""
+    try:
+        if SETTING_KEYS[key][0] is bool:
+            return cv.boolean(value)
+        return None if isinstance(value, bool) else int(value)
+    except (TypeError, ValueError, OverflowError, vol.Invalid):
+        return None
 
 
 def package_exists(info: PackagesInfo) -> bool:
@@ -198,24 +274,55 @@ def package_exists(info: PackagesInfo) -> bool:
     return info.file is not None and info.file.exists()
 
 
-def read_package(info: PackagesInfo) -> dict[str, Any]:
-    """The recorder block currently in the managed package file (blocking)."""
+def _load_package(info: PackagesInfo) -> dict[str, Any]:
+    """The content of the managed package file, tags skipped (blocking)."""
     if info.file is None or not info.file.exists():
         return {}
     try:
-        data = yaml.safe_load(info.file.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
+        # a SafeLoader that skips tags
+        data = yaml.load(info.file.read_text(encoding="utf-8"), Loader=_TolerantLoader) or {}  # noqa: S506
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return {}
     if isinstance(data, dict) and PACKAGE_NAME in data:
         data = data[PACKAGE_NAME] or {}
-    if not isinstance(data, dict):
-        return {}  # edited by hand into something else: nothing of ours to read
+    # edited by hand into something else: nothing of ours to read
+    return data if isinstance(data, dict) else {}
+
+
+def names_days(info: PackagesInfo) -> bool:
+    """Whether the file sets a number of days, also one behind a tag (blocking)."""
+    recorder = _load_package(info).get("recorder")
+    return isinstance(recorder, dict) and "purge_keep_days" in recorder
+
+
+def read_package(info: PackagesInfo) -> dict[str, Any]:
+    """The recorder block currently in the managed package file (blocking)."""
+    data = _load_package(info)
     recorder = data.get("recorder") or {}
-    block = dict(recorder) if isinstance(recorder, dict) else {}
+    recorder = recorder if isinstance(recorder, dict) else {}
+    # only what is ours: a db_url or an include added by hand is the user's
+    block: dict[str, Any] = {
+        key: value
+        for key in SETTING_KEYS
+        if (value := _setting(key, recorder.get(key))) is not None
+    }
+    exclude = recorder.get("exclude")
+    if isinstance(exclude, dict):
+        lists = {
+            # by hand one value, or several with commas, may stand without a list
+            key: [v.strip() for v in values.split(",")] if isinstance(values, str) else values
+            for key in ("entities", *FILTER_KEYS)
+            if isinstance(values := exclude.get(key), str | list)
+        }
+        block["exclude"] = {
+            key: [value for value in values if isinstance(value, str)]
+            for key, values in lists.items()
+        }
     templates = data.get("template")
     if isinstance(templates, list) and templates:
         block[TEMPLATE_KEY] = templates
-    customize = (data.get("homeassistant") or {}).get("customize") or {}
+    core = data.get("homeassistant") or {}
+    customize = core.get("customize") if isinstance(core, dict) else None
     if isinstance(customize, dict):
         off = sorted(
             e
@@ -332,7 +439,7 @@ def summarize_filters(recorder_conf: dict[str, Any]) -> dict[str, Any]:
                 str(v) for v in ([block[key]] if isinstance(block[key], str) else block[key])
             )
             for key in ("domains", "entity_globs", "entities", "event_types")
-            if block.get(key)
+            if isinstance(block.get(key), str | list) and block[key]
         }
         if filters:
             out[section] = filters
