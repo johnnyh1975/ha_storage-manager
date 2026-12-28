@@ -108,10 +108,13 @@ export const DatabaseSection = (Base) =>
     }
 
     async _openDetail(entityId, { at } = {}) {
-      this._detail = { entity_id: entityId, loading: true };
+      const loading = { entity_id: entityId, loading: true };
+      this._detail = loading;
       if (this._statsRet === undefined) this._loadStatsRetention(); // "keep forever" in the sheet
       try {
-        this._detail = await this._ws("entity_detail", { entity_id: entityId });
+        const detail = await this._ws("entity_detail", { entity_id: entityId });
+        if (this._detail !== loading) return; // closed meanwhile, or another one opened
+        this._detail = detail;
         if (at) {
           await this.updateComplete;
           const sheet = this.renderRoot.querySelector("sm-detail-sheet");
@@ -119,6 +122,7 @@ export const DatabaseSection = (Base) =>
           sheet?.renderRoot.querySelector(`#detail-${at}`)?.scrollIntoView({ block: "start" });
         }
       } catch (err) {
+        if (this._detail !== loading) return;
         this._detail = undefined;
         this._showToast(this._errorText(err));
       }

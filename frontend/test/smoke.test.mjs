@@ -496,7 +496,7 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
     }
   });
 
-  test("the timeline's lane names fit beside the chart in every language", async () => {
+  test("the timeline's lane names fit beside the chart in every language, and its times beside each other", async () => {
     for (const lang of ["de", "en", "es", "fr", "it", "nl", "pl", "pt"]) {
       const { page, panel, errors, close } = await open(lang, "phone", "&manybackups=1");
       try {
@@ -508,6 +508,11 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
           return [...svg.querySelectorAll("text.lane")].map((el) => [el.textContent, el.getBBox().width, start]).filter(([, w, x]) => w > x - 4);
         });
         assert.deepEqual(over, [], `${lang}: lane names run into the chart`);
+        const across = await panel.locator(".bk-timeline svg text.ax").evaluateAll((els) => {
+          const boxes = els.map((el) => ({ text: el.textContent, x: el.getBBox().x, right: el.getBBox().x + el.getBBox().width })).sort((a, b) => a.x - b.x);
+          return boxes.slice(1).filter((b, i) => b.x < boxes[i].right + 2).map((b) => b.text);
+        });
+        assert.deepEqual(across, [], `${lang}: the times below the chart run into each other`);
         assert.deepEqual(errors, []);
       } finally {
         await close();
@@ -5591,7 +5596,8 @@ describe("found in the review before 2.1.0", () => {
       await page.evaluate(() => { const o = window.__fixtures.overview; o.history = o.history.filter((h) => !h.time.startsWith("2099")); });
       await load({ on: true });
       await load({});
-      assert.match(await run.textContent(), /not in the activity/);
+      assert.match(await run.textContent(), /Cleanup ended[\s\S]*not in the activity/);
+      assert.equal(await run.locator("button").count(), 1, "nothing to look at in the activity");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -5640,6 +5646,62 @@ describe("found in the review before 2.1.0", () => {
       await page.goBack();
       await until(at, "Overview");
       assert.equal(page.url(), address);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a dialog on the first page is a step for Back, and none once it is closed", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const at = () => panel.locator('nav.tabs [aria-current="page"]').textContent();
+      const show = async () => {
+        await panel.evaluate((p) => { p._dialog = { title: "Ask", body: "", confirm: "OK", action() {} }; });
+        await panel.locator(".dialog", { hasText: "Ask" }).waitFor();
+      };
+      const gone = () => panel.locator(".dialog").waitFor({ state: "detached" });
+      await show();
+      await page.goBack();
+      await gone();
+      assert.equal(await at(), "Overview", "still in the panel");
+      // closed with Escape: one Back leaves the area, without a press that does nothing
+      await tab(page, panel, "backups");
+      await show();
+      await page.keyboard.press("Escape");
+      await gone();
+      await page.goBack();
+      await until(at, "Overview");
+      // the area opened after it takes its step
+      await show();
+      await page.keyboard.press("Escape");
+      await gone();
+      await tab(page, panel, "rules");
+      await page.goBack();
+      await until(at, "Overview");
+      await page.goForward();
+      await until(at, "Rules");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a detail sheet closed while it loads stays closed", async () => {
+    const { panel, errors, close } = await open("en", "desktop");
+    try {
+      const state = await panel.evaluate(async (p) => {
+        const ws = p._ws.bind(p);
+        let answer;
+        p._ws = (type, data) => (type === "entity_detail" ? new Promise((r) => (answer = r)) : ws(type, data));
+        const opened = p._openDetail("sensor.x");
+        p._detail = undefined;
+        answer({ entity_id: "sensor.x" });
+        await opened;
+        p._ws = ws;
+        return p._detail === undefined;
+      });
+      assert.equal(state, true);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -5707,6 +5769,14 @@ describe("found in the review before 2.1.0", () => {
         return { dots: dots.length, off };
       });
       assert.deepEqual(wrong, { dots: 14, off: [] });
+      // by keyboard in the order of the dates; the list folds without a stray word
+      const names = await panel.locator(".bk-timeline .dot").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label").split(" · ")[0]));
+      assert.deepEqual(names, Array.from({ length: 14 }, (_, i) => `Backup ${i}`));
+      const list = panel.locator(".bk-list");
+      assert.doesNotMatch(await list.textContent(), /true|false/);
+      await panel.evaluate((p) => p._setFold("backups:all", true));
+      await list.locator("button", { hasText: "Show fewer" }).waitFor();
+      assert.doesNotMatch(await list.textContent(), /true|false/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -5745,7 +5815,7 @@ describe("found in the review before 2.1.0", () => {
       });
       assert.deepEqual(many.drafted, ["sensor.free"]);
       assert.match(JSON.stringify(many.toast), /1 entity stays as it is/);
-      assert.match(many.why, /a helper or a program outside Home Assistant reads the history/);
+      assert.match(many.why, /[Aa] helper or a program outside Home Assistant reads the history/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

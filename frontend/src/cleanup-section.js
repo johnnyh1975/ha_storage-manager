@@ -62,7 +62,7 @@ export const CleanupSection = (Base) =>
       // over: the activity says how it went
       const entry = (ov?.history || []).find((h) => h.time >= this._run.since && (h.action === "cleanup" || h.details?.interrupted_action === "cleanup"));
       const d = entry?.details || {};
-      if (!entry || entry.action !== "cleanup") this._runEnd(null, this.t(entry ? "run_interrupted" : "run_no_entry"));
+      if (!entry || entry.action !== "cleanup") this._runEnd(null, this.t(entry ? "run_interrupted" : "run_no_entry"), entry ? undefined : "no_entry");
       else if (d.failed) this._run = { ...this._run, state: "failed", details: d };
       else this._runEnd({ ...d, freed: entry.freed_bytes, blocked: d.blocked ? { reason: d.blocked } : null });
     }
@@ -116,6 +116,8 @@ export const CleanupSection = (Base) =>
         ? (r?.freed > 0 ? t("done_freed", { bytes: bytes(r.freed, this.lang) }) : t("done"))
         : run.state === "blocked"
         ? t("run_blocked")
+        : run.code === "no_entry"
+        ? t("run_ended")
         : refusedTitle
         ? t("run_not_started")
         : run.code === "lost_ran" && run.details?.blocked
@@ -130,7 +132,7 @@ export const CleanupSection = (Base) =>
           <span class="spacer"></span>
           ${run.state === "running"
             ? nothing
-            : html`${refusedTitle ? nothing : html`<button class="btn" @click=${() => this._setTab("activity")}>${t("run_activity")}</button>`}
+            : html`${refusedTitle || run.code === "no_entry" ? nothing : html`<button class="btn" @click=${() => this._setTab("activity")}>${t("run_activity")}</button>`}
                 <button class="btn" @click=${() => (this._run = undefined)}>${t("run_close")}</button>`}
         </div>
         <div role="status">

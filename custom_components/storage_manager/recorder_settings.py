@@ -287,16 +287,18 @@ class RecorderSettings:
             return False
         data = self._c.store.data
         desired = self.desired_block()
+        available = self._c.packages.available
         if (
             not force
-            and not decided  # chosen once more, over what stands in the file
+            # chosen once more, over what stands in the file
+            and not (decided and available)
             and recorder_config.block_items(desired)
             == recorder_config.block_items(data.package_written)
             and desired == data.package_written
         ):
             self._write_waits = False
             return True
-        if not self._c.packages.available:
+        if not available:
             return False
         await self._c.async_read_package()
         if automatic and not await self._c.hass.async_add_executor_job(

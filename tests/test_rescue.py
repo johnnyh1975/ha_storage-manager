@@ -804,6 +804,129 @@ async def test_a_newer_change_that_cannot_come_back(hass: HomeAssistant, copy: P
     assert (await coordinator.async_undo(rescued))["removed"]
 
 
+@pytest.mark.usefixtures("no_energy")
+async def test_a_rescue_left_behind_keeps_older_hours_out(hass: HomeAssistant, copy: Path) -> None:
+    """Its hours changed and stay, with the raised sums: hours from before must not come back."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _today(hass)
+    start = _top() - (24 * 9 + 20) * HOUR
+    async_import_statistics(
+        hass,
+        _meta(METER, "kWh", has_sum=True),
+        [
+            {"start": dt_util.utc_from_timestamp(start + h * HOUR), "sum": h - 200.0, "state": h}
+            for h in range(10)
+        ],
+    )
+    await async_wait_recording_done(hass)
+    aged = await _age(hass, coordinator, 9)
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    rescued = (await coordinator.async_rescue(preview["id"]))["undo"]["id"]
+    with pytest.raises(HomeAssistantError, match="undo_later"):
+        await coordinator.async_undo_preview(aged)
+
+    def unit(session: Any) -> None:
+        session.execute(
+            text("UPDATE statistics_meta SET unit_of_measurement = 'Wh' WHERE statistic_id = :s"),
+            {"s": METER},
+        )
+
+    await async_run_on_recorder(hass, lambda i: database.run_write(i, unit))
+    result = await coordinator.async_undo(rescued)
+    assert result["changed"] == 1
+    with pytest.raises(HomeAssistantError, match="undo_never"):
+        await coordinator.async_undo_preview(aged)
+
+
+async def test_what_stands_in_the_way_of_an_undo(hass: HomeAssistant) -> None:
+    """A change that waits for one that never comes back will not come back either."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    service = coordinator.undo
+    first, second, third = "100-aa", "200-bb", "300-cc"
+    heads = {
+        first: {"created": 100, "spec": {"rescued": [{"statistic_id": "x", "metadata_id": 1}]}},
+        second: {"created": 200, "spec": {"statistics": ["x", "y"]}},
+        third: {"created": 300, "spec": {"rescued": [{"statistic_id": "y", "metadata_id": 2}]}},
+    }
+    entries = {
+        first: {"details": {"written": {"1": [1, 2]}, "shifted": ["x"]}},
+        second: {"details": {}},
+        third: {"details": {"written": {"2": [1, 2]}, "shifted": ["y"]}},
+    }
+    damaged = {third}
+
+    def read(path: Path) -> tuple[Any, ...]:
+        if path.name.removesuffix(undo.SUFFIX) in damaged:
+            raise undo.UndoError("incomplete")
+        return ({}, {}, {})
+
+    with (
+        patch.object(undo, "existing", return_value=set(heads)),
+        patch.object(undo, "head", lambda p: heads[p.name.removesuffix(undo.SUFFIX)]),
+        patch.object(undo, "read_header", read),
+        patch.object(service, "entry", entries.get),
+    ):
+        assert await service.async_later(second) == "undo_never:300"
+        assert await service.async_later(first) is None
+        damaged.clear()
+        assert await service.async_later(second) == "undo_later:300"
+        assert await service.async_later(first) == "undo_later:200"
+
+
+async def test_a_copy_in_the_undo_folder_is_no_undo(hass: HomeAssistant, copy: Path) -> None:
+    """Somebody put a file there: the Undo of the others goes on."""
+    coordinator, _preview, rescued = await _rescued(hass)
+    file = undo.path_for(hass.config.config_dir, rescued)
+    file.with_name(f"copy{undo.SUFFIX}").write_bytes(b"x")
+    file.with_name(f"abc{undo.SUFFIX}").write_bytes(b"x")
+    assert undo.existing(hass.config.config_dir) == {rescued}
+    assert await coordinator.async_undo_preview(rescued)
+
+
+@pytest.mark.usefixtures("no_energy")
+async def test_a_move_blocked_by_the_old_name_still_goes_first(hass: HomeAssistant) -> None:
+    """The statistic made anew under the old name can be deleted: until then the older one waits."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    now = _top()
+
+    async def add(name: str, ago: int, hours: int) -> None:
+        async_import_statistics(
+            hass,
+            _meta(name, "°C", has_sum=False),
+            [
+                {"start": dt_util.utc_from_timestamp(now - (ago - h) * HOUR), "mean": 5.0}
+                for h in range(hours)
+            ],
+        )
+        await async_wait_recording_done(hass)
+
+    await add(TEMP, 24 * 25, 48)
+    await add(TEMP, 20, 5)
+    await add("sensor.gone", 24 * 15, 48)
+    hass.states.async_set(
+        TEMP,
+        "20",
+        {
+            "state_class": "measurement",
+            "unit_of_measurement": "°C",
+            "device_class": "temperature",
+        },
+    )
+    aged = await _age(hass, coordinator, 19)
+    moved = (await coordinator.async_move_statistic("sensor.gone", TEMP))["undo"]["id"]
+    await add("sensor.gone", 30, 3)
+    with pytest.raises(HomeAssistantError, match="undo_later"):
+        await coordinator.async_undo_preview(aged)
+    with pytest.raises(HomeAssistantError, match="move_undo_taken"):
+        await coordinator.async_undo(moved)
+    get_instance(hass).async_clear_statistics(["sensor.gone"])
+    await async_wait_recording_done(hass)
+    await coordinator.async_undo(moved)
+    await coordinator.async_undo(aged)
+    await async_wait_recording_done(hass)
+    assert (len(await _hours(hass, TEMP)), len(await _hours(hass, "sensor.gone"))) == (53, 48)
+
+
 async def test_undo_of_a_move_before_a_rescue_waits(hass: HomeAssistant, copy: Path) -> None:
     """Both raised the same sums: the newer change goes first, then all is as it was."""
     coordinator = (await setup_entry(hass)).runtime_data

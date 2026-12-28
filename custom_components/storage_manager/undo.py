@@ -26,6 +26,7 @@ import gzip
 import json
 import logging
 from pathlib import Path
+import re
 import secrets
 from stat import S_ISREG
 import time
@@ -192,6 +193,9 @@ def undo_dir(config_dir: str) -> Path:
     return Path(config_dir) / UNDO_DIR
 
 
+UNDO_ID = re.compile(r"[0-9]+-[0-9a-f]+")
+
+
 def path_for(config_dir: str, undo_id: str) -> Path:
     """The file of an undo id; refuses ids that would leave the folder."""
     if not undo_id or any(c not in "0123456789abcdef-" for c in undo_id):
@@ -298,7 +302,9 @@ def existing(config_dir: str) -> set[str]:
     folder = undo_dir(config_dir)
     if not folder.is_dir():
         return set()
-    return {p.name[: -len(SUFFIX)] for p in folder.glob(f"*{SUFFIX}")}
+    found = {p.name[: -len(SUFFIX)] for p in folder.glob(f"*{SUFFIX}")}
+    # not a copy somebody put there
+    return {i for i in found if UNDO_ID.fullmatch(i)}
 
 
 # ----------------------------------------------------------------------

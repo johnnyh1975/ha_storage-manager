@@ -61,13 +61,17 @@ export const BackupsSection = (Base) =>
       };
       // a label only where it has room: on the square-root axis the first weeks lie close together
       const room = this.narrow ? 56 : 64;
+      // the first one ends at the edge, the others stand in the middle of their line
+      const wide = (tick, i) => tick[1].length * 6 * (i ? 0.5 : 1);
       const ticks = [];
       for (const tick of [[0, t("bk_tl_now")], [7, t("bk_tl_week")], [30, t("bk_tl_month")], [91, t("bk_tl_quarter")], [182, t("bk_tl_half")], [365, t("bk_tl_year")]]) {
         if (tick[0] > span) break;
-        if (!ticks.length || x(ticks[ticks.length - 1][0]) - x(tick[0]) >= room) ticks.push(tick);
+        const last = ticks.length - 1;
+        if (last < 0 || x(ticks[last][0]) - x(tick[0]) >= Math.max(room, wide(ticks[last], last) + wide(tick, 1) + 6)) ticks.push(tick);
       }
       const goes = plan.filter((b) => b.action === "delete_local").length;
       const label = t(off ? "bk_tl_label_off" : "bk_tl_label", { n: plan.length, keep: plan.length - goes, go: goes });
+      const radius = (b) => 4 + 5 * Math.sqrt((b.local_size || 0) / maxSize);
       const laneOf = (b) => (b.action === "delete_local" ? lanes.go : lanes.keep);
       const nearest = (ev) => {
         const at = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(ev.currentTarget.ownerSVGElement.getScreenCTM().inverse());
@@ -84,9 +88,8 @@ export const BackupsSection = (Base) =>
             <text class="ax" x=${x(d)} y="128" text-anchor=${i === 0 ? "end" : "middle"}>${name}</text>`)}
           ${/* a larger area to hit under every dot; where areas and dots overlap, the nearest one counts */ ""}
           ${plan.map((b, i) => svg`<circle class="dot-area" cx=${x(ages[i])} cy=${laneOf(b)} r="13" aria-hidden="true" @click=${nearest}></circle>`)}
-          ${/* copies only here are drawn last: their ring stays visible where dots overlap */ ""}
-          ${plan.map((b, i) => [b, i]).sort(([a], [b]) => ((b.remote_agents || []).length > 0) - ((a.remote_agents || []).length > 0)).map(([b, i]) => {
-            const r = 4 + 5 * Math.sqrt((b.local_size || 0) / maxSize);
+          ${plan.map((b, i) => {
+            const r = radius(b);
             const offsite = (b.remote_agents || []).length > 0;
             const c = color(b);
             const y = laneOf(b);
@@ -96,6 +99,9 @@ export const BackupsSection = (Base) =>
               stroke=${c} stroke-width="2" tabindex="0" role="button" aria-label=${text} @click=${(ev) => (ev.detail ? nearest(ev) : open())}
               @keydown=${(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } }}><title>${text}</title></circle>`;
           })}
+          ${/* copies only here once more on top: their ring stays visible where dots overlap */ ""}
+          ${plan.map((b, i) => ((b.remote_agents || []).length ? nothing : svg`<circle class="dot-top" cx=${x(ages[i])} cy=${laneOf(b)} r=${radius(b)}
+            fill="var(--card-background-color, #fff)" stroke=${color(b)} stroke-width="2" aria-hidden="true" pointer-events="none"></circle>`))}
         </svg>
         <ul class="bk-legend small">
           <li><span class="key" style="background:var(--sm-c1)"></span>${t("bk_tl_leg_daily")}</li>
@@ -271,7 +277,7 @@ export const BackupsSection = (Base) =>
                       @change=${(e) => (e.target.checked ? this._keepBackup(b, true) : this._askUnkeep(b))} /><span>${t("hog_keep")}</span></label>`
                   : nothing}</span>
               </li>`)}</ul>
-              ${all ? plan.length > SHOWN : plan.length > shown.length
+              ${(all ? plan.length > SHOWN : plan.length > shown.length)
                 ? html`<button class="linklike" @click=${() => this._setFold("backups:all", !all)}>${all ? t("exc_fewer") : t("exc_all", { n: plan.length })}</button>`
                 : nothing}`}
         ${small.length

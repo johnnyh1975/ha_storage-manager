@@ -297,14 +297,20 @@ class UndoService:
             return True
         entry = self.entry(undo_id) or {}
         details = entry.get("details") or {}
+        if details.get("undone") and details.get("written"):
+            return True  # a rescue whose hours had changed: they stay
+        if (await self.async_later(undo_id) or "").startswith("undo_never"):
+            return True
         if ACTION_MOVED not in (entry.get("action"), details.get("interrupted_action")):
             return False
         moved = details.get("moved")
-        return not isinstance(moved, dict) or bool(
-            await database.async_read(
-                self._c.hass, lambda s: statistic_move.not_revertible(s, moved)
-            )
+        if not isinstance(moved, dict):
+            return True
+        # "taken" ends as soon as the statistic under the old name is deleted
+        why = await database.async_read(
+            self._c.hass, lambda s: statistic_move.not_revertible(s, moved)
         )
+        return bool(why == "move_undo_changed")
 
     async def async_later(self, undo_id: str) -> str | None:
         """The error when a newer change of the same statistics has to be undone first.
@@ -333,10 +339,11 @@ class UndoService:
         names, shifts = self._statistics_of(undo_id, own)
         newest_first = sorted(found.items(), key=lambda i: -float(i[1].get("created") or 0))
         for other, header in newest_first:
-            if float(header.get("created") or 0) <= float(own.get("created") or 0) or (
-                (self.entry(other) or {}).get("details") or {}
-            ).get("undone"):
+            if float(header.get("created") or 0) <= float(own.get("created") or 0):
                 continue
+            details = (self.entry(other) or {}).get("details") or {}
+            if details.get("undone") and not details.get("written"):
+                continue  # a rescue that left hours behind is still in the way
             theirs, also = self._statistics_of(other, header)
             shared = names & theirs
             if not (shifts or also) or not shared:
@@ -620,7 +627,7 @@ class UndoService:
         entry = self.entry(undo_id)
         if entry is not None and not entry["details"].get("undone"):
             entry["details"]["undone"] = dt_util.utcnow().isoformat()
-            if result.get("recreated"):
+            if result.get("recreated") or result.get("changed"):
                 # rows that stayed in the file (a statistic created anew): it is
                 # no spare, it keeps its days like any other
                 entry["details"]["partly"] = True
