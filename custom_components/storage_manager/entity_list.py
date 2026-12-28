@@ -210,7 +210,7 @@ class EntityList:
     async def async_entity_rows(self) -> dict[str, Any]:
         """All entities with recording info and advice, sorted by size."""
         hass = self._c.hass
-        if self._c.keep_longer.by_hand:
+        if self._c.keep_longer.by_hand or self._c.days_to_write:
             await self._c.async_refresh_locked()  # the line may have changed since
         ent_reg = er.async_get(hass)
         dev_reg = dr.async_get(hass)

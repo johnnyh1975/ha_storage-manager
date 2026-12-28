@@ -8,6 +8,7 @@ coexists with any recorder block the user already has.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 from pathlib import Path
@@ -56,13 +57,18 @@ class PackagesInfo:
         }
 
 
+def _read(read: Callable[..., Any], text: str, loaders: tuple[Any, ...] = LOADERS) -> Any:
+    """``yaml.load`` or ``yaml.compose``, with the second loader where the first refuses."""
+    try:
+        return read(text, Loader=loaders[0])
+    except yaml.YAMLError:
+        return read(text, Loader=loaders[1])
+
+
 def _compose(text: str) -> yaml.Node | None:
     """The nodes only: tags such as !secret are not followed."""
-    fast, slow = LOADERS
-    try:
-        return yaml.compose(text, Loader=fast)
-    except yaml.YAMLError:
-        return yaml.compose(text, Loader=slow)
+    node: yaml.Node | None = _read(yaml.compose, text)
+    return node
 
 
 def _entry(node: yaml.Node | None, key: str) -> yaml.Node | None:
@@ -209,11 +215,15 @@ def write_package(info: PackagesInfo, block: dict[str, Any]) -> None:
             info.file.unlink()
         return
     info.directory.mkdir(parents=True, exist_ok=True)
+    _write(info.file, render_package(block, info.mode))
+
+
+def _write(file: Path, text: str) -> None:
     # a name of its own per write: a second writer never finds its file taken away
-    tmp = info.file.with_suffix(f".{secrets.token_hex(4)}.tmp")
+    tmp = file.with_suffix(f".{secrets.token_hex(4)}.tmp")
     try:
-        tmp.write_text(render_package(block, info.mode), encoding="utf-8")
-        tmp.replace(info.file)
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(file)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -277,10 +287,7 @@ def keep_edited(info: PackagesInfo, block: dict[str, Any]) -> Path | None:
         number += 1
 
 
-class _TolerantLoader(yaml.SafeLoader):
-    """Reads past ``!secret`` and other tags of Home Assistant: what they stand for is not ours."""
-
-
+@dataclass(frozen=True)
 class _Tagged:
     """A value behind a tag: known to be there, not what it is."""
 
@@ -289,7 +296,10 @@ def _tag(_loader: yaml.SafeLoader, _suffix: str, _node: yaml.Node) -> _Tagged:
     return _Tagged()
 
 
-_TolerantLoader.add_multi_constructor("!", _tag)
+# read past ``!secret`` and other tags of Home Assistant: what they stand for is not ours
+TOLERANT: tuple[Any, ...] = tuple(type("TolerantLoader", (base,), {}) for base in LOADERS)
+for _loader in TOLERANT:
+    _loader.add_multi_constructor("!", _tag)
 
 
 def _setting(key: str, value: Any) -> int | bool | None:
@@ -307,13 +317,17 @@ def package_exists(info: PackagesInfo) -> bool:
     return info.file is not None and info.file.exists()
 
 
+def _parse(text: str) -> Any:
+    """The content with tags skipped, by safe loaders only."""
+    return _read(yaml.load, text, TOLERANT)
+
+
 def _load_package(info: PackagesInfo) -> dict[str, Any]:
     """The content of the managed package file, tags skipped (blocking)."""
     if info.file is None or not info.file.exists():
         return {}
     try:
-        # a SafeLoader that skips tags
-        data = yaml.load(info.file.read_text(encoding="utf-8"), Loader=_TolerantLoader) or {}  # noqa: S506
+        data = _parse(info.file.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return {}
     if isinstance(data, dict) and PACKAGE_NAME in data:
@@ -322,10 +336,67 @@ def _load_package(info: PackagesInfo) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def names_days(info: PackagesInfo) -> bool:
-    """Whether the file sets a number of days, also one behind a tag (blocking)."""
-    recorder = _load_package(info).get("recorder")
-    return isinstance(recorder, dict) and "purge_keep_days" in recorder
+def settles_days(info: PackagesInfo) -> bool:
+    """Whether the file sets how long history is kept, or may set it (blocking).
+
+    By a number, or with ``auto_purge`` off, which keeps everything. It may when
+    one of them, the block or the whole file is behind a tag (``recorder:
+    !include ...``), and when the file cannot be read.
+    """
+    if info.file is None or not info.file.exists():
+        return False
+    try:
+        data = _parse(info.file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return True
+    if isinstance(data, dict) and info.mode == "include_dir_merge_named":
+        data = data.get(PACKAGE_NAME)  # at the top nothing is read
+    recorder = data.get("recorder") if isinstance(data, dict) else data
+    if isinstance(recorder, dict):
+        purges = _setting("auto_purge", recorder.get("auto_purge", True))
+        return "purge_keep_days" in recorder or not purges
+    return isinstance(recorder, _Tagged)
+
+
+def add_days(info: PackagesInfo, days: int) -> bool:
+    """Put the number of days into a file edited by hand, all else as it is (blocking).
+
+    False when it cannot be placed safely; nothing is written then.
+    """
+    if info.file is None or not info.file.exists():
+        return False
+    line = f"purge_keep_days: {days}"
+    try:
+        text = info.file.read_text(encoding="utf-8")
+        root, before = _compose(text), _parse(text)
+        named = _entry(root, PACKAGE_NAME)
+        if (named is not None) is not (info.mode == "include_dir_merge_named"):
+            return False  # written for the other kind of include: not read there
+        package = named or root
+        recorder = _entry(package, "recorder")
+        if isinstance(recorder, yaml.MappingNode) and recorder.value:
+            first = recorder.value[0][0].start_mark
+            lines = text.splitlines(keepends=True)
+            lines.insert(first.line, f"{' ' * first.column}{line}\n")
+            new = "".join(lines)
+        elif recorder is None and package is root:
+            new = f"{text.rstrip()}\nrecorder:\n  {line}\n"
+        else:
+            return False
+        after = _parse(new)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return False
+    # read again: the number is in, and nothing else changed
+    block = after.get(PACKAGE_NAME, after) if isinstance(after, dict) else None
+    settings = block.get("recorder") if isinstance(block, dict) else None
+    if not isinstance(settings, dict) or settings.pop("purge_keep_days", None) != days:
+        return False
+    if recorder is None:
+        del after["recorder"]
+    if after != (before or {}):
+        return False
+    _write(info.file, new)
+    return True
 
 
 def read_package(info: PackagesInfo) -> dict[str, Any]:
