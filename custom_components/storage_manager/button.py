@@ -16,6 +16,9 @@ from . import StorageConfigEntry, errors
 from .coordinator import StorageCoordinator
 from .entity import StorageEntity
 
+# one press at a time: each may delete or rewrite
+PARALLEL_UPDATES = 1
+
 
 @dataclass(frozen=True, kw_only=True)
 class StorageButtonDescription(ButtonEntityDescription):
@@ -75,4 +78,4 @@ class StorageButton(StorageEntity, ButtonEntity):
             result = await self.entity_description.press_fn(self.coordinator)
         if isinstance(result, dict) and (blocked := result.get("blocked")):
             # nothing was deleted: the press must not look done
-            raise errors.blocked(blocked["reason"], what="cleanup_blocked")
+            raise await errors.async_blocked(self.hass, blocked, what="cleanup_blocked")

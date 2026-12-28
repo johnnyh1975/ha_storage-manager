@@ -9,7 +9,7 @@ import time
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -927,3 +927,38 @@ async def test_the_file_scan_waits_until_home_assistant_has_started(hass: HomeAs
         await coordinator.async_refresh()
         assert scan.call_count == 1
         assert "files" not in coordinator.data["reclaimable"]["unknown"]
+
+
+async def test_a_part_that_cannot_be_read_is_logged_once(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Tried again with later updates: one line when it fails, one when it works again."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    caplog.clear()
+    caplog.set_level("INFO", "custom_components.storage_manager")
+    broken = AsyncMock(side_effect=OSError("gone"))
+    for _ in range(3):
+        assert await coordinator.cached("thing", -1, broken) is None
+    assert caplog.text.count("Collecting thing failed") == 1
+    assert await coordinator.cached("thing", -1, AsyncMock(return_value=5)) == 5
+    assert await coordinator.cached("thing", -1, AsyncMock(return_value=6)) == 6
+    assert caplog.text.count("Collecting thing works again") == 1
+    await coordinator.cached("thing", -1, broken)
+    assert caplog.text.count("Collecting thing failed") == 2
+
+
+async def test_no_analysis_while_home_assistant_stops(hass: HomeAssistant) -> None:
+    """The recorder closes its database next."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    analyze = AsyncMock()
+    hass.set_state(CoreState.stopping)
+    try:
+        with (
+            patch.object(database_mod, "async_analyze", analyze),
+            pytest.raises(database_mod.AnalysisCancelled),
+        ):
+            await coordinator.async_run_analysis()
+    finally:
+        hass.set_state(CoreState.running)
+    analyze.assert_not_awaited()

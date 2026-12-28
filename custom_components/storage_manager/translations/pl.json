@@ -48,8 +48,17 @@
           "notify_disk": "Wolne miejsce poniżej progu ostrzeżenia lub dysk pełny w ciągu ustawionej wyżej liczby dni.",
           "notify_backups": "Ostatnia automatyczna kopia zapasowa się nie powiodła albo nie ma żadnej kopii z bazą danych. Albo małe kopie nie udają się kilka razy z rzędu.",
           "notify_database": "Sprawdzenie integralności bazy danych wykryło uszkodzenia.",
-          "notify_test": "Przy zapisywaniu wysyła jedną wiadomość do usług wybranych wyżej; jeśli żadna jej nie przyjmie, opcje nie zostaną zapisane."
+          "notify_test": "Przy zapisywaniu wysyła jedną wiadomość do usług wybranych wyżej; jeśli żadna jej nie przyjmie, opcje nie zostaną zapisane.",
+          "keep_daily": "Z każdego z tylu dni zostaje najnowsza lokalna kopia. Od 1 do 60.",
+          "keep_weekly": "Z każdego z tylu tygodni zostaje jedna lokalna kopia. 0 wyłącza tę regułę.",
+          "keep_monthly": "Z każdego z tylu miesięcy zostaje jedna lokalna kopia. 0 wyłącza tę regułę.",
+          "update_interval": "Co ile minut odświeżane są wolne miejsce i czujniki. Kopie zapasowe są i tak odczytywane raz na godzinę.",
+          "analysis_hour": "Godzina, o której odczytywana jest cała baza danych (pięć minut po pełnej). Najlepiej w spokojnej porze; niczego to nie zmienia."
         }
+      },
+      "thinning": {
+        "title": "Przerzedzać lokalne kopie co noc?",
+        "description": "Przy tych opcjach następny przebieg trwale usunie z tego urządzenia:\n\n- lokalne kopie: **{count}** ({size})\n- w tym takie, których nie ma nigdzie indziej: **{only_here}**\n\nDziała to co noc podczas konserwacji i przy każdym sprzątaniu, bez ponownego pytania. Usuniętych kopii zapasowych nie można przywrócić. To, co usunięto, widać potem w aktywności. Nazwy są na stronie Kopie zapasowe w [Storage Manager]({panel}), w *Przerzedzanie lokalnych kopii*.\n\nPotwierdź, aby zapisać wszystkie opcje. Aby zmienić liczby lub zostawić przerzedzanie wyłączone, zamknij to okno: nic nie zostanie wtedy zapisane."
       }
     },
     "error": {
@@ -151,7 +160,7 @@
         "step": {
           "init": {
             "title": "Uruchom ponownie Home Assistant",
-            "description": "Storage Manager zmienił konfigurację recordera (wykluczenia, ustawienia lub wyłączone statystyki). Zmiany: {count}. Recorder czyta ją tylko przy starcie: zadziałają po restarcie."
+            "description": "Storage Manager zmienił konfigurację recordera (wykluczenia, ustawienia lub wyłączone statystyki). Zmiany: {count}. Recorder czyta ją tylko przy starcie: zadziałają po restarcie.\n\n**Potwierdzenie od razu uruchamia Home Assistant ponownie.** Dopóki nie wróci, automatyzacje nie działają."
           }
         },
         "abort": {
@@ -165,7 +174,7 @@
         "step": {
           "init": {
             "title": "Zapisać plik ponownie?",
-            "description": "{file} nie jest taki, jak zapisał go Storage Manager: zmieniono go ręcznie albo w międzyczasie nastąpiła awaria. Recorder kieruje się plikiem, a nie panelem.\n\n**Dni historii: teraz {now}, po zapisie i restarcie {then}** (∞: nic nie jest usuwane). Encje przechowywane dłużej mają własną liczbę. Przy mniejszej liczbie dni Home Assistant trwale usunie starszą historię w nocy po restarcie. Aby zachować więcej, wpisz liczbę w panelu, w Reguły → Ustawienia recordera, i zapisz: to też zapisuje plik.\n\nPonowny zapis zmieni to (+ dochodzi, - znika). Wymienione tu encje to te, które *nie* są zapisywane; statistics_off oznacza brak statystyk długoterminowych:\n\n```\n{changes}\n```\n\nZniknie też wszystko inne, co dodano do pliku. Obecny plik zostanie obok jako kopia ({file}.bak). Potem uruchom ponownie Home Assistant.\n\nJeśli plik ma pozostać bez zmian, zignoruj ten komunikat. Dopóki nie zostanie zapisany ponownie, zmiany takie jak zmiana nazwy encji nie docierają do recordera. Następna zmiana ustawień recordera lub wykluczeń w panelu i tak zapisze plik, więc własne wiersze trzymaj w osobnym pliku pakietu."
+            "description": "{file} nie jest taki, jak zapisał go Storage Manager: zmieniono go ręcznie albo w międzyczasie nastąpiła awaria. Recorder kieruje się plikiem, a nie panelem.\n\n**Dni historii: teraz {now}, po zapisie i restarcie {then}** (∞: nic nie jest usuwane). Encje przechowywane dłużej mają własną liczbę. Przy mniejszej liczbie dni Home Assistant trwale usunie starszą historię w nocy po restarcie. Aby zachować więcej, wpisz liczbę w panelu, w Reguły → Ustawienia recordera, i zapisz: to też zapisuje plik.\n\nPonowny zapis zmieni to (+ dochodzi, - znika). Wymienione tu encje to te, które *nie* są zapisywane; statistics_off oznacza brak statystyk długoterminowych:\n\n```\n{changes}\n```\n\nZniknie też wszystko inne, co dodano do pliku. Obecny plik zostanie obok jako kopia ({file}.bak). Potem uruchom ponownie Home Assistant.\n\nJeśli plik ma pozostać bez zmian, zignoruj ten komunikat. Dopóki nie zostanie zapisany ponownie, zmiany takie jak zmiana nazwy encji nie docierają do recordera. Następna zmiana ustawień recordera lub wykluczeń w panelu i tak zapisze plik, więc własne wiersze trzymaj w osobnym pliku pakietu. Większa liczba dni w pliku lub wyłączone w nim usuwanie zostają nawet wtedy, dopóki nie potwierdzisz tutaj lub nie zmienisz tego ustawienia w panelu."
           }
         },
         "abort": {
@@ -198,7 +207,7 @@
     },
     "settings_not_taken_over": {
       "title": "Home Assistant nie używa ustawień recordera ze Storage Manager",
-      "description": "Plik pakietu Storage Manager zawierał te ustawienia przy ostatnim starcie, ale recorder działa bez nich. Encje, które mają być przechowywane dłużej, mogą w nocy stracić historię, a wykluczone mogą być nadal zapisywane.\n\nTypowe przyczyny:\n- twój własny YAML ustawia to samo dla recordera, więc Home Assistant pomija plik (w logu widać `storage_manager`)\n- brakowało pliku pakietu albo linii packages (Storage Manager zapisuje plik ponownie)\n- ta wersja Home Assistant trzyma ustawienia recordera gdzie indziej\n\nJeśli czeka ponowne uruchomienie, najpierw je wykonaj. Jeśli komunikat zostanie, otwórz Storage Manager → Reguły: tam widać, czego brakuje."
+      "description": "Przy ostatnim starcie plik pakietu Storage Manager zawierał ustawienia, bez których działa recorder (*purge_keep_days*: liczba w pliku → liczba obowiązująca; *exclude*: wykluczone encje, które nadal są zapisywane):\n\n{settings}\n\nEncje, które mają być przechowywane dłużej, mogą w nocy stracić historię, a wykluczone mogą być nadal zapisywane.\n\nTypowe przyczyny:\n- twój własny YAML ustawia to samo dla recordera, więc Home Assistant pomija plik (w logu widać `storage_manager`)\n- brakowało pliku pakietu albo linii packages (Storage Manager zapisuje plik ponownie)\n- ta wersja Home Assistant trzyma ustawienia recordera gdzie indziej\n\nJeśli czeka ponowne uruchomienie, najpierw je wykonaj. Jeśli komunikat zostanie, otwórz Storage Manager → Reguły: tam widać, czego brakuje."
     },
     "heavy_writers": {
       "title": "Encje nagle zapisują znacznie więcej historii",
@@ -206,15 +215,15 @@
     },
     "purge_stuck": {
       "title": "Home Assistant nie kończy usuwania starej historii",
-      "description": "Najstarsza historia w bazie danych ma {days} dni. Ustawienie Home Assistant to {keep}, a resztę powinien był usunąć w nocy (04:12). Baza danych rośnie, dopóki to nie zadziała.\n\nPowodu stąd nie widać; zwykle jest to błąd recordera. Poszukaj „recorder” w Ustawienia → System → Dzienniki. W Storage Manager → Baza danych możesz uruchomić czyszczenie ręcznie i zobaczyć, czy dobiegnie końca."
+      "description": "Najstarsza historia w bazie danych ma {days} dni. Ustawienie Home Assistant (w dniach) to {keep}, a resztę powinien był usunąć w nocy (04:12). Baza danych rośnie, dopóki to nie zadziała.\n\nPowodu stąd nie widać; zwykle jest to błąd recordera. Poszukaj „recorder” w Ustawienia → System → Dzienniki. W Storage Manager → Baza danych możesz uruchomić czyszczenie ręcznie i zobaczyć, czy dobiegnie końca."
     },
     "purge_stuck_offline": {
       "title": "Home Assistant nie kończy usuwania starej historii",
-      "description": "Najstarsza historia w bazie danych ma {days} dni. Ustawienie Home Assistant to {keep}, a resztę powinien był usunąć w nocy (04:12). Baza danych rośnie, dopóki to nie zadziała.\n\nW ostatnie noce Home Assistant był o tej porze wyłączony lub zatrzymał się krótko potem. Przenieś zaplanowany restart lub wyłączenie na inną porę. W Storage Manager → Baza danych możesz uruchomić czyszczenie ręcznie."
+      "description": "Najstarsza historia w bazie danych ma {days} dni. Ustawienie Home Assistant (w dniach) to {keep}, a resztę powinien był usunąć w nocy (04:12). Baza danych rośnie, dopóki to nie zadziała.\n\nW ostatnie noce Home Assistant był o tej porze wyłączony lub zatrzymał się krótko potem. Przenieś zaplanowany restart lub wyłączenie na inną porę. W Storage Manager → Baza danych możesz uruchomić czyszczenie ręcznie."
     },
     "purge_stuck_space": {
       "title": "Home Assistant nie kończy usuwania starej historii",
-      "description": "Najstarsza historia w bazie danych ma {days} dni. Ustawienie Home Assistant to {keep}, a resztę powinien był usunąć w nocy (04:12). Baza danych rośnie, dopóki to nie zadziała.\n\nDysk jest prawie pełny, a usuwanie wymaga najpierw wolnego miejsca. Otwórz Storage Manager, aby zobaczyć, co można usunąć."
+      "description": "Najstarsza historia w bazie danych ma {days} dni. Ustawienie Home Assistant (w dniach) to {keep}, a resztę powinien był usunąć w nocy (04:12). Baza danych rośnie, dopóki to nie zadziała.\n\nDysk jest prawie pełny, a usuwanie wymaga najpierw wolnego miejsca. Otwórz Storage Manager, aby zobaczyć, co można usunąć."
     },
     "database_damaged": {
       "title": "Baza danych recordera jest uszkodzona",
@@ -241,12 +250,12 @@
       }
     },
     "nightly_thinning": {
-      "title": "Kopie zapasowe są teraz przerzedzane co noc",
+      "title": "Czy przerzedzać lokalne kopie zapasowe także co noc?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Przerzedzaj co noc",
-            "description": "Od wersji 2.0 lokalne kopie zapasowe są przerzedzane też co noc, nie tylko podczas czyszczenia. Przerzedzanie było już włączone, więc nocne czeka na Twoją zgodę.\n\nUsunęłoby teraz lokalne kopie (liczba: {count}): każdą lokalną kopię spoza planu dziennego, tygodniowego i miesięcznego, także utworzone ręcznie (przy włączonym „Usuwaj tylko, gdy zapisana gdzie indziej” tylko te, które są też poza tym urządzeniem). Najpierw obejrzyj oś czasu w Kopiach zapasowych w [Storage Manager]({panel}).\n\nPotwierdź, aby przerzedzać co noc. Do tego czasu kopie są przerzedzane tylko podczas sprzątania, jak w 1.x; wyłączenie przerzedzania zatrzymuje je także tam."
+            "title": "Przerzedzać co noc?",
+            "description": "Od wersji 2.0 lokalne kopie zapasowe są przerzedzane też co noc, nie tylko podczas czyszczenia. Przerzedzanie było już włączone, więc nocne czeka na Twoją zgodę.\n\nNastępny przebieg trwale usunąłby lokalne kopie (liczba: {count}, w tym nieobecne nigdzie indziej: {only_here}): każdą lokalną kopię spoza planu dziennego, tygodniowego i miesięcznego, także utworzone ręcznie (przy włączonym „Usuwaj tylko, gdy zapisana gdzie indziej” tylko te, które są też poza tym urządzeniem). Najpierw obejrzyj oś czasu w Kopiach zapasowych w [Storage Manager]({panel}).\n\nPotwierdź, aby przerzedzać co noc. Do tego czasu kopie są przerzedzane tylko podczas sprzątania, jak w 1.x; wyłączenie przerzedzania zatrzymuje je także tam."
           }
         },
         "abort": {
@@ -288,10 +297,10 @@
       "message": "Jest wystarczająco dużo wolnego miejsca: użyj zwykłego czyszczenia."
     },
     "cleanup_blocked": {
-      "message": "Z bazy danych nic nie zostało usunięte: zatrzymał to krok bezpieczeństwa ({reason}). Pliki i kopie zapasowe z tego samego wywołania zostały wyczyszczone jak zwykle."
+      "message": "Z bazy danych nic nie zostało usunięte: zatrzymał to krok bezpieczeństwa. Pliki i kopie zapasowe z tego samego wywołania zostały wyczyszczone jak zwykle. {reason}"
     },
     "retention_blocked": {
-      "message": "Okres przechowywania nie został zmieniony: zatrzymał to krok bezpieczeństwa ({reason})."
+      "message": "Okres przechowywania nie został zmieniony: zatrzymał to krok bezpieczeństwa. {reason}"
     },
     "orphans_not_ready": {
       "message": "Home Assistant wciąż się uruchamia: encje integracji, które się ładują, wyglądałyby na usunięte. Spróbuj ponownie po uruchomieniu."
@@ -385,6 +394,54 @@
     },
     "notify_small_backups": {
       "message": "Małe kopie nie udały się kilka razy z rzędu. Tam, gdzie brakuje nowej, nic nie usunięto. Otwórz Storage Manager → Kopie, aby zobaczyć powód."
+    },
+    "stopped_schema_unknown": {
+      "message": "W bazie danych recordera brakuje tego, czego Storage Manager potrzebuje do usuwania ({detail}). Nic nie zostanie tu usunięte, dopóki Storage Manager nie zostanie zaktualizowany."
+    },
+    "stopped_undo_failed": {
+      "message": "Nie udało się najpierw zapisać usuwanych wierszy, a pełna kopia zapasowa jest wyłączona w opcjach. Dlatego nic nie zostanie usunięte: nie byłoby cofnięcia."
+    },
+    "stopped_undo_failed_purge": {
+      "message": "Przestarzałe wiersze nie trafiają do pliku cofania, a „Kopia zapasowa przed usuwaniem z bazy danych” jest wyłączona. Dlatego z bazy danych nic jeszcze nie usunięto. Możesz kontynuować bez kopii: przestarzałe wiersze znikną wtedy na zawsze."
+    },
+    "stopped_no_space": {
+      "message": "Usuwanie i kopia bezpieczeństwa wymagają około {detail} wolnego miejsca. Najpierw wyczyść kopie zapasowe, pliki lub obrazy Dockera."
+    },
+    "stopped_corrupt": {
+      "message": "Sprawdzenie integralności wykryło uszkodzenia. Dopóki baza danych jest uszkodzona, Storage Manager nic z niej nie usuwa."
+    },
+    "stopped_integrity_error": {
+      "message": "Nie udało się przeprowadzić sprawdzenia integralności ({detail}). Bez niego Storage Manager nic nie usuwa. Spróbuj ponownie później."
+    },
+    "stopped_integrity_timeout": {
+      "message": "Nic nie usunięto: sprawdzanie bazy danych pod kątem uszkodzeń nie zakończyło się na czas, nawet szybkie. Bez sprawdzonej bazy Storage Manager nic nie usuwa. Spróbuj ponownie później, gdy Home Assistant będzie mniej obciążony."
+    },
+    "stopped_backup_unavailable": {
+      "message": "Funkcja kopii zapasowych Home Assistant jest niedostępna."
+    },
+    "stopped_backup_no_location": {
+      "message": "Brak lokalizacji dla kopii zapasowej."
+    },
+    "stopped_backup_failed": {
+      "message": "Kopia zapasowa przed usunięciem nie powiodła się."
+    },
+    "stopped_backup_without_database": {
+      "message": "Kopia zapasowa Home Assistant nie zawiera tej bazy danych (działa na serwerze baz danych, nie w Home Assistant). Dlatego nic nie zostanie usunięte. Zrób samodzielnie kopię bazy danych, a potem wyłącz „Kopia zapasowa przed usuwaniem z bazy danych” w opcjach, aby kontynuować."
+    },
+    "stopped_backup_not_verified": {
+      "message": "Kopia zapasowa została utworzona, ale potem nie znaleziono jej na liście kopii."
+    },
+    "keep_longer_yaml": {
+      "message": "Tyle dni będzie możliwe dopiero, gdy liczba przy „purge_keep_days” w configuration.yaml będzie większa. Po zmianie trzeba uruchomić ponownie Home Assistant."
+    },
+    "keep_longer_purge_off": {
+      "message": "Nocne usuwanie w Home Assistant jest wyłączone (auto_purge), więc historia i tak zostaje."
+    },
+    "analysis_stopped": {
+      "message": "Analiza została zatrzymana."
+    },
+    "recorder_tasks_missing": {
+      "message": "Ta wersja Home Assistant nie ma funkcji rejestratora, których potrzebuje Storage Manager. Niczego nie zmieniono; rozwiąże to aktualizacja Storage Manager."
     }
   },
   "selector": {

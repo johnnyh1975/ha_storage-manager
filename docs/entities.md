@@ -12,7 +12,7 @@ What Storage Manager adds to Home Assistant besides its [panel](panel.md). For a
 - **Local backups**: the size of the backups on this device.
 - **Reclaimable**: what can be freed.
 - **Open recommendations**: their number, with their ids as an attribute.
-- **Freed in total**: what Storage Manager has freed so far.
+- **Freed in total**: what Storage Manager has freed so far. It goes down again after an Undo.
 - **Last small backup**: the time of the last one, with its size and the last failure as the attributes `size_bytes` and `failed_at`. It appears once small backups are switched on.
 
 ## Binary sensors
@@ -38,6 +38,7 @@ Storage Manager creates a repair issue for:
 - far fewer entities in use than before (rules wait),
 - a rule about to shorten older history it has not reached before,
 - a needed restart,
+- a recorder package file that was edited by hand (see [Troubleshooting](troubleshooting.md#message-the-recorder-package-file-was-edited)),
 - missing packages,
 - recorder settings of Storage Manager that Home Assistant does not use,
 - old long-term statistics that wait for your yes,
@@ -69,7 +70,7 @@ Storage Manager is for administrators only, on purpose:
 |---|---|---|
 | Panel | yes | not in the sidebar, and not loaded through its address |
 | Its commands, reading and writing | yes | refused |
-| Actions (`cleanup`, `set_retention`, `run_nightly`, `analyze_database`, `create_backup`) and buttons | yes | refused |
+| Actions (`cleanup`, `set_retention`, `run_nightly`, `analyze_database`, `create_backup`, `send_test_notification`) and buttons | yes | refused |
 | Repair issues | yes | not shown (Home Assistant shows them to administrators only) |
 | Sensors | yes | yes, like every entity |
 

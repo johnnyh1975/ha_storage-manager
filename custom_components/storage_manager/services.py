@@ -89,7 +89,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             result: dict[str, Any] = await coordinator.async_clean(targets)
         if blocked := result.get("blocked"):
             # nothing was deleted: an automation must not take this for done
-            raise errors.blocked(blocked["reason"], what="cleanup_blocked")
+            raise await errors.async_blocked(hass, blocked, what="cleanup_blocked")
         return {"dry_run": False, **result}
 
     async def _analyze(call: ServiceCall) -> ServiceResponse:
@@ -123,7 +123,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             )
         if blocked := result.get("blocked"):
             # nothing was changed: an automation must not take this for done
-            raise errors.blocked(blocked["reason"], what="retention_blocked")
+            raise await errors.async_blocked(hass, blocked, what="retention_blocked")
 
     # every action deletes, rewrites or copies data: administrators only
     async_register_admin_service(

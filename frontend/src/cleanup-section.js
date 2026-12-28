@@ -54,6 +54,19 @@ export const CleanupSection = (Base) =>
       if (i > this._run.reached) this._run = { ...this._run, reached: i };
     }
 
+    /** A cleanup that runs without this page having started it (loaded again, another window). */
+    _runAdopt(ov) {
+      const now = ov?.cleaning;
+      if (now && !this._run && !this._working) this._run = { targets: now.targets, since: now.since, reached: -1, state: "running", adopted: true };
+      if (now || !this._run?.adopted || this._run.state !== "running") return;
+      // over: the activity says how it went
+      const entry = (ov?.history || []).find((h) => h.action === "cleanup" && h.time >= this._run.since);
+      const d = entry?.details || {};
+      if (!entry) this._run = undefined;
+      else if (d.failed) this._run = { ...this._run, state: "failed", details: d };
+      else this._runEnd({ ...d, freed: entry.freed_bytes, blocked: d.blocked ? { reason: d.blocked } : null });
+    }
+
     _runEnd(result, error, code, details) {
       if (!this._run) return;
       if (error) this._run = { ...this._run, state: "failed", error, code, details };
@@ -130,7 +143,7 @@ export const CleanupSection = (Base) =>
         </ol>
         </div>
         ${run.state === "running" ? html`<p class="muted small" style="margin:0">${t("run_leave")}</p>` : nothing}
-        ${run.state === "failed" ? html`<p class="small warn-text" style="margin:0">${run.error}</p>` : nothing}
+        ${run.state === "failed" && run.error ? html`<p class="small warn-text" style="margin:0">${run.error}</p>` : nothing}
         ${run.state === "done" && r?.errors?.length
           ? html`<p class="small warn-text" style="margin:0">${r.errors.map((e) => this._cleanErrorText(e)).join(" ")}</p>`
           : nothing}

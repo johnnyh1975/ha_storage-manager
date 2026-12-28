@@ -406,3 +406,30 @@ async def test_a_new_analysis_is_written_and_a_settings_save_alone_is_not(
         assert delayed.call_count == 0
         await coordinator.async_run_analysis()
         assert delayed.call_count == 1
+
+
+async def test_a_database_closed_under_the_analysis_is_no_fault(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Home Assistant stops: the chunk being read ends without a stack trace in the log."""
+    await setup_entry(hass)
+    await _record(hass)
+    control = database.AnalysisControl(pause=0)
+
+    def closed(*_args: Any) -> None:
+        control.stop.set()
+        raise ValueError("Cannot operate on a closed database.")
+
+    def fault(*_args: Any) -> None:
+        raise ValueError("a real fault")
+
+    def read(run: Any) -> None:
+        database._chunks(hass, control, "states", run)
+
+    caplog.clear()
+    with pytest.raises(database.AnalysisCancelled):
+        await get_instance(hass).async_add_executor_job(read, closed)
+    assert "Error executing query" not in caplog.text
+    control.stop.clear()
+    with pytest.raises(ValueError, match="a real fault"):
+        await get_instance(hass).async_add_executor_job(read, fault)

@@ -48,8 +48,17 @@
           "notify_disk": "Freier Platz unter der Warnschwelle oder voll innerhalb der oben eingestellten Tage.",
           "notify_backups": "Das letzte automatische Backup ist fehlgeschlagen, oder es gibt kein Backup mit der Datenbank. Oder die kleinen Backups scheitern mehrmals hintereinander.",
           "notify_database": "Die Integritätsprüfung der Datenbank hat Schäden gefunden.",
-          "notify_test": "Sendet beim Speichern eine Nachricht an die oben gewählten Dienste; nimmt keiner sie an, werden die Optionen nicht gespeichert."
+          "notify_test": "Sendet beim Speichern eine Nachricht an die oben gewählten Dienste; nimmt keiner sie an, werden die Optionen nicht gespeichert.",
+          "keep_daily": "Für jeden dieser Tage bleibt die neueste lokale Kopie. 1 bis 60.",
+          "keep_weekly": "Für jede dieser Wochen bleibt eine lokale Kopie. 0 schaltet das aus.",
+          "keep_monthly": "Für jeden dieser Monate bleibt eine lokale Kopie. 0 schaltet das aus.",
+          "update_interval": "Wie oft freier Speicher und Sensoren aktualisiert werden, in Minuten. Backups werden ohnehin einmal pro Stunde gelesen.",
+          "analysis_hour": "Die Stunde, in der die ganze Datenbank gelesen wird (um fünf nach). Am besten zu einer ruhigen Zeit; geändert wird dabei nichts."
         }
+      },
+      "thinning": {
+        "title": "Lokale Kopien jede Nacht ausdünnen?",
+        "description": "Mit diesen Optionen wird beim nächsten Lauf auf diesem Gerät endgültig gelöscht:\n\n- lokale Kopien: **{count}** ({size})\n- davon nirgends sonst vorhanden: **{only_here}**\n\nDas läuft jede Nacht mit der Wartung und bei jedem Aufräumen, ohne weitere Rückfrage. Für Backups gibt es kein Rückgängig. Was ging, steht danach in der Aktivität. Die Namen stehen auf der Seite Backups von [Storage Manager]({panel}) unter *Lokale Kopien ausdünnen*.\n\nBestätige, um alle Optionen zu speichern. Willst du die Zahlen ändern oder das Ausdünnen auslassen, schließe diesen Dialog: Dann wird nichts gespeichert."
       }
     },
     "error": {
@@ -151,7 +160,7 @@
         "step": {
           "init": {
             "title": "Home Assistant neu starten",
-            "description": "Storage Manager hat die Recorder-Konfiguration geändert (Ausschlüsse, Einstellungen oder abgeschaltete Statistiken). Änderungen: {count}. Der Recorder liest sie nur beim Start: Sie wirken nach einem Neustart."
+            "description": "Storage Manager hat die Recorder-Konfiguration geändert (Ausschlüsse, Einstellungen oder abgeschaltete Statistiken). Änderungen: {count}. Der Recorder liest sie nur beim Start: Sie wirken nach einem Neustart.\n\n**Mit dem Bestätigen startet Home Assistant sofort neu.** Bis es wieder da ist, laufen keine Automationen."
           }
         },
         "abort": {
@@ -165,7 +174,7 @@
         "step": {
           "init": {
             "title": "Datei neu schreiben?",
-            "description": "{file} ist nicht so, wie Storage Manager sie geschrieben hat: von Hand geändert, oder ein Absturz kam dazwischen. Der Recorder richtet sich nach der Datei, nicht nach dem Panel.\n\n**Tage Verlauf: jetzt {now}, nach dem Schreiben und einem Neustart {then}** (∞: Es wird nichts gelöscht). Für Entitäten, die du länger behältst, gilt deren eigene Zahl. Bei weniger Tagen löscht Home Assistant den älteren Verlauf in der Nacht nach dem Neustart endgültig. Soll mehr bleiben, trage die Zahl im Panel unter Regeln → Recorder-Einstellungen ein und speichere: Auch das schreibt die Datei.\n\nNeu schreiben ändert das (+ kommt hinein, - fällt weg). Die genannten Entitäten sind die, die *nicht* aufgezeichnet werden; statistics_off heißt keine Langzeitstatistik:\n\n```\n{changes}\n```\n\nWas du sonst in die Datei geschrieben hast, fällt auch weg. Die jetzige Datei bleibt als Kopie daneben liegen ({file}.bak). Starte Home Assistant danach neu.\n\nSoll die Datei so bleiben, ignoriere diese Meldung. Solange sie nicht neu geschrieben ist, kommen Änderungen wie eine umbenannte Entität nicht beim Recorder an. Die nächste Änderung an Recorder-Einstellungen oder Ausschlüssen im Panel schreibt die Datei trotzdem neu. Eigene Zeilen gehören deshalb in eine eigene Package-Datei."
+            "description": "{file} ist nicht so, wie Storage Manager sie geschrieben hat: von Hand geändert, oder ein Absturz kam dazwischen. Der Recorder richtet sich nach der Datei, nicht nach dem Panel.\n\n**Tage Verlauf: jetzt {now}, nach dem Schreiben und einem Neustart {then}** (∞: Es wird nichts gelöscht). Für Entitäten, die du länger behältst, gilt deren eigene Zahl. Bei weniger Tagen löscht Home Assistant den älteren Verlauf in der Nacht nach dem Neustart endgültig. Soll mehr bleiben, trage die Zahl im Panel unter Regeln → Recorder-Einstellungen ein und speichere: Auch das schreibt die Datei.\n\nNeu schreiben ändert das (+ kommt hinein, - fällt weg). Die genannten Entitäten sind die, die *nicht* aufgezeichnet werden; statistics_off heißt keine Langzeitstatistik:\n\n```\n{changes}\n```\n\nWas du sonst in die Datei geschrieben hast, fällt auch weg. Die jetzige Datei bleibt als Kopie daneben liegen ({file}.bak). Starte Home Assistant danach neu.\n\nSoll die Datei so bleiben, ignoriere diese Meldung. Solange sie nicht neu geschrieben ist, kommen Änderungen wie eine umbenannte Entität nicht beim Recorder an. Die nächste Änderung an Recorder-Einstellungen oder Ausschlüssen im Panel schreibt die Datei trotzdem neu. Eigene Zeilen gehören deshalb in eine eigene Package-Datei. Mehr Tage in der Datei oder ein dort ausgeschaltetes Löschen bleiben auch dann, bis du hier bestätigst oder diese Einstellung im Panel änderst."
           }
         },
         "abort": {
@@ -198,23 +207,23 @@
     },
     "settings_not_taken_over": {
       "title": "Home Assistant verwendet die Recorder-Einstellungen von Storage Manager nicht",
-      "description": "In der Paketdatei von Storage Manager standen beim letzten Start diese Einstellungen, der Recorder läuft aber ohne sie. Entitäten, die länger bleiben sollen, können nachts Verlauf verlieren, und ausgeschlossene Entitäten werden womöglich weiter aufgezeichnet.\n\nDie üblichen Gründe:\n- Dein eigenes YAML legt dieselbe Recorder-Einstellung fest, darum überspringt Home Assistant die Datei (im Protokoll steht `storage_manager`)\n- Die Paketdatei oder die Packages-Zeile fehlte (die Datei schreibt Storage Manager neu)\n- Diese Version von Home Assistant verwaltet Recorder-Einstellungen an anderer Stelle\n\nSteht ein Neustart aus, starte zuerst neu. Bleibt die Meldung, öffne Storage Manager → Regeln: Dort steht, was fehlt."
+      "description": "In der Package-Datei von Storage Manager standen beim letzten Start Einstellungen, ohne die der Recorder läuft (*purge_keep_days*: Zahl in der Datei → Zahl in Kraft; *exclude*: ausgeschlossene Entitäten, die trotzdem aufgezeichnet werden):\n\n{settings}\n\nEntitäten, die länger bleiben sollen, können nachts Verlauf verlieren, und ausgeschlossene Entitäten werden womöglich weiter aufgezeichnet.\n\nDie üblichen Gründe:\n- Dein eigenes YAML legt dieselbe Recorder-Einstellung fest, darum überspringt Home Assistant die Datei (im Protokoll steht `storage_manager`)\n- Die Package-Datei oder die Packages-Zeile fehlte (die Datei schreibt Storage Manager neu)\n- Diese Version von Home Assistant verwaltet Recorder-Einstellungen an anderer Stelle\n\nSteht ein Neustart aus, starte zuerst neu. Bleibt die Meldung, öffne Storage Manager → Regeln: Dort steht, was fehlt."
     },
     "heavy_writers": {
       "title": "Entitäten schreiben plötzlich viel mehr Verlauf",
-      "description": "{count} Entitäten schreiben mindestens zehnmal so viele Zeilen pro Tag wie üblich (üblich → jetzt): {entities}\n\nDas passiert oft nach einem Update eines Geräts oder einer Integration. In Storage Manager → Datenbank siehst du die Entität, kannst den Verlauf kürzen, die Aufzeichnung abschalten oder die neue Rate als normal markieren. Am meisten hilft Drosseln an der Quelle, zum Beispiel in ESPHome."
+      "description": "Entitäten, die mindestens zehnmal so viele Zeilen pro Tag schreiben wie üblich: {count} (üblich → jetzt): {entities}\n\nDas passiert oft nach einem Update eines Geräts oder einer Integration. In Storage Manager → Datenbank siehst du die Entität, kannst den Verlauf kürzen, die Aufzeichnung abschalten oder die neue Rate als normal markieren. Am meisten hilft Drosseln an der Quelle, zum Beispiel in ESPHome."
     },
     "purge_stuck": {
       "title": "Home Assistant wird mit dem Löschen des alten Verlaufs nicht fertig",
-      "description": "Der älteste Verlauf in der Datenbank ist {days} Tage alt. Eingestellt sind {keep}; den Rest hätte Home Assistant nachts (04:12 Uhr) löschen sollen. Die Datenbank wächst, bis das wieder klappt.\n\nDer Grund lässt sich von hier nicht erkennen; meist ist es ein Fehler des Recorders. Suche unter Einstellungen → System → Protokolle nach „recorder“. Unter Storage Manager → Datenbank kannst du das Aufräumen von Hand starten und sehen, ob es durchläuft."
+      "description": "Der älteste Verlauf in der Datenbank ist {days} Tage alt. Eingestellt sind {keep} Tage; den Rest hätte Home Assistant nachts (04:12 Uhr) löschen sollen. Die Datenbank wächst, bis das wieder klappt.\n\nDer Grund lässt sich von hier nicht erkennen; meist ist es ein Fehler des Recorders. Suche unter Einstellungen → System → Protokolle nach „recorder“. Unter Storage Manager → Datenbank kannst du das Aufräumen von Hand starten und sehen, ob es durchläuft."
     },
     "purge_stuck_offline": {
       "title": "Home Assistant wird mit dem Löschen des alten Verlaufs nicht fertig",
-      "description": "Der älteste Verlauf in der Datenbank ist {days} Tage alt. Eingestellt sind {keep}; den Rest hätte Home Assistant nachts (04:12 Uhr) löschen sollen. Die Datenbank wächst, bis das wieder klappt.\n\nIn den letzten Nächten war Home Assistant zu dieser Zeit aus oder wurde kurz danach beendet. Verlege einen geplanten Neustart oder das Ausschalten auf eine andere Zeit. Unter Storage Manager → Datenbank kannst du das Aufräumen von Hand starten."
+      "description": "Der älteste Verlauf in der Datenbank ist {days} Tage alt. Eingestellt sind {keep} Tage; den Rest hätte Home Assistant nachts (04:12 Uhr) löschen sollen. Die Datenbank wächst, bis das wieder klappt.\n\nIn den letzten Nächten war Home Assistant zu dieser Zeit aus oder wurde kurz danach beendet. Verlege einen geplanten Neustart oder das Ausschalten auf eine andere Zeit. Unter Storage Manager → Datenbank kannst du das Aufräumen von Hand starten."
     },
     "purge_stuck_space": {
       "title": "Home Assistant wird mit dem Löschen des alten Verlaufs nicht fertig",
-      "description": "Der älteste Verlauf in der Datenbank ist {days} Tage alt. Eingestellt sind {keep}; den Rest hätte Home Assistant nachts (04:12 Uhr) löschen sollen. Die Datenbank wächst, bis das wieder klappt.\n\nDer Speicher ist fast voll, und Löschen braucht zuerst freien Platz. Öffne Storage Manager, um zu sehen, was weg kann."
+      "description": "Der älteste Verlauf in der Datenbank ist {days} Tage alt. Eingestellt sind {keep} Tage; den Rest hätte Home Assistant nachts (04:12 Uhr) löschen sollen. Die Datenbank wächst, bis das wieder klappt.\n\nDer Speicher ist fast voll, und Löschen braucht zuerst freien Platz. Öffne Storage Manager, um zu sehen, was weg kann."
     },
     "database_damaged": {
       "title": "Die Recorder-Datenbank ist beschädigt",
@@ -241,12 +250,12 @@
       }
     },
     "nightly_thinning": {
-      "title": "Backups werden jetzt jede Nacht ausgedünnt",
+      "title": "Sollen lokale Backups auch jede Nacht ausgedünnt werden?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Jede Nacht ausdünnen",
-            "description": "Seit Version 2.0 werden lokale Backups auch jede Nacht ausgedünnt, nicht nur beim Aufräumen. Das Ausdünnen war schon eingeschaltet, darum wartet der nächtliche Lauf auf dein Ja.\n\nEs würde jetzt {count} lokale Kopien löschen: jedes lokale Backup außerhalb des täglichen, wöchentlichen und monatlichen Plans, auch die von Hand erstellten (mit „Nur löschen, wenn extern vorhanden“ nur die, die auch außerhalb dieses Geräts liegen). Sieh dir vorher den Zeitstrahl unter Backups in [Storage Manager]({panel}) an.\n\nBestätige, um jede Nacht auszudünnen. Bis dahin wird nur beim Aufräumen ausgedünnt, wie in 1.x; schaltest du das Ausdünnen aus, auch dort nicht mehr."
+            "title": "Jede Nacht ausdünnen?",
+            "description": "Seit Version 2.0 werden lokale Backups auch jede Nacht ausgedünnt, nicht nur beim Aufräumen. Das Ausdünnen war schon eingeschaltet, darum wartet der nächtliche Lauf auf dein Ja.\n\nBeim nächsten Lauf würden {count} lokale Kopien endgültig gelöscht, {only_here} davon nirgends sonst vorhanden: jedes lokale Backup außerhalb des täglichen, wöchentlichen und monatlichen Plans, auch die von Hand erstellten (mit „Nur löschen, wenn extern vorhanden“ nur die, die auch außerhalb dieses Geräts liegen). Sieh dir vorher den Zeitstrahl unter Backups in [Storage Manager]({panel}) an.\n\nBestätige, um jede Nacht auszudünnen. Bis dahin wird nur beim Aufräumen ausgedünnt, wie in 1.x; schaltest du das Ausdünnen aus, auch dort nicht mehr."
           }
         },
         "abort": {
@@ -288,10 +297,10 @@
       "message": "Es ist genug Platz frei: bitte die normale Bereinigung nutzen."
     },
     "cleanup_blocked": {
-      "message": "In der Datenbank wurde nichts gelöscht: Ein Sicherheitsschritt hat das gestoppt ({reason}). Dateien und Backups im selben Aufruf wurden wie gewohnt bereinigt."
+      "message": "In der Datenbank wurde nichts gelöscht: Ein Sicherheitsschritt hat das gestoppt. Dateien und Backups im selben Aufruf wurden wie gewohnt bereinigt. {reason}"
     },
     "retention_blocked": {
-      "message": "Die Aufbewahrung wurde nicht geändert: Ein Sicherheitsschritt hat das gestoppt ({reason})."
+      "message": "Die Aufbewahrung wurde nicht geändert: Ein Sicherheitsschritt hat das gestoppt. {reason}"
     },
     "orphans_not_ready": {
       "message": "Home Assistant startet noch: Entitäten von Integrationen, die gerade laden, sähen gelöscht aus. Bitte nach dem Start noch einmal versuchen."
@@ -385,6 +394,54 @@
     },
     "notify_small_backups": {
       "message": "Die kleinen Backups zwischendurch sind mehrmals hintereinander gescheitert. Wo das neue fehlt, wurde nichts gelöscht. Den Grund siehst du unter Storage Manager → Backups."
+    },
+    "stopped_schema_unknown": {
+      "message": "Der Recorder-Datenbank fehlt, was Storage Manager zum Löschen braucht ({detail}). Bis zu einem Update von Storage Manager wird hier nichts gelöscht."
+    },
+    "stopped_undo_failed": {
+      "message": "Die gezielte Sicherung der betroffenen Einträge war nicht möglich, und ein volles Backup ist in den Optionen ausgeschaltet. Darum wird nichts gelöscht: Es gäbe kein Rückgängig."
+    },
+    "stopped_undo_failed_purge": {
+      "message": "Veraltete Einträge kommen in keine Rückgängig-Datei, und „Vor dem Löschen in der Datenbank sichern“ ist aus. Darum ist in der Datenbank noch nichts gelöscht. Du kannst ohne Kopie weitermachen: Die veralteten Einträge sind dann endgültig weg."
+    },
+    "stopped_no_space": {
+      "message": "Für Löschen und Sicherung sind etwa {detail} freier Speicher nötig. Räume zuerst Backups, Dateien oder Docker-Images auf."
+    },
+    "stopped_corrupt": {
+      "message": "Die Integritätsprüfung hat Schäden gefunden. Solange die Datenbank beschädigt ist, löscht Storage Manager nichts daraus."
+    },
+    "stopped_integrity_error": {
+      "message": "Die Integritätsprüfung konnte nicht laufen ({detail}). Ohne Prüfung löscht Storage Manager nichts. Bitte später erneut versuchen."
+    },
+    "stopped_integrity_timeout": {
+      "message": "Nichts gelöscht: Die Prüfung der Datenbank auf Schäden wurde nicht rechtzeitig fertig, auch die schnelle nicht. Ohne geprüfte Datenbank löscht Storage Manager nicht. Später erneut versuchen, wenn Home Assistant weniger zu tun hat."
+    },
+    "stopped_backup_unavailable": {
+      "message": "Die Backup-Funktion von Home Assistant ist nicht verfügbar."
+    },
+    "stopped_backup_no_location": {
+      "message": "Es gibt kein Ziel für das Backup."
+    },
+    "stopped_backup_failed": {
+      "message": "Das Backup vor dem Löschen ist fehlgeschlagen."
+    },
+    "stopped_backup_without_database": {
+      "message": "Ein Backup von Home Assistant enthält diese Datenbank nicht (sie läuft auf einem Datenbankserver, nicht in Home Assistant). Darum wird nicht gelöscht. Sichere die Datenbank selbst und schalte danach in den Optionen „Vor dem Löschen in der Datenbank sichern“ aus, um fortzufahren."
+    },
+    "stopped_backup_not_verified": {
+      "message": "Das Backup wurde erstellt, ließ sich danach aber nicht in der Backup-Liste finden."
+    },
+    "keep_longer_yaml": {
+      "message": "So viele Tage gehen erst, wenn die Zahl bei „purge_keep_days“ in deiner configuration.yaml größer ist. Nach dem Ändern dort muss Home Assistant neu starten."
+    },
+    "keep_longer_purge_off": {
+      "message": "Das nächtliche Löschen von Home Assistant ist aus (auto_purge). Der Verlauf bleibt damit ohnehin."
+    },
+    "analysis_stopped": {
+      "message": "Die Analyse wurde angehalten."
+    },
+    "recorder_tasks_missing": {
+      "message": "Diese Version von Home Assistant bietet die Recorder-Funktionen nicht, die Storage Manager braucht. Nichts wurde geändert; ein Update von Storage Manager behebt das."
     }
   },
   "selector": {

@@ -47,15 +47,14 @@ def _gb(value: float) -> str:
     return f"{value / 1024**3:.1f}"
 
 
-def _human(value: float | None, language: str = "en") -> str:
-    value = float(value or 0)
-    for unit in ("B", "KB", "MB", "GB"):
-        if value < 1024 or unit == "GB":
-            text = f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-            break
-        value /= 1024
-    # the decimal comma of the languages this integration speaks besides English
-    return text if language.split("-")[0] == "en" else text.replace(".", ",")
+def _missing_settings(gone: dict[str, Any]) -> str:
+    """The recorder settings that are not in force, by their names in the YAML."""
+    lines = []
+    if days := gone.get("days"):
+        lines.append(f"- *purge_keep_days*: {days['wanted']} → {days['running']}")
+    if gone.get("entities"):
+        lines.append(f"- *exclude*: {gone['entities']}")
+    return "\n".join(lines)
 
 
 # backups named in the repair form; the rest are counted
@@ -145,6 +144,7 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
             is_fixable=False,
             severity=ir.IssueSeverity.ERROR,
             translation_key=ISSUE_NOT_TAKEN_OVER,
+            translation_placeholders={"settings": _missing_settings(recorder["not_taken_over"])},
         )
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_NOT_TAKEN_OVER)
@@ -447,12 +447,14 @@ class CleanupRepairFlow(RepairsFlow):
         return self.async_show_form(
             step_id="confirm",
             description_placeholders={
-                "free": _human(coordinator.data["disk"]["free"], language),
+                "free": errors_mod.human_size(coordinator.data["disk"]["free"], language),
                 "percent": f"{100 - coordinator.data['disk']['percent_used']:.0f}",
-                "backups": _human(backups.get("bytes", 0), language),
+                "backups": errors_mod.human_size(backups.get("bytes", 0), language),
                 "backup_count": str(len(items)),
                 "backup_names": names or "–",
-                "files": _human(self._preview.get("files", {}).get("bytes", 0), language),
+                "files": errors_mod.human_size(
+                    self._preview.get("files", {}).get("bytes", 0), language
+                ),
                 "panel": f"/{PANEL_URL_PATH}",
             },
         )
@@ -535,10 +537,14 @@ class ThinningRepairFlow(AskFirstFlow):
                 entry, options={**entry.options, CONF_NIGHTLY_THINNING: True}
             )
             return self.async_create_entry(data={})
-        due = coordinator.thinning_due_if_on()
+        plan = coordinator.thinning_preview({})
         return self.async_show_form(
             step_id="init",
-            description_placeholders={"count": str(due), "panel": f"/{PANEL_URL_PATH}"},
+            description_placeholders={
+                "count": str(plan["count"]),
+                "only_here": str(plan["only_here"]),
+                "panel": f"/{PANEL_URL_PATH}",
+            },
         )
 
 

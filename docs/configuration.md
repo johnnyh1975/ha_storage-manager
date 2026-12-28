@@ -21,7 +21,7 @@ To change the options, go to **Settings > Devices & services > Storage Manager >
 - **Update interval** (default: 15 min): How often the disk is read; backups are read hourly and when one finishes.
 - **Daily database analysis at** (default: 3): The hour of the analysis (always at :05); it also runs on demand.
 - **More folders for the folder explorer** (default: none): Absolute paths the folder explorer may also scan, for example a mounted drive. Read-only. `/`, `/proc`, `/sys`, `/dev`, `/run` and symbolic links are refused.
-- **Send notifications to** (default: none): Phones (the Home Assistant app) or other notify services that get a message when the disk is almost full or full soon, the backup protection is red, or the database is damaged.
+- **Send notifications to** (default: none): Phones (the Home Assistant app) or other notify services that get a message when the disk is almost full or full soon, the backup protection is red, small backups fail several times in a row, or the database is damaged.
   - Each problem is announced once when it starts, again only after it was gone for a day, and not again after a restart.
   - A phone opens Storage Manager from the message (the panel is for administrators only).
   - Three switches choose which kinds (all on), and **Send a test notification when saving** checks the choice.
@@ -44,6 +44,6 @@ A **Don't record** rule for a device or an integration writes its entities into 
 - **Entities added later** are included too. The nightly maintenance takes them in, and each change needs a restart.
 - **The history so far** is deleted when you set the rule, after a preview and with Undo. An entity added later is only no longer recorded; its older history goes with the standard retention.
 - **Long-term statistics** get no new values either for an entity that is not recorded.
-- **Entities that stay recorded**: those whose history a [recognized dashboard card](how-it-works.md#history-cards) shows or a history helper reads, whose long-term statistics the Energy dashboard or a statistics card needs, or that a custom card of another kind names.
+- **Entities that stay recorded**: those whose history a [recognized dashboard card](how-it-works.md#history-cards) shows or a history helper reads, whose long-term statistics the Energy dashboard or a statistics card needs, that a custom card of another kind names, or whose history a [program outside Home Assistant](how-it-works.md#programs-outside-home-assistant) reads.
 
 If your `configuration.yaml` already has a `homeassistant:` section, add only the `packages:` line under it. The line must be indented: at the left edge, Home Assistant takes it for an integration, reports `Integration 'packages' not found` and reads no package. A recorder key you set yourself (in `configuration.yaml` or another package) is never written again and shows as locked in the panel.

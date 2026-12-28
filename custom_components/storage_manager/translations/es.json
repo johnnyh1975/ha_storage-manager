@@ -48,8 +48,17 @@
           "notify_disk": "Espacio libre por debajo del umbral de aviso, o lleno dentro de los días indicados arriba.",
           "notify_backups": "La última copia automática falló, o no hay ninguna copia con la base de datos. O las copias pequeñas fallan varias veces seguidas.",
           "notify_database": "La comprobación de integridad de la base de datos encontró daños.",
-          "notify_test": "Al guardar envía un mensaje a los servicios elegidos arriba; si ninguno lo acepta, las opciones no se guardan."
+          "notify_test": "Al guardar envía un mensaje a los servicios elegidos arriba; si ninguno lo acepta, las opciones no se guardan.",
+          "keep_daily": "Por cada uno de estos días se queda la copia local más reciente. De 1 a 60.",
+          "keep_weekly": "Por cada una de estas semanas se queda una copia local. 0 lo desactiva.",
+          "keep_monthly": "Por cada uno de estos meses se queda una copia local. 0 lo desactiva.",
+          "update_interval": "Cada cuántos minutos se actualizan el espacio libre y los sensores. Las copias de seguridad se leen de todos modos una vez por hora.",
+          "analysis_hour": "La hora en que se lee toda la base de datos (a y cinco). Mejor en un momento tranquilo; no cambia nada."
         }
+      },
+      "thinning": {
+        "title": "¿Reducir las copias locales cada noche?",
+        "description": "Con estas opciones, en la próxima ejecución se elimina de este dispositivo para siempre:\n\n- copias locales: **{count}** ({size})\n- de ellas, sin copia en otro lugar: **{only_here}**\n\nSe ejecuta cada noche con el mantenimiento y en cada limpieza, sin volver a preguntar. Las copias de seguridad no se pueden restaurar. Lo eliminado aparece después en la actividad. Los nombres están en la página Copias de seguridad de [Storage Manager]({panel}), en *Reducir las copias locales*.\n\nConfirme para guardar todas las opciones. Para cambiar los números o dejar la reducción desactivada, cierre este diálogo: entonces no se guarda nada."
       }
     },
     "error": {
@@ -151,7 +160,7 @@
         "step": {
           "init": {
             "title": "Reiniciar Home Assistant",
-            "description": "Storage Manager cambió la configuración del recorder (exclusiones, ajustes o estadísticas desactivadas). Cambios: {count}. El recorder solo la lee al iniciarse: se aplican tras un reinicio."
+            "description": "Storage Manager cambió la configuración del recorder (exclusiones, ajustes o estadísticas desactivadas). Cambios: {count}. El recorder solo la lee al iniciarse: se aplican tras un reinicio.\n\n**Al confirmar, Home Assistant se reinicia de inmediato.** Hasta que vuelva, las automatizaciones no se ejecutan."
           }
         },
         "abort": {
@@ -165,7 +174,7 @@
         "step": {
           "init": {
             "title": "¿Escribir el archivo de nuevo?",
-            "description": "{file} no está como lo escribió Storage Manager: se modificó a mano o hubo un fallo entre medias. El recorder sigue el archivo, no el panel.\n\n**Días de historial: ahora {now}, tras escribir el archivo y reiniciar {then}** (∞: no se borra nada). Las entidades que conserva más tiempo tienen su propio número. Con menos días, Home Assistant borra definitivamente el historial más antiguo la noche después del reinicio. Para conservar más, introduzca el número en el panel, en Reglas → Ajustes del recorder, y guarde: eso también escribe el archivo.\n\nEscribirlo de nuevo cambia esto (+ entra, - sale). Las entidades nombradas aquí son las que *no* se registran; statistics_off significa sin estadísticas a largo plazo:\n\n```\n{changes}\n```\n\nLo demás que haya añadido al archivo también desaparece. El archivo actual se conserva al lado como copia ({file}.bak). Después reinicie Home Assistant.\n\nPara dejar el archivo como está, ignore este mensaje. Mientras no se escriba de nuevo, cambios como una entidad renombrada no llegan al recorder. El próximo cambio de ajustes del recorder o de exclusiones en el panel escribirá el archivo de todos modos; ponga sus propias líneas en un archivo de paquete aparte."
+            "description": "{file} no está como lo escribió Storage Manager: se modificó a mano o hubo un fallo entre medias. El recorder sigue el archivo, no el panel.\n\n**Días de historial: ahora {now}, tras escribir el archivo y reiniciar {then}** (∞: no se borra nada). Las entidades que conserva más tiempo tienen su propio número. Con menos días, Home Assistant borra definitivamente el historial más antiguo la noche después del reinicio. Para conservar más, introduzca el número en el panel, en Reglas → Ajustes del recorder, y guarde: eso también escribe el archivo.\n\nEscribirlo de nuevo cambia esto (+ entra, - sale). Las entidades nombradas aquí son las que *no* se registran; statistics_off significa sin estadísticas a largo plazo:\n\n```\n{changes}\n```\n\nLo demás que haya añadido al archivo también desaparece. El archivo actual se conserva al lado como copia ({file}.bak). Después reinicie Home Assistant.\n\nPara dejar el archivo como está, ignore este mensaje. Mientras no se escriba de nuevo, cambios como una entidad renombrada no llegan al recorder. El próximo cambio de ajustes del recorder o de exclusiones en el panel escribirá el archivo de todos modos; ponga sus propias líneas en un archivo de paquete aparte. Aun así, un número de días mayor en el archivo, o una purga desactivada en él, se mantiene hasta que confirme aquí o cambie ese ajuste en el panel."
           }
         },
         "abort": {
@@ -198,23 +207,23 @@
     },
     "settings_not_taken_over": {
       "title": "Home Assistant no usa los ajustes del recorder de Storage Manager",
-      "description": "El archivo de paquete de Storage Manager contenía estos ajustes en el último inicio, pero el recorder funciona sin ellos. Las entidades que quiere conservar más tiempo pueden perder historial por la noche, y las excluidas quizá se sigan grabando.\n\nLas causas habituales:\n- su propio YAML define el mismo ajuste del recorder y Home Assistant omite el archivo (el registro nombra `storage_manager`)\n- faltaba el archivo de paquete o la línea packages (Storage Manager vuelve a escribir el archivo)\n- esta versión de Home Assistant guarda los ajustes del recorder en otro lugar\n\nSi hay un reinicio pendiente, reinicie primero. Si el aviso sigue, abra Storage Manager → Reglas: allí se indica qué falta."
+      "description": "El archivo de paquete de Storage Manager contenía en el último inicio ajustes sin los que funciona el recorder (*purge_keep_days*: número en el archivo → número vigente; *exclude*: entidades excluidas que se siguen grabando):\n\n{settings}\n\nLas entidades que quiere conservar más tiempo pueden perder historial por la noche, y las excluidas quizá se sigan grabando.\n\nLas causas habituales:\n- su propio YAML define el mismo ajuste del recorder y Home Assistant omite el archivo (el registro nombra `storage_manager`)\n- faltaba el archivo de paquete o la línea packages (Storage Manager vuelve a escribir el archivo)\n- esta versión de Home Assistant guarda los ajustes del recorder en otro lugar\n\nSi hay un reinicio pendiente, reinicie primero. Si el aviso sigue, abra Storage Manager → Reglas: allí se indica qué falta."
     },
     "heavy_writers": {
       "title": "Algunas entidades escriben de repente mucho más historial",
-      "description": "{count} entidades escriben al menos diez veces más filas al día de lo habitual (habitual → ahora): {entities}\n\nSuele ocurrir tras actualizar un dispositivo o una integración. Abre Storage Manager → Base de datos para ver la entidad, acortar su historial o desactivarla, o marcar allí el nuevo ritmo como normal. Lo que más ayuda es limitar en el origen (por ejemplo en ESPHome)."
+      "description": "Entidades que escriben al menos diez veces más filas al día de lo habitual: {count} (habitual → ahora): {entities}\n\nSuele ocurrir tras actualizar un dispositivo o una integración. Abre Storage Manager → Base de datos para ver la entidad, acortar su historial o desactivarla, o marcar allí el nuevo ritmo como normal. Lo que más ayuda es limitar en el origen (por ejemplo en ESPHome)."
     },
     "purge_stuck": {
       "title": "Home Assistant no termina de eliminar el historial antiguo",
-      "description": "El historial más antiguo de la base de datos tiene {days} días. Home Assistant está ajustado a {keep} y debería haber eliminado el resto por la noche (04:12). La base de datos crecerá hasta que vuelva a funcionar.\n\nEl motivo no se puede saber desde aquí; suele ser un error del recorder. Busca \"recorder\" en Ajustes → Sistema → Registros. En Storage Manager → Base de datos puedes iniciar la limpieza a mano y ver si termina."
+      "description": "El historial más antiguo de la base de datos tiene {days} días. Home Assistant está ajustado a {keep} días y debería haber eliminado el resto por la noche (04:12). La base de datos crecerá hasta que vuelva a funcionar.\n\nEl motivo no se puede saber desde aquí; suele ser un error del recorder. Busca \"recorder\" en Ajustes → Sistema → Registros. En Storage Manager → Base de datos puedes iniciar la limpieza a mano y ver si termina."
     },
     "purge_stuck_offline": {
       "title": "Home Assistant no termina de eliminar el historial antiguo",
-      "description": "El historial más antiguo de la base de datos tiene {days} días. Home Assistant está ajustado a {keep} y debería haber eliminado el resto por la noche (04:12). La base de datos crecerá hasta que vuelva a funcionar.\n\nEn las últimas noches Home Assistant estaba apagado a esa hora o se detuvo poco después. Cambia de hora el reinicio o apagado programado. En Storage Manager → Base de datos puedes iniciar la limpieza a mano."
+      "description": "El historial más antiguo de la base de datos tiene {days} días. Home Assistant está ajustado a {keep} días y debería haber eliminado el resto por la noche (04:12). La base de datos crecerá hasta que vuelva a funcionar.\n\nEn las últimas noches Home Assistant estaba apagado a esa hora o se detuvo poco después. Cambia de hora el reinicio o apagado programado. En Storage Manager → Base de datos puedes iniciar la limpieza a mano."
     },
     "purge_stuck_space": {
       "title": "Home Assistant no termina de eliminar el historial antiguo",
-      "description": "El historial más antiguo de la base de datos tiene {days} días. Home Assistant está ajustado a {keep} y debería haber eliminado el resto por la noche (04:12). La base de datos crecerá hasta que vuelva a funcionar.\n\nEl disco está casi lleno, y eliminar necesita antes espacio libre. Abre Storage Manager para ver qué se puede quitar."
+      "description": "El historial más antiguo de la base de datos tiene {days} días. Home Assistant está ajustado a {keep} días y debería haber eliminado el resto por la noche (04:12). La base de datos crecerá hasta que vuelva a funcionar.\n\nEl disco está casi lleno, y eliminar necesita antes espacio libre. Abre Storage Manager para ver qué se puede quitar."
     },
     "database_damaged": {
       "title": "La base de datos del recorder está dañada",
@@ -241,12 +250,12 @@
       }
     },
     "nightly_thinning": {
-      "title": "Las copias de seguridad ahora se reducen cada noche",
+      "title": "¿Reducir también cada noche las copias locales?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Reducir cada noche",
-            "description": "Desde la versión 2.0, las copias locales también se reducen cada noche, no solo en una limpieza. La reducción ya estaba activada, por eso la nocturna espera su confirmación.\n\nAhora borraría {count} copias locales: cada copia local fuera del plan diario, semanal y mensual, también las hechas a mano (con «Borrar solo si está guardada en otro sitio», solo las que también existen fuera de este dispositivo). Mire antes la línea de tiempo en Copias de seguridad de [Storage Manager]({panel}).\n\nConfirme para reducir cada noche. Hasta entonces, solo se reducen cuando se ejecuta una limpieza, como en 1.x; desactivarla la detiene también ahí."
+            "title": "¿Reducir cada noche?",
+            "description": "Desde la versión 2.0, las copias locales también se reducen cada noche, no solo en una limpieza. La reducción ya estaba activada, por eso la nocturna espera su confirmación.\n\nEn la próxima ejecución borraría para siempre {count} copias locales, {only_here} de ellas sin copia en otro lugar: cada copia local fuera del plan diario, semanal y mensual, también las hechas a mano (con «Borrar solo si está guardada en otro sitio», solo las que también existen fuera de este dispositivo). Mire antes la línea de tiempo en Copias de seguridad de [Storage Manager]({panel}).\n\nConfirme para reducir cada noche. Hasta entonces, solo se reducen cuando se ejecuta una limpieza, como en 1.x; desactivarla la detiene también ahí."
           }
         },
         "abort": {
@@ -288,10 +297,10 @@
       "message": "Hay espacio libre suficiente: use la limpieza normal."
     },
     "cleanup_blocked": {
-      "message": "No se ha borrado nada de la base de datos: un paso de seguridad lo detuvo ({reason}). Los archivos y copias de seguridad de la misma llamada se limpiaron como siempre."
+      "message": "No se ha borrado nada de la base de datos: un paso de seguridad lo detuvo. Los archivos y copias de seguridad de la misma llamada se limpiaron como siempre. {reason}"
     },
     "retention_blocked": {
-      "message": "La retención no se ha cambiado: un paso de seguridad lo detuvo ({reason})."
+      "message": "La retención no se ha cambiado: un paso de seguridad lo detuvo. {reason}"
     },
     "orphans_not_ready": {
       "message": "Home Assistant aún se está iniciando: las entidades de las integraciones que se están cargando parecerían borradas. Vuelva a intentarlo cuando haya arrancado."
@@ -385,6 +394,54 @@
     },
     "notify_small_backups": {
       "message": "Las copias pequeñas han fallado varias veces seguidas. Donde falta la nueva, no se eliminó nada. Abra Storage Manager → Copias para ver el motivo."
+    },
+    "stopped_schema_unknown": {
+      "message": "A la base de datos del recorder le falta lo que Storage Manager necesita para eliminar ({detail}). Aquí no se elimina nada hasta que Storage Manager se actualice."
+    },
+    "stopped_undo_failed": {
+      "message": "No se han podido guardar antes las filas afectadas, y la copia completa está desactivada en las opciones. Por eso no se borra nada: no habría forma de deshacerlo."
+    },
+    "stopped_undo_failed_purge": {
+      "message": "Las filas caducadas no entran en ningún archivo para deshacer y «Hacer copia antes de borrar de la base de datos» está desactivado. Por eso aún no se ha borrado nada de la base de datos. Puede seguir sin copia: las filas caducadas se pierden entonces para siempre."
+    },
+    "stopped_no_space": {
+      "message": "Eliminar y la copia de seguridad previa necesitan unos {detail} de espacio libre. Limpie primero copias de seguridad, archivos o imágenes de Docker."
+    },
+    "stopped_corrupt": {
+      "message": "La comprobación de integridad encontró daños. Mientras la base de datos esté dañada, Storage Manager no elimina nada de ella."
+    },
+    "stopped_integrity_error": {
+      "message": "La comprobación de integridad no pudo ejecutarse ({detail}). Sin ella, Storage Manager no elimina nada. Vuelva a intentarlo más tarde."
+    },
+    "stopped_integrity_timeout": {
+      "message": "No se borró nada: la comprobación de daños de la base de datos no terminó a tiempo, ni siquiera la rápida. Storage Manager no borra sin una base de datos comprobada. Vuelva a intentarlo más tarde, cuando Home Assistant tenga menos trabajo."
+    },
+    "stopped_backup_unavailable": {
+      "message": "La función de copias de seguridad de Home Assistant no está disponible."
+    },
+    "stopped_backup_no_location": {
+      "message": "No hay ninguna ubicación para la copia de seguridad."
+    },
+    "stopped_backup_failed": {
+      "message": "Falló la copia de seguridad previa a la eliminación."
+    },
+    "stopped_backup_without_database": {
+      "message": "Una copia de seguridad de Home Assistant no contiene esta base de datos (se ejecuta en un servidor de bases de datos, no dentro de Home Assistant). Por eso no se borra nada. Haga usted mismo una copia de la base de datos y después desactive «Hacer copia antes de borrar de la base de datos» en las opciones para continuar."
+    },
+    "stopped_backup_not_verified": {
+      "message": "La copia de seguridad se creó, pero después no se encontró en la lista de copias."
+    },
+    "keep_longer_yaml": {
+      "message": "Tantos días solo son posibles cuando el número de «purge_keep_days» en su configuration.yaml sea mayor. Tras cambiarlo allí hay que reiniciar Home Assistant."
+    },
+    "keep_longer_purge_off": {
+      "message": "El borrado nocturno de Home Assistant está desactivado (auto_purge); el historial se conserva de todos modos."
+    },
+    "analysis_stopped": {
+      "message": "El análisis se detuvo."
+    },
+    "recorder_tasks_missing": {
+      "message": "Esta versión de Home Assistant no ofrece las funciones de Recorder que necesita Storage Manager. No se cambió nada; una actualización de Storage Manager lo resuelve."
     }
   },
   "selector": {

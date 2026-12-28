@@ -10,9 +10,11 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Literal
+from typing import Any, Literal
 
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.translation import async_get_translations
 
 from .const import DOMAIN
 
@@ -26,6 +28,10 @@ KNOWN = {
     "orphans_not_ready": "orphans_not_ready",
     "recorder_stopped": "recorder_stopped",
     "recorder_stuck": "recorder_stuck",
+    "keep_longer_yaml": "keep_longer_yaml",
+    "keep_longer_purge_off": "keep_longer_purge_off",
+    "Analysis stopped": "analysis_stopped",
+    "Recorder tasks are not available": "recorder_tasks_missing",
 }
 
 
@@ -48,10 +54,35 @@ def for_people() -> Iterator[None]:
         ) from err
 
 
-def blocked(reason: str, *, what: str) -> HomeAssistantError:
-    """A safety step stopped the action: nothing was changed or deleted."""
+def human_size(value: float | None, language: str = "en") -> str:
+    """Bytes for a text, with the decimal comma where the language has one."""
+    value = float(value or 0)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            text = f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+            break
+        value /= 1024
+    # the decimal comma of the languages this integration speaks besides English
+    return text if language.split("-")[0] == "en" else text.replace(".", ",")
+
+
+async def async_blocked(
+    hass: HomeAssistant, stopped: dict[str, Any], *, what: str
+) -> HomeAssistantError:
+    """A safety step stopped the action: nothing was changed or deleted.
+
+    The reason is a sentence in Home Assistant's language; one that has none
+    yet stays the short key.
+    """
+    reason, detail = str(stopped["reason"]), str(stopped.get("detail") or "")
+    if reason == "no_space" and detail.isdigit():
+        detail = human_size(int(detail), hass.config.language)
+    texts = await async_get_translations(hass, hass.config.language, "exceptions", {DOMAIN})
+    said = texts.get(f"component.{DOMAIN}.exceptions.stopped_{reason}.message", reason)
     return HomeAssistantError(
-        translation_domain=DOMAIN, translation_key=what, translation_placeholders={"reason": reason}
+        translation_domain=DOMAIN,
+        translation_key=what,
+        translation_placeholders={"reason": said.replace("{detail}", detail)},
     )
 
 

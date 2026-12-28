@@ -206,6 +206,7 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
     undo_available = await c.async_undo_available()
     return {
         "data": data,
+        "cleaning": c.cleanup_running(),
         "recommendations": c.recommendations(),
         "history": c.store.recent(20, undo_available),
         "undo_available": undo_available,

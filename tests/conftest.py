@@ -5,12 +5,15 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 import contextlib
+from datetime import datetime
 import logging
 import os
+import time
 from typing import Any
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.event import async_track_time_change
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -58,6 +61,26 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "sqlite_only" in item.keywords:
             item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _no_run_by_the_real_clock():
+    """The hourly and nightly runs start only when a test moves the time.
+
+    A test that runs when the real clock passes minute 17 would otherwise meet
+    the hourly run in the middle ("Another cleanup is running").
+    """
+
+    def tracked(hass: HomeAssistant, action: Any, **when: Any) -> Any:
+        async def asked_for(now: datetime) -> None:
+            # the test's own time is far from the real one (freezegun leaves this clock)
+            if abs(now.timestamp() - time.clock_gettime(time.CLOCK_REALTIME)) > 30:
+                await action(now)
+
+        return async_track_time_change(hass, asked_for, **when)
+
+    with patch("custom_components.storage_manager.async_track_time_change", tracked):
+        yield
 
 
 @pytest.fixture(autouse=True)

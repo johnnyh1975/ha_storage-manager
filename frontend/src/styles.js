@@ -61,8 +61,8 @@ export const styles = css`
     background: none;
     border: none;
     color: inherit;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     cursor: pointer;
     display: inline-flex;
@@ -472,7 +472,8 @@ export const styles = css`
   .bk-timeline .lane { fill: var(--secondary-text-color, #727272); font-size: 12px; }
   .bk-timeline .ax { fill: var(--secondary-text-color, #727272); font-size: 12px; }
   .bk-timeline .axis, .bk-timeline .tick { stroke: currentColor; opacity: 0.15; }
-  .bk-timeline .dot { cursor: pointer; }
+  .bk-timeline .dot, .bk-timeline .dot-area { cursor: pointer; }
+  .bk-timeline .dot-area { fill: transparent; }
   .bk-timeline .dot:focus-visible { outline: none; stroke: var(--primary-text-color); stroke-width: 3; }
   ul.bk-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; gap: 6px 16px; flex-wrap: wrap; color: var(--secondary-text-color, #727272); }
   ul.bk-legend li { display: inline-flex; align-items: center; gap: 6px; }

@@ -26,6 +26,9 @@ from . import StorageConfigEntry
 from .coordinator import StorageCoordinator
 from .entity import StorageEntity
 
+# the coordinator reads for all of them
+PARALLEL_UPDATES = 0
+
 
 @dataclass(frozen=True, kw_only=True)
 class StorageSensorDescription(SensorEntityDescription):

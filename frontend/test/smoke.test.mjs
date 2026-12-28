@@ -5553,3 +5553,133 @@ describe("the panel review before 2.1.0b2", () => {
     }
   });
 });
+
+describe("found in the review before 2.1.0", () => {
+  test("a cleanup that runs already shows its steps in a page loaded meanwhile, and how it ended", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    const since = "2099-01-01T10:00:00+00:00";
+    const load = (change) => page.evaluate(async ([since, change]) => {
+      const p = document.querySelector("storage-manager-panel");
+      const o = window.__fixtures.overview;
+      o.cleaning = change.on ? { targets: ["files", "orphans"], since } : null;
+      o.data.busy = change.busy || null;
+      if (change.entry) o.history = [{ action: "cleanup", time: "2099-01-01T10:01:00+00:00", ...change.entry }, ...o.history];
+      await p._loadOverview();
+      await p.updateComplete;
+    }, [since, change]);
+    try {
+      const run = panel.locator(".card.run");
+      await load({ on: true, busy: "orphans:40" });
+      assert.deepEqual(await run.locator("ol.run-steps li").evaluateAll((els) => els.map((e) => e.className)), ["done", "done", "now"]);
+      assert.notEqual(await panel.evaluate((el) => el.shadowRoot.activeElement?.id), "run-title", "nobody clicked: the focus stays");
+      await load({ entry: { freed_bytes: 31 * 1024 ** 2, details: { targets: ["files", "orphans"], results: { orphans: 5 }, errors: [] } } });
+      assert.match(await run.locator("h2").textContent(), /31(\.0)? MB freed/);
+      await run.locator("button", { hasText: "Close" }).click();
+      await load({ on: true });
+      await load({ entry: { freed_bytes: 0, details: { failed: "no" } } });
+      assert.equal(await run.evaluate((el) => el.className), "card run failed");
+      await run.locator("button", { hasText: "Close" }).click();
+      await load({ on: true });
+      await load({ entry: { freed_bytes: 0, details: { blocked: "no_space" } } });
+      assert.equal(await run.evaluate((el) => el.className), "card run blocked");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("Back in the browser returns to the area before, not out of the panel", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const at = () => panel.locator('nav.tabs [aria-current="page"]').textContent();
+      const address = page.url();
+      await tab(page, panel, "backups");
+      await tab(page, panel, "rules");
+      await tab(page, panel, "rules"); // the same again is no step
+      await page.goBack();
+      await until(at, "Backups");
+      await page.goBack();
+      await until(at, "Overview");
+      assert.equal(page.url(), address);
+      await page.goForward();
+      await until(at, "Backups");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the thinning is off: the way to what could go opens its dialog, not a page without it", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    const set = (on) => page.evaluate(async (on) => {
+      const p = document.querySelector("storage-manager-panel");
+      window.__fixtures.overview.options.backup_rotation = on;
+      window.__fixtures.overview.data.backups.deletable_count = 3;
+      await p._loadOverview();
+      await p.updateComplete;
+    }, on);
+    try {
+      await tab(page, panel, "backups");
+      await set(false);
+      const card = panel.locator("section.card", { has: page.locator(".kpis") }).first();
+      await card.locator("button", { hasText: "Look at the thinning" }).click();
+      await panel.locator(".dialog", { hasText: "Thin out local copies" }).waitFor();
+      await page.keyboard.press("Escape");
+      await set(true);
+      await card.locator("button", { hasText: "Cleanup" }).click();
+      await until(() => panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("large enough to hit: the buttons of the header and the backups on the timeline", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      for (const box of await panel.locator("header .icon-btn").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()))) {
+        assert.ok(box.width >= 44 && box.height >= 44, `${box.width} x ${box.height}`);
+      }
+      await tab(page, panel, "backups");
+      const reach = await panel.locator(".bk-timeline .dot-area").first().evaluate((e) => e.getBoundingClientRect().width);
+      assert.ok(reach >= 24, `${reach}px`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("what a helper reads is not offered shorter than the standard, an automation alone locks nothing", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const locked = await panel.evaluate((p) => {
+        const row = (used, tier = "default") => ({ entity_id: "sensor.x", tier, advice: { used: { min_days: 0, ...used } } });
+        const all = (r) => ["7", "3", "1", "drop"].map((tier) => p._tierLocked(r, tier));
+        return { history: all(row({ history: true })), automation: all(row({ automations: 1 })), dashboard: all(row({ min_days: 3 })) };
+      });
+      assert.deepEqual(locked, {
+        history: [true, true, true, true],
+        automation: [false, false, false, false],
+        dashboard: [false, false, true, true],
+      });
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("Accept all stands above the recommendations", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      await tab(page, panel, "rules");
+      const all = panel.locator("button", { hasText: /^\s*Accept all/ });
+      const one = panel.locator("button", { hasText: /^\s*Accept\s*$/ }).first();
+      await one.waitFor();
+      const y = (l) => l.evaluate((e) => e.getBoundingClientRect().top);
+      assert.ok((await y(all)) < (await y(one)));
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});

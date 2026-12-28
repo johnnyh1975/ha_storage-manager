@@ -39,7 +39,12 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
     NAME,
+    PANEL_URL_PATH,
 )
+from .errors import human_size
+
+# what decides which local copies go
+THINNING_NUMBERS = (CONF_KEEP_DAILY, CONF_KEEP_WEEKLY, CONF_KEEP_MONTHLY, CONF_REQUIRE_OFFSITE)
 
 
 def _number(minimum: int, maximum: int, unit: str | None = None) -> selector.NumberSelector:
@@ -144,6 +149,11 @@ class StorageManagerConfigFlow(ConfigFlow, domain=DOMAIN):
 class StorageManagerOptionsFlow(OptionsFlow):
     """Thresholds, backup rotation and schedule."""
 
+    def __init__(self) -> None:
+        """Nothing chosen yet."""
+        self._chosen: dict[str, Any] = {}
+        self._thinning: dict[str, str] = {}
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Manage options."""
         errors: dict[str, str] = {}
@@ -165,21 +175,22 @@ class StorageManagerOptionsFlow(OptionsFlow):
                 resolved = [
                     await self.hass.async_add_executor_job(explorer.resolve, f) for f in folders
                 ]
-                return self.async_create_entry(
-                    data=_clean(
-                        {
-                            **user_input,
-                            CONF_EXTRA_FOLDERS: sorted(set(resolved)),
-                            # switching the rotation on here, where the options say it
-                            # thins out every night, is the yes; any other save keeps
-                            # what was (after an update from 1.x: waiting for the yes
-                            # in the repair issue)
-                            CONF_NIGHTLY_THINNING: _thinning_after_save(
-                                self.config_entry.options, user_input
-                            ),
-                        }
-                    )
+                self._chosen = _clean(
+                    {
+                        **user_input,
+                        CONF_EXTRA_FOLDERS: sorted(set(resolved)),
+                        # switching the rotation on here, with the question that
+                        # says what goes, is the yes; any other save keeps what was
+                        # (after an update from 1.x: waiting for the yes in the
+                        # repair issue)
+                        CONF_NIGHTLY_THINNING: _thinning_after_save(
+                            self.config_entry.options, user_input
+                        ),
+                    }
                 )
+                if self._deletes_more():
+                    return await self.async_step_thinning()
+                return self.async_create_entry(data=self._chosen)
         return self.async_show_form(
             step_id="init",
             data_schema=_schema(
@@ -187,6 +198,38 @@ class StorageManagerOptionsFlow(OptionsFlow):
                 notifications.targets(self.hass),
             ),
             errors=errors,
+        )
+
+    def _deletes_more(self) -> bool:
+        """Whether the nightly thinning starts with these options, or takes more copies."""
+        before, chosen = self.config_entry.options, self._chosen
+        if not (chosen.get(CONF_BACKUP_ROTATION) and chosen[CONF_NIGHTLY_THINNING]):
+            return False
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        plan, now = None, 0
+        if coordinator is not None and coordinator.cached_value("backups"):
+            plan = coordinator.thinning_preview(
+                {k: chosen[k] for k in THINNING_NUMBERS if k in chosen}
+            )
+            now = coordinator.thinning_preview({})["count"]
+        self._thinning = {
+            "count": str(plan["count"]) if plan else "?",
+            "size": human_size(plan["bytes"], self.hass.config.language) if plan else "?",
+            "only_here": str(plan["only_here"]) if plan else "?",
+            "panel": f"/{PANEL_URL_PATH}",
+        }
+        if not (before.get(CONF_BACKUP_ROTATION) and before.get(CONF_NIGHTLY_THINNING)):
+            return True
+        return plan is not None and plan["count"] > now
+
+    async def async_step_thinning(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Say what goes for good before the nightly thinning starts or takes more."""
+        if user_input is not None:
+            return self.async_create_entry(data=self._chosen)
+        return self.async_show_form(
+            step_id="thinning", data_schema=vol.Schema({}), description_placeholders=self._thinning
         )
 
     async def _test(self, services: list[str]) -> dict[str, str]:

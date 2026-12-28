@@ -708,14 +708,14 @@ export const DatabaseSection = (Base) =>
               ${this._renderUnseen("margin-bottom: 16px")}
               <p class="muted small" style="margin-top:-4px">${t("inbox_hint")}
                 <button class="linklike" @click=${() => this._openKinds()}>${t("kinds_link")}</button></p>
+              ${pending.length
+                ? html`<div class="row" style="margin-bottom:12px"><span class="spacer"></span>
+                    <button class="btn primary" @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button></div>`
+                : nothing}
               ${items.map((a) => this._renderInboxItem(a))}
               <div class="row" style="margin-top:12px">
                 ${ent.dismissed_count
                   ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
-                  : nothing}
-                <span class="spacer"></span>
-                ${pending.length
-                  ? html`<button class="btn primary" @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>`
                   : nothing}
               </div>`}
         ${!items.length && ent.dismissed_count
@@ -1688,11 +1688,14 @@ export const DatabaseSection = (Base) =>
     }
 
     /**
-     * Usage protection: a tier shorter than what a dashboard or automation reads is offered locked,
+     * Usage protection: a tier shorter than what a dashboard shows is offered locked, and one shorter
+     * than the standard when a helper or a program outside Home Assistant reads the history itself,
      * unless the entity already keeps less, so raising it towards the need stays possible.
      */
     _tierLocked(row, tier) {
-      const min = row?.advice?.used?.min_days || 0;
+      const used = row?.advice?.used;
+      const standard = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
+      const min = Math.max(used?.min_days || 0, used?.history ? standard : 0);
       if (!min || !(tier in TIER_DAYS) || TIER_DAYS[tier] >= min) return false;
       const now = this._effective(row);
       return !(now in TIER_DAYS) || TIER_DAYS[tier] < TIER_DAYS[now];

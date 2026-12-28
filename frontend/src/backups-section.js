@@ -84,7 +84,7 @@ export const BackupsSection = (Base) =>
             const y = b.action === "delete_local" ? lanes.go : lanes.keep;
             const text = `${b.name} · ${b.action === "delete_local" ? t(goKey) : t(`bk_reason_${b.reason}`)} · ${offsite ? t("bk_tl_offsite") : t("bk_tl_local_only")}`;
             const open = () => this._showBackupRow(b.backup_id);
-            return svg`<circle class="dot" cx=${x(ages[i])} cy=${y} r=${r} fill=${offsite ? c : "var(--card-background-color, #fff)"}
+            return svg`<circle class="dot-area" cx=${x(ages[i])} cy=${y} r="13" aria-hidden="true" @click=${open}></circle><circle class="dot" cx=${x(ages[i])} cy=${y} r=${r} fill=${offsite ? c : "var(--card-background-color, #fff)"}
               stroke=${c} stroke-width="2" tabindex="0" role="button" aria-label=${text} @click=${open}
               @keydown=${(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } }}><title>${text}</title></circle>`;
           })}
@@ -162,7 +162,10 @@ export const BackupsSection = (Base) =>
           { n: summary.only_local_count }
         )}</p>
         ${summary.deletable_count
-          ? html`<button class="btn" @click=${() => this._setTab("cleanup")}>${t("bk_space_cleanup")}</button>`
+          ? this._overview?.options?.backup_rotation
+            ? html`<button class="btn" @click=${() => this._setTab("cleanup")}>${t("bk_space_cleanup")}</button>`
+            // the cleanup leaves the backups alone while the thinning is off: its dialog shows what would go
+            : html`<button class="btn" @click=${() => this._editThin()}>${t("plan_thin_open")}</button>`
           : nothing}
       </section>`;
     }

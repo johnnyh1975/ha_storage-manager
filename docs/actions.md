@@ -67,6 +67,7 @@ The `storage_manager.create_backup` action makes a backup of everything minus wh
 The action deletes nothing unless you give `keep`. Then at most that many backups of the same `series` stay at each location, and older ones of that series go for good, after the new one is stored there complete.
 
 - `keep` without `series` is refused, so two automations never delete each other's backups.
+- A backup you keep (the tick **Keep** on the Backups page) stays, and so do the last one from before the database was damaged and the newest one with an app you removed since. More than `keep` can remain for that reason.
 - None goes while the new one lacks an app or folder it should hold, or while the database is damaged.
 - On this device **Thin out local copies** may leave fewer. It keeps its daily, weekly, and monthly copies of the action's backups apart from the full ones, because the action may leave apps out; every `series`, and every combination of what to include or exclude, counts for itself.
 

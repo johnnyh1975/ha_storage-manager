@@ -205,8 +205,11 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
 
   connectedCallback() {
     super.connectedCallback();
+    this._path = window.location.pathname;
     this._hashListener = () => {
-      const tab = route(window.location.hash.replace("#", ""));
+      // Back from another area to the address without one: the overview
+      const hash = window.location.hash.replace("#", "");
+      const tab = route(hash) || (!hash && window.location.pathname === this._path ? "overview" : undefined);
       if (tab && tab !== this._tab) this._setTab(tab, false);
     };
     window.addEventListener("hashchange", this._hashListener);
@@ -397,6 +400,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     if (!changed.has("_run")) return;
     const was = changed.get("_run");
     if (this._run && !was) {
+      // found running after a reload: nobody clicked, so the focus stays
+      if (this._run.adopted) return;
       this._runReturn = this.renderRoot.activeElement || undefined;
       this.renderRoot.querySelector("#run-title")?.focus({ preventScroll: false });
     } else if (!this._run && was) {
@@ -467,6 +472,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     try {
       this._overview = await this._ws("overview");
       this._error = undefined;
+      this._runAdopt(this._overview);
       this._runSeen(this._overview?.data?.busy);
     } catch (err) {
       this._error = err.message || String(err);
@@ -759,8 +765,9 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
   }
 
   _setTab(tab, pushHash = true) {
+    // each area is a step of its own: Back in the browser returns to the one before
+    if (pushHash && tab !== this._tab) history.pushState(history.state, "", `#${tab}`);
     this._tab = tab;
-    if (pushHash) history.replaceState(null, "", `#${tab}`);
     this._loadTab(tab);
   }
 
@@ -902,6 +909,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     this._dialog = {
       title: this.t("confirm_title"),
       typed: entities >= TYPED_FROM ? entities : 0,
+      typedText: "typed_confirm_entities",
       body: () => html`<p>${this.t(repackOnly ? "confirm_repack_only" : "confirm_cleanup")}</p>
         ${[
           ["good", "confirm_group_good"],
@@ -1284,6 +1292,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
           : html`<p>${t("apply_no_delete")}</p>`}
         ${count >= TYPED_FROM ? html`<p>${t("apply_many", { n: count })}</p>` : nothing}`,
       typed: count >= TYPED_FROM ? count : undefined,
+      typedText: "typed_confirm_entities",
       confirm: t("apply"),
       danger: !!preview.entities,
       // only what this dialog named is purged at once
@@ -1313,6 +1322,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
         if (res.backup) parts.push(this.t("backup_used", { name: res.backup.name }));
         // the recorder's purge outlasted the wait: it goes on by itself, the sizes follow later
         if (res.rows_left) parts.push(this.t("clean_err_purge_running", { n: number(res.rows_left, this.lang), detail: "" }));
+        if (res.undo) parts.push(this.t("undo_saved"));
         this._showToast(parts.join(" "));
       }
       if (after) await after();
