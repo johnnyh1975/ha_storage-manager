@@ -27,6 +27,8 @@ _LOGGER = logging.getLogger(__name__)
 
 PACKAGE_TAGS = ("!include_dir_named", "!include_dir_merge_named")
 MERGE_TAG = "tag:yaml.org,2002:merge"
+# the order Home Assistant reads in: libyaml takes some files the Python loader refuses
+LOADERS = (getattr(yaml, "CSafeLoader", yaml.SafeLoader), yaml.SafeLoader)
 HEADER = (
     "# Managed by Storage Manager - do not edit, changes are overwritten.\n"
     "# Recorder exclusions, settings and lean template copies chosen in the Storage Manager panel.\n"
@@ -54,6 +56,15 @@ class PackagesInfo:
         }
 
 
+def _compose(text: str) -> yaml.Node | None:
+    """The nodes only: tags such as !secret are not followed."""
+    fast, slow = LOADERS
+    try:
+        return yaml.compose(text, Loader=fast)
+    except yaml.YAMLError:
+        return yaml.compose(text, Loader=slow)
+
+
 def _entry(node: yaml.Node | None, key: str) -> yaml.Node | None:
     """The value of ``key`` as Home Assistant reads it: the last one, before what ``<<`` brings."""
     if not isinstance(node, yaml.MappingNode):
@@ -79,8 +90,7 @@ def detect_packages(config_dir: str, known: PackagesInfo | None = None) -> Packa
     missing = PackagesInfo(mode=None, directory=None, file=None)
     config_file = Path(config_dir) / "configuration.yaml"
     try:
-        # the nodes only: tags such as !secret are not followed
-        root = yaml.compose(config_file.read_text(encoding="utf-8-sig"), Loader=yaml.SafeLoader)
+        root = _compose(config_file.read_text(encoding="utf-8-sig"))
         line = _entry(_entry(root, "homeassistant"), "packages")
     except OSError:
         return missing
