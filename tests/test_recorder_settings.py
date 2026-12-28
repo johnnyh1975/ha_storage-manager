@@ -303,6 +303,13 @@ def test_packages_detection_and_render(tmp_path: Path) -> None:
             "x: &x\n  packages: !include_dir_named packages\nhomeassistant:\n  <<: [*x]\n  packages: {}\n",
             False,
         ),
+        # a tab elsewhere, which only libyaml reads past
+        (
+            "logger:\n  default: info\t# x\nhomeassistant:\n"
+            "  packages: !include_dir_named packages\n",
+            True,
+        ),
+        ("a: [1,\t2]\nhomeassistant:\n  packages: !include_dir_named packages\n", True),
         # looks right, but is not read
         ("homeassistant:\n  customize:\n    packages: !include_dir_named packages\n", False),
         ("homeassistant:\nmy-key:\n  packages: !include_dir_named packages\n", False),
