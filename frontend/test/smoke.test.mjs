@@ -5678,9 +5678,77 @@ describe("2.1: full review", () => {
 
       await section.locator(".influx-stop").click();
       await dialog.getByRole("button", { name: "Stop copying" }).click();
-      await section.getByText("Copy off").waitFor();
+      await section.locator(".lane.off", { hasText: "off" }).waitFor();
+      assert.match(await section.textContent(), /already set up.*Your setup stays as it is.*Live values\s*connected.*add the long-term statistics/s);
+      await axe("connected, no copy");
       await section.locator(".influx-start").click();
       await until(async () => (await calls("influx_copy")).map((c) => c.on).join(), "false,true", "off and on again");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("InfluxDB: a setup from configuration.yaml is read and explained", async () => {
+    const { page, panel, errors, close } = await open("en", "phone", "&theme=light");
+    try {
+      await tab(page, panel, "database");
+      await page.addScriptTag({ content: AXE });
+      const section = panel.locator("#sec-influx");
+      const show = (yaml, more = {}) => page.evaluate(({ yaml, more }) => {
+        const s = window.__influx || {};
+        window.__influx = {
+          restart: false, apps: [], ...s, connected: true, sending: true, yaml,
+          server: { url: "http://192.0.2.10:8086", database: "homeassistant", version: "1.13.2", keeps: null, error: null },
+          choice: { ...s.choice, own_filter: true }, ...more,
+        };
+        const host = document.querySelector("storage-manager-panel");
+        host._setFold("influx", true);
+        return host._loadInflux();
+      }, { yaml, more });
+      const yaml = {
+        readable: true, connection: "taken_over", total: 812, sent: 412, gone: ["sensor.sold_last_year"],
+        filter: {
+          include: { domains: ["sensor", "climate"], entity_globs: [], entities: ["sensor.sold_last_year"] },
+          exclude: { domains: [], entity_globs: ["sensor.*_max"], entities: ["sensor.a", "sensor.b"] },
+        },
+        table: "one", table_name: "ha", exceptions: 1, tags: 2, ignored_attributes: 0, retries: 3,
+      };
+      await show(yaml);
+      await section.getByText("412 of 812 entities").waitFor();
+      const text = (await section.textContent()).replace(/\s+/g, " ");
+      assert.match(text, /already set up.*Read from your configuration\.yaml/);
+      assert.match(text, /Included ?sensor, climate, 1 single one.*Left out ?sensor\.\*_max, 2 single ones.*homeassistant, kept for good/);
+      assert.match(text, /1 entity named there no longer exists: sensor\.sold_last_year.*already taken over the address/);
+      assert.match(text, /in one table: ha\..*Exceptions.*: 1.*Extra tags.*: 2.*tries again 3 times/);
+      assert.doesNotMatch(text, /not sent along/);
+      assert.equal(await section.locator(".influx-choose").count(), 0, "no \"All\" beside a filter of their own");
+      const width = await section.locator(".influx-sent i").evaluate((el) => parseFloat(el.style.width));
+      assert.ok(Math.abs(width - 50.7) < 0.2);
+      const found = await page.evaluate(async () => {
+        const root = document.querySelector("storage-manager-panel").renderRoot;
+        const result = await window.axe.run(root.querySelector("#sec-influx"), { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+        return result.violations.map((v) => `${v.id}: ${v.nodes[0].html.slice(0, 120)}`);
+      });
+      assert.deepEqual(found, []);
+      await noOverflow(page, "a setup from YAML");
+      await section.scrollIntoViewIfNeeded();
+      if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/yaml.png` });
+
+      // only left out; another address in the file; no filter Home Assistant takes; a file nobody can read
+      await show({ ...yaml, connection: "other", gone: [], filter: { ...yaml.filter, include: { domains: [], entity_globs: [], entities: [] } }, table: "unit", retries: 0 }, { sending: false });
+      await section.getByText("names another address or database").waitFor();
+      assert.match(await section.textContent(), /no connection.*everything else.*live values of that time are lost/s);
+      await show({ ...yaml, connection: null, gone: [], filter: null, sent: null });
+      await section.getByText("The filter in the YAML has a mistake").waitFor();
+      assert.equal(await section.locator(".influx-sent").count(), 0);
+      await show({ readable: false });
+      await section.getByText("could not be read").waitFor();
+      assert.doesNotMatch(await section.textContent(), /Read from your configuration/);
+
+      // the copy is on: the setup is one click away
+      await section.locator(".influx-start").click();
+      await section.locator(".influx-setup-facts").waitFor();
       assert.deepEqual(errors, []);
     } finally {
       await close();
