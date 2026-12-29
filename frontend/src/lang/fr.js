@@ -1468,7 +1468,7 @@ export const fr = {
   keep_default_days: "Laissé vide, la valeur par défaut de Home Assistant s'applique : {days} jours.",
   whatif_more: "Avec {days} jours, environ {bytes} de plus",
   whatif_more_one: "Avec 1 jour, environ {bytes} de plus",
-  whatif_hint: "Estimé à partir de la dernière analyse, comparé à aujourd'hui ({days} jours) : historique des états uniquement, sans événements ni statistiques. La conservation définie par entité est prise en compte. Davantage de jours croissent au rythme d'aujourd'hui.",
+  whatif_hint: "Estimé à partir de la dernière analyse, comparé à aujourd'hui ({days} jours) : historique des états uniquement, sans événements ni statistiques. La conservation définie par entité est prise en compte. Davantage de jours croissent au rythme moyen.",
   check_writers: "Gros écrivains soudains",
   check_writers_ok: "Aucune entité n'écrit beaucoup plus que d'habitude.",
   check_writers_warning: "{count} entités écrivent au moins dix fois plus de lignes par jour que d'habitude (ou toutes les quelques secondes en tant que nouvelle entité).",

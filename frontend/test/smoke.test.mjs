@@ -2208,6 +2208,35 @@ describe("2.0: the database map, from integration to device", () => {
     }
   });
 
+  test("the sums of a draft are the backend's figures, only added up", async () => {
+    for (const lang of ["de", "en"]) {
+      const { page, panel, errors, close } = await open(lang, "phone");
+      try {
+        await tab(page, panel, "database");
+        await page.evaluate(async () => {
+          const p = document.querySelector("storage-manager-panel");
+          // quiet for a day: a share taken from today's rows would say that everything goes
+          const row = (mb) => ({ ...p._entities.rows[0], rows: 1000, rows_24h: 0, est_state_bytes: 100 * 1048576, frees: { 7: mb * 1048576 } });
+          p._draft = new Map([["sensor.a", { value: "7", row: row(30) }], ["sensor.b", { value: "7", row: row(12) }], ["sensor.c", { value: "365", row: row(5) }]]);
+          p.requestUpdate();
+          await p.updateComplete;
+        });
+        const bar = await panel.locator(".draftbar").textContent();
+        assert.match(bar, lang === "de" ? /ca\. 42(,0)? MB weniger/ : /about 42(\.0)? MB less/);
+        await page.evaluate(() => {
+          window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, grows: 77 * 1048576 };
+          return document.querySelector("storage-manager-panel")._applyDraft();
+        });
+        await panel.locator(".dialog").waitFor();
+        const said = await panel.locator(".dialog").textContent();
+        assert.match(said, lang === "de" ? /nach und nach etwa 77(,0)? MB dazu/ : /Over time this adds about 77(\.0)? MB/);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+
   test("a retention chosen in the device sheet goes into the draft", async () => {
     const { page, panel, errors, close } = await open("de", "desktop");
     try {

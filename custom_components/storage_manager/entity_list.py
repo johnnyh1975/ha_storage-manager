@@ -24,6 +24,7 @@ from homeassistant.util import dt as dt_util
 from . import (
     advisor,
     database,
+    estimate,
     recorder_config,
     recorder_usage,
     template_builder,
@@ -31,6 +32,8 @@ from . import (
 from . import usage as usage_mod
 from .advice import build_inbox
 from .const import (
+    RETENTION_TIERS,
+    TIER_EXCLUDED,
     USAGE_MAX_AGE,
 )
 from .group_rules import protects
@@ -278,6 +281,13 @@ class EntityList:
                     "attr_only": info.get("attr_only", 0),
                     "est_bytes": info.get("est_bytes", 0),
                     "est_state_bytes": info.get("est_state_bytes", info.get("est_bytes", 0)),
+                    # what each shorter tier frees: the panel adds up what is chosen
+                    "frees": {
+                        tier: estimate.freed_bytes(info, days)
+                        for tier, days in (*RETENTION_TIERS.items(), (TIER_EXCLUDED, 0))
+                    }
+                    if info.get("rows")
+                    else {},
                     "oldest": info.get("oldest"),
                     "tier": self._c.tier_of(entity_id),
                     # the rule of its device or integration, when it has none of its own

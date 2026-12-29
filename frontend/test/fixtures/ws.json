@@ -5,6 +5,7 @@
   "entity_ids": [
    "sensor.weather_forecast_blob"
   ],
+  "grows": 0,
   "safety": {
    "backup": {
     "action": "undo",
@@ -673,6 +674,13 @@
     "est_state_bytes": 19381018,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 18537089,
+     "3": 16849233,
+     "7": 13473521,
+     "drop": 19381018,
+     "excluded": 19381018
+    },
     "integration": "template",
     "name": "Weather Forecast Blob",
     "newest": null,
@@ -724,6 +732,13 @@
     "est_state_bytes": 2487118,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 2378820,
+     "3": 2162225,
+     "7": 1729035,
+     "drop": 2487118,
+     "excluded": 2487118
+    },
     "integration": "template",
     "name": "Plug Uptime",
     "newest": null,
@@ -775,6 +790,13 @@
     "est_state_bytes": 2156735,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 2062823,
+     "3": 1875000,
+     "7": 1499354,
+     "drop": 2156735,
+     "excluded": 2156735
+    },
     "integration": "statistics",
     "name": "Lux Mittel",
     "newest": null,
@@ -828,6 +850,13 @@
     "est_state_bytes": 1901068,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 1818275,
+     "3": 1652690,
+     "7": 1321519,
+     "drop": 1901068,
+     "excluded": 1901068
+    },
     "integration": "template",
     "name": "Living Room Temperature",
     "newest": null,
@@ -877,6 +906,13 @@
     "est_state_bytes": 2135762,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 2042764,
+     "3": 1856768,
+     "7": 1484776,
+     "drop": 2135762,
+     "excluded": 2135762
+    },
     "integration": "template",
     "name": "Hallway Lux",
     "newest": null,
@@ -928,6 +964,13 @@
     "est_state_bytes": 1634796,
     "excluded": true,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 1563613,
+     "3": 1421247,
+     "7": 1136516,
+     "drop": 1634796,
+     "excluded": 1634796
+    },
     "integration": "template",
     "name": "Wifi RSSI Kitchen",
     "newest": null,
@@ -953,6 +996,13 @@
     "est_state_bytes": 1736680,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 1657229,
+     "3": 1498329,
+     "7": 1180529,
+     "drop": 1736680,
+     "excluded": 1736680
+    },
     "integration": null,
     "name": "sensor.time",
     "newest": null,
@@ -1004,6 +1054,13 @@
     "est_state_bytes": 1267588,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 1176836,
+     "3": 995332,
+     "7": 632325,
+     "drop": 1267588,
+     "excluded": 1267588
+    },
     "integration": "template",
     "name": "Grid Energy",
     "newest": null,
@@ -1029,6 +1086,13 @@
     "est_state_bytes": 651478,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 621674,
+     "3": 562066,
+     "7": 442850,
+     "drop": 651478,
+     "excluded": 651478
+    },
     "integration": null,
     "name": "sensor.lamp_10_power",
     "newest": null,
@@ -1054,6 +1118,13 @@
     "est_state_bytes": 647137,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617531,
+     "3": 558320,
+     "7": 439899,
+     "drop": 647137,
+     "excluded": 647137
+    },
     "integration": null,
     "name": "sensor.lamp_26_power",
     "newest": null,
@@ -1079,6 +1150,13 @@
     "est_state_bytes": 647137,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617531,
+     "3": 558320,
+     "7": 439899,
+     "drop": 647137,
+     "excluded": 647137
+    },
     "integration": null,
     "name": "sensor.lamp_37_power",
     "newest": null,
@@ -1104,6 +1182,13 @@
     "est_state_bytes": 647137,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617531,
+     "3": 558320,
+     "7": 439899,
+     "drop": 647137,
+     "excluded": 647137
+    },
     "integration": null,
     "name": "sensor.lamp_30_power",
     "newest": null,
@@ -1129,6 +1214,13 @@
     "est_state_bytes": 647137,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617531,
+     "3": 558320,
+     "7": 439899,
+     "drop": 647137,
+     "excluded": 647137
+    },
     "integration": null,
     "name": "sensor.lamp_24_power",
     "newest": null,
@@ -1154,6 +1246,13 @@
     "est_state_bytes": 647137,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617531,
+     "3": 558320,
+     "7": 439899,
+     "drop": 647137,
+     "excluded": 647137
+    },
     "integration": null,
     "name": "sensor.lamp_11_power",
     "newest": null,
@@ -1179,6 +1278,13 @@
     "est_state_bytes": 647137,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617531,
+     "3": 558320,
+     "7": 439899,
+     "drop": 647137,
+     "excluded": 647137
+    },
     "integration": null,
     "name": "sensor.lamp_16_power",
     "newest": null,
@@ -1204,6 +1310,13 @@
     "est_state_bytes": 647136,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617530,
+     "3": 558320,
+     "7": 439898,
+     "drop": 647136,
+     "excluded": 647136
+    },
     "integration": null,
     "name": "sensor.lamp_8_power",
     "newest": null,
@@ -1229,6 +1342,13 @@
     "est_state_bytes": 647136,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617530,
+     "3": 558320,
+     "7": 439898,
+     "drop": 647136,
+     "excluded": 647136
+    },
     "integration": null,
     "name": "sensor.lamp_7_power",
     "newest": null,
@@ -1254,6 +1374,13 @@
     "est_state_bytes": 647136,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617530,
+     "3": 558320,
+     "7": 439898,
+     "drop": 647136,
+     "excluded": 647136
+    },
     "integration": null,
     "name": "sensor.lamp_1_power",
     "newest": null,
@@ -1279,6 +1406,13 @@
     "est_state_bytes": 647136,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617530,
+     "3": 558320,
+     "7": 439898,
+     "drop": 647136,
+     "excluded": 647136
+    },
     "integration": null,
     "name": "sensor.lamp_2_power",
     "newest": null,
@@ -1304,6 +1438,13 @@
     "est_state_bytes": 647136,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 617530,
+     "3": 558320,
+     "7": 439898,
+     "drop": 647136,
+     "excluded": 647136
+    },
     "integration": null,
     "name": "sensor.lamp_5_power",
     "newest": null,
@@ -1329,6 +1470,13 @@
     "est_state_bytes": 642796,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 613389,
+     "3": 554575,
+     "7": 436948,
+     "drop": 642796,
+     "excluded": 642796
+    },
     "integration": null,
     "name": "sensor.lamp_31_power",
     "newest": null,
@@ -1354,6 +1502,13 @@
     "est_state_bytes": 642796,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 613389,
+     "3": 554575,
+     "7": 436948,
+     "drop": 642796,
+     "excluded": 642796
+    },
     "integration": null,
     "name": "sensor.lamp_38_power",
     "newest": null,
@@ -1379,6 +1534,13 @@
     "est_state_bytes": 642796,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 613389,
+     "3": 554575,
+     "7": 436948,
+     "drop": 642796,
+     "excluded": 642796
+    },
     "integration": null,
     "name": "sensor.lamp_22_power",
     "newest": null,
@@ -1404,6 +1566,13 @@
     "est_state_bytes": 642796,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 613389,
+     "3": 554575,
+     "7": 436948,
+     "drop": 642796,
+     "excluded": 642796
+    },
     "integration": null,
     "name": "sensor.lamp_23_power",
     "newest": null,
@@ -1429,6 +1598,13 @@
     "est_state_bytes": 642796,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 613389,
+     "3": 554575,
+     "7": 436948,
+     "drop": 642796,
+     "excluded": 642796
+    },
     "integration": null,
     "name": "sensor.lamp_27_power",
     "newest": null,
@@ -1454,6 +1630,13 @@
     "est_state_bytes": 642796,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 613389,
+     "3": 554575,
+     "7": 436948,
+     "drop": 642796,
+     "excluded": 642796
+    },
     "integration": null,
     "name": "sensor.lamp_35_power",
     "newest": null,
@@ -1479,6 +1662,13 @@
     "est_state_bytes": 642795,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 613388,
+     "3": 554574,
+     "7": 436947,
+     "drop": 642795,
+     "excluded": 642795
+    },
     "integration": null,
     "name": "sensor.lamp_4_power",
     "newest": null,
@@ -1504,6 +1694,13 @@
     "est_state_bytes": 642795,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 613388,
+     "3": 554574,
+     "7": 436947,
+     "drop": 642795,
+     "excluded": 642795
+    },
     "integration": null,
     "name": "sensor.lamp_6_power",
     "newest": null,
@@ -1529,6 +1726,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_29_power",
     "newest": null,
@@ -1554,6 +1758,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_12_power",
     "newest": null,
@@ -1579,6 +1790,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_33_power",
     "newest": null,
@@ -1604,6 +1822,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_17_power",
     "newest": null,
@@ -1629,6 +1854,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_19_power",
     "newest": null,
@@ -1654,6 +1886,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_32_power",
     "newest": null,
@@ -1679,6 +1918,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_34_power",
     "newest": null,
@@ -1704,6 +1950,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_36_power",
     "newest": null,
@@ -1729,6 +1982,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_20_power",
     "newest": null,
@@ -1754,6 +2014,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_25_power",
     "newest": null,
@@ -1779,6 +2046,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_21_power",
     "newest": null,
@@ -1804,6 +2078,13 @@
     "est_state_bytes": 638455,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609246,
+     "3": 550830,
+     "7": 433997,
+     "drop": 638455,
+     "excluded": 638455
+    },
     "integration": null,
     "name": "sensor.lamp_14_power",
     "newest": null,
@@ -1829,6 +2110,13 @@
     "est_state_bytes": 638454,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609245,
+     "3": 550829,
+     "7": 433997,
+     "drop": 638454,
+     "excluded": 638454
+    },
     "integration": null,
     "name": "sensor.lamp_9_power",
     "newest": null,
@@ -1854,6 +2142,13 @@
     "est_state_bytes": 638454,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 609245,
+     "3": 550829,
+     "7": 433997,
+     "drop": 638454,
+     "excluded": 638454
+    },
     "integration": null,
     "name": "sensor.lamp_3_power",
     "newest": null,
@@ -1879,6 +2174,13 @@
     "est_state_bytes": 634113,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 605103,
+     "3": 547084,
+     "7": 431046,
+     "drop": 634113,
+     "excluded": 634113
+    },
     "integration": null,
     "name": "sensor.lamp_18_power",
     "newest": null,
@@ -1904,6 +2206,13 @@
     "est_state_bytes": 634113,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 605103,
+     "3": 547084,
+     "7": 431046,
+     "drop": 634113,
+     "excluded": 634113
+    },
     "integration": null,
     "name": "sensor.lamp_15_power",
     "newest": null,
@@ -1929,6 +2238,13 @@
     "est_state_bytes": 634113,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 605103,
+     "3": 547084,
+     "7": 431046,
+     "drop": 634113,
+     "excluded": 634113
+    },
     "integration": null,
     "name": "sensor.lamp_39_power",
     "newest": null,
@@ -1954,6 +2270,13 @@
     "est_state_bytes": 634112,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 605102,
+     "3": 547083,
+     "7": 431045,
+     "drop": 634112,
+     "excluded": 634112
+    },
     "integration": null,
     "name": "sensor.lamp_0_power",
     "newest": null,
@@ -1979,6 +2302,13 @@
     "est_state_bytes": 629772,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 600961,
+     "3": 543339,
+     "7": 428095,
+     "drop": 629772,
+     "excluded": 629772
+    },
     "integration": null,
     "name": "sensor.lamp_13_power",
     "newest": null,
@@ -2004,6 +2334,13 @@
     "est_state_bytes": 625431,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 596818,
+     "3": 539593,
+     "7": 425144,
+     "drop": 625431,
+     "excluded": 625431
+    },
     "integration": null,
     "name": "sensor.lamp_28_power",
     "newest": null,
@@ -2029,6 +2366,13 @@
     "est_state_bytes": 465491,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 432044,
+     "3": 365151,
+     "7": 231366,
+     "drop": 465491,
+     "excluded": 465491
+    },
     "integration": null,
     "name": "sensor.router_status",
     "newest": null,
@@ -2080,6 +2424,13 @@
     "est_state_bytes": 31032,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 0,
+     "3": 0,
+     "7": 0,
+     "drop": 31032,
+     "excluded": 31032
+    },
     "integration": "template",
     "name": "Noisy Power",
     "newest": null,
@@ -2136,6 +2487,13 @@
     "est_state_bytes": 23940,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 22283,
+     "3": 18971,
+     "7": 12347,
+     "drop": 23940,
+     "excluded": 23940
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Freier Speicher",
     "newest": null,
@@ -2185,6 +2543,13 @@
     "est_state_bytes": 17587,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 16370,
+     "3": 13937,
+     "7": 9070,
+     "drop": 17587,
+     "excluded": 17587
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Datenbankgröße",
     "newest": null,
@@ -2234,6 +2599,13 @@
     "est_state_bytes": 14612,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 13601,
+     "3": 11579,
+     "7": 7536,
+     "drop": 14612,
+     "excluded": 14612
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Freigebbar",
     "newest": null,
@@ -2283,6 +2655,13 @@
     "est_state_bytes": 8151,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 7587,
+     "3": 6459,
+     "7": 4204,
+     "drop": 8151,
+     "excluded": 8151
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Insgesamt freigegeben",
     "newest": null,
@@ -2332,6 +2711,13 @@
     "est_state_bytes": 6415,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5971,
+     "3": 5083,
+     "7": 3308,
+     "drop": 6415,
+     "excluded": 6415
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Lokale Backups",
     "newest": null,
@@ -2381,6 +2767,13 @@
     "est_state_bytes": 6196,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5767,
+     "3": 4910,
+     "7": 3195,
+     "drop": 6196,
+     "excluded": 6196
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Speicher belegt",
     "newest": null,
@@ -2430,6 +2823,13 @@
     "est_state_bytes": 6229,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5798,
+     "3": 4936,
+     "7": 3212,
+     "drop": 6229,
+     "excluded": 6229
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Wachstum pro Tag",
     "newest": null,
@@ -2479,6 +2879,13 @@
     "est_state_bytes": 72307,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 68578,
+     "3": 61122,
+     "7": 46210,
+     "drop": 72307,
+     "excluded": 72307
+    },
     "integration": "template",
     "name": "Old Plug Power",
     "newest": null,
@@ -2528,6 +2935,13 @@
     "est_state_bytes": 72134,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 68414,
+     "3": 60976,
+     "7": 46099,
+     "drop": 72134,
+     "excluded": 72134
+    },
     "integration": "template",
     "name": "Basement Humidity",
     "newest": null,
@@ -2577,6 +2991,13 @@
     "est_state_bytes": 72112,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 68393,
+     "3": 60957,
+     "7": 46085,
+     "drop": 72112,
+     "excluded": 72112
+    },
     "integration": null,
     "name": "Legacy Pool Temperature",
     "newest": null,
@@ -2626,6 +3047,13 @@
     "est_state_bytes": 12757,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 11874,
+     "3": 10109,
+     "7": 6579,
+     "drop": 12757,
+     "excluded": 12757
+    },
     "integration": "backup",
     "name": "Backup Backup-Manager-Zustand",
     "newest": null,
@@ -2675,6 +3103,13 @@
     "est_state_bytes": 12266,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 11417,
+     "3": 9720,
+     "7": 6326,
+     "drop": 12266,
+     "excluded": 12266
+    },
     "integration": "person",
     "name": "Admin",
     "newest": null,
@@ -2724,6 +3159,13 @@
     "est_state_bytes": 8054,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 7496,
+     "3": 6382,
+     "7": 4154,
+     "drop": 8054,
+     "excluded": 8054
+    },
     "integration": "backup",
     "name": "Backup Automatisches Backup",
     "newest": null,
@@ -2773,6 +3215,13 @@
     "est_state_bytes": 6260,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5826,
+     "3": 4960,
+     "7": 3228,
+     "drop": 6260,
+     "excluded": 6260
+    },
     "integration": null,
     "name": "Test Home",
     "newest": null,
@@ -2822,6 +3271,13 @@
     "est_state_bytes": 6192,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5763,
+     "3": 4906,
+     "7": 3193,
+     "drop": 6192,
+     "excluded": 6192
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Tage bis voll",
     "newest": null,
@@ -2871,6 +3327,13 @@
     "est_state_bytes": 6186,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5758,
+     "3": 4902,
+     "7": 3190,
+     "drop": 6186,
+     "excluded": 6186
+    },
     "integration": "backup",
     "name": "Backup Letztes erfolgreiches automatisches Backup",
     "newest": null,
@@ -2920,6 +3383,13 @@
     "est_state_bytes": 6183,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5755,
+     "3": 4899,
+     "7": 3189,
+     "drop": 6183,
+     "excluded": 6183
+    },
     "integration": "backup",
     "name": "Backup Letztes versuchtes automatisches Backup",
     "newest": null,
@@ -2969,6 +3439,13 @@
     "est_state_bytes": 6183,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5755,
+     "3": 4899,
+     "7": 3189,
+     "drop": 6183,
+     "excluded": 6183
+    },
     "integration": "backup",
     "name": "Backup Nächstes geplantes automatisches Backup",
     "newest": null,
@@ -3018,6 +3495,13 @@
     "est_state_bytes": 6154,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5728,
+     "3": 4876,
+     "7": 3174,
+     "drop": 6154,
+     "excluded": 6154
+    },
     "integration": "google_translate",
     "name": "Google Übersetzer en com Google Translate en com",
     "newest": null,
@@ -3067,6 +3551,13 @@
     "est_state_bytes": 6142,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5717,
+     "3": 4867,
+     "7": 3167,
+     "drop": 6142,
+     "excluded": 6142
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Datenbank analysieren",
     "newest": null,
@@ -3116,6 +3607,13 @@
     "est_state_bytes": 6140,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5715,
+     "3": 4865,
+     "7": 3166,
+     "drop": 6140,
+     "excluded": 6140
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Datenbank neu packen",
     "newest": null,
@@ -3165,6 +3663,13 @@
     "est_state_bytes": 6136,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5711,
+     "3": 4862,
+     "7": 3164,
+     "drop": 6136,
+     "excluded": 6136
+    },
     "integration": "storage_manager",
     "name": "Storage Manager Sicher aufräumen",
     "newest": null,
@@ -3214,6 +3719,13 @@
     "est_state_bytes": 6115,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5692,
+     "3": 4846,
+     "7": 3154,
+     "drop": 6115,
+     "excluded": 6115
+    },
     "integration": null,
     "name": "Home Assistant",
     "newest": null,
@@ -3263,6 +3775,13 @@
     "est_state_bytes": 6114,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 5691,
+     "3": 4845,
+     "7": 3153,
+     "drop": 6114,
+     "excluded": 6114
+    },
     "integration": "shopping_list",
     "name": "Einkaufsliste",
     "newest": null,
@@ -3312,6 +3831,13 @@
     "est_state_bytes": 5254,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 4877,
+     "3": 4125,
+     "7": 2620,
+     "drop": 5254,
+     "excluded": 5254
+    },
     "integration": "automation",
     "name": "Living room too warm",
     "newest": null,
@@ -3361,6 +3887,13 @@
     "est_state_bytes": 1838,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 1497,
+     "3": 815,
+     "7": 0,
+     "drop": 1838,
+     "excluded": 1838
+    },
     "integration": "template",
     "name": "Garage Door Battery",
     "newest": null,
@@ -3410,6 +3943,13 @@
     "est_state_bytes": 1258,
     "excluded": false,
     "excluded_by_yaml": false,
+    "frees": {
+     "1": 1024,
+     "3": 558,
+     "7": 0,
+     "drop": 1258,
+     "excluded": 1258
+    },
     "integration": "automation",
     "name": "Basement too humid",
     "newest": null,

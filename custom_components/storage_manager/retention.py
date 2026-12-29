@@ -316,6 +316,8 @@ class Retention:
             # which ones lose rows at once: named in the confirmation
             "entity_ids": entities,
             "bytes": expected,
+            # what entities kept longer than the standard add over time
+            "grows": self._estimate_growth(retention),
             "safety": (
                 await self._c.async_safety_plan(delete_bytes=expected, undo=planned)
                 if entities
@@ -333,6 +335,16 @@ class Retention:
                 # long-term statistics are not touched by purge_entities
                 total += estimate.freed_bytes(entities.get(entity_id) or {}, keep_days)
         return total
+
+    def _estimate_growth(self, retention: dict[str, str]) -> int:
+        """Rough bytes that come on top once the longer times have passed."""
+        entities = (self._c.store.data.analysis or {}).get("entities") or {}
+        standard = self._c.standard_days()
+        return sum(
+            estimate.grown_bytes(entities.get(entity_id) or {}, LONG_TIERS[tier] - standard)
+            for entity_id, tier in retention.items()
+            if LONG_TIERS.get(tier, 0) > standard
+        )
 
     async def async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
         """Enforce retention tiers (called by the scheduler); returns the entities purged.
