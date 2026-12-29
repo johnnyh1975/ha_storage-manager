@@ -5833,8 +5833,15 @@ describe("2.1: full review", () => {
 
       // a shorter time asks first; what can be undone needs no tick
       await section.locator("select").selectOption("365");
-      await section.getByRole("button", { name: "Preview" }).click();
       const dialog = panel.locator(".dialog");
+      // while it counts, the button stays where it is, so that the keyboard does too
+      await host(`(h) => { const ws = h._ws.bind(h); h._ws = async (type, data) => { if (data?.dry_run) await new Promise((r) => (window.__counted = r)); return ws(type, data); }; h.__ws = ws; }`);
+      await section.getByRole("button", { name: "Preview" }).click();
+      await section.getByText("Counting the values …").waitFor();
+      assert.equal(await section.getByRole("button", { name: "Preview" }).getAttribute("aria-disabled"), "true");
+      assert.equal(await host("(h) => h.renderRoot.activeElement?.textContent.trim()"), "Preview");
+      await section.getByRole("button", { name: "Preview" }).click({ force: true });
+      await host("(h) => { h._ws = h.__ws; window.__counted(); }");
       await dialog.getByText("Keep only 1 year in InfluxDB?").waitFor();
       assert.match((await dialog.textContent()).replace(/\s+/g, " "), /3\.5 GB ?Undo for 14 days.*408 ?entities affected.*Today ?5\.4 GB ?After ?about 1\.9 GB.*Home Assistant keeps the hourly values.*Nothing of it stays in InfluxDB.*every night what gets older, without Undo/);
       await look(".dialog", "the question");
@@ -5858,6 +5865,18 @@ describe("2.1: full review", () => {
       await section.getByText("Values deleted: 5,120,000", { exact: true }).waitFor();
       assert.deepEqual((await calls()).at(-1), { default: 30, final: true });
 
+      // the way back ends after 14 days, and the line no longer points to it
+      await show({ last: { at: Date.now() / 1000 - 15 * 86400, points: 5, error: null, undo: true } });
+      await section.getByText("Values deleted: 5", { exact: true }).waitFor();
+
+      // longer: nothing to look at first, unless an exception still deletes
+      await page.evaluate(() => (window.__influxGoes = { points: 0, shorter: true, names: [], entities: 0 }));
+      await section.locator("select").selectOption("");
+      await section.getByRole("button", { name: "Save" }).click();
+      await dialog.getByText("Delete in InfluxDB by these times?").waitFor();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await section.locator("select").selectOption("30");
+
       // one entity: folded, a time of its own opens it; a longer one asks nothing
       await page.evaluate(() => (window.__influxGoes = { points: 0, shorter: false }));
       const id = await host("(h) => h._entities.rows[0].entity_id");
@@ -5878,10 +5897,10 @@ describe("2.1: full review", () => {
       await dialog.getByRole("button", { name: "Cancel" }).click();
       assert.equal(await own.locator("select").inputValue(), "0");
       // a run cut short goes along: it says that it is about more than this entity
-      await page.evaluate(() => (window.__influxGoes = { all: true, foreign: ["W_1h"] }));
+      await page.evaluate(() => (window.__influxGoes = { all: true, foreign: ["W_1h"], copied: true }));
       await own.locator("select").selectOption("90");
       await dialog.getByText("Delete in InfluxDB by these times?").waitFor();
-      assert.match((await dialog.textContent()).replace(/\s+/g, " "), /Default for all entities ?30 days.*Exceptions: 1.*: 90 days.*408 ?entities affected.*tables Home Assistant did not make itself ?1 ?W_1h/);
+      assert.match((await dialog.textContent()).replace(/\s+/g, " "), /Default for all entities ?30 days.*Exceptions: 1.*: 90 days.*408 ?entities affected.*Long-term statistics cover this time, in InfluxDB too.*not clearly from this Home Assistant ?1 ?W_1h/);
       await look(".dialog", "the question about all");
       await dialog.getByRole("button", { name: "Cancel" }).click();
 
@@ -5914,6 +5933,13 @@ describe("2.1: full review", () => {
       await dialog.getByRole("button", { name: "Cancel" }).click();
       assert.match(await panel.locator(".ladder").textContent(), /In InfluxDB\s*30 days, paused/);
 
+      // away: the times are shown, nothing can be chosen
+      await show({ paused: false, away: true });
+      await section.getByText(/These times still apply/).waitFor();
+      assert.equal(await section.locator("select, button.primary").count(), 0);
+      await look("#sec-influx-keep", "while InfluxDB is away");
+      await show({ away: false });
+
       // InfluxDB itself deletes earlier: that is what applies
       await host("async (h) => { window.__influx.server.keeps = 7 * 86400; window.__influx.keep.paused = false; await h._loadInflux(); }");
       await until(async () => /In InfluxDB\s*7 days/.test(await panel.locator(".ladder").textContent()), true, "the shorter of the two");
@@ -5923,6 +5949,7 @@ describe("2.1: full review", () => {
       const said = (action, details) => host(`(h, x) => { const p = h._historyParts(x); return [p.title, p.what, h._goneNote(x, [])]; }`, { action, details, time: new Date().toISOString() });
       assert.deepEqual(await said("influx_keep", { days: 365, points: 5120000 }), ["Retention in InfluxDB changed", "1 year · 5,120,000 values deleted", "for good"]);
       assert.deepEqual(await said("influx_keep", { own: { "sensor.gone_long_ago": null }, points: 1, undo: { id: "x" } }), ["Retention in InfluxDB changed", "sensor.gone_long_ago: like the default · 1 value deleted", ""]);
+      assert.deepEqual(await said("influx_keep", { days: 365, points: 5, failed: "left" }), ["Deleting in InfluxDB not completed", "1 year", ""]);
       assert.equal((await said("influx_keep_run", { count: 1234 }))[2], "for good");
       assert.deepEqual((await said("influx_filled", { count: 1234 })).slice(0, 2), ["Missing values added to InfluxDB", "1,234"]);
       assert.equal((await said("rename_leftover", { to: "sensor.b", influx: 7 }))[1], "sensor.b keeps its values there");

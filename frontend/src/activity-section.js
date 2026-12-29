@@ -191,7 +191,7 @@ export const ActivitySection = (Base) =>
     /** Whether what a cleanup deleted can come back, when there is no Undo. */
     _goneNote(h, done) {
       const d = h.details || {};
-      if (["influx_keep", "influx_keep_run"].includes(h.action)) return (d.points || d.count) && !d.undo ? this.t("act_for_good") : "";
+      if (["influx_keep", "influx_keep_run"].includes(h.action)) return (d.points || d.count) && !d.undo && !d.failed ? this.t("act_for_good") : "";
       // one that failed says so; without results it is not known how far it came
       if (h.action !== "cleanup" || d.undo || !done.length || (d.failed && !d.results)) return "";
       // a full backup made before holds the rows

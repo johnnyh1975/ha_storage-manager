@@ -10,10 +10,10 @@ There is nothing to set up again. An InfluxDB you use already stays as it is: *S
 
 2.2.0b1 and 2.1 do not know *Send less*, the list of entities left out, or how long InfluxDB keeps values, and forget these settings. Before you go back:
 
-1. Under **Database > Long-term data in InfluxDB**, switch *Send less* off and choose *Send again* for what you left out. Going back to 2.1, also set the choice of entities to **All**. Otherwise the file `packages/storage_manager_influxdb.yaml` keeps applying, and no page shows it any more. You can also delete this file and restart Home Assistant.
+1. Under **Database > Long-term data in InfluxDB**, switch *Send less* off and choose *Send again* for what you left out. Going back to 2.1, also set the choice of entities to **All**. Otherwise the file `packages/storage_manager_influxdb.yaml` keeps applying, and no page shows it any more. You can also delete this file and restart Home Assistant. 2.2.0b1 writes the file anew by itself when you have chosen entities.
 2. Undo what you want back in InfluxDB. The older versions cannot bring these values back.
 
-Older versions delete nothing in InfluxDB, so from then on it keeps everything again.
+Older versions delete nothing in InfluxDB, so from then on it keeps everything again. 2.1 does not know the copy of the long-term statistics either: it stops, and what was copied stays. After the next upgrade, switch it on again; what is missing is added.
 
 ## From 2.0 to 2.1
 

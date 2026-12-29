@@ -555,7 +555,8 @@ async def test_stored_and_in_diagnostics(hass: HomeAssistant, c) -> None:
         "renamed": [["a", "b"]],
         "checked_at": 5.0,
     }
-    c.store.data.influx.update(entities=["sensor.secret"], target="abc")
+    tags = {"house": "seaside"}
+    c.store.data.influx.update(entities=["sensor.secret"], target="abc", keep_tags=tags)
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     said = (await diagnostics.async_get_config_entry_diagnostics(hass, entry))["influx"]
-    assert said["entities"] == 1 and "target" not in said
+    assert said["entities"] == 1 and "target" not in said and "seaside" not in str(said)

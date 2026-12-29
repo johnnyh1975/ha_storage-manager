@@ -32,6 +32,11 @@ export const InfluxSection = (Base) =>
       return this._errorText({ message: `influx_${key}` });
     }
 
+    /** What was just switched; where only a start reads it, that it waits for one. */
+    _influxSaid(key) {
+      return this.t(this._influx.restart ? "influx_from_restart" : key);
+    }
+
     /** The dialog shows what changed in the values it holds. */
     _dialogAgain() {
       this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
@@ -214,7 +219,7 @@ export const InfluxSection = (Base) =>
         ${away
           ? html`<button class="btn influx-again" ?disabled=${!!this._influxLoading} @click=${() => this._loadInflux()}>${t("influx_look_again")}</button>`
           : nothing}
-        ${s.filling && !away ? html`<p class="influx-made"><ha-icon icon="mdi:sync"></ha-icon><span>${t("influx_filling")}</span></p>` : nothing}
+        ${s.filling && !bad ? html`<p class="influx-made"><ha-icon icon="mdi:sync"></ha-icon><span>${t("influx_filling")}</span></p>` : nothing}
         ${filled
           ? html`<p class="influx-made"><ha-icon icon="mdi:check"></ha-icon><span>${t("influx_filled", { from: this._influxWhen(filled.from), to: this._influxWhen(filled.to), n: count(filled.points) })}</span></p>`
           : nothing}`;
@@ -279,7 +284,7 @@ export const InfluxSection = (Base) =>
       return html`<div class="influx-block influx-sparse">
         <label class="switch-line"><span>${t("influx_sparse")}</span>
           <input type="checkbox" role="switch" .checked=${live(p.on)} ?disabled=${!!this._working || !ready}
-            @change=${async (e) => { const on = e.target.checked; if (await this._influxDo("influx_sparse", { on })) this._showToast(t(on ? "influx_sparse_done" : "influx_sparse_undone")); }} /></label>
+            @change=${async (e) => { const on = e.target.checked; if (await this._influxDo("influx_sparse", { on })) this._showToast(this._influxSaid(on ? "influx_sparse_done" : "influx_sparse_undone")); }} /></label>
         <p class="muted small">${text}</p>
         ${bars === nothing ? nothing : html`<div class="influx-bars">${bars}</div>`}
         ${p.on ? nothing : html`<p class="influx-made"><ha-icon icon="mdi:view-dashboard-outline"></ha-icon><span>${t("influx_sparse_dashboards")}</span></p>`}
@@ -312,7 +317,7 @@ export const InfluxSection = (Base) =>
       const leave = async (names, away) => {
         if (await this._influxDo("influx_leave_out", { names, out: away })) {
           this._influxPicked = [];
-          this._showToast(t(away ? "influx_left_done" : "influx_again_done"));
+          this._showToast(this._influxSaid(away ? "influx_left_done" : "influx_again_done"));
           // the button is gone with its line
           await this.updateComplete;
           this.renderRoot.querySelector(".influx-leave .cap")?.focus();
@@ -337,6 +342,7 @@ export const InfluxSection = (Base) =>
                 <button class="linklike" aria-label=${t("action_for", { action: t("influx_send_again"), what: name(id) })} ?disabled=${!!this._working}
                   @click=${() => leave([id], false)}>${t("influx_send_again")}</button></div></li>`)}</ul></details>`
           : nothing}
+        ${s.restart && out.length ? html`<p class="small">${t("influx_restart")}</p>` : nothing}
       </div>`;
     }
 
@@ -421,7 +427,7 @@ export const InfluxSection = (Base) =>
           : nothing}
         ${server.keeps
           ? html`<div class="banner"><ha-icon icon="mdi:timer-sand"></ha-icon>
-              <div class="txt">${t(s.copy.on ? "influx_keeps" : "influx_keep_server", { n: number(Math.round(server.keeps / DAY), this.lang) })}</div></div>`
+              <div class="txt">${t(s.copy.on ? "influx_keeps" : "influx_keep_server", { n: number(this._influxServerDays, this.lang) })}</div></div>`
           : nothing}
         ${this._influxSize(s)}${this._influxKeepLine(s)}${this._influxSparse(s)}${this._influxLeave(s)}
         <div class="influx-block">${this._influxCopy(s)}${this._influxSetup(s)}</div>`;

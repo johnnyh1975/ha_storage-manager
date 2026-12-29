@@ -2258,7 +2258,7 @@ const de = {
   influx_keep_counting: "Die Werte werden gezählt …",
   influx_keep_waits: "angehalten",
   influx_keep_to_rules: "Zu den Regeln",
-  influx_keep_foreign: "Bleiben: Tabellen, die Home Assistant nicht selbst angelegt hat",
+  influx_keep_foreign: "Bleiben: nicht eindeutig von diesem Home Assistant",
   influx_keep_as_default: "wie die Vorgabe",
   influx_keep_went: "{n} Werte gelöscht",
   influx_keep_went_one: "1 Wert gelöscht",
@@ -2271,6 +2271,14 @@ const de = {
   err_influx_clock: "Die Uhren von Home Assistant und InfluxDB gehen um Stunden auseinander. Darum wurde nichts gelöscht: Prüfe Datum und Uhrzeit auf beiden.",
   err_influx_paused: "Bestätige zuerst unter Regeln die Zeiten für InfluxDB. Sie sind angehalten.",
   err_influx_stopped: "Das Löschen in InfluxDB wurde unterbrochen, weil Storage Manager neu geladen wurde.",
+  influx_keep_full: "Der Platz für Rückgängig (1 GB) reicht für so viele Werte nicht. Er wird nach und nach wieder frei.",
+  influx_keep_away: "InfluxDB antwortet gerade nicht. Diese Zeiten gelten weiter. Ändern kannst du sie, sobald InfluxDB wieder erreichbar ist.",
+  influx_keep_server_one: "InfluxDB selbst löscht hier alles nach einem Tag.",
+  influx_from_restart: "Gespeichert. Es gilt ab dem nächsten Neustart von Home Assistant.",
+  action_influx_keep_failed: "Löschen in InfluxDB nicht abgeschlossen",
+  err_influx_partial: "InfluxDB hat eine Antwort gekürzt. Damit nichts übersehen wird, wurde nichts gelöscht. Setze max-row-limit in InfluxDB auf 0.",
+  err_influx_bucket: "InfluxDB liest unter diesem Namen nicht sicher denselben Bucket, in den Home Assistant schreibt (DBRP-Zuordnung). Darum wird hier nichts gelöscht.",
+  err_influx_undo_full: "Der Platz für Rückgängig (1 GB) reichte nicht. Es wurde nichts gelöscht. Sieh dir die Vorschau noch einmal an.",
 };
 
 const en = {
@@ -4531,7 +4539,7 @@ const en = {
   influx_keep_counting: "Counting the values …",
   influx_keep_waits: "paused",
   influx_keep_to_rules: "To the rules",
-  influx_keep_foreign: "These stay: tables Home Assistant did not make itself",
+  influx_keep_foreign: "These stay: not clearly from this Home Assistant",
   influx_keep_as_default: "like the default",
   influx_keep_went: "{n} values deleted",
   influx_keep_went_one: "1 value deleted",
@@ -4544,6 +4552,14 @@ const en = {
   err_influx_clock: "The clocks of Home Assistant and InfluxDB are hours apart, so nothing was deleted: check date and time on both.",
   err_influx_paused: "First confirm the times for InfluxDB under Rules. They are paused.",
   err_influx_stopped: "Deleting in InfluxDB was interrupted because Storage Manager was reloaded.",
+  influx_keep_full: "The room for Undo (1 GB) is not enough for that many values. It becomes free again bit by bit.",
+  influx_keep_away: "InfluxDB does not answer at the moment. These times still apply. You can change them once InfluxDB can be reached again.",
+  influx_keep_server_one: "InfluxDB itself deletes everything here after one day.",
+  influx_from_restart: "Saved. It applies from the next restart of Home Assistant.",
+  action_influx_keep_failed: "Deleting in InfluxDB not completed",
+  err_influx_partial: "InfluxDB cut an answer short. Nothing was deleted, so that nothing is overlooked. Set max-row-limit in InfluxDB to 0.",
+  err_influx_bucket: "It is not certain that InfluxDB reads the same bucket under this name that Home Assistant writes to (DBRP mapping). So nothing is deleted here.",
+  err_influx_undo_full: "The room for Undo (1 GB) was not enough. Nothing was deleted. Look at the preview again.",
 };
 
 // English and German are in the bundle. The other languages are chunks of

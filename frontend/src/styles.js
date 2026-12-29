@@ -311,7 +311,7 @@ export const styles = css`
     border-color: color-mix(in srgb, var(--error-color, #db4437) 82%, #000);
     color: #fff;
   }
-  .btn[disabled] { opacity: 0.45; cursor: default; }
+  .btn[disabled], .btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .row .spacer { flex: 1; }
   .kpis {

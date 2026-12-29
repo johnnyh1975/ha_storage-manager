@@ -4,6 +4,7 @@ import { live } from "lit/directives/live.js";
 import { bytes, number } from "./format.js";
 
 const DAY = 86400;
+const UNDO_DAYS = 14;
 
 export const InfluxKeep = (Base) =>
   class extends Base {
@@ -16,7 +17,7 @@ export const InfluxKeep = (Base) =>
     /** What InfluxDB deletes by itself, in days. */
     get _influxServerDays() {
       const keeps = this._influx?.server?.keeps;
-      return keeps ? Math.round(keeps / DAY) : null;
+      return keeps ? Math.max(1, Math.round(keeps / DAY)) : null;
     }
 
     _influxTime(days) {
@@ -63,18 +64,23 @@ export const InfluxKeep = (Base) =>
       const own = Object.entries(k.own);
       const chosen = this._influxKeepDraft === undefined ? k.default : this._influxKeepDraft;
       const busy = !!this._working || !!k.running;
+      const counting = !!this._influxCounting;
+      const longer = k.default && (!chosen || chosen > k.default) && !k.paused && !k.open;
+      const undoable = k.last?.undo && Date.now() / 1000 - k.last.at < UNDO_DAYS * DAY;
       const count = own.length ? t("influx_keep_own", { n: number(own.length, this.lang) }) : "";
       const error = k.last?.error;
       const note = (icon, text, cls = "") => html`<p class="influx-made ${cls}" role="status"><ha-icon icon=${icon}></ha-icon><span>${text}</span></p>`;
       return this._section("influx-keep", {
-        title: t("influx_keep_title"), fold: true, icon: "mdi:database-clock-outline", warn: k.paused || k.open || !!error,
+        title: t("influx_keep_title"), fold: true, icon: "mdi:database-clock-outline", warn: k.paused || k.open || !!error || k.away,
         sub: [this._influxKeptNow(), count].filter(Boolean).join(", "),
       }, () => html`
-        <label class="field influx-keep-all"><span>${t("influx_keep_all")}</span>
+        ${k.away
+          ? note("mdi:lan-disconnect", t("influx_keep_away"), "warn-text")
+          : html`<label class="field influx-keep-all"><span>${t("influx_keep_all")}</span>
           <select .value=${live(chosen ? String(chosen) : "")} ?disabled=${busy} @change=${(e) => { this._influxKeepDraft = e.target.value ? Number(e.target.value) : null; }}>
             <option value="" ?selected=${!chosen}>${this._influxTime(null)}</option>
             ${this._influxTimes(chosen).map((n) => html`<option value=${n} ?selected=${chosen === n}>${this._influxTime(n)}</option>`)}
-          </select></label>
+          </select></label>`}
         <p class="muted small">${t("influx_keep_note")}${this._influx.copy.on && !this._influxServerDays ? ` ${t("influx_keep_copy_stays")}` : ""} ${t("influx_keep_single")}</p>
         ${this._influxServerDays ? note("mdi:information-outline", t("influx_keep_server", { n: number(this._influxServerDays, this.lang) })) : nothing}
         ${own.length
@@ -88,25 +94,27 @@ export const InfluxKeep = (Base) =>
           : k.paused ? note("mdi:pause-circle-outline", t("influx_keep_paused"), "warn-text")
           : error ? note("mdi:alert-outline", `${this._influxError(error)}${k.open && error !== "left" ? ` ${t("influx_keep_open")}` : ""}`, "warn-text")
           : k.open ? note("mdi:alert-outline", t("influx_keep_open"), "warn-text")
-          : k.last?.points ? note("mdi:check", t(k.last.undo ? "influx_keep_done" : "influx_keep_done_final", { n: number(k.last.points, this.lang) }))
+          : k.last?.points ? note("mdi:check", t(undoable ? "influx_keep_done" : "influx_keep_done_final", { n: number(k.last.points, this.lang) }))
           : nothing}
-        ${this._influxCounting ? this._influxCountingLine() : chosen === k.default && !k.paused
+        ${k.away || (chosen === k.default && !k.paused)
           ? nothing
-          : html`<p><button class="btn primary" ?disabled=${busy}
-              @click=${() => this._influxKeep(chosen === k.default ? {} : { default: chosen }, chosen)}>${t("influx_keep_preview")}</button></p>`}`);
+          : html`<p><button class="btn primary" ?disabled=${busy && !counting} aria-disabled=${counting ? "true" : nothing}
+              @click=${() => this._influxKeep(chosen === k.default ? {} : { default: chosen }, chosen)}>${t(longer ? "settings_save" : "influx_keep_preview")}</button></p>`}
+        ${this._influxCountingLine()}`);
     }
 
     /** The line of the activity: which time, and how many values went. */
-    _influxKeepSaid({ days, own = {}, points }) {
+    _influxKeepSaid({ days, own = {}, points, failed }) {
       const t = this.t;
+      const title = t(failed ? "action_influx_keep_failed" : "action_influx_keep");
       const [first, ...more] = Object.entries(own);
       const what = [
         ...(days !== undefined ? [this._influxTime(days)] : []),
         ...(first ? [`${this._rowById(first[0])?.name || first[0]}: ${first[1] === null ? t("influx_keep_as_default") : this._influxTime(first[1])}`] : []),
         ...(more.length ? [t("plan_thin_more", { n: number(more.length, this.lang) })] : []),
-        ...(points ? [t("influx_keep_went", { n: number(points, this.lang) })] : []),
+        ...(points && !failed ? [t("influx_keep_went", { n: number(points, this.lang) })] : []),
       ];
-      return what.length ? `${t("action_influx_keep")}: ${what.join(" · ")}` : t("action_influx_keep");
+      return what.length ? `${title}: ${what.join(" · ")}` : title;
     }
 
     /** In the sheet of an entity: one folded line, open when it has a time of its own. */
@@ -119,7 +127,8 @@ export const InfluxKeep = (Base) =>
       const time = this._influxKept(differs ? own : k.default);
       return html`<details class="copy-more" id="detail-influx" tabindex="-1" ?open=${differs || k.paused}>
         <summary>${t(differs ? "influx_keep_differs" : "influx_keep_like", { time })}</summary>
-        <select aria-label=${t("influx_keep_title")} .value=${live(differs ? String(own) : "")} ?disabled=${!!this._working || !!k.running || k.paused}
+        ${k.away ? html`<p class="small">${t("influx_keep_away")}</p>` : html`<select aria-label=${t("influx_keep_title")} .value=${live(differs ? String(own) : "")}
+          ?disabled=${(!!this._working && !this._influxCounting) || !!k.running || k.paused}
           @change=${async (e) => {
             const { value } = e.target;
             const days = value === "" ? null : Number(value);
@@ -130,7 +139,7 @@ export const InfluxKeep = (Base) =>
           <option value="" ?selected=${!differs}>${t("influx_keep_default", { time: this._influxKept(k.default) })}</option>
           ${this._influxTimes(own).map((n) => html`<option value=${n} ?selected=${own === n}>${this._influxTime(n)}</option>`)}
           <option value="0" ?selected=${own === 0}>${this._influxTime(0)}</option>
-        </select>
+        </select>`}
         ${this._influxCountingLine()}
         ${k.paused
           ? html`<p class="small">${t("influx_keep_paused")} <button class="linklike" @click=${() => { this._detail = undefined; this._goTo("influx-keep"); }}>${t("influx_keep_to_rules")} <span aria-hidden="true">›</span></button></p>`
@@ -139,6 +148,7 @@ export const InfluxKeep = (Base) =>
 
     /** Look first; no time gets shorter: saved at once. */
     async _influxKeep(change, days) {
+      if (this._influxCounting) return; // the control stays, so that the focus does too
       this._influxCounting = true;
       this._working = "influx";
       let p;
@@ -186,7 +196,7 @@ export const InfluxKeep = (Base) =>
       const goes = t(final ? "copy_tile_gone" : "copy_tile_undo");
       this._yes = false;
       this._dialog = {
-        title: Object.keys(change).length && !p.all ? t("influx_keep_ask", { time: this._influxTime(days) }) : t("influx_keep_ask_again"),
+        title: days && Object.keys(change).length && !p.all ? t("influx_keep_ask", { time: this._influxTime(days) }) : t("influx_keep_ask_again"),
         danger: final,
         disabled: final,
         wait: final ? t("copy_yes_wait") : undefined,
@@ -203,7 +213,7 @@ export const InfluxKeep = (Base) =>
             : nothing}
           ${!p.points ? nothing : p.uncovered
             ? html`<div class="copy-part"><ul>${this._line("mdi:alert-outline", t("influx_keep_uncovered"), n(p.uncovered), p.uncovered_names.map(named), p.uncovered)}</ul></div>`
-            : html`<p class="influx-made"><ha-icon icon="mdi:chart-line"></ha-icon><span>${t(this._influx.copy.on ? "influx_keep_covered" : "influx_keep_covered_ha")}</span></p>`}
+            : html`<p class="influx-made"><ha-icon icon="mdi:chart-line"></ha-icon><span>${t(p.copied ? "influx_keep_covered" : "influx_keep_covered_ha")}</span></p>`}
           ${p.foreign?.length ? html`<div class="copy-part"><ul>${this._line("mdi:shield-check-outline", t("influx_keep_foreign"), n(p.foreign.length), p.foreign)}</ul></div>` : nothing}
           ${name || !p.points ? nothing
             : html`<details class="copy-more"><summary>${t("influx_keep_which")}</summary>

@@ -687,7 +687,7 @@ window.hass = {
             { id: "sensor.phone_ssid", example: "sensor.phone_ssid", count: 1, reason: "repeats", share: 0.14, by_hand: true },
           ],
         };
-        s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], default: null, own: {}, paused: false, running: null, open: false, last: null };
+        s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], away: false, default: null, own: {}, paused: false, running: null, open: false, last: null };
         if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
         return { version: "1.13.2", database: msg.database, yaml: null, ...window.__influxMade };
       }
@@ -702,7 +702,7 @@ window.hass = {
       if (type === "influx_keep" && msg.dry_run) {
         return {
           points: 5120000, entities: 408, names: ["sensor.power", "light.hall"], size: 5.4 * 1024 ** 3, bytes: 3.5 * 1024 ** 3,
-          uncovered: 0, uncovered_names: [], no_undo: null, shorter: true, all: false, foreign: [], ...window.__influxGoes,
+          uncovered: 0, uncovered_names: [], no_undo: null, shorter: true, all: false, copied: false, foreign: [], ...window.__influxGoes,
         };
       }
       if (type === "influx_keep") {
