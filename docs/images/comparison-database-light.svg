@@ -79,7 +79,7 @@
 <path d="M339.6 430.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M385.0 430.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M430.4 430.0h8" stroke="#59636e" stroke-width="2"/>
-<path d="M475.9 430.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="479.9" cy="430.0" r="8" fill="#0969da"/>
 <circle cx="525.3" cy="430.0" r="8" fill="#0969da"/>
 <path d="M16 444H584" stroke="#d1d9e0"/>
 <text x="16" y="463.0" fill="#1f2328">Regular report</text>
