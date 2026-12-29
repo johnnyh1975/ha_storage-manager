@@ -779,13 +779,14 @@ export const styles = css`
   }
   .bar > div { height: 100%; }
   .rule-fc { margin: 8px 0 12px; }
+  .copy-intro { margin: 0 0 12px; font-size: 14px; }
   .copy-running { display: flex; align-items: center; gap: 8px; }
   .copy-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .copy-buttons .btn ha-icon { --mdc-icon-size: 18px; margin-inline-end: 6px; }
   .copy-buttons .small { align-self: center; }
   ul.copy-states li { flex-wrap: nowrap; }
   ul.copy-states .exc-name { flex: 1 1 0; }
-  .copy-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .copy-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
   .copy-chips .tag { display: inline-flex; align-items: center; gap: 4px; }
   .copy-chips .tag ha-icon { --mdc-icon-size: 14px; }
   /* the earlier states as a line back in time */

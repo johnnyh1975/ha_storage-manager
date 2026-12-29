@@ -1838,16 +1838,16 @@ const de = {
   more_about: "Mehr dazu",
   whatif_pick: "Diesen Wert ins Feld übernehmen",
   // save and transfer
-  copy_title: "Sichern und übertragen",
+  copy_title: "Einstellungen sichern und übertragen",
   copy_running: "Wird übernommen. Du kannst die Seite verlassen.",
-  copy_file_hint: "Ohne Passwörter",
+  copy_file_hint: "Die Datei enthält keine Passwörter.",
   copy_save: "Als Datei sichern",
   copy_saved: "Gesichert: {name}",
   copy_load: "Datei laden",
   copy_states_title: "Frühere Stände",
-  copy_states_none: "Ab jetzt bleiben die letzten 10 hier.",
-  copy_until: "Bis {date}",
-  copy_same: "Wie jetzt",
+  copy_states_none: "Noch keiner. Nach deiner nächsten Änderung steht hier der Stand davor, die letzten 10 bleiben.",
+  copy_until: "Galt bis {date}",
+  copy_same: "Wie jetzt eingestellt",
   copy_back: "Zurückholen",
   copy_back_title: "Stand bis {date} zurückholen?",
   copy_load_title: "Datei vom {date} laden?",
@@ -1913,6 +1913,8 @@ const de = {
   copy_tile_undo: "14 Tage rückholbar",
   copy_tile_now: "wird sofort gelöscht",
   copy_days: "Verlauf: bisher {from} Tage, danach {to}",
+  copy_intro: "Für den Weg zurück nach einer Änderung oder für ein anderes Home Assistant. Vor dem Übernehmen siehst du, was gelöscht würde.",
+  copy_differs: "Anders als jetzt:",
 };
 
 const en = {
@@ -3753,16 +3755,16 @@ const en = {
   more_about: "More about it",
   whatif_pick: "Put this value in the field",
   // save and transfer
-  copy_title: "Save and transfer",
+  copy_title: "Save and transfer settings",
   copy_running: "Loading. You can leave the page.",
-  copy_file_hint: "No passwords",
+  copy_file_hint: "The file holds no passwords.",
   copy_save: "Save as a file",
   copy_saved: "Saved: {name}",
   copy_load: "Load a file",
   copy_states_title: "Earlier states",
-  copy_states_none: "From now on, the last 10 stay here.",
-  copy_until: "Until {date}",
-  copy_same: "As now",
+  copy_states_none: "None yet. After your next change, the state before it is here; the last 10 stay.",
+  copy_until: "In force until {date}",
+  copy_same: "Same as now",
   copy_back: "Bring back",
   copy_back_title: "Bring back the state until {date}?",
   copy_load_title: "Load the file of {date}?",
@@ -3828,6 +3830,8 @@ const en = {
   copy_tile_undo: "Undo for 14 days",
   copy_tile_now: "deleted right away",
   copy_days: "History: {from} days so far, {to} after",
+  copy_intro: "For the way back after a change, or for another Home Assistant. Before anything applies, you see what would be deleted.",
+  copy_differs: "Differs from now:",
 };
 
 // English and German are in the bundle. The other languages are chunks of

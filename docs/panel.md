@@ -66,11 +66,11 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
   - **long-term statistics by age**: Home Assistant keeps them forever; the Energy dashboard gets its own limit,
   - **rules by kind of sensor** ([the rules and their sources](sensor-rules.md)),
   - the **include assistant**: what recording only the entities you use would mean,
-  - **[Save and transfer](#save-and-transfer)**: bring earlier settings back, or take them to another Home Assistant.
+  - **[Save and transfer settings](#save-and-transfer-settings)**: bring earlier settings back, or take them to another Home Assistant.
 
 ![Keeping one entity for a year in its detail sheet, with the choice to keep its long-term statistics forever (example data)](images/keep-longer.png)
 
-### Save and transfer
+### Save and transfer settings
 
 **What belongs to it:** the retention of entities, rules per device, integration, event type and kind of sensor, exclusions, recorder settings, limits for long-term statistics, statistics kept forever or switched off, files that stay, the small backups, and the options of the integration.
 

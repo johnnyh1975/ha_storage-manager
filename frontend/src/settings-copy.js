@@ -49,6 +49,7 @@ export const SettingsCopy = (Base) =>
       return this._section("copy", { title: t("copy_title"), fold: true, open: running, state: running ? "running" : "" }, () => html`
         ${running
           ? html`<p class="copy-running" role="status"><span class="spinner"></span> ${t("copy_running")}</p>` : nothing}
+        <p class="muted copy-intro">${t("copy_intro")}</p>
         <div class="copy-buttons">
           <button class="btn" ?disabled=${busy} @click=${() => this._saveCopyFile()}><ha-icon icon="mdi:download"></ha-icon>${t("copy_save")}</button>
           <button class="btn" ?disabled=${busy} @click=${() => this.renderRoot.getElementById("copy-file").click()}><ha-icon icon="mdi:upload"></ha-icon>${t("copy_load")}</button>
@@ -62,7 +63,7 @@ export const SettingsCopy = (Base) =>
           : html`<ul class="exc-list copy-states">${states.map((s) => {
               const until = dateTime(s.until, this.lang);
               return html`<li><div class="exc-name"><div>${t("copy_until", { date: until })}</div>
-                  <div class="copy-chips">${s.changes.length ? this._copyChips(s.changes) : html`<span class="tag ok">${t("copy_same")}</span>`}</div></div>
+                  <div class="copy-chips">${s.changes.length ? html`<span class="muted small">${t("copy_differs")}</span>${this._copyChips(s.changes)}` : html`<span class="tag ok">${t("copy_same")}</span>`}</div></div>
                 ${s.changes.length
                   ? html`<button class="btn" ?disabled=${busy} aria-label=${t("action_for", { action: t("copy_back"), what: t("copy_until", { date: until }) })}
                       @click=${() => this._askCopy({ state_id: s.id }, until)}>${t("copy_back")}</button>` : nothing}</li>`;
