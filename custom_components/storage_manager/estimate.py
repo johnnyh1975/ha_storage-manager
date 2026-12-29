@@ -71,3 +71,11 @@ def freed_bytes(info: Mapping[str, Any], days: float) -> int:
     if not info.get("rows"):
         return 0
     return int(state_bytes(info) * (1 - kept_share(info, days)))
+
+
+def grown_bytes(info: Mapping[str, Any], days: float) -> int:
+    """Bytes that many days more add, once they have passed, at the average rate."""
+    rows = int(info.get("rows") or 0)
+    if not rows:
+        return 0
+    return int(state_bytes(info) / rows * rate(info) * days)

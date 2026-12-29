@@ -270,6 +270,7 @@ async def test_apply_preview(hass: HomeAssistant, hass_ws_client) -> None:
         "entities": 0,
         "entity_ids": [],
         "bytes": 0,
+        "grows": 0,
         "safety": None,
     }
     with pytest.raises(HomeAssistantError):
