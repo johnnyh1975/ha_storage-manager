@@ -177,7 +177,8 @@ export const BackupsSection = (Base) =>
         )}</p>
         ${summary.deletable_count
           ? this._overview?.options?.backup_rotation
-            ? html`<button class="btn" @click=${() => this._setTab("cleanup")}>${t("bk_space_cleanup")}</button>`
+            ? html`<button class="btn" ?disabled=${!!this._working || this._dbDamaged()} title=${this._dbDamaged() ? t("bk_thin_held") : nothing}
+                @click=${() => this._previewAndClean(["backups"])}>${t("bk_apply")}</button>`
             // the cleanup leaves the backups alone while the thinning is off: its dialog shows what would go
             : html`<button class="btn" @click=${() => this._editThin()}>${t("plan_thin_open")}</button>`
           : nothing}
@@ -228,13 +229,20 @@ export const BackupsSection = (Base) =>
       if (!b.goes_unkept || !(small || this._overview?.data?.backups?.rotation_enabled)) return this._keepBackup(b, false);
       const t = this.t;
       const names = (ids) => ids.map((a) => this._agentName(a)).join(", ");
+      this._yes = false;
       this._dialog = {
         title: t("bk_unkeep_title"),
-        body: html`<p><b>${b.name}</b><br /><span class="muted small">${dateTime(b.date, this.lang)} · ${bytes(b.local_size, this.lang)}</span></p>
-          <p>${t(small ? "bk_unkeep_small" : "bk_unkeep_plan")}</p>
-          ${small ? nothing : html`<p>${b.remote_agents.length ? t("bk_unkeep_elsewhere", { places: names(b.remote_agents) }) : t("bk_unkeep_only")}</p>`}`,
+        body: () => html`<p class="muted copy-intro">${t(small ? "bk_unkeep_small" : "bk_unkeep_plan")} ${t("bk_unkeep_else")}</p>
+          ${this._tiles({ gone: b.local_size, goneLabel: small ? undefined : "del_here",
+            more: !small && b.remote_agents.length ? this._tile("undo", "mdi:cloud-check-outline", names(b.remote_agents), t("del_stays")) : nothing })}
+          ${this._gonePart(t("copy_later_title"), html`
+            ${this._line("mdi:backup-restore", b.name, bytes(b.local_size, this.lang))}
+            <li class="muted small">${dateTime(b.date, this.lang)}</li>
+            ${!small && !b.remote_agents.length ? this._warnLine(t("bk_unkeep_only")) : nothing}`)}`,
         confirm: t("hog_unkeep"),
         danger: true,
+        disabled: true,
+        wait: t("copy_yes_wait"),
         action: () => this._keepBackup(b, false),
       };
     }
