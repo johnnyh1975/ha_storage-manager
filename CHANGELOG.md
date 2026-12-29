@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0b1 – 2026-12-29 (public beta)
 
 ### Added
 - **InfluxDB as the lasting store for long-term statistics.** Under *Database → Long-term data in InfluxDB*, Storage Manager sets up the connection and copies Home Assistant's long-term statistics there: first everything there is, then each new hour. Every night it compares everything and makes up for corrections, imports and times without a connection. Nothing is deleted in Home Assistant, and hours deleted there later stay in InfluxDB. History and the Energy dashboard keep reading from Home Assistant's own database.
