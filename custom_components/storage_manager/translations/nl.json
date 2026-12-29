@@ -271,7 +271,7 @@
     },
     "rule_notice": {
       "title": "Een regel gaat geschiedenis inkorten die hij eerder niet bereikte",
-      "description": "Regels voor een apparaat of een integratie bereiken nu entiteiten waarvan ze de oudere geschiedenis nog niet hebben ingekort (entiteiten: {count}): {entities}\n\nDit gebeurt wanneer een entiteit naar een apparaat met een regel verhuist, of wanneer een dashboard of helper haar niet meer langer leest. Zodat niets ongemerkt verdwijnt, wachten deze regels minstens een dag voordat ze inkorten. Wil je de geschiedenis van een entiteit houden, open dan Storage Manager → Regels, zoek haar op onder *Waarom geldt deze termijn?*, kies eronder *Standaard (…), ook tegen regels in* en tik op *Toepassen*. Anders hoef je niets te doen: de melding verdwijnt zodra de regels hebben gedraaid."
+      "description": "Regels voor een apparaat of een integratie bereiken nu entiteiten waarvan ze de oudere geschiedenis nog niet hebben ingekort (entiteiten: {count}): {entities}\n\nDit gebeurt wanneer een entiteit naar een apparaat met een regel verhuist, of wanneer een dashboard of helper haar niet meer langer leest. Zodat niets ongemerkt verdwijnt, wachten deze regels minstens een dag voordat ze inkorten. Wil je de geschiedenis van een entiteit houden, open dan Storage Manager → Regels, zoek haar op onder *Eén entiteit instellen*, kies eronder *Standaard (…), ook tegen regels in* en tik op *Toepassen*. Anders hoef je niets te doen: de melding verdwijnt zodra de regels hebben gedraaid."
     },
     "statistics_wait": {
       "title": "Oude langetermijnstatistieken wachten op je akkoord",
