@@ -104,6 +104,7 @@ class Advice:
             est_bytes=int(info.get("est_bytes", 0)),
             stat_rows=int(info.get("stat_rows", 0)),
             est_attr_bytes=int(info.get("est_attr_bytes", 0)),
+            oldest=info.get("oldest"),
             attr_only=int(info.get("attr_only", 0)),
             platform=entry.platform if entry else None,
             unit=attrs.get("unit_of_measurement"),

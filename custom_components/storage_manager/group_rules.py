@@ -28,7 +28,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from . import undo
+from . import estimate, undo
 from .const import (
     CONF_TARGETED_BACKUP,
     LONG_TIERS,
@@ -437,10 +437,10 @@ class GroupRules:
         for entity_id in self.members(key):
             info = entities.get(entity_id) or {}
             rows = int(info.get("rows") or 0)
-            size = int(info.get("est_state_bytes", info.get("est_bytes", 0)) or 0)
+            size = estimate.state_bytes(info)
             if not rows or not size:
                 continue
-            per_day_bytes = size / rows * int(info.get("rows_24h") or 0)
+            per_day_bytes = size / rows * estimate.rate(info)
             now += size
             total_before += per_day_bytes * window(before, rules_before, entity_id)
             total_after += per_day_bytes * window(after, rules_after, entity_id)
