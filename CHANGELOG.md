@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0b2 – 2026-12-29 (public beta)
 
 ### Added
 - **Make an InfluxDB that is connected leaner**, whether you set it up here, in the dialog of Home Assistant or in YAML. Storage Manager writes a file of its own beside your lines; your `configuration.yaml` stays as it is.
