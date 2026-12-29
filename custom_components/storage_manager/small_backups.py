@@ -335,14 +335,17 @@ class SmallBackups:
         So switching them on where it sees them, or moving them there, needs
         ``accept_counted``; what already runs there only warns.
         """
+        if not accept_counted and await self.async_needs_yes(changes):
+            raise HomeAssistantError("small_counted")
+        return self.configure(changes)
+
+    async def async_needs_yes(self, changes: dict[str, Any]) -> bool:
+        """Whether these changes start small backups where another app counts them."""
         manager = backup_mod.backup_manager(self._c.hass)
         on = changes.get("on", self.on)
         agents = changes.get("agents") or self._agents(manager)
         starts = on and _app_sees(agents) and not (self.on and _app_sees(self._agents(manager)))
-        asked = starts and not accept_counted
-        if asked and (await self.async_status(fresh=True))["counted_by"]:
-            raise HomeAssistantError("small_counted")
-        return self.configure(changes)
+        return bool(starts and (await self.async_status(fresh=True))["counted_by"])
 
     def _agents(self, manager: Any) -> list[str]:
         """Where they go: the chosen places that exist, else this device."""

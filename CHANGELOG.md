@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Bring earlier settings back, or take them to another Home Assistant.** Under *Rules*, *Save and transfer* keeps the last 10 states of your rules, exclusions, recorder settings, limits and options. *Bring back* shows first what changes, which history goes right away (with the safety steps and Undo) and what later runs then delete for good. *Save as a file* writes everything into a file, *Load a file* brings it to another Home Assistant with the same preview; what does not exist there is left out and named. The file holds names of entities, devices and folders, but no passwords. See [Save and transfer](docs/panel.md#save-and-transfer). Over the WebSocket: `settings_states`, `settings_export`, `settings_preview`, `settings_load`; the activity has `settings_loaded`.
+
 ## 2.1.0 – 2026-12-28
 How long does your history stay, and how far back do your backups take you? Single entities can be kept longer than the rest, the Backups page has one plan with small backups in between, statistics come back from a damaged database, and programs outside Home Assistant count as use. Runs from Home Assistant 2025.12. Coming from 2.0, read [From 2.0 to 2.1](docs/upgrading.md#from-20-to-21) first.
 

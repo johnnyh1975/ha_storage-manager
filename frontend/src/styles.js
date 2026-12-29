@@ -405,6 +405,7 @@ export const styles = css`
     .linklike { position: relative; }
     .linklike::after { content: ""; position: absolute; inset: -14px -6px; }
     input[type="checkbox"] { width: 22px; height: 22px; }
+    .copy-more > summary { padding: 12px 0; }
     .check-line { min-height: 44px; align-items: center; }
     /* clickable tags (suggestions, what-if chips): a finger-sized area around the small label */
     .tagbtn { position: relative; }
@@ -778,6 +779,14 @@ export const styles = css`
   }
   .bar > div { height: 100%; }
   .rule-fc { margin: 8px 0 12px; }
+  .copy-intro { margin-top: 0; }
+  .copy-running { display: flex; align-items: center; gap: 8px; }
+  .copy-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  ul.copy-list { margin: 8px 0; padding-left: 20px; }
+  ul.copy-list li { margin: 4px 0; overflow-wrap: anywhere; }
+  ul.copy-list li:has(> .copy-more) { list-style: none; margin-left: -16px; }
+  .copy-more > summary { cursor: pointer; padding: 3px 0; }
+  .copy-names { padding: 4px 0; }
   .why-change { gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .why-change select, label.group-rule select, #sec-exceptions select { max-width: 100%; }
   .rule-fc-bars { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; margin: 6px 0 4px; }

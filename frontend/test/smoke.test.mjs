@@ -5878,3 +5878,166 @@ describe("found in the review before 2.1.0", () => {
     }
   });
 });
+
+describe("2.2: save and transfer the settings", () => {
+  const STATES = [
+    { id: "0123456789abcdef", at: 1798538400, until: 1798542000, changes: [{ key: "retention", n: 2 }, { key: "options", n: 1 }] },
+    { id: "fedcba9876543210", at: 1798534800, until: 1798538400, changes: [] },
+  ];
+  // everything a preview can hold at once
+  const FULL = {
+    changes: [
+      { key: "retention", n: 2, names: ["sensor.wohnzimmer_steckdose_leistung", "sensor.gone"] },
+      { key: "options", n: 1, names: ["keep_daily"] },
+      { key: "recorder", n: 1, names: ["purge_keep_days"] },
+      { key: "group_rules", n: 60, names: ["Plug", "storage_manager"] },
+      { key: "small_backups", n: 1, names: ["on"] },
+    ],
+    left_out: [{ reason: "entities", n: 1, names: ["sensor.elsewhere"] }, { reason: "not_understood", n: 1, names: ["kinds"] }],
+    entities: 2, entity_ids: ["sensor.a", "sensor.b"], bytes: 2500000,
+    events: [{ event_type: "noisy", days: 3, rows: 1200, bytes: 480000 }],
+    standard: { from: 10, to: 5, purge_on: true, bytes: 9000000 },
+    backups: { count: 7, bytes: 5e9, only_here: 1, names: ["a", "b", "c", "d", "e", "f", "g"] },
+    small: { keep: 3 }, nightly_on: true, statistics_wait: true,
+  };
+  const axe = async (page, selector) => {
+    await page.addScriptTag({ content: AXE });
+    return page.evaluate(async (what) => {
+      const box = document.querySelector("storage-manager-panel").shadowRoot.querySelector(what);
+      const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+      return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 120)).join(" | ")}`);
+    }, selector);
+  };
+  const start = async (lang, viewport, setup = {}) => {
+    const opened = await open(lang, viewport);
+    await opened.page.evaluate(({ states, setup: vars }) => {
+      window.__copyStates = states;
+      Object.assign(window, vars);
+      if (window.__copyPreview?.events?.length) window.__copyPreview.safety = window.__fixtures.apply_preview.safety;
+    }, { states: STATES, setup });
+    await tab(opened.page, opened.panel, "rules");
+    const card = opened.panel.locator("#sec-copy");
+    await card.locator(".fold-toggle").click();
+    await card.locator(".copy-states li").first().waitFor();
+    return { ...opened, card, dialog: opened.panel.locator(".dialog") };
+  };
+  const calls = (page, type) => page.evaluate((name) => window.__calls.filter((c) => c.type.endsWith(`/${name}`)), type);
+  const file = (content) => ({ name: "settings.json", mimeType: "application/json", buffer: Buffer.from(content) });
+  const FILE = file(JSON.stringify({ type: "storage_manager_settings", format: 1, settings: {} }));
+
+  for (const [lang, viewport] of [["de", "desktop"], ["en", "phone"], ["pl", "phone"]]) {
+    test(`an earlier state: what changes, what goes now, later and not at all (${lang}, ${viewport})`, async () => {
+      const { page, card, dialog, errors, close } = await start(lang, viewport, { __copyPreview: FULL, __copyResult: { undo: { id: "u1" } } });
+      try {
+        // the one that equals the present has nothing to bring back
+        assert.equal(await card.locator(".copy-states li").count(), 2);
+        assert.equal(await card.locator(".copy-states li button").count(), 1);
+        await noOverflow(page, "the card");
+        assert.deepEqual(await axe(page, "#sec-copy"), [], "axe on the card");
+        await card.locator(".copy-states li button").click();
+        await dialog.waitFor();
+        await noOverflow(page, "the dialog");
+        assert.deepEqual(await axe(page, ".dialog"), [], "axe on the dialog");
+        const text = await dialog.textContent();
+        assert.doesNotMatch(text, /copy_|undefined|\{\w+\}/);
+        if (lang === "en") {
+          assert.match(text, /Retention of single entities \(2\)/);
+          assert.match(text, /Plug, Storage Manager and 58 more/);
+          assert.match(text, /Entities \(2\)/);
+          assert.match(text, /noisy events: 3 days stay, 1,200 are older/);
+          assert.match(text, /For 14 days, Undo in the activity/);
+          assert.match(text, /Deleted later, for good.*from 10 to 5 days.*there is no Undo.*deletes: 7, 4\.66 GB.*1 of them is stored nowhere else.*the last 3 stay/s);
+          assert.match(text, /Left out.*do not exist here \(1\)/s);
+        }
+        await dialog.locator(".actions button.primary").click();
+        await until(() => calls(page, "settings_load").then((c) => c.length), 1, "one load");
+        const [load] = await calls(page, "settings_load");
+        assert.deepEqual([load.state_id, load.token], [STATES[0].id, "a".repeat(32)]);
+        await page.locator("storage-manager-panel .toast").waitFor();
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  test("save as a file, and load one", async () => {
+    const { page, panel, card, dialog, errors, close } = await start("en", "desktop", {
+      __copyPreview: { changes: [{ key: "kind_rules", n: 1, names: ["noise"] }] },
+    });
+    try {
+      const [download] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "Save as a file" }).click()]);
+      assert.equal(download.suggestedFilename(), "storage-manager-settings-2026-12-29.json");
+      const saved = JSON.parse(await readFile(await download.path(), "utf8"));
+      assert.equal(saved.type, "storage_manager_settings");
+
+      const input = card.locator("#copy-file");
+      for (const wrong of ["no json", "{\"type\":\"other\"}", "null"]) {
+        await input.setInputFiles(file(wrong));
+        await panel.locator(".toast", { hasText: "not a Storage Manager settings file" }).waitFor();
+        await page.evaluate(() => (document.querySelector("storage-manager-panel")._toast = undefined));
+      }
+      assert.equal(await dialog.count(), 0);
+      await input.setInputFiles(FILE);
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /Load the file of .*Rules by kind of sensor \(1\).*Nothing is deleted by this/s);
+      assert.equal(await dialog.locator("button.danger").count(), 0);
+      await dialog.locator("button", { hasText: "Load the settings" }).click();
+      await panel.locator(".toast", { hasText: "Settings loaded" }).waitFor();
+      const [load] = await calls(page, "settings_load");
+      assert.equal(load.content.type, "storage_manager_settings");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("nothing to change: what is left out is still said", async () => {
+    const { page, card, dialog, close } = await start("en", "desktop", { __copyPreview: { left_out: FULL.left_out } });
+    try {
+      await card.locator("#copy-file").setInputFiles(FILE);
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /nothing to change.*Left out/s);
+      assert.equal(await dialog.locator(".actions button").count(), 1);
+      assert.equal((await calls(page, "settings_load")).length, 0);
+    } finally {
+      await close();
+    }
+  });
+
+  test("something changed meanwhile, a stopped safety check, and what a load still needs", async () => {
+    const { page, panel, card, dialog, close } = await start("en", "desktop", {
+      __copyPreview: { changes: [{ key: "filters", n: 1, names: ["domains: sun"] }], backups: { count: null, bytes: 0, only_here: 0, names: [] } },
+      __copyResult: { changed: true },
+      __copyDelay: 400,
+    });
+    try {
+      const ask = async () => {
+        await card.locator(".copy-states li button").click();
+        await dialog.waitFor();
+        await dialog.locator("button.danger").click();
+      };
+      await ask();
+      await card.locator(".copy-running").waitFor();
+      await dialog.getByText("Something has changed in the meantime").waitFor();
+      assert.match(await dialog.textContent(), /Which ones is not known yet/);
+      assert.match(await dialog.locator(".copy-names").first().textContent(), /^sun$/);
+      await page.evaluate(() => (window.__copyResult = { blocked: { reason: "corrupt", detail: "" } }));
+      await dialog.locator("button.danger").click();
+      await dialog.getByText("Nothing deleted from the database").waitFor();
+      await dialog.locator("button").click();
+
+      await page.evaluate(() => (window.__copyResult = { events_blocked: [{ event_type: "noisy", reason: "disk_low" }], packages_missing: true, restart_required: true }));
+      await ask();
+      await dialog.getByText("Settings loaded").first().waitFor();
+      assert.match(await dialog.textContent(), /rules for events \(noisy\).*packages folder.*after a restart/s);
+      await dialog.locator("button").click();
+
+      await page.evaluate(() => (window.__copyError = "settings_state_gone"));
+      await card.locator(".copy-states li button").click();
+      await panel.locator(".toast", { hasText: "no longer exists" }).waitFor();
+    } finally {
+      await close();
+    }
+  });
+});

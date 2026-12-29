@@ -8,6 +8,7 @@ import { RulesSection } from "./rules-section.js";
 import { BackupsSection } from "./backups-section.js";
 import { BackupSetup } from "./backup-setup.js";
 import { BackupPlan } from "./backup-plan.js";
+import { SettingsCopy } from "./settings-copy.js";
 import { RescueSection } from "./rescue-section.js";
 import { SmallBackups } from "./small-backups.js";
 import { styles } from "./styles.js";
@@ -47,6 +48,7 @@ const READS = new Set([
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
   "switched_off", "undo_preview", "unused_statistics", "writers", "write_heatmap",
   "statistic_successors", "rescue_copies", "rescue_preview", "history", "gui_recorder_preview", "db_storage_preview",
+  "settings_states", "settings_export", "settings_preview",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
 // after a lost answer: up to ten minutes to get back (a slow start), half
@@ -100,7 +102,7 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement)))))))))) {
+class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -131,6 +133,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     _statsDraft: { state: true },
     _statsPlan: { state: true },
     _outlook: { state: true },
+    _copyStates: { state: true },
+    _optionNames: { state: true },
     _includePlan: { state: true },
     _facets: { state: true },
     _facetsOpen: { state: true },
@@ -276,6 +280,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
   }
 
   updated(changed) {
+    // something may have been set on this page: another earlier state then
+    if (changed.has("_overview") && this._tab === "rules" && this._copyStates) this._loadCopyStates();
     // the dialog's body may read the panel's state (a function body): it is
     // drawn again with every render of the panel, as when it was part of it
     if (this._dialog && !changed.has("_dialog")) this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
@@ -708,6 +714,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     if (tab === "rules") {
       this._loadStatsRetention();
       this._loadOutlook();
+      this._loadCopyStates();
     }
     if (tab === "activity") this._loadHistory();
     // the explorer asks for the roots on every visit, also when the overview is chosen again
