@@ -2600,7 +2600,7 @@ import{a as O}from"./chunk-O2XFH626.js";var Le=globalThis,Re=Le.ShadowRoot&&(Le.
   .influx-row .txt { flex: 1 1 260px; min-width: 0; }
   .influx-kpis .kpi { align-self: start; }
   .influx-flow { display: flex; align-items: center; gap: 12px; margin: 8px 0 16px; }
-  .influx-flow .end { flex: 0 1 auto; min-width: 88px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 13px; }
+  .influx-flow .end { flex: 0 0 88px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 13px; }
   .influx-flow .end ha-icon { --mdc-icon-size: 32px; color: var(--sm-accent-text); }
   .influx-flow .link { flex: 1; min-width: 0; text-align: center; }
   .influx-flow .pipe { height: 8px; border-radius: 4px; background: var(--sm-free); overflow: hidden; }
