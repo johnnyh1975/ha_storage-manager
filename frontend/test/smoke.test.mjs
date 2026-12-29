@@ -458,24 +458,26 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
         document.querySelector("storage-manager-panel")._setTab("activity");
         return h.details.undo.id;
       });
-      const row = panel.locator(".list-row", { hasText: "brought back" }).first();
+      const row = panel.locator(".history-row", { hasText: "brought back" }).first();
       await row.waitFor();
+      assert.equal(await row.locator("button", { hasText: "Undo" }).count(), 0, "it says that it is back");
+      await row.locator(".undone").click();
       assert.equal(await row.locator("button", { hasText: "Undo" }).count(), 1, `Undo again for ${id}`);
-      // on a phone the label column keeps its width: the line goes under the label
+      assert.match(await row.locator(".again").textContent(), /Brought back on /);
+      // on a phone the text keeps its width
       await page.setViewportSize({ width: 360, height: 740 });
       await page.waitForTimeout(100);
-      const width = await row.evaluate((el) => el.firstElementChild.getBoundingClientRect().width);
-      assert.ok(width > 120, `the label column is ${width}px wide at 360px`);
-      // its file gone (every undone entry after 14 days): the same line, the label keeps its width
+      const width = await row.locator(".txt").evaluate((el) => el.getBoundingClientRect().width);
+      assert.ok(width > 120, `the text is ${width}px wide at 360px`);
+      // its file gone (every undone entry after 14 days): it still says when it came back
       await page.evaluate((undoId) => {
         const p = document.querySelector("storage-manager-panel");
         p._history = { ...p._history, undo_available: (p._history?.undo_available || []).filter((x) => x !== undoId) };
       }, id);
       await page.waitForTimeout(100);
-      const expired = panel.locator(".list-row", { hasText: "brought back" }).first();
+      const expired = panel.locator(".history-row", { hasText: "brought back" }).first();
       assert.equal(await expired.locator("button", { hasText: "Undo" }).count(), 0);
-      const narrow = await expired.evaluate((el) => el.firstElementChild.getBoundingClientRect().width);
-      assert.ok(narrow > 120, `the label column is ${narrow}px wide at 360px without the file`);
+      assert.match(await expired.locator(".again").textContent(), /Brought back on /);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -560,7 +562,7 @@ describe("buttons and fields that repeat", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "cleanup");
-      const names = await panel.locator(".rec button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim()));
+      const names = await panel.locator(".cl-item button, .ov-row").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim()));
       assert.ok(names.length > 1);
       assert.equal(new Set(names).size, names.length, `every next step has its own button names: ${names}`);
       await tab(page, panel, "database");
@@ -1498,7 +1500,7 @@ for (const lang of ["en", "de"]) {
         try {
           // Cleanup: the step with deleted entities opens their list
           await tab(page, panel, "cleanup");
-          const list = panel.locator(".cl-group.back .rec .act button.btn", { hasText: lang === "de" ? "Liste" : "List" });
+          const list = panel.locator(`.cl-group.back button.open[aria-label^="${lang === "de" ? "Liste" : "List"}"]`);
           assert.ok(await list.count(), "a recommendation offers its list");
           await list.first().click();
           await panel.locator("#sec-entities table").waitFor();
@@ -1580,7 +1582,7 @@ for (const lang of ["en", "de"]) {
         const { page, panel, errors, close } = await open(lang, viewport);
         try {
           await panel.locator(".statusline .status.muted").click();
-          const undo = panel.locator(".history button.btn, .list-row button.btn").filter({
+          const undo = panel.locator(".history-row button.btn").filter({
             hasText: lang === "de" ? "Rückgängig" : "Undo",
           });
           await undo.first().click();
@@ -1597,7 +1599,7 @@ for (const lang of ["en", "de"]) {
         const { page, panel, errors, close } = await open(lang, viewport, "&partialundo=1");
         try {
           await panel.locator(".statusline .status.muted").click();
-          const undo = panel.locator(".history button.btn, .list-row button.btn").filter({
+          const undo = panel.locator(".history-row button.btn").filter({
             hasText: lang === "de" ? "Rückgängig" : "Undo",
           });
           await undo.first().click();
@@ -2120,8 +2122,15 @@ describe("2.0: five areas, the status line and the activity", () => {
         assert.equal(await panel.locator('nav.tabs [aria-current="page"]').count(), 0, "the activity is no tab");
         assert.match(await panel.locator("h1.page-title").textContent(), /Activity/);
         const overviewRows = await page.evaluate(() => window.__fixtures?.overview?.history?.length ?? null);
-        const rows = await panel.locator("main .list-row").count();
-        if (overviewRows !== null) assert.equal(rows, overviewRows, "every history entry");
+        const rows = await panel.locator("main .history-row").count();
+        const folded = await page.evaluate(() => {
+          const h = window.__fixtures.overview.history;
+          const undone = h.filter((e) => e.details?.undone).map((e) => e.details.undo.id);
+          return h.filter((e) => e.action === "undo" && undone.includes(e.details.undo_id)).length;
+        });
+        assert.ok(folded > 0);
+        // besides them, one line of an Undo that enabled its entity again
+        if (overviewRows !== null) assert.equal(rows, overviewRows - folded - 1, "every history entry; an Undo stands in the entry it undid");
         assert.ok(rows > 3, "more than the overview shows");
         await line.locator(".status", { hasText: "free" }).click();
         assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Overview");
@@ -2136,10 +2145,10 @@ describe("2.0: five areas, the status line and the activity", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       const free = panel.locator("#reclaim");
-      assert.equal(await panel.locator(".rec").count(), 0, "the steps are in Cleanup only");
+      assert.equal(await panel.locator(".cl-item").count(), 0, "the steps are in Cleanup only");
       await free.locator("button.linklike", { hasText: "More suggestions in Cleanup" }).click();
       assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
-      assert.ok((await panel.locator(".rec").count()) > 3, "Cleanup lists every step");
+      assert.ok((await panel.locator(".cl-item, .cl-decide .ov-row").count()) > 3, "Cleanup lists every step");
       await tab(page, panel, "overview");
       await panel.locator("#reclaim .free-parts button", { hasText: "Rules" }).click();
       assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Rules");
@@ -2389,21 +2398,26 @@ describe("2.0: Cleanup", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "cleanup");
-      assert.match(await panel.locator(".cl-group.back h2").textContent(), /From the database · can be brought back for up to 14 days/);
-      assert.match(await panel.locator(".cl-group.good h2").textContent(), /From the disk · for good/);
+      assert.match(await panel.locator(".cl-group.back h2").textContent(), /Can be brought back for 14 days/);
+      assert.match(await panel.locator(".cl-group.good h2").textContent(), /Free at once, for good/);
       const boxes = panel.locator(".cl-group input[type=checkbox]");
       assert.equal(await boxes.count(), 3);
       // everything that can go is ticked, except the statistics of deleted entities: moving may keep them
       const ticked = await boxes.evaluateAll((els) => els.map((e) => e.checked));
-      assert.deepEqual(ticked, [true, false, true]);
+      assert.deepEqual(ticked, [true, true, false], "what goes for good stands first");
       const stats = panel.locator(".cl-group li", { hasText: "Statistics of deleted entities" });
-      assert.equal(await stats.locator("button", { hasText: "List" }).count(), 1, "they lead to the statistics check");
+      assert.equal(await stats.locator("button", { hasText: "Move a statistic" }).count(), 1, "they lead to the statistics check");
       await stats.locator("label").click();
-      const total = panel.locator(".cl-summary .total dd");
+      const total = panel.locator(".cl-summary .cl-big .to b");
+      const group = panel.locator(".cl-group.good .cl-head .num");
       const all = await total.textContent();
+      assert.equal(await group.count(), 1, "the group says what its ticks free");
+      assert.match(await panel.locator(".cl-summary").textContent(), /free today.*free afterwards.*Plus .* in the database, once its file is made smaller/s);
       await panel.locator("label", { hasText: "Caches and old logs" }).click();
       assert.notEqual(await total.textContent(), all, "the sum follows");
-      assert.match(await panel.locator(".cl-summary .total dt").textContent(), /2 steps/);
+      assert.equal(await group.count(), 0);
+      // nothing from the disk: the sum is in the database, and it says when the disk gains
+      assert.match(await panel.locator(".cl-summary").textContent(), /free in the database\s*The disk/);
       await panel.locator(".cl-summary button.primary").click();
       await panel.locator("sm-dialog").first().waitFor();
       const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/preview")).pop());
@@ -2446,13 +2460,12 @@ describe("2.0: Cleanup", () => {
       assert.doesNotMatch(band, /brought back/);
       await tab(page, panel, "cleanup");
       const group = panel.locator(".cl-group.left");
-      assert.match(await group.locator("h2").textContent(), /Leftovers in the database · no history affected/);
+      assert.match(await group.locator("h2").textContent(), /Leftovers in the database/);
       assert.match(await group.textContent(), /812,345 attribute rows .*Without a known entity or statistic/s);
       assert.equal(await group.locator("input[type=checkbox]").isChecked(), true, "nothing is lost: ticked");
       const summary = panel.locator(".cl-summary");
-      assert.match(await summary.textContent(), /Leftovers in the database\s*1,006 MB/);
-      assert.match(await summary.locator(".total dt").textContent(), /3 steps/);
-      assert.match(await summary.textContent(), /only reaches the disk when the file is made smaller/);
+      assert.match(await group.textContent(), /1,006 MB[\s\S]*No history affected/);
+      assert.match(await summary.textContent(), /Plus 1.0\d GB in the database, once its file is made smaller/);
 
       // with history: that comes back, the leftovers are listed apart
       await summary.locator("button.primary").click();
@@ -2510,7 +2523,7 @@ describe("2.0: Cleanup", () => {
       });
       assert.doesNotMatch(await panel.locator("#reclaim").textContent(), /brought back/);
       await tab(page, panel, "cleanup");
-      assert.equal((await panel.locator(".cl-group.back h2").textContent()).trim(), "From the database");
+      assert.equal((await panel.locator(".cl-group.back h2").textContent()).trim(), "In the database, for good");
       assert.match(await panel.locator(".cl-safety").textContent(), /full backup/);
       assert.deepEqual(errors, []);
     } finally {
@@ -3683,11 +3696,69 @@ describe("2.0: the whole activity", () => {
       await page.waitForTimeout(300);
       const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/history")).pop());
       assert.ok(call, "the page asks for the whole history");
-      const rows = panel.locator(".card .list-row");
+      const rows = panel.locator(".history-row");
       const shown = await rows.count();
-      const latest = await page.evaluate(() => window.__fixtures.overview.history.length);
-      assert.equal(shown, latest + 1);
+      assert.ok(shown > 3, "more than the overview");
+      assert.match(await panel.locator("h2.act-day").last().textContent(), /January/, "a day of its own");
       assert.equal(await rows.last().locator("button", { hasText: "Undo" }).count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("the activity, day by day", () => {
+  test("entries name what was deleted; a stopped run and an Undo that left something out stay in sight", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await page.evaluate(() => {
+        const at = (minutes) => new Date(Date.now() - minutes * 1000).toISOString();
+        const o = window.__fixtures.overview;
+        o.history = [
+          { time: at(1), action: "undo", freed_bytes: 0, details: { undo_id: "b", recreated: ["sensor.x"] } },
+          { time: at(2), action: "undo", freed_bytes: 0, details: { undo_id: "a" } },
+          { time: at(3), action: "cleanup", freed_bytes: 2048, details: { targets: ["events"], undone: at(2), undo: { id: "a" } } },
+          { time: at(4), action: "cleanup", freed_bytes: 0, details: { targets: ["orphans"], failed: true } },
+          { time: at(5), action: "cleanup", freed_bytes: 5000, details: { targets: ["files", "events", "repack"], undone: at(1), undo: { id: "b" } } },
+          { time: "2024-03-02T12:00:00+00:00", action: "cleanup", freed_bytes: 1000, details: { targets: ["repack"], undo: { id: "gone" } } },
+        ];
+        o.undo_available = ["a", "b"];
+        const p = document.querySelector("storage-manager-panel");
+        p._overview = { ...o };
+        p._setTab("activity");
+        p._history = { history: o.history, undo_available: o.undo_available };
+      });
+      await panel.locator(".history-row").first().waitFor();
+      await page.waitForTimeout(200);
+      const lines = (await panel.locator(".history-row").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
+      assert.equal(lines.length, 5, lines.join("|"));
+      assert.match(lines[0], /^Undone, except statistics/, "it left something out");
+      assert.match(lines[1], /^Events deleted .*2 KB.*brought back$/);
+      assert.match(lines[2], /^Cleanup .*history of deleted entities · stopped by an error$/);
+      assert.match(lines[3], /^Deleted .*files and events · Database file made smaller/);
+      assert.match(lines[4], /^Database file made smaller .*backup expired$/);
+      assert.match(await panel.locator("h2.act-day").last().textContent(), /2 March 2024|March 2, 2024/);
+      await noOverflow(page, "activity");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("Cleanup: what leads where", () => {
+  test("the arrows open the page or the list of a step; nothing ticked says so", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&manybackups=1&rotation=1");
+    try {
+      await tab(page, panel, "cleanup");
+      while (await panel.locator(".cl-item input:checked").count()) await panel.locator(".cl-item input:checked").first().click();
+      assert.match(await panel.locator(".cl-summary").textContent(), /Nothing is ticked yet/);
+      assert.equal(await panel.locator(".cl-summary button.primary").isDisabled(), true);
+      await panel.locator('button.open[aria-label="List: Caches and old logs"]').click();
+      await panel.locator("#sec-files-body").waitFor();
+      await panel.locator('button.open[aria-label="List: Older local backups"]').click();
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Backups");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -3832,10 +3903,9 @@ describe("2.0: how long what stays", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "cleanup");
-      const disk = panel.locator(".cl-disk");
-      assert.match(await disk.getAttribute("aria-label"), /Free space before .+, after .+/);
+      const disk = panel.locator(".cl-summary");
       assert.equal(await disk.locator(".cl-diskbar .gain").count(), 1);
-      assert.match(await disk.textContent(), /freed: /);
+      assert.match(await disk.locator(".cl-diskbar").getAttribute("aria-label"), /Free space before .+, after .+/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -4013,7 +4083,6 @@ describe("2.0: the cleanup summary's disk bar", () => {
       const used = panel.locator(".cl-diskbar .used");
       await used.waitFor();
       assert.notEqual(await used.evaluate((e) => getComputedStyle(e).backgroundColor), "rgba(0, 0, 0, 0)");
-      assert.notEqual(await panel.locator(".cl-disk-legend .key.used").evaluate((e) => getComputedStyle(e).backgroundColor), "rgba(0, 0, 0, 0)");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -4535,7 +4604,7 @@ describe("2.0: a cut Undo in the activity", () => {
         });
         document.querySelector("storage-manager-panel")._setTab("activity");
       });
-      const row = panel.locator(".list-row.history-row").first();
+      const row = panel.locator(".history-row").first();
       await row.waitFor();
       assert.match(await row.textContent(), /Einstellungen wiederhergestellt: 2/);
       assert.deepEqual(errors, []);
@@ -4558,8 +4627,8 @@ describe("2.0: activity rows on a phone", () => {
           });
           document.querySelector("storage-manager-panel")._setTab("activity");
         });
-        await panel.locator(".list-row.history-row").first().waitFor();
-        const spill = await panel.locator(".list-row.history-row").evaluateAll((rows) =>
+        await panel.locator(".history-row").first().waitFor();
+        const spill = await panel.locator(".history-row").evaluateAll((rows) =>
           rows.map((row) => {
             const label = row.firstElementChild;
             return label.scrollWidth - label.clientWidth;

@@ -17,9 +17,9 @@ const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
-export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx"];
+export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx", "files"];
 // sections and the area they live in since 2.0 (the rest is in Database)
-export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", inbox: "rules", settings: "rules" };
+export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", files: "cleanup", inbox: "rules", settings: "rules" };
 const INBOX_SHOWN = 3;
 const FOLD_KEY = "storage_manager.folds";
 
@@ -168,7 +168,7 @@ export const DatabaseSection = (Base) =>
      * ``fold`` is set. ``state`` names what the fold state belongs to: when
      * it changes (a new problem), the default applies again.
      */
-    _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "", icon = "", sub = "", warn = false }, body) {
+    _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "", icon = "", sub = "", value = "", warn = false }, body) {
       const foldKey = state ? `${key}:${state}` : key;
       const isOpen = !fold || this._foldOpen(foldKey, open);
       const titleId = `sec-${key}-title`;
@@ -179,7 +179,7 @@ export const DatabaseSection = (Base) =>
             aria-controls=${isOpen ? `sec-${key}-body` : nothing} @click=${() => this._setFold(foldKey, !isOpen)}>
             <ha-icon icon=${icon}></ha-icon><span class="txt"><span class="name" id=${titleId}>${title}</span>
               <span class="small ${warn ? "warn-text" : "muted"}">${warn ? html`<ha-icon icon="mdi:alert"></ha-icon>` : nothing}${sub}</span></span>
-            <span class="chev" aria-hidden="true">${isOpen ? "▾" : "›"}</span></button></h3>
+            ${value ? html`<b class="num">${value}</b>` : nothing}<span class="chev" aria-hidden="true">${isOpen ? "▾" : "›"}</span></button></h3>
           ${isOpen ? html`<div id=${`sec-${key}-body`}>${body()}</div>` : nothing}
         </section>`;
       const head = fold
@@ -430,7 +430,9 @@ export const DatabaseSection = (Base) =>
         "dead",
         {
           title: d.items.length ? t("dead_title_n", { n: d.items.length }) : t("dead_title"),
-          meta: d.bytes ? html`<span class="muted small">${bytes(d.bytes, this.lang)}</span>` : nothing,
+          icon: "mdi:ghost-outline",
+          sub: t("dead_sub"),
+          value: d.bytes ? bytes(d.bytes, this.lang) : "",
           fold: true,
         },
         () => html`
@@ -578,7 +580,9 @@ export const DatabaseSection = (Base) =>
         "switched_off",
         {
           title: t("switched_off_title_n", { n: so.items.length }),
-          meta: so.bytes ? html`<span class="muted small">${bytes(so.bytes, this.lang)}</span>` : nothing,
+          icon: "mdi:power-plug-off-outline",
+          sub: t("switched_off_sub"),
+          value: so.bytes ? bytes(so.bytes, this.lang) : "",
           fold: true,
         },
         () => html`
@@ -611,7 +615,9 @@ export const DatabaseSection = (Base) =>
         "unused",
         {
           title: u.items.length ? t("unused_title_n", { n: u.items.length }) : t("unused_title"),
-          meta: u.bytes ? html`<span class="muted small">${bytes(u.bytes, this.lang)}</span>` : nothing,
+          icon: "mdi:chart-line-variant",
+          sub: t("unused_sub"),
+          value: u.bytes ? bytes(u.bytes, this.lang) : "",
           fold: true,
         },
         () => html`
@@ -677,7 +683,9 @@ export const DatabaseSection = (Base) =>
         "events",
         {
           title: t("events_title_n", { n: events.length }),
-          meta: total ? html`<span class="muted small">${bytes(total, this.lang)}</span>` : nothing,
+          icon: "mdi:lightning-bolt-outline",
+          sub: t("events_sub"),
+          value: total ? bytes(total, this.lang) : "",
           fold: true,
         },
         () => html`

@@ -4,7 +4,8 @@ import { DatabaseSection, FIRST, LONG_DAYS, TIER_DAYS } from "./database-section
 import { HealthSection } from "./health-section.js";
 import { DbHealth } from "./db-health.js";
 import { OverviewSection } from "./overview-section.js";
-import { CleanupSection, REC_JUMPS } from "./cleanup-section.js";
+import { ActivitySection } from "./activity-section.js";
+import { CleanupSection } from "./cleanup-section.js";
 import { RulesSection } from "./rules-section.js";
 import { BackupsSection } from "./backups-section.js";
 import { BackupSetup } from "./backup-setup.js";
@@ -64,25 +65,6 @@ const FINISH_POLLS = 600;
 const SUBSCRIBE_DELAYS = [1000, 2000, 3000, 5000, 10000, 20000, 30000];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const REC_ICONS = {
-  backups: "mdi:backup-restore",
-  backups_rotation_off: "mdi:backup-restore",
-  backups_offsite: "mdi:cloud-alert",
-  files: "mdi:file-cabinet",
-  orphans: "mdi:ghost-outline",
-  statistics: "mdi:chart-box-outline",
-  repack: "mdi:database-refresh",
-  unused_attributes: "mdi:tag-off-outline",
-  top_entities: "mdi:database-alert",
-  unused_statistics: "mdi:chart-line-variant",
-  dead_entities: "mdi:power-plug-off-outline",
-  system_log_events: "mdi:text-box-remove-outline",
-  system_log_rows: "mdi:text-box-remove-outline",
-  debug_logging: "mdi:bug-outline",
-  retention: "mdi:calendar-clock",
-  switched_off: "mdi:toggle-switch-off-outline",
-};
-
 
 const svgIcon = (path) => html`<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
   <path fill="currentColor" d=${path}></path></svg>`;
@@ -105,7 +87,7 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement)))))))))))))) {
+class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(ActivitySection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -168,6 +150,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     _openGroups: { state: true },
     _tmLevel: { state: true },
     _cleanOff: { state: true },
+    _undoneOpen: { state: true },
     _cleanOn: { state: true },
     _whyQuery: { state: true },
     _run: { state: true },
@@ -550,26 +533,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     }
   }
 
-  /** Undone: when, under the label (the cell keeps at most the button; on a phone it would crush the label). */
-  _undoneLine(h) {
-    const u = h.details?.undo;
-    if (!h.details?.undone || !u || typeof u !== "object") return nothing;
-    return html`<div class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</div>`;
-  }
 
-  _undoCell(h) {
-    const u = h.details?.undo;
-    if (!u || typeof u !== "object") return nothing;
-    // the date in the text itself: a title shows nothing on a phone or to a screen reader
-    const available = (this._history?.undo_available || this._overview?.undo_available || []).includes(u.id);
-    // undone: the "brought back" line goes under the label (_undoneLine); with
-    // its file still there, doing it again brings back what went again
-    if (h.details.undone && !available) return nothing;
-    if (!available) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
-    return html`<button class="btn" ?disabled=${!!this._working}
-      aria-label=${this.t("action_for", { action: this.t("undo_button"), what: `${this._historyLabel(h)}, ${dateTime(h.time, this.lang)}` })}
-      @click=${() => this._previewUndo(u.id)}>${this.t("undo_button")}</button>`;
-  }
 
   /** Why an Undo does not go; "undo_later:1767…" names the time of the newer change. */
   _undoError(err) {
@@ -1541,33 +1505,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
 
   // -------------------------------------------------------------- overview
 
-  _historyRow(h) {
-    const t = this.t;
-    return html`<div class="list-row history-row">
-      <div>${this._historyLabel(h)}${this._postDisableTag(h)}<div class="muted small">${dateTime(h.time, this.lang)}${h.details?.interrupted_action
-        ? ` · ${t(`action_${h.details.interrupted_action}`)}`
-        : ""}${h.details?.settings_back ? ` · ${t("history_settings_back", { n: number(h.details.settings_back, this.lang) })}` : ""}${(h.details?.targets || []).length
-        ? ` · ${h.details.targets.map((x) => t(`target_${x}`)).join(", ")}`
-        : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div>${(h.details?.deleted?.backups || []).length
-        ? html`<details class="small muted"><summary>${t("backup_names")}</summary>${h.details.deleted.backups.map((name) => html`<div>${name}</div>`)}</details>`
-        : nothing}${this._undoneLine(h)}</div>
-      <div>${this._undoCell(h)}</div>
-      <div class="num">${h.freed_bytes > 0 ? html`<b>${bytes(h.freed_bytes, this.lang)}</b>` : nothing}</div>
-    </div>`;
-  }
 
-  /** Everything Storage Manager did, with Undo where it still can. */
-  _renderActivity() {
-    const t = this.t;
-    const { data } = this._overview;
-    const history = this._history?.history || this._overview.history;
-    return html`<div class="card">
-      <button class="linklike small" @click=${() => this._setTab("overview")}>‹ ${t("tab_overview")}</button>
-      <h1 class="page-title">${t("activity_title")}</h1>
-      <p class="muted">${t("history_total", { bytes: bytes(data.freed_total, this.lang) })}</p>
-      ${history.length === 0 ? html`<p class="muted">${t("history_empty")}</p>` : history.map((h) => this._historyRow(h))}
-    </div>`;
-  }
 
   /** What can be freed, the database cleanups and the files: everything that deletes once. */
   /** From the free space to what can be freed. */
@@ -1578,49 +1516,8 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     el.focus({ preventScroll: true });
   }
 
-  /** The history line: what happened, with the entity where it says which. */
-  _historyLabel(h) {
-    const t = this.t;
-    if (h.action === "small_backups" || h.action === "backup_series")
-      return t(`action_${h.action}`, { n: h.details?.count ?? 0, series: h.details?.series || "" });
-    if (h.action === "lean_template" && typeof h.details?.set_up === "boolean") {
-      const id = h.details.entity_id;
-      const name = this.hass.states[id]?.attributes?.friendly_name || id;
-      return t(h.details.set_up ? "action_lean_template_on" : "action_lean_template_off", { name });
-    }
-    if (h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups")) {
-      const { backups_count: n, backups_skipped: skipped } = h.details.deleted || {};
-      if (skipped) return t("action_backups_skipped", { place: skipped.map((a) => this._agentName(a)).join(", ") });
-      return n ? t("action_backups_thinned_n", { n: number(n, this.lang) }) : t("action_backups_thinned");
-    }
-    // an Undo that stopped half way: rows already back stay, trying again is safe
-    if (h.action === "undo" && h.details?.failed) return t("action_undo_failed");
-    if (h.action === "undo" && h.details?.recreated?.length) return t("action_undo_partly");
-    if (h.action === "rename_followed") {
-      return t("action_rename_followed", { old: h.details?.from ?? "", new: h.details?.to ?? "" });
-    }
-    if (h.action === "rename_leftover") {
-      const vars = { new: h.details?.to ?? "" };
-      const said = (h.details?.still || []).map((key) => t(`action_rename_still_${key}`, vars));
-      return [...(h.details?.dropped ? [t("action_rename_dropped", vars)] : []), ...said].join(" · ")
-        || t("action_rename_leftover", vars);
-    }
-    return t(`action_${h.action}`);
-  }
 
-  /** Entities a history entry disabled: the post-disable watch that names them. */
-  _watchFor(h) {
-    const ids = h.details?.entities || h.details?.deleted?.dead;
-    if (!Array.isArray(ids) || !ids.length) return undefined;
-    return (this._overview?.data?.post_disable || []).find((w) => w.disabled.some((d) => ids.includes(d.entity_id)));
-  }
 
-  _postDisableTag(h) {
-    if (h.action !== "disable_dead" && h.action !== "cleanup") return nothing;
-    const w = this._watchFor(h);
-    if (!w) return nothing;
-    return html` <span class="tag warn">${this.t("post_disable_tag", { n: w.failed.length })}</span>`;
-  }
 
   /** Neighbours that failed after disabling dead entities: the hint, with its two answers. */
   _renderPostDisable() {
@@ -1751,31 +1648,6 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     return this._overview.options.backup_rotation && !this._dbDamaged() ? ["backups", "files"] : ["files"];
   }
 
-  _renderRec(r) {
-    const t = this.t;
-    const { title, desc } = this._recText(r);
-    const busy = !!this._working;
-    const jump = REC_JUMPS[r.id];
-    const go = jump ? () => this._goTo(jump.key, jump.opts) : null;
-    return html`<div class="rec">
-      <div class="ico"><ha-icon icon=${REC_ICONS[r.id] || "mdi:broom"}></ha-icon></div>
-      <div>
-        <div class="t">${title}</div>
-        <div class="muted small">${desc}</div>
-      </div>
-      <div class="act row">
-        ${r.bytes ? html`<span class="amount">${bytes(r.bytes, this.lang)}</span>` : nothing}
-        ${r.action === "clean" && go
-          ? html`<button class="btn" aria-label=${t("action_for", { action: t("rec_show_list"), what: title })} @click=${go}>${t("rec_show_list")}</button>`
-          : nothing}
-        ${r.action === "clean"
-          ? html`<button class="btn" aria-label=${t("action_for", { action: t("preview"), what: title })} ?disabled=${busy || !!this._cleanLock(r)}
-              @click=${() => this._previewAndClean(r.targets)}>${t("preview")}</button>`
-          : html`<button class="btn" aria-label=${t("action_for", { action: t("open"), what: title })}
-              @click=${() => (r.url ? this._navigate(r.url) : go ? go() : this._setTab(r.view))}>${t("open")}</button>`}
-      </div>
-    </div>`;
-  }
 
   /** The overview's folder explorer at /media or /share. */
   async _showFolder(name) {
@@ -1838,7 +1710,9 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     return html`
       ${this._section("files", {
         title: t("files_hogs_n", { n: scan.hogs.length }),
-        meta: hogBytes ? html`<span class="muted small">${bytes(hogBytes, this.lang)}</span>` : nothing,
+        icon: "mdi:file-outline",
+        sub: scan.hogs.length ? scan.hogs.map((h) => t(`hog_${h.key}`)).join(", ") : t("files_none"),
+        value: hogBytes ? bytes(hogBytes, this.lang) : "",
         fold: true,
       }, () => html`${scan.hogs.length === 0
           ? html`<p class="muted">${t("files_none")}</p>`
@@ -1868,7 +1742,9 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
 
       ${this._section("maintenance", {
         title: t("maintenance"),
-        meta: data.reclaimable.repack ? html`<span class="muted small">${bytes(data.reclaimable.repack, this.lang)}</span>` : nothing,
+        icon: "mdi:wrench-outline",
+        sub: [t("repack_title"), ...(data.is_hassio ? [t("docker_title")] : [])].join(", "),
+        value: data.reclaimable.repack ? bytes(data.reclaimable.repack, this.lang) : "",
         fold: true,
       }, () => html`
         <div class="list-row">
@@ -1885,8 +1761,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
           : nothing}`)}
 
       ${scan.large_files.length
-        ? this._section("large", { title: t("files_large"), fold: true }, () => html`
-            <p class="muted small" style="margin-top:0">${t("files_large_hint")}</p>
+        ? this._section("large", { title: t("files_large"), icon: "mdi:file-search-outline", sub: t("files_large_hint"), fold: true }, () => html`
             ${scan.large_files.map((f) => html`<div class="list-row"><div style="overflow-wrap:anywhere"><code>${f.path}</code></div><div></div><div class="num">${bytes(f.size_bytes, this.lang)}</div></div>`)}`)
         : nothing}
     `;

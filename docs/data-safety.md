@@ -6,7 +6,7 @@ Storage Manager deletes data. This page says what protects you before a deletion
 
 | Before deleting | Undo |
 |---|---|
-| ![The preview names what goes (the first ten, then how many more) and the checks before anything is deleted; from 25 entities the number is typed to confirm (example data)](images/safety.png) | ![Undo brings the deleted rows back (example data)](images/undo.png) |
+| ![The preview says how much goes for good and how much Undo brings back; what goes for good needs a tick, and from 25 entities the number is typed (example data)](images/safety.png) | ![Undo brings the deleted rows back (example data)](images/undo.png) |
 
 ### Preview first
 

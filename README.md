@@ -7,7 +7,7 @@
 
 **See what fills the disk of your Home Assistant, and free space without guesswork.** Made for people who are not database experts.
 
-![Storage Manager overview: free space, a forecast of when the disk is full, what can be freed and the next steps (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/overview.png)
+![Storage Manager overview: what can be freed, the disk, a forecast of when it is full, and the latest actions (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/overview.png)
 
 [Install](#installation) · [First steps](#first-steps) · [Documentation](#documentation) · [Compared with other tools](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/comparison.md) · [Forum](https://community.home-assistant.io/t/ha-storage-manager-keep-your-storage-under-control/1036177)
 
@@ -25,7 +25,7 @@
 
 Choose what goes. You see what comes back and what is gone for good before you confirm.
 
-![Cleanup: steps grouped by whether they come back, with a summary beside them (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/readme-cleanup.png)
+![Cleanup: steps grouped by whether they come back, with the free space before and after (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/readme-cleanup.png)
 
 ### Database
 

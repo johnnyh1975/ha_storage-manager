@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost, pagePath } from "../src/util.js";
 import { loadLanguage, translator } from "../src/i18n.js";
 import { fr } from "../src/lang/fr.js";
-import { bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock, hourClock, uses12h } from "../src/format.js";
+import { dayTitle, list, bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock, hourClock, uses12h } from "../src/format.js";
+import { foldUndone } from "../src/activity-section.js";
 
 test("squarify fills the rectangle in proportion and without overlap", () => {
   const items = [60, 25, 10, 5].map((v, i) => ({ v, i }));
@@ -258,4 +259,33 @@ test("the way to Home Assistant's tools is the one of the version that runs", as
   assert.match(at("2025.12.4", "de"), /unter Entwicklerwerkzeuge → Statistik/);
   await loadLanguage({ language: "pt" });
   assert.match(at("2026.10.4", "pt"), /Configuração → Ferramentas → Estatísticas/);
+});
+
+test("a day is named by its distance, in Home Assistant's time zone", () => {
+  setTimeSettings({ time_zone: "server" }, { time_zone: "Europe/Berlin" });
+  try {
+    const now = Date.parse("2026-12-28T23:30:00Z"); // 29 December in Berlin
+    assert.equal(dayTitle("2026-12-28T23:05:00Z", "de", now), "Heute");
+    assert.equal(dayTitle("2026-12-28T22:55:00Z", "de", now), "Gestern");
+    assert.equal(dayTitle("2026-12-23T12:00:00Z", "de", now), "23. Dezember");
+    assert.match(dayTitle("2025-12-23T12:00:00Z", "de", now), /2025/);
+    assert.equal(list(["a", "b", "c"], "de"), "a, b und c");
+  } finally {
+    setTimeSettings(undefined, undefined);
+  }
+});
+
+test("an Undo that worked stands in the entry it undid; nothing else is hidden", () => {
+  const cleanup = { action: "cleanup", time: "2026-12-01T10:00:00Z", details: { deleted: { dead: ["sensor.a"] }, undo: { id: "u" }, undone: "2026-12-01T10:05:00Z" } };
+  const undo = { action: "undo", time: "2026-12-01T10:05:00Z", details: { undo_id: "u" } };
+  const on = { action: "enable_dead", time: "2026-12-01T10:04:59Z", details: { entities: ["sensor.a"] } };
+  assert.deepEqual(foldUndone([undo, on, cleanup]), [cleanup]);
+  const other = { ...on, details: { entities: ["sensor.a", "sensor.b"] } };
+  const failed = { ...undo, details: { undo_id: "u", failed: true } };
+  const early = { ...on, time: "2026-12-01T09:00:00Z" };
+  assert.deepEqual(foldUndone([undo, other, cleanup]), [other, cleanup]);
+  assert.deepEqual(foldUndone([undo, cleanup, early]), [cleanup, early]);
+  assert.deepEqual(foldUndone([failed, on, cleanup]), [failed, on, cleanup]);
+  // the entry it undid is no longer in the list: the Undo stays
+  assert.deepEqual(foldUndone([undo]), [undo]);
 });

@@ -1,42 +1,15 @@
 // The overview: what can be freed, the disk by area next to the forecast, the
 // database next to the apps, the folders next to the latest actions.
 import { html, svg, nothing } from "lit";
-import { bytes, clock, dateTime, percent } from "./format.js";
+import { bytes, dateTime, percent } from "./format.js";
 import { before } from "./util.js";
+import { foldUndone } from "./activity-section.js";
 
 const LATEST = 3; // the three latest actions; the rest is in the activity
 const APPS = 3; // the three biggest apps; the rest opens with a click
 const UNDO_DAYS = 14; // how long an undo file is kept (undo.KEEP_DAYS)
 // what the backend adds up under "reclaimable"; other cleanups are suggestions without a sum
 const COUNTED = new Set(["files", "backups", "orphans", "unused_attributes", "repack"]);
-const HISTORY_ICONS = {
-  cleanup: "mdi:broom",
-  undo: "mdi:undo",
-  undo_failed: "mdi:undo",
-  lean_template: "mdi:content-copy",
-  rename_followed: "mdi:rename-outline",
-  rename_leftover: "mdi:rename-outline",
-  retention: "mdi:calendar-clock",
-  retention_run: "mdi:calendar-clock",
-  event_retention: "mdi:calendar-clock",
-  event_retention_run: "mdi:calendar-clock",
-  statistics_retention: "mdi:calendar-clock",
-  group_rule: "mdi:shape-outline",
-  auto_rules: "mdi:shape-outline",
-  recorder_changes: "mdi:database-cog-outline",
-  settings_loaded: "mdi:content-save-cog-outline",
-  small_backups: "mdi:backup-restore",
-  backup_series: "mdi:backup-restore",
-  disable_dead: "mdi:power-plug-off-outline",
-  enable_dead: "mdi:power-plug-outline",
-  statistic_moved: "mdi:chart-line",
-  statistics_rescued: "mdi:chart-line",
-  statistics_on: "mdi:chart-line",
-  statistics_age: "mdi:chart-line",
-  statistics_forever: "mdi:chart-line",
-  purge_entities: "mdi:trash-can-outline",
-  interrupted: "mdi:alert-outline",
-};
 const MIB = 1024 * 1024;
 const DAY_MS = 86400000;
 export const CATEGORY_COLORS = {
@@ -479,12 +452,6 @@ export const OverviewSection = (Base) =>
 
     // ------------------------------------------------------------ the latest actions
 
-    /** Today's actions with their time, older ones with the date. */
-    _historyWhen(h) {
-      const at = new Date(h.time);
-      return at.toDateString() === new Date().toDateString() ? clock(at.getTime() / 1000, this.lang) : dateTime(h.time, this.lang);
-    }
-
     _renderLatest(data) {
       const t = this.t;
       const { history } = this._overview;
@@ -493,11 +460,10 @@ export const OverviewSection = (Base) =>
         <div class="row"><h2 id="ov-latest">${t("history_title")}</h2><span class="spacer"></span>
           ${history.length ? html`<button class="linklike small" @click=${open}>${t("activity_all")} <span aria-hidden="true">›</span></button>` : nothing}</div>
         ${history.length === 0 ? html`<p class="muted">${t("history_empty")}</p>` : nothing}
-        ${history.slice(0, LATEST).map((h) => {
-          // "what happened: to what" reads as a line and its detail
-          const [, title, what] = this._historyLabel(h).match(/^(.+?)\s?: (?!\d+$)(.+)$/) || [null, this._historyLabel(h), ""];
+        ${foldUndone(history).slice(0, LATEST).map((h) => {
+          const { title, what, icon } = this._historyParts(h);
           return this._ovRow({
-            icon: h.details?.failed || h.details?.blocked ? "mdi:alert-outline" : HISTORY_ICONS[h.action] || "mdi:history",
+            icon,
             title,
             text: [what, this._historyWhen(h)].filter(Boolean).join(" · "),
             value: h.freed_bytes > 0 ? bytes(h.freed_bytes, this.lang) : "",
