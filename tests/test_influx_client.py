@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 import pytest
 
 from custom_components.storage_manager.influx_client import (
+    CLOUD_HOST,
     Connection,
     InfluxClient,
     InfluxError,
@@ -51,6 +52,7 @@ def _client(hass: HomeAssistant, server: FakeInflux, **more) -> InfluxClient:
         # and for version 2, or from configuration.yaml
         ({"api_version": "2", "url": "http://h:8086/", "bucket": "b"}, "http://h:8086", "b"),
         ({"api_version": 2, "host": "h"}, "https://h", "Home Assistant"),
+        ({"api_version": 2, "bucket": "b"}, f"https://{CLOUD_HOST}", "b"),
         ({"api_version": 2, "host": "h", "port": 1, "ssl": False}, "http://h:1", "Home Assistant"),
     ],
 )

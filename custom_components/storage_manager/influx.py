@@ -34,10 +34,11 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
+from homeassistant.loader import async_get_integration
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
-from . import database, influx_filter, influx_setup, safety
+from . import database, influx_filter, influx_setup, influx_yaml, safety
 from .const import CARRY_TS
 from .influx_client import (
     INFLUX_DOMAIN,
@@ -185,14 +186,40 @@ class Influx:
         own, filtered = await hass.async_add_executor_job(
             influx_filter.read_yaml, hass.config.config_dir
         )
-        about = {"filtered": filtered, "dialog": False}
+        about = {"filtered": filtered, "dialog": False, "own": own, "sending": None}
         for entry in hass.config_entries.async_entries(INFLUX_DOMAIN):
             about["dialog"] = True
+            about["sending"] = entry.state is ConfigEntryState.LOADED
             return from_settings(entry.data), about
-        # before 2026.3 the integration knows only YAML
-        if own and any(key in own for key in ("host", "token", "username", "database", "bucket")):
+        # before 2026.3 the integration knows only YAML, where every line has a default
+        if own is not None and (
+            influx_yaml.names_connection(own)
+            or not (await async_get_integration(hass, INFLUX_DOMAIN)).config_flow
+        ):
             return from_settings(own), about
         return None, about
+
+    def _yaml(self, connection: Connection | None, about: dict[str, Any]) -> dict[str, Any] | None:
+        """The user's own ``influxdb:`` lines and what they mean; None: there are none."""
+        own = about["own"]
+        if own is None:
+            # filtered without lines: the configuration could not be read
+            return {"readable": False} if about["filtered"] else None
+        hass = self._c.hass
+        present = hass.states.async_entity_ids()
+        # while Home Assistant starts, many are not there yet
+        known = {*present, *er.async_get(hass).entities} if hass.is_running else None
+        lines = None
+        if influx_yaml.names_connection(own):
+            lines = "used"
+            if about["dialog"] and connection is not None:
+                same = from_settings(own).target == connection.target
+                lines = "taken_over" if same else "other"
+        return {
+            "readable": True,
+            "connection": lines,
+            **influx_yaml.meaning(own, present, known),
+        }
 
     async def async_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
         """Which InfluxDB answers at this address."""
@@ -212,6 +239,9 @@ class Influx:
         data = self._data
         found: dict[str, Any] = {
             "connected": connection is not None,
+            # whether Home Assistant's integration runs; None: only YAML, not known
+            "sending": about["sending"],
+            "yaml": self._yaml(connection, about),
             "server": None,
             "apps": influx_setup.suggestions(self._c.cached_value("addons")),
             "copy": {
