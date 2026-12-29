@@ -108,7 +108,7 @@ export class SmFolderExplorer extends LightElement {
             <button class="btn" @click=${() => this._cancelScan()}>${t("explorer_cancel")}</button>
           </div>`
         : nothing}
-      ${f ? this._renderFolder(f) : nothing}
+      ${f ? html`${this._renderFolder(f)}<details class="small muted"><summary>${t("more_about")}</summary>${t("explorer_about")}</details>` : nothing}
     </div>`;
   }
 

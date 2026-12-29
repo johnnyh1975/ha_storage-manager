@@ -193,8 +193,41 @@ export const styles = css`
   .card.first-run h2, .card.first-run p { margin: 0; }
   .card.first-run .progress-row { width: 100%; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  .ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
-  .ov-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: stretch; }
+  .ov-grid.one { grid-template-columns: minmax(0, 1fr); }
+  .ov-grid sm-folder-explorer { display: grid; min-width: 0; }
+  .card.free, .card.dbcard, .card.apps, .card.latest { display: flex; flex-direction: column; align-items: stretch; }
+  .card.free h2, .card.free p, .card.dbcard h2, .card.apps h2, .card.apps p, .card.latest h2, .card.latest p { margin: 0; }
+  .card.free > .linklike, .card.apps > .linklike { align-self: flex-start; }
+  .card.free .free-head { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+  .card.free .free-head > div { flex: 1 1 240px; }
+  .card.free .free-head p { margin-top: 4px; }
+  .free-bar { display: flex; gap: 3px; height: 26px; margin: 12px 0 4px; }
+  .free-bar i { border-radius: 6px; min-width: 12px; flex: 0 1 0; }
+  .free-bar i.good, .free-parts i.good, .free-bar i.dbgood, .free-parts i.dbgood { background: var(--error-color, #db4437); }
+  .free-bar i.back, .free-parts i.back { background: var(--info-color, #039be5); }
+  .free-bar i.plain, .free-parts i.plain { background: var(--sm-c7); }
+  .free-bar i.plan, .free-parts i.plan { background: repeating-linear-gradient(45deg, var(--success-color, #43a047) 0 4px, color-mix(in srgb, var(--success-color, #43a047) 45%, transparent) 4px 8px); }
+  ul.free-parts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 0 24px; }
+  ul.free-parts li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
+  .free-parts i.key { width: 12px; height: 12px; border-radius: 3px; flex: none; margin-top: 4px; }
+  .free-parts .txt { flex: 1; min-width: 0; }
+  .free-parts .t { display: flex; justify-content: space-between; gap: 8px; font-weight: 500; }
+  .free-parts .t b { font-weight: 500; white-space: nowrap; }
+  .free-ok { display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: 12px; background: color-mix(in srgb, var(--success-color, #43a047) 14%, transparent); }
+  .free-ok > ha-icon { color: var(--success-color, #43a047); flex: none; }
+  .free-ok .muted { color: var(--primary-text-color); }
+  .ov-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 0; border: 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); background: none; color: var(--primary-text-color); font: inherit; text-align: start; cursor: pointer; }
+  .ov-row:first-of-type { margin-top: 8px; }
+  .card.latest .ov-row:first-of-type { margin-top: 0; }
+  .ov-row:hover .t { text-decoration: underline; }
+  .ov-row ha-icon { flex: none; color: var(--secondary-text-color); }
+  .ov-row .txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .ov-row .txt > span { display: block; }
+  .ov-row .num { font-weight: 500; white-space: nowrap; }
+  .ov-row .go { color: var(--secondary-text-color); }
+  .ov-row.warn ha-icon { color: var(--warning-color, #ffa600); }
+  .ov-row.warn .t { color: color-mix(in srgb, var(--warning-color, #ffa600) 55%, var(--primary-text-color)); }
   .card.disk { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
   .card.disk > .row { justify-content: flex-start; }
   .card.disk .disk-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -222,16 +255,8 @@ export const styles = css`
   ul.fc-legend .key { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin-right: 8px; }
   ul.fc-legend .key.today { border-top: 3px solid var(--sm-c4); }
   ul.fc-legend .key.after { border-top: 3px dashed var(--sm-c1); }
-  .card.action { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-    border: 1px solid var(--primary-color); background: color-mix(in srgb, var(--primary-color) 8%, var(--card-background-color, #fff)); padding: 20px; }
-  .card.action .txt { flex: 1 1 280px; }
-  .card.action h2 { margin: 0; font-size: 18px; }
-  .card.action p { margin: 6px 0 0; }
-  .card.dbcard { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-  .card.dbcard h2.label { margin: 0; font-size: 12px; font-weight: 400; color: var(--secondary-text-color); }
-  .card.dbcard .big-link { font-size: 20px; color: var(--primary-text-color); text-align: left; min-height: 40px; }
-  .card.dbcard .warn { color: color-mix(in srgb, var(--warning-color, #ffa600) 55%, var(--primary-text-color)); }
   .card.latest .row { margin-bottom: 4px; }
+  .card.latest > p { margin-top: 8px; }
   .stack {
     display: flex;
     height: 14px;
@@ -1200,13 +1225,16 @@ export const styles = css`
   .explorer-row .bar span { display: block; height: 100%; background: var(--primary-color, #03a9f4); }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
   .scan-progress { gap: 12px; flex-wrap: wrap; margin: 8px 0; }
-  .addon-row { display: grid; grid-template-columns: minmax(0, 1fr) 30% 80px; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--divider-color, #e0e0e0); }
-  .addon-row:last-child { border-bottom: 0; }
-  .addon-row .addon-name { overflow-wrap: anywhere; }
-  .addon-row .bar { height: 6px; background: var(--divider-color, #e0e0e0); border-radius: 3px; overflow: hidden; }
-  .addon-row .bar span { display: block; height: 100%; background: var(--sm-c2, var(--primary-color, #03a9f4)); }
-  .addon-row .num { text-align: right; }
-  .addon-row .addon-split { grid-column: 1 / -1; }
+  .addon-row { padding: 8px 0; border-top: 1px solid var(--divider-color, #e0e0e0); }
+  .card.apps > h2 + p { margin: 4px 0 8px; }
+  .addon-row .t { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+  .addon-row .t .spacer { flex: 1; }
+  .addon-row .num { font-weight: 500; white-space: nowrap; }
+  .addon-row .bar { display: block; height: 8px; margin-top: 4px; background: color-mix(in srgb, var(--secondary-text-color, #727272) 22%, transparent); border-radius: 4px; overflow: hidden; }
+  .addon-row .bar span { display: block; height: 100%; border-radius: 4px; background: var(--sm-c2, var(--primary-color, #03a9f4)); }
+  .addon-row.left { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
+  .addon-row.left ha-icon { color: var(--warning-color, #ffa600); flex: none; }
+  .addon-row.left .txt { flex: 1; min-width: 0; }
   label.typed { display: block; margin: 12px 0 4px; }
   label.typed input { display: block; margin-top: 6px; padding: 8px; font-size: 16px; width: 8em;
     border: 1px solid var(--divider-color, #ccc); border-radius: 6px; background: var(--card-background-color); color: var(--primary-text-color); }

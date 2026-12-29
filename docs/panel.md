@@ -4,10 +4,12 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 ## Overview: how full is it, and what can go?
 
-- **The disk as one bar**: database, local backups, the rest of the configuration and what lies outside Home Assistant. With the Supervisor (Home Assistant OS or Supervised) also app data, media, share and system, and every app with its size as the Supervisor reports it.
-- **Forecast**: when the disk is full at today's growth, as a range, and the same after the cleanup.
-- **What can be freed**, split into what goes for good (files, backups) and what can be brought back (the database), and the next steps with their size.
+- **What can be freed** stands on top, as one bar: what goes for good (backups, caches), what can be brought back for 14 days (history of deleted entities), what costs nothing (empty space in the database file), and what shorter retention would add. **See the cleanup** leads to the steps; nothing is deleted before a preview. When nothing needs a look, it says so.
+- **The disk as one bar**: database, local backups, the rest of the configuration and what lies outside Home Assistant. With the Supervisor (Home Assistant OS or Supervised) also app data, media, share and system.
+- **Forecast**, next to the disk: when it is full at today's growth, as a range, and the same after the cleanup.
+- **Database** and **apps**: the size and its growth, the biggest consumer and the notes of the health check; and the biggest apps as the Supervisor reports them, with folders a removed app left behind.
 - **Explore folders**: what takes the space in the config folder, media, share and your own folders, as a map you can open level by level, with the largest files. Read-only.
+- **Latest**: the three latest actions; a click opens the activity.
 - **First visit**: until the first analysis has run, a card says what is already shown and what follows.
 - **Emergency path** below 1 GB free: first what frees space outside the database, then the biggest causes one step at a time, then making the database file smaller.
 

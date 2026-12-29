@@ -1,10 +1,42 @@
-// The overview: the disk by area, the forecast with its range, what can be freed,
-// the next steps, the database at a glance and the latest actions.
+// The overview: what can be freed, the disk by area next to the forecast, the
+// database next to the apps, the folders next to the latest actions.
 import { html, svg, nothing } from "lit";
-import { bytes, percent } from "./format.js";
+import { bytes, clock, dateTime, percent } from "./format.js";
+import { before } from "./util.js";
 
-export const NEXT_STEPS = 3; // the overview shows the three biggest steps; the rest is in Cleanup
-export const LATEST = 3; // and the three latest actions; the rest is in the activity
+const LATEST = 3; // the three latest actions; the rest is in the activity
+const APPS = 3; // the three biggest apps; the rest opens with a click
+const UNDO_DAYS = 14; // how long an undo file is kept (undo.KEEP_DAYS)
+// what the backend adds up under "reclaimable"; other cleanups are suggestions without a sum
+const COUNTED = new Set(["files", "backups", "orphans", "unused_attributes", "repack"]);
+const HISTORY_ICONS = {
+  cleanup: "mdi:broom",
+  undo: "mdi:undo",
+  undo_failed: "mdi:undo",
+  lean_template: "mdi:content-copy",
+  rename_followed: "mdi:rename-outline",
+  rename_leftover: "mdi:rename-outline",
+  retention: "mdi:calendar-clock",
+  retention_run: "mdi:calendar-clock",
+  event_retention: "mdi:calendar-clock",
+  event_retention_run: "mdi:calendar-clock",
+  statistics_retention: "mdi:calendar-clock",
+  group_rule: "mdi:shape-outline",
+  auto_rules: "mdi:shape-outline",
+  recorder_changes: "mdi:database-cog-outline",
+  settings_loaded: "mdi:content-save-cog-outline",
+  small_backups: "mdi:backup-restore",
+  backup_series: "mdi:backup-restore",
+  disable_dead: "mdi:power-plug-off-outline",
+  enable_dead: "mdi:power-plug-outline",
+  statistic_moved: "mdi:chart-line",
+  statistics_rescued: "mdi:chart-line",
+  statistics_on: "mdi:chart-line",
+  statistics_age: "mdi:chart-line",
+  statistics_forever: "mdi:chart-line",
+  purge_entities: "mdi:trash-can-outline",
+  interrupted: "mdi:alert-outline",
+};
 const MIB = 1024 * 1024;
 const DAY_MS = 86400000;
 export const CATEGORY_COLORS = {
@@ -28,60 +60,32 @@ export const OverviewSection = (Base) =>
     _renderOverview() {
       const t = this.t;
       const { data } = this._overview;
-      const d = data.disk;
-      const fc = data.forecast;
-      const lowSpace = 100 - d.percent_used < this._overview.options.low_space_percent;
-      const soonFull = fc.days_until_full !== null && fc.days_until_full < this._overview.options.forecast_warning_days;
-      const safe = this._safeBytes(data);
-      let bannerText;
-      if (!lowSpace) bannerText = t("forecast_banner", { days: Math.round(fc.days_until_full) });
-      else if (data.reclaimable.total > 0)
-        bannerText = t(safe > 0 ? "low_space_banner" : "low_space_banner_nosafe", {
-          free: bytes(d.free, this.lang),
-          reclaim: bytes(data.reclaimable.total, this.lang),
-          safe: bytes(safe, this.lang),
-        });
-      else bannerText = t(data.database?.analysis_at ? "low_space_banner_db" : "low_space_banner_unknown", { free: bytes(d.free, this.lang) });
-      // below the threshold, but the disk lasts long at today's growth: say so, not only "only X free"
-      const farOff = lowSpace && !soonFull && fc.growth_per_day !== null
-        && (fc.days_until_full === null || fc.days_until_full > 365);
-      if (farOff) bannerText = `${bannerText} ${this._forecastText(data).today}`;
       return html`
         <h1 class="sr-only">${t("tab_overview")}</h1>
         ${this._renderDamaged()}
         ${this._renderEmergency()}
-        ${(lowSpace || soonFull) && !this._emergency?.active
-          ? html`<div class="banner"><ha-icon icon="mdi:harddisk-remove"></ha-icon>
-              <div class="txt">${bannerText}</div>
-              ${lowSpace && safe > 0
-                ? html`<button class="btn primary" ?disabled=${!!this._working}
-                    @click=${() => this._previewAndClean(this._safeTargets())}>${t("safe_cleanup")}</button>`
-                : !lowSpace && this._dbExplainsGrowth(data.forecast?.growth_per_day || 0)
-                ? html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`
-                : !lowSpace
-                ? nothing
-                : data.database?.analysis_at
-                ? html`<button class="btn" @click=${() => this._setTab("rules")}>${t("tab_rules")}</button>`
-                : html`<button class="btn" ?disabled=${!!this._working || !!data.database?.analysis_running} @click=${() => this._analyze()}>${t("first_run_start")}</button>`}
-            </div>`
-          : nothing}
         ${this._renderPostDisable()}
         ${this._renderFirstRun(data)}
+        ${this._renderFree(data)}
         <div class="ov-grid">
           ${this._renderDiskCard(data)}
           ${this._renderForecast(data)}
         </div>
-        ${this._renderActionBand(data)}
-        <div class="ov-grid">
-          ${this._renderNextSteps(data)}
-          <div class="ov-col">
-            ${this._renderDbCard(data)}
-            ${this._renderLatest(data)}
-          </div>
-        </div>
-        ${this._renderAddons()}
-        <sm-folder-explorer .host=${this} .busy=${this._working} .folder=${this._folder} .folders=${this._folders}></sm-folder-explorer>
+        ${this._renderRest(data)}
       `;
+    }
+
+    /** The database next to the apps, the folders next to the latest actions; without apps the folders move up. */
+    _renderRest(data) {
+      const db = this._renderDbCard(data);
+      const apps = this._renderAddons();
+      const latest = this._renderLatest(data);
+      const folders = html`<sm-folder-explorer .host=${this} .busy=${this._working} .folder=${this._folder} .folders=${this._folders}></sm-folder-explorer>`;
+      // an open folder needs the width for its map
+      const wide = this._folder ? "one" : "";
+      return apps === nothing
+        ? html`<div class="ov-grid ${wide}">${db}${folders}</div>${latest}`
+        : html`<div class="ov-grid">${db}${apps}</div><div class="ov-grid ${wide}">${folders}${latest}</div>`;
     }
 
     /**
@@ -143,7 +147,6 @@ export const OverviewSection = (Base) =>
       const segments = this._segments(data);
       const supervised = !!data.breakdown?.children?.length;
       const low = 100 - d.percent_used < this._overview.options.low_space_percent;
-      const addons = data.addons;
       return html`<section class="card hero disk" aria-labelledby="ov-disk">
         <h2 class="sr-only" id="ov-disk">${t("ov_disk_title")}</h2>
         <div class="disk-head">
@@ -166,18 +169,7 @@ export const OverviewSection = (Base) =>
             <span class="spacer"></span><span class="num">${bytes(d.free, this.lang)}</span></li>
         </ul>
         ${supervised ? nothing : html`<p class="muted small">${t("ov_measured_note")}</p>`}
-        <div class="row">
-          ${addons?.items?.length
-            ? html`<button class="btn" @click=${() => this._showAddons()}>${t("addons_all", { n: addons.items.length })}</button>`
-            : nothing}
-          <button class="btn" @click=${() => this._showExplorer()}>${t("ov_folders")}</button>
-        </div>
       </section>`;
-    }
-
-    async _showExplorer() {
-      await this.updateComplete;
-      this.renderRoot.getElementById?.("explorer")?.scrollIntoView({ block: "start" });
     }
 
     /** Where a category of the disk is looked after (or nowhere). */
@@ -191,14 +183,22 @@ export const OverviewSection = (Base) =>
 
     // ------------------------------------------------------------ the forecast
 
-    /** A day from now, as a date: a range of dates needs no plural forms. */
+    /** A day from now, as a date: a range of dates needs no plural forms. Years away, the year says enough. */
     _when(days) {
       const at = new Date(Date.now() + days * DAY_MS);
-      // Polish needs the month's genitive after "między", "około": a month standing alone is
+      if (days >= 730) return String(at.getFullYear());
+      // Polish needs the month's genitive after "około": a month standing alone is
       // nominative ("styczeń"), so the month is given as a number there ("01.2029")
       const monthOnly = this.lang.startsWith("pl") ? { month: "2-digit", year: "numeric" } : { month: "long", year: "numeric" };
       const opts = days < 60 ? { day: "numeric", month: "long" } : monthOnly;
       return at.toLocaleDateString(this.lang, opts);
+    }
+
+    /** From one day to another, or around one when both read the same. */
+    _whenRange(key, atKey, lo, hi) {
+      const from = this._when(lo);
+      const to = this._when(hi);
+      return from === to ? this.t(atKey, { at: from }) : this.t(key, { from, to });
     }
 
     /** What the forecast says, in sentences: drawn as lines, read as text. */
@@ -212,25 +212,19 @@ export const OverviewSection = (Base) =>
       const hi = fc.days_full_max;
       let today;
       if (g <= MIB) today = t("fc_today_flat");
-      else if (hi != null && Math.round(hi) > Math.round(lo)) today = t("fc_today_range", { from: this._when(lo), to: this._when(hi) });
-      else if (hi != null) today = t("fc_today_at", { at: this._when(lo) });
+      else if (hi != null) today = this._whenRange("fc_today_range", "fc_today_at", lo, Math.max(lo, hi));
       else today = t("fc_today_from", { from: this._when(lo) });
       // a gain under one percent of the free space would draw the same line twice
-      const after = g > MIB && gain > data.disk.free * 0.01 ? this._afterText(fc, data.disk.free + gain, gain) : null;
+      const after = g > MIB && gain > data.disk.free * 0.01 ? this._afterText(fc, data.disk.free + gain) : null;
       return { today, after };
     }
 
-    _afterText(fc, start, gain) {
-      const t = this.t;
+    _afterText(fc, start) {
       const g = fc.growth_per_day;
       const lo = start / Math.max(fc.growth_high ?? g, g);
       const slow = fc.growth_low ?? g;
-      const vars = { bytes: bytes(gain, this.lang) };
-      if (slow <= MIB) return t("fc_after_from", { ...vars, from: this._when(lo) });
-      const hi = start / slow;
-      return Math.round(hi) > Math.round(lo)
-        ? t("fc_after_range", { ...vars, from: this._when(lo), to: this._when(hi) })
-        : t("fc_after", { ...vars, at: this._when(lo) });
+      if (slow <= MIB) return this.t("fc_after_from", { from: this._when(lo) });
+      return this._whenRange("fc_after_range", "fc_after", lo, start / slow);
     }
 
     _renderForecast(data) {
@@ -245,24 +239,13 @@ export const OverviewSection = (Base) =>
         ${!text
           ? html`<p class="muted">${t("growth_unknown")}</p>`
           : html`${this._forecastChart(data, text)}
-            ${(() => {
-              // the sentences may name a day past the chart's end: say how far the chart reaches
-              const span = this._forecastSpan(data);
-              // always more than one of the unit: "the next 2 years", never "the next 1 year"
-              const reach = span >= 730
-                ? t("age_years", { n: Math.round(span / 365) })
-                : span >= 60
-                ? t("age_months", { n: Math.round(span / 30.4) })
-                : t("age_days", { n: Math.round(span) });
-              return html`<p class="muted small fc-span">${t("fc_chart_span", { span: reach })}</p>`;
-            })()}
             <ul class="fc-legend">
               <li><span class="key today" aria-hidden="true"></span>${text.today}</li>
               ${text.after ? html`<li><span class="key after" aria-hidden="true"></span>${text.after}</li>` : nothing}
             </ul>
             <p class="muted small" style="margin:0">${growing
               ? t("growth_ok", { growth: bytes(growth, this.lang) })
-              : t("growth_none")}${text.after ? ` ${t("fc_after_note")}` : ""}${growing && this._dbExplainsGrowth(growth)
+              : t("growth_none")}${growing && this._dbExplainsGrowth(growth)
               ? html` <button class="linklike small" @click=${() => this._showWriters()}>${t("growth_causes")} <span aria-hidden="true">›</span></button>`
               : nothing}</p>`}
       </section>`;
@@ -314,7 +297,7 @@ export const OverviewSection = (Base) =>
       const parts = this.narrow ? 2 : 3;
       const ticks = Array.from({ length: parts + 1 }, (_, i) => (span * i) / parts);
       return html`<svg class="fc-chart" viewBox="0 0 ${W} ${H}" role="img"
-        aria-label=${[text.today, text.after].filter(Boolean).join(" ")}>
+        aria-label=${[text.today, text.after].filter(Boolean).join(". ")}>
         ${[0, 0.5, 1].map((f) => svg`<line class="grid" x1=${L} x2=${W - 12} y1=${y(top * f)} y2=${y(top * f)}></line>
           <text class="ax" x=${L - 6} y=${y(top * f) + 4} text-anchor="end">${bytes(top * f, this.lang)}</text>`)}
         ${ticks.map((day, i) => svg`<text class="ax" x=${x(day)} y=${H - 6} text-anchor=${i === 0 ? "start" : i === parts ? "end" : "middle"}>${i === 0
@@ -330,60 +313,99 @@ export const OverviewSection = (Base) =>
 
     // ------------------------------------------------------------ what can be freed
 
-    _renderActionBand(data) {
+    /** What can go, as one bar: how much goes for good, comes back, or costs nothing. */
+    _renderFree(data) {
       const t = this.t;
       const r = data.reclaimable;
-      // files and backups go for good; in the database, deleted history can be brought back
-      const disk = r.files + r.backups;
-      const db = (r.orphans || 0) + (r.unused_attributes || 0) + (r.repack || 0);
-      const retention = data.retention_potential?.bytes || 0;
-      if (!r.total && !retention) return nothing;
-      const parts = [];
-      // deleted history only comes back when the targeted backup saves it first
-      const back = this._overview.options.targeted_backup && r.orphans ? "" : "_plain";
-      if (disk && db) parts.push(t(`act_split${back}`, { disk: bytes(disk, this.lang), db: bytes(db, this.lang) }));
-      else if (disk) parts.push(t("act_disk", { disk: bytes(disk, this.lang) }));
-      else if (db) parts.push(t(`act_db${back}`, { db: bytes(db, this.lang) }));
-      if (retention) parts.push(t("act_retention", { bytes: bytes(retention, this.lang) }));
-      return html`<section class="card action" aria-labelledby="ov-act">
-        <div class="txt">
-          <h2 id="ov-act">${t("act_title", { bytes: bytes(r.total || retention, this.lang) })}</h2>
-          <p class="small">${parts.join(" ")}</p>
+      const o = this._overview.options;
+      const damaged = this._dbDamaged();
+      const low = 100 - data.disk.percent_used < o.low_space_percent;
+      const days = data.forecast.days_until_full;
+      const soon = days !== null && days < o.forecast_warning_days;
+      const parts = this._freeParts(data, damaged);
+      const total = parts.reduce((a, p) => a + (p.key === "plan" ? 0 : p.bytes), 0);
+      const plan = parts.find((p) => p.key === "plan");
+      const unknown = r.unknown || [];
+      // steps without a sum of their own: named by their number, the list is in Cleanup
+      const more = (this._overview.recommendations || []).filter((x) => x.id !== "retention" && !(x.action === "clean" && (x.targets || []).every((y) => COUNTED.has(y)))).length;
+      const analyzed = !!data.database?.analysis_at;
+      const wellKept = !low && !soon && !total && !plan && !unknown.length && !more && !damaged && analyzed
+        && !this._healthNotes().length && !["warning", "error"].includes(this._health?.backups?.status);
+      if (wellKept)
+        return html`<section class="card free" id="reclaim" tabindex="-1" aria-labelledby="ov-free">
+          <div class="free-ok"><ha-icon icon="mdi:check-circle-outline"></ha-icon>
+            <div><h2 id="ov-free">${t("free_ok_title")}</h2><div class="muted small">${t("free_ok")}</div></div></div>
+        </section>`;
+      const title = total ? t("free_title", { bytes: bytes(total, this.lang) })
+        : plan ? t("free_title_later", { bytes: bytes(plan.bytes, this.lang) })
+        : t("free_none_title");
+      const why = low ? t("free_low") : soon ? t("forecast_banner", { days: Math.round(days) }) : "";
+      const then = damaged ? t("reclaim_none_damaged")
+        : total || plan ? t("free_safe")
+        : unknown.length && !low ? t("reclaim_pending")
+        : low ? t(analyzed ? "free_low_rules" : "free_low_unknown") : "";
+      const rules = !total && !damaged && (plan || (low && analyzed));
+      // the emergency and the first visit have the page's main action
+      const main = this._emergency?.active || (!analyzed && !data.database?.analysis_running) ? "btn" : "btn primary";
+      return html`<section class="card free" id="reclaim" tabindex="-1" aria-labelledby="ov-free">
+        <div class="free-head">
+          <div><h2 id="ov-free">${title}</h2>
+            ${why || then ? html`<p class="muted small">${[why, then].filter(Boolean).join(" ")}</p>` : nothing}</div>
+          ${total || rules
+            ? html`<button class="${main} free-go" @click=${() => this._setTab(total ? "cleanup" : "rules")}>${t(total ? "free_go" : "free_go_rules")}</button>`
+            : nothing}
         </div>
-        <button class=${this._otherMain(data) ? "btn" : "btn primary"} @click=${() => this._setTab(r.total ? "cleanup" : "rules")}>${t("act_review")}</button>
+        ${parts.length > 1
+          ? html`<div class="free-bar" aria-hidden="true">${parts.map((p) => html`<i class=${p.key} style="flex-grow:${p.bytes}"></i>`)}</div>`
+          : nothing}
+        ${parts.length
+          ? html`<ul class="free-parts">${parts.map((p) => html`<li>
+              <i class="key ${p.key}" aria-hidden="true"></i>
+              <div class="txt"><div class="t"><span>${p.title}</span><b>${bytes(p.bytes, this.lang)}</b></div>
+                <div class="muted small">${p.text}</div></div>
+              ${p.key === "plan" && total ? html`<button class="btn" @click=${() => this._goTo("inbox")}>${t("tab_rules")}</button>` : nothing}
+            </li>`)}</ul>`
+          : nothing}
+        ${more
+          ? html`<button class="linklike small" @click=${() => this._setTab("cleanup")}>${t("free_more", { n: more })} <span aria-hidden="true">›</span></button>`
+          : nothing}
+        ${unknown.length
+          ? html`<p class="muted small">${t("reclaim_unknown", { parts: unknown.map((p) => t(`part_${p}`)).join(", ") })}</p>`
+          : nothing}
       </section>`;
     }
 
-    /** What goes at once: files, and backups unless the database is damaged. */
-    _safeBytes(data) {
-      return data.reclaimable.files + (this._dbDamaged() ? 0 : data.reclaimable.backups);
-    }
-
-    /** Whether the low-space banner or the emergency already has the page's main action. */
-    _otherMain(data) {
-      const low = 100 - data.disk.percent_used < this._overview.options.low_space_percent;
-      return !!this._emergency?.active || (low && this._safeBytes(data) > 0);
-    }
-
-    _renderNextSteps(data) {
+    /** The parts of what can go. With a damaged database only the files: an older backup may hold the last healthy one. */
+    _freeParts(data, damaged) {
       const t = this.t;
-      const { recommendations } = this._overview;
-      const unknownParts = data.reclaimable.unknown || [];
-      return html`<section class="card steps" id="reclaim" tabindex="-1" aria-labelledby="ov-steps">
-        <h2 id="ov-steps">${t("reclaim_title")}</h2>
-        ${recommendations.length === 0
-          ? html`<p class="muted">${t(this._dbDamaged() ? "reclaim_none_damaged" : unknownParts.length ? "reclaim_pending" : "reclaim_none")}</p>`
-          : recommendations.slice(0, NEXT_STEPS).map((r) => this._renderRec(r))}
-        ${recommendations.length > NEXT_STEPS
-          ? html`<button class="linklike" @click=${() => this._setTab("cleanup")}>${t("reclaim_more", { n: recommendations.length })} <span aria-hidden="true">›</span></button>`
-          : nothing}
-        ${unknownParts.length
-          ? html`<p class="muted small">${t("reclaim_unknown", { parts: unknownParts.map((p) => t(`part_${p}`)).join(", ") })}</p>`
-          : nothing}
-      </section>`;
+      const r = data.reclaimable;
+      const out = [];
+      const add = (key, title, size, text) => {
+        if (size > 0) out.push({ key, title, bytes: size, text });
+      };
+      const names = (...x) => x.filter(([size]) => size > 0).map(([, key]) => t(key)).join(" · ");
+      const backups = damaged ? 0 : r.backups || 0;
+      add("good", t("free_good"), (r.files || 0) + backups, names([backups, "free_backups"], [r.files, "free_files"]));
+      if (damaged) return out;
+      // deleted history only comes back when the targeted backup saves it first
+      const back = this._overview.options.targeted_backup;
+      const later = data.database?.dialect === "sqlite" ? ` ${t("free_disk_later")}` : "";
+      add(back ? "back" : "dbgood", back ? t("free_back", { days: UNDO_DAYS }) : t("free_db_good"), r.orphans || 0, `${t("free_orphans")}.${later}`);
+      add("plain", t("free_plain"), (r.unused_attributes || 0) + (r.repack || 0), names([r.repack, "free_repack"], [r.unused_attributes, "free_attributes"]));
+      const plan = data.retention_potential;
+      add("plan", t("free_plan"), plan?.bytes || 0, t("free_plan_n", { n: plan?.count ?? 0 }));
+      return out;
     }
 
     // ------------------------------------------------------------ database and latest
+
+    /** A line that leads somewhere: icon, what, and the number. */
+    _ovRow({ icon, title, text, value, warn = false, go }) {
+      return html`<button class="ov-row ${warn ? "warn" : ""}" @click=${go}>
+        <ha-icon icon=${icon}></ha-icon>
+        <span class="txt"><span class="t">${title}</span> <span class="muted small">${text}</span></span>
+        ${value ? html`<b class="num">${value}</b>` : nothing}<span class="go" aria-hidden="true">›</span></button>`;
+    }
 
     _renderDbCard(data) {
       const t = this.t;
@@ -392,16 +414,18 @@ export const OverviewSection = (Base) =>
       const growth = (this._health?.database?.checks || []).find((c) => c.key === "growth")?.values?.per_day;
       const top = this._biggestIntegration();
       const notes = this._healthNotes();
+      const open = () => this._setTab("database");
       return html`<section class="card dbcard" aria-labelledby="ov-db">
-        <h2 id="ov-db" class="label">${t("seg_database")}</h2>
-        <button class="linklike big-link" @click=${() => this._setTab("database")}>${growth
-          ? t("dbc_growing", { size: bytes(db.size, this.lang), growth: bytes(growth, this.lang) })
-          : t("dbc_keeps", { size: bytes(db.size, this.lang), days: db.keep_days })} <span aria-hidden="true">›</span></button>
-        ${top
-          ? html`<button class="linklike small" @click=${() => this._setTab("database")}>${t("dbc_top", { name: top.name, bytes: bytes(top.bytes, this.lang), n: top.n })}</button>`
-          : nothing}
+        <h2 id="ov-db">${t("seg_database")}</h2>
+        ${this._ovRow({
+          icon: "mdi:database-outline",
+          title: bytes(db.size, this.lang),
+          text: growth ? t("dbc_growing", { growth: bytes(growth, this.lang) }) : t("dbc_keeps", { days: db.keep_days }),
+          go: open,
+        })}
+        ${top ? this._ovRow({ icon: "mdi:shape-outline", title: top.name, text: t("dbc_top", { n: top.n }), value: bytes(top.bytes, this.lang), go: open }) : nothing}
         ${notes.length
-          ? html`<button class="linklike small warn" @click=${() => this._goTo("health")}>${t("dbc_notes", { n: notes.length, first: t(`check_${notes[0].key}`) })}</button>`
+          ? this._ovRow({ icon: "mdi:alert", warn: true, title: t("dbc_notes", { n: notes.length }), text: notes.map((c) => t(`check_${c.key}`)).join(", "), go: () => this._goTo("health") })
           : nothing}
       </section>`;
     }
@@ -422,18 +446,65 @@ export const OverviewSection = (Base) =>
       return best?.bytes ? { name: this._integrationName(best.key), bytes: best.bytes, n: best.n } : null;
     }
 
+    // ------------------------------------------------------------ the apps
+
+    _renderAddons() {
+      const t = this.t;
+      const a = this._overview.data.addons;
+      if (!a || !(a.items.length || a.leftovers.length)) return nothing;
+      const title = t(before(this.hass?.config?.version, 2026, 2) ? "addons_title_old" : "addons_title");
+      const max = Math.max(1, ...a.items.map((x) => x.total), ...a.leftovers.map((x) => x.total));
+      const all = this._foldOpen("addons:all", false);
+      const items = all ? a.items : (a.measured ? a.items.filter((x) => x.total > 0) : a.items).slice(0, APPS);
+      const split = (x) => (all && a.measured ? html`<div class="muted small addon-split">${t("addons_split", { data: bytes(x.data, this.lang), config: bytes(x.config, this.lang) })}</div>` : nothing);
+      return html`<section class="card apps" id="addons" aria-labelledby="ov-apps">
+        <h2 id="ov-apps">${a.measured ? t("addons_sum", { title, bytes: bytes(a.total, this.lang) }) : title}</h2>
+        <p class="muted small">${t(a.measured ? "addons_short" : "addons_unmeasured")}</p>
+        ${items.map((x) => html`<div class="addon-row">
+          <div class="t"><button class="linklike" @click=${() => this._navigate(`/config/app/${x.slug}/info`)}>${x.name}</button>
+            ${x.state !== "started" ? html`<span class="tag">${t(x.state === "stopped" ? "addons_state_stopped" : "addons_state_other", { state: x.state })}</span>` : nothing}
+            <span class="spacer"></span>${a.measured ? html`<b class="num">${bytes(x.total, this.lang)}</b>` : nothing}</div>
+          ${a.measured ? html`<span class="bar"><span style=${`width:${x.total ? Math.max((x.total / max) * 100, 0.5) : 0}%`}></span></span>` : nothing}
+          ${split(x)}</div>`)}
+        ${a.stopped_bytes ? html`<p class="muted small">${t("addons_stopped")}</p>` : nothing}
+        ${a.leftovers.map((x) => html`<div class="addon-row left"><ha-icon icon="mdi:folder-alert-outline"></ha-icon>
+          <div class="txt"><div class="t"><code>${x.slug}</code><span class="spacer"></span><b class="num">${bytes(x.total, this.lang)}</b></div>
+            <div class="muted small">${t("addons_leftover")}</div>${split(x)}</div></div>`)}
+        ${all && a.measured ? html`<p class="muted small">${t("addons_hint")}</p>` : nothing}
+        ${all || items.length < a.items.length
+          ? html`<button class="linklike" aria-expanded=${all ? "true" : "false"} @click=${() => this._setFold("addons:all", !all)}>${all ? t("exc_fewer") : t("addons_all", { n: a.items.length })}</button>`
+          : nothing}
+      </section>`;
+    }
+
+    // ------------------------------------------------------------ the latest actions
+
+    /** Today's actions with their time, older ones with the date. */
+    _historyWhen(h) {
+      const at = new Date(h.time);
+      return at.toDateString() === new Date().toDateString() ? clock(at.getTime() / 1000, this.lang) : dateTime(h.time, this.lang);
+    }
+
     _renderLatest(data) {
       const t = this.t;
       const { history } = this._overview;
+      const open = () => this._setTab("activity");
       return html`<section class="card latest" aria-labelledby="ov-latest">
-        <div class="row"><h2 id="ov-latest" style="margin:0">${t("history_title")}</h2><span class="spacer"></span>
-          ${history.length
-            ? html`<button class="linklike small" @click=${() => this._setTab("activity")}>${t("activity_all")} <span aria-hidden="true">›</span></button>`
-            : nothing}</div>
+        <div class="row"><h2 id="ov-latest">${t("history_title")}</h2><span class="spacer"></span>
+          ${history.length ? html`<button class="linklike small" @click=${open}>${t("activity_all")} <span aria-hidden="true">›</span></button>` : nothing}</div>
+        ${history.length === 0 ? html`<p class="muted">${t("history_empty")}</p>` : nothing}
+        ${history.slice(0, LATEST).map((h) => {
+          // "what happened: to what" reads as a line and its detail
+          const [, title, what] = this._historyLabel(h).match(/^(.+?)\s?: (?!\d+$)(.+)$/) || [null, this._historyLabel(h), ""];
+          return this._ovRow({
+            icon: h.details?.failed || h.details?.blocked ? "mdi:alert-outline" : HISTORY_ICONS[h.action] || "mdi:history",
+            title,
+            text: [what, this._historyWhen(h)].filter(Boolean).join(" · "),
+            value: h.freed_bytes > 0 ? bytes(h.freed_bytes, this.lang) : "",
+            go: open,
+          });
+        })}
         ${data.freed_total ? html`<p class="muted small">${t("history_total", { bytes: bytes(data.freed_total, this.lang) })}</p>` : nothing}
-        ${history.length === 0
-          ? html`<p class="muted">${t("history_empty")}</p>`
-          : history.slice(0, LATEST).map((h) => this._historyRow(h))}
       </section>`;
     }
   };
