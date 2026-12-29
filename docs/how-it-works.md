@@ -188,6 +188,8 @@ Home Assistant has no purge for long-term statistics. Storage Manager deletes ro
 
 ## Long-term data in InfluxDB
 
+In beta (2.2). What it looks like: [The panel, page by page](panel.md#database-what-fills-it).
+
 Home Assistant's own InfluxDB integration sends the live values of your entities, never the long-term statistics. Storage Manager adds those.
 
 **Setting up.** Storage Manager asks the server which version it is, signs in once with what you enter, and creates what is missing:
