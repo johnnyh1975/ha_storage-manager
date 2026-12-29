@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0b1 – 2026-12-29 (public beta)
 
 ### Added
 - **InfluxDB as the lasting store for long-term statistics.** Under *Database → Long-term data in InfluxDB*, Storage Manager sets up the connection and copies Home Assistant's long-term statistics there: first everything there is, then each new hour. Every night it compares everything and makes up for corrections, imports and times without a connection. Nothing is deleted in Home Assistant, and hours deleted there later stay in InfluxDB. History and the Energy dashboard keep reading from Home Assistant's own database.
@@ -22,6 +22,7 @@
 - **The activity is ordered by day** and names what was deleted instead of *Cleanup*. An entry that was undone says *brought back*; the Undo is no longer a line of its own unless it failed or left something out. It says when nothing was deleted and why, and when something cannot be brought back.
 - **Recommendations are planned, not accepted**: *Plan* instead of *Accept*, and *planned* for what waits for *Apply*. The question behind *Apply* looks like the other dialogs that delete: large numbers, the names to open, and a tick when no copy can be saved first.
 - The preview of *Thin out now* says how many of the backups are stored nowhere else. For the WebSocket: `preview` has `only_here` for each backup.
+- The overview names only what Cleanup has a step for. A few leftover attributes or a little free space in the database file, too small to be offered there, no longer count.
 - *All good* on the overview waits for the checks, and does not appear while a question about neighbours of disabled entities is open. Nearly full, only the emergency steps are shown there.
 - The sheet of a deleted entity offers to delete its history, after a preview, instead of asking how long to keep it.
 - The keyboard focus stays where the work goes on after *Plan* and *Take back*.

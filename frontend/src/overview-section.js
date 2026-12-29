@@ -375,7 +375,10 @@ export const OverviewSection = (Base) =>
       const back = this._overview.options.targeted_backup;
       const later = data.database?.dialect === "sqlite" ? ` ${t("free_disk_later")}` : "";
       add(back ? "back" : "dbgood", back ? t("free_back", { days: UNDO_DAYS }) : t("free_db_good"), r.orphans || 0, `${t("free_orphans")}.${later}`);
-      add("plain", t("free_plain"), (r.unused_attributes || 0) + (r.repack || 0), names([r.repack, "free_repack"], [r.unused_attributes, "free_attributes"]));
+      // the backend offers these steps from a size that is worth it: below that Cleanup has no step for them
+      const offered = (part) => ((this._overview.recommendations || []).some((x) => x.action === "clean" && (x.targets || []).includes(part)) ? r[part] || 0 : 0);
+      const [repack, attributes] = [offered("repack"), offered("unused_attributes")];
+      add("plain", t("free_plain"), attributes + repack, names([repack, "free_repack"], [attributes, "free_attributes"]));
       const plan = data.retention_potential;
       add("plan", t("free_plan"), plan?.bytes || 0, t("free_plan_n", { n: plan?.count ?? 0 }));
       return out;
