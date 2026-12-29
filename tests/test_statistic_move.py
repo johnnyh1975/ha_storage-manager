@@ -886,6 +886,9 @@ async def _written(
 
 async def _offered(coordinator: Any) -> tuple[list[str], list[str]]:
     """What the analysis offers as remains, and what a cleanup would take of it now."""
+    # the one after a cleanup may have read the rows before an Undo brought them back
+    if (running := coordinator._analysis_task) is not None and not running.done():
+        await asyncio.wait({running})
     await coordinator.async_run_analysis()
     # as from an older version: does not say which were imported
     analysis = coordinator.store.data.analysis
