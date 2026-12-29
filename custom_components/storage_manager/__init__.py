@@ -8,22 +8,29 @@ from pathlib import Path
 from typing import Any
 
 from homeassistant.components import persistent_notification
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+)
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_STATE_CHANGED, Platform
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import translation
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from . import (
     backups as backup_mod,
 )
 from . import (
     folder_explorer,
+    influx_filter,
     panel,
     recorder_config,
     repairs,
@@ -40,6 +47,7 @@ from .const import (
 )
 from .coordinator import StorageCoordinator
 from .errors import stopped_by_unload
+from .influx_client import INFLUX_DOMAIN
 from .store import ManagerStore
 from .undo_service import REVERTS_KEY as UNDO_REVERTS
 
@@ -268,6 +276,24 @@ async def _async_setup_entry(
             if not stopped_by_unload(err):  # a reload stopped it: no failure
                 _LOGGER.warning("Clearing switched-off statistics failed", exc_info=True)
 
+        await _influx(dt_util.now())
+
+    async def _influx(now: datetime) -> None:
+        try:
+            await coordinator.async_influx_tick(now)
+        except Exception:  # noqa: BLE001 - logged; the next hour tries again
+            _LOGGER.warning("The hourly run for InfluxDB failed", exc_info=True)
+
+    @callback
+    def _influx_entry(change: ConfigEntryChange, changed: ConfigEntry) -> None:
+        # connected or removed: the filter file goes with the connection
+        if changed.domain == INFLUX_DOMAIN and change is not ConfigEntryChange.UPDATED:
+            coordinator.influx.follow_soon()
+
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _influx_entry)
+    )
+
     async def _started(_hass: HomeAssistant) -> None:
         coordinator.mark_started()
         # not during setup: Home Assistant cancels a setup that waits on a
@@ -292,6 +318,8 @@ async def _async_setup_entry(
     entry.async_on_unload(async_track_time_change(hass, _small_backup, minute=52, second=0))
     # Hourly for "keep nothing", daily after HA's own nightly purge (04:12)
     entry.async_on_unload(async_track_time_change(hass, _hourly, minute=17, second=0))
+    # Home Assistant works out the last hour's statistics just after the hour
+    entry.async_on_unload(async_track_time_change(hass, _influx, minute=7, second=0))
     entry.async_on_unload(async_track_time_change(hass, _daily, hour=4, minute=37, second=0))
     entry.async_on_unload(
         async_track_time_change(
@@ -375,6 +403,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
         await hass.async_add_executor_job(recorder_config.write_package, info, kept)
         if kept:
             await _async_tell_settings_kept(hass, info, kept)
+    if await hass.async_add_executor_job(influx_filter.write, info, None) is not None:
+        for influx in hass.config_entries.async_loaded_entries(INFLUX_DOMAIN):
+            hass.config_entries.async_schedule_reload(influx.entry_id)
     # both files: the settings and history, and the analysis
     await ManagerStore(hass).async_remove()
     await folder_explorer.async_remove_store(hass)

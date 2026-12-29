@@ -21,6 +21,7 @@ from .const import (
     ISSUE_FILE_EDITED,
     ISSUE_FORECAST,
     ISSUE_HEAVY_WRITERS,
+    ISSUE_INFLUX,
     ISSUE_LOW_SPACE,
     ISSUE_NOT_TAKEN_OVER,
     ISSUE_PACKAGES,
@@ -303,6 +304,19 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_STATISTICS_WAIT)
 
+    if coordinator.influx.failing_long():
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_INFLUX,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_INFLUX,
+            translation_placeholders={"panel": f"/{PANEL_URL_PATH}#database"},
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_INFLUX)
+
     _post_disable_issues(hass, coordinator)
 
 
@@ -353,6 +367,7 @@ def async_clear_issues(hass: HomeAssistant) -> None:
         ISSUE_NOT_TAKEN_OVER,
         ISSUE_DATABASE_DAMAGED,
         ISSUE_HEAVY_WRITERS,
+        ISSUE_INFLUX,
         ISSUE_PURGE_STUCK,
         ISSUE_SCHEMA,
         ISSUE_STATISTICS_WAIT,

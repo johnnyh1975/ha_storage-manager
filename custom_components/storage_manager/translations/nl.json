@@ -276,6 +276,10 @@
     "statistics_wait": {
       "title": "Oude langetermijnstatistieken wachten op je akkoord",
       "description": "Betrokken: {count} ({statistics}). Ze hebben regels die veel ouder zijn dan je leeftijdsgrens, bijvoorbeeld omdat ze zijn geïmporteerd, van een voorganger komen of niet meer in het energiedashboard staan. Storage Manager verwijdert ze niet uit zichzelf.\n\nOm ze te behouden: Storage Manager → Regels → langetermijnstatistieken toont elk ervan met de knop om altijd te bewaren. Of maak de grens langer, of zet de entiteit terug in het energiedashboard. Om ze te verwijderen: op dezelfde plek opslaan en nu toepassen, met voorbeeld en ongedaan maken."
+    },
+    "influx_failing": {
+      "title": "De kopie naar InfluxDB staat al meer dan een dag stil",
+      "description": "Storage Manager kan de langetermijnstatistieken niet naar InfluxDB kopiëren. In Home Assistant ontbreekt niets, en zodra het weer werkt wordt alles ingehaald.\n\nDe reden staat bij [Storage Manager → Database]({panel}) onder InfluxDB. Heb je de kopie niet meer nodig, schakel die daar dan uit."
     }
   },
   "exceptions": {

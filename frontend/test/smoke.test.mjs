@@ -5162,6 +5162,185 @@ describe("2.1: full review", () => {
     }
   });
 
+  test("InfluxDB: set up, follow the copy, choose entities", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)), type);
+      const axe = async (what) => {
+        const found = await page.evaluate(async () => {
+          const root = document.querySelector("storage-manager-panel").renderRoot;
+          const box = root.querySelector(".dialog") || root.querySelector("#sec-influx");
+          const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+          return result.violations.map((v) => `${v.id}: ${v.nodes[0].html.slice(0, 120)}`);
+        });
+        assert.deepEqual(found, [], `axe on ${what}`);
+        await noOverflow(page, what);
+      };
+      const shot = async (name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+      await tab(page, panel, "database");
+      await page.addScriptTag({ content: AXE });
+      // an offer that takes one line until it is opened; the jump bar opens it
+      const section = panel.locator("#sec-influx");
+      await section.waitFor();
+      assert.equal(await section.locator(".influx-setup").count(), 0);
+      await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
+      await section.locator(".influx-setup").waitFor();
+      assert.match(await section.textContent(), /Nothing is deleted in Home Assistant.*not from InfluxDB/s);
+      await axe("the offer");
+
+      // the address of the app is filled in; an error leads back to it
+      await section.locator(".influx-setup").click();
+      const dialog = panel.locator(".dialog");
+      const field = (name) => dialog.locator(`input[name=${name}]`);
+      assert.equal(await field("url").inputValue(), "http://a0d7b954-influxdb:8086");
+      await field("url").fill("https://");
+      assert.ok(await dialog.getByRole("button", { name: "Next" }).isDisabled());
+      await field("url").fill("https://192.0.2.10:8086");
+      await dialog.getByLabel("Check the certificate").uncheck();
+      await page.evaluate(() => (window.__influxFails = "influx_unreachable"));
+      await dialog.getByRole("button", { name: "Next" }).click();
+      await dialog.getByText("does not answer at this address").waitFor();
+      assert.equal(await field("url").inputValue(), "https://192.0.2.10:8086");
+      await axe("the address");
+      await page.evaluate(() => (window.__influxFails = null));
+      await dialog.getByRole("button", { name: "Next" }).click();
+      await field("password").waitFor();
+      assert.equal((await calls("influx_probe")).at(-1).verify_ssl, false);
+
+      // the sign-in: refused, then right; what was typed stays meanwhile
+      const connect = dialog.getByRole("button", { name: "Connect", exact: true });
+      assert.ok(await connect.isDisabled());
+      await field("username").fill("admin");
+      await field("password").fill("secret");
+      assert.match(await dialog.textContent(), /does not store your sign-in/);
+      await axe("the sign-in");
+      await shot("signin");
+      await page.evaluate(() => (window.__influxFails = "influx_denied"));
+      await connect.click();
+      await dialog.getByText("refuses the sign-in").waitFor();
+      assert.equal(await field("password").inputValue(), "secret");
+      await page.evaluate(() => (window.__influxFails = null));
+      await connect.click();
+      await section.locator(".influx-progress").waitFor();
+      const { type, request_id: _request, ...sent } = (await calls("influx_connect")).at(-1);
+      assert.deepEqual(sent, { url: "https://192.0.2.10:8086", verify_ssl: false, database: "home_assistant", copy: true, username: "admin", password: "secret" });
+      assert.equal(await section.locator("[role=progressbar]").getAttribute("aria-valuenow"), "20");
+      assert.match(await section.textContent(), /You can leave this page/);
+      assert.equal(await section.locator(".influx-check").count(), 0, "nothing to start while it runs");
+      await axe("the running copy");
+      await section.scrollIntoViewIfNeeded();
+      await shot("running");
+
+      // done: the numbers; a message from Home Assistant brings them
+      const set = (change) => page.evaluate((c) => {
+        const s = window.__influx;
+        window.__influx = { ...s, server: { ...s.server, ...c.server }, copy: { ...s.copy, ...c.copy }, choice: { ...s.choice, ...c.choice }, restart: !!c.restart };
+        return document.querySelector("storage-manager-panel")._loadOverview();
+      }, change);
+      await set({ copy: { running: false, progress: null, checked_at: Date.now() / 1000 - 120, hours: 1234567, statistics: 233 } });
+      await section.getByText("1,234,567 hourly values of 233 statistics").waitFor();
+      await shot("done");
+      await section.locator(".influx-check").click();
+      await section.locator(".influx-progress").waitFor();
+
+      // the choice: areas, labels, single entities, counted while choosing
+      await set({ copy: { running: false } });
+      await section.locator(".influx-choose").click();
+      await dialog.getByText("Entities: 812. Statistics to copy: 233.").waitFor();
+      await dialog.getByLabel("Only chosen ones").check();
+      const save = dialog.getByRole("button", { name: "Save" });
+      assert.ok(await save.isDisabled());
+      assert.match(await dialog.textContent(), /Choose at least one/);
+      await dialog.getByLabel("Kitchen").check();
+      await dialog.getByLabel("Keep for long").check();
+      await dialog.getByText("Entities: 14. Statistics to copy: 9.").waitFor();
+      const single = dialog.getByLabel("Add a single entity");
+      await single.fill("nothing like that");
+      await single.press("Enter");
+      await dialog.getByText("No entity found with this name.").waitFor();
+      const id = await page.evaluate(() => Object.keys(document.querySelector("storage-manager-panel").hass.states)[0]);
+      await single.fill(id);
+      await single.press("Enter");
+      await dialog.locator(".influx-list li").waitFor();
+      await axe("the choice");
+      await shot("choice");
+      await save.click();
+      await section.getByText("14 chosen entities").waitFor();
+      const chose = (await calls("influx_choose")).at(-1);
+      assert.deepEqual([chose.mode, chose.entities, chose.areas, chose.labels, chose.dry_run], ["chosen", [id], ["kitchen"], ["keep"], undefined]);
+
+      // what needs the person: InfluxDB deletes, the copy stands still, a filter of their own
+      await set({
+        server: { keeps: 30 * 86400, error: "unreachable" }, copy: { error: "unreachable" },
+        choice: { state: "by_hand", yaml: "influxdb:\n  include:\n    entities:\n    - sensor.a\n" },
+      });
+      await section.getByText("deletes everything in this database after 30 days").waitFor();
+      const text = await section.textContent();
+      assert.match(text, /The next try is at the next hour.*filter of your own in YAML.*sensor\.a/s);
+      assert.doesNotMatch(text, /Everything is in InfluxDB/);
+      assert.match(await panel.locator(".jumpbar").textContent(), /InfluxDB\s*Problem/);
+      await axe("the problems");
+      await section.scrollIntoViewIfNeeded();
+      await shot("problems");
+      await set({ server: { keeps: null, error: null }, copy: { error: null, checked_at: null }, choice: { state: "active", yaml: null }, restart: true });
+      await section.getByText("only at the next restart").waitFor();
+      assert.match(await section.textContent(), /The first copy starts with the next hour/);
+
+      await section.locator(".influx-stop").click();
+      await dialog.getByRole("button", { name: "Stop copying" }).click();
+      await section.getByText("Not copied.").waitFor();
+      await section.locator(".influx-start").click();
+      await until(async () => (await calls("influx_copy")).map((c) => c.on).join(), "false,true", "off and on again");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("InfluxDB: what each version asks for, and Home Assistant without a dialog", async () => {
+    const { page, panel, errors, close } = await open("de", "desktop", "&theme=dark");
+    try {
+      await tab(page, panel, "database");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        window.__influx = { ...window.__influx, apps: [{ slug: "x_influxdb", name: "InfluxDB", started: false, url: "http://x-influxdb:8086" }] };
+        return host._loadInflux();
+      });
+      await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
+      const section = panel.locator("#sec-influx");
+      await section.getByText("läuft aber nicht").waitFor();
+      const dialog = panel.locator(".dialog");
+      const step = async (found) => {
+        await page.evaluate((f) => (window.__influxFound = f), found);
+        await section.locator(".influx-setup").click();
+        await dialog.getByRole("button", { name: "Weiter" }).click();
+        await dialog.locator("input[name=database]").waitFor();
+        return dialog.textContent();
+      };
+      assert.match(await step({ version: "2.10.3", major: 2, needs: "new" }), /noch nicht eingerichtet.*Mindestens 8 Zeichen/s);
+      // back to the address, which is still there
+      await dialog.getByRole("button", { name: "Andere Adresse" }).click();
+      assert.equal(await dialog.locator("input[name=url]").inputValue(), "http://x-influxdb:8086");
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      assert.match(await step({ version: "1.8.10", major: 1, needs: "nothing" }), /verlangt keine Anmeldung/);
+      assert.equal(await dialog.locator("input[type=password]").count(), 0);
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      assert.match(await step({ version: "3.12.4", major: 3, needs: "token" }), /viel langsamer.*speichert deshalb genau dieses/s);
+      await dialog.locator("input[name=token]").fill(" abc ");
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/v3-dark.png` });
+      await page.evaluate(() => (window.__influxMade = { yaml: "influxdb:\n  api_version: 2\n" }));
+      await dialog.getByRole("button", { name: "Verbinden" }).click();
+      await dialog.locator("pre", { hasText: "api_version: 2" }).waitFor();
+      assert.equal(await page.evaluate(() => window.__calls.find((c) => c.type.endsWith("influx_connect")).token), "abc");
+      await dialog.getByRole("button", { name: "OK" }).click();
+      await section.getByText("Wird verglichen und kopiert").waitFor();
+      if (process.env.SHOTS) { await section.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/on-dark.png` }); }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("statistics come back from a damaged copy: choose, read, look, bring back", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {

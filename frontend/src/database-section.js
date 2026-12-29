@@ -17,7 +17,7 @@ const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
-export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings"];
+export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx"];
 // sections and the area they live in since 2.0 (the rest is in Database)
 export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", inbox: "rules", settings: "rules" };
 const FOLD_KEY = "storage_manager.folds";
@@ -197,6 +197,11 @@ export const DatabaseSection = (Base) =>
         const notes = this._healthNotes().length;
         items.push({ key: "health", label: t("jump_health"), note: notes ? t("jump_notes", { n: notes }) : null, bad: h.status === "error" });
       }
+      const influx = this._influx;
+      if (influx) {
+        const wrong = influx.connected && (influx.server?.error || influx.copy.error);
+        items.push({ key: "influx", label: "InfluxDB", note: wrong ? t("influx_problem") : null });
+      }
       if (ent?.analysis_at) items.push({ key: "inbox", label: t("jump_inbox"), n: (ent.inbox || []).length });
       const d = this._dead;
       if (d && (d.items.length || d.disabled.length)) items.push({ key: "dead", label: t("jump_dead"), n: d.items.length || null });
@@ -372,6 +377,7 @@ export const DatabaseSection = (Base) =>
         ${this._renderEffect(ent)}
         ${this._renderHeatmap()}
         ${this._window.renderResult()}
+        ${this._renderInflux()}
         ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
       `;
     }

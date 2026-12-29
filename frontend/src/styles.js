@@ -960,7 +960,7 @@ export const styles = css`
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
   .field.toggle { flex-direction: row; align-items: flex-start; gap: 10px; }
-  .field input[type="number"], .field input[type="text"] {
+  .field input[type="number"], .field input[type="text"], .field input[type="password"] {
     font: inherit; font-size: 14px; height: 36px; padding: 0 10px; border-radius: 8px;
     border: 1px solid var(--divider-color); background: var(--card-background-color, #fff);
     color: var(--primary-text-color); width: 100%; box-sizing: border-box;
@@ -1102,6 +1102,16 @@ export const styles = css`
   .small-apps { margin: 8px 0; }
   .small-apps summary { cursor: pointer; padding: 6px 0; }
   .small-field { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; }
+  .influx-row { gap: 8px 12px; margin: 8px 0; }
+  .influx-row .txt { flex: 1 1 260px; min-width: 0; }
+  .influx-server { overflow-wrap: anywhere; }
+  .progress.influx-progress { max-width: 420px; margin: 8px 0; }
+  .field.influx-field { margin: 12px 0; }
+  .field.influx-field input { font-size: 16px; }
+  .dialog ul.influx-list { list-style: none; margin: 8px 0; padding: 0; }
+  .influx-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--divider-color); padding: 4px 0; overflow-wrap: anywhere; }
+  .influx-list .btn { flex: none; }
+  .influx-count { min-height: 1.5em; font-weight: 500; }
   .setup-daily { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; margin: 8px 0; }
   /* easy to miss under a long warning: a frame of its own */
   .setup-daily.counted-yes {
@@ -1138,7 +1148,7 @@ export const styles = css`
   @media (pointer: coarse) {
     input[type="checkbox"], input[type="radio"], .check-line input, li.cl-item input[type="checkbox"],
     .field input[type="checkbox"], fieldset.move-pick input { width: 24px; height: 24px; margin: 0; flex: none; }
-    .field input[type="number"], .field input[type="text"], .small-field input[type="number"], label.why-pick input { height: 44px; min-height: 44px; }
+    .field input[type="number"], .field input[type="text"], .field input[type="password"], .small-field input[type="number"], label.why-pick input { height: 44px; min-height: 44px; }
     fieldset.move-pick label, .setup-daily, .field.toggle, .stats-forever, .check .hide-check { min-height: 44px; align-items: center; }
     .small-apps summary, details.more-hint > summary, details.include-yaml > summary { padding: 15px 0; }
   }

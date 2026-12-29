@@ -276,6 +276,10 @@
     "statistics_wait": {
       "title": "Vecchie statistiche attendono la tua conferma",
       "description": "Interessate: {count} ({statistics}). Hanno voci molto più vecchie del tuo limite di età, per esempio perché sono state importate, vengono da un predecessore o non sono più nella dashboard Energia. Storage Manager non le elimina da solo.\n\nPer conservarle: Storage Manager → Regole → statistiche a lungo termine le elenca, ognuna con il pulsante per conservarla per sempre. Oppure allunga il limite, o rimetti l'entità nella dashboard Energia. Per eliminarle: nello stesso punto, salva e applica ora, con anteprima e annullamento."
+    },
+    "influx_failing": {
+      "title": "La copia in InfluxDB è ferma da più di un giorno",
+      "description": "Storage Manager non riesce a copiare le statistiche a lungo termine in InfluxDB. In Home Assistant non manca nulla e, appena funziona di nuovo, viene recuperato tutto.\n\nIl motivo è in [Storage Manager → Database]({panel}), alla voce InfluxDB. Se la copia non ti serve più, disattivala lì."
     }
   },
   "exceptions": {

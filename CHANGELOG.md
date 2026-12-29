@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **InfluxDB as the lasting store for long-term statistics.** Under *Database → Long-term data in InfluxDB*, Storage Manager sets up the connection and copies Home Assistant's long-term statistics there: first everything there is, then each new hour. Every night it compares everything and makes up for corrections, imports and times without a connection. Nothing is deleted in Home Assistant, and hours deleted there later stay in InfluxDB. History and the Energy dashboard keep reading from Home Assistant's own database.
+  - **Set up in two steps**: the address (an installed InfluxDB app is suggested), then one sign-in. Storage Manager creates the database and, with InfluxDB 1 and 2, an access for Home Assistant that is valid for this database only, and fills in the dialog of Home Assistant's own InfluxDB integration. InfluxDB 1, 2 and 3 work. An InfluxDB that is connected already is used as it is.
+  - **Choose what goes there**: everything, or areas, labels and single entities. This holds for the live values Home Assistant sends and for the copy, takes effect without a restart, and follows renames. A filter of your own in YAML is not touched.
+  - A warning when InfluxDB deletes data after a while, and a repair when the copy has not worked for a day.
+  - How it works and what it does not do: [Long-term data in InfluxDB](docs/how-it-works.md#long-term-data-in-influxdb).
+- For developers: the WebSocket commands `influx_status`, `influx_probe`, `influx_connect`, `influx_choose`, `influx_copy` and `influx_check`.
+
 ## 2.1.0 – 2026-12-28
 How long does your history stay, and how far back do your backups take you? Single entities can be kept longer than the rest, the Backups page has one plan with small backups in between, statistics come back from a damaged database, and programs outside Home Assistant count as use. Runs from Home Assistant 2025.12. Coming from 2.0, read [From 2.0 to 2.1](docs/upgrading.md#from-20-to-21) first.
 

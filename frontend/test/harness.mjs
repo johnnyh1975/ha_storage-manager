@@ -641,6 +641,32 @@ window.hass = {
       return { ...preview, done: true, undo: { id: "9-move" } };
     }
     // a damaged database copy: which there are, what is in one, bring it back
+    // InfluxDB: not connected at first; a test sets window.__influx to begin elsewhere
+    if (type.startsWith("influx_")) {
+      if (window.__influxFails) throw { code: "storage_manager_error", message: window.__influxFails };
+      const now = Date.now() / 1000;
+      const s = (window.__influx ??= {
+        connected: false, server: null, restart: false,
+        apps: [{ slug: "a0d7b954_influxdb", name: "InfluxDB", started: true, url: "http://a0d7b954-influxdb:8086" }],
+        copy: { on: false, running: false, progress: null, copied_to: null, checked_at: null, hours: 0, statistics: 0, error: null, failed_since: null },
+        choice: {
+          mode: "all", entities: [], areas: [], labels: [], state: "all", own_filter: false, count: null, yaml: null,
+          all_areas: [{ id: "kitchen", name: "Kitchen" }, { id: "cellar", name: "Cellar" }], all_labels: [{ id: "keep", name: "Keep for long" }],
+        },
+      });
+      if (type === "influx_probe") return { url: msg.url, version: "1.13.2", major: 1, needs: "password", ...window.__influxFound };
+      if (type === "influx_connect") {
+        s.connected = true;
+        s.server = { url: msg.url, database: msg.database, version: "1.13.2", keeps: null, error: null };
+        if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
+        return { version: "1.13.2", database: msg.database, yaml: null, ...window.__influxMade };
+      }
+      if (type === "influx_choose" && msg.dry_run) return { entities: msg.mode === "all" ? 812 : 14, statistics: msg.mode === "all" ? 233 : 9 };
+      if (type === "influx_choose") s.choice = { ...s.choice, mode: msg.mode, entities: msg.entities, areas: msg.areas, labels: msg.labels, state: "active", count: 14 };
+      if (type === "influx_copy") s.copy = { ...s.copy, on: msg.on, running: msg.on };
+      if (type === "influx_check") s.copy = { ...s.copy, running: true };
+      return structuredClone(s);
+    }
     if (type === "rescue_copies") {
       return { copies: window.__copies || [
         { name: "home-assistant_v2.db.corrupt.2026-10-01", size: 3e9, damaged_at: 1790823600 },

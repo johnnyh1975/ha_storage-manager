@@ -72,7 +72,7 @@ When Home Assistant has put the damaged file aside and started a new one, the ba
 - **Your configuration stays yours.** Storage Manager never changes `configuration.yaml`; recorder settings go into a package file of its own. It deletes no automations, helpers, or devices: for those it links to where Home Assistant deletes them.
 - **Only catalogued paths** are deleted from the disk, inside the config folder, never through symbolic links. A file to review (an old log, a damaged database copy) written after the scan you confirmed stays. Unknown large files are listed, never deleted.
 - **Through Home Assistant**: backups are deleted through its backup manager, unused Docker images through the Supervisor.
-- **Nothing leaves your installation** except your backups, which go to the locations you chose, and the notifications you set up. No cloud, no telemetry.
+- **Nothing leaves your installation** except your backups, which go to the locations you chose, the notifications you set up, and, when you connect it, the InfluxDB at the address you entered. No cloud, no telemetry.
 
 ### After a start
 

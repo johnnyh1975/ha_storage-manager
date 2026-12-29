@@ -50,6 +50,16 @@ A large database is covered by [load tests](load-tests.md) with ten million stat
 - **Older hours imported after the limit deleted some** can show a jump where they begin: the total carried on is newer than they are.
 - **Imported statistics** (such as the old years of a meter) stay out of the cleanup when Storage Manager recognizes them. It misses single imported hours, some imports made before Home Assistant 2025.1, and imported values that replaced existing hours, when they carry no name. See [Imported statistics](how-it-works.md#imported-statistics).
 
+## InfluxDB
+
+- **History and the Energy dashboard** read only Home Assistant's own database. For charts from InfluxDB you need another program, such as Grafana.
+- **Only the hourly long-term statistics are copied.** The history recorded before you connected InfluxDB is not; from then on Home Assistant sends the live values itself. The 5-minute statistics are not copied.
+- **There is no way back yet** from InfluxDB into Home Assistant, and no Undo for what is deleted in InfluxDB.
+- **A statistic deleted or corrected in Home Assistant**: a correction is copied over; an hour or a whole statistic deleted there stays in InfluxDB.
+- **When the retention in InfluxDB is limited**, older hours are not copied. The panel says so.
+- **InfluxDB 3 Core** reads long periods slowly, and its first copy takes longest: 1 million hourly values took about 4 minutes, and 20 seconds with versions 1 and 2.
+- **Tested** with InfluxDB 1.13.2, 2.10.3 and 3 Core 3.12.4 as plain servers, not with the InfluxDB apps of Home Assistant OS.
+
 ## Backup limits
 
 - **The emergency kit and the restore test** can't be detected; you confirm them yourself in the panel.

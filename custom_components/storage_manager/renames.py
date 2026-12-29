@@ -108,6 +108,8 @@ class Renames:
             data.stats_forever.append(new)
             moved.append("stats_forever")
         move_item(data.auto_applied, "auto_applied")
+        if self._c.influx.follow_rename(old, new):
+            moved.append("influx")
         for copy in data.lean_templates.values():
             ids = copy.get("entity_ids") or []
             if old in ids:
@@ -145,6 +147,7 @@ class Renames:
         kept = {
             *(e for e, tier in data.retention.items() if tier in LONG_TIERS),
             *data.stats_forever,
+            *data.influx["entities"],
         }
         refs = {
             entity_id: entry.id

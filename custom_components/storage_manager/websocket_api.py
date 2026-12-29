@@ -54,6 +54,9 @@ from .targets import ALL_CLEAN_TARGETS
 
 _LOGGER = logging.getLogger(__name__)
 
+SHORT_TEXT = vol.All(str, vol.Length(min=1, max=512))
+# any text: Home Assistant writes a refused value into its log
+SECRET = str
 ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
 
 
@@ -302,6 +305,35 @@ async def _rescue_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) 
 
 async def _rescue(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_rescue(msg["scan"])
+
+
+async def _influx_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_status()
+
+
+async def _influx_probe(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_probe(msg["url"], msg["verify_ssl"])
+
+
+async def _influx_connect(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    keys = ("url", "verify_ssl", "database", "username", "password", "token")
+    return await c.async_influx_connect(copy=msg["copy"], **{k: msg[k] for k in keys if k in msg})
+
+
+async def _influx_choose(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_choose(
+        msg["mode"], msg["entities"], msg["areas"], msg["labels"], dry_run=msg["dry_run"]
+    )
+
+
+async def _influx_copy(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    c.set_influx_copy(msg["on"])
+    return await c.async_influx_status()
+
+
+async def _influx_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    c.influx.start()
+    return await c.async_influx_status()
 
 
 async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -696,6 +728,44 @@ def async_setup(hass: HomeAssistant) -> None:
             },
         },
         _move_statistic,
+    )
+    _register(hass, {"type": f"{DOMAIN}/influx_status"}, _influx_status)
+    _register(hass, {"type": f"{DOMAIN}/influx_check"}, _influx_check)
+    _register(hass, {"type": f"{DOMAIN}/influx_copy", vol.Required("on"): bool}, _influx_copy)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_probe",
+            vol.Required("url"): SHORT_TEXT,
+            vol.Optional("verify_ssl", default=True): bool,
+        },
+        _influx_probe,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_connect",
+            vol.Required("url"): SHORT_TEXT,
+            vol.Optional("verify_ssl", default=True): bool,
+            vol.Optional("database", default=""): vol.All(str, vol.Length(max=64)),
+            vol.Optional("username"): SECRET,
+            vol.Optional("password"): SECRET,
+            vol.Optional("token"): SECRET,
+            vol.Optional("copy", default=True): bool,
+        },
+        _influx_connect,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_choose",
+            vol.Required("mode"): vol.In(["all", "chosen"]),
+            vol.Optional("entities", default=[]): [ENTITY_ID],
+            vol.Optional("areas", default=[]): [str],
+            vol.Optional("labels", default=[]): [str],
+            vol.Optional("dry_run", default=False): bool,
+        },
+        _influx_choose,
     )
     _register(hass, {"type": f"{DOMAIN}/rescue_copies"}, _rescue_copies)
     _register(
