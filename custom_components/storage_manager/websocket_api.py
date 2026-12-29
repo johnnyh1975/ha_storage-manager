@@ -257,6 +257,24 @@ async def _settings(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
     return await c.async_apply_settings(filters=msg.get("filters"), settings=msg.get("settings"))
 
 
+async def _settings_states(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return c.settings_states()
+
+
+async def _settings_export(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return c.settings_export()
+
+
+async def _settings_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_settings_preview(state_id=msg.get("state_id"), content=msg.get("content"))
+
+
+async def _settings_load(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_settings_load(
+        msg["token"], state_id=msg.get("state_id"), content=msg.get("content")
+    )
+
+
 async def _remove_exclusion_orphans(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_remove_exclusion_orphans()
 
@@ -675,6 +693,24 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Optional("settings"): {str: vol.Any(None, bool, int, float)},
         },
         _settings,
+    )
+    _register(hass, {"type": f"{DOMAIN}/settings_states"}, _settings_states)
+    _register(hass, {"type": f"{DOMAIN}/settings_export"}, _settings_export)
+    # one of the states kept, or the content of a file (settings_copy.py checks it)
+    source = {
+        vol.Optional("state_id"): vol.All(str, vol.Match(r"^[0-9a-f]{16}$")),
+        vol.Optional("content"): object,
+    }
+    _register(hass, {"type": f"{DOMAIN}/settings_preview", **source}, _settings_preview)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/settings_load",
+            # the preview the person said yes to
+            vol.Required("token"): vol.All(str, vol.Match(r"^[0-9a-f]{32}$")),
+            **source,
+        },
+        _settings_load,
     )
     _register(hass, {"type": f"{DOMAIN}/remove_exclusion_orphans"}, _remove_exclusion_orphans)
     _register(

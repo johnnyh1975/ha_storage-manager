@@ -83,6 +83,7 @@ from .renames import Renames
 from .rescue import Rescue
 from .retention import Retention
 from .safety_service import Safety
+from .settings_copy import SettingsCopy
 from .small_backups import SmallBackups
 from .statistic_move import StatisticMove
 from .statistics_age import StatisticsAge
@@ -136,6 +137,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.cleanup = CleanupService(self)
         self.watch = PostDisableWatch(self)
         self.switched_off = SwitchedOff(self)
+        self.settings_copy = SettingsCopy(self)
         super().__init__(
             hass,
             _LOGGER,
@@ -1288,6 +1290,28 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> dict[str, Any]:
         """Change exclusion filters and/or global recorder settings."""
         return await self.recorder_settings.async_apply(filters=filters, settings=settings)
+
+    # ---- states of the settings (settings_copy.py) ---------------------------
+
+    def settings_states(self) -> dict[str, Any]:
+        """The earlier states of the settings, with what differs from now."""
+        return self.settings_copy.states()
+
+    def settings_export(self) -> dict[str, Any]:
+        """The settings in force as a file."""
+        return self.settings_copy.export()
+
+    async def async_settings_preview(
+        self, *, state_id: str | None = None, content: Any = None
+    ) -> dict[str, Any]:
+        """What loading a state or a file changes, deletes and leaves out."""
+        return await self.settings_copy.async_preview(state_id=state_id, content=content)
+
+    async def async_settings_load(
+        self, token: str, *, state_id: str | None = None, content: Any = None
+    ) -> dict[str, Any]:
+        """Load a state or a file, as its preview said."""
+        return await self.settings_copy.async_load(token, state_id=state_id, content=content)
 
     def exclusion_orphans(self) -> dict[str, list[str]]:
         """Our exclusions that match nothing that exists any more."""

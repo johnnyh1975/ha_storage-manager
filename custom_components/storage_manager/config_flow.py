@@ -108,6 +108,20 @@ def _schema(options: dict[str, Any], services: list[str] | None = None) -> vol.S
     )
 
 
+def valid_option(key: str, value: Any, services: list[str]) -> bool:
+    """Whether the form would take this value (settings_copy.py loads options from a file)."""
+    if type(value) is not type(DEFAULT_OPTIONS.get(key, False)):
+        return False
+    field = next((s for k, s in _schema({}, services).schema.items() if str(k) == key), None)
+    if field is None:
+        return key == CONF_NIGHTLY_THINNING  # stored beside the form
+    try:
+        field(value)
+    except vol.Invalid:
+        return False
+    return True
+
+
 def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, value in user_input.items():

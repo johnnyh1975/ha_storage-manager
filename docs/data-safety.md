@@ -88,6 +88,7 @@ These can be undone from the activity:
 - long-term statistics by age (the first run),
 - retention changes applied at once, also rules per device, integration, and event type, and **Don't record** rules,
 - moved statistics,
+- history deleted by [bringing back or loading settings](panel.md#save-and-transfer-settings); the rules of those entities go back too, all other settings you get back from the earlier state,
 - statistics brought back from a damaged database.
 
 Undo works as long as the file is kept: up to 14 days, and 1 GB for all files together. A file older than 14 days goes first; one inside its days is never pushed out by a new one.
@@ -105,7 +106,7 @@ There is no Undo for:
 - a deletion too large for the targeted backup, or one whose file would push out an earlier change's file inside its 14 days (a change already undone makes room),
 - any deletion with the targeted backup switched off in the options, also with a full backup,
 - a statistic move cut short by a restart before it was written,
-- changing the global retention or switching the nightly cleanup on: Home Assistant deletes that history itself (the panel asks first),
+- changing the global retention or switching the nightly cleanup on, also by loading settings: Home Assistant deletes that history itself (the panel asks first),
 - the nightly runs (retention, statistics limits and event retention after the first time) and the hourly run for _last hour only_,
 - the emergency path,
 - deleted backups and files.

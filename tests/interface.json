@@ -330,6 +330,23 @@
       "request_id": "optional",
       "settings": "optional"
     },
+    "storage_manager/settings_export": {
+      "request_id": "optional"
+    },
+    "storage_manager/settings_load": {
+      "content": "optional",
+      "request_id": "optional",
+      "state_id": "optional",
+      "token": "required"
+    },
+    "storage_manager/settings_preview": {
+      "content": "optional",
+      "request_id": "optional",
+      "state_id": "optional"
+    },
+    "storage_manager/settings_states": {
+      "request_id": "optional"
+    },
     "storage_manager/small_backups": {
       "fresh": "optional",
       "request_id": "optional"

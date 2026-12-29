@@ -335,8 +335,12 @@ class RecorderSettings:
         *,
         filters: dict[str, list[str]] | None = None,
         settings: dict[str, Any] | None = None,
+        log: bool = True,
     ) -> dict[str, Any]:
-        """Change exclusion filters and/or global recorder settings."""
+        """Change exclusion filters and/or global recorder settings.
+
+        ``log`` off: the caller writes the activity itself (settings_copy.py).
+        """
         data = self._c.store.data
         if filters is not None and (unknown := set(filters) - set(recorder_config.FILTER_KEYS)):
             raise HomeAssistantError(f"Unknown filter {', '.join(sorted(unknown))}")
@@ -375,7 +379,8 @@ class RecorderSettings:
                 self._c.keep_longer.set_standard(data.settings.get("purge_keep_days"))
         self._c.store.schedule_save()
         written = await self.async_sync_package(decided=decided)
-        self._c.store.log("recorder_changes", 0, {"settings": True})
+        if log:
+            self._c.store.log("recorder_changes", 0, {"settings": True})
         await self._c.async_refresh()
         status = self.status()
         return {

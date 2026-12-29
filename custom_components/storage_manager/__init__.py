@@ -36,6 +36,7 @@ from . import (
     repairs,
     rescue,
     services,
+    settings_copy,
     websocket_api,
 )
 from .const import (
@@ -137,6 +138,10 @@ async def _async_setup_entry(
         await coordinator.renames.async_catch_up()
     except Exception:  # noqa: BLE001 - logged; the next start tries again
         _LOGGER.warning("Renames made meanwhile were not followed", exc_info=True)
+
+    # the last states of the settings, noted with every update from here on
+    await coordinator.settings_copy.async_start()
+    entry.async_on_unload(coordinator.async_add_listener(coordinator.settings_copy.note))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await panel.async_register(hass)
@@ -369,6 +374,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
     if unloaded:
         # written now, and no later write of this instance overwrites what
         # the instance after a reload saves
+        await entry.runtime_data.settings_copy.async_close()
         await entry.runtime_data.store.async_close()
         panel.async_unregister(hass)
     else:
@@ -406,8 +412,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
     if await hass.async_add_executor_job(influx_filter.write, info, None) is not None:
         for influx in hass.config_entries.async_loaded_entries(INFLUX_DOMAIN):
             hass.config_entries.async_schedule_reload(influx.entry_id)
-    # both files: the settings and history, and the analysis
+    # all files: the settings and history, the analysis, and the earlier states
     await ManagerStore(hass).async_remove()
+    await settings_copy.async_remove_store(hass)
     await folder_explorer.async_remove_store(hass)
 
 
