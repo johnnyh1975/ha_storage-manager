@@ -28,7 +28,7 @@ Going back needs Home Assistant 2026.10 or newer. When you keep entities longer,
 | Database: recommendations | **Rules > Recommendations** |
 | Database: dead entities, switched off, statistics nobody needs, events | **Cleanup > Look at each part** |
 | Database: health, entity list, detail sheet, effect chart | **Database**, below the new map |
-| Files: caches, logs, repack | **Cleanup** (**From the disk**, **Make the database file smaller**) |
+| Files: caches, logs, repack | **Cleanup** (**Caches and old logs**, **Make the database file smaller**) |
 | Files: apps, folder explorer | **Overview** |
 | Settings: recorder settings, kinds of sensor, include assistant, statistics by age | **Rules**, folded below the exceptions |
 | Backups: checks and list | **Backups**, with a verdict, the thinning and a timeline |

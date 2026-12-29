@@ -15,7 +15,30 @@ export const REC_JUMPS = {
   system_log_rows: { key: "events" },
   // statistics of deleted entities: the statistics check lists them, each with "move to its successor"
   statistics: { key: "health" },
+  files: { key: "files" },
+  backups: { tab: "backups" },
 };
+
+const REC_ICONS = {
+  backups: "mdi:backup-restore",
+  backups_rotation_off: "mdi:backup-restore",
+  backups_offsite: "mdi:cloud-alert",
+  files: "mdi:file-cabinet",
+  orphans: "mdi:ghost-outline",
+  statistics: "mdi:chart-box-outline",
+  repack: "mdi:database-refresh",
+  unused_attributes: "mdi:tag-off-outline",
+  top_entities: "mdi:database-alert",
+  unused_statistics: "mdi:chart-line-variant",
+  dead_entities: "mdi:power-plug-off-outline",
+  system_log_events: "mdi:text-box-remove-outline",
+  system_log_rows: "mdi:text-box-remove-outline",
+  debug_logging: "mdi:bug-outline",
+  retention: "mdi:calendar-clock",
+  switched_off: "mdi:toggle-switch-off-outline",
+};
+
+const GROUP_ICONS = { good: "mdi:delete-forever-outline", back: "mdi:history", left: "mdi:tag-off-outline", repack: "mdi:arrow-collapse-vertical" };
 
 // steps not ticked until the person ticks them: deleting may lose what moving would keep
 const OFF_BY_DEFAULT = new Set(["statistics"]);
@@ -223,6 +246,14 @@ export const CleanupSection = (Base) =>
       this._cleanOn = on;
     }
 
+    /** Opens what a recommendation is about: a list of the panel, a page, or one of Home Assistant's. */
+    _openRec(r) {
+      const jump = REC_JUMPS[r.id];
+      if (r.url) this._navigate(r.url);
+      else if (jump?.key) this._goTo(jump.key, jump.opts);
+      else this._setTab(jump?.tab || r.view);
+    }
+
     _renderCleanup() {
       const t = this.t;
       const { data } = this._overview;
@@ -231,7 +262,8 @@ export const CleanupSection = (Base) =>
       const nothingToDo = !back.length && !left.length && !good.length && !repack.length;
       const unknownParts = data.reclaimable.unknown || [];
       return html`
-        <h1 class="page-title">${t("tab_cleanup")}</h1>
+        <div class="page-head"><h1 class="page-title">${t("tab_cleanup")}</h1>
+          ${nothingToDo ? nothing : html`<p class="muted">${t("cl_about")}</p>`}</div>
         ${this._renderDamaged()}
         ${this._emergency?.active
           ? html`<div class="banner error" role="alert"><div class="txt"><b>${t("cl_emergency_title")}</b> ${t("cl_emergency")}</div>
@@ -243,28 +275,36 @@ export const CleanupSection = (Base) =>
             ${nothingToDo
               ? html`<div class="card"><p class="muted" style="margin:0">${t(unknownParts.length ? "reclaim_pending" : "reclaim_none")}</p></div>`
               : nothing}
+            ${good.length ? this._renderCleanGroup("good", good) : nothing}
             ${back.length ? this._renderCleanGroup("back", back) : nothing}
             ${left.length ? this._renderCleanGroup("left", left) : nothing}
-            ${good.length ? this._renderCleanGroup("good", good) : nothing}
             ${repack.length ? this._renderCleanGroup("repack", repack) : nothing}
-            ${decide.length
-              ? html`<section class="card cl-group" aria-labelledby="cl-decide">
-                  <h2 id="cl-decide">${t("cl_decide_title")}</h2>
-                  <p class="muted small">${t("cl_decide_hint")}</p>
-                  ${decide.map((r) => this._renderRec(r))}
-                </section>`
-              : nothing}
           </div>
           ${nothingToDo ? nothing : this._renderCleanSummary(data)}
         </div>
         ${nothingToDo || !this.narrow ? nothing : this._renderCleanBar()}
-        <h2 class="cl-more">${t("cl_more_title")}</h2>
         ${data.usage_unknown
-          ? html`<div class="banner info"><ha-icon icon="mdi:eye-off-outline"></ha-icon><div class="txt">${t("cl_usage_unknown")}</div></div>`
+          ? html`<div class="banner info"><ha-icon icon="mdi:eye-off-outline"></ha-icon><div class="txt">${this._shortHint(t("cl_usage_unknown"))}</div></div>`
           : nothing}
         ${this._renderUnseen()}
-        ${this._renderDead()} ${this._renderSwitchedOff()} ${this._renderUnused()} ${this._renderEvents(ent)}
-        ${this._renderFiles()}
+        <div class="cl-two">
+          ${decide.length
+            ? html`<section class="card cl-decide" aria-labelledby="cl-decide">
+                <h2 id="cl-decide">${t("cl_decide_title")}</h2>
+                <p class="muted small">${t("cl_decide_hint")}</p>
+                ${decide.map((r) => {
+                  const { title, desc } = this._recText(r);
+                  return this._ovRow({ icon: REC_ICONS[r.id] || "mdi:broom", title, text: desc, value: r.bytes ? bytes(r.bytes, this.lang) : "", go: () => this._openRec(r) });
+                })}
+              </section>`
+            : nothing}
+          <section class="card all-settings cl-lists" aria-labelledby="cl-lists">
+            <h2 id="cl-lists">${t("cl_more_title")}</h2>
+            <p class="muted small">${t("cl_more_hint")}</p>
+            ${this._renderDead()} ${this._renderSwitchedOff()} ${this._renderUnused()} ${this._renderEvents(ent)}
+            ${this._renderFiles()}
+          </section>
+        </div>
       `;
     }
 
@@ -272,28 +312,38 @@ export const CleanupSection = (Base) =>
       const t = this.t;
       const chosen = new Set(this._cleanChosen().map((r) => r.id));
       const targeted = !!this._overview.options.targeted_backup;
-      const title = kind === "back" ? t(targeted ? "cl_back_title" : "cl_db_title", { days: UNDO_DAYS }) : t(`cl_${kind}_title`);
-      const hint = kind === "back" ? t(targeted ? "cl_back_hint" : "cl_db_hint") : t(`cl_${kind}_hint`);
-      return html`<section class="card cl-group ${kind}" aria-labelledby="cl-${kind}">
-        <h2 id="cl-${kind}">${title}</h2>
+      // the overview names the same groups the same way
+      const title = kind === "good" ? t("free_good") : kind !== "back" ? t(`cl_${kind}_title`) : targeted ? t("free_back", { days: UNDO_DAYS }) : t("free_db_good");
+      const hint = kind === "back" && !targeted ? t("cl_db_hint") : t(`cl_${kind}_hint`);
+      const sum = recs.filter((r) => chosen.has(r.id)).reduce((a, r) => a + (r.bytes || 0), 0);
+      return html`<section class="card cl-group ${kind} ${kind === "back" && !targeted ? "gone" : ""}" aria-labelledby="cl-${kind}">
+        <div class="cl-head"><ha-icon icon=${kind === "back" && !targeted ? GROUP_ICONS.good : GROUP_ICONS[kind]}></ha-icon>
+          <h2 id="cl-${kind}">${title}</h2>${sum ? html`<b class="num">${bytes(sum, this.lang)}</b>` : nothing}</div>
         <p class="muted small">${hint}</p>
         <ul>${recs.map((r) => {
           const { title: name, desc } = this._recText(r);
           const lock = this._cleanLock(r);
-          const jump = REC_JUMPS[r.id];
           const id = `cl-${r.id}`;
-          return html`<li class="rec cl-item ${lock ? "locked" : ""}">
+          const open = () => this._openRec(r);
+          return html`<li class="cl-item ${lock ? "locked" : ""}">
             <input type="checkbox" id=${id} .checked=${chosen.has(r.id)} ?disabled=${!!lock || !!this._working}
               @change=${(e) => this._toggleClean(r, e.target.checked)}>
-            <label for=${id}><span class="t">${name}</span><span class="muted small">${desc}</span>
+            <div class="txt"><label for=${id}><span class="t">${name}</span><span class="muted small">${desc}</span>
               ${lock ? html`<span class="small lock">${t(`cl_lock_${lock}`)}</span>` : nothing}</label>
-            <div class="act row">
-              ${r.bytes ? html`<span class="amount">${bytes(r.bytes, this.lang)}</span>` : nothing}
-              ${jump ? html`<button class="btn" aria-label=${t("action_for", { action: t("rec_show_list"), what: name })} @click=${() => this._goTo(jump.key, jump.opts)}>${t("rec_show_list")}</button>` : nothing}
-            </div>
+              ${r.id === "statistics" ? html`<button class="linklike small" @click=${open}>${t("cl_move")}</button>` : nothing}</div>
+            ${r.bytes ? html`<b class="num">${bytes(r.bytes, this.lang)}</b>` : nothing}
+            ${REC_JUMPS[r.id] && r.id !== "statistics"
+              ? html`<button class="open" aria-label=${t("action_for", { action: t("rec_show_list"), what: name })} @click=${open}><span aria-hidden="true">›</span></button>`
+              : nothing}
           </li>`;
         })}</ul>
       </section>`;
+    }
+
+    _cleanButton(chosen) {
+      const targets = [...new Set(chosen.flatMap((r) => r.targets))];
+      return html`<button class="btn primary wrap" ?disabled=${!targets.length || !!this._working}
+        @click=${() => this._previewAndClean(targets)}>${this.t("cl_go")}</button>`;
     }
 
     /** On a phone the sum and the button stay in reach while the list scrolls. */
@@ -301,72 +351,54 @@ export const CleanupSection = (Base) =>
       const t = this.t;
       const chosen = this._cleanChosen();
       const total = chosen.reduce((a, r) => a + (r.bytes || 0), 0);
-      const targets = [...new Set(chosen.flatMap((r) => r.targets))];
       return html`<div class="cl-bar-fixed" role="region" aria-label=${t("cl_sum_title")}>
         <div class="txt">${t("cl_sum_title")}: <b>${bytes(total, this.lang)}</b></div>
-        <button class="btn primary wrap" ?disabled=${!targets.length || !!this._working}
-          @click=${() => this._previewAndClean(targets)}>${t("cl_go")}</button>
+        ${this._cleanButton(chosen)}
       </div>`;
     }
 
     _renderCleanSummary(data) {
       const t = this.t;
       const chosen = this._cleanChosen();
-      const sum = (pred) => chosen.filter(pred).reduce((a, r) => a + (r.bytes || 0), 0);
-      const good = sum((r) => r.targets.some((x) => FOR_GOOD.has(x)));
-      const back = sum((r) => r.targets.every((x) => COMES_BACK.has(x)));
-      const left = sum((r) => r.targets.every((x) => LEFTOVER.has(x)));
-      const repack = sum((r) => r.targets.includes("repack"));
-      const total = good + back + left + repack;
+      const sum = (kinds) => chosen.filter((r) => r.targets.some((x) => kinds.has(x))).reduce((a, r) => a + (r.bytes || 0), 0);
+      const repack = sum(new Set(["repack"]));
+      const inDb = sum(new Set([...COMES_BACK, ...LEFTOVER]));
       // what reaches the disk now: files and backups, and the database's share once the file is made smaller
       const withRepack = chosen.some((r) => r.targets.includes("repack"));
       const free = data.disk.free;
-      const after = free + good + repack + (withRepack ? back + left : 0);
-      const disk = { total: Math.max(data.disk.total || 1, after) };
+      const after = free + sum(FOR_GOOD) + repack + (withRepack ? inDb : 0);
+      const total = Math.max(data.disk.total || 1, after);
+      const later = withRepack ? 0 : inDb;
       const o = this._overview.options;
-      const targeted = !!o.targeted_backup;
-      const backups = this._health?.backups?.status;
-      const safety = !back
+      // with the targeted backup the group's title says that it comes back
+      const safety = !inDb || o.targeted_backup || !chosen.some((r) => r.targets.some((x) => COMES_BACK.has(x)))
         ? null
-        : targeted
-        ? t("cl_safety_targeted", { days: UNDO_DAYS })
-        : o.backup_before_delete
-        ? t("cl_safety_full")
-        : t("cl_safety_none");
-      const targets = [...new Set(chosen.flatMap((r) => r.targets))];
+        : t(o.backup_before_delete ? "cl_safety_full" : "cl_safety_none");
+      const backups = ["warning", "error"].includes(this._health?.backups?.status);
+      const big = (value, label, to = false) => html`<div class=${to ? "to" : ""}><b>${bytes(value, this.lang)}</b><span class="small">${label}</span></div>`;
       return html`<aside class="card cl-summary" aria-labelledby="cl-sum">
-        <h2 id="cl-sum">${t("cl_sum_title")}</h2>
-        <dl>
-          <div><dt>${t("cl_sum_good")}</dt><dd>${bytes(good, this.lang)}</dd></div>
-          <div><dt>${t(targeted ? "cl_sum_back" : "cl_sum_db")}</dt><dd>${bytes(back, this.lang)}</dd></div>
-          ${left ? html`<div><dt>${t("cl_sum_left")}</dt><dd>${bytes(left, this.lang)}</dd></div>` : nothing}
-          ${repack ? html`<div><dt>${t("cl_sum_repack")}</dt><dd>${bytes(repack, this.lang)}</dd></div>` : nothing}
-          <div class="total" aria-live="polite"><dt>${t("cl_sum_total", { n: chosen.length })}</dt><dd>${bytes(total, this.lang)}</dd></div>
-        </dl>
-        <div class="cl-disk" role="img" aria-label=${t("cl_bars_label", { before: bytes(free, this.lang), after: bytes(after, this.lang) })}>
-          <div class="cl-diskbar" aria-hidden="true">
-            <div class="used" style="width:${Math.max(((disk.total - after) / disk.total) * 100, 0)}%"></div>
-            ${after > free ? html`<div class="gain" style="width:${Math.max(((after - free) / disk.total) * 100, 1.5)}%"></div>` : nothing}
-            <div class="free" style="width:${(free / disk.total) * 100}%"></div>
-          </div>
-          <div class="cl-disk-legend small" aria-hidden="true">
-            <span><i class="key used"></i>${t("cl_used")}</span>
-            <span><i class="key gain"></i>${t("cl_gain", { bytes: bytes(after - free, this.lang) })}</span>
-            <span><i class="key free"></i>${t("cl_free_now", { before: bytes(free, this.lang), after: bytes(after, this.lang) })}</span>
-          </div>
-        </div>
-        ${(back || left) && !withRepack ? html`<p class="muted small">${t("cl_after_note")}</p>` : nothing}
-        ${safety || backups === "warning" || backups === "error"
-          ? html`<div class="cl-safety ${(safety && !targeted && !o.backup_before_delete) || backups === "warning" || backups === "error" ? "warn" : ""}">
+        <h2 id="cl-sum">${t("cl_free_title")}</h2>
+        ${!chosen.length
+          ? html`<p class="muted" role="status">${t("cl_none_chosen")}</p>`
+          : after === free && later
+          ? html`<div class="cl-big" aria-live="polite">${big(later, t("cl_free_db"), true)}</div>
+              <p class="muted small">${t("free_disk_later")}</p>`
+          : html`<div class="cl-big" aria-live="polite">${big(free, t("cl_free_today"))}<ha-icon icon="mdi:arrow-right"></ha-icon>${big(after, t("cl_free_after"), true)}</div>
+              <div class="cl-diskbar" role="img" aria-label=${t("cl_bars_label", { before: bytes(free, this.lang), after: bytes(after, this.lang) })}>
+                <div class="used" style="width:${Math.max(((total - after) / total) * 100, 0)}%"></div>
+                ${after > free ? html`<div class="gain" style="width:${Math.max(((after - free) / total) * 100, 1.5)}%"></div>` : nothing}
+                <div class="free"></div>
+              </div>
+              ${later ? html`<p class="muted small">${t("cl_free_plus", { bytes: bytes(later, this.lang) })}</p>` : nothing}`}
+        ${safety || backups
+          ? html`<div class="cl-safety ${(safety && !o.backup_before_delete) || backups ? "warn" : ""}">
               ${safety ? html`<div>${safety}</div>` : nothing}
-              ${backups === "warning" || backups === "error"
+              ${backups
                 ? html`<button class="linklike small" @click=${() => this._setTab("backups")}>${t("cl_backups_look")} <span aria-hidden="true">›</span></button>`
                 : nothing}
             </div>`
           : nothing}
-        <button class="btn primary wrap" ?disabled=${!targets.length || !!this._working}
-          @click=${() => this._previewAndClean(targets)}>${t("cl_go")}</button>
-        <p class="muted small" style="margin:0">${t("cl_go_hint")}</p>
+        ${this.narrow ? nothing : this._cleanButton(chosen)}
       </aside>`;
     }
   };

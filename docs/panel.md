@@ -1,6 +1,8 @@
 # The panel, page by page
 
-Storage Manager is a panel in the sidebar with five pages. A status line on every page shows the free space, whether the backups protect, and the last action; selecting the last action opens the **activity**: the last 50 things Storage Manager did, with **Undo** wherever it still can (an entry whose Undo file is still kept stays listed however much happened since).
+Storage Manager is a panel in the sidebar with five pages. A status line on every page shows the free space, whether the backups protect, and the last action; selecting the last action opens the **activity**: the last 50 things Storage Manager did, day by day, with **Undo** wherever it still can (an entry whose Undo file is still kept stays listed however much happened since). What came back says so in its own line; a click there offers Undo once more.
+
+![The activity: what was deleted, by day, with Undo and what was brought back (example data)](images/activity.png)
 
 ## Overview: how full is it, and what can go?
 
@@ -19,12 +21,13 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 ## Cleanup: free space in one go
 
-![Cleanup: steps grouped by whether they come back, with a summary, the disk before and after, and what is saved first (example data)](images/cleanup.png)
+![Cleanup: steps grouped by whether they come back, with the free space before and after beside them (example data)](images/cleanup.png)
 
-- The steps are grouped by **whether they come back**: from the database (saved first, **Undo** for up to 14 days), from the disk (for good), and making the database file smaller. Leftover attributes, which no entry in the history uses any more and Home Assistant never deletes by itself, are a group of their own: no history hangs on them.
-- A summary beside the list adds up what is chosen, shows the free space before and after, and says what is saved first. **One button** previews the whole selection; nothing goes before you confirm.
+- The steps are grouped by **whether they come back**: from the disk (red, for good), from the database (blue, saved first, **Undo** for up to 14 days), and making the database file smaller. The arrow of a step opens its list. Leftover attributes, which no entry in the history uses any more and Home Assistant never deletes by itself, are a group of their own: no history hangs on them.
+- **What you free** shows the free space today and afterwards, and what only comes free inside the database. When nothing is saved first, or the backups need a look, it says so. **One button** previews the whole selection; nothing goes before you confirm.
 - While it runs, the cleanup shows its steps (files and backups, checks and backup, deleting in the database, making the file smaller) and ends with what was freed.
-- **Look at each part**: dead entities (unavailable for at least 7 days, or no longer provided by their integration for a week), helpers and automations switched off for 30 days, sensors the Energy dashboard no longer makes, statistics nobody needs, events by type, caches and old logs, and the largest files.
+- **Your decision**: what no tick can do, such as shorter retention or debug logging; a click opens the right page.
+- **Look at each part**, a line for each list: dead entities (unavailable for at least 7 days, or no longer provided by their integration for a week), helpers and automations switched off for 30 days, sensors the Energy dashboard no longer makes, statistics nobody needs, events by type, caches and old logs, and the largest files.
 - **Bring statistics back from a damaged database**: after damage Home Assistant starts an empty database and puts the old one aside. **Bring statistics back**, beside **Corrupt database copies** and under **Database > Database health**, reads the hourly values that are still in that copy and puts them in front of today's, before you delete it.
 
   ![Bring statistics back: what was found in the damaged copy, what is lost and what stays in it, before anything is written (example data)](images/rescue.png)
@@ -45,13 +48,13 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 | Database health | A statistic to its successor |
 |---|---|
-| ![Database health with the statistics check per statistic and the hours without statistics (example data)](images/health.png) | ![Choosing the successor of a statistic, with what happens before it is moved (example data)](images/move-statistic.png) |
+| ![Database health: how many checks need a look, the statistics with a problem, and a gap on a strip of 30 days (example data)](images/health.png) | ![Choosing the successor of a statistic, with what happens before it is moved (example data)](images/move-statistic.png) |
 
 | When is data written? | Who wrote in that hour |
 |---|---|
 | ![New states per hour over seven days, the busiest hour marked (example data)](images/heatmap.png) | ![The entities that wrote most in one hour, with rows and bytes (example data)](images/time-window.png) |
 
-![Detail sheet of an entity: rows per day and by time of day, the attributes that keep changing, usage and the recommendation (example data)](images/detail.png)
+![Detail sheet of an entity: the recommendation with the size before and after, how long it stays, who uses it, and what it writes (example data)](images/detail.png)
 
 ## Rules: what applies for good
 
