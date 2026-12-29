@@ -146,6 +146,7 @@ export const ActivitySection = (Base) =>
         if (gone.length) return t("done_several", { what: list(gone.map((x) => t(`target_${x}`)), this.lang) });
         if ((h.details?.targets || []).length) return t("act_nothing");
       }
+      if (h.action === "influx_keep_run" && h.details?.failed) return t("action_influx_keep_failed");
       if (h.action === "influx_keep") return this._influxKeepSaid(h.details || {});
       if (["influx_keep_run", "influx_filled", "influx_left_out", "influx_sent_again"].includes(h.action))
         return t(`action_${h.action}`, { n: number(h.details?.count || 0, this.lang) });

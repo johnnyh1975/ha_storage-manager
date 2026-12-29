@@ -522,8 +522,15 @@ class InfluxKeep:
             self._c.store.schedule_save()
             return
         begun = data["keep_open"]
-        gone: list[int] = []
-        failed: dict[str, Any] = {"failed": "stopped"}
+        begun_deleting = False
+
+        def gone(points: int) -> None:
+            """Name what went at once: a stop in between must not lose it."""
+            nonlocal begun_deleting
+            begun_deleting = True
+            if points:
+                self._c.store.log_daily("influx_keep_run", 0, points)
+
         async with self._lock:
             try:
                 client, target = await self._async_client()
@@ -549,11 +556,11 @@ class InfluxKeep:
                         found = await influx_points.async_count(client, places, wanted, own, apart)
                         series += [s for s in found if s.entity_id not in rest]
                     await influx_points.async_delete(
-                        client, places, series, own, self._stopped, gone.append
+                        client, places, series, own, self._stopped, gone
                     )
-                failed = {}
             except InfluxError as err:
-                failed = {"failed": err.key}
+                if begun_deleting:
+                    self._c.store.log_daily("influx_keep_run", 0, 0, last={"failed": err.key})
                 level = logging.DEBUG if (data["keep_last"] or {}).get("error") else logging.WARNING
                 _LOGGER.log(level, "Old values stay in InfluxDB: %s (%s)", err.key, err.detail)
                 data["keep_last"] = {"at": now, "points": None, "error": err.key}
@@ -561,10 +568,6 @@ class InfluxKeep:
                 data["keep_at"], data["keep_open"] = now, None
                 if (data["keep_last"] or {}).get("error"):
                     data["keep_last"] = None
-            finally:
-                if gone:
-                    # also when it broke off: what went until then is gone all the same
-                    self._c.store.log_daily("influx_keep_run", 0, sum(gone), last=failed)
             self._c.store.schedule_save()
 
     def follow_rename(self, old: str, new: str) -> bool:

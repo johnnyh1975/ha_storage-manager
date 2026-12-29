@@ -766,10 +766,28 @@ async def test_a_night_that_breaks_off_is_named(server: FakeInflux, c) -> None:
 
     with patch.object(InfluxClient, "async_delete", once):
         await _night(c, 2)
-    assert _runs(c) == [{"count": 1, "automatic": True, "failed": "unreachable"}]
+    # what went, and that it broke off
+    assert [(r["count"], r.get("failed")) for r in _runs(c)] == [(1, None), (0, "unreachable")]
     await _night(c, 0)
-    # the one that worked has an entry of its own
-    assert [(r["count"], r.get("failed")) for r in _runs(c)] == [(1, "unreachable"), (1, None)]
+    assert [(r["count"], r.get("failed")) for r in _runs(c)] == [(0, "unreachable"), (2, None)]
+
+
+async def test_a_stop_in_the_night_loses_no_entry(server: FakeInflux, c) -> None:
+    """Named after each table, while the store still takes it."""
+    await _set(c, {"default": 365})
+    at = int(time.time()) - 366 * DAY
+    for name in ("W", "kWh"):
+        server.lines.append(("s", f"{name},domain=sensor,entity_id=x,source=home value=1 {at}"))
+    seen: list[int] = []
+    real = InfluxClient.async_delete
+
+    async def noted(self, query: str) -> None:
+        seen.append(sum(r["count"] for r in _runs(c)))
+        await real(self, query)
+
+    with patch.object(InfluxClient, "async_delete", noted):
+        await _night(c, 2)
+    assert seen[-2:] == [0, 1]
 
 
 async def test_what_stays_stays_at_night(server: FakeInflux, c) -> None:
