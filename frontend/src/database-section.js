@@ -121,6 +121,7 @@ export const DatabaseSection = (Base) =>
       const loading = { entity_id: entityId, loading: true };
       this._detail = loading;
       if (this._statsRet === undefined) this._loadStatsRetention(); // "keep forever" in the sheet
+      if (this._influx === undefined) this._loadInflux();
       try {
         const detail = await this._ws("entity_detail", { entity_id: entityId });
         if (this._detail !== loading) return; // closed meanwhile, or another one opened
@@ -416,7 +417,7 @@ export const DatabaseSection = (Base) =>
       const d = this._detail;
       const row = d ? this._rowById(d.entity_id) : undefined;
       return html`<sm-detail-sheet .host=${this} .hass=${this.hass} .detail=${d} .row=${row}
-        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl} .limits=${this._statsRet}
+        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl} .limits=${this._statsRet} .influx=${this._influx}
         .setUp=${d ? this._overview?.data?.lean_templates?.[d.entity_id] : undefined}
         @close=${() => (this._detail = undefined)}></sm-detail-sheet>`;
     }

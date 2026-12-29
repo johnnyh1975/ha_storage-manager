@@ -14,6 +14,7 @@ This page explains what Storage Manager does behind the panel. For what each pag
 | Nightly maintenance | at 04:37, right after Home Assistant's own nightly purge |
 | Sign of life from InfluxDB, when connected | every 15 seconds |
 | Copy to InfluxDB, when switched on | at 7 minutes past each hour; everything is compared at 05:07 |
+| Retention in InfluxDB, when set | every night at 05:07 |
 
 **The database analysis** runs in the recorder's own database executor, in steps with progress and **Stop**, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`).
 
@@ -226,6 +227,17 @@ The same file holds what the page sets for sending less and for leaving out, bel
 **Without a connection.** Home Assistant drops values it cannot send. Storage Manager asks InfluxDB for a sign of life every 15 seconds. When it is back, the history recorded in the meantime is sent once more, with the same names, tags and times, so nothing is there twice. This works as far as Home Assistant's history has the values: entities the recorder leaves out stay missing, and so can an interruption shorter than 15 seconds. `max_retries` is not set, because since 2026.12 Home Assistant waits for the retries when it stops: 100 seconds with three of them while InfluxDB was away, 3 seconds without.
 
 **The size** is read once a day. InfluxDB 1 tells it to an administrator, and to others unless its debug pages are closed; InfluxDB 2 tells it under `/metrics`; InfluxDB 3 has no such figure. InfluxDB packs its files by the week, so the growth is taken from a whole week.
+
+**How long InfluxDB keeps values.** On its own InfluxDB keeps everything for ever. Under *Rules* you can set a time for all entities, and in an entity's sheet one of its own, also *Forever*. InfluxDB 1 and 2 can do this; InfluxDB 3 cannot delete single values, so nothing is offered there.
+
+- **A shorter time** first shows how many values of how many entities go, and which of them have no long-term statistics that would cover the time. Nothing is deleted before you confirm.
+- **Undo for 14 days**: the values are saved before they are deleted. With more than 5 million values or 1 GB this is not possible; the dialog then says that they go for good and asks for a tick.
+- **Every night** what has become too old is deleted, without Undo. The activity names it.
+- **Only what Home Assistant sent goes**: values with its tags `domain` and `entity_id`, and with your own tags from the `influxdb:` lines. The copied long-term statistics and values of other programs in the same database stay. Two Home Assistants that write to one database without tags of their own cannot be told apart.
+- **When the connection changes** to another database, the times rest until you confirm them there.
+- After a restart in between, or when InfluxDB does not answer, a confirmed deletion goes on the next night.
+
+![The question before InfluxDB is shortened: what goes and can be undone, the size before and after, and what long-term statistics still cover (example data)](images/influxdb-keep.png)
 
 ## Imported statistics
 

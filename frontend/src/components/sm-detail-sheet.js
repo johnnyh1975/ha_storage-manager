@@ -26,6 +26,7 @@ export class SmDetailSheet extends LightElement {
     hass: { attribute: false },
     raw: { attribute: false },
     limits: { attribute: false },
+    influx: { attribute: false },
     tpl: { attribute: false },
   };
 
@@ -163,6 +164,7 @@ export class SmDetailSheet extends LightElement {
             ${t("stats_forever")}</label>
             <p class="muted small">${t("stats_forever_hint")}</p>`
         : nothing}
+      ${host._influxKeepOf(d.entity_id)}
     </section>`;
   }
 

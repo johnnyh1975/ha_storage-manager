@@ -154,7 +154,8 @@ def line(statistic_id: str, unit: str | None, start: float, values: Mapping[str,
 _PER_SECOND = {"s": 1, "ms": 10**3, "us": 10**6, "ns": 10**9}
 
 
-def _escaped(value: Any) -> str:
+def escaped(value: Any) -> str:
+    """A tag, or the name of a tag or field, in the line protocol."""
     found = re.sub(r"([,= ])", r"\\\1", str(value).replace("\n", " "))
     # one at the end would take the separator behind it along
     return f"{found} " if found.endswith("\\") else found
@@ -171,22 +172,27 @@ def point(made: Mapping[str, Any], precision: str) -> str:
     for key, value in made["fields"].items():
         if isinstance(value, float):
             if math.isfinite(value):
-                fields.append(f"{_escaped(key)}={value!r}")
+                fields.append(f"{escaped(key)}={value!r}")
         elif value is not None:
             said = str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-            fields.append(f'{_escaped(key)}="{said}"')
+            fields.append(f'{escaped(key)}="{said}"')
     if not fields:
         return ""
-    tags = "".join(
-        f",{_escaped(key)}={_escaped(value)}"
-        for key, value in sorted(made["tags"].items())
-        if value not in (None, "")
-    )
     when = made["time"]
     whole = int(when.replace(microsecond=0).timestamp()) * _PER_SECOND[precision]
     at = whole + when.microsecond * _PER_SECOND[precision] // 10**6
-    name = re.sub(r"([, ])", r"\\\1", str(made["measurement"]).replace("\n", " "))
-    return f"{name}{tags} {','.join(fields)} {at}"
+    return joined(str(made["measurement"]), made["tags"], fields, at)
+
+
+def joined(measurement: str, tags: Mapping[str, Any], fields: list[str], at: int) -> str:
+    """The parts of a point as one line."""
+    name = re.sub(r"([, ])", r"\\\1", measurement.replace("\n", " "))
+    said = "".join(
+        f",{escaped(key)}={escaped(value)}"
+        for key, value in sorted(tags.items())
+        if value not in (None, "")
+    )
+    return f"{name}{said} {','.join(fields)} {at}"
 
 
 def seconds(duration: str) -> int | None:
@@ -254,9 +260,9 @@ class InfluxClient:
             return status, {k.lower(): v for k, v in answered.items()}, body
         raise InfluxError(_reason(status, body), f"{status} {body}")
 
-    async def async_query(self, query: str) -> list[dict[str, Any]]:
+    async def async_query(self, query: str, epoch: str = "s") -> list[dict[str, Any]]:
         """The series of an InfluxQL statement, each with tags, columns and values."""
-        params = {"db": self.connection.database, "epoch": "s"}
+        params = {"db": self.connection.database, "epoch": epoch}
         if self.connection.api == "1":
             # in the body: an address ends up in logs, and one creates a user
             _status, _headers, body = await self.async_request(
@@ -274,6 +280,19 @@ class InfluxClient:
         if error:
             raise InfluxError(_reason(400, str(error)), str(error))
         return [series for result in results for series in result.get("series") or []]
+
+    async def async_delete(self, query: str) -> None:
+        """A DELETE of InfluxQL, which versions 1 and 2 take; 3 cannot delete values.
+
+        Version 2 answers a good one with nothing at all.
+        """
+        _status, _headers, body = await self.async_request(
+            "POST", "/query", params={"db": self.connection.database}, data={"q": query}
+        )
+        found = _json(body)
+        results = found.get("results") if isinstance(found, dict) else None
+        if error := next((r["error"] for r in results or [] if r.get("error")), None):
+            raise InfluxError(_reason(400, str(error)), str(error))
 
     async def async_version(self) -> str | None:
         """The version of the server ("1.13.2"); None when it does not say."""
@@ -437,6 +456,11 @@ def _reason(status: int, body: str) -> str:
         return "no_admin"
     if "not found" in said and any(w in said for w in ("database", "bucket", "namespace")):
         return "no_database"
-    if status in (401, 403) or "not authorized" in said or "requires admin" in said:
+    if (
+        status in (401, 403)
+        or "not authorized" in said
+        or "requires admin" in said
+        or "insufficient permission" in said
+    ):
         return "denied"
     return "unreachable" if status >= 500 and not said.strip() else "answer"

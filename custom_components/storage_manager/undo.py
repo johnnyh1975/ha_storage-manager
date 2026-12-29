@@ -545,7 +545,7 @@ def _summary(rows: dict[str, int]) -> dict[str, int]:
 # ----------------------------------------------------------------------
 
 
-def _lines(path: Path) -> Iterator[dict[str, Any]]:
+def read_lines(path: Path) -> Iterator[dict[str, Any]]:
     try:
         with gzip.open(path, "rb") as src:
             for raw in src:
@@ -612,7 +612,7 @@ def read_header(path: Path) -> tuple[dict[str, Any], dict[str, int], dict[str, s
     counted: dict[str, int] = {}
     columns: dict[str, set[str]] = {}
     end: dict[str, Any] | None = None
-    for line in _lines(path):
+    for line in read_lines(path):
         if end is not None:
             raise UndoError("damaged", "data after the end")
         if line.get("kind") == "header":
@@ -638,7 +638,7 @@ def read_header(path: Path) -> tuple[dict[str, Any], dict[str, int], dict[str, s
 def head(path: Path) -> dict[str, Any]:
     """Only the header, without reading the rows (blocking); empty when it cannot be read."""
     try:
-        return next(_lines(path), {})
+        return next(read_lines(path), {})
     except UndoError:
         return {}
 
@@ -857,7 +857,7 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
     etypes: dict[int, int] = {}
     edata: dict[int, int] = {}
     # pass 1: lookup rows
-    for line in _lines(path):
+    for line in read_lines(path):
         kind = line.get("t")
         if kind == "meta":
             entity_id = follow(renames, line["entity_id"], since)
@@ -931,7 +931,7 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
     # per statistic: the oldest hour in the file, and the total carried on it holds
     oldest: dict[int, float] = {}
     carried: dict[int, dict[str, Any]] = {}
-    for line in _lines(path):
+    for line in read_lines(path):
         kind = line.get("t")
         if kind == "state":
             values = _columns(

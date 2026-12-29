@@ -19,6 +19,7 @@ from homeassistant.components.websocket_api.messages import (
 )
 from homeassistant.core import HomeAssistant, callback, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from sqlalchemy.exc import (
     DBAPIError,
@@ -357,6 +358,11 @@ async def _influx_sparse(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -
 
 async def _influx_leave_out(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_influx_leave_out(msg["names"], out=msg["out"])
+
+
+async def _influx_keep(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    change: dict[str, Any] = {k: msg[k] for k in ("default", "own") if k in msg}
+    return await c.async_influx_keep(change, dry_run=msg["dry_run"], final=msg["final"])
 
 
 async def _influx_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -787,6 +793,17 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Required("out"): bool,
         },
         _influx_leave_out,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_keep",
+            vol.Optional("default"): vol.Any(None, vol.All(int, vol.Range(min=1))),
+            vol.Optional("own"): {cv.entity_id: vol.Any(None, vol.All(int, vol.Range(min=0)))},
+            vol.Optional("dry_run", default=False): bool,
+            vol.Optional("final", default=False): bool,
+        },
+        _influx_keep,
     )
     _register(
         hass,

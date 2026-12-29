@@ -36,6 +36,7 @@ export const RulesSection = (Base) =>
           ${this._renderSettings(ent)}
           ${ent ? this._renderEventRetention(ent) : nothing}
           ${this._renderStatsRetention()}
+          ${this._renderInfluxKeep()}
           ${this._section("kinds", { title: t("kinds_title"), fold: true, icon: "mdi:thermometer", sub: this._kindsMeta(ent) }, () => this._renderKindsBody(ent))}
           ${this._section("include", { title: t("include_title"), fold: true, icon: "mdi:filter-check-outline", sub: t("set_include") }, () => this._renderIncludeBody())}
           ${this._renderSettingsCopy()}
@@ -77,6 +78,7 @@ export const RulesSection = (Base) =>
       if (count.excluded) rows.push({ key: "excluded", label: t("ladder_entities", { n: n(count.excluded) }), hours: 0, value: t("tier_excluded"), go: "exceptions", short: true });
       const ev = Object.values(ent?.event_retention || {});
       if (ev.length) rows.push({ key: "events", label: t("ladder_events", { n: n(ev.length) }), hours: Math.max(...ev) * 24, value: t("ladder_upto", { tier: this._tierLabel(String(Math.max(...ev))) }), go: "evret", short: true });
+      rows.push(...this._influxKeepLadder());
       const st = this._statsRet;
       if (st) {
         const months = (m) => (m == null ? null : m * 730);

@@ -1455,6 +1455,12 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Leave entities out of what goes to InfluxDB, or send them again."""
         return await self.influx.async_leave_out(names, out=out)
 
+    async def async_influx_keep(
+        self, change: dict[str, Any], *, dry_run: bool, final: bool
+    ) -> dict[str, Any]:
+        """Change how long InfluxDB keeps values, or say what that deletes."""
+        return await self.influx.async_keep(change, dry_run=dry_run, final=final)
+
     async def async_influx_watch(self) -> None:
         """Several times a minute: does InfluxDB answer, and what did it miss."""
         await self.influx.async_watch()

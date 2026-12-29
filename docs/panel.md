@@ -72,6 +72,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
     - A rule for a device or an integration can also **stop recording** it altogether; the device's sheet says when it is recorded only partly.
   - **Events**: an event type can be kept 7, 3 or 1 day instead of the standard. Setting it deletes the older events right away, after a preview and the safety steps, with Undo.
   - the **recorder settings** without YAML: retention, commit interval, nightly cleanup, exclusions, with a _what if_ for other values,
+  - **how long InfluxDB keeps values** (beta, 2.2): one time for all entities, shown as a row of its own in the ladder; an entity can have its own in its sheet. Only with InfluxDB 1 or 2 connected. See [how it works](how-it-works.md#long-term-data-in-influxdb),
   - **long-term statistics by age**: Home Assistant keeps them forever; the Energy dashboard gets its own limit,
   - **rules by kind of sensor** ([the rules and their sources](sensor-rules.md)),
   - the **include assistant**: what recording only the entities you use would mean,

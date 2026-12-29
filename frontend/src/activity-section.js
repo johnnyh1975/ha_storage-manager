@@ -15,6 +15,8 @@ const HISTORY_ICONS = {
   event_retention: "mdi:calendar-clock",
   event_retention_run: "mdi:calendar-clock",
   statistics_retention: "mdi:calendar-clock",
+  influx_keep: "mdi:database-clock-outline",
+  influx_keep_run: "mdi:database-clock-outline",
   group_rule: "mdi:shape-outline",
   auto_rules: "mdi:shape-outline",
   recorder_changes: "mdi:database-cog-outline",
@@ -127,6 +129,7 @@ export const ActivitySection = (Base) =>
         if (gone.length) return t("done_several", { what: list(gone.map((x) => t(`target_${x}`)), this.lang) });
         if ((h.details?.targets || []).length) return t("act_nothing");
       }
+      if (h.action === "influx_keep_run") return t("action_influx_keep_run", { n: number(h.details?.count || 0, this.lang) });
       return t(`action_${h.action}`);
     }
 

@@ -42,6 +42,8 @@ class FakeInflux:
     loses: set[str] = field(default_factory=set)
     # shard -> (start, end, bytes), for every database; None: it does not say
     shards: dict[str, tuple[str, str, int]] | None = None
+    # says it deleted, and did not
+    keeps_all: bool = False
     # what others wrote: (precision, line)
     lines: list[tuple[str, str]] = field(default_factory=list)
     # part of a path or query -> (status, body) answered instead
@@ -194,6 +196,123 @@ class FakeInflux:
             hours.setdefault(int(at), {}).update(values)
         return web.Response(status=204)
 
+    def points(self) -> list[tuple[str, dict[str, str], dict[str, Any], int]]:
+        """What others wrote: measurement, tags, fields and nanoseconds, one per point."""
+        found: dict[tuple[str, int], tuple[str, dict[str, str], dict[str, Any], int]] = {}
+        for precision, text in self.lines:
+            head, _, at = text.rpartition(" ")
+            series, fields = re.split(r"(?<!\\) ", head, maxsplit=1)
+            name, *tags = [re.sub(r"\\([ ,=])", r"\1", p) for p in re.split(r"(?<!\\),", series)]
+            values: dict[str, Any] = {}
+            for key, said in re.findall(r"([^,=]+)=(\"(?:[^\"\\]|\\.)*\"|[^,]+)", fields):
+                if said.startswith('"'):
+                    values[key] = re.sub(r"\\(.)", r"\1", said[1:-1])
+                elif said in ("true", "false"):
+                    values[key] = said == "true"
+                else:
+                    values[key] = int(said[:-1]) if said.endswith("i") else float(said)
+            when = int(at) * {"s": 10**9, "ms": 10**6, "us": 1000, "u": 1000, "ns": 1}[precision]
+            before = found.get((series, when))
+            both = {**(before[2] if before else {}), **values}
+            found[(series, when)] = (name, dict(t.split("=", 1) for t in tags), both, when)
+        return sorted(found.values(), key=lambda p: (p[3], p[0], sorted(p[1].items())))
+
+    @staticmethod
+    def _holds(query: str, tags: dict[str, str], when: int) -> bool:
+        """Whether a point is meant by the WHERE of a query."""
+        for part in query.partition(" WHERE ")[2].partition(" GROUP BY")[0].split(" AND "):
+            if at := re.fullmatch(r"time (>=|<|>) (-?\d+)(s?)", part):
+                limit = int(at[2]) * (10**9 if at[3] else 1)
+                good = {">=": when >= limit, "<": when < limit, ">": when > limit}[at[1]]
+            else:
+                good = False
+                for one in part.strip("()" if " OR " in part else "").split(" OR "):
+                    key, how, value = re.fullmatch(r'"(.+?)" (=~|!~|!=|=) (.*)', one).groups()
+                    has = tags.get(key, "")
+                    if "~" in how:
+                        good |= bool(re.search(value.strip("/"), has)) is (how == "=~")
+                    else:
+                        good |= (has == value.strip("'")) is (how == "=")
+            if not good:
+                return False
+        return True
+
+    def _raw(self, query: str) -> list[dict[str, Any]] | None:
+        """The questions about values of others; None: it is not one."""
+        points = self.points()
+        names = sorted({p[0] for p in points})
+        if query == 'SHOW TAG VALUES WITH KEY = "domain"':
+            pairs = {
+                n: {p[1]["domain"] for p in points if p[0] == n and "domain" in p[1]} for n in names
+            }
+            return [
+                {
+                    "name": n,
+                    "columns": ["key", "value"],
+                    "values": [["domain", d] for d in sorted(ds)],
+                }
+                for n, ds in pairs.items()
+                if ds
+            ]
+        if found := re.fullmatch(r'SHOW FIELD KEYS FROM "(.*)"', query):
+            kinds = {float: "float", int: "integer", str: "string", bool: "boolean"}
+            keys = {
+                (k, kinds[type(v)]) for p in points if p[0] == found[1] for k, v in p[2].items()
+            }
+            return [
+                {"name": found[1], "columns": ["fieldKey", "fieldType"], "values": sorted(keys)}
+            ]
+        if found := re.match(r'DELETE FROM "(.*?)" WHERE ', query):
+            if self.keeps_all:
+                return []
+            gone = {
+                (p[0], str(p[1]), p[3])
+                for p in points
+                if p[0] == found[1] and self._holds(query, p[1], p[3])
+            }
+            kept = []
+            for precision, text in self.lines:
+                whole = self.lines
+                self.lines = [(precision, text)]
+                ((name, tags, _fields, when),) = self.points()
+                self.lines = whole
+                if (name, str(tags), when) not in gone:
+                    kept.append((precision, text))
+            self.lines = kept
+            return []
+        if not (
+            found := re.match(
+                r'SELECT (\*|count\("value"\), count\("state"\)(?:, count\("mean"\))?) FROM (.*?)(?: WHERE| GROUP|$)',
+                query,
+            )
+        ):
+            return None
+        asked = names if found[2] == "/.*/" else re.findall(r'"([^"]+)"', found[2])
+        groups: dict[tuple[str, str], list[Any]] = {}
+        for name, tags, fields, when in points:
+            if name in asked and (" WHERE " not in query or self._holds(query, tags, when)):
+                key = str(tags) if "GROUP BY *" in query else ""
+                groups.setdefault((name, key), []).append((tags, fields, when))
+        out = []
+        for (name, key), rows in sorted(groups.items()):
+            if found[1] == "*":
+                columns = sorted({k for _t, f, _w in rows for k in f})
+                limit = int(query.rpartition(" LIMIT ")[2])
+                values = [[w, *(f.get(c) for c in columns)] for _t, f, w in rows[:limit]]
+                made = {"name": name, "columns": ["time", *columns], "values": values}
+            else:
+                counts = [
+                    sum(1 for _t, f, _w in rows if k in f) or None for k in ("value", "state")
+                ]
+                made = {
+                    "name": name,
+                    "columns": ["time", "count", "count_1"],
+                    "values": [[0, *counts]],
+                }
+            # a tag only other series have is there as well, and empty
+            out.append({**made, "tags": {"other": "", **rows[0][0]}} if key else made)
+        return out
+
     def _query(self, query: str, database: str, who: str | None) -> web.Response:
         def said(columns: list[str], rows: list[list[Any]], **more: Any) -> dict[str, Any]:
             return {"name": MEASUREMENT, "columns": columns, "values": rows, **more}
@@ -248,6 +367,10 @@ class FakeInflux:
             return series([])
         if database not in self.data:
             return error(f"database not found: {database}")
+        if (raw := self._raw(query)) is not None:
+            if raw == [] and first == "DELETE" and self.major == 2:
+                return web.json_response({})
+            return series(raw)
         if query.startswith("SHOW RETENTION POLICIES"):
             return series(
                 [said(["name", "duration", "default"], [["autogen", self.retention, True]])]
