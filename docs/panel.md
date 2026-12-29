@@ -65,9 +65,21 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
   - the **recorder settings** without YAML: retention, commit interval, nightly cleanup, exclusions, with a _what if_ for other values,
   - **long-term statistics by age**: Home Assistant keeps them forever; the Energy dashboard gets its own limit,
   - **rules by kind of sensor** ([the rules and their sources](sensor-rules.md)),
-  - the **include assistant**: what recording only the entities you use would mean.
+  - the **include assistant**: what recording only the entities you use would mean,
+  - **[Save and transfer settings](#save-and-transfer-settings)**: bring earlier settings back, or take them to another Home Assistant.
 
 ![Keeping one entity for a year in its detail sheet, with the choice to keep its long-term statistics forever (example data)](images/keep-longer.png)
+
+### Save and transfer settings
+
+**What belongs to it:** the retention of entities, rules per device, integration, event type and kind of sensor, exclusions, recorder settings, limits for long-term statistics, statistics kept forever or switched off, files that stay, the small backups, and the options of the integration.
+
+- **Earlier states.** Storage Manager keeps the state before each change, the last 10; of many changes in a row, those in between go first. The list says until when each was in force and how it differs from now. **Bring back** replaces the present settings, which then become an earlier state themselves.
+- **As a file.** **Save as a file** writes the settings in force. **Load a file** replaces the settings here, or in another Home Assistant with the same or a newer version of Storage Manager. Parts the file does not have stay as they are.
+- **The preview comes first.** It shows what changes, which history is deleted right away (after the safety steps, with Undo for up to 14 days), and what Home Assistant's nightly cleanup, the thinning of backups or the small backups delete later for good; that part stands first and needs a tick. With a damaged database, nothing that deletes can be loaded. If something has changed by the time you confirm, you see the new preview instead. If a safety check stops the deletion, no setting is changed.
+- **Left out and named:** entities, devices, integrations, folders, backup locations, apps and notification targets that do not exist there, and what `configuration.yaml` sets. A device is recognized by its id, otherwise by its name, manufacturer and model, if only one matches.
+- **Limits for long-term statistics** delete nothing until you apply them under *Keep long-term statistics*.
+- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, and lean copies. The file holds names of entities, devices and folders, but no passwords or access tokens.
 
 ## Backups: do they protect?
 

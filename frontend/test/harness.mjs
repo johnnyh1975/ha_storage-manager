@@ -588,6 +588,22 @@ window.hass = {
       if (!msg.on) ret.active = false;
       return structuredClone(ret);
     }
+    // the settings: earlier states, a file, and loading one (settings_copy.py)
+    if (type === "settings_states") return structuredClone({ states: window.__copyStates || [], loading: !!window.__copyLoading });
+    if (type === "settings_export") {
+      return { filename: "storage-manager-settings-2026-12-29.json", content: { type: "storage_manager_settings", format: 1, version: "2.2.0", saved_at: "2026-12-29T10:00:00+00:00", settings: {} } };
+    }
+    if (type === "settings_preview" || type === "settings_load") {
+      if (msg.content && msg.content.type !== "storage_manager_settings") throw { code: "home_assistant_error", message: "settings_file_wrong" };
+      if (window.__copyError) throw { code: "home_assistant_error", message: window.__copyError };
+      const preview = {
+        source: { kind: msg.state_id ? "state" : "file", at: 1798538400 }, changes: [], left_out: [], entities: 0, entity_ids: [], events: [], bytes: 0,
+        safety: null, standard: null, backups: null, small: null, nightly_on: false, statistics_wait: false, token: "a".repeat(32), ...(window.__copyPreview || {}),
+      };
+      if (type === "settings_preview") return structuredClone(preview);
+      if (window.__copyDelay) await new Promise((resolve) => setTimeout(resolve, window.__copyDelay));
+      return structuredClone({ changed: false, blocked: null, undo: null, events_blocked: [], packages_missing: false, restart_required: false, ...(window.__copyResult?.changed ? { preview } : {}), ...(window.__copyResult || {}) });
+    }
     // retention per event type
     if (type === "event_retention") {
       const ent = fixtures.entities;

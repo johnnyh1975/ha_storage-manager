@@ -35,7 +35,8 @@ export const RulesSection = (Base) =>
         ${this._renderSettings(ent)}
         ${this._renderStatsRetention()}
         ${this._section("kinds", { title: t("kinds_title"), fold: true, meta: this._kindsMeta(ent) }, () => this._renderKindsBody(ent))}
-        ${this._section("include", { title: t("include_title"), fold: true }, () => this._renderIncludeBody())}`;
+        ${this._section("include", { title: t("include_title"), fold: true }, () => this._renderIncludeBody())}
+        ${this._renderSettingsCopy()}`;
     }
 
     /** The package file held settings at the start that the recorder does not run with. */
