@@ -2162,4 +2162,5 @@ export const pl = {
   influx_retries: "Gdy InfluxDB nie odpowiada, Home Assistant ponawia próbę co 20 sekund (liczba prób: {n}). Potem brakuje bieżących wartości.",
   influx_retries_one: "Gdy InfluxDB nie odpowiada, Home Assistant ponawia próbę raz, po 20 sekundach. Potem brakuje bieżących wartości.",
   influx_no_retries: "Gdy InfluxDB nie odpowiada, bieżące wartości z tego czasu przepadają.",
+  influx_which: "Które encje?",
 };

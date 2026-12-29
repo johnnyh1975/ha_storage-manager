@@ -145,7 +145,8 @@ export const InfluxSection = (Base) =>
       return html`${own
           ? html`<div class="influx-sent"><b>${t("influx_sent", { sent: number(own.sent, this.lang), total: number(own.total, this.lang) })}</b>
               <span class="muted small">${t("influx_sent_to")}</span>
-              <div class="track" aria-hidden="true"><i style="width:${(100 * own.sent) / (own.total || 1)}%"></i></div></div>`
+              <div class="track" aria-hidden="true"><i style="width:${(100 * own.sent) / (own.total || 1)}%"></i></div></div>
+              ${own.entities?.length ? this._influxNames(own.entities) : nothing}`
           : nothing}
         <dl class="influx-facts">
           ${own ? html`<div><dt>${t("influx_in")}</dt><dd>${named(own.filter.include) || t("influx_rest")}</dd></div>` : nothing}
@@ -153,6 +154,14 @@ export const InfluxSection = (Base) =>
           <div><dt>${t("influx_database")}</dt><dd>${server.database}${server.keeps || server.error ? nothing : `, ${t("influx_forever")}`}</dd></div>
           <div><dt>${t("influx_url")}</dt><dd>${server.url}</dd></div>
         </dl>`;
+    }
+
+    /** The entities the filter lets through, by name. */
+    _influxNames(ids) {
+      const t = this.t;
+      const states = this.hass?.states || {};
+      return html`<details class="more-hint influx-names"><summary class="small">${t("influx_which")}</summary>
+        <ul tabindex="0" aria-label=${t("influx_which")}>${ids.map((id) => html`<li>${states[id]?.attributes?.friendly_name || id} <span class="muted small">${id}</span></li>`)}</ul></details>`;
     }
 
     /** What stands out in the user's own lines. */

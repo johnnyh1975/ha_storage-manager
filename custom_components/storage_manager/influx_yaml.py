@@ -69,11 +69,14 @@ def meaning(
     named = {e for side in names.values() for e in side["entities"]} if names else set()
     one = own.get("override_measurement")
     retries = own.get("max_retries")
+    sent = sorted(e for e in present if found[0](e)) if found else None
     return {
         # None: Home Assistant does not take the filter
         "filter": names,
         "total": len(present),
-        "sent": sum(1 for e in present if found[0](e)) if found else None,
+        "sent": len(sent) if sent is not None else None,
+        # by name, so that the panel can list them
+        "entities": sent,
         "gone": sorted(named - set(known)) if known is not None else [],
         "table": "one" if one else NAMED_BY.get(own.get("measurement_attr") or "", "unit"),
         "table_name": str(one) if one else None,

@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Changed
-- **An InfluxDB that is set up already is shown and explained.** *Long-term data in InfluxDB* reads the `influxdb:` lines of your `configuration.yaml`, also with `!include`, packages and `!secret`, and says what they mean: how many of your entities are sent, what is included and left out, the database, how values are named and what happens when InfluxDB does not answer. It points out entities that no longer exist and lines Home Assistant no longer needs. The file is only read. Copying the long-term statistics is an offer of its own below. Suggested by @nareso.
+- **An InfluxDB that is set up already is shown and explained.** *Long-term data in InfluxDB* reads the `influxdb:` lines of your `configuration.yaml`, also with `!include`, packages and `!secret`, and says what they mean: how many of your entities are sent and which, what is included and left out, the database, how values are named and what happens when InfluxDB does not answer. It points out entities that no longer exist and lines Home Assistant no longer needs. The file is only read. Copying the long-term statistics is an offer of its own below. Suggested by @nareso.
 - For the WebSocket: `influx_status` has `yaml` (what the lines mean, without user, password or token) and `sending` (whether Home Assistant's integration runs).
 
 ### Fixed

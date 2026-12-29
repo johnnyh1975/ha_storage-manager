@@ -2160,4 +2160,5 @@ export const it = {
   influx_retries: "Se InfluxDB non risponde, Home Assistant riprova {n} volte, ogni 20 secondi. Poi mancano valori correnti.",
   influx_retries_one: "Se InfluxDB non risponde, Home Assistant riprova una volta, dopo 20 secondi. Poi mancano valori correnti.",
   influx_no_retries: "Se InfluxDB non risponde, i valori correnti di quel periodo vanno persi.",
+  influx_which: "Quali entità?",
 };

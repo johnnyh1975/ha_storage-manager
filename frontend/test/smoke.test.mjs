@@ -5707,7 +5707,7 @@ describe("2.1: full review", () => {
         return host._loadInflux();
       }, { yaml, more });
       const yaml = {
-        readable: true, connection: "taken_over", total: 812, sent: 412, gone: ["sensor.sold_last_year"],
+        readable: true, connection: "taken_over", total: 812, sent: 412, entities: ["climate.bath", "sensor.power"], gone: ["sensor.sold_last_year"],
         filter: {
           include: { domains: ["sensor", "climate"], entity_globs: [], entities: ["sensor.sold_last_year"] },
           exclude: { domains: [], entity_globs: ["sensor.*_max"], entities: ["sensor.a", "sensor.b"] },
@@ -5722,6 +5722,8 @@ describe("2.1: full review", () => {
       assert.match(text, /1 entity named there no longer exists: sensor\.sold_last_year.*already taken over the address/);
       assert.match(text, /in one table: ha\..*Exceptions.*: 1.*Extra tags.*: 2.*tries again 3 times/);
       assert.doesNotMatch(text, /not sent along/);
+      await section.locator(".influx-names summary").click();
+      assert.deepEqual(await section.locator(".influx-names li .muted").allTextContents(), ["climate.bath", "sensor.power"]);
       assert.equal(await section.locator(".influx-choose").count(), 0, "no \"All\" beside a filter of their own");
       const width = await section.locator(".influx-sent i").evaluate((el) => parseFloat(el.style.width));
       assert.ok(Math.abs(width - 50.7) < 0.2);
@@ -5739,7 +5741,7 @@ describe("2.1: full review", () => {
       await show({ ...yaml, connection: "other", gone: [], filter: { ...yaml.filter, include: { domains: [], entity_globs: [], entities: [] } }, table: "unit", retries: 0 }, { sending: false });
       await section.getByText("names another address or database").waitFor();
       assert.match(await section.textContent(), /no connection.*everything else.*live values of that time are lost/s);
-      await show({ ...yaml, connection: null, gone: [], filter: null, sent: null });
+      await show({ ...yaml, connection: null, gone: [], filter: null, sent: null, entities: null });
       await section.getByText("The filter in the YAML has a mistake").waitFor();
       assert.equal(await section.locator(".influx-sent").count(), 0);
       await show({ readable: false });

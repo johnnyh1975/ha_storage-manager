@@ -2159,6 +2159,7 @@ const de = {
   influx_retries: "Antwortet InfluxDB nicht, versucht Home Assistant es {n}-mal erneut, je nach 20 Sekunden. Danach fehlen laufende Werte.",
   influx_retries_one: "Antwortet InfluxDB nicht, versucht Home Assistant es einmal erneut, nach 20 Sekunden. Danach fehlen laufende Werte.",
   influx_no_retries: "Antwortet InfluxDB nicht, gehen die laufenden Werte aus dieser Zeit verloren.",
+  influx_which: "Welche Entitäten?",
 };
 
 const en = {
@@ -4320,6 +4321,7 @@ const en = {
   influx_retries: "When InfluxDB does not answer, Home Assistant tries again {n} times, 20 seconds apart. After that, live values are missing.",
   influx_retries_one: "When InfluxDB does not answer, Home Assistant tries again once, after 20 seconds. After that, live values are missing.",
   influx_no_retries: "When InfluxDB does not answer, the live values of that time are lost.",
+  influx_which: "Which entities?",
 };
 
 // English and German are in the bundle. The other languages are chunks of

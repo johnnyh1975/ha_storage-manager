@@ -2160,4 +2160,5 @@ export const nl = {
   influx_retries: "Als InfluxDB niet antwoordt, probeert Home Assistant het {n} keer opnieuw, om de 20 seconden. Daarna ontbreken actuele waarden.",
   influx_retries_one: "Als InfluxDB niet antwoordt, probeert Home Assistant het één keer opnieuw, na 20 seconden. Daarna ontbreken actuele waarden.",
   influx_no_retries: "Als InfluxDB niet antwoordt, gaan de actuele waarden van die tijd verloren.",
+  influx_which: "Welke entiteiten?",
 };

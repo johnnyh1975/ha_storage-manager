@@ -1340,6 +1340,8 @@ export const styles = css`
   .influx-sent { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; margin: 16px 0; }
   .influx-sent .track { flex: 1 0 100%; height: 14px; border-radius: 4px; background: var(--sm-free); overflow: hidden; margin-top: 4px; }
   .influx-sent i { display: block; height: 100%; background: var(--sm-c1); }
+  .influx-names ul { list-style: none; margin: 8px 0; padding: 0; max-height: 260px; overflow-y: auto; font-size: 14px; }
+  .influx-names li { padding: 6px 0; border-top: 1px solid var(--divider-color); overflow-wrap: anywhere; }
   .influx-facts { margin: 8px 0 16px; font-size: 14px; }
   .influx-facts > div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--divider-color); }
   .influx-facts dt { color: var(--secondary-text-color); flex: none; }
