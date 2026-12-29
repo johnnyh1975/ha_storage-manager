@@ -14,10 +14,10 @@ const BACKUP_REASONS = [
   "backup_unavailable", "backup_no_location", "backup_failed", "backup_not_verified", "undo_failed", "backup_without_database",
 ];
 // problems first: a warning between ten OK lines is easy to miss
-const STATUS_ORDER = { error: 0, warning: 1, info: 2, unknown: 3, ok: 4 };
-const NEEDS_LOOK = new Set(["error", "warning"]);
+export const STATUS_ORDER = { error: 0, warning: 1, info: 2, unknown: 3, ok: 4 };
+export const NEEDS_LOOK = new Set(["error", "warning"]);
 // why Home Assistant's nightly purge is stuck (purge_watch.py), as far as it can be told
-const PURGE_CAUSES = new Set(["damaged", "space", "offline"]);
+export const PURGE_CAUSES = new Set(["damaged", "space", "offline"]);
 // where Home Assistant sets up what a backup check misses
 // apps that make backups past Home Assistant and report them (external_backups.py)
 const BACKUP_TOOLS = {
@@ -228,23 +228,15 @@ export const HealthSection = (Base) =>
         // the database runs elsewhere (in no backup here), or as an app
         : v.elsewhere && check.status !== "ok" && !(check.key === "newest" && check.status === "warning") ? "_elsewhere"
         : v.addon && check.status === "warning" ? "_addon"
-        // the nightly purge: how far it is, or why it does not get through
-        : check.key === "purge" && check.status === "info" && v.state === "shrinks" ? "_shrinks"
-        : check.key === "purge" && check.status === "warning" && PURGE_CAUSES.has(v.cause) ? `_${v.cause}`
-        : check.key === "growth" && check.status === "warning" && v.stuck ? "_stuck" : "";
+        : "";
       if (v.tool) v.tool = this._toolName(v.tool);
       return html`<div class="check ${check.hidden ? "hidden-note" : check.status}">
         <ha-icon icon=${STATUS_ICONS[check.status] || STATUS_ICONS.unknown}></ha-icon>
         <div class="txt">
           <div>${t(check.key === "newest" && v.elsewhere ? "check_newest_elsewhere" : `check_${check.key}`)}</div>
-          <div class="muted small">${check.key === "statistics" && check.status === "warning" && !check.values?.count
-            ? t("stat_duplicates", { count: number(check.values?.duplicates || 0, this.lang) })
-            : check.key === "small" && check.values?.reason
+          <div class="muted small">${check.key === "small" && check.values?.reason
               ? this._smallReason(check.values.reason, check.values.detail)
               : t(`check_${check.key}_${check.status}${by}`, v)}</div>
-          ${/* the statistics list can be long: its action stays at the top, by its summary */ ""}
-          ${check.key === "statistics" && extra !== nothing ? html`<div class="check-act">${extra}</div>` : nothing}
-          ${check.key === "statistics" ? this._statisticsDetail(check.values || {}) : nothing}
           ${check.key === "offsite" ? this._placesDetail(check.values?.places) : nothing}
           ${check.key === "writers" && Array.isArray(check.values?.writers)
             ? html`<ul class="group-members writers">${check.values.writers.map(
@@ -257,7 +249,7 @@ export const HealthSection = (Base) =>
               )}</ul>`
             : nothing}
         </div>
-        ${check.key === "statistics" ? nothing : extra}
+        ${extra}
       </div>`;
     }
 
@@ -285,34 +277,6 @@ export const HealthSection = (Base) =>
         p.old ? t("place_old") : null,
         p.unused ? t("place_unused") : null,
       ].filter(Boolean).join(" · ")}</li>`)}</ul>`;
-    }
-
-    /** What the statistics check found, in plain words: per statistic, hours missing, hours twice. */
-    _statisticsDetail(values) {
-      const t = this.t;
-      const items = Array.isArray(values.items) ? values.items : [];
-      const gaps = values.gaps;
-      const span = gaps?.spans?.[0];
-      const lines = [];
-      if (values.count && values.duplicates)
-        lines.push(html`<p class="muted small">${t("stat_duplicates", { count: number(values.duplicates, this.lang) })}</p>`);
-      if (gaps?.hours && span)
-        lines.push(html`<p class="muted small stat-gaps">${t("stat_gaps", {
-          hours: number(gaps.hours, this.lang),
-          days: number(gaps.days || 30, this.lang),
-          start: dateTime(span.start, this.lang),
-          end: dateTime(span.end, this.lang),
-        })}</p>`);
-      if (!items.length && !lines.length) return nothing;
-      return html`${items.length
-        ? html`<ul class="group-members stat-issues">${items.map((item) => html`<li><span>${this._rowById?.(item.statistic_id)?.name || item.statistic_id}
-              <span class="muted small">${this._statIssueText(item)}${item.type === "no_state" && item.orphan ? ` ${t("move_orphan")}` : ""}</span></span>
-              ${item.type === "no_state" && item.orphan
-                ? html`<button class="btn" aria-label=${t("action_for", { action: t("stat_move"), what: item.statistic_id })}
-                    @click=${() => this._askMoveStatistic(item.statistic_id)}>${t("stat_move")}</button>`
-                : nothing}</li>`)}</ul>
-            ${values.more ? html`<p class="muted small">${t("stat_more", { count: number(values.more, this.lang) })}</p>` : nothing}`
-        : nothing}${lines}`;
     }
 
     // ------------------------------------------------------------ statistic to a successor
@@ -480,45 +444,6 @@ export const HealthSection = (Base) =>
       };
     }
 
-    _healthCard(kind) {
-      const t = this.t;
-      const h = this._health?.[kind];
-      if (!h) return html`<div class="card"><h2>${t(`health_${kind}`)}</h2><div class="center"><span class="spinner"></span></div></div>`;
-      return html`<div class="card">
-        <div class="row">
-          <h2 style="margin:0">${t(`health_${kind}`)}</h2>
-          <span class="tag ${h.status === "ok" ? "ok" : h.status === "error" ? "bad" : "warn"}">${t(`status_${h.status}`)}</span>
-          <span class="spacer"></span>
-          ${kind === "backups"
-            ? html`<button class="btn" @click=${() => this._navigate("/config/backup/settings")}>${t("backup_settings")}</button>`
-            : nothing}
-          <button class="btn" ?disabled=${!!this._working} @click=${() => this._loadHealth(true)}>${t("check_again")}</button>
-        </div>
-        ${this._sortedChecks(kind, h.checks)}
-      </div>`;
-    }
-
-    /** The database checks in the Database tab: folded unless something needs a look. */
-    _renderDbHealth() {
-      const t = this.t;
-      const h = this._health?.database;
-      if (!h) return nothing;
-      const hint = this._rescueHint();
-      return this._section(
-        "health",
-        {
-          title: t("health_database"),
-          badge: html`<span class="tag ${h.status === "ok" ? "ok" : h.status === "error" ? "bad" : "warn"}">${t(`status_${h.status}`)}</span>`,
-          actions: html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._loadHealth(true)}>${t("check_again")}</button>`,
-          fold: true,
-          open: h.status !== "ok" || hint !== nothing,
-          // folded with one warning, it opens again when another check needs a look
-          state: this._healthNotes().map((c) => `${c.key}=${c.status}`).sort().join(","),
-        },
-        () => html`${hint}${[...h.checks].sort((a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3)).map((c) => this._checkRow(c, this._checkAction(c)))}`
-      );
-    }
-
     async _ackWriters() {
       try {
         await this._ws("ack_writers");
@@ -553,18 +478,6 @@ export const HealthSection = (Base) =>
       }
       if (check.key === "writers" && check.status === "warning")
         return html`<button class="btn" ?disabled=${!!this._working} @click=${this._ackWriters}>${t("writers_ack")}</button>`;
-      if (check.key === "statistics" && check.status === "warning")
-        return html`<button class="btn" aria-label=${t("action_for", { action: t("open"), what: t(`check_${check.key}`) })}
-          @click=${() => this._navigate("/developer-tools/statistics")}>${t("open")}</button>`;
-      if (check.key === "purge" && check.status === "warning") {
-        const cause = check.values?.cause;
-        // on a damaged database or a full disk deleting does not work either
-        if (cause === "damaged" || cause === "space") return nothing;
-        return html`<button class="btn" ?disabled=${!!this._working} @click=${() => this._previewAndClean(["purge"])}>${t("obsolete_purge")}</button>
-          ${cause ? nothing : html`<button class="btn" @click=${() => this._navigate("/config/logs")}>${t("purge_logs")}</button>`}`;
-      }
-      // more rows than before are not the reason then
-      if (check.key === "growth" && check.values?.stuck) return nothing;
       if (check.key === "growth" && check.status === "warning")
         return html`<button class="btn" @click=${() => this._showWriters()}>${t("growth_causes")}</button>`;
       // the hint names a restart as the remedy

@@ -1677,28 +1677,34 @@ describe("statistics lead to actions (1.9)", () => {
 
   test("a stuck nightly purge names its reason and what helps", async () => {
     const reasons = {
-      unknown: [/usually an error of the recorder/, ["Clean up now", "Open the log"]],
-      offline: [/off at 04:12/, ["Clean up now"]],
-      space: [/disk is almost full/, []],
-      damaged: [/database is damaged/, []],
+      unknown: [/Usually an error of the recorder/, ["Open the log", "Clean up now"]],
+      offline: [/off at night.*must run at 04:12/s, ["Clean up now"]],
+      space: [/disk is almost full.*under “Cleanup”/s, []],
+      damaged: [/database is damaged.*see “Error check \(SQLite\)”/s, []],
     };
     for (const [reason, [words, buttons]] of Object.entries(reasons)) {
       const { page, panel, errors, close } = await open("en", "desktop", `&purge=${reason}`);
       try {
         await tab(page, panel, "database");
         const health = panel.locator("#sec-health");
-        const row = health.locator(".check.warning", { hasText: "Nightly cleanup" }).first();
-        await row.waitFor();
-        const rows = health.locator(".check.warning");
-        const texts = await rows.allTextContents();
-        const purge = texts.find((x) => /oldest history is 41 days old/.test(x));
-        assert.match(purge, words, reason);
-        const growth = texts.find((x) => / in 7 days \(/.test(x));
-        assert.match(growth, /does not finish deleting/, "the growth names it, not a heavy writer");
-        assert.doesNotMatch(growth, /Who writes so much|records a lot more/);
-        const own = rows.filter({ hasText: "41 days old" });
+        const own = health.locator(".hs-part.warning", { hasText: "Old history is left behind" });
+        await own.waitFor();
+        const text = await own.textContent();
+        assert.match(text, words, reason);
+        assert.match(text, /Set\s*10 days\s*Actual\s*41 days/, "both ages as bars with their numbers");
+        // the growth is told here, not as a finding of its own that blames a heavy writer
+        assert.match(text, /128 MB a day, before 12 MB/);
+        assert.doesNotMatch(await health.textContent(), /Who writes so much|records a lot more/);
         assert.deepEqual((await own.locator(".btn").allTextContents()).map((x) => x.trim()), buttons, reason);
         assert.match(await panel.locator(".obsolete").textContent(), /does not finish/);
+        if (reason === "offline")
+          for (const theme of ["", "&theme=dark"]) {
+            const look = await open("de", "phone", `&purge=offline${theme}`);
+            await tab(look.page, look.panel, "database");
+            await look.panel.locator("#sec-health .checks-more").click();
+            assert.deepEqual(await axe(look.page, "#sec-health"), [], `axe on the health card ${theme}`);
+            await look.close();
+          }
         if (reason === "unknown") {
           await own.locator(".btn", { hasText: "Clean up now" }).click();
           await page.waitForTimeout(100);
@@ -1711,6 +1717,56 @@ describe("statistics lead to actions (1.9)", () => {
       } finally {
         await close();
       }
+    }
+  });
+
+  test("database health: how many to look at, the rest folded, nothing to do when all is well", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      const health = panel.locator("#sec-health");
+      const tiles = async () => (await health.locator(".hs-tiles .copy-tile").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
+      assert.deepEqual(await tiles(), ["1 to look at", "5 all right"]);
+      assert.match(await health.locator(".hs-intro").textContent(), /only something to do where it says “to look at”/);
+      assert.equal(await health.locator(".check.ok").count(), 0, "what is fine stays folded");
+      await health.locator(".checks-more").click();
+      assert.equal(await health.locator(".check.ok").count(), 5);
+      const set = (values) => page.evaluate((values) => {
+        const el = document.querySelector("storage-manager-panel");
+        const next = structuredClone(el._health);
+        for (const c of next.database.checks) Object.assign(c, { status: "ok", values: {} }, values[c.key] || {});
+        next.database.status = Object.values(values).some((v) => v.status === "warning") ? "warning" : "ok";
+        el._health = next;
+      }, values);
+      await set({});
+      assert.deepEqual(await tiles(), ["6 checks, all is well"]);
+      assert.match(await health.locator(".hs-intro").textContent(), /Nothing to do right now/);
+      assert.match(await health.locator(".checks-more").textContent(), /See all 6 checks/);
+      // information and checks without a result are no finding, and no green tick either
+      const now = Math.floor(Date.now() / 3600000) * 3600;
+      const spans = [{ start: now - 90000, end: now - 86400, hours: 1 }];
+      await set({
+        purge: { status: "info", values: { state: "shrinks", days: 20, keep_days: 10 } },
+        statistics: { status: "info", values: { count: 0, items: [], gaps: { hours: 9, days: 30, spans } } },
+        growth: { status: "unknown" },
+      });
+      assert.deepEqual(await tiles(), ["2 for information", "1 without a result", "3 all right"]);
+      assert.match(await health.locator(".hs-part.info", { hasText: "Nightly cleanup" }).textContent(), /less every day/);
+      assert.equal(await health.locator(".hs-days").count(), 0, "no strip when not every gap is known");
+      // more than three statistics: the rest opens here, those with a way out come first
+      const items = ["a", "b", "c", "d"].map((x) => ({ statistic_id: `sensor.${x}`, type: "state_class_removed", data: {}, orphan: false }));
+      items.push({ statistic_id: "sensor.gone", type: "no_state", data: {}, orphan: true });
+      await set({ statistics: { status: "warning", values: { count: 5, items, more: 0, duplicates: 7 } } });
+      const part = health.locator(".hs-part.warning");
+      assert.match(await part.locator("ul > li").first().textContent(), /sensor\.gone.*Choose successor/s);
+      assert.match(await part.textContent(), /Hours present twice: 7/);
+      await part.locator("summary", { hasText: "2 more here" }).click();
+      await part.getByText("sensor.d", { exact: true }).waitFor();
+      await set({ statistics: { status: "warning", values: { count: 0, items: [], more: 0, duplicates: 7 } } });
+      assert.match(await part.textContent(), /Statistics: hours present twice/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
     }
   });
 
@@ -3785,17 +3841,24 @@ describe("2.0: the statistics check and a statistic to its successor", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "database");
-      const row = panel.locator(".check", { hasText: "sensor.old_energy_meter" });
+      const row = panel.locator("#sec-health .hs-part.warning", { hasText: "sensor.old_energy_meter" });
       await row.waitFor();
       const text = await row.textContent();
       assert.match(text, /Unit changed: W → kW/);
-      assert.match(text, /The sensor no longer exists/);
+      assert.match(text, /Statistics: 44 problems/);
+      assert.match(text, /Sensor deleted\. A new one can take over/);
+      // where Home Assistant asks for a choice, the button leads there
+      assert.equal(await row.locator("li", { hasText: "sensor.boiler_power" }).locator("button").textContent(), "Settle the unit");
       // a statistic whose sensor is only disabled or not loaded is not offered for moving
       const disabled = panel.locator(".stat-issues li", { hasText: "sensor.disabled_plug_energy" });
       assert.equal(await disabled.locator("button").count(), 0);
-      assert.match(await disabled.textContent(), /deleted, disabled, or its integration is not loaded/);
-      assert.match(text, /More: 41/);
-      assert.match(text, /hours without any statistics: 5/);
+      assert.match(await disabled.textContent(), /disabled or not loaded\. On purpose\?/);
+      assert.match(text, /41 more/);
+      const gap = panel.locator("#sec-health .hs-part.gap");
+      assert.match(await gap.textContent(), /Gap in the statistics: 5 hours/);
+      assert.equal(await gap.locator(".hs-days i").count(), 30);
+      const marked = await page.evaluate((lang) => { const s = window.__fixtures.health.database.checks.find((c) => c.key === "statistics").values.gaps.spans[0]; const day = (ts) => new Date(ts * 1000).toLocaleDateString(lang); return day(s.start) === day(s.end - 1) ? 1 : 2; }, "en");
+      assert.equal(await gap.locator(".hs-days i.gap").count(), marked, "the day of the gap is marked");
       await row.locator("button", { hasText: "Choose successor" }).click();
       const dialog = panel.locator("sm-dialog .dialog");
       await dialog.waitFor();
@@ -5456,7 +5519,7 @@ describe("2.1: full review", () => {
       const health = panel.locator("#sec-health");
       const button = health.locator(".rescue-open");
       await button.waitFor();
-      assert.match(await health.textContent(), /A damaged database is still here/);
+      assert.match(await health.textContent(), /Old damaged database found/);
       assert.equal(await button.textContent(), "Bring statistics back");
       const dialog = panel.locator(".dialog");
       const wait = () => page.evaluate(() => { window.__rescueWait = new Promise((done) => (window.__rescueDone = done)); });

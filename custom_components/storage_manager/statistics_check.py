@@ -28,7 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 GAP_DAYS = 30
 HOUR = 3600
 ITEMS_SHOWN = 20
-SPANS_SHOWN = 3
+SPANS_SHOWN = 30
 
 
 def _plain(value: Any) -> Any:

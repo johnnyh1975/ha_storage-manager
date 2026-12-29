@@ -797,6 +797,40 @@ export const styles = css`
   ul.copy-states li:only-child::before { display: none; }
   ul.copy-states li::after { content: ""; position: absolute; inset-inline-start: 1px; top: 14px; width: 12px; height: 12px; border-radius: 50%; background: var(--primary-color, #009ac7); }
   ul.copy-states li { border-top: none; }
+  .hs-intro { margin: 8px 0 0; }
+  .hs-tiles { flex-wrap: wrap; }
+  .hs-tiles .copy-tile { flex-basis: 120px; background: color-mix(in srgb, var(--secondary-text-color, #727272) 12%, transparent); }
+  .hs-tiles .copy-tile ha-icon { color: var(--secondary-text-color); }
+  .hs-tiles .copy-tile.look { background: color-mix(in srgb, var(--warning-color, #ffa600) 20%, transparent); }
+  .hs-tiles .copy-tile.look ha-icon { color: var(--sm-warn-text, #b26a00); }
+  .hs-tiles .copy-tile.fine { background: color-mix(in srgb, var(--success-color, #43a047) 14%, transparent); }
+  .hs-tiles .copy-tile.fine ha-icon { color: var(--success-color, #43a047); }
+  .hs-part { margin: 12px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
+  .hs-part.warning { border-color: var(--warning-color, #ffa600); }
+  .hs-part.error { border-color: var(--error-color, #db4437); }
+  .hs-part h3 { display: flex; gap: 8px; align-items: center; margin: 0 0 2px; font-size: 15px; font-weight: 500; }
+  .hs-part h3 span { min-width: 0; overflow-wrap: anywhere; }
+  .hs-part h3 ha-icon { flex: none; }
+  .hs-part.warning h3 ha-icon { color: var(--warning-color, #ffa600); }
+  .hs-part.error h3 ha-icon { color: var(--error-color, #db4437); }
+  .hs-part > p { margin: 0 0 8px; }
+  .hs-part > .check { padding: 0; align-items: flex-start; }
+  .hs-part > .check > .txt > div:first-child { font-size: 15px; font-weight: 500; }
+  .hs-part ul.stat-issues, .hs-part ul.hs-rows { list-style: none; margin: 0; padding: 0; }
+  .hs-part ul.stat-issues > li, .hs-part ul.hs-rows > li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--divider-color); }
+  .hs-part ul.stat-issues > li:last-child, .hs-part ul.hs-rows > li:last-child { padding-bottom: 0; }
+  .hs-part li > .txt { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+  .hs-part li > details { flex: 1 1 100%; }
+  .hs-days { display: flex; gap: 2px; margin: 8px 0 4px; }
+  .hs-days i { flex: 1; height: 18px; border-radius: 2px; background: color-mix(in srgb, var(--success-color, #43a047) 40%, transparent); }
+  .hs-days i.gap { background: repeating-linear-gradient(45deg, var(--warning-color, #ffa600) 0 3px, transparent 3px 6px); outline: 1px solid var(--warning-color, #ffa600); }
+  .hs-axis { display: flex; justify-content: space-between; margin-bottom: 8px; }
+  .hs-bars { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: center; margin: 8px 0; }
+  .hs-bars b { font-weight: 500; white-space: nowrap; }
+  .hs-bars .track > div { height: 12px; border-radius: 6px; background: var(--success-color, #43a047); }
+  .hs-bars .track > .real { background: repeating-linear-gradient(45deg, var(--warning-color, #ffa600) 0 6px, color-mix(in srgb, var(--warning-color, #ffa600) 45%, transparent) 6px 12px); }
+  .hs-part.info .track > .real { background: var(--secondary-text-color, #727272); }
+  .hs-again { margin-top: 12px; }
   .copy-tiles { display: flex; gap: 10px; margin: 12px 0; }
   .copy-tile { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--info-color, #039be5) 14%, transparent); }
   .copy-tile.gone { background: color-mix(in srgb, var(--error-color, #db4437) 14%, transparent); }
@@ -1117,7 +1151,6 @@ export const styles = css`
   /* the statistics problems are few (at most a handful, then "More"): never cut off */
   ul.group-members.copy-places { max-height: none; overflow: visible; }
   ul.group-members.copy-places .old { font-weight: 500; }
-  ul.group-members.stat-issues { max-height: none; overflow: visible; }
   svg.heatmap { width: 100%; height: auto; display: block; margin: 8px 0; }
   svg.heatmap .heat-cell { fill: var(--primary-color, #03a9f4); cursor: pointer; }
   svg.heatmap .heat-cell:hover { stroke: var(--primary-text-color); stroke-width: 1; }
@@ -1213,11 +1246,6 @@ export const styles = css`
   .setup-places ha-icon { flex: none; --mdc-icon-size: 20px; }
   .setup-steps { margin: 8px 0 12px; padding-inline-start: 22px; }
   .setup-steps li { margin: 6px 0; }
-  ul.stat-issues li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: space-between; margin: 4px 0; }
-  .check .check-act { margin: 6px 0 2px; }
-  /* a long label wraps instead of pushing the card wider than a phone */
-  .check .check-act .btn { white-space: normal; text-align: start; max-width: 100%; }
-  ul.stat-issues li > span { display: flex; flex-direction: column; }
   /* on a phone the actions go below the text: three columns leave the text a word wide */
   @media (max-width: 600px) {
     .list-row.orphan-line { grid-template-columns: minmax(0, 1fr) auto; }

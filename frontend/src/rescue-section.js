@@ -23,11 +23,7 @@ export const RescueSection = (Base) =>
     _rescueHint() {
       if (!this._overview?.data?.files?.hogs?.some((h) => h.key === "corrupt_databases")) return nothing;
       const t = this.t;
-      return html`<div class="check info">
-        <ha-icon icon="mdi:information-outline"></ha-icon>
-        <div class="txt"><div>${t("rescue_health")}</div><div class="muted small">${t("hog_corrupt_hint")}</div></div>
-        ${this._rescueButton()}
-      </div>`;
+      return this._hsPart("info", "mdi:information-outline", t("rescue_health"), html`<p class="muted small">${t("hs_copy_hint")}</p>${this._rescueButton()}`);
     }
 
     /** The copy that is being read or was read, else which one; reading starts with the button. */
