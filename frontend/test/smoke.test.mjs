@@ -5943,8 +5943,8 @@ describe("2.2: save and transfer the settings", () => {
         const tick = dialog.locator(".copy-yes input");
         assert.equal(await go.isDisabled(), true);
         const y = (l) => l.evaluate((e) => e.getBoundingClientRect().top);
-        assert.ok((await y(dialog.locator("h3").first())) < (await y(dialog.locator(".actions"))), "for good: seen without scrolling");
-        assert.ok((await y(tick)) < (await y(dialog.locator(".copy-more").first())));
+        assert.ok((await y(dialog.locator(".copy-part.gone h3"))) < (await y(dialog.locator(".actions"))), "for good: seen without scrolling");
+        assert.ok((await y(tick)) < (await y(dialog.locator(".copy-checks"))));
         await tick.check();
         assert.equal(await go.isDisabled(), false);
         await tick.uncheck();
@@ -5953,13 +5953,14 @@ describe("2.2: save and transfer the settings", () => {
         const text = await dialog.textContent();
         assert.doesNotMatch(text, /copy_|undefined|\{\w+\}/);
         if (lang === "en") {
-          assert.match(text, /Retention of single entities \(2\)/);
+          assert.match(text, /^\s*Bring back the state[^.]*\?\s*4\.66 GB\s*gone for good\s*2\.38 MB\s*Undo for 14 days\s*Deleted for good\s*History older than 5 days\s*8\.58 MB.*Local backups: 7\s*4\.66 GB.*stored nowhere else: 1.*except the last 3.*Yes, delete for good/s);
+          assert.match(text, /Deleted, Undo for 14 days\s*History, entities: 2\s*1\.93 MB.*Events noisy: 1,200/s);
+          assert.match(text, /What changes\s*Entities\s*2/);
           assert.match(text, /Plug, Storage Manager and 58 more/);
-          assert.match(text, /Entities \(2\)/);
-          assert.match(text, /noisy events: 3 days stay, 1,200 are older/);
-          assert.match(text, /For 14 days, Undo in the activity/);
-          assert.match(text, /^\s*Bring back the state[^.]*\?\s*Deleted later, for good.*from 10 to 5 days.*there is no Undo.*deletes: 7, 4\.66 GB.*1 of them is stored nowhere else.*the last 3 stay/s);
-          assert.match(text, /Left out.*do not exist here \(1\)/s);
+          assert.equal(await dialog.locator(".copy-days").getAttribute("aria-label"), "History: 10 days so far, 5 after");
+          // the checks went well: folded, not in the way
+          assert.equal(await dialog.locator(".copy-checks").getAttribute("open"), null);
+          assert.match(text, /Left out: 2.*do not exist here: sensor\.elsewhere/s);
         }
         await dialog.locator(".actions button.primary").click();
         await until(() => calls(page, "settings_load").then((c) => c.length), 1, "one load");
@@ -5994,7 +5995,7 @@ describe("2.2: save and transfer the settings", () => {
       assert.equal(await dialog.count(), 0);
       await input.setInputFiles(FILE);
       await dialog.waitFor();
-      assert.match(await dialog.textContent(), /Load the file of .*Rules by kind of sensor \(1\).*Nothing is deleted by this/s);
+      assert.match(await dialog.textContent(), /Load the file of .*Nothing is deleted.*Kinds of sensor\s*1/s);
       assert.equal(await dialog.locator("button.danger").count(), 0);
       await dialog.locator("button", { hasText: "Load the settings" }).click();
       await panel.locator(".toast", { hasText: "Settings loaded" }).waitFor();
@@ -6053,7 +6054,7 @@ describe("2.2: save and transfer the settings", () => {
     try {
       await card.locator("#copy-file").setInputFiles(FILE);
       await dialog.waitFor();
-      assert.match(await dialog.textContent(), /nothing to change.*Left out/s);
+      assert.match(await dialog.textContent(), /set like this already.*Left out/s);
       assert.equal(await dialog.locator(".actions button").count(), 1);
       assert.equal((await calls(page, "settings_load")).length, 0);
     } finally {
@@ -6076,9 +6077,9 @@ describe("2.2: save and transfer the settings", () => {
       };
       await ask();
       await card.locator(".copy-running").waitFor();
-      await dialog.getByText("Something has changed in the meantime").waitFor();
-      assert.match(await dialog.textContent(), /Which ones is not known yet/);
-      assert.match(await dialog.locator(".copy-names").first().textContent(), /^sun$/);
+      await dialog.getByText("Changed in the meantime").waitFor();
+      assert.match(await dialog.textContent(), /number not known yet/);
+      assert.match(await dialog.locator(".copy-names").last().textContent(), /^sun$/);
       await page.evaluate(() => (window.__copyResult = { blocked: { reason: "corrupt", detail: "" } }));
       // a new preview needs its own tick
       assert.equal(await dialog.locator("button.danger").isDisabled(), true);
