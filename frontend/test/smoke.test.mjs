@@ -4702,7 +4702,7 @@ describe("2.1: keep what matters longer", () => {
         await tab(page, panel, "rules");
         await panel.locator("#sec-exceptions .fold-toggle").waitFor();
         await page.evaluate((id) => {
-          window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, safety: null, overrides: [] };
+          window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, grows: 250 * 1048576, safety: null, overrides: [] };
           return document.querySelector("storage-manager-panel")._openDetail(id);
         }, ID);
         const sheet = panel.locator("sm-detail-sheet");
@@ -4719,7 +4719,7 @@ describe("2.1: keep what matters longer", () => {
         await dialog.waitFor();
         const text = await dialog.textContent();
         assert.match(text, lang === "de" ? /Länger behalten: 1 Entität\. Alles andere löscht Storage Manager weiter nach 10 Tagen/ : /Kept longer: 1 entity\. Storage Manager still deletes everything else after 10 days/);
-        assert.match(text, lang === "de" ? /nach und nach etwa [\d.,]+ (MB|GB) dazu/ : /adds about [\d.,]+ (MB|GB)/);
+        assert.match(text, lang === "de" ? /nach und nach etwa 250(,0)? MB dazu/ : /adds about 250(\.0)? MB/);
         assert.equal(await dialog.locator(".btn.danger").count(), 0, "nothing is deleted: no red button");
         await dialog.locator(".actions .btn.primary").click();
         await until(() => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/apply")).map((c) => c.retention)), [{ [ID]: "365" }], "apply");
