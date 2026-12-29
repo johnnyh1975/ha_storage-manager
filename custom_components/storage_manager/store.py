@@ -217,7 +217,7 @@ def _influx(value: Any) -> dict[str, Any]:
     )
     last = _mapping(stored.get("keep_last"))
     kept["keep_last"] = (
-        {k: last.get(k) for k in ("at", "points", "error", "undo")} if last else None
+        {k: last.get(k) for k in ("at", "points", "error", "undo", "too_large")} if last else None
     )
     for key in ("hours", "statistics"):
         kept[key] = _number(stored.get(key), int)

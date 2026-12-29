@@ -65,6 +65,8 @@ class Target:
     own: dict[str, str]
     # whether a measurement, for a domain, is one Home Assistant would write
     named: Callable[[str, str], bool]
+    # the names of attributes Home Assistant sends as tags
+    marks: tuple[str, ...] = ()
 
 
 @contextmanager
@@ -86,6 +88,11 @@ class Times:
     def of(self, entity_id: str) -> int | None:
         """Days this entity is kept; None: for ever."""
         return self.own.get(entity_id, self.default) or None
+
+    @property
+    def any(self) -> bool:
+        """Whether anything is not kept for ever."""
+        return bool(self.default or any(self.own.values()))
 
     def changed(self, change: dict[str, Any]) -> Times:
         """With a change: ``default``, and ``own`` with None for an exception that ends."""
@@ -160,6 +167,8 @@ class InfluxKeep:
         self._target = target
         self._task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
+        # one question after the other: each counts through the whole database
+        self._looking = asyncio.Lock()
         self._step: str | None = None
 
     @property
@@ -173,8 +182,7 @@ class InfluxKeep:
     @property
     def active(self) -> bool:
         """Whether anything is deleted by age."""
-        times = self._times
-        return bool(times.default or any(times.own.values()))
+        return self._times.any
 
     @property
     def _busy(self) -> bool:
@@ -193,12 +201,19 @@ class InfluxKeep:
         )
 
     def status(
-        self, connection: Connection, version: str | None, own: dict[str, str] | None
+        self,
+        connection: Connection,
+        version: str | None,
+        own: dict[str, str] | None,
+        *,
+        away: bool = False,
     ) -> dict[str, Any]:
         """What the panel shows; ``possible`` is false where the server cannot delete values."""
         data = self._data
         return {
-            "possible": not (version or "").startswith("3"),
+            # a server that never answered says nothing about what it can do
+            "possible": not version.startswith("3") if version else self.active,
+            "away": away,
             "options": list(OPTIONS),
             "default": data["keep"],
             "own": dict(data["keep_own"]),
@@ -256,20 +271,34 @@ class InfluxKeep:
         job = _Job(change, client, own, only)
         if only != []:
             with _understood():
-                job.places = await influx_points.async_places(client, target.named)
+                job.places = await influx_points.async_places(
+                    client, target.named, (*own, *target.marks)
+                )
                 job.spans = spans(after, job.places.domains, time.time(), only=only)
                 job.series = await influx_points.async_count(client, job.places, job.spans, own)
                 await influx_points.async_whole(client, job.places, job.series, own)
         return job
 
-    def _no_undo(self, points: int) -> str | None:
+    async def _async_no_undo(self, points: int) -> str | None:
         """Why what goes cannot be saved first; None: it can."""
         if not self._c.options[CONF_TARGETED_BACKUP]:
             return "off"
         if points > undo.MAX_ROWS:
             return "too_many"
-        free = int(self._c.data["disk"]["free"])
-        return "no_space" if free < points * BYTES_PER_POINT + UNDO_SPACE_MARGIN else None
+        if points >= ((self._data["keep_last"] or {}).get("too_large") or float("inf")):
+            return "full"  # tried: the file got larger than there is room for
+        need = points * BYTES_PER_POINT
+        if int(self._c.data["disk"]["free"]) < need + UNDO_SPACE_MARGIN:
+            return "no_space"
+        return "full" if need > await self._async_room() else None
+
+    async def _async_room(self) -> int:
+        """Bytes for a new Undo file: an earlier change keeps its way back."""
+        config_dir, spare = self._c.hass.config.config_dir, self._c.undo.undone_ids()
+        kept = await self._c.hass.async_add_executor_job(
+            lambda: undo.kept_bytes(config_dir, spare=spare)
+        )
+        return undo.MAX_TOTAL_BYTES - kept
 
     async def _async_uncovered(self, job: _Job) -> list[str]:
         """Entities of which something of the time that goes is in no long-term statistics."""
@@ -281,7 +310,7 @@ class InfluxKeep:
             oldest = await influx_points.async_oldest(job.client, job.places, job.spans, job.own)
         begun = await database.async_first_hours(self._c.hass, entities)
         limits = [m for m in (data.stats_keep_months, data.energy_stats_keep_months) if m]
-        kept = min(limits) * MONTH if limits and not data.influx["copy"] else None
+        kept = min(limits) * MONTH if limits and not self._copied else None
         now = time.time()
         return sorted(
             {
@@ -293,8 +322,18 @@ class InfluxKeep:
             }
         )
 
+    @property
+    def _copied(self) -> bool:
+        """Whether InfluxDB holds the long-term statistics, as far as is known."""
+        data = self._data
+        return bool(data["copy"] and data["checked_at"] and not data["error"])
+
     async def async_preview(self, change: dict[str, Any]) -> dict[str, Any]:
         """What a change deletes at once."""
+        async with self._looking:
+            return await self._async_preview(change)
+
+    async def _async_preview(self, change: dict[str, Any]) -> dict[str, Any]:
         job = await self._async_look(change)
         points, series = job.points, job.series
         per_entity: dict[str, int] = {}
@@ -313,7 +352,7 @@ class InfluxKeep:
             "entities": len(per_entity),
             "names": by_size[:NAMES],
             # a time gets shorter: the night deletes from now on, also when nothing goes today
-            "shorter": job.only != [],
+            "shorter": job.only != [] and self._times.changed(change).any,
             # more than what was changed: a time not confirmed yet, or a run cut short
             "all": job.only is None and "default" not in change,
             # with the tags of Home Assistant, but not named as it does: they stay
@@ -322,7 +361,9 @@ class InfluxKeep:
             "bytes": goes,
             "uncovered": len(uncovered),
             "uncovered_names": uncovered[:NAMES],
-            "no_undo": self._no_undo(points) if points else None,
+            # the hourly values stay in InfluxDB as well
+            "copied": self._copied,
+            "no_undo": await self._async_no_undo(points) if points else None,
         }
 
     async def async_set(self, change: dict[str, Any], *, final: bool) -> None:
@@ -334,12 +375,11 @@ class InfluxKeep:
             job = await self._async_look(change)
             if not job.points:
                 self._save(job)
-                self._data["keep_at"] = self._data["keep_at"] or time.time()
                 self._data["keep_open"] = None
                 self._c.store.log("influx_keep", 0, self._said(change))
                 self._c.store.schedule_save()
                 return
-            if self._no_undo(job.points) and not final:
+            if not final and await self._async_no_undo(job.points):
                 raise InfluxError("no_undo")
         self._step = "deleting" if final else "saving"
         self._task = self._c.config_entry.async_create_background_task(
@@ -359,7 +399,11 @@ class InfluxKeep:
 
     def _save(self, job: _Job) -> None:
         after = self._times.changed(job.change)
+        if job.only is None or not self.active:
+            # what is older goes now: the nights begin here, whenever the last one was
+            self._data["keep_at"] = None
         self._data.update(
+            keep_at=self._data["keep_at"] or time.time(),
             keep=after.default,
             keep_own=after.own,
             keep_target=job.client.connection.target,
@@ -373,15 +417,15 @@ class InfluxKeep:
     async def _async_run(self, job: _Job, final: bool) -> None:
         data, client, points = self._data, job.client, job.points
         async with self._lock:
+            details = self._said(job.change)
             try:
                 with _understood():
-                    saved = None if final else await self._async_export(client, job.series)
+                    saved = None if final else await self._async_export(client, job)
                 before = self._times
-                begun = time.time()
                 self._save(job)
-                data["keep_at"] = data["keep_at"] or begun
                 data["keep_open"] = {"only": job.only}
-                details = {**self._said(job.change), "points": points}
+                # until it is done, the night has the rest to do
+                details |= {"points": points, "failed": "interrupted"}
                 if saved:
                     details["undo"] = saved
                     details["revert"] = {"influx_keep": _pairs(before, self._times)}
@@ -398,6 +442,7 @@ class InfluxKeep:
                 if left:
                     raise InfluxError("left", str(sum(s.points for s in left)))
                 data["keep_open"] = None
+                del details["failed"]
                 data["keep_last"] = {
                     "at": time.time(),
                     "points": points,
@@ -407,7 +452,11 @@ class InfluxKeep:
             except (HomeAssistantError, undo.UndoError, OSError) as err:
                 key = err.key if isinstance(err, InfluxError) else "no_copy"
                 _LOGGER.warning("InfluxDB was not shortened: %s", getattr(err, "detail", "") or err)
+                if "failed" in details:
+                    details["failed"] = key
                 data["keep_last"] = {"at": time.time(), "points": None, "error": key}
+                if isinstance(err, undo.UndoError) and err.reason == "too_large":
+                    data["keep_last"] |= {"error": "undo_full", "too_large": points}
             finally:
                 self._tell(None)
                 self._c.store.schedule_save()
@@ -420,19 +469,18 @@ class InfluxKeep:
         self._step = step
         self._c.async_update_listeners()
 
-    async def _async_export(self, client: InfluxClient, series: list[Series]) -> dict[str, Any]:
+    async def _async_export(self, client: InfluxClient, job: _Job) -> dict[str, Any]:
         hass, service = self._c.hass, self._c.undo
         config_dir = hass.config.config_dir
         spare = service.undone_ids()
-        kept = await hass.async_add_executor_job(lambda: undo.kept_bytes(config_dir, spare=spare))
         undo_id = undo.new_id()
         info = await influx_points.async_save(
             hass,
             client,
             undo.path_for(config_dir, undo_id),
-            series,
-            # an earlier change keeps its way back
-            undo.MAX_TOTAL_BYTES - kept,
+            job.places,
+            job.series,
+            await self._async_room(),
         )
         await hass.async_add_executor_job(lambda: undo.prune(config_dir, keep=undo_id, spare=spare))
         self._c.invalidate("files")
@@ -462,7 +510,9 @@ class InfluxKeep:
                 if self._moved(client.connection, own):
                     return
                 with _understood():
-                    places = await influx_points.async_places(client, target.named)
+                    places = await influx_points.async_places(
+                        client, target.named, (*own, *target.marks)
+                    )
                     wanted = spans(
                         self._times, places.domains, now, since=last, floor=data["keep_floor"]
                     )

@@ -526,7 +526,13 @@ async def test_connection_from_yaml(hass: HomeAssistant, server: FakeInflux) -> 
         f"influxdb:\n  host: {host}\n  port: {port}\n  database: ha\n"
     )
     status = await c.async_influx_status()
-    assert status["connected"] and status["restart"] and status["server"]["database"] == "ha"
+    assert status["connected"] and status["server"]["database"] == "ha"
+    # Home Assistant did not take the lines over: it sends nothing, restart or not
+    assert (status["sending"], status["restart"]) == (False, False)
+    without = AsyncMock(config_flow=False)
+    with patch.object(influx, "async_get_integration", return_value=without):
+        status = await c.async_influx_status()
+    assert (status["sending"], status["restart"]) == (None, True)
 
 
 async def test_stored_and_in_diagnostics(hass: HomeAssistant, c) -> None:

@@ -16,10 +16,24 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from custom_components.storage_manager.influx_client import EXTRA, MEASUREMENT, VALUES
+from custom_components.storage_manager.influx_points import _HELD
 
 VERSIONS = {1: "1.13.2", 2: "v2.10.3", 3: "3.12.4"}
 LINE = re.compile(rf"^{MEASUREMENT},statistic_id=(\S+) (.*) (\d+)$")
 RANGE = re.compile(r"time >= (-?\d+)s AND time < (-?\d+)s")
+KINDS = {float: "float", int: "integer", str: "string", bool: "boolean"}
+
+
+def _typed(rows: list[Any], key: str, kind: str | None, fields: dict[str, Any]) -> Any:
+    """A field as one type; without a type InfluxQL takes the first there is."""
+    if kind is None:
+        types = [KINDS[type(f[key])] for _t, f, _w in rows if key in f]
+        kind = next((k for k in ("float", "integer", "string", "boolean") if k in types), None)
+    value = fields.get(key)
+    if value is None:
+        return None
+    here = KINDS[type(value)]
+    return value if here == kind or {here, kind} == {"integer", "float"} else None
 
 
 @dataclass
@@ -47,6 +61,10 @@ class FakeInflux:
     # other retention policies -> their lines; up to 1.11 a DELETE cannot name one
     policies: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     takes_policy: bool = True
+    # version 2: the bucket its InfluxQL reads under a name, when it is another one
+    mapped: dict[str, str] = field(default_factory=dict)
+    # version 1: max-row-limit cuts longer answers off
+    rows: int | None = None
     # what others wrote: (precision, line)
     lines: list[tuple[str, str]] = field(default_factory=list)
     # part of a path or query -> (status, body) answered instead
@@ -165,6 +183,10 @@ class FakeInflux:
                 [{"id": f"b-{name}", "name": name, "orgID": "org1"}] if name in self.data else []
             )
             return web.json_response({"buckets": found})
+        if path == "/api/v2/dbrps":
+            name = request.query["db"]
+            way = {"bucketID": f"b-{self.mapped.get(name, name)}", "default": True}
+            return web.json_response({"content": [way] if request.query["orgID"] == "org1" else []})
         if path == "/api/v2/orgs":
             orgs = [{"id": "org1", "name": "home"}] if who in self.admins else []
             return web.json_response({"orgs": orgs})
@@ -223,9 +245,16 @@ class FakeInflux:
         return sorted(found.values(), key=lambda p: (p[3], p[0], sorted(p[1].items())))
 
     @staticmethod
-    def _holds(query: str, tags: dict[str, str], when: int) -> bool:
+    def _holds(
+        query: str, tags: dict[str, str], when: int, fields: dict[str, Any] | None = None
+    ) -> bool:
         """Whether a point is meant by the WHERE of a query."""
         where = re.split(" GROUP BY| LIMIT ", query.partition(" WHERE ")[2])[0]
+        if _HELD in where:
+            assert fields is not None, "fields not supported in WHERE clause during deletion"
+            if "value" not in fields and not isinstance(fields.get("state"), str):
+                return False
+            where = where.replace(f" AND {_HELD}", "")
         for part in where.split(" AND "):
             if at := re.fullmatch(r"time (>=|<|>) (-?\d+)(s?)", part):
                 limit = int(at[2]) * (10**9 if at[3] else 1)
@@ -233,7 +262,7 @@ class FakeInflux:
             else:
                 good = False
                 for one in part.strip("()" if " OR " in part else "").split(" OR "):
-                    key, how, value = re.fullmatch(r'"(.+?)" (=~|!~|!=|=) (.*)', one).groups()
+                    key, how, value = re.fullmatch(r'"(.+?)"::tag (=~|!~|!=|=) (.*)', one).groups()
                     has = tags.get(key, "")
                     if "~" in how:
                         good |= bool(re.search(value.strip("/"), has)) is (how == "=~")
@@ -275,15 +304,19 @@ class FakeInflux:
                 for n, ds in pairs.items()
                 if ds
             ]
-        if found := re.fullmatch(r'SHOW FIELD KEYS FROM "(.*)"', query):
-            kinds = {float: "float", int: "integer", str: "string", bool: "boolean"}
-            keys = {
-                (k, kinds[type(v)]) for p in points if p[0] == found[1] for k, v in p[2].items()
-            }
-            return [
-                {"name": found[1], "columns": ["fieldKey", "fieldType"], "values": sorted(keys)}
-            ]
-        if query.startswith('SELECT "value", "state" FROM'):
+        if found := re.fullmatch(r"SHOW (FIELD|TAG) KEYS FROM (.*)", query):
+            out = []
+            for name in re.findall(r'"([^"]+)"', found[2]):
+                here = [p for p in points if p[0] == name]
+                keys = (
+                    {(k,) for p in here for k in p[1]}
+                    if found[1] == "TAG"
+                    else {(k, KINDS[type(v)]) for p in here for k, v in p[2].items()}
+                )
+                if keys:
+                    out.append({"name": name, "columns": ["key"], "values": sorted(keys)})
+            return out
+        if query.startswith('SELECT "value"::float, "state"::string FROM'):
             asked = re.findall(r'"([^"]+)"', query.partition(" FROM ")[2].partition(" WHERE ")[0])
             first: dict[tuple[str, str], int] = {}
             for name, tags, _fields, when in points:
@@ -298,38 +331,51 @@ class FakeInflux:
                 }
                 for (n, e), when in first.items()
             ]
-        if not (
-            found := re.match(
-                r'SELECT (\*|count\("value"\), count\("state"\), count\("mean"\)) FROM (.*?)(?: WHERE| GROUP|$)',
-                query,
-            )
-        ):
+        found = re.match(r"SELECT (\*.*?|count\(.*?\)) FROM (.*?)(?: WHERE| GROUP|$)", query)
+        if not found or MEASUREMENT in found[2]:
             return None
+        # field, type (None: the first of numbers and texts, as InfluxQL does)
+        asked_fields = re.findall(r'"([^"]+)"(?:::(\w+))?(?: AS "([^"]+)")?', found[1])
         asked = names if found[2] == "/.*/" else re.findall(r'"([^"]+)"', found[2])
         groups: dict[tuple[str, str], list[Any]] = {}
         for name, tags, fields, when in points:
-            if name in asked and (" WHERE " not in query or self._holds(query, tags, when)):
-                key = str(tags) if "GROUP BY *" in query else ""
+            if name in asked and (" WHERE " not in query or self._holds(query, tags, when, fields)):
+                key = str(tags) if "GROUP BY *" in query else tags.get("entity_id", "") + "x"
+                if " GROUP BY " not in query:
+                    key = ""
                 groups.setdefault((name, key), []).append((tags, fields, when))
         out = []
         for (name, key), rows in sorted(groups.items()):
-            if found[1] == "*":
-                columns = sorted({k for _t, f, _w in rows for k in f})
+            if found[1][0] == "*":
+                every = sorted({k for _t, f, _w in rows for k in f})
+                columns = [*every, *(alias for _k, _kind, alias in asked_fields)]
                 limit = int(query.rpartition(" LIMIT ")[2])
-                values = [[w, *(f.get(c) for c in columns)] for _t, f, w in rows[:limit]]
+                values = [
+                    [
+                        w,
+                        *(_typed(rows, c, None, f) for c in every),
+                        *(_typed(rows, k, kind, f) for k, kind, _alias in asked_fields),
+                    ]
+                    for _t, f, w in rows[:limit]
+                ]
                 made = {"name": name, "columns": ["time", *columns], "values": values}
             else:
                 counts = [
-                    sum(1 for _t, f, _w in rows if k in f) or None
-                    for k in ("value", "state", "mean")
+                    sum(_typed(rows, k, kind or None, f) is not None for _t, f, _w in rows) or None
+                    for k, kind, _alias in asked_fields
                 ]
+                if not any(counts):
+                    continue
                 made = {
                     "name": name,
-                    "columns": ["time", "count", "count_1", "count_2"],
+                    "columns": ["time", *(f"count_{n}" for n in range(len(counts)))],
                     "values": [[0, *counts]],
                 }
             # a tag only other series have is there as well, and empty
-            out.append({**made, "tags": {"other": "", **rows[0][0]}} if key else made)
+            tags = rows[0][0]
+            if "GROUP BY *" not in query:
+                tags = {"entity_id": tags.get("entity_id", "")}
+            out.append({**made, "tags": {"other": "", **tags}} if key else made)
         return out
 
     def _delete(self, query: str, places: list[list[tuple[str, str]]]) -> list[dict[str, Any]]:
@@ -404,6 +450,10 @@ class FakeInflux:
         if raw is not None:
             if raw == [] and first == "DELETE" and self.major == 2:
                 return web.json_response({})
+            if self.rows is not None and len(raw) > self.rows:
+                return web.json_response(
+                    {"results": [{"statement_id": 0, "series": raw[: self.rows], "partial": True}]}
+                )
             return series(raw)
         if query.startswith("SHOW RETENTION POLICIES"):
             return series(

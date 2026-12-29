@@ -394,6 +394,9 @@ async def test_unreadable_lines_change_nothing(hass: HomeAssistant, server: Fake
     config.write_text(good)
     data["gap"] = None
     await fresh.async_watch()
+    assert not fresh._merged  # not looked at again every 15 seconds
+    fresh._tried = float("-inf")
+    await fresh.async_watch()
     assert fresh._merged["precision"] == "ms"
 
 

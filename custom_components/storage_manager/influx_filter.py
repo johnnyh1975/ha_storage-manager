@@ -143,11 +143,13 @@ def fits(own: Mapping[str, Any], ours: Mapping[str, Any]) -> bool:
     is read after ours, and the rest of that package with it.
     """
     for key, value in ours.items():
-        there = own.get(key)
+        if key not in own:
+            continue
+        there = own[key]  # a key with nothing behind it is a single value too
         if isinstance(value, dict):
-            if there is not None and not (isinstance(there, dict) and fits(there, value)):
+            if not (isinstance(there, dict) and fits(there, value)):
                 return False
-        elif isinstance(value, list) and there is not None and not isinstance(there, list):
+        elif isinstance(value, list) and not isinstance(there, list):
             return False
     return True
 

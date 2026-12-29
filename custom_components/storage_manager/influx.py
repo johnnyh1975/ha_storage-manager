@@ -20,9 +20,10 @@ is copied while the database failed its check.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from functools import partial
+from functools import cache, partial
 import logging
 import math
 import time
@@ -79,6 +80,8 @@ CHECK_MAX_AGE = 26 * HOUR
 FAILED_LONG = 24 * HOUR
 # renaming a device renames all its entities, one after the other
 RENAMES_PAUSE = 15
+# lines that cannot be read are looked at again after this, not with every look
+READ_AGAIN = 600
 # seconds between two messages to the panel about how far it is
 TELL_EVERY = 3
 # sums of the same hours differ a little by the order they are added in. As small
@@ -195,8 +198,11 @@ class Influx:
         # as the last look at configuration.yaml found them
         self._yaml_connection: Connection | None = None
         self._merged: dict[str, Any] = {}
-        # whether they could be read since the start
+        # whether they could be read since the start, and when it was tried
         self._read = False
+        self._tried = float("-inf")
+        # what the server said of itself last: target, version, seconds it keeps
+        self._said: tuple[str, str | None, int | None] = ("", None, None)
 
     @property
     def _data(self) -> dict[str, Any]:
@@ -218,11 +224,13 @@ class Influx:
             about["sending"] = entry.state is ConfigEntryState.LOADED
             return from_settings(entry.data), about
         # before 2026.3 the integration knows only YAML, where every line has a default
-        if own is not None and (
-            influx_yaml.names_connection(own)
-            or not (await async_get_integration(hass, INFLUX_DOMAIN)).config_flow
-        ):
-            self._yaml_connection = from_settings(own)
+        if own is not None:
+            dialog = (await async_get_integration(hass, INFLUX_DOMAIN)).config_flow
+            if influx_yaml.names_connection(own) or not dialog:
+                self._yaml_connection = from_settings(own)
+                if dialog:
+                    # the lines were not taken over: Home Assistant sends nothing
+                    about["sending"] = False
         return self._yaml_connection, about
 
     async def _async_target(self) -> Target:
@@ -239,7 +247,9 @@ class Influx:
             for state in self._c.hass.states.async_all()
             if (unit := state.attributes.get("unit_of_measurement"))
         }
-        return Target(connection, self._tags(), naming(self._merged, units))
+        sent = self._merged.get("tags_attributes")
+        marks = tuple(map(str, sent)) if isinstance(sent, list) else (str(sent),) if sent else ()
+        return Target(connection, self._tags(), naming(self._merged, units), marks)
 
     def _tags(self) -> dict[str, str]:
         """The tags of the user's that every value gets."""
@@ -266,6 +276,9 @@ class Influx:
         """Several times a minute: is InfluxDB there, and what did it miss."""
         if not self._read:
             # after a start: where it is and in which precision times are written
+            if time.monotonic() - self._tried < READ_AGAIN:
+                return
+            self._tried = time.monotonic()
             _connection, about = await self._async_connection()
             if _unreadable(about):
                 return
@@ -338,18 +351,21 @@ class Influx:
         present = set(self._c.hass.states.async_entity_ids())
         sent = influx_yaml.sends(self._merged)
         chosen = self._choice_lines(about)
+        away = [e for e in present if sent and not sent(e)]
 
-        def can_leave(name: str, entity_id: str) -> bool:
+        @cache
+        def without(name: str) -> Callable[[str], bool] | None:
+            """What is sent when this is left out too; None: it cannot be."""
             trial: dict[str, Any] = {}
             influx_filter.merge(trial, own)
             influx_filter.merge(trial, influx_filter.lines(chosen, [*data["left_out"], name]) or {})
             keeps = influx_yaml.sends(trial)
             # a pattern beside single entities would turn them into "all except"
-            return (
-                keeps is not None
-                and not keeps(entity_id)
-                and (sent is None or not any(keeps(e) and not sent(e) for e in present))
-            )
+            return keeps if keeps and not any(map(keeps, away)) else None
+
+        def can_leave(name: str, entity_id: str) -> bool:
+            keeps = without(name)
+            return keeps is not None and not keeps(entity_id)
 
         return {
             "out": data["left_out"],
@@ -403,7 +419,7 @@ class Influx:
             },
             "choice": await self._async_choice_status(about["filtered"]),
             # without the dialog the integration reads the filter only at a start
-            "restart": connection is not None and not about["dialog"],
+            "restart": connection is not None and about["sending"] is None,
         }
         if connection is not None:
             sent = influx_yaml.sends(self._merged)
@@ -429,11 +445,17 @@ class Influx:
                 _LOGGER.debug("InfluxDB: %s (%s)", err.key, err.detail)
                 if err.key == "unreachable":
                     found["away_since"] = found["away_since"] or time.time()
+                if self._said[0] == connection.target:
+                    _target, server["version"], server["keeps"] = self._said
             else:
+                self._said = (connection.target, server["version"], server["keeps"])
                 await self.watch.async_measure(connection)
             found["server"] = server
             found["keep"] = self.keep.status(
-                connection, server["version"], None if _unreadable(about) else self._tags()
+                connection,
+                server["version"],
+                None if _unreadable(about) else self._tags(),
+                away=server["error"] is not None,
             )
             if data["sizes"]:
                 at, size = data["sizes"][-1]

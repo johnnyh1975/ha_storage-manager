@@ -78,7 +78,7 @@ def _read(session: Session, at: float, after: int, end: float) -> list[_Row]:
     ]
 
 
-def _points(rows: list[_Row], convert: Convert, precision: str) -> list[str]:
+def _points(rows: list[_Row], convert: Convert, precision: str, api: str) -> list[str]:
     """The rows as Home Assistant would have sent them."""
     lines = []
     for row in rows:
@@ -98,7 +98,7 @@ def _points(rows: list[_Row], convert: Convert, precision: str) -> list[str]:
             time_fired_timestamp=row.at,
         )
         if made := convert(event):
-            lines.append(point(made, precision))
+            lines.append(point(made, precision, api))
     return [line for line in lines if line]
 
 
@@ -220,7 +220,9 @@ class InfluxWatch:
         while rows := await database.async_read(
             self._c.hass, partial(_read, at=at, after=after, end=end)
         ):
-            lines = await self._c.hass.async_add_executor_job(_points, rows, convert, precision)
+            lines = await self._c.hass.async_add_executor_job(
+                _points, rows, convert, precision, client.connection.api
+            )
             try:
                 if lines:
                     await client.async_write(lines, precision)

@@ -78,4 +78,4 @@ def test_a_single_value_of_theirs_does_not_fit_a_list(theirs: str | list[str]) -
     fits = influx_filter.fits({"ignore_attributes": theirs}, influx_sparse.lines({}))
     assert fits is isinstance(theirs, list)
     assert not influx_filter.fits({"exclude": {"entities": "a.b"}}, {"exclude": {"entities": []}})
-    assert influx_filter.fits({"exclude": None}, {"exclude": {"entities": []}})
+    assert not influx_filter.fits({"exclude": None}, {"exclude": {"entities": []}})

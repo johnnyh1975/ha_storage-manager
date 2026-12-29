@@ -248,18 +248,26 @@ async def test_without_a_way_back(server: FakeInflux, c, hass: HomeAssistant) ->
     assert _ages(server, "power") == [1, 10, 100]
     assert "undo" not in c.store.data.history[-1]["details"]
     c.options[CONF_TARGETED_BACKUP] = False
-    assert c.influx.keep._no_undo(1) == "off"
+    assert await c.influx.keep._async_no_undo(1) == "off"
     c.options[CONF_TARGETED_BACKUP] = True
+    with patch.object(undo, "MAX_TOTAL_BYTES", 10):
+        assert await c.influx.keep._async_no_undo(1) == "full"
     c.data["disk"]["free"] = 1000
-    assert c.influx.keep._no_undo(1) == "no_space"
+    assert await c.influx.keep._async_no_undo(1) == "no_space"
 
 
 async def test_a_copy_that_fails_changes_nothing(server: FakeInflux, c) -> None:
     """No whole copy, no deletion, and no new time."""
-    with patch.object(undo, "MAX_TOTAL_BYTES", 10):
+    with patch.object(type(c.influx.keep), "_async_room", side_effect=[10**9, 10]):
         said = await _set(c, {"default": 365})
-    assert said["keep"]["last"]["error"] == "no_copy"
+    assert said["keep"]["last"]["error"] == "undo_full"
     assert said["keep"]["default"] is None
+    # it is known now: said before the next try, not after it
+    looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+    assert looked["no_undo"] == "full"
+    with pytest.raises(InfluxError, match="no_undo"):
+        await _set(c, {"default": 365})
+    c.store.data.influx["keep_last"] = None
     with patch.object(influx_points, "_open", side_effect=OSError("full")):
         said = await _set(c, {"default": 365})
     assert said["keep"]["last"]["error"] == "no_copy"
@@ -392,9 +400,16 @@ async def test_statistics_with_a_limit_do_not_cover(server: FakeInflux, c) -> No
     c.store.data.stats_keep_months = 6
     looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
     assert looked["uncovered"] == 3
-    c.store.data.influx["copy"] = True
+    assert not looked["copied"]
+    # a copy that is only switched on holds nothing yet, one with an error not all
+    influx = c.store.data.influx
+    for state in ({"copy": True}, {"checked_at": 5.0, "error": "unreachable"}):
+        influx.update(state)
+        looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+        assert (looked["copied"], looked["uncovered"]) == (False, 3)
+    influx["error"] = None
     looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
-    assert looked["uncovered_names"] == ["light.hall"]
+    assert looked["copied"] and looked["uncovered_names"] == ["light.hall"]
 
 
 def test_spans() -> None:
@@ -435,12 +450,15 @@ async def test_what_someone_condensed_stays(server: FakeInflux, c) -> None:
     condensed = [
         ("s", f"W_1h,domain=sensor,entity_id=power,source=home mean=5 {old}"),
         ("s", f"daily,domain=sensor,entity_id=power,source=home value=5 {old}"),
-        ("s", f"kWh,domain=sensor,entity_id=energy,source=home mean=5 {old}"),
+        ("s", f"W,domain=sensor,entity_id=other,source=home mean=5 {old}"),
+        # beside the entity's own values nothing tells them apart in a deletion
+        ("s", f"W,domain=sensor,entity_id=mixed,source=home mean=5 {old}"),
+        ("s", f"W,domain=sensor,entity_id=mixed,source=home value=5 {old + 1}"),
     ]
     server.lines += condensed
     looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
     assert looked["points"] == 6
-    assert looked["foreign"] == ["W_1h", "daily", "kWh"]
+    assert looked["foreign"] == ["W: sensor.mixed", "W_1h", "daily"]
     await _set(c, {"default": 365})
     await c.influx.keep.async_tick(5)
     assert all(line in server.lines for line in condensed)
@@ -598,3 +616,101 @@ def test_names_of_home_assistant() -> None:
     assert named("sensor__power", "sensor")
     for name in ("W_1h", "light.a", "light", "sensor_means", "daily"):
         assert not named(name, "sensor"), name
+
+
+# ---- what the second review found --------------------------------------
+
+
+async def test_what_is_deleted_is_what_was_counted(server: FakeInflux, c) -> None:
+    """Nothing goes that the preview did not name, not even beside a named value."""
+    old = int(time.time()) - 900 * DAY
+    stays = [
+        # someone's means of an entity that has no old values of its own there
+        ("s", f"W,domain=sensor,entity_id=means,source=home mean_value=5 {old}"),
+        # of a second Home Assistant that has a tag of its own
+        ("s", f"W,domain=sensor,entity_id=power,source=home,site=cabin value=5 {old}"),
+        ("s", f"W,domain=sensor,entity_id=there,site=cabin value=5 {old}"),
+    ]
+    server.lines += stays
+    looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+    assert looked["points"] == 6 and looked["foreign"] == ["W (site)"]
+    await _set(c, {"default": 365})
+    assert c.store.data.influx["keep_last"]["error"] is None
+    assert all(line in server.lines for line in stays)
+
+
+async def test_undo_with_several_types_of_a_field(server: FakeInflux, c) -> None:
+    """An attribute that was a number once and a text later comes back as both."""
+    old = int(time.time()) - 900 * DAY
+    server.lines += [
+        ("s", f"W,domain=sensor,entity_id=mode,source=home value=1,mode={said} {old + n}")
+        for n, said in enumerate(("1.0", '"eco"', "true", "5.0"))
+    ]
+    before = server.points()
+    await _set(c, {"default": 365})
+    assert not _ages(server, "mode")
+    await c.undo.async_undo(c.store.data.history[-1]["details"]["undo"]["id"])
+    after = server.points()
+    assert len(after) == len(before) and all(one in after for one in before)
+
+
+async def test_a_name_that_leads_elsewhere(server: FakeInflux, c) -> None:
+    """Version 2 can read another bucket under this name than it writes to: nothing is deleted."""
+    if server.major == 1:
+        pytest.skip("only version 2 has such mappings")
+    server.mapped["ha"] = "old"
+    with pytest.raises(InfluxError, match="bucket"):
+        await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+    server.mapped.clear()
+    server.broken["/api/v2/dbrps"] = (200, "{}")
+    with pytest.raises(InfluxError, match="bucket"):
+        await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+    assert len(_ages(server, "power")) == 5
+
+
+async def test_an_answer_cut_short(server: FakeInflux, c) -> None:
+    """Half an answer would hide values that must stay."""
+    server.rows = 1
+    with pytest.raises(InfluxError, match="partial"):
+        await _set(c, {"default": 365})
+    assert len(_ages(server, "power")) == 5
+
+
+async def test_a_pause_ends_with_the_confirmation(server: FakeInflux, c) -> None:
+    """After sixty days away the same time is confirmed again, and the nights go on."""
+    await _set(c, {"default": 365})
+    data = c.store.data.influx
+    data["keep_at"] -= 60 * DAY
+    await c.influx.keep.async_tick(5)
+    assert (await c.async_influx_status())["keep"]["paused"]
+    await _set(c, {"default": 365})
+    assert time.time() - data["keep_at"] < DAY
+    await c.influx.keep.async_tick(5)
+    assert not (await c.async_influx_status())["keep"]["paused"]
+
+
+async def test_the_activity_says_what_failed(server: FakeInflux, c) -> None:
+    """An entry of a deletion that did not work is no entry of one that did."""
+    server.broken["DELETE"] = (500, "boom")
+    said = await _set(c, {"default": 365})
+    details = c.store.data.history[-1]["details"]
+    assert details["failed"] == said["keep"]["last"]["error"] == "answer"
+    server.broken.clear()
+    await _set(c, {"default": 365})
+    assert "failed" not in c.store.data.history[-1]["details"]
+
+
+async def test_while_the_server_is_away(server: FakeInflux, c) -> None:
+    """The times are still shown, and that nothing can be changed now."""
+    await _set(c, {"default": 365})
+    server.broken["/ping"] = (502, "")
+    keep = (await c.async_influx_status())["keep"]
+    assert keep["away"] and keep["possible"] and keep["default"] == 365
+
+
+def test_own_tag_with_the_name_of_a_field() -> None:
+    """Without its kind, InfluxDB takes the field and refuses the deletion."""
+    span = influx_points.Span("sensor", ("a",), 5.0)
+    where = influx_points.condition(span, {"source": "home"}, ["site"])
+    assert "(\"source\"::tag = 'home' OR \"source\"::tag = '')" in where
+    assert "\"site\"::tag = ''" in where
