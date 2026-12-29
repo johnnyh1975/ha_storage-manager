@@ -121,6 +121,11 @@ export function dateOnly(value, lang = "en") {
   return new Intl.DateTimeFormat(lang, { dateStyle: "short", timeZone }).format(d);
 }
 
+/** The time alone, where the day is said already. */
+export function clock(value, lang = "en") {
+  return new Intl.DateTimeFormat(lang, { timeStyle: "short", hour12, timeZone }).format(new Date(value * 1000));
+}
+
 export function dateTime(value, lang = "en", seconds = false) {
   if (!value) return unavailable;
   const d = typeof value === "number" ? new Date(value * 1000) : new Date(value);

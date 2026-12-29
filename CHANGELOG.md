@@ -14,6 +14,7 @@
 ### Changed
 - **The dialogs that delete are shorter and show more.** Large numbers say how much goes for good and how much can be brought back for 14 days. What goes for good stands first and needs a tick of its own; the button waits for it. Names and safety checks open with a click. This holds for the cleanup, a single file category, a shorter global retention, letting go of a kept backup, and thinning out local copies.
 - *Thin out local copies* has a switch for *every night* instead of a *Switch off* button. *Thin out now* moved from this dialog to the Backups page, with a question of its own.
+- **Database health is shorter and shows more.** How many checks need a look and how many are fine stands on top. A stuck nightly cleanup shows how old the history is against the setting, hours without statistics are marked on a strip of 30 days, and every problem says in one line what helps. Checks without findings are folded.
 
 ### Fixed
 - The question before a shorter global retention, or before switching the nightly cleanup on, said that the history goes in the next night. It goes in the first night after the restart that makes the setting count.

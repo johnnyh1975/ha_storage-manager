@@ -2,6 +2,7 @@
 import { LitElement, html, nothing } from "lit";
 import { DatabaseSection, FIRST, LONG_DAYS, TIER_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
+import { DbHealth } from "./db-health.js";
 import { OverviewSection } from "./overview-section.js";
 import { CleanupSection, REC_JUMPS } from "./cleanup-section.js";
 import { RulesSection } from "./rules-section.js";
@@ -104,7 +105,7 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))) {
+class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement)))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },

@@ -186,7 +186,10 @@ export const DatabaseSection = (Base) =>
       const h = this._health?.database;
       // the worst first: the overview names the first one
       const rank = { error: 0, warning: 1 };
-      return (h?.checks || []).filter((c) => c.status in rank).sort((a, b) => rank[a.status] - rank[b.status]);
+      const checks = h?.checks || [];
+      // a stuck cleanup is the reason the database grows then: one finding, not two
+      const stuck = checks.some((c) => c.key === "purge" && c.status in rank);
+      return checks.filter((c) => c.status in rank && !(stuck && c.key === "growth" && c.values?.stuck)).sort((a, b) => rank[a.status] - rank[b.status]);
     }
 
     _jumpItems(ent) {
