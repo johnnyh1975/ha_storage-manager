@@ -1,7 +1,8 @@
-"""Every sensor from its source to the state people see.
+"""Every sensor from what the coordinator collects to the state people see.
 
-The sources are set (disk, files, backups, the analysis, the samples); the
-expected values are worked out by hand from them, not read from a run.
+The disk, files, backups, the analysis and the samples are set; the expected
+values are worked out by hand from them, not read from a run. How each of them
+is read is tested with its module (test_disk, test_backups, test_database ...).
 """
 
 from __future__ import annotations
@@ -44,6 +45,14 @@ def _backup(number: int, *places: str) -> SimpleNamespace:
     )
 
 
+def _state(hass: HomeAssistant, key: str) -> State:
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{key}")
+    assert entity_id is not None, key
+    state = hass.states.get(entity_id)
+    assert state is not None, key
+    return state
+
+
 async def _states(hass: HomeAssistant) -> dict[str, State]:
     """The sensors by key, after a refresh with every source set."""
     # one backup is kept; 2 is stored elsewhere too and may go here, 3 has no other copy
@@ -53,6 +62,8 @@ async def _states(hass: HomeAssistant) -> dict[str, State]:
             _backup(1, "hassio.local", "cloud.cloud"),
             _backup(2, "hassio.local", "cloud.cloud"),
             _backup(3, "hassio.local"),
+            # not on this device: no part of the local ones
+            _backup(4, "cloud.cloud"),
         )
     }
     manager = SimpleNamespace(
@@ -80,7 +91,8 @@ async def _states(hass: HomeAssistant) -> dict[str, State]:
                 "rows": 10,
                 "rows_24h": 0,
                 "est_state_bytes": 4 * MB,
-                "est_bytes": 4 * MB,
+                # 2 MB of it are long-term statistics
+                "est_bytes": 6 * MB,
             }
         },
         "statistics": {},
@@ -104,29 +116,41 @@ async def _states(hass: HomeAssistant) -> dict[str, State]:
         await coordinator.async_refresh()
         await hass.async_block_till_done()
     assert coordinator.last_update_success
-    registry = er.async_get(hass)
-    found = {}
-    for description in SENSORS:
-        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{description.key}")
-        assert entity_id is not None, description.key
-        state = hass.states.get(entity_id)
-        assert state is not None, description.key
-        found[description.key] = state
-    return found
+    return {description.key: _state(hass, description.key) for description in SENSORS}
 
 
-# key -> state, unit, attributes (those that are data, not presentation)
-EXPECTED: dict[str, tuple[float, str | None, dict[str, Any]]] = {
-    "disk_free": (40, "GB", {"total_bytes": 100 * GB, "used_bytes": 60 * GB}),
-    "disk_used_percent": (60, "%", {}),
+# key -> state, unit, state class, device class, the other attributes
+EXPECTED: dict[str, tuple[float, str | None, str | None, str | None, dict[str, Any]]] = {
+    "disk_free": (
+        40,
+        "GB",
+        "measurement",
+        "data_size",
+        {"total_bytes": 100 * GB, "used_bytes": 60 * GB},
+    ),
+    "disk_used_percent": (60, "%", "measurement", None, {}),
     # 40 GB free, 2 GB more a day
-    "days_until_full": (20, "d", {}),
-    "growth_per_day": (2000, "MB", {}),
-    "database_size": (512, "MB", {"dialect": "sqlite", "keep_days": 10, "orphan_entities": 1}),
-    "local_backups_size": (6, "GB", {"local_backups": 3, "only_local": 1}),
+    "days_until_full": (20, "d", None, "duration", {}),
+    "growth_per_day": (2000, "MB", "measurement", "data_size", {}),
+    "database_size": (
+        512,
+        "MB",
+        "measurement",
+        "data_size",
+        {"dialect": "sqlite", "keep_days": 10, "orphan_entities": 1},
+    ),
+    "local_backups_size": (
+        6,
+        "GB",
+        "measurement",
+        "data_size",
+        {"local_backups": 3, "only_local": 1},
+    ),
     "reclaimable": (
         2.072,
         "GB",
+        "measurement",
+        "data_size",
         {
             "backups": 2 * GB,
             "files": 5 * MB,
@@ -139,16 +163,12 @@ EXPECTED: dict[str, tuple[float, str | None, dict[str, Any]]] = {
     "open_recommendations": (
         5,
         None,
-        {"recommendations": ["backups", "files", "orphans", "unused_attributes", "repack"]},
+        "measurement",
+        None,
+        {"recommendations": ["backups", "files", "orphans", "repack", "unused_attributes"]},
     ),
-    "freed_total": (7, "GB", {}),
-}
-PRESENTATION = {
-    "device_class",
-    "friendly_name",
-    "icon",
-    "state_class",
-    "unit_of_measurement",
+    # an Undo takes space again: "total_increasing" would read that as a new meter
+    "freed_total": (7, "GB", "total", "data_size", {}),
 }
 
 
@@ -156,12 +176,45 @@ async def test_every_sensor_shows_what_its_source_says(hass: HomeAssistant) -> N
     """State, unit and attributes of all sensors; a new one needs its line in EXPECTED."""
     states = await _states(hass)
     assert set(states) == set(EXPECTED)
-    for key, (value, unit, attributes) in EXPECTED.items():
+    for key, (value, unit, state_class, device_class, attributes) in EXPECTED.items():
         state = states[key]
         assert float(state.state) == pytest.approx(value, rel=1e-3), key
-        assert state.attributes.get("unit_of_measurement") == unit, key
-        shown = {k: v for k, v in state.attributes.items() if k not in PRESENTATION}
-        if isinstance(shown.get("recommendations"), list):
+        shown = dict(state.attributes)
+        for name in ("friendly_name", "icon"):
+            shown.pop(name, None)
+        assert shown.pop("unit_of_measurement", None) == unit, key
+        assert shown.pop("state_class", None) == state_class, key
+        assert shown.pop("device_class", None) == device_class, key
+        if "recommendations" in shown:
             shown["recommendations"] = sorted(shown["recommendations"])
-            attributes = {"recommendations": sorted(attributes["recommendations"])}
         assert shown == attributes, key
+
+
+async def test_unknown_is_not_zero(hass: HomeAssistant) -> None:
+    """No backups to read, no analysis and one sample only: unknown, never 0."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    coordinator.store.data.analysis = None
+    coordinator.store.data.samples = []
+    coordinator.invalidate("backups")
+    with (
+        patch.object(backups, "backup_manager", return_value=None),
+        patch.object(database, "sqlite_path", return_value=None),
+        patch.object(coordinator, "async_schedule_analysis"),
+    ):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    for key in ("days_until_full", "growth_per_day", "database_size", "local_backups_size"):
+        assert _state(hass, key).state == "unknown", key
+
+
+async def test_a_refresh_notes_the_disk_for_the_forecast(hass: HomeAssistant) -> None:
+    """The growth is worked out from these samples: time, used, total."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    coordinator.store.data.samples = []
+    coordinator._last_sample = 0.0
+    usage = {"total": 100 * GB, "used": 60 * GB, "free": 35 * GB}
+    with patch.object(disk, "local_disk_usage", return_value=usage):
+        await coordinator.async_refresh()
+    (sample,) = coordinator.store.data.samples
+    assert sample[0] == pytest.approx(time.time(), abs=60)
+    assert sample[1:] == [60 * GB, 100 * GB]
