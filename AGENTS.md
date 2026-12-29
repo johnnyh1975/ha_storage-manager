@@ -2,7 +2,7 @@
 
 Storage Manager deletes data. These rules exist so that it never deletes the wrong thing.
 
-**Read the [standards in CONTRIBUTING.md](CONTRIBUTING.md#standards) before you change anything: architecture, code and tests, and the panel (UX).** They are as binding as the rules here. Where a rule below links there, the full text is there; change it only there.
+**Read the [standards in CONTRIBUTING.md](CONTRIBUTING.md#standards) before you change anything: architecture, code and tests, and the panel (UX).** They are as binding as the rules here. Where a rule below links there, the full text is there; change it only there. [ARCHITECTURE.md](ARCHITECTURE.md) shows how the data flows and which modules delete; keep it right when you change either.
 
 1. **Every fix comes with a test that fails without it.** [Code and tests, rule 6](CONTRIBUTING.md#code-and-tests).
 2. **Only catalogued paths.** Files go only through `files.HOG_DEFINITIONS`. Details: [Architecture, rule 4](CONTRIBUTING.md#architecture).
