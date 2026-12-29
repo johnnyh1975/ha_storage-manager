@@ -271,7 +271,7 @@
     },
     "rule_notice": {
       "title": "Una regola accorcerà una cronologia che finora non raggiungeva",
-      "description": "Le regole di un dispositivo o di un'integrazione raggiungono ora entità di cui finora non avevano accorciato la cronologia più vecchia (entità: {count}): {entities}\n\nSuccede quando un'entità passa a un dispositivo con una regola, o quando una dashboard o un aiutante non la legge più così a lungo. Perché nulla sparisca senza preavviso, queste regole attendono almeno un giorno prima di accorciare. Per conservare la cronologia di un'entità, apri Storage Manager → Regole, cercala in *Perché vale questa durata?*, scegli sotto *Predefinita (…), anche contro le regole* e premi *Applica*. Altrimenti non c'è nulla da fare: l'avviso scompare quando le regole sono state eseguite."
+      "description": "Le regole di un dispositivo o di un'integrazione raggiungono ora entità di cui finora non avevano accorciato la cronologia più vecchia (entità: {count}): {entities}\n\nSuccede quando un'entità passa a un dispositivo con una regola, o quando una dashboard o un aiutante non la legge più così a lungo. Perché nulla sparisca senza preavviso, queste regole attendono almeno un giorno prima di accorciare. Per conservare la cronologia di un'entità, apri Storage Manager → Regole, cercala in *Imposta un'entità*, scegli sotto *Predefinita (…), anche contro le regole* e premi *Applica*. Altrimenti non c'è nulla da fare: l'avviso scompare quando le regole sono state eseguite."
     },
     "statistics_wait": {
       "title": "Vecchie statistiche attendono la tua conferma",

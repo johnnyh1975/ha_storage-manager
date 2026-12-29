@@ -33,7 +33,7 @@ Retention is enforced with `recorder.purge_entities`: hourly for _last hour only
 3. the rule of its integration,
 4. the standard.
 
-The **Why does this retention apply?** box on the Rules page also names the rules an entity's own setting or its device's rule overrides. A removed device takes its rule along.
+The **Set one entity** box on the Rules page also names the rules an entity's own setting or its device's rule overrides. A removed device takes its rule along.
 
 **What stays at the standard**: an entity a dashboard card or a history helper (statistics, history stats, filter) reads for longer, and every entity whose use cannot be read.
 

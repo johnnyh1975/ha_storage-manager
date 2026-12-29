@@ -172,6 +172,8 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     _whyQuery: { state: true },
     _run: { state: true },
     _newRule: { state: true },
+    _excNew: { state: true },
+    _filterNew: { state: true },
     _bkPick: { state: true },
     _movePick: { state: true },
     _heat: { state: true },

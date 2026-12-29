@@ -271,7 +271,7 @@
     },
     "rule_notice": {
       "title": "Una regla acortará historial que antes no alcanzaba",
-      "description": "Las reglas de un dispositivo o una integración alcanzan ahora entidades cuyo historial más antiguo no habían acortado antes (entidades: {count}): {entities}\n\nOcurre cuando una entidad pasa a un dispositivo con regla, o cuando un panel o un ayudante ya no la lee durante más tiempo. Para que nada se vaya sin aviso, estas reglas esperan al menos un día antes de acortar. Para conservar el historial de una entidad, abre Storage Manager → Reglas, búscala en *¿Por qué se aplica este plazo?*, elige debajo *Predeterminada (…), también frente a reglas* y pulsa *Aplicar*. Si no, no hay nada que hacer: el aviso desaparece cuando las reglas se hayan ejecutado."
+      "description": "Las reglas de un dispositivo o una integración alcanzan ahora entidades cuyo historial más antiguo no habían acortado antes (entidades: {count}): {entities}\n\nOcurre cuando una entidad pasa a un dispositivo con regla, o cuando un panel o un ayudante ya no la lee durante más tiempo. Para que nada se vaya sin aviso, estas reglas esperan al menos un día antes de acortar. Para conservar el historial de una entidad, abre Storage Manager → Reglas, búscala en *Ajustar una entidad*, elige debajo *Predeterminada (…), también frente a reglas* y pulsa *Aplicar*. Si no, no hay nada que hacer: el aviso desaparece cuando las reglas se hayan ejecutado."
     },
     "statistics_wait": {
       "title": "Estadísticas antiguas esperan su confirmación",
