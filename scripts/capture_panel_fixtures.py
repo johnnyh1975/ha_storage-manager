@@ -53,6 +53,7 @@ async def main():
             "kind_rules",
             "statistics_retention",
             "folder_roots",
+            "outlook",
         ]:
             out[t] = await call(t)
         ents = out["entities"]["rows"]
