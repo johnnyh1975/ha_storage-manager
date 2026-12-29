@@ -350,7 +350,7 @@ class Advice:
                     "count": len(debug),
                     "sources": debug,
                     "action": "navigate",
-                    "url": "/config/logs",
+                    "url": "/config/integrations",
                 }
             )
         recs.sort(key=lambda r: r["bytes"], reverse=True)

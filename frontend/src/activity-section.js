@@ -1,9 +1,9 @@
 // The activity: what Storage Manager did, day by day, with Undo where rows
 // can come back. The overview and the status line name entries the same way.
 import { html, nothing } from "lit";
+import { UNDO_DAYS } from "./util.js";
 import { bytes, clock, dateTime, dayKey, dayTitle, list, number } from "./format.js";
 
-const UNDO_DAYS = 14; // how long an undo file is kept (undo.KEEP_DAYS)
 const HISTORY_ICONS = {
   cleanup: "mdi:broom",
   undo: "mdi:undo",
@@ -53,13 +53,40 @@ const TARGET_ICONS = {
 export function foldUndone(history) {
   const undone = new Map(history.filter((h) => h.details?.undone && h.details.undo?.id).map((h) => [h.details.undo.id, h]));
   const told = history.filter((h) => h.action === "undo" && undone.has(h.details?.undo_id)
-    && !h.details.failed && !h.details.recreated?.length);
+    && !h.details.failed && !h.details.recreated?.length && !h.details.changed);
   const enabledBy = (h) => told.some((u) => {
     const dead = undone.get(u.details.undo_id).details.deleted?.dead || [];
     const gap = Date.parse(u.time) - Date.parse(h.time);
     return gap >= 0 && gap < 60000 && h.details?.entities?.length && h.details.entities.every((e) => dead.includes(e));
   });
   return history.filter((h) => !told.includes(h) && !(h.action === "enable_dead" && enabledBy(h)));
+}
+
+// deleted in the database: Undo brings these back when a copy was saved
+const DB_ROWS = new Set(["orphans", "purge", "statistics", "unused_statistics", "statistics_age", "events", "dead"]);
+const OUTSIDE = new Set(["files", "backups", "docker"]);
+// the counts a cleanup writes down: none of them, and the step deleted nothing
+const COUNTS = {
+  backups: (gone) => gone.backups_count,
+  orphans: (gone) => gone.entities?.length,
+  events: (gone) => gone.event_rows ?? 0,
+  statistics: (gone) => gone.statistics?.length,
+  unused_statistics: (gone) => gone.unused_statistics?.length,
+  dead: (gone) => gone.dead?.length,
+  unused_attributes: (gone) => gone.unused_attribute_rows,
+  statistics_age: (gone) => gone.statistics_age?.rows,
+};
+
+/** The steps of a cleanup that did something, as far as its entry tells. */
+export function stepsDone({ targets = [], results, deleted = {} }) {
+  // an entry of an early version holds no results: its steps are taken as done
+  if (!results) return targets;
+  return targets.filter((x) => {
+    if (results[x] == null) return false;
+    const n = COUNTS[x]?.(deleted);
+    // without a count the freed space tells it for what lies on the disk
+    return n != null ? n > 0 : !["files", "backups"].includes(x) || results[x] > 0;
+  });
 }
 
 export const ActivitySection = (Base) =>
@@ -74,14 +101,15 @@ export const ActivitySection = (Base) =>
         const name = this.hass.states[id]?.attributes?.friendly_name || id;
         return t(h.details.set_up ? "action_lean_template_on" : "action_lean_template_off", { name });
       }
-      if (h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups")) {
-        const { backups_count: n, backups_skipped: skipped } = h.details.deleted || {};
-        if (skipped) return t("action_backups_skipped", { place: skipped.map((a) => this._agentName(a)).join(", ") });
-        return n ? t("action_backups_thinned_n", { n: number(n, this.lang) }) : t("action_backups_thinned");
-      }
+      const done = h.action === "cleanup" ? stepsDone(h.details || {}) : [];
+      const { backups_count: thinned, backups_skipped: skipped } = h.details?.deleted || {};
+      if (h.action === "cleanup" && skipped && (!h.details.results || !done.length))
+        return t("action_backups_skipped", { place: skipped.map((a) => this._agentName(a)).join(", ") });
+      if (h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups"))
+        return thinned ? t("action_backups_thinned_n", { n: number(thinned, this.lang) }) : t("action_backups_thinned");
       // an Undo that stopped half way: rows already back stay, trying again is safe
       if (h.action === "undo" && h.details?.failed) return t("action_undo_failed");
-      if (h.action === "undo" && h.details?.recreated?.length) return t("action_undo_partly");
+      if (h.action === "undo" && (h.details?.recreated?.length || h.details?.changed)) return t("action_undo_partly");
       if (h.action === "rename_followed") {
         return t("action_rename_followed", { old: h.details?.from ?? "", new: h.details?.to ?? "" });
       }
@@ -93,11 +121,11 @@ export const ActivitySection = (Base) =>
       }
       // what was deleted, not just "Cleanup"; a run that stopped says so instead
       if (h.action === "cleanup" && !h.details?.failed && !h.details?.blocked) {
-        const targets = h.details?.targets || [];
-        const gone = targets.filter((x) => x !== "repack");
-        const one = gone.length === 1 ? gone[0] : !gone.length && targets.length ? "repack" : null;
+        const gone = done.filter((x) => x !== "repack");
+        const one = gone.length === 1 ? gone[0] : !gone.length && done.length ? "repack" : null;
         if (one && TARGET_ICONS[one]) return t(`done_${one}`);
         if (gone.length) return t("done_several", { what: list(gone.map((x) => t(`target_${x}`)), this.lang) });
+        if ((h.details?.targets || []).length) return t("act_nothing");
       }
       return t(`action_${h.action}`);
     }
@@ -121,10 +149,10 @@ export const ActivitySection = (Base) =>
       const label = this._historyLabel(h);
       // "what happened: to what" reads as a line and its detail; a count stays in the line
       const [, title, what] = label.match(/^(.+?)\s?: (?!\d+$)(.+)$/) || [null, label, ""];
-      const targets = h.details?.targets || [];
-      const icon = h.details?.failed || h.details?.blocked
+      const targets = h.action === "cleanup" ? stepsDone(h.details || {}) : [];
+      const icon = h.details?.failed || h.details?.blocked || h.details?.errors?.length
         ? "mdi:alert-outline"
-        : (h.action === "cleanup" && TARGET_ICONS[targets[0]]) || HISTORY_ICONS[h.action] || "mdi:history";
+        : TARGET_ICONS[targets[0]] || HISTORY_ICONS[h.action] || "mdi:history";
       return { title, what, icon };
     }
 
@@ -138,10 +166,20 @@ export const ActivitySection = (Base) =>
       return !!id && (this._history?.undo_available || this._overview?.undo_available || []).includes(id);
     }
 
-    _undoButton(h) {
+    /** Whether what a cleanup deleted can come back, when there is no Undo. */
+    _goneNote(h, done) {
+      const d = h.details || {};
+      // one that failed says so; without results it is not known how far it came
+      if (h.action !== "cleanup" || d.undo || !done.length || (d.failed && !d.results)) return "";
+      // a full backup made before holds the rows
+      if (done.some((x) => DB_ROWS.has(x))) return d.backup ? "" : this.t("act_no_copy");
+      return done.some((x) => OUTSIDE.has(x)) ? this.t("act_for_good") : "";
+    }
+
+    _undoButton(h, label = "undo_button") {
       return html`<button class="btn" ?disabled=${!!this._working}
-        aria-label=${this.t("action_for", { action: this.t("undo_button"), what: `${this._historyLabel(h)}, ${dateTime(h.time, this.lang)}` })}
-        @click=${() => this._previewUndo(h.details.undo.id)}>${this.t("undo_button")}</button>`;
+        aria-label=${this.t("action_for", { action: this.t(label), what: `${this._historyLabel(h)}, ${dateTime(h.time, this.lang)}` })}
+        @click=${() => this._previewUndo(h.details.undo.id)}>${this.t(label)}</button>`;
     }
 
     _historyRow(h) {
@@ -150,6 +188,8 @@ export const ActivitySection = (Base) =>
       const { title, what, icon } = this._historyParts(h);
       const stopped = d.failed || d.blocked;
       const targets = d.targets || [];
+      const done = h.action === "cleanup" ? stepsDone(d) : [];
+      const errors = h.action === "cleanup" ? (d.errors || []).filter((e) => !(d.deleted?.backups_skipped && !done.length && String(e).startsWith("backup rotation skipped"))) : [];
       const available = this._undoAvailable(h);
       const undone = !!d.undone && !!d.undo;
       const open = undone && this._undoneOpen === d.undo.id;
@@ -158,30 +198,33 @@ export const ActivitySection = (Base) =>
         h.freed_bytes > 0 ? bytes(h.freed_bytes, this.lang) : "",
         what,
         d.interrupted_action ? t(`action_${d.interrupted_action}`) : "",
+        d.interrupted_action === "cleanup" ? list(targets.map((x) => t(`target_${x}`)), this.lang) : "",
         d.settings_back ? t("history_settings_back", { n: number(d.settings_back, this.lang) }) : "",
         h.action === "cleanup" && stopped ? list(targets.map((x) => t(`target_${x}`)), this.lang) : "",
-        h.action === "cleanup" && !stopped && targets.length > 1 && targets.includes("repack") ? t("done_repack") : "",
+        !stopped && done.length > 1 && done.includes("repack") ? t("done_repack") : "",
+        this._goneNote(h, done),
         d.blocked ? t("history_blocked") : "",
         d.failed ? t("history_failed") : "",
         d.undo && !undone && !available ? t("undo_expired") : "",
       ].filter(Boolean);
       const names = d.deleted?.backups || [];
-      return html`<li class="history-row ${stopped ? "warn" : ""}">
+      return html`<li class="history-row ${stopped || errors.length ? "warn" : ""}">
         <ha-icon icon=${icon}></ha-icon>
         <div class="txt"><div class="t">${title}${this._postDisableTag(h)}</div>
           <div class="muted small">${sub.join(" · ")}</div>
+          ${errors.map((e) => html`<div class="small">${this._cleanErrorText(e)}</div>`)}
           ${names.length
             ? html`<details class="small muted"><summary>${t("backup_names")}</summary>${names.map((name) => html`<div>${name}</div>`)}</details>`
             : nothing}</div>
         ${undone
           ? html`<button class="undone small" aria-expanded=${open ? "true" : "false"} @click=${() => (this._undoneOpen = open ? undefined : d.undo.id)}>
-              <ha-icon icon="mdi:check"></ha-icon>${t("undo_done_at")}</button>`
+              <ha-icon icon="mdi:check"></ha-icon>${t("undo_done_at")} <span aria-hidden="true">${open ? "▴" : "▾"}</span></button>`
           : available
           ? this._undoButton(h)
           : nothing}
         ${open
           ? html`<div class="again"><p class="muted small">${t(available ? "act_undone" : "act_undone_only", { date: dateTime(d.undone, this.lang) })}</p>
-              ${available ? this._undoButton(h) : nothing}</div>`
+              ${available ? this._undoButton(h, "act_again") : nothing}</div>`
           : nothing}
       </li>`;
     }

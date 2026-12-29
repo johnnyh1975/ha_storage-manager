@@ -146,14 +146,6 @@ export const styles = css`
     display: grid;
     gap: var(--sm-gap);
   }
-  .grid2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--sm-gap);
-  }
-  @media (max-width: 860px) {
-    .grid2 { grid-template-columns: 1fr; }
-  }
   .card {
     background: var(--card-background-color, var(--ha-card-background, #fff));
     border-radius: var(--sm-radius);
@@ -257,15 +249,6 @@ export const styles = css`
   ul.fc-legend .key.after { border-top: 3px dashed var(--sm-c1); }
   .card.latest .row { margin-bottom: 4px; }
   .card.latest > p { margin-top: 8px; }
-  .stack {
-    display: flex;
-    height: 14px;
-    border-radius: 7px;
-    overflow: hidden;
-    background: var(--sm-free);
-    margin: 8px 0;
-  }
-  .stack > div { height: 100%; min-width: 2px; }
   .legend {
     display: flex;
     flex-wrap: wrap;
@@ -292,16 +275,6 @@ export const styles = css`
     border-top: 1px solid var(--divider-color);
   }
   .rec:first-of-type { border-top: none; }
-  .rec .ico {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: color-mix(in srgb, var(--sm-c1) 14%, transparent);
-    color: var(--sm-c1);
-  }
   .rec .t { font-weight: 500; }
   .rec .amount { font-weight: 500; white-space: nowrap; }
   @media (max-width: 560px) {
@@ -569,6 +542,13 @@ export const styles = css`
   .kind-head .txt { flex: 1 1 0; min-width: 0; }
   .kind-head select, #sec-exceptions ul.exc-list li > select { max-width: 50%; }
   .kind-head .linklike { font-size: 13px; }
+  @media (max-width: 480px) {
+    /* the choice on a line of its own: the text beside it would break into single words */
+    .kind-head { flex-wrap: wrap; }
+    .kind-head .txt { flex-basis: 100%; }
+    .kind-head select { max-width: 100%; }
+    .kind-rule .kind-head + .kind-auto { margin-top: 10px; }
+  }
   .switch-line.kind-auto { font-weight: 400; margin: 0; }
   .kinds-absent { padding-top: 8px; }
   .exc-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -604,6 +584,7 @@ export const styles = css`
   label.group-rule span { color: var(--secondary-text-color); }
   .new-rule { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-top: 12px; margin-top: 8px; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
   .new-rule span { flex: 1 1 100%; }
+  .page-about { margin: 0; }
   .page-head p { margin: 4px 0 0; }
   ul.exc-list { list-style: none; margin: 0; padding: 0; }
   ul.exc-list li { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
@@ -653,7 +634,8 @@ export const styles = css`
   li.cl-item input[type="checkbox"] { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--primary-color); flex: none; }
   li.cl-item .txt { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
   li.cl-item label { display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
-  li.cl-item.locked label { cursor: default; opacity: 0.75; }
+  li.cl-item.locked label { cursor: default; }
+  li.cl-item.locked label > :not(.lock) { opacity: 0.75; }
   li.cl-item .lock { color: color-mix(in srgb, var(--error-color, #db4437) 78%, var(--primary-text-color, #212121)); }
   li.cl-item .open { flex: none; align-self: center; width: 44px; height: 44px; margin: -10px -12px -10px -8px; border: 0; border-radius: 8px; background: none; color: var(--secondary-text-color); font: inherit; font-size: 20px; cursor: pointer; }
   li.cl-item .open:hover { background: var(--secondary-background-color, rgba(127, 127, 127, 0.12)); }
@@ -667,6 +649,8 @@ export const styles = css`
   .act-total { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--success-color, #43a047) 12%, transparent); }
   .act-total b, .act-total span { display: block; }
   .act-total b { font-size: 20px; font-weight: 500; }
+  .ds-top h3:focus { outline: none; }
+  .ds-top h3:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 4px; border-radius: 4px; }
   h2.act-day { margin: 18px 0 6px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); }
   li.history-row { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
   .history-row > ha-icon { flex: none; color: var(--secondary-text-color); }
@@ -785,7 +769,7 @@ export const styles = css`
     table.responsive td.c-ent { grid-column: 2 / 4; }
     table.responsive td.c-size { grid-column: 2 / 4; text-align: left; }
     table.responsive .sizebar { margin-left: 0; }
-    table.responsive td.c-rate, table.responsive td.c-rows { display: none; }
+    table.responsive td.c-rate { display: none; }
     table.responsive td.c-tier { grid-column: 2 / 4; }
     table.responsive td.c-tier select { width: 100%; }
     table.responsive.noselect tr { grid-template-columns: 1fr auto; }
@@ -913,6 +897,8 @@ export const styles = css`
   .hs-tiles { flex-wrap: wrap; }
   .hs-tiles .copy-tile { flex-basis: 120px; background: color-mix(in srgb, var(--secondary-text-color, #727272) 12%, transparent); }
   .hs-tiles .copy-tile ha-icon { color: var(--secondary-text-color); }
+  .hs-tiles .copy-tile.bad { background: color-mix(in srgb, var(--error-color, #db4437) 14%, transparent); }
+  .hs-tiles .copy-tile.bad ha-icon { color: var(--error-color, #db4437); }
   .hs-tiles .copy-tile.look { background: color-mix(in srgb, var(--warning-color, #ffa600) 20%, transparent); }
   .hs-tiles .copy-tile.look ha-icon { color: var(--sm-warn-text, #b26a00); }
   .hs-tiles .copy-tile.fine { background: color-mix(in srgb, var(--success-color, #43a047) 14%, transparent); }
@@ -1004,18 +990,12 @@ export const styles = css`
     cursor: pointer;
   }
   .linklike:hover { text-decoration: underline; }
-  .linklike.big-link { color: inherit; }
   .status.activity-link { display: inline-flex; align-items: center; gap: 4px; }
   .status.activity-link ha-icon { --mdc-icon-size: 16px; }
   .status.activity-link[aria-current="page"] { color: var(--sm-accent-text); font-weight: 500; }
-  .linklike.big-link:hover { color: var(--sm-accent-text); }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .chips .tag { margin-left: 0; }
   .tagbtn { border: none; cursor: pointer; font: inherit; font-size: 12px; }
-  .rec.conflict .ico {
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 18%, transparent);
-    color: var(--warning-color, #ffa600);
-  }
   svg.chart.window { cursor: crosshair; touch-action: pan-y; user-select: none; }
   .list-row code { overflow-wrap: anywhere; }
   .facet-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 8px; }
@@ -1178,7 +1158,6 @@ export const styles = css`
   .attr .spacer { flex: 1; }
   .obsolete { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: var(--sm-box); }
   h3.sub { margin: 16px 0 8px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: 0.04em; }
-  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
   .field.toggle { flex-direction: row; align-items: flex-start; gap: 10px; }
   .field input[type="number"], .field input[type="text"], .field input[type="password"] {
@@ -1282,7 +1261,7 @@ export const styles = css`
   .addon-row.left ha-icon { color: var(--warning-color, #ffa600); flex: none; }
   .addon-row.left .txt { flex: 1; min-width: 0; }
   label.typed { display: block; margin: 12px 0 4px; }
-  label.typed input { display: block; margin-top: 6px; padding: 8px; font-size: 16px; width: 8em;
+  label.typed input { display: block; box-sizing: border-box; min-height: 44px; margin-top: 6px; padding: 8px; font-size: 16px; width: 8em;
     border: 1px solid var(--divider-color, #ccc); border-radius: 6px; background: var(--card-background-color); color: var(--primary-text-color); }
   ul.group-members { margin: 6px 0 0; padding-left: 18px; max-height: 220px; overflow: auto; font-size: 13px; }
   /* the statistics problems are few (at most a handful, then "More"): never cut off */

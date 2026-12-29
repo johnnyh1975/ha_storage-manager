@@ -30,7 +30,7 @@ Going back needs Home Assistant 2026.10 or newer. When you keep entities longer,
 | Database: health, entity list, detail sheet, effect chart | **Database**, below the new map |
 | Files: caches, logs, repack | **Cleanup** (**Caches and old logs**, **Make the database file smaller**) |
 | Files: apps, folder explorer | **Overview** |
-| Settings: recorder settings, kinds of sensor, include assistant, statistics by age | **Rules**, folded below the exceptions |
+| Settings: recorder settings, kinds of sensor, include assistant, statistics by age | **Rules > All settings** |
 | Backups: checks and list | **Backups**, with a verdict, the thinning and a timeline |
 | Overview: history with Undo | **Activity**, from the last action in the status line on every page (and **All activity** in the overview) |
 

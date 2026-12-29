@@ -80,7 +80,7 @@ Three standards of equal weight. Architecture rules 1 and 3 to 6 and rule 6 for 
 
 The backend is described under [Architecture](#architecture), the place of a test under [Code and tests](#code-and-tests). `tests/test_interface.py` pins the WebSocket commands, actions and overview keys (after a deliberate change: `UPDATE_INTERFACE=1 pytest tests/test_interface.py`).
 
-The panel lives in `frontend/src` (Lit, bundled with esbuild): `storage-manager-panel.js` holds the frame, the status line and the activity; each page is a section of its own (`overview-section.js`, `cleanup-section.js`, `database-section.js`, `rules-section.js`, `backups-section.js`, with the health checks in `health-section.js`); the dialog, detail sheet, filters, folder explorer and time window are in `components/`. The browser tests run the panel against recorded answers (`frontend/test/harness.mjs`), with axe on every page in the light and dark theme. The built file is committed so installs need no build step.
+The panel lives in `frontend/src` (Lit, bundled with esbuild): `storage-manager-panel.js` holds the frame and the status line; each page is a section of its own (`overview-section.js`, `cleanup-section.js`, `database-section.js`, `rules-section.js`, `backups-section.js`, `activity-section.js`, with the health checks in `health-section.js` and the database health in `db-health.js`); the parts every dialog that deletes shares are in `delete-preview.js`; the dialog, detail sheet, filters, folder explorer and time window are in `components/`. The browser tests run the panel against recorded answers (`frontend/test/harness.mjs`), with axe on every page in the light and dark theme. The built file is committed so installs need no build step.
 
 ## Documentation
 

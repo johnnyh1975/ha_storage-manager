@@ -62,7 +62,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 - **How long things stay**: the standard and everything that differs from it, as a ladder from _last hour only_ to **forever**; each row leads to where it is changed. Three bars below say how large the database will be in a year, and with the recommendations.
 - **Keep longer**: 30 days, 90 days, 1 or 2 years for single entities; pick one by name under **Set one entity** or **Exceptions**, or change it in its detail sheet. Everything else keeps the standard.
-- **Recommendations** with the reason ("91 % of the space is attributes", "technical diagnostic value") and the saving. Accept, dismiss, or accept all into a draft that you apply.
+- **Recommendations** with the reason ("91 % of it is attributes, hardly any states", "a technical value, its history is hardly ever needed") and the saving. **Plan** one or all of them, or dismiss them. Nothing is deleted until **Apply**, which first shows what goes and what can be brought back.
 - **Set one entity** explains line by line why an entity stays as long as it does, with the rules its setting overrides, and changes it.
 - **All settings**, one line each that says how it is set, and opens with a click:
   - **Exceptions** in one list: per entity, **per device and per integration** (also for entities added later), and what your recorder configuration excludes.
@@ -163,7 +163,7 @@ With Home Assistant's own schedule off, backups that arrive in a rhythm are reco
 
 Every night this keeps 7 daily, 4 weekly, and 6 monthly local copies (adjustable), manual ones included. Full backups and partial ones (an app update) each keep their own schedule.
 
-- **Switch it on** with **Thin out local copies** in the plan, after a preview of what goes, or in the options. It needs the nightly maintenance on, which is the default.
+- **Switch it on and off** with **Thin out every night** under **Thin out local copies** in the plan, after a preview of what goes, or in the options. **Thin out now** in the card about the space on this device does it at once, after a question of its own. It needs the nightly maintenance on, which is the default.
 - **Only delete if stored elsewhere** (on by default): a local copy only goes when the same backup is also kept off this device.
 - Nothing goes while the database is damaged.
 

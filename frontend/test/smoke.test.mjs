@@ -64,6 +64,14 @@ const axe = async (page, selector) => {
   }, selector);
 };
 
+// caches large enough to show in the free space of a big disk
+const bigFiles = (page) => page.evaluate(async () => {
+  const host = document.querySelector("storage-manager-panel");
+  const o = host._overview;
+  host._overview = { ...o, recommendations: o.recommendations.map((r) => (r.id === "files" ? { ...r, bytes: 3 * 1024 ** 3 } : r)) };
+  await host.updateComplete;
+});
+
 async function noOverflow(page, where) {
   // nothing may make the page wider than the screen (the tab row scrolls by itself)
   const wide = await page.evaluate(() => {
@@ -462,7 +470,7 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
       await row.waitFor();
       assert.equal(await row.locator("button", { hasText: "Undo" }).count(), 0, "it says that it is back");
       await row.locator(".undone").click();
-      assert.equal(await row.locator("button", { hasText: "Undo" }).count(), 1, `Undo again for ${id}`);
+      assert.equal(await row.locator("button", { hasText: "Bring back again" }).count(), 1, `Undo again for ${id}`);
       assert.match(await row.locator(".again").textContent(), /Brought back on /);
       // on a phone the text keeps its width
       await page.setViewportSize({ width: 360, height: 740 });
@@ -907,8 +915,12 @@ for (const lang of ["en", "de"]) {
           await panel.locator("table select, .table select").first().selectOption("drop");
           await panel.locator(".draftbar button.primary").click();
           await panel.locator(".dialog").waitFor();
-          assert.ok(await panel.locator(".dialog ul.changes li").count(), "dialog lists the changes");
-          assert.ok((await panel.locator(".dialog ul.scroll-list").textContent()).includes("sensor.weather_forecast_blob"), "and names what loses rows at once");
+          const said = await panel.locator(".dialog").textContent();
+          assert.match(said, lang === "de" ? /Verlauf von 1 Entität kürzen\?/ : /Shorten the history of 1 entity\?/);
+          assert.match(await panel.locator(".dialog .copy-tile.undo").textContent(), /18[.,]5 MB/, "what goes, as a large number");
+          assert.equal(await panel.locator(".dialog .copy-part").count(), 2, "what goes, and what changes");
+          assert.ok((await panel.locator(".dialog .copy-names").first().count()) > 0, "and names what loses rows at once");
+          assert.equal(await panel.locator(".dialog .copy-yes").count(), 0, "it comes back: no tick");
           const focused = await page.evaluate(
             () => document.querySelector("storage-manager-panel").shadowRoot.activeElement?.className
           );
@@ -2400,6 +2412,7 @@ describe("2.0: Cleanup", () => {
       await tab(page, panel, "cleanup");
       assert.match(await panel.locator(".cl-group.back h2").textContent(), /Can be brought back for 14 days/);
       assert.match(await panel.locator(".cl-group.good h2").textContent(), /Free at once, for good/);
+      await bigFiles(page);
       const boxes = panel.locator(".cl-group input[type=checkbox]");
       assert.equal(await boxes.count(), 3);
       // everything that can go is ticked, except the statistics of deleted entities: moving may keep them
@@ -2461,7 +2474,7 @@ describe("2.0: Cleanup", () => {
       await tab(page, panel, "cleanup");
       const group = panel.locator(".cl-group.left");
       assert.match(await group.locator("h2").textContent(), /Leftovers in the database/);
-      assert.match(await group.textContent(), /812,345 attribute rows .*Without a known entity or statistic/s);
+      assert.match(await group.textContent(), /812,345 attribute rows .*does not delete them by itself/s);
       assert.equal(await group.locator("input[type=checkbox]").isChecked(), true, "nothing is lost: ticked");
       const summary = panel.locator(".cl-summary");
       assert.match(await group.textContent(), /1,006 MB[\s\S]*No history affected/);
@@ -2504,7 +2517,9 @@ describe("2.0: Cleanup", () => {
       assert.equal(await panel.locator(".cl-group.back input[type=checkbox]:disabled").count(), 2);
       assert.equal(await panel.locator(".cl-group.good input[type=checkbox]:checked").count(), 1);
       assert.match(await panel.locator(".cl-group.back").textContent(), /Locked until the database is repaired/);
-      await panel.locator(".cl-summary button.primary").click();
+      assert.equal(await panel.locator(".cl-summary button.primary").count(), 0, "the repair is the main action");
+      assert.equal((await panel.locator(".banner.error button.primary").textContent()).trim(), "To the repair");
+      await panel.locator(".cl-summary button.btn").click();
       const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/preview")).pop());
       assert.deepEqual(call.targets, ["files"]);
       assert.deepEqual(errors, []);
@@ -2650,7 +2665,7 @@ describe("2.0: Rules", () => {
       });
       await panel.locator("#sec-why input[type=search]").fill(id);
       await panel.locator("#sec-why .why-change select").selectOption("standard");
-      assert.match(await panel.locator("#sec-why ol.why-lines").textContent(), /Changed in the draft; before: As the integration: 3 days/);
+      assert.match(await panel.locator("#sec-why ol.why-lines").textContent(), /Planned; before: As the integration: 3 days/);
       await panel.locator(".draftbar button.primary").click();
       assert.match(await panel.locator(".dialog").textContent(), /As the integration: 3 days → Standard/);
       assert.deepEqual(errors, []);
@@ -3734,7 +3749,7 @@ describe("the activity, day by day", () => {
       const lines = (await panel.locator(".history-row").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
       assert.equal(lines.length, 5, lines.join("|"));
       assert.match(lines[0], /^Undone, except statistics/, "it left something out");
-      assert.match(lines[1], /^Events deleted .*2 KB.*brought back$/);
+      assert.match(lines[1], /^Events deleted .*2 KB.*brought back ▾$/);
       assert.match(lines[2], /^Cleanup .*history of deleted entities · stopped by an error$/);
       assert.match(lines[3], /^Deleted .*files and events · Database file made smaller/);
       assert.match(lines[4], /^Database file made smaller .*backup expired$/);
@@ -3904,6 +3919,9 @@ describe("2.0: how long what stays", () => {
     try {
       await tab(page, panel, "cleanup");
       const disk = panel.locator(".cl-summary");
+      assert.match(await disk.textContent(), /\+4\.77 MB\s*free on the disk/, "a gain the free space would not show");
+      assert.equal(await disk.locator(".cl-diskbar").count(), 0);
+      await bigFiles(page);
       assert.equal(await disk.locator(".cl-diskbar .gain").count(), 1);
       assert.match(await disk.locator(".cl-diskbar").getAttribute("aria-label"), /Free space before .+, after .+/);
       assert.deepEqual(errors, []);
@@ -4080,6 +4098,7 @@ describe("2.0: the cleanup summary's disk bar", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "cleanup");
+      await bigFiles(page);
       const used = panel.locator(".cl-diskbar .used");
       await used.waitFor();
       assert.notEqual(await used.evaluate((e) => getComputedStyle(e).backgroundColor), "rgba(0, 0, 0, 0)");
@@ -4305,7 +4324,7 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       assert.equal((await confirm.textContent()).trim(), "Import (1)");
       await confirm.click();
       // the tier is not set by the import: the usual preview of what goes, with backup and Undo
-      const apply = panel.locator(".dialog", { hasText: "Apply 1 change" });
+      const apply = panel.locator(".dialog", { hasText: "Shorten the history of 1 entity?" });
       await apply.waitFor();
       assert.match(await apply.textContent(), /Of these, 1 sets aside a rule per device or integration/);
       const calls = (what) => page.evaluate((w) => window.__calls.filter((c) => c.type === `storage_manager/${w}`), what);
@@ -4352,9 +4371,10 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       await tab(page, panel, "database");
       await panel.locator(".banner", { hasText: "DB Storage Manager is installed" }).locator("button").click();
       await panel.locator(".dialog .actions .btn.primary").click();
-      const preview = panel.locator(".dialog", { hasText: "Apply 2 changes" });
+      const preview = panel.locator(".dialog", { has: page.locator(".change") });
       await preview.waitFor();
-      await preview.locator(".actions .btn.primary").click();
+      assert.equal(await preview.locator(".change").count(), 2);
+      await preview.locator(".actions .btn").last().click();
       await page.waitForFunction(() => window.__calls.some((c) => c.type === "storage_manager/apply"));
       await page.waitForFunction(() => document.querySelector("storage-manager-panel")._working == null);
       const calls = (what) => page.evaluate((w) => window.__calls.filter((c) => c.type === `storage_manager/${w}`), what);
@@ -5926,7 +5946,7 @@ describe("2.1: full review", () => {
     try {
       const label = (deleted) => page.evaluate((deleted) => document.querySelector("storage-manager-panel")._historyLabel({ action: "cleanup", details: { automatic: true, targets: ["backups"], deleted } }), deleted);
       assert.equal(await label({ backups: ["a", "b"], backups_count: 2 }), "Backups thinned out automatically, deleted: 2");
-      assert.match(await label({ backups_skipped: ["hassio.nas"] }), /not thinned out, no answer from: nas/);
+      assert.match(await label({ backups_skipped: ["hassio.nas"] }), /not thinned out: no answer from nas/);
       assert.equal(await label(undefined), "Backups thinned out automatically");
       await tab(page, panel, "backups");
       await page.evaluate(() => {
@@ -6361,7 +6381,8 @@ describe("found in the review before 2.1.0", () => {
       const dialog = panel.locator(".dialog");
       await draft(["sensor.a__b", "sensor.good"]);
       assert.match(await dialog.textContent(), /no longer accepts these names[^:]*: sensor\.a__b/);
-      assert.deepEqual(await dialog.locator("ul.changes li").count(), 1);
+      assert.match(await dialog.locator("h2").textContent(), /Apply 1 change\?/);
+      assert.equal(await dialog.locator(".copy-part li .change").count(), 1);
       await page.keyboard.press("Escape");
       await draft(["sensor.a__b"]);
       assert.equal(await dialog.locator("button", { hasText: "Apply" }).count(), 0);
@@ -6386,12 +6407,12 @@ describe("found in the review before 2.1.0", () => {
     }
   });
 
-  test("Accept all stands above the recommendations", async () => {
+  test("Plan all stands above the recommendations", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "rules");
-      const all = panel.locator("button", { hasText: /^\s*Accept all/ });
-      const one = panel.locator("button", { hasText: /^\s*Accept\s*$/ }).first();
+      const all = panel.locator("button", { hasText: /^\s*Plan all/ });
+      const one = panel.locator("button", { hasText: /^\s*Plan\s*$/ }).first();
       await one.waitFor();
       const y = (l) => l.evaluate((e) => e.getBoundingClientRect().top);
       assert.ok((await y(all)) < (await y(one)));
@@ -6534,7 +6555,7 @@ describe("2.2: save and transfer the settings", () => {
       assert.match(await dialog.textContent(), /The database has errors/);
       assert.equal(await dialog.locator("button.danger").isDisabled(), true);
       assert.equal(await dialog.locator(".copy-yes").count(), 0);
-      await dialog.locator("button", { hasText: "To the health check" }).click();
+      await dialog.locator("button", { hasText: "To the repair" }).click();
       assert.equal(await dialog.count(), 0);
       await tab(page, page.locator("storage-manager-panel"), "rules");
       await page.evaluate((changes) => (window.__copyPreview = { changes }), FULL.changes);
@@ -6654,4 +6675,315 @@ describe("the dialogs that delete", () => {
       }
     });
   }
+});
+
+describe("found in the independent review of the short pages", () => {
+  // the panel as an example state needs it: `fn` changes it, then it is drawn
+  const set = (page, fn, arg) => page.evaluate(`(async (arg) => {
+    const p = document.querySelector("storage-manager-panel");
+    await (${fn})(p, arg);
+    await p.updateComplete;
+  })(${JSON.stringify(arg ?? null)})`);
+  const label = (page, details) => page.evaluate((details) => document.querySelector("storage-manager-panel")._historyLabel({ action: "cleanup", details }), details);
+
+  test("fewer days say tonight where Storage Manager itself deletes by the standard", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&unlocked=1");
+    try {
+      await tab(page, panel, "rules");
+      await set(page, (p) => { window.__fixtures.settings = { packages_missing: false }; p._entities = { ...p._entities, keep_longer: { raised: true, unavailable: null } }; });
+      if (!(await panel.locator("#sec-settings-body").count())) await panel.locator("#sec-settings .fold-toggle").click();
+      const field = panel.locator('input[name="purge_keep_days"]');
+      await field.fill("2");
+      await field.dispatchEvent("change");
+      await panel.locator("button.settings-save").click();
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /Tonight, without a restart/);
+      assert.doesNotMatch(await dialog.textContent(), /after the restart/);
+      assert.ok(await page.evaluate(() => document.querySelector("storage-manager-panel").shadowRoot.activeElement?.matches(".copy-yes input")), "the tick has the focus");
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator("button.danger").click();
+      await panel.locator(".toast", { hasText: "The days count from tonight" }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("without an undo file, shortening the history needs a tick; the checks that worry are open", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      await set(page, async (p) => {
+        const a = window.__fixtures.apply_preview;
+        window.__fixtures.apply_preview = { ...a, safety: { ...a.safety, backup: { action: "stop_no_copy" } } };
+        const row = p._rowById("sensor.weather_forecast_blob");
+        // a long name beside a long tier: the name keeps its width
+        const other = { ...p._rowById("sensor.noisy_power"), name: "Outdoor temperature of the garden house" };
+        p._draft = new Map([[row.entity_id, { value: "1", row }], [other.entity_id, { value: "excluded", row: other }]]);
+        await p._applyDraft();
+      });
+      const dialog = panel.locator(".dialog");
+      const go = dialog.locator(".actions .btn.primary");
+      assert.match(await dialog.locator(".copy-tile.gone").textContent(), /18\.5 MB/);
+      assert.match(await dialog.locator(".copy-part.gone").textContent(), /There is no copy\. Storage Manager asks once more/, "beside the tick");
+      assert.equal((await go.textContent()).trim(), "Shorten now");
+      assert.ok(await go.isDisabled());
+      assert.equal(await dialog.locator("details.copy-checks").evaluate((e) => e.open), true);
+      await dialog.locator(".copy-yes input").check();
+      assert.ok(await go.isEnabled());
+      assert.deepEqual(await axe(page, ".dialog"), [], "axe on the dialog");
+      await noOverflow(page, "the Apply dialog");
+      const narrow = await dialog.locator(".copy-part .what").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width).filter((w) => w < 150));
+      assert.deepEqual(narrow, [], "no column of single letters");
+      // only settings change: nothing to tick, and no word of deleting
+      await page.keyboard.press("Escape");
+      await set(page, async (p) => {
+        window.__fixtures.apply_preview = { entities: 0, entity_ids: [], bytes: 0, overrides: [], safety: null };
+        await p._applyDraft();
+      });
+      assert.match(await dialog.textContent(), /Apply 2 changes\?[\s\S]*Nothing is deleted, only the settings change/);
+      assert.ok(await go.isEnabled());
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a cleanup that deleted nothing does not say it did", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const say = (targets, results, more = {}) => label(page, { targets, results, ...more });
+      assert.equal(await say(["backups"], { backups: 0 }, { deleted: { backups_count: 0 } }), "Nothing deleted");
+      assert.equal(await say(["docker"], {}, { errors: ["docker cleanup needs the Supervisor"] }), "Nothing deleted");
+      assert.equal(await say(["files"], { files: 0 }, { errors: ["file category kept: tts_cache"] }), "Nothing deleted");
+      assert.equal(await say(["orphans"], { orphans: 0 }, { deleted: { entities: [] } }), "Nothing deleted");
+      assert.equal(await say(["events"], { events: 0 }, { deleted: { event_types: ["a"], event_rows: 0 } }), "Nothing deleted");
+      assert.equal(await say(["events"], { events: 0 }), "Nothing deleted", "gone between the preview and the run");
+      assert.equal(await say(["dead"], { dead: 0 }, { deleted: { dead: [] } }), "Nothing deleted");
+      assert.equal(await say(["repack"], {}, { errors: ["not enough free space for repack"] }), "Nothing deleted");
+      assert.equal(await say(["files", "repack"], { files: 5 }), "Files deleted");
+      assert.match(await say(["backups"], { backups: 0 }, { deleted: { backups_skipped: ["hassio.nas"] } }), /not thinned out: no answer from nas/, "also when started by hand");
+      // what went wrong stands below, and whether it comes back
+      const at = (i) => new Date(Date.now() - i * 1000).toISOString();
+      const entries = [
+        { time: at(1), action: "cleanup", freed_bytes: 5, details: { targets: ["files", "repack"], results: { files: 5 }, errors: ["not enough free space for repack"] } },
+        { time: at(2), action: "cleanup", freed_bytes: 9, details: { targets: ["orphans"], results: { orphans: 9 }, deleted: { entities: ["sensor.a"] }, emergency: true, errors: [] } },
+        { time: at(3), action: "cleanup", freed_bytes: 9, details: { targets: ["orphans"], results: { orphans: 9 }, deleted: { entities: ["sensor.a"] }, backup: "Before cleanup", errors: [] } },
+      ];
+      await tab(page, panel, "overview");
+      await set(page, (p) => p._setTab("activity"));
+      await panel.locator(".history-row").first().waitFor();
+      await until(() => panel.evaluate((p) => !!p._history), true, "the page has loaded its own list");
+      await set(page, (p, history) => { p._history = { history, undo_available: [] }; }, entries);
+      const rows = panel.locator(".history-row");
+      await until(() => rows.count(), 3, "three entries");
+      assert.ok(await rows.nth(0).evaluate((e) => e.classList.contains("warn")));
+      assert.match(await rows.nth(0).textContent(), /for good[\s\S]*space/);
+      assert.match(await rows.nth(1).textContent(), /no copy saved, cannot be brought back/);
+      assert.doesNotMatch(await rows.nth(2).textContent(), /no copy/, "a full backup holds it");
+      assert.deepEqual(await axe(page, ".card.activity"), [], "axe on the activity");
+      await noOverflow(page, "the activity");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a preview says which backups lie nowhere else, and which files come again", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&manybackups=1&rotation=1");
+    const show = async (targets, preview, options = {}, backups = {}) => {
+      await set(page, async (p, [targets, preview, options, backups]) => {
+        Object.assign(window.__fixtures.preview, preview);
+        const o = p._overview;
+        p._overview = { ...o, options: { ...o.options, ...options }, data: { ...o.data, backups: { ...o.data.backups, ...backups } } };
+        await p._previewAndClean(targets);
+      }, [targets, preview, options, backups]);
+      const text = await panel.locator(".dialog").textContent();
+      await page.keyboard.press("Escape");
+      return text;
+    };
+    try {
+      const items = (lost) => ({ backups: { bytes: 3e9, items: [1, 2, 3].map((n) => ({ name: `Backup ${n}`, bytes: 1e9, only_here: n <= lost })) } });
+      const both = await show(["backups"], items(2), { require_offsite: false, nightly_run: true }, { thinning_paused: false });
+      assert.match(both, /2 of them are stored nowhere else/);
+      assert.doesNotMatch(both, /Also stored at another location/);
+      assert.match(both, /Otherwise this happens tonight/);
+      assert.match(await show(["backups"], items(0)), /Also stored at another location/);
+      const unsaid = { backups: { bytes: 1e9, items: [{ name: "Backup 1", bytes: 1e9 }] } };
+      assert.doesNotMatch(await show(["backups"], unsaid), /Also stored/, "a backend from before the update does not say it");
+      // no nightly run, or a paused thinning: nothing would happen tonight
+      assert.doesNotMatch(await show(["backups"], items(0), { nightly_run: false }), /tonight/);
+      assert.doesNotMatch(await show(["backups"], items(0), { nightly_run: true }, { thinning_paused: true }), /tonight/);
+      const files = (...names) => ({ files: { bytes: 5e6, items: names.map((name) => ({ name, bytes: 5e6, paths: ["x"] })) } });
+      assert.match(await show(["files"], files("tts_cache")), /creates this again when needed/);
+      assert.doesNotMatch(await show(["files"], files("tts_cache", "core_dumps")), /creates this again/, "a crash report does not come again");
+      // the nightly purge is no part of the undo file
+      const mixed = { purge: { bytes: 4096, rows: 12 } };
+      await set(page, async (p, mixed) => { Object.assign(window.__fixtures.preview, mixed); await p._previewAndClean(["purge", "orphans"]); }, mixed);
+      const dialog = panel.locator(".dialog");
+      assert.equal(await dialog.locator(".copy-part.gone .copy-yes").count(), 1);
+      assert.match(await dialog.locator(".copy-tile.gone").textContent(), /4 KB/, "it counts as gone for good");
+      assert.equal(await dialog.locator(".copy-part.undo").count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("with a damaged database the thinning waits, and nothing counts the backups as free", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&manybackups=1&rotation=1");
+    try {
+      await set(page, (p) => {
+        const o = p._overview;
+        const reclaimable = { ...o.data.reclaimable, backups: 3e9, files: 5e6 };
+        p._overview = { ...o, data: { ...o.data, reclaimable, database: { ...o.data.database, integrity: { result: "corrupt" } }, backups: { ...o.data.backups, deletable_count: 3, deletable_bytes: 3e9 } } };
+      });
+      assert.match(await panel.locator("#reclaim h2").textContent(), /4\.77 MB/);
+      assert.equal(await page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); return p._gain(p._overview.data); }), 5e6, "the forecast counts the same");
+      await tab(page, panel, "backups");
+      const thin = panel.locator(".bk-space button", { hasText: "Thin out now" });
+      assert.equal(await thin.count(), 1);
+      assert.ok(await thin.isDisabled());
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("all good needs an answer of the checks, and no open question about neighbours", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const said = async (health, more = {}) => {
+        await set(page, (p, [health, more]) => {
+          const o = p._overview;
+          const none = { files: 0, backups: 0, orphans: 0, repack: 0, unused_attributes: 0, total: 0, unknown: [] };
+          p._overview = { ...o, recommendations: [], data: { ...o.data, disk: { ...o.data.disk, percent_used: 40 }, reclaimable: none, retention_potential: null, post_disable: [], ...more } };
+          p._health = health;
+        }, [health, more]);
+        return /All good/.test(await panel.locator("#reclaim").textContent());
+      };
+      const ok = { status: "ok", checks: [] };
+      assert.equal(await said({ backups: ok, database: ok }), true);
+      assert.equal(await said(null), false, "still loading");
+      assert.equal(await said({ backups: { status: "unknown", checks: [] }, database: ok }), false);
+      assert.equal(await said({ backups: ok, database: ok }, { post_disable: [{ id: "x", at: 1, title: "Hub", disabled: [], failed: [] }] }), false);
+      // nothing measured yet is not "nothing to free"
+      await said({ backups: ok, database: ok }, { reclaimable: { files: 0, backups: 0, orphans: 0, total: 0, unknown: ["files"] } });
+      assert.match(await panel.locator("#reclaim h2").textContent(), /Not known yet what can go/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("nearly full: the emergency steps stand alone, without a second sum and button", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&emergency=1");
+    try {
+      await panel.locator(".card.emergency").waitFor();
+      assert.equal(await panel.locator("#reclaim").count(), 0);
+      await panel.locator(".disk-head .big").click();
+      assert.equal(await page.evaluate(() => document.querySelector("storage-manager-panel").shadowRoot.activeElement?.id), "emergency-title", "the number leads there");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("planning keeps the keyboard where it was working", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    const focus = () => page.evaluate(() => { const e = document.querySelector("storage-manager-panel").shadowRoot.activeElement; return e ? `${e.localName}.${e.className}` : ""; });
+    try {
+      await tab(page, panel, "rules");
+      const plan = panel.locator("#sec-inbox .tip-accept");
+      const n = await plan.count();
+      assert.ok(n > 1);
+      assert.match(await panel.locator(".inbox-all").textContent(), /Plan all 6\s*5 shorter, 1 longer · saves/);
+      await plan.first().click();
+      await until(focus, "button.btn tip-accept", "the next recommendation");
+      assert.equal(await plan.count(), n - 1);
+      await panel.locator(".inbox-all .btn.primary").click();
+      await until(focus, "button.btn primary", "what is planned is applied next");
+      assert.match(await panel.locator('.draftbar [role="status"]').textContent(), /changes planned/);
+      await panel.locator(".draftbar .btn", { hasText: "Discard" }).click();
+      // the sheet: the box changes under the button just pressed
+      await set(page, (p) => p._openDetail("sensor.weather_forecast_blob"));
+      await panel.locator(".ds-top.advise .btn.primary").click();
+      await until(async () => (await focus()).startsWith("h3"), true, "the title of the planned change");
+      assert.deepEqual(await axe(page, ".sheet"), [], "axe on the sheet");
+      await panel.locator(".ds-top.planned .btn", { hasText: "Take back" }).click();
+      await until(async () => (await focus()).startsWith("h3"), true, "back to the recommendation");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a deleted entity's sheet offers to delete its history, only its own, and asks for no retention", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      await set(page, (p) => {
+        const id = p._entities.rows.find((r) => r.orphan).entity_id;
+        window.__fixtures.entity_detail = { ...window.__fixtures.entity_detail, entity_id: id };
+        return p._openDetail(id);
+      });
+      const sheet = panel.locator(".sheet");
+      await sheet.locator(".ds-top", { hasText: "Deleted entity: its history can go" }).waitFor();
+      assert.equal(await sheet.locator("#detail-retention").count(), 0);
+      await sheet.locator("button", { hasText: "Delete history" }).click();
+      await panel.locator(".dialog", { hasText: "Delete this data?" }).waitFor();
+      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/preview")).pop());
+      assert.deepEqual(call.targets, ["orphans"]);
+      assert.equal(call.entity_ids.length, 1, "this one, not every deleted entity");
+      assert.equal(await sheet.count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("steps that free hardly anything say so instead of 0 bytes", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "cleanup");
+      await set(page, (p) => p._cleanGroups && (p._cleanOff = new Set(["files", "orphans"]), p._cleanOn = new Set(["statistics"])));
+      if (await panel.locator(".cl-bar-fixed").count()) assert.match(await panel.locator(".cl-bar-fixed").textContent(), /1 step, hardly any space/);
+      assert.match(await panel.locator(".cl-summary").textContent(), /Hardly frees any space, but tidies up/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("an exclusion of the recorder settings is listed there, not under the YAML file", async () => {
+    const { page, errors, close } = await open("en", "desktop");
+    try {
+      const where = await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        const o = p._overview;
+        p._overview = { ...o, data: { ...o.data, recorder: { ...o.data.recorder, filters: { entities: [], domains: ["sun"], entity_globs: ["sensor.lamp_*"] } } } };
+        const row = (id) => ({ entity_id: id, name: id, excluded_by_yaml: true, tier: "default" });
+        return p._exceptions({ rows: [row("sun.sun"), row("sensor.lamp_1"), row("sensor.other")], kinds: [], group_rules: {} }).filter((x) => x.row).map((x) => x.locked);
+      });
+      assert.deepEqual(where, ["settings", "settings", "yaml"]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a damaged database counts as a problem, not only as something to look at", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      assert.match(await panel.locator(".page-about").textContent(), /what fills the database/);
+      await set(page, (p) => { p._health = { ...p._health, database: { status: "error", checks: [{ key: "integrity", status: "error", values: { at: 1 } }, { key: "growth", status: "ok", values: {} }] } }; });
+      assert.match(await panel.locator("#sec-health .copy-tile.bad").textContent(), /1\s*problem/);
+      assert.equal(await panel.locator("#sec-health .copy-tile.look").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
 });

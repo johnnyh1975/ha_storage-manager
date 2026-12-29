@@ -44,10 +44,20 @@ export const DeletePreview = (Base) =>
       return this._part("gone", "mdi:delete-forever-outline", title, lines, tick ? this._yesTick() : nothing);
     }
 
+    /** Deleting stops and asks when nothing can be saved first: said where the tick is. */
+    _noCopyLine(safety) {
+      return safety?.backup?.action === "stop_no_copy" ? this._warnLine(this.t("del_no_copy")) : nothing;
+    }
+
     _yesTick() {
       return html`<label class="setup-daily copy-yes"><input type="checkbox" .checked=${!!this._yes}
         @change=${(e) => { this._yes = e.target.checked; this._dialog = { ...this._dialog, disabled: this._stopped() || !this._yes }; }} />
         <span>${this.t("copy_yes")}</span></label>`;
+    }
+
+    /** A framed part with its title: a finding of the database health, and what looks like one elsewhere. */
+    _hsPart(status, icon, title, body) {
+      return html`<div class="hs-part ${status}"><h3><ha-icon icon=${icon}></ha-icon><span>${title}</span></h3>${body}</div>`;
     }
 
     /** Not to be confirmed at all, whatever is ticked. */
@@ -68,7 +78,7 @@ export const DeletePreview = (Base) =>
     /** The checks before a deletion: folded while there is nothing to worry about. */
     _checksFold(safety, targets) {
       if (!safety) return nothing;
-      const fine = safety.space.ok && !["unavailable", "without_database", "stop_no_copy"].includes(safety.backup.action);
+      const fine = safety.space.ok && !["unavailable", "without_database", "stop_no_copy", "disabled"].includes(safety.backup.action);
       return html`<details class="copy-more copy-checks" ?open=${!fine}><summary>${this.t("copy_checks")}</summary>${this._safetyItems(safety, targets)}</details>`;
     }
   };

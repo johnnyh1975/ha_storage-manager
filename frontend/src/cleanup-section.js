@@ -2,6 +2,7 @@
 // checkboxes, a running sum, before and after, and what is backed up first.
 import { html, nothing } from "lit";
 import { bytes, number, percent } from "./format.js";
+import { UNDO_DAYS } from "./util.js";
 
 // overview recommendations that open a part of the panel, prepared
 export const REC_JUMPS = {
@@ -40,6 +41,8 @@ const REC_ICONS = {
 
 const GROUP_ICONS = { good: "mdi:delete-forever-outline", back: "mdi:history", left: "mdi:tag-off-outline", repack: "mdi:arrow-collapse-vertical" };
 
+const MIB = 1024 * 1024;
+
 // steps not ticked until the person ticks them: deleting may lose what moving would keep
 const OFF_BY_DEFAULT = new Set(["statistics"]);
 
@@ -48,8 +51,6 @@ const COMES_BACK = new Set(["orphans", "statistics", "unused_statistics", "event
 const FOR_GOOD = new Set(["files", "backups", "docker"]);
 // rows of the database no history hangs on: nothing to bring back
 const LEFTOVER = new Set(["unused_attributes"]);
-// how long an undo file is kept (undo.KEEP_DAYS)
-const UNDO_DAYS = 14;
 
 // the steps of a cleanup run, in the order the backend runs them, with the busy keys of each
 const RUN_STEPS = [
@@ -198,7 +199,7 @@ export const CleanupSection = (Base) =>
       if (!this._dbDamaged()) return nothing;
       const t = this.t;
       return html`<div class="banner error" role="alert"><div class="txt"><b>${t("cl_damaged_title")}</b> ${t("cl_damaged")}</div>
-        <button class="btn" @click=${() => this._goTo("health")}>${t("cl_damaged_go")}</button></div>`;
+        <button class="btn primary" @click=${() => this._goTo("health")}>${t("cl_damaged_go")}</button></div>`;
     }
 
     /** Why a step cannot be chosen now, or null. */
@@ -342,7 +343,8 @@ export const CleanupSection = (Base) =>
 
     _cleanButton(chosen) {
       const targets = [...new Set(chosen.flatMap((r) => r.targets))];
-      return html`<button class="btn primary wrap" ?disabled=${!targets.length || !!this._working}
+      // with a damaged database the repair is the page's main action
+      return html`<button class="btn ${this._dbDamaged() ? "" : "primary"} wrap" ?disabled=${!targets.length || !!this._working}
         @click=${() => this._previewAndClean(targets)}>${this.t("cl_go")}</button>`;
     }
 
@@ -352,7 +354,7 @@ export const CleanupSection = (Base) =>
       const chosen = this._cleanChosen();
       const total = chosen.reduce((a, r) => a + (r.bytes || 0), 0);
       return html`<div class="cl-bar-fixed" role="region" aria-label=${t("cl_sum_title")}>
-        <div class="txt">${t("cl_sum_title")}: <b>${bytes(total, this.lang)}</b></div>
+        <div class="txt">${t("cl_sum_title")}: <b>${chosen.length && total < MIB / 10 ? t("cl_sum_steps", { n: chosen.length }) : bytes(total, this.lang)}</b></div>
         ${this._cleanButton(chosen)}
       </div>`;
     }
@@ -375,14 +377,21 @@ export const CleanupSection = (Base) =>
         ? null
         : t(o.backup_before_delete ? "cl_safety_full" : "cl_safety_none");
       const backups = ["warning", "error"].includes(this._health?.backups?.status);
-      const big = (value, label, to = false) => html`<div class=${to ? "to" : ""}><b>${bytes(value, this.lang)}</b><span class="small">${label}</span></div>`;
+      const big = (value, label, to = false, sign = "") => html`<div class=${to ? "to" : ""}><b>${sign}${bytes(value, this.lang)}</b><span class="small">${label}</span></div>`;
+      // a gain the free space does not show, rounded as it is: the gain itself
+      const small = after > free && bytes(after, this.lang) === bytes(free, this.lang);
       return html`<aside class="card cl-summary" aria-labelledby="cl-sum">
         <h2 id="cl-sum">${t("cl_free_title")}</h2>
         ${!chosen.length
           ? html`<p class="muted" role="status">${t("cl_none_chosen")}</p>`
+          : after - free + later < MIB / 10
+          ? html`<p role="status">${t("cl_free_none")}</p>`
           : after === free && later
           ? html`<div class="cl-big" aria-live="polite">${big(later, t("cl_free_db"), true)}</div>
               <p class="muted small">${t("free_disk_later")}</p>`
+          : small
+          ? html`<div class="cl-big" aria-live="polite">${big(after - free, t("cl_free_gain"), true, "+")}</div>
+              ${later ? html`<p class="muted small">${t("cl_free_plus", { bytes: bytes(later, this.lang) })}</p>` : nothing}`
           : html`<div class="cl-big" aria-live="polite">${big(free, t("cl_free_today"))}<ha-icon icon="mdi:arrow-right"></ha-icon>${big(after, t("cl_free_after"), true)}</div>
               <div class="cl-diskbar" role="img" aria-label=${t("cl_bars_label", { before: bytes(free, this.lang), after: bytes(after, this.lang) })}>
                 <div class="used" style="width:${Math.max(((total - after) / total) * 100, 0)}%"></div>

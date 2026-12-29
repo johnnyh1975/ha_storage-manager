@@ -303,7 +303,14 @@ class CleanupService:
             preview["backups"] = {
                 "bytes": sum(p["local_size"] for p in plan),
                 "items": [
-                    {"name": p["name"], "date": p["date"], "bytes": p["local_size"]} for p in plan
+                    {
+                        "name": p["name"],
+                        "date": p["date"],
+                        "bytes": p["local_size"],
+                        # with "only if stored elsewhere" off it may be the last copy
+                        "only_here": not p.get("remote_agents"),
+                    }
+                    for p in plan
                 ],
             }
         if "files" in targets:

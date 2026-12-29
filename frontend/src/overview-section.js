@@ -1,13 +1,12 @@
 // The overview: what can be freed, the disk by area next to the forecast, the
 // database next to the apps, the folders next to the latest actions.
 import { html, svg, nothing } from "lit";
-import { bytes, dateTime, percent } from "./format.js";
-import { before } from "./util.js";
+import { bytes, percent } from "./format.js";
+import { UNDO_DAYS, before } from "./util.js";
 import { foldUndone } from "./activity-section.js";
 
 const LATEST = 3; // the three latest actions; the rest is in the activity
 const APPS = 3; // the three biggest apps; the rest opens with a click
-const UNDO_DAYS = 14; // how long an undo file is kept (undo.KEEP_DAYS)
 // what the backend adds up under "reclaimable"; other cleanups are suggestions without a sum
 const COUNTED = new Set(["files", "backups", "orphans", "unused_attributes", "repack"]);
 const MIB = 1024 * 1024;
@@ -174,11 +173,16 @@ export const OverviewSection = (Base) =>
       return from === to ? this.t(atKey, { at: from }) : this.t(key, { from, to });
     }
 
+    /** What the cleanup can free, as the card above adds it up: the forecast counts the same. */
+    _gain(data) {
+      return this._freeParts(data, this._dbDamaged()).reduce((a, p) => a + (p.key === "plan" ? 0 : p.bytes), 0);
+    }
+
     /** What the forecast says, in sentences: drawn as lines, read as text. */
     _forecastText(data) {
       const t = this.t;
       const fc = data.forecast;
-      const gain = data.reclaimable?.total || 0;
+      const gain = this._gain(data);
       const g = fc.growth_per_day;
       if (g === null) return null;
       const lo = fc.days_full_min ?? fc.days_until_full;
@@ -228,7 +232,7 @@ export const OverviewSection = (Base) =>
     _forecastSpan(data) {
       const fc = data.forecast;
       const g = Math.max(fc.growth_per_day || 0, 0);
-      const reach = data.disk.free + (data.reclaimable?.total || 0);
+      const reach = data.disk.free + this._gain(data);
       const ends = [g, Math.max(fc.growth_low ?? g, 0), Math.max(fc.growth_high ?? g, 0)].filter((x) => x > MIB).map((x) => reach / x);
       return Math.min(Math.max(ends.length ? Math.max(...ends) * 1.1 : 365, 30), 1095);
     }
@@ -243,14 +247,16 @@ export const OverviewSection = (Base) =>
       const t = this.t;
       const fc = data.forecast;
       const free = data.disk.free;
-      const gain = data.reclaimable?.total || 0;
+      const gain = this._gain(data);
       const g = Math.max(fc.growth_per_day || 0, 0);
       const gl = Math.max(fc.growth_low ?? g, 0);
       const gh = Math.max(fc.growth_high ?? g, 0);
       const span = this._forecastSpan(data);
       // a phone gets a narrower box, so the labels keep their size instead of shrinking with it
-      const W = this.narrow ? 360 : 560;
-      const H = this.narrow ? 220 : 200;
+      const own = this.clientWidth || (this.narrow ? 390 : 1200);
+      const slim = (own < 810 ? own : own / 2) < 480; // the cards stand side by side from there on
+      const W = slim ? 360 : 560;
+      const H = slim ? 220 : 200;
       const L = 56;
       const T = 10;
       const PW = W - L - 12;
@@ -267,7 +273,7 @@ export const OverviewSection = (Base) =>
       const eHigh = end(free, gh);
       const eLow = end(free, gl);
       const band = [[0, free], eHigh, ...(eHigh[1] === 0 && eLow[1] > 0 ? [[span, 0]] : []), eLow];
-      const parts = this.narrow ? 2 : 3;
+      const parts = slim ? 2 : 3;
       const ticks = Array.from({ length: parts + 1 }, (_, i) => (span * i) / parts);
       return html`<svg class="fc-chart" viewBox="0 0 ${W} ${H}" role="img"
         aria-label=${[text.today, text.after].filter(Boolean).join(". ")}>
@@ -288,6 +294,8 @@ export const OverviewSection = (Base) =>
 
     /** What can go, as one bar: how much goes for good, comes back, or costs nothing. */
     _renderFree(data) {
+      // nearly full: the emergency steps above have their own sums and buttons
+      if (this._emergency?.active) return nothing;
       const t = this.t;
       const r = data.reclaimable;
       const o = this._overview.options;
@@ -296,14 +304,16 @@ export const OverviewSection = (Base) =>
       const days = data.forecast.days_until_full;
       const soon = days !== null && days < o.forecast_warning_days;
       const parts = this._freeParts(data, damaged);
-      const total = parts.reduce((a, p) => a + (p.key === "plan" ? 0 : p.bytes), 0);
+      const total = this._gain(data);
       const plan = parts.find((p) => p.key === "plan");
       const unknown = r.unknown || [];
       // steps without a sum of their own: named by their number, the list is in Cleanup
       const more = (this._overview.recommendations || []).filter((x) => x.id !== "retention" && !(x.action === "clean" && (x.targets || []).every((y) => COUNTED.has(y)))).length;
       const analyzed = !!data.database?.analysis_at;
       const wellKept = !low && !soon && !total && !plan && !unknown.length && !more && !damaged && analyzed
-        && !this._healthNotes().length && !["warning", "error"].includes(this._health?.backups?.status);
+        && !(data.post_disable || []).length && !!this._health?.database && !this._healthNotes().length
+        // "all good" only when it is known: neither a check still on its way nor one without an answer
+        && !["warning", "error", "unknown"].includes(this._health.database.status) && ["ok", "info"].includes(this._health.backups?.status);
       if (wellKept)
         return html`<section class="card free" id="reclaim" tabindex="-1" aria-labelledby="ov-free">
           <div class="free-ok"><ha-icon icon="mdi:check-circle-outline"></ha-icon>
@@ -311,6 +321,7 @@ export const OverviewSection = (Base) =>
         </section>`;
       const title = total ? t("free_title", { bytes: bytes(total, this.lang) })
         : plan ? t("free_title_later", { bytes: bytes(plan.bytes, this.lang) })
+        : unknown.length || !analyzed ? t("free_unknown_title")
         : t("free_none_title");
       const why = low ? t("free_low") : soon ? t("forecast_banner", { days: Math.round(days) }) : "";
       const then = damaged ? t("reclaim_none_damaged")
@@ -319,7 +330,7 @@ export const OverviewSection = (Base) =>
         : low ? t(analyzed ? "free_low_rules" : "free_low_unknown") : "";
       const rules = !total && !damaged && (plan || (low && analyzed));
       // the emergency and the first visit have the page's main action
-      const main = this._emergency?.active || (!analyzed && !data.database?.analysis_running) ? "btn" : "btn primary";
+      const main = damaged || (!analyzed && !data.database?.analysis_running) ? "btn" : "btn primary";
       return html`<section class="card free" id="reclaim" tabindex="-1" aria-labelledby="ov-free">
         <div class="free-head">
           <div><h2 id="ov-free">${title}</h2>
@@ -339,11 +350,11 @@ export const OverviewSection = (Base) =>
               ${p.key === "plan" && total ? html`<button class="btn" @click=${() => this._goTo("inbox")}>${t("tab_rules")}</button>` : nothing}
             </li>`)}</ul>`
           : nothing}
-        ${more
-          ? html`<button class="linklike small" @click=${() => this._setTab("cleanup")}>${t("free_more", { n: more })} <span aria-hidden="true">›</span></button>`
-          : nothing}
         ${unknown.length
           ? html`<p class="muted small">${t("reclaim_unknown", { parts: unknown.map((p) => t(`part_${p}`)).join(", ") })}</p>`
+          : nothing}
+        ${more
+          ? html`<button class="linklike small" @click=${() => this._setTab("cleanup")}>${t("free_more", { n: more })} <span aria-hidden="true">›</span></button>`
           : nothing}
       </section>`;
     }
