@@ -35,7 +35,7 @@ from custom_components.storage_manager import (
     undo,
 )
 from custom_components.storage_manager import undo_service as undo_service_mod
-from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.const import DOMAIN, HISTORY_MAX
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from .conftest import setup_entry
@@ -595,7 +595,7 @@ async def test_undo_survives_a_long_history(hass: HomeAssistant) -> None:
     result = await coordinator.async_apply_recorder_changes(retention={"sensor.noisy": "drop"})
     await async_wait_recording_done(hass)
     undo_id = result["undo"]["id"]
-    for n in range(60):
+    for n in range(HISTORY_MAX + 10):
         coordinator.store.log("statistics_retention", 0, {"n": n})
     assert all((h.get("details") or {}).get("undo") is None for h in coordinator.store.data.history)
     # as after a restart: the history and the kept entry are separate objects

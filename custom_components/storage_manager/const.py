@@ -112,7 +112,7 @@ SAMPLE_MAX_AGE_DAYS: Final = 30
 FORECAST_WINDOW_DAYS: Final = 7
 FORECAST_MIN_SPAN_HOURS: Final = 12
 
-HISTORY_MAX: Final = 50
+HISTORY_MAX: Final = 150
 
 # Backup agents that store on the Home Assistant data disk
 LOCAL_BACKUP_AGENTS: Final = ("backup.local", "hassio.local")

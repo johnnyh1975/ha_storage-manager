@@ -280,20 +280,25 @@ class KeepLonger:
             longer = set(self.days())
             recorded = await database.async_recorded_entities(self._c.hass)
             others = [e for e in recorded if e not in longer and valid_entity_id(e)]
-            await self._c.store.async_mark_running("retention", {"entities": len(others)})
-            try:
+            details: dict[str, Any] = {"entities": len(others), "days": standard}
+
+            def write(failed: dict[str, Any]) -> None:
+                self._c.store.log("standard_run", 0, {**details, **failed})
+
+            async with self._c.store.async_scheduled("retention", {"entities": len(others)}, write):
+                left = 0
                 for start in range(0, len(others), PURGE_CHUNK):
-                    await database.async_purge_entities(
+                    left += await database.async_purge_entities(
                         self._c.hass, others[start : start + PURGE_CHUNK], standard
                     )
+                if left:
+                    details["rows_left"] = left
                 await database.async_delete_events(
                     self._c.hass,
                     await database.async_event_types(self._c.hass),
                     before=before,
                 )
                 await database.async_delete_short_term(self._c.hass, before)
-            finally:
-                await self._c.store.async_clear_running()
             self._forget_gone({*recorded, *self._c.known_entities()})
         return len(others)
 

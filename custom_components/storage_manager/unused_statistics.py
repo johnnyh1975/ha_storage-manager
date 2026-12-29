@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -14,10 +15,12 @@ from homeassistant.helpers.recorder import get_instance
 from . import (
     advisor,
     database,
+    safety,
 )
 from .const import (
     USAGE_MAX_AGE,
 )
+from .targets import LOG_IDS_MAX
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -122,8 +125,19 @@ class UnusedStatistics:
         if self._c.lock.locked():
             # a change runs (an Undo may be putting such rows back): next time
             return []
+        data = self._c.store.data
+        if gone := set(data.stats_off_sweep) - set(data.stats_off):
+            # switched on again: also while the rest waits, or a later switching
+            # off would clear everything since the first
+            self.forget_sweeps(gone)
+        if not data.stats_off_sweep:
+            return []
+        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+            _LOGGER.warning(
+                "Clearing switched-off statistics waits: the database failed its integrity check"
+            )
+            return []
         async with self._c.lock:
-            data = self._c.store.data
             waiting = {e: t for e, t in data.stats_off_sweep.items() if e in data.stats_off}
             due = [
                 entity_id
@@ -141,17 +155,25 @@ class UnusedStatistics:
             ids = [i for i in due if i not in spare]
             if ids:
                 await database.async_clear_statistics(self._c.hass, ids)
+                self._c.store.log("statistics_off_run", 0, {"statistics": ids[:LOG_IDS_MAX]})
             left = {e: t for e, t in waiting.items() if e not in due}
             if left != data.stats_off_sweep:
                 data.stats_off_sweep = left
                 self._c.store.schedule_save()
             return ids
 
+    def forget_sweeps(self, entity_ids: Iterable[str]) -> None:
+        """Nothing compiled since is cleared: these are switched on again."""
+        data = self._c.store.data
+        for entity_id in entity_ids:
+            data.stats_off_sweep.pop(entity_id, None)
+        self._c.store.schedule_save()
+
     async def async_statistics_on(self, entity_ids: list[str]) -> dict[str, Any]:
         """Undo switching statistics off (takes effect after a restart)."""
         data = self._c.store.data
         data.stats_off = sorted(set(data.stats_off) - set(entity_ids))
-        self._c.store.schedule_save()
+        self.forget_sweeps(entity_ids)
         written = await self._c.async_sync_package()
         self._c.store.log("statistics_on", 0, {"entities": len(entity_ids)})
         await self._c.async_refresh()

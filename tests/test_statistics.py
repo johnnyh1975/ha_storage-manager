@@ -179,8 +179,16 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
         async with coordinator.lock:
             assert await coordinator.async_sweep_statistics_off() == []
         clear.assert_not_called()
+        # nor in a damaged database: it waits, and goes on once that is repaired
+        coordinator.store.data.integrity = {"result": "corrupt"}
+        assert await coordinator.async_sweep_statistics_off() == []
+        clear.assert_not_called()
+        coordinator.store.data.integrity = {"result": "ok"}
         assert await coordinator.async_sweep_statistics_off() == ["sensor.kitchen_rssi"]
     clear.assert_called_once()
+    logged = coordinator.store.data.history[-1]
+    assert logged["action"] == "statistics_off_run"
+    assert logged["details"] == {"statistics": ["sensor.kitchen_rssi"]}
     hass.states.async_set("sensor.kitchen_rssi", "1", {"state_class": "measurement"})
     assert await coordinator.async_sweep_statistics_off() == []
 
@@ -193,6 +201,34 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
         )
     assert res["result"]["stats_off"] == []
     assert not (tmp_path / "packages" / "storage_manager.yaml").exists()
+
+
+@pytest.mark.parametrize("way", ["action", "undo", "elsewhere"])
+async def test_switched_on_again_while_the_database_is_damaged(
+    hass: HomeAssistant, way: str
+) -> None:
+    """Off, on again while the sweep waits, off once more: what came between stays.
+
+    The waiting entry kept the time of the first switching off, and the sweep
+    would have cleared everything compiled since then.
+    """
+    coordinator = (await setup_entry(hass)).runtime_data
+    data = coordinator.store.data
+    data.stats_off, data.stats_off_sweep = ["sensor.a"], {"sensor.a": time.time() - 30 * 86400}
+    data.integrity = {"result": "corrupt"}
+    if way == "action":
+        await coordinator.async_statistics_on(["sensor.a"])
+    elif way == "undo":
+        coordinator.undo._apply_settings({"statistics_on": ["sensor.a"]})
+    else:
+        data.stats_off = []
+        assert await coordinator.async_sweep_statistics_off() == []
+    assert data.stats_off_sweep == {}
+    data.stats_off, data.integrity = ["sensor.a"], {"result": "ok"}
+    hass.states.async_set("sensor.a", "1", {})
+    with patch.object(database, "async_clear_statistics", AsyncMock()) as clear:
+        assert await coordinator.async_sweep_statistics_off() == []
+    clear.assert_not_called()
 
 
 async def test_unused_summary_survives_errors(hass: HomeAssistant) -> None:
@@ -496,6 +532,26 @@ async def test_statistics_age_run_holds_the_lock(hass: HomeAssistant) -> None:
     ):
         assert await coordinator.async_run_statistics_age() == 2
     assert seen == [(True, "statistics_age")]
+    logged = coordinator.store.data.history[-1]
+    assert logged["action"] == "statistics_age_run"
+    assert logged["details"] == {"rows": 2, "statistics": 1}
+    assert coordinator.store.data.running is None
+
+    # cut short: what went until then is gone, so the activity says so
+    with (
+        patch.object(coordinator.statistics_age, "status", return_value={"active": True}),
+        patch.object(coordinator.statistics_age, "async_current", AsyncMock(return_value=plan)),
+        patch.object(
+            coordinator.statistics_age, "async_delete", AsyncMock(side_effect=OSError("disk full"))
+        ),
+        pytest.raises(OSError),
+    ):
+        await coordinator.async_run_statistics_age()
+    assert len(coordinator.store.data.history) > 1
+    assert coordinator.store.data.history[-1]["details"] == {
+        "statistics": 1,
+        "failed": "disk full",
+    }
     assert coordinator.store.data.running is None
 
 

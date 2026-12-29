@@ -204,8 +204,15 @@ class EventRetention:
             for event_type, days in rules.items():
                 by_days.setdefault(days, []).append(event_type)
             now = time.time()
-            await self._c.store.async_mark_running("event_retention", {"types": len(rules)})
-            try:
+
+            def write(failed: dict[str, Any]) -> None:
+                if rows or failed:
+                    told = {"rows": rows, "by_days": details, **failed}
+                    self._c.store.log("event_retention_run", 0, told)
+
+            async with self._c.store.async_scheduled(
+                "event_retention", {"types": len(rules)}, write
+            ):
                 for days, types in sorted(by_days.items()):
                     deleted = await database.async_delete_events(
                         self._c.hass, sorted(types), before=now - days * 86400
@@ -213,9 +220,6 @@ class EventRetention:
                     rows += deleted
                     if deleted:
                         details[str(days)] = sorted(types)
-            finally:
-                await self._c.store.async_clear_running()
         if rows:
-            self._c.store.log("event_retention_run", 0, {"rows": rows, "by_days": details})
             self._c.schedule_reanalysis()
         return rows

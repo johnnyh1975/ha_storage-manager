@@ -585,6 +585,7 @@ class UndoService:
         statistics_on = _names(back.get("statistics_on"))
         done["statistics_on"] = sorted(statistics_on & set(data.stats_off))
         data.stats_off = sorted(set(data.stats_off) - statistics_on)
+        self._c.unused.forget_sweeps(statistics_on)
         for entity_id, (old, new) in _pairs(back.get("retention")).items():
             if isinstance(old, str) and old in ALL_TIERS and self._c.tier_of(entity_id) == new:
                 self._c.retention.set_tier(entity_id, old, settle=False)

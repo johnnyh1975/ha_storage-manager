@@ -16,6 +16,9 @@
 - For the WebSocket: `influx_status` has `yaml` (what the lines mean, without user, password or token) and `sending` (whether Home Assistant's integration runs).
 
 ### Fixed
+- **Every automatic deletion is in the activity.** Four runs left no entry: _last hour only_ (one entry a day), long-term statistics by age, the standard while single entities are kept longer, and what a switched-off statistic left behind until the restart. A run that breaks off is named too, because what it deleted until then is gone.
+- The activity keeps 150 entries instead of 50. *Latest* on the overview shows what you did and runs that failed; the other automatic runs are in the activity.
+- What a switched-off statistic left behind is no longer cleared while the database is damaged. It waits, like every other deletion in the database. Switched on again in the meantime, the statistic keeps everything.
 - With a filter of your own in YAML, the page no longer says *All* entities go to InfluxDB.
 - `influxdb:` lines without an address are recognised as a connection before Home Assistant 2026.3, where they mean InfluxDB on the same machine. Filters spread over several packages add up as in Home Assistant, and an empty filter no longer counts as one.
 
