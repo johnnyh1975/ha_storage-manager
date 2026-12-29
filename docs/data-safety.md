@@ -88,7 +88,7 @@ These can be undone from the activity:
 - long-term statistics by age (the first run),
 - retention changes applied at once, also rules per device, integration, and event type, and **Don't record** rules,
 - moved statistics,
-- history deleted by [bringing back or loading settings](panel.md#save-and-transfer); the rules of those entities go back too, all other settings you get back from the earlier state,
+- history deleted by [bringing back or loading settings](panel.md#save-and-transfer-settings); the rules of those entities go back too, all other settings you get back from the earlier state,
 - statistics brought back from a damaged database.
 
 Undo works as long as the file is kept: up to 14 days, and 1 GB for all files together. A file older than 14 days goes first; one inside its days is never pushed out by a new one.
