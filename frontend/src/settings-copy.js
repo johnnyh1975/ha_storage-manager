@@ -23,7 +23,9 @@ export const SettingsCopy = (Base) =>
   class extends Base {
     async _loadCopyStates() {
       try {
-        this._copyStates = (await this._ws("settings_states")).states;
+        const { states, loading } = await this._ws("settings_states");
+        this._copyStates = states;
+        this._copyLoading = loading;
       } catch (err) {
         this._copyStates = this._copyStates || [];
       }
@@ -32,15 +34,18 @@ export const SettingsCopy = (Base) =>
     _renderSettingsCopy() {
       const t = this.t;
       const states = this._copyStates;
-      return this._section("copy", { title: t("copy_title"), fold: true }, () => html`
+      // also when the load was started before this page was opened
+      const running = this._working === "settings_load" || !!this._copyLoading;
+      const busy = running || !!this._working;
+      return this._section("copy", { title: t("copy_title"), fold: true, open: running, state: running ? "running" : "" }, () => html`
         <p class="muted small copy-intro">${t("copy_intro")}</p>
-        ${this._working === "settings_load"
+        ${running
           ? html`<p class="copy-running" role="status"><span class="spinner"></span> ${t("copy_running")}</p>` : nothing}
         <h3 class="sub">${t("copy_file_title")}</h3>
         <p class="small muted">${t("copy_file_hint")}</p>
         <div class="copy-buttons">
-          <button class="btn" ?disabled=${!!this._working} @click=${() => this._saveCopyFile()}>${t("copy_save")}</button>
-          <button class="btn" ?disabled=${!!this._working} @click=${() => this.renderRoot.getElementById("copy-file").click()}>${t("copy_load")}</button>
+          <button class="btn" ?disabled=${busy} @click=${() => this._saveCopyFile()}>${t("copy_save")}</button>
+          <button class="btn" ?disabled=${busy} @click=${() => this.renderRoot.getElementById("copy-file").click()}>${t("copy_load")}</button>
           <input id="copy-file" type="file" accept=".json,application/json" hidden aria-label=${t("copy_load")}
             @change=${(e) => { const file = e.target.files[0]; e.target.value = ""; if (file) this._readCopyFile(file); }} />
         </div>
@@ -55,7 +60,7 @@ export const SettingsCopy = (Base) =>
                     ? t("copy_differs", { what: s.changes.map((c) => `${t(titleOf(c.key))} (${number(c.n, this.lang)})`).join(", ") })
                     : t("copy_same")}</div></div>
                 ${s.changes.length
-                  ? html`<button class="btn" ?disabled=${!!this._working} aria-label=${t("action_for", { action: t("copy_back"), what: t("copy_until", { date: until }) })}
+                  ? html`<button class="btn" ?disabled=${busy} aria-label=${t("action_for", { action: t("copy_back"), what: t("copy_until", { date: until }) })}
                       @click=${() => this._askCopy({ state_id: s.id }, until)}>${t("copy_back")}</button>` : nothing}</li>`;
             })}</ul>`}`);
     }
@@ -152,7 +157,10 @@ export const SettingsCopy = (Base) =>
           ${b.only_here ? html`<p class="warn-text">${t("plan_thin_lost", { n: b.only_here })}</p>` : nothing}
           ${b.names.length ? html`<ul class="copy-list small muted">${b.names.slice(0, 5).map((name) => html`<li>${name}</li>`)}
             ${b.count > 5 ? html`<li>${t("plan_thin_more", { n: b.count - 5 })}</li>` : nothing}</ul>` : nothing}` : nothing}
-        ${p.small ? html`<p>${t("copy_small", { keep: p.small.keep })}</p>` : nothing}`;
+        ${p.small ? html`<p>${t("copy_small", { keep: p.small.keep })}</p>` : nothing}
+        ${this._dbDamaged() ? nothing : html`<label class="setup-daily copy-yes"><input type="checkbox" .checked=${!!this._copyYes}
+          @change=${(e) => { this._copyYes = e.target.checked; this._dialog = { ...this._dialog, disabled: this._dialog.stop || !this._copyYes }; }} />
+          <span>${t("copy_yes")}</span></label>`}`;
     }
 
     /** The preview of a state (`until`: the time shown for it) or a file, then a yes. */
@@ -183,13 +191,21 @@ export const SettingsCopy = (Base) =>
         this._dialog = { title, body: html`<p>${t("copy_nothing")}</p>${left}`, info: true };
         return;
       }
+      const damaged = (deletes || later) && this._dbDamaged();
+      // not to be confirmed at all, whatever is ticked
+      const stop = damaged || (deletes && !p.safety.space.ok);
+      this._copyYes = false;
       this._dialog = {
         title,
-        body: html`${again ? html`<p class="warn-text">${t("copy_again")}</p>` : nothing}
+        // what goes for good first: on a phone the end of the dialog is below the buttons
+        body: () => html`${again ? html`<p class="warn-text">${t("copy_again")}</p>` : nothing}
+          ${damaged ? html`<p class="warn-text"><b>${t("cl_damaged_title")}</b> ${t("cl_damaged")}</p>
+            <button class="btn" @click=${() => { this._dialog = undefined; this._goTo("health"); }}>${t("cl_damaged_go")}</button>` : nothing}
+          ${this._copyLater(p)}
+          ${this._copyNow(p)}
+          <h3 class="sub">${t("copy_changes_title")}</h3>
           <p>${t("copy_replaces")}</p>
           <ul class="copy-list">${p.changes.map((c) => this._copyLine(t(titleOf(c.key)), c.n, c.names.map((name) => this._copyName(c.key, name))))}</ul>
-          ${this._copyNow(p)}
-          ${this._copyLater(p)}
           ${!deletes && !later ? html`<p>${t("copy_deletes_nothing")}</p>` : nothing}
           ${p.nightly_on ? html`<p class="small">${t("copy_nightly_on")}</p>` : nothing}
           ${p.statistics_wait ? html`<p class="small">${t("copy_statistics_wait")}</p>` : nothing}
@@ -197,7 +213,9 @@ export const SettingsCopy = (Base) =>
         confirm: t(until ? "copy_back" : "copy_load_go"),
         danger: deletes || later,
         typed: deletes && p.entities >= TYPED_FROM ? p.entities : 0,
-        disabled: deletes && !p.safety.space.ok,
+        stop,
+        disabled: stop || later,
+        wait: damaged ? t("cl_damaged_title") : !stop && later ? t("copy_yes_wait") : undefined,
         action: () => this._loadCopy(source, until, p.token),
       };
     }
@@ -223,9 +241,14 @@ export const SettingsCopy = (Base) =>
         if (res.events_blocked.length) notes.push(t("copy_done_events", { types: res.events_blocked.map((e) => e.event_type).join(", ") }));
         if (res.packages_missing) notes.push(t("packages_banner"));
         if (res.restart_required) notes.push(t("copy_done_restart"));
-        if (notes.length === 1) this._showToast(notes[0]);
-        // more than one thing to know stays until it is read
-        else this._dialog = { title: t("copy_done_title"), body: html`${notes.map((n) => html`<p>${n}</p>`)}`, info: true };
+        if (notes.length === 1 && !res.undo) this._showToast(notes[0]);
+        // the way to Undo, or more than one thing to know: stays until it is read
+        else this._dialog = {
+          title: t("copy_done_title"),
+          body: html`${notes.map((n) => html`<p>${n}</p>`)}${res.undo ? html`<div class="dialog-links">
+            <button class="btn" @click=${() => { this._dialog = undefined; this._setTab("activity"); }}>${t("run_activity")}</button></div>` : nothing}`,
+          info: true,
+        };
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {

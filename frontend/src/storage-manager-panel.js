@@ -134,6 +134,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     _statsPlan: { state: true },
     _outlook: { state: true },
     _copyStates: { state: true },
+    _copyLoading: { state: true },
+    _copyYes: { state: true },
     _optionNames: { state: true },
     _includePlan: { state: true },
     _facets: { state: true },

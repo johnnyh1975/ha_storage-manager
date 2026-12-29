@@ -178,7 +178,7 @@ async def test_damaged_states_are_left_out(
         "data": {"states": ["x", {"id": "a" * 16, "at": 1, "seen": 1, "settings": {}}]},
     }
     coordinator = (await setup_entry(hass)).runtime_data
-    assert coordinator.settings_states() == {"states": []}
+    assert coordinator.settings_states() == {"states": [], "loading": False}
     assert settings_copy._stored_states(None) == []
 
 
@@ -331,7 +331,10 @@ async def test_one_load_at_a_time(hass: HomeAssistant) -> None:
     copy._loading = True
     with pytest.raises(HomeAssistantError, match="Another cleanup"):
         await coordinator.async_settings_load(token, content=content)
+    # a page opened meanwhile can say so
+    assert coordinator.settings_states()["loading"] is True
     copy._loading = False
+    assert coordinator.settings_states()["loading"] is False
     real = copy._async_plan
 
     async def meanwhile(*args: Any) -> Any:

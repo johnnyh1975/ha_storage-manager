@@ -5927,7 +5927,7 @@ describe("2.2: save and transfer the settings", () => {
 
   for (const [lang, viewport] of [["de", "desktop"], ["en", "phone"], ["pl", "phone"]]) {
     test(`an earlier state: what changes, what goes now, later and not at all (${lang}, ${viewport})`, async () => {
-      const { page, card, dialog, errors, close } = await start(lang, viewport, { __copyPreview: FULL, __copyResult: { undo: { id: "u1" } } });
+      const { page, panel, card, dialog, errors, close } = await start(lang, viewport, { __copyPreview: FULL, __copyResult: { undo: { id: "u1" } } });
       try {
         // the one that equals the present has nothing to bring back
         assert.equal(await card.locator(".copy-states li").count(), 2);
@@ -5938,6 +5938,18 @@ describe("2.2: save and transfer the settings", () => {
         await dialog.waitFor();
         await noOverflow(page, "the dialog");
         assert.deepEqual(await axe(page, ".dialog"), [], "axe on the dialog");
+        // what goes for good comes first and is ticked before anything can be confirmed
+        const go = dialog.locator(".actions button.primary");
+        const tick = dialog.locator(".copy-yes input");
+        assert.equal(await go.isDisabled(), true);
+        const y = (l) => l.evaluate((e) => e.getBoundingClientRect().top);
+        assert.ok((await y(dialog.locator("h3").first())) < (await y(dialog.locator(".actions"))), "for good: seen without scrolling");
+        assert.ok((await y(tick)) < (await y(dialog.locator(".copy-more").first())));
+        await tick.check();
+        assert.equal(await go.isDisabled(), false);
+        await tick.uncheck();
+        assert.equal(await go.isDisabled(), true);
+        await tick.check();
         const text = await dialog.textContent();
         assert.doesNotMatch(text, /copy_|undefined|\{\w+\}/);
         if (lang === "en") {
@@ -5946,14 +5958,16 @@ describe("2.2: save and transfer the settings", () => {
           assert.match(text, /Entities \(2\)/);
           assert.match(text, /noisy events: 3 days stay, 1,200 are older/);
           assert.match(text, /For 14 days, Undo in the activity/);
-          assert.match(text, /Deleted later, for good.*from 10 to 5 days.*there is no Undo.*deletes: 7, 4\.66 GB.*1 of them is stored nowhere else.*the last 3 stay/s);
+          assert.match(text, /^\s*Bring back the state[^.]*\?\s*Deleted later, for good.*from 10 to 5 days.*there is no Undo.*deletes: 7, 4\.66 GB.*1 of them is stored nowhere else.*the last 3 stay/s);
           assert.match(text, /Left out.*do not exist here \(1\)/s);
         }
         await dialog.locator(".actions button.primary").click();
         await until(() => calls(page, "settings_load").then((c) => c.length), 1, "one load");
         const [load] = await calls(page, "settings_load");
         assert.deepEqual([load.state_id, load.token], [STATES[0].id, "a".repeat(32)]);
-        await page.locator("storage-manager-panel .toast").waitFor();
+        // done: the way to Undo
+        await dialog.locator(".dialog-links button").click();
+        assert.equal(await panel.locator(".activity-link").getAttribute("aria-current"), "page");
         assert.deepEqual(errors, []);
       } finally {
         await close();
@@ -5992,6 +6006,48 @@ describe("2.2: save and transfer the settings", () => {
     }
   });
 
+  test("a damaged database: settings only, nothing that deletes, and the way to the repair", async () => {
+    const { page, card, dialog, close } = await start("en", "phone", { __copyPreview: FULL });
+    try {
+      await page.evaluate(async () => {
+        window.__fixtures.overview.data.database.integrity = { ...window.__fixtures.overview.data.database.integrity, result: "corrupt" };
+        await document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      await card.locator(".copy-states li button").click();
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /The database has errors/);
+      assert.equal(await dialog.locator("button.danger").isDisabled(), true);
+      assert.equal(await dialog.locator(".copy-yes").count(), 0);
+      await dialog.locator("button", { hasText: "To the health check" }).click();
+      assert.equal(await dialog.count(), 0);
+      await tab(page, page.locator("storage-manager-panel"), "rules");
+      await page.evaluate((changes) => (window.__copyPreview = { changes }), FULL.changes);
+      await card.locator(".copy-states li button").click();
+      await dialog.waitFor();
+      assert.equal(await dialog.locator(".actions button.primary").isDisabled(), false);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a page opened while a load runs says so, and is free again after it", async () => {
+    const { page, panel, close } = await open("en", "phone");
+    try {
+      await page.evaluate((states) => Object.assign(window, { __copyStates: states, __copyLoading: true }), STATES);
+      await tab(page, panel, "rules");
+      const card = panel.locator("#sec-copy");
+      await card.locator(".copy-running").waitFor();
+      assert.equal(await card.locator(".copy-buttons button").first().isDisabled(), true);
+      await page.evaluate(async () => {
+        window.__copyLoading = false;
+        await document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      await card.locator(".copy-running").waitFor({ state: "detached" });
+    } finally {
+      await close();
+    }
+  });
+
   test("nothing to change: what is left out is still said", async () => {
     const { page, card, dialog, close } = await start("en", "desktop", { __copyPreview: { left_out: FULL.left_out } });
     try {
@@ -6015,6 +6071,7 @@ describe("2.2: save and transfer the settings", () => {
       const ask = async () => {
         await card.locator(".copy-states li button").click();
         await dialog.waitFor();
+        await dialog.locator(".copy-yes input").check();
         await dialog.locator("button.danger").click();
       };
       await ask();
@@ -6023,6 +6080,9 @@ describe("2.2: save and transfer the settings", () => {
       assert.match(await dialog.textContent(), /Which ones is not known yet/);
       assert.match(await dialog.locator(".copy-names").first().textContent(), /^sun$/);
       await page.evaluate(() => (window.__copyResult = { blocked: { reason: "corrupt", detail: "" } }));
+      // a new preview needs its own tick
+      assert.equal(await dialog.locator("button.danger").isDisabled(), true);
+      await dialog.locator(".copy-yes input").check();
       await dialog.locator("button.danger").click();
       await dialog.getByText("Nothing deleted from the database").waitFor();
       await dialog.locator("button").click();

@@ -712,7 +712,8 @@ class SettingsCopy:
             }
             for state in self._states[:-1]
         ]
-        return {"states": out[::-1]}
+        # a page opened meanwhile shows that a load runs
+        return {"states": out[::-1], "loading": self._loading}
 
     def export(self) -> dict[str, Any]:
         """The settings in force as the content of a file, and a name for it."""

@@ -589,7 +589,7 @@ window.hass = {
       return structuredClone(ret);
     }
     // the settings: earlier states, a file, and loading one (settings_copy.py)
-    if (type === "settings_states") return structuredClone({ states: window.__copyStates || [] });
+    if (type === "settings_states") return structuredClone({ states: window.__copyStates || [], loading: !!window.__copyLoading });
     if (type === "settings_export") {
       return { filename: "storage-manager-settings-2026-12-29.json", content: { type: "storage_manager_settings", format: 1, version: "2.2.0", saved_at: "2026-12-29T10:00:00+00:00", settings: {} } };
     }
