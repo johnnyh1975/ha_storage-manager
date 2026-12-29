@@ -404,8 +404,10 @@ class Retention:
                     left += await database.async_purge_entities(self._c.hass, entity_ids, keep_days)
             finally:
                 await self._c.store.async_clear_running()
-        if include_daily:
-            # the nightly run is in the activity; the hourly "last hour only" is not
+        if not include_daily:
+            # every hour: one entry a day
+            self._c.store.log_daily("retention_hourly", 0, 1, entities=count)
+        else:
             details: dict[str, Any] = {"entities": count, "by_rule": len(enforced)}
             if left:
                 details["rows_left"] = left

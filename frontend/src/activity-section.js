@@ -12,6 +12,8 @@ const HISTORY_ICONS = {
   rename_leftover: "mdi:rename-outline",
   retention: "mdi:calendar-clock",
   retention_run: "mdi:calendar-clock",
+  retention_hourly: "mdi:calendar-clock",
+  standard_run: "mdi:calendar-clock",
   event_retention: "mdi:calendar-clock",
   event_retention_run: "mdi:calendar-clock",
   statistics_retention: "mdi:calendar-clock",
@@ -29,6 +31,8 @@ const HISTORY_ICONS = {
   statistics_rescued: "mdi:chart-line",
   statistics_on: "mdi:chart-line",
   statistics_age: "mdi:chart-line",
+  statistics_age_run: "mdi:chart-line",
+  statistics_off_run: "mdi:chart-line",
   statistics_forever: "mdi:chart-line",
   purge_entities: "mdi:trash-can-outline",
   interrupted: "mdi:alert-outline",
@@ -62,6 +66,12 @@ export function foldUndone(history) {
     return gap >= 0 && gap < 60000 && h.details?.entities?.length && h.details.entities.every((e) => dead.includes(e));
   });
   return history.filter((h) => !told.includes(h) && !(h.action === "enable_dead" && enabledBy(h)));
+}
+
+/** What the overview and the status line call the latest: the run of every hour
+ * would stand first all day, and hide what a person did. */
+export function latest(history) {
+  return foldUndone(history).filter((h) => h.action !== "retention_hourly");
 }
 
 // deleted in the database: Undo brings these back when a copy was saved

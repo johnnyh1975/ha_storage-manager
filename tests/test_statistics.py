@@ -179,8 +179,16 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
         async with coordinator.lock:
             assert await coordinator.async_sweep_statistics_off() == []
         clear.assert_not_called()
+        # nor in a damaged database: it waits, and goes on once that is repaired
+        coordinator.store.data.integrity = {"result": "corrupt"}
+        assert await coordinator.async_sweep_statistics_off() == []
+        clear.assert_not_called()
+        coordinator.store.data.integrity = {"result": "ok"}
         assert await coordinator.async_sweep_statistics_off() == ["sensor.kitchen_rssi"]
     clear.assert_called_once()
+    logged = coordinator.store.data.history[-1]
+    assert logged["action"] == "statistics_off_run"
+    assert logged["details"] == {"statistics": ["sensor.kitchen_rssi"]}
     hass.states.async_set("sensor.kitchen_rssi", "1", {"state_class": "measurement"})
     assert await coordinator.async_sweep_statistics_off() == []
 
@@ -496,6 +504,9 @@ async def test_statistics_age_run_holds_the_lock(hass: HomeAssistant) -> None:
     ):
         assert await coordinator.async_run_statistics_age() == 2
     assert seen == [(True, "statistics_age")]
+    logged = coordinator.store.data.history[-1]
+    assert logged["action"] == "statistics_age_run"
+    assert logged["details"] == {"rows": 2, "statistics": 1}
     assert coordinator.store.data.running is None
 
 

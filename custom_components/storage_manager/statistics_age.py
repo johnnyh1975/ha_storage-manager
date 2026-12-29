@@ -221,5 +221,6 @@ class StatisticsAge:
                 rows = await self.async_delete(plan)
             finally:
                 await self._c.store.async_clear_running()
-        _LOGGER.debug("Deleted %s long-term statistics rows past the limits", rows)
+        if rows:
+            self._c.store.log("statistics_age_run", 0, {"rows": rows, "statistics": len(due)})
         return rows

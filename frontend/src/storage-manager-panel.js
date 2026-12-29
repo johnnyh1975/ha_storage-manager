@@ -1481,7 +1481,7 @@ class StorageManagerPanel extends InfluxKeep(InfluxSection(RescueSection(BackupP
     const backups = this._health?.backups?.status === "ok" && hidden ? "hidden" : this._health?.backups?.status;
     const unseen = backups === "ok" && this._backupsUnseen();
     const dbBad = this._health?.database?.status === "error";
-    const last = history[0];
+    const last = history.find((h) => h.action !== "retention_hourly");
     const lowSpace = 100 - data.disk.percent_used < this._overview.options.low_space_percent;
     return html`<div class="statusline">
       ${dbBad

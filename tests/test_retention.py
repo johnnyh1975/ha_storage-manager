@@ -128,8 +128,8 @@ async def test_retention_scheduler_and_estimate(hass: HomeAssistant) -> None:
     history = coordinator.store.data.history
     assert any(h["action"] == "purge_entities" for h in history)
     # the nightly run (with the daily tiers) is in the activity too
-    assert history[-1]["action"] == "retention_run"
-    assert history[-1]["details"]["entities"] == 3
+    nightly = [h for h in history if h["action"] == "retention_run"]
+    assert [h["details"]["entities"] for h in nightly] == [3]
     # 'drop' removed b entirely, a kept 7 days of 10/day -> 70 of 100 rows
     assert coordinator.store.data.analysis["entities"]["sensor.b"]["rows"] == 0
     assert coordinator.store.data.analysis["entities"]["sensor.a"]["rows"] == 70
@@ -233,6 +233,18 @@ async def test_apply_is_logged_when_nothing_older_is_expected(hass: HomeAssistan
     assert log["freed_bytes"] == 0
     assert log["details"]["undo"] == undo_info
     assert log["details"]["deleted"] == {"1": ["sensor.new"]}
+
+
+async def test_the_hourly_run_is_one_entry_a_day(hass: HomeAssistant) -> None:
+    """The activity names it once a day, with how often it ran."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator.store.data.retention = {"sensor.noisy": "drop"}
+    with patch.object(database, "async_purge_entities", AsyncMock(return_value=0)):
+        await coordinator.async_run_retention(include_drop=True, include_daily=False)
+        await coordinator.async_run_retention(include_drop=True, include_daily=False)
+    logged = [e for e in coordinator.store.data.history if e["action"] == "retention_hourly"]
+    assert [e["details"] for e in logged] == [{"count": 2, "automatic": True, "entities": 1}]
 
 
 async def test_retention_skipped_on_damaged_database(hass: HomeAssistant) -> None:

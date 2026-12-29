@@ -14,10 +14,12 @@ from homeassistant.helpers.recorder import get_instance
 from . import (
     advisor,
     database,
+    safety,
 )
 from .const import (
     USAGE_MAX_AGE,
 )
+from .targets import LOG_IDS_MAX
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -122,6 +124,13 @@ class UnusedStatistics:
         if self._c.lock.locked():
             # a change runs (an Undo may be putting such rows back): next time
             return []
+        if not self._c.store.data.stats_off_sweep:
+            return []
+        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+            _LOGGER.warning(
+                "Clearing switched-off statistics waits: the database failed its integrity check"
+            )
+            return []
         async with self._c.lock:
             data = self._c.store.data
             waiting = {e: t for e, t in data.stats_off_sweep.items() if e in data.stats_off}
@@ -141,6 +150,7 @@ class UnusedStatistics:
             ids = [i for i in due if i not in spare]
             if ids:
                 await database.async_clear_statistics(self._c.hass, ids)
+                self._c.store.log("statistics_off_run", 0, {"statistics": ids[:LOG_IDS_MAX]})
             left = {e: t for e, t in waiting.items() if e not in due}
             if left != data.stats_off_sweep:
                 data.stats_off_sweep = left

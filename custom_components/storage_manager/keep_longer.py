@@ -281,9 +281,10 @@ class KeepLonger:
             recorded = await database.async_recorded_entities(self._c.hass)
             others = [e for e in recorded if e not in longer and valid_entity_id(e)]
             await self._c.store.async_mark_running("retention", {"entities": len(others)})
+            left = 0
             try:
                 for start in range(0, len(others), PURGE_CHUNK):
-                    await database.async_purge_entities(
+                    left += await database.async_purge_entities(
                         self._c.hass, others[start : start + PURGE_CHUNK], standard
                     )
                 await database.async_delete_events(
@@ -295,6 +296,10 @@ class KeepLonger:
             finally:
                 await self._c.store.async_clear_running()
             self._forget_gone({*recorded, *self._c.known_entities()})
+        details = {"entities": len(others), "days": standard}
+        if left:
+            details["rows_left"] = left
+        self._c.store.log("standard_run", 0, details)
         return len(others)
 
     def _forget_gone(self, there: set[str]) -> None:
