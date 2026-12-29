@@ -42,7 +42,10 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - **Database health**: write buffer (WAL), growth, whether Home Assistant's nightly cleanup keeps up (and why not), error check, sudden heavy writers and the **long-term statistics**: what Home Assistant reports per statistic in plain words (a changed unit, a sensor that is gone), hours without any statistics, and hours a statistic has twice.
 - **A statistic to its successor**: after a device swap the new sensor starts a statistic of its own and the Energy dashboard loses the years before. Storage Manager moves the old statistic to the new sensor instead of deleting it, with the meter running on without a drop.
 - **When is data written?**: new states per hour over the last week; a field shows who wrote in that hour.
-- **Long-term data in InfluxDB**: connect an InfluxDB and keep a copy of the long-term statistics there; choose which entities go to it. See [how it works](how-it-works.md#long-term-data-in-influxdb).
+- **Long-term data in InfluxDB** (beta, 2.2): connect an InfluxDB and keep a copy of the long-term statistics there; choose which entities go to it. The two bars show how far back each side reaches. See [how it works](how-it-works.md#long-term-data-in-influxdb).
+
+  ![Long-term data in InfluxDB: everything copied, how far back Home Assistant and InfluxDB reach, and the numbers that lead to the choice and the comparison (example data)](images/influxdb.png)
+
 - **Effect**: the database size over time, with your changes marked; drag a range to see who wrote in it.
 - **The entity list** with filters (integration, device, usage, origin, last write, retention, status), and a **detail sheet** per entity. It starts with what to do: a recommendation with the size before and after, a planned change waiting for **Apply**, or that nothing is to do. Below: how long it stays and why, who uses it, and what it writes per day. **Look closer** opens what causes new rows, the biggest attributes, the time of day, the stored rows, and a _lean copy_ that records the value only.
 
@@ -72,17 +75,23 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
   - **long-term statistics by age**: Home Assistant keeps them forever; the Energy dashboard gets its own limit,
   - **rules by kind of sensor** ([the rules and their sources](sensor-rules.md)),
   - the **include assistant**: what recording only the entities you use would mean,
-  - **[Save and transfer settings](#save-and-transfer-settings)**: bring earlier settings back, or take them to another Home Assistant.
+  - **[Save and transfer settings](#save-and-transfer-settings)** (beta, 2.2): bring earlier settings back, or take them to another Home Assistant.
 
 ![Keeping one entity for a year in its detail sheet, with the choice to keep its long-term statistics forever (example data)](images/keep-longer.png)
 
 ### Save and transfer settings
+
+In beta (2.2).
+
+![Save and transfer settings: save or load a file, and the earlier states with what differs from now (example data)](images/settings-copy.png)
 
 **What belongs to it:** the retention of entities, rules per device, integration, event type and kind of sensor, exclusions, recorder settings, limits for long-term statistics, statistics kept forever or switched off, files that stay, the small backups, and the options of the integration.
 
 - **Earlier states.** Storage Manager keeps the state before each change, the last 10; of many changes in a row, those in between go first. The list says until when each was in force and how it differs from now. **Bring back** replaces the present settings, which then become an earlier state themselves.
 - **As a file.** **Save as a file** writes the settings in force. **Load a file** replaces the settings here, or in another Home Assistant with the same or a newer version of Storage Manager. Parts the file does not have stay as they are.
 - **The preview comes first.** It shows what changes, which history is deleted right away (after the safety steps, with Undo for up to 14 days), and what Home Assistant's nightly cleanup, the thinning of backups or the small backups delete later for good; that part stands first and needs a tick. With a damaged database, nothing that deletes can be loaded. If something has changed by the time you confirm, you see the new preview instead. If a safety check stops the deletion, no setting is changed.
+  <img src="images/settings-preview.png" width="420" alt="The preview before an earlier state comes back: what goes for good with its tick, what can be undone, and what changes (example data)">
+
 - **Left out and named:** entities, devices, integrations, folders, backup locations, apps and notification targets that do not exist there, and what `configuration.yaml` sets. A device is recognized by its id, otherwise by its name, manufacturer and model, if only one matches.
 - **Limits for long-term statistics** delete nothing until you apply them under *Keep long-term statistics*.
 - **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and the InfluxDB connection with its choice of entities. The file holds names of entities, devices and folders, but no passwords or access tokens.
@@ -163,9 +172,11 @@ With Home Assistant's own schedule off, backups that arrive in a rhythm are reco
 
 Every night this keeps 7 daily, 4 weekly, and 6 monthly local copies (adjustable), manual ones included. Full backups and partial ones (an app update) each keep their own schedule.
 
-- **Switch it on and off** with **Thin out every night** under **Thin out local copies** in the plan, after a preview of what goes, or in the options. **Thin out now** in the card about the space on this device does it at once, after a question of its own. It needs the nightly maintenance on, which is the default.
+- **Switch it on and off** with **Thin out every night** under **Thin out local copies** in the plan, after a preview of what goes, or in the options. **Thin out now** under **Space on this disk** does it at once, after a question of its own. It needs the nightly maintenance on, which is the default.
 - **Only delete if stored elsewhere** (on by default): a local copy only goes when the same backup is also kept off this device.
 - Nothing goes while the database is damaged.
+
+![Space on this disk: what the local backups take, how much the plan can delete, and the button Thin out now (example data)](images/backup-space.png)
 
 | Backups another tool makes | Set up a place |
 |---|---|

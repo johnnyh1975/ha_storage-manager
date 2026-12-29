@@ -52,6 +52,7 @@ See whether your backups would save you, also when another tool makes them.
 - **After database damage**, the hourly statistics can be brought back from the damaged copy.
 - **Small backups in between**, every 1 to 12 hours.
 - **Dead entities, caches, and old logs** found and cleaned up.
+- **New in the 2.2 beta**: [long-term statistics copied to InfluxDB](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#long-term-data-in-influxdb), and [your rules and settings](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/panel.md#save-and-transfer-settings) brought back or taken to another Home Assistant.
 - **For automations**: [sensors and events](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/entities.md), [actions](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/actions.md), and a [dashboard card to copy](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/examples.md).
 - **Eight languages**, light and dark, on a phone too.
 
