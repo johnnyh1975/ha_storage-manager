@@ -2,7 +2,7 @@
 
 Several tools help with a full disk or a large recorder database in Home Assistant, and Home Assistant itself shows more since 2026.12. They answer different questions. This page sets them side by side, with what each one does and does not do, so you can pick the one that fits, which is not always Storage Manager.
 
-**Who wrote this, and how.** This page is written by the maintainer of Storage Manager, so read it with that in mind. Every other tool was read from its source code, README, documentation, changelog and screenshots at the version below, on 15 and 16 December 2026; Database Doctor, Recorder Studio, History Cleaner and the newer versions of RS DB Hygiene Manager, GUI Recorder and Storage Monitor followed by 27 December, HA Housekeeper 2.7.0 and History Tiers on 29 December; the forum threads were read for reported behaviour. None of them was run here, except Home Assistant itself. "–" means the function was not found in the code or the documentation; it does not mean it is impossible. Tools change quickly: if something here is wrong or out of date, please [open an issue](https://github.com/johnnyh1975/ha_storage-manager/issues) and it will be corrected.
+**Who wrote this, and how.** This page is written by the maintainer of Storage Manager, so read it with that in mind. Every other tool was read from its source code, README, documentation, changelog and screenshots at the version below, on 15 and 16 December 2026; Database Doctor, Recorder Studio, History Cleaner and the newer versions of RS DB Hygiene Manager, GUI Recorder and Storage Monitor followed by 27 December, HA Housekeeper 2.7.0 on 29 December; the forum threads were read for reported behaviour. None of them was run here, except Home Assistant itself. "–" means the function was not found in the code or the documentation; it does not mean it is impossible. Tools change quickly: if something here is wrong or out of date, please [open an issue](https://github.com/johnnyh1975/ha_storage-manager/issues) and it will be corrected.
 
 <details>
 <summary>Versions read, with links to every tool</summary>
@@ -20,7 +20,6 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | Storage Monitor | 5.4.7 (24 Dec 2026) | [MacSiem/ha-storage-monitor](https://github.com/MacSiem/ha-storage-monitor) |
 | History Cleaner | 1.0.0-beta.1 (16 Dec 2026) | [lompi/ha-history-cleaner](https://github.com/lompi/ha-history-cleaner) |
 | Recorder Studio | 0.6.0 (26 Nov 2026) | [r3mcos3/recorder-studio](https://github.com/r3mcos3/recorder-studio) |
-| History Tiers | 0.1.4 (28 Dec 2026, beta) | [HomeLabineer/ha-history-tiers](https://github.com/HomeLabineer/ha-history-tiers) |
 | Disk Usage Explorer | 0.3.4 (5 Nov 2026) | [jeromelefeuvre/ha-disk-usage-explorer](https://github.com/jeromelefeuvre/ha-disk-usage-explorer) |
 
 </details>
@@ -32,7 +31,6 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | 👀 | only see what fills the database | Home Assistant itself, nothing to install |
 | 🎚️ | switch recording on and off per entity and device | GUI Recorder, or Recorder Studio (SQLite) |
 | 📝 | manage includes and excludes, also for the logbook | Recorder Expert |
-| ⏳ | keep whole categories or rooms for years, such as doors or energy | History Tiers (beta) |
 | 🧮 | write detailed retention rules and work with tables | RS DB Hygiene Manager |
 | 🏠 | look after the whole installation | HA Housekeeper |
 | ⚡ | correct the Energy dashboard, or let Zigbee devices save less often | Database Doctor |
@@ -58,7 +56,6 @@ Several tools help with a full disk or a large recorder database in Home Assista
 - **You want your backups in Google Drive, kept by day, week, month and year:** [Home Assistant Google Drive Backup](https://github.com/sabeechen/hassio-google-drive-backup) (0.112.1, source read on 26 December 2026), an app (add-on) not part of the tables below. By default it also counts backups other tools make, the small backups of Storage Manager included, and may delete older full ones to make room for them; its option `ignore_other_backups` leaves them out, but then the app uploads only its own backups, no longer the automatic ones of Home Assistant either. Storage Manager warns about this when both are in use, and says what helps.
 - **You also write to InfluxDB 1.x and want to clean up there, or join a history there after a rename:** History Cleaner, a beta with a preview but without undo so far, for SQLite and MariaDB. It is not part of the tables below. Storage Manager does not touch InfluxDB.
 - **You use SQLite and want recording switches per device and entity with a guided move from existing settings:** Recorder Studio, also not part of the tables below. After the setup it applies changes without a restart, suggests noisy entities, estimates the size per entity and warns before the disk is full; it does not check whether a dashboard or an automation uses an entity, and deleting has no undo.
-- **You want whole categories or rooms kept for years:** History Tiers, a first public beta, also not part of the tables below. It sorts your entities into ten categories, keeps history for any number of days per category, room, device, integration or entity, shows every row that would go before you save, and never shortens what it once promised to keep. It needs Home Assistant 2026.12 and `purge_keep_days: 36500`, so that it alone deletes history; it runs on SQLite and MariaDB, does not touch long-term statistics, and deleting has no undo. Storage Manager keeps single entities longer (up to 2 years), not yet whole devices, rooms or categories.
 - **You want a dashboard card with disk, apps and backups, also for people who are not administrators:** Storage Monitor (read-only).
 - **You want to see which folders take the space:** Disk Usage Explorer (read-only), or the folder explorer of Storage Manager or HA Housekeeper.
 - **You want to free space and keep it small, with a preview, a backup and undo, from one place for the database, backups and files:** Storage Manager or, for the database alone, DB Storage Manager.
