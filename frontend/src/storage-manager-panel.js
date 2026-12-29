@@ -21,7 +21,7 @@ import "./components/sm-facets.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
-import { before, changeCount, connectionLost, notReady, pagePath } from "./util.js";
+import { changeCount, connectionLost, notReady, pagePath } from "./util.js";
 import { TYPED_FROM, bytes, number, relativeTime, dateTime, setTimeSettings, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
@@ -1901,33 +1901,6 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
       <details class="hog-names"><summary class="small">${t("hog_names")}</summary>
         <div class="muted small" style="overflow-wrap:anywhere">${h.paths.join(", ")}${count > h.paths.length ? " …" : ""}</div>
       </details>`;
-  }
-
-  _renderAddons() {
-    const t = this.t;
-    const a = this._overview.data.addons;
-    if (!a || !(a.items.length || a.leftovers.length)) return nothing;
-    const max = Math.max(1, ...a.items.map((x) => x.total), ...a.leftovers.map((x) => x.total));
-    const row = (x, name, tag) => html`<div class="addon-row">
-        <div class="addon-name">${name}${tag}</div>
-        <span class="bar"><span style=${`width:${x.total ? Math.max((x.total / max) * 100, 0.5) : 0}%`}></span></span>
-        <span class="num"><b>${bytes(x.total, this.lang)}</b></span>
-        <span class="muted small addon-split">${t("addons_split", { data: bytes(x.data, this.lang), config: bytes(x.config, this.lang) })}</span>
-      </div>`;
-    return html`<div class="card" id="addons">
-      <h2 class="wrap">${t(before(this.hass?.config?.version, 2026, 2) ? "addons_title_old" : "addons_title")}<span class="spacer"></span>
-        ${a.measured ? html`<span class="muted small">${t("addons_total", { bytes: bytes(a.total, this.lang), n: a.items.length })}</span>` : nothing}</h2>
-      <p class="muted small" style="margin-top:0">${a.measured ? t("addons_hint") : t("addons_unmeasured")}</p>
-      ${a.stopped_bytes ? html`<p class="small">${t("addons_stopped", { bytes: bytes(a.stopped_bytes, this.lang) })}</p>` : nothing}
-      ${a.items.map((x) => row(x, html`<button class="linklike" @click=${() => this._navigate(`/config/app/${x.slug}/info`)}>${x.name}</button>`, x.state !== "started"
-        ? html` <span class="tag">${t(x.state === "stopped" ? "addons_state_stopped" : "addons_state_other", { state: x.state })}</span>`
-        : nothing))}
-      ${a.leftovers.length
-        ? html`<h3 class="sub">${t("addons_leftovers")}</h3>
-          <p class="muted small" style="margin-top:0">${t("addons_leftovers_hint")}</p>
-          ${a.leftovers.map((x) => row(x, html`<code>${x.slug}</code>`, nothing))}`
-        : nothing}
-    </div>`;
   }
 
   _showAddons() {

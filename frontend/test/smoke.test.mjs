@@ -559,6 +559,7 @@ describe("buttons and fields that repeat", () => {
   test("are named by what they act on", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
+      await tab(page, panel, "cleanup");
       const names = await panel.locator(".rec button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim()));
       assert.ok(names.length > 1);
       assert.equal(new Set(names).size, names.length, `every next step has its own button names: ${names}`);
@@ -1100,15 +1101,19 @@ for (const lang of ["en", "de"]) {
       test("each add-on shows its size, and the overview leads there", async () => {
         const { page, panel, errors, close } = await open(lang, viewport, "&supervisor=1");
         try {
-          const link = panel.locator(".card.disk button.btn", { hasText: lang === "de" ? "Alle Apps (3)" : "All apps (3)" });
-          await link.click();
+          await panel.locator(".card.disk ul.disk-legend button.linklike", { hasText: lang === "de" ? "Daten der Apps" : "App data" }).click();
           const card = panel.locator("#addons");
           await card.waitFor();
-          assert.equal(await card.locator(".addon-row").count(), 4, "three add-ons and one leftover folder");
-          assert.ok(await card.locator(".tag", { hasText: lang === "de" ? "gestoppt" : "stopped" }).count(), "stopped add-on tagged");
-          assert.ok(await card.locator("code", { hasText: "old_addon_example" }).count(), "leftover folder named");
+          await page.waitForTimeout(100);
           const [top, height] = await card.evaluate((el) => [el.getBoundingClientRect().top, window.innerHeight]);
           assert.ok(top >= 0 && top < height - 100, `card in view (${top} of ${height})`);
+          assert.equal(await card.locator(".addon-row").count(), 3, "the two with data and one leftover folder");
+          assert.equal(await card.locator(".addon-split").count(), 0);
+          await card.locator("button.linklike", { hasText: lang === "de" ? "Alle Apps (3)" : "All apps (3)" }).click();
+          assert.equal(await card.locator(".addon-row").count(), 4, "three add-ons and one leftover folder");
+          assert.equal(await card.locator(".addon-split").count(), 4, "data and configuration of each");
+          assert.ok(await card.locator(".tag", { hasText: lang === "de" ? "gestoppt" : "stopped" }).count(), "stopped add-on tagged");
+          assert.ok(await card.locator("code", { hasText: "old_addon_example" }).count(), "leftover folder named");
           await noOverflow(page, "add-ons");
           assert.deepEqual(errors, []);
         } finally {
@@ -1486,8 +1491,9 @@ for (const lang of ["en", "de"]) {
       test("numbers lead to their list", async () => {
         const { page, panel, errors, close } = await open(lang, viewport);
         try {
-          // overview: the orphans recommendation opens the list of orphans
-          const list = panel.locator(".rec .act button.btn", { hasText: lang === "de" ? "Liste" : "List" });
+          // Cleanup: the step with deleted entities opens their list
+          await tab(page, panel, "cleanup");
+          const list = panel.locator(".cl-group.back .rec .act button.btn", { hasText: lang === "de" ? "Liste" : "List" });
           assert.ok(await list.count(), "a recommendation offers its list");
           await list.first().click();
           await panel.locator("#sec-entities table").waitFor();
@@ -1802,9 +1808,10 @@ describe("statistics lead to actions (1.9)", () => {
     try {
       const card = panel.locator(".card.latest");
       const txt = await card.textContent();
-      assert.match(txt, /Lean copy set up: /);
-      assert.match(txt, /Lean copy removed: /);
-      assert.match(txt, /Rules follow the rename: sensor\.washer_power → sensor\.washing_machine_power/);
+      const lines = await card.locator(".ov-row .txt").allTextContents();
+      assert.match(lines[0], /^Lean copy removed\s+Weather Forecast Blob · /, "what happened, then to what");
+      assert.match(lines[1], /^Lean copy set up\s+Weather Forecast Blob · /);
+      assert.match(lines[2], /^Rules follow the rename\s+sensor\.washer_power → sensor\.washing_machine_power · /);
       assert.doesNotMatch(txt, /\b0 B\b/);
       assert.deepEqual(errors, []);
     } finally {
@@ -1812,15 +1819,16 @@ describe("statistics lead to actions (1.9)", () => {
     }
   });
 
-  test("little space, nothing right away: the banner does not promise 0 B", async () => {
+  test("little space, nothing right away: nothing promises space on the disk", async () => {
     const { panel, errors, close } = await open("en", "desktop", "&lowspace=1");
     try {
-      const banner = await panel.locator(".banner").first().textContent();
-      assert.match(banner, /none of it right away/);
-      assert.doesNotMatch(banner, /\b0 B\b/);
-      const band = await panel.locator(".card.action").textContent();
-      assert.match(band, /About 120 MB can be freed/);
-      assert.doesNotMatch(band, /\b0 B\b/, "the band's split either");
+      const card = panel.locator("#reclaim");
+      const txt = await card.textContent();
+      assert.match(txt, /The disk is getting full/);
+      assert.match(txt, /You can free 120 MB/);
+      assert.doesNotMatch(txt, /Free at once/);
+      assert.match(txt, /The disk gains it only when the database file is made smaller/);
+      assert.doesNotMatch(txt, /\b0 B\b/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -1902,7 +1910,7 @@ describe("statistics lead to actions (1.9)", () => {
       await panel.locator(".card.disk ul.disk-legend button.linklike", { hasText: "Home Assistant" }).click();
       assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Database");
       await tab(page, panel, "overview");
-      await panel.locator(".card.disk button.btn", { hasText: /all apps/i }).click();
+      await panel.locator(".card.disk ul.disk-legend button.linklike", { hasText: "App data" }).click();
       await panel.locator("#addons").waitFor();
       await panel.locator("#addons button.linklike", { hasText: "MariaDB" }).click();
       assert.match(page.url(), /\/config\/app\/core_mariadb\/info$/);
@@ -2119,20 +2127,20 @@ describe("2.0: five areas, the status line and the activity", () => {
     });
   }
 
-  test("the overview shows three next steps and three latest actions; the rest is one click away", async () => {
+  test("the overview says once what can go and shows three latest actions; the rest is one click away", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
-      const reclaim = panel.locator("#reclaim");
-      assert.ok((await reclaim.locator(".rec").count()) <= 3, "three next steps at most");
-      const more = reclaim.locator("button.linklike", { hasText: "in Cleanup" });
-      if (await more.count()) {
-        await more.click();
-        assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
-        assert.ok((await panel.locator(".rec").count()) > 3, "Cleanup lists every step");
-        await tab(page, panel, "overview");
-      }
+      const free = panel.locator("#reclaim");
+      assert.equal(await panel.locator(".rec").count(), 0, "the steps are in Cleanup only");
+      await free.locator("button.linklike", { hasText: "More suggestions in Cleanup" }).click();
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
+      assert.ok((await panel.locator(".rec").count()) > 3, "Cleanup lists every step");
+      await tab(page, panel, "overview");
+      await panel.locator("#reclaim .free-parts button", { hasText: "Rules" }).click();
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Rules");
+      await tab(page, panel, "overview");
       const latest = panel.locator(".card.latest");
-      assert.ok((await latest.locator(".list-row").count()) <= 3, "three latest actions");
+      assert.ok((await latest.locator(".ov-row").count()) === 3, "three latest actions");
       await latest.locator("button.linklike", { hasText: "All activity" }).click();
       assert.match(await panel.locator("h1.page-title").textContent(), /Activity/);
       assert.deepEqual(errors, []);
@@ -2269,9 +2277,9 @@ describe("2.0: the overview", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       const card = panel.locator(".card.forecast");
-      assert.match(await card.locator(".fc-legend").textContent(), /As today: full between .+ and .+\./);
+      assert.match(await card.locator(".fc-legend").textContent(), /As today: full \d{4} to \d{4}/);
       assert.equal(await card.locator("svg.fc-chart polygon.band").count(), 1, "the range is a band");
-      assert.match(await card.locator("svg.fc-chart").getAttribute("aria-label"), /As today: full between/);
+      assert.match(await card.locator("svg.fc-chart").getAttribute("aria-label"), /As today: full \d{4} to/);
       assert.match(await card.textContent(), /from 7 days of samples/);
       // a gain under one percent of the free space draws no second line
       assert.equal(await card.locator("svg.fc-chart line.after").count(), 0);
@@ -2282,7 +2290,7 @@ describe("2.0: the overview", () => {
         host._overview = { ...o, data: { ...o.data, reclaimable: { ...o.data.reclaimable, files: 8 * 1024 ** 3, total: 8 * 1024 ** 3 + o.data.reclaimable.orphans } } };
       });
       assert.equal(await card.locator("svg.fc-chart line.after").count(), 1);
-      assert.match(await card.locator(".fc-legend").textContent(), /After the cleanup \(.+\): full between/);
+      assert.match(await card.locator(".fc-legend").textContent(), /After the cleanup: full \d{4} to/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2301,16 +2309,53 @@ describe("2.0: the overview", () => {
     }
   });
 
-  test("what can be freed is split into for good and from the database, and leads to Cleanup", async () => {
+  test("what can be freed is split by whether it comes back, and leads to Cleanup", async () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&lowspace=1");
     try {
-      const band = panel.locator(".card.action");
-      assert.match(await band.locator("h2").textContent(), /About 120 MB can be freed/);
-      // the repack frees space in the database file, nothing is deleted from the disk
-      assert.match(await band.textContent(), /120 MB in the database: deleted history can be brought back/);
-      assert.doesNotMatch(await band.textContent(), /files and backups/);
-      await band.locator("button.primary").click();
+      const card = panel.locator("#reclaim");
+      const parts = card.locator(".free-parts li");
+      assert.match(await parts.nth(0).textContent(), /Can be brought back for 14 days\s*40 MB/);
+      // the repack frees space in the database file, nothing is deleted
+      assert.match(await parts.nth(1).textContent(), /Nothing is lost\s*80 MB\s*Empty space in the database file/);
+      // without the targeted backup, deleted history does not come back
+      const set = (patch) => page.evaluate((x) => {
+        const host = document.querySelector("storage-manager-panel");
+        const o = host._overview;
+        host._overview = { ...o, recommendations: x.recommendations || o.recommendations, options: { ...o.options, ...x.options }, data: { ...o.data, ...x.data } };
+      }, patch);
+      await set({ options: { targeted_backup: false } });
+      assert.match(await parts.nth(0).textContent(), /In the database, for good/);
+      await card.locator("button.primary").click();
       assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
+      await tab(page, panel, "overview");
+      // little space and nothing to clean: the way leads to the rules
+      const none = { files: 0, backups: 0, orphans: 0, repack: 0, unused_attributes: 0, total: 0, unknown: [] };
+      await set({ data: { reclaimable: none, retention_potential: null }, recommendations: [] });
+      assert.match(await card.textContent(), /Nothing to free right now.*Rules show where shorter retention pays off/s);
+      await card.locator("button.primary", { hasText: "See the rules" }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("all good is said only when nothing needs a look", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const card = panel.locator("#reclaim");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const o = host._overview;
+        const none = { files: 0, backups: 0, orphans: 0, repack: 0, unused_attributes: 0, total: 0, unknown: [] };
+        host._overview = { ...o, recommendations: [], data: { ...o.data, disk: { ...o.data.disk, percent_used: 40 }, reclaimable: none, retention_potential: null } };
+        host._health = { backups: { status: "warning", checks: [] }, database: { status: "ok", checks: [] } };
+      });
+      assert.match(await card.textContent(), /Nothing to free right now/);
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        host._health = { ...host._health, backups: { status: "ok", checks: [] } };
+      });
+      assert.match(await card.textContent(), /All good, nothing to do right now/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2321,8 +2366,8 @@ describe("2.0: the overview", () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&checks=1");
     try {
       const card = panel.locator(".card.dbcard");
-      await card.locator("button", { hasText: "Biggest consumer" }).waitFor();
-      assert.match(await card.textContent(), /Biggest consumer: Template/);
+      await card.locator("button", { hasText: "biggest consumer" }).waitFor();
+      assert.match(await card.textContent(), /Template\s+biggest consumer/);
       await card.locator("button.warn").click();
       assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Database");
       assert.deepEqual(errors, []);
@@ -2391,8 +2436,8 @@ describe("2.0: Cleanup", () => {
         const reclaimable = { ...o.data.reclaimable, orphans: 0, repack: 0, unused_attributes: 1006 * 1024 ** 2 };
         host._overview = { ...o, data: { ...o.data, reclaimable } };
       });
-      const band = await panel.locator(".card.action").textContent();
-      assert.match(band, /1,006 MB in the database/);
+      const band = await panel.locator("#reclaim").textContent();
+      assert.match(band, /Nothing is lost\s*1,006 MB\s*Leftover attributes/);
       assert.doesNotMatch(band, /brought back/);
       await tab(page, panel, "cleanup");
       const group = panel.locator(".cl-group.left");
@@ -2458,7 +2503,7 @@ describe("2.0: Cleanup", () => {
         const o = host._overview;
         host._overview = { ...o, options: { ...o.options, targeted_backup: false } };
       });
-      assert.doesNotMatch(await panel.locator(".card.action").textContent(), /brought back/);
+      assert.doesNotMatch(await panel.locator("#reclaim").textContent(), /brought back/);
       await tab(page, panel, "cleanup");
       assert.equal((await panel.locator(".cl-group.back h2").textContent()).trim(), "From the database");
       assert.match(await panel.locator(".cl-safety").textContent(), /full backup/);
@@ -5834,7 +5879,7 @@ describe("the panel review before 2.1.0b2", () => {
     try {
       await damage(page);
       assert.match(await panel.locator(".banner.error").textContent(), /The database has errors/);
-      assert.doesNotMatch(await panel.locator("#reclaim").textContent(), /Well kept/);
+      assert.doesNotMatch(await panel.locator("#reclaim").textContent(), /All good|brought back/);
       await panel.locator(".banner.error .btn").click();
       const first = panel.locator("#sec-health .check.error, #sec-health .check.ok").first();
       await first.waitFor();
