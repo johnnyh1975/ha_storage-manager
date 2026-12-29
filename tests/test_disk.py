@@ -9,6 +9,9 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.storage_manager import disk
 
+# the real one: every test gets a roomy disk instead (conftest.py)
+READ_DISK = disk.local_disk_usage
+
 
 def _usage(node_id, used, children=None, total=None, label=None):
     return SimpleNamespace(
@@ -129,3 +132,12 @@ def test_forecast_range_open_ended() -> None:
     assert fc["growth_low"] < 1024 * 1024
     assert fc["days_full_max"] is None
     assert fc["days_full_min"] is not None
+
+
+def test_reserved_space_counts_as_used(tmp_path) -> None:
+    """Blocks only root may use are not free for Home Assistant, so they count as used."""
+    # as from a file system with 5 of 100 reserved: used and free do not add up to the total
+    reserved = SimpleNamespace(total=100, used=60, free=35)
+    with patch.object(disk.shutil, "disk_usage", return_value=reserved):
+        found = READ_DISK(str(tmp_path))
+    assert found == {"total": 100, "used": 65, "free": 35}
