@@ -133,7 +133,7 @@ These runs start by the clock (`__init__.py`). Each deletes only what a person s
 | 04:37 | Nightly: statistics by age | waits | yes |
 | 04:37 | Nightly: events by type | waits | yes |
 | 04:37 | Nightly: local backups | keeps all | yes |
-| 05:07 | Values in InfluxDB | goes on, it is another database | yes |
+| 05:07 | Values in InfluxDB | waits, they may be the only good copy | yes |
 
 ## What is stored where
 

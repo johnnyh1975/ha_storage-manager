@@ -21,7 +21,7 @@ their type: without it InfluxQL takes the field, and one type only.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 import gzip
 import json
@@ -60,6 +60,7 @@ _NO_POLICY = "retention policy not supported"
 FIELDS = 40
 # Home Assistant writes one of the two with every value
 _VALUE, _STATE = '"value"::float', '"state"::string'
+_TEXT = f"({_STATE} = '' OR {_STATE} != '')"
 _HELD = f"({_VALUE} >= 0 OR {_VALUE} < 0 OR {_STATE} = '' OR {_STATE} != '')"
 
 
@@ -104,6 +105,8 @@ class Places:
     kinds: dict[str, dict[str, set[str]]] = field(default_factory=dict)
     # with its tags, but not named or marked as it does: they stay
     foreign: list[str] = field(default_factory=list)
+    # "measurement: entity" that stays, because something else is among its points
+    mixed: set[str] = field(default_factory=set)
 
     @property
     def domains(self) -> list[str]:
@@ -197,17 +200,16 @@ async def async_places(
                 name = str(series["name"])
                 found.marks[name] = tuple(sorted(more))
                 foreign.add(f"{name} ({', '.join(sorted(more))})")
-        for series in await client.async_query(f"SHOW FIELD KEYS FROM {every}"):
+        # of all: naming many takes InfluxDB minutes
+        meant = set(tables)
+        for series in await client.async_query("SHOW FIELD KEYS"):
+            if series["name"] not in meant:
+                continue
             kinds = found.kinds.setdefault(str(series["name"]), {})
             for key, kind in series["values"]:
                 kinds.setdefault(str(key), set()).add(str(kind))
     found.foreign = sorted(foreign)
     return found
-
-
-def _most(row: list[Any]) -> int:
-    # a value is a number, a text or both; the time comes first
-    return max((int(n) for n in row[1:] if n), default=0)
 
 
 def _other_fields(kinds: Mapping[str, set[str]]) -> list[str]:
@@ -242,21 +244,31 @@ async def _async_strays(client: InfluxClient, name: str, fields: list[str], wher
 
 
 async def async_count(
-    client: InfluxClient, places: Places, spans: list[Span], own: Mapping[str, str]
+    client: InfluxClient,
+    places: Places,
+    spans: list[Span],
+    own: Mapping[str, str],
+    apart: Collection[str] = (),
 ) -> list[Series]:
-    """What the spans hold, series by series."""
+    """What the spans hold, series by series.
+
+    ``apart``: see ``Places.mixed``, from when it was confirmed. A night looks at
+    a few days only, and would not find the other points again.
+    """
     found: list[Series] = []
-    mixed = set()
     for span in spans:
         for marks, names in places.tables(span.domain):
             where = condition(span, own, marks)
             here: dict[str, list[Series]] = {}
-            for series in await client.async_query(
+            counted = await client.async_query(
                 f"SELECT count({_VALUE}), count({_STATE}) FROM {', '.join(map(quoted, names))} "
                 f"WHERE {where} GROUP BY *"
-            ):
+            )
+            both = await _async_both(client, counted, where)
+            for series in counted:
                 tags = {k: str(v) for k, v in (series.get("tags") or {}).items() if v}
-                points = sum(_most(row) for row in series["values"])
+                values, texts = _two(series)
+                points = values + texts - both.get(_key(series), 0)
                 entity = tags.get("entity_id", "")
                 if tags.get("domain") == span.domain and _PLAIN.fullmatch(entity) and points:
                     here.setdefault(str(series["name"]), []).append(
@@ -273,12 +285,43 @@ async def async_count(
                 if fields := _other_fields(places.kinds.get(name, {})):
                     strays = await _async_strays(client, name, fields, where)
                 for one in held:
-                    if one.entity_id.partition(".")[2] in strays:
-                        mixed.add(f"{name}: {one.entity_id}")
+                    said = f"{name}: {one.entity_id}"
+                    if said in apart or one.entity_id.partition(".")[2] in strays:
+                        places.mixed.add(said)
                     else:
                         found.append(one)
-    places.foreign = sorted({*places.foreign, *mixed})
+    places.foreign = sorted({*places.foreign, *places.mixed})
     return found
+
+
+def _two(series: Mapping[str, Any]) -> tuple[int, int]:
+    """How many numbers and how many texts; the time comes first."""
+    _at, values, texts = series["values"][0]
+    return int(values or 0), int(texts or 0)
+
+
+def _key(series: Mapping[str, Any]) -> tuple[str, frozenset[tuple[str, str]]]:
+    tags = series.get("tags") or {}
+    return str(series["name"]), frozenset((k, str(v)) for k, v in tags.items() if v)
+
+
+async def _async_both(
+    client: InfluxClient, counted: list[dict[str, Any]], where: str
+) -> dict[tuple[str, frozenset[tuple[str, str]]], int]:
+    """Series -> how many of its points have a number and a text.
+
+    Home Assistant sends both for "on", a number alone for 5.3, a text alone for "low".
+    """
+    names = sorted({str(series["name"]) for series in counted if all(_two(series))})
+    if not names:
+        return {}
+    return {
+        _key(series): int(series["values"][0][1] or 0)
+        for series in await client.async_query(
+            f"SELECT count({_VALUE}) FROM {', '.join(map(quoted, names))} "
+            f"WHERE {where} AND {_TEXT} GROUP BY *"
+        )
+    }
 
 
 async def async_oldest(
@@ -302,7 +345,8 @@ async def async_oldest(
 async def async_total(client: InfluxClient) -> int:
     """How many values the whole database holds, the copied statistics too."""
     return sum(
-        _most(row)
+        # a value is a number, a text or both; the time comes first
+        max((int(n) for n in row[1:] if n), default=0)
         for series in await client.async_query(
             f"SELECT count({quoted('value')}), count({quoted('state')}), "
             f"count({quoted('mean')}) FROM /.*/"
@@ -311,15 +355,20 @@ async def async_total(client: InfluxClient) -> int:
     )
 
 
-def _tables(series: list[Series]) -> list[tuple[Span, str]]:
-    """What was counted: of each measurement only the entities that were there."""
-    found: dict[tuple[Span, str], set[str]] = {}
+def _tables(series: list[Series]) -> list[tuple[Span, str, int]]:
+    """What was counted: of each measurement only the entities that were there, and how much."""
+    found: dict[tuple[Span, str], list[Series]] = {}
     for one in series:
-        name = one.entity_id.partition(".")[2]
-        found.setdefault((one.span, one.measurement), set()).add(name)
+        found.setdefault((one.span, one.measurement), []).append(one)
     return [
-        (replace(span, names=tuple(sorted(names)), but=False), name)
-        for (span, name), names in found.items()
+        (
+            replace(
+                span, names=tuple(sorted({o.entity_id.partition(".")[2] for o in ones})), but=False
+            ),
+            name,
+            sum(o.points for o in ones),
+        )
+        for (span, name), ones in found.items()
     ]
 
 
@@ -345,7 +394,7 @@ async def async_whole(
     else:
         return False
     for policy in places.others:
-        for span, name in _tables(series):
+        for span, name, _points in _tables(series):
             where = condition(span, own, places.marks.get(name, ()))
             if await client.async_query(
                 f"SELECT * FROM {quoted(policy)}.{quoted(name)} WHERE {where} LIMIT 1"
@@ -360,15 +409,23 @@ async def async_delete(
     series: list[Series],
     own: Mapping[str, str],
     stopped: Callable[[], bool],
+    gone: Callable[[int], None] = lambda _points: None,
 ) -> None:
-    """Delete what was counted. ``stopped``: asked before each step."""
+    """Delete what was counted.
+
+    ``stopped``: asked before each step. ``gone``: told 0 before the first
+    deletion, and after each how many values it took.
+    """
     whole = await async_whole(client, places, series, own)
-    for span, name in _tables(series):
+    if series:
+        gone(0)
+    for span, name, points in _tables(series):
         if stopped():
             raise InfluxError("stopped")
         table = quoted(name) if whole else f"{quoted(places.policy)}.{quoted(name)}"
         where = condition(span, own, places.marks.get(name, ()))
         await client.async_delete(f"DELETE FROM {table} WHERE {where}")
+        gone(points)
 
 
 # ---- the Undo file -----------------------------------------------------

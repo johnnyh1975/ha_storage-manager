@@ -2280,4 +2280,6 @@ export const es = {
   err_influx_partial: "InfluxDB recortó una respuesta. No se borró nada, para no pasar nada por alto. Ponga max-row-limit en InfluxDB a 0.",
   err_influx_bucket: "No es seguro que InfluxDB lea con este nombre el mismo bucket en el que escribe Home Assistant (asignación DBRP). Por eso aquí no se borra nada.",
   err_influx_undo_full: "El espacio para Deshacer (1 GB) no bastó. No se borró nada. Mire de nuevo la vista previa.",
+  influx_keep_away_paused: "InfluxDB no responde en este momento. Podrá confirmar o cambiar los tiempos cuando InfluxDB vuelva a responder.",
+  influx_keep_nothing: "Hoy no se borra nada.",
 };

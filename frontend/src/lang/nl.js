@@ -2280,4 +2280,6 @@ export const nl = {
   err_influx_partial: "InfluxDB heeft een antwoord ingekort. Er is niets verwijderd, zodat niets over het hoofd wordt gezien. Zet max-row-limit in InfluxDB op 0.",
   err_influx_bucket: "Het is niet zeker dat InfluxDB onder deze naam dezelfde bucket leest als waarin Home Assistant schrijft (DBRP-koppeling). Daarom wordt hier niets verwijderd.",
   err_influx_undo_full: "De ruimte voor Ongedaan maken (1 GB) was niet genoeg. Er is niets verwijderd. Bekijk het voorbeeld opnieuw.",
+  influx_keep_away_paused: "InfluxDB antwoordt op dit moment niet. Je kunt de tijden bevestigen of wijzigen zodra InfluxDB weer bereikbaar is.",
+  influx_keep_nothing: "Vandaag wordt niets verwijderd.",
 };

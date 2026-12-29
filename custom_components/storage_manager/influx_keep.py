@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import database, influx_points, undo
+from . import database, influx_points, safety, undo
 from .const import CONF_TARGETED_BACKUP
 from .errors import raise_if_busy
 from .influx_client import Connection, InfluxClient, InfluxError
@@ -285,12 +285,15 @@ class InfluxKeep:
             return "off"
         if points > undo.MAX_ROWS:
             return "too_many"
-        if points >= ((self._data["keep_last"] or {}).get("too_large") or float("inf")):
-            return "full"  # tried: the file got larger than there is room for
         need = points * BYTES_PER_POINT
         if int(self._c.data["disk"]["free"]) < need + UNDO_SPACE_MARGIN:
             return "no_space"
-        return "full" if need > await self._async_room() else None
+        room = await self._async_room()
+        tried, then = (self._data["keep_last"] or {}).get("too_large") or (float("inf"), 0)
+        if need <= room and not (points >= tried and room <= then):
+            return None
+        # with all the room free it does not get better by waiting
+        return "full" if room < undo.MAX_TOTAL_BYTES else "too_many"
 
     async def _async_room(self) -> int:
         """Bytes for a new Undo file: an earlier change keeps its way back."""
@@ -399,6 +402,11 @@ class InfluxKeep:
 
     def _save(self, job: _Job) -> None:
         after = self._times.changed(job.change)
+        apart = {
+            said
+            for said in self._data["keep_apart"]
+            if job.only is not None and said.rpartition(": ")[2] not in job.only
+        }
         if job.only is None or not self.active:
             # what is older goes now: the nights begin here, whenever the last one was
             self._data["keep_at"] = None
@@ -408,6 +416,7 @@ class InfluxKeep:
             keep_own=after.own,
             keep_target=job.client.connection.target,
             keep_tags=job.own,
+            keep_apart=sorted(apart | job.places.mixed),
             keep_last=None,
         )
         self._c.renames.remember()
@@ -438,7 +447,13 @@ class InfluxKeep:
                     await influx_points.async_delete(
                         client, job.places, job.series, job.own, self._stopped
                     )
-                    left = await influx_points.async_count(client, job.places, job.spans, job.own)
+                    try:
+                        left = await influx_points.async_count(
+                            client, job.places, job.spans, job.own
+                        )
+                    except InfluxError as err:
+                        # deleted, but not looked at: the night does it again
+                        raise InfluxError("left", err.detail) from err
                 if left:
                     raise InfluxError("left", str(sum(s.points for s in left)))
                 data["keep_open"] = None
@@ -456,7 +471,8 @@ class InfluxKeep:
                     details["failed"] = key
                 data["keep_last"] = {"at": time.time(), "points": None, "error": key}
                 if isinstance(err, undo.UndoError) and err.reason == "too_large":
-                    data["keep_last"] |= {"error": "undo_full", "too_large": points}
+                    room = await self._async_room()
+                    data["keep_last"] |= {"error": "undo_full", "too_large": [points, room]}
             finally:
                 self._tell(None)
                 self._c.store.schedule_save()
@@ -496,6 +512,9 @@ class InfluxKeep:
             return
         if last is not None and hour != RUN_HOUR and now - last < RUN_MAX_AGE:
             return
+        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+            _LOGGER.warning("Old values stay in InfluxDB: the database failed its integrity check")
+            return  # what is there may be the only good copy
         if last is not None and now - last > LONG_AGO:
             # the clock is wrong, or much piled up: looked at once more first
             _LOGGER.warning("Old values stay in InfluxDB until the times are confirmed again")
@@ -503,6 +522,8 @@ class InfluxKeep:
             self._c.store.schedule_save()
             return
         begun = data["keep_open"]
+        gone: list[int] = []
+        failed: dict[str, Any] = {"failed": "stopped"}
         async with self._lock:
             try:
                 client, target = await self._async_client()
@@ -513,18 +534,26 @@ class InfluxKeep:
                     places = await influx_points.async_places(
                         client, target.named, (*own, *target.marks)
                     )
-                    wanted = spans(
-                        self._times, places.domains, now, since=last, floor=data["keep_floor"]
+                    apart, series = data["keep_apart"], []
+                    # confirmed, and cut short: all that is older, each value once
+                    rest = begun["only"] if begun else []
+                    if rest != []:
+                        wanted = spans(self._times, places.domains, now, only=rest)
+                        series += await influx_points.async_count(
+                            client, places, wanted, own, apart
+                        )
+                    if rest is not None:
+                        wanted = spans(
+                            self._times, places.domains, now, since=last, floor=data["keep_floor"]
+                        )
+                        found = await influx_points.async_count(client, places, wanted, own, apart)
+                        series += [s for s in found if s.entity_id not in rest]
+                    await influx_points.async_delete(
+                        client, places, series, own, self._stopped, gone.append
                     )
-                    if begun:
-                        # confirmed, and cut short: all that is older
-                        wanted += spans(self._times, places.domains, now, only=begun["only"])
-                    series = await influx_points.async_count(client, places, wanted, own)
-                    if series:
-                        await influx_points.async_delete(client, places, series, own, self._stopped)
-                        points = sum(s.points for s in series)
-                        self._c.store.log_daily("influx_keep_run", 0, points)
+                failed = {}
             except InfluxError as err:
+                failed = {"failed": err.key}
                 level = logging.DEBUG if (data["keep_last"] or {}).get("error") else logging.WARNING
                 _LOGGER.log(level, "Old values stay in InfluxDB: %s (%s)", err.key, err.detail)
                 data["keep_last"] = {"at": now, "points": None, "error": err.key}
@@ -532,6 +561,10 @@ class InfluxKeep:
                 data["keep_at"], data["keep_open"] = now, None
                 if (data["keep_last"] or {}).get("error"):
                     data["keep_last"] = None
+            finally:
+                if gone:
+                    # also when it broke off: what went until then is gone all the same
+                    self._c.store.log_daily("influx_keep_run", 0, sum(gone), last=failed)
             self._c.store.schedule_save()
 
     def follow_rename(self, old: str, new: str) -> bool:

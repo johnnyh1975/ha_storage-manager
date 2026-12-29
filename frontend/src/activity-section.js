@@ -205,6 +205,11 @@ export const ActivitySection = (Base) =>
         @click=${() => this._previewUndo(h.details.undo.id)}>${this.t(label)}</button>`;
     }
 
+    /** That a run did not get through, in words. */
+    _historyStopped({ details: d = {} }) {
+      return [d?.blocked && this.t("history_blocked"), d?.failed && this.t("history_failed")].filter(Boolean).join(" · ");
+    }
+
     _historyRow(h) {
       const t = this.t;
       const d = h.details || {};
@@ -226,8 +231,7 @@ export const ActivitySection = (Base) =>
         h.action === "cleanup" && stopped ? list(targets.map((x) => t(`target_${x}`)), this.lang) : "",
         !stopped && done.length > 1 && done.includes("repack") ? t("done_repack") : "",
         this._goneNote(h, done),
-        d.blocked ? t("history_blocked") : "",
-        d.failed ? t("history_failed") : "",
+        this._historyStopped(h),
         d.undo && !undone && !available ? t("undo_expired") : "",
       ].filter(Boolean);
       const names = d.deleted?.backups || [];

@@ -5890,6 +5890,10 @@ describe("2.1: full review", () => {
       assert.equal(await own.locator("select").inputValue(), "0");
 
       // nothing that old yet: the nights delete from now on, so it asks; cancelled, the old time shows
+      await page.evaluate(() => (window.__influxGoes = { points: 0, shorter: true, names: [], entities: 0, foreign: ["W (site)"] }));
+      await own.locator("select").selectOption("90");
+      await dialog.getByText("Nothing is deleted today.", { exact: true }).waitFor();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
       await page.evaluate(() => (window.__influxGoes = { points: 0, shorter: true, names: [], entities: 0 }));
       await own.locator("select").selectOption("90");
       await dialog.getByText("Nothing is deleted today: there are no values that old yet.").waitFor();
@@ -5934,11 +5938,29 @@ describe("2.1: full review", () => {
       assert.match(await panel.locator(".ladder").textContent(), /In InfluxDB\s*30 days, paused/);
 
       // away: the times are shown, nothing can be chosen
-      await show({ paused: false, away: true });
+      const fails = (error) => host("async (h, e) => { window.__influx.server.error = e; await h._loadInflux(); await h.updateComplete; }", error);
+      await show({ paused: true, away: true });
+      await fails("unreachable");
+      await section.getByText(/You can confirm or change the times once/).waitFor();
+      assert.doesNotMatch(await section.textContent(), /still apply/);
+      await fails("denied");
+      await section.getByText(/InfluxDB refuses/).waitFor();
+      await show({ paused: false });
+      await fails("unreachable");
       await section.getByText(/These times still apply/).waitFor();
       assert.equal(await section.locator("select, button.primary").count(), 0);
       await look("#sec-influx-keep", "while InfluxDB is away");
+      await fails(null);
       await show({ away: false });
+
+      // a longer time is saved at once: the keyboard stays in the section
+      await page.evaluate(() => (window.__influxGoes = { points: 0, shorter: false }));
+      await section.locator("select").selectOption("90");
+      await section.getByRole("button", { name: "Save" }).press("Enter");
+      await until(() => host("(h) => h.renderRoot.activeElement?.localName"), "select", "the focus after Save");
+      await section.locator("select").selectOption("30");
+      await section.getByRole("button", { name: "Preview" }).click();
+      await until(() => host("() => window.__influx.keep.default"), 30, "back to 30 days");
 
       // InfluxDB itself deletes earlier: that is what applies
       await host("async (h) => { window.__influx.server.keeps = 7 * 86400; window.__influx.keep.paused = false; await h._loadInflux(); }");
@@ -5951,6 +5973,7 @@ describe("2.1: full review", () => {
       assert.deepEqual(await said("influx_keep", { own: { "sensor.gone_long_ago": null }, points: 1, undo: { id: "x" } }), ["Retention in InfluxDB changed", "sensor.gone_long_ago: like the default · 1 value deleted", ""]);
       assert.deepEqual(await said("influx_keep", { days: 365, points: 5, failed: "left" }), ["Deleting in InfluxDB not completed", "1 year", ""]);
       assert.equal((await said("influx_keep_run", { count: 1234 }))[2], "for good");
+      assert.equal(await host(`(h) => h._historyStopped({ details: { failed: "x" } })`), "stopped by an error");
       assert.deepEqual((await said("influx_filled", { count: 1234 })).slice(0, 2), ["Missing values added to InfluxDB", "1,234"]);
       assert.equal((await said("rename_leftover", { to: "sensor.b", influx: 7 }))[1], "sensor.b keeps its values there");
 

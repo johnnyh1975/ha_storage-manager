@@ -1505,7 +1505,7 @@ class StorageManagerPanel extends InfluxKeep(InfluxSection(RescueSection(BackupP
       <span class="spacer"></span>
       <button class="status muted activity-link" aria-current=${this._tab === "activity" ? "page" : "false"}
         title=${t("activity_title")} @click=${() => this._setTab("activity")}><ha-icon icon="mdi:history"></ha-icon>${last
-        ? t("status_last", { what: this._historyLabel(last), when: relativeTime(Date.parse(last.time) / 1000, t, this.lang) })
+        ? t("status_last", { what: [this._historyLabel(last), this._historyStopped(last)].filter(Boolean).join(", "), when: relativeTime(Date.parse(last.time) / 1000, t, this.lang) })
         : t("status_last_none")} <span aria-hidden="true">›</span></button>
     </div>`;
   }

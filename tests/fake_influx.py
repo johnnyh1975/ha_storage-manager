@@ -16,7 +16,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from custom_components.storage_manager.influx_client import EXTRA, MEASUREMENT, VALUES
-from custom_components.storage_manager.influx_points import _HELD
+from custom_components.storage_manager.influx_points import _HELD, _TEXT
 
 VERSIONS = {1: "1.13.2", 2: "v2.10.3", 3: "3.12.4"}
 LINE = re.compile(rf"^{MEASUREMENT},statistic_id=(\S+) (.*) (\d+)$")
@@ -255,6 +255,10 @@ class FakeInflux:
             if "value" not in fields and not isinstance(fields.get("state"), str):
                 return False
             where = where.replace(f" AND {_HELD}", "")
+        if _TEXT in where:
+            if not isinstance((fields or {}).get("state"), str):
+                return False
+            where = where.replace(f" AND {_TEXT}", "")
         for part in where.split(" AND "):
             if at := re.fullmatch(r"time (>=|<|>) (-?\d+)(s?)", part):
                 limit = int(at[2]) * (10**9 if at[3] else 1)
@@ -304,9 +308,9 @@ class FakeInflux:
                 for n, ds in pairs.items()
                 if ds
             ]
-        if found := re.fullmatch(r"SHOW (FIELD|TAG) KEYS FROM (.*)", query):
+        if found := re.fullmatch(r"SHOW (FIELD|TAG) KEYS(?: FROM (.*))?", query):
             out = []
-            for name in re.findall(r'"([^"]+)"', found[2]):
+            for name in re.findall(r'"([^"]+)"', found[2] or "") or sorted({p[0] for p in points}):
                 here = [p for p in points if p[0] == name]
                 keys = (
                     {(k,) for p in here for k in p[1]}

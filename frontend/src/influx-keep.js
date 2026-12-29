@@ -53,6 +53,12 @@ export const InfluxKeep = (Base) =>
       return `${this._influxKept(k.default)}${k.paused ? `, ${this.t("influx_keep_waits")}` : ""}`;
     }
 
+    /** Why no time can be chosen now: InfluxDB is away, or it answers with an error. */
+    _influxAway(k) {
+      const { error } = this._influx.server;
+      return error === "unreachable" ? this.t(k.paused ? "influx_keep_away_paused" : "influx_keep_away") : this._influxError(error);
+    }
+
     _influxCountingLine() {
       return this._influxCounting ? html`<p class="small" role="status"><span class="spinner"></span> ${this.t("influx_keep_counting")}</p>` : nothing;
     }
@@ -75,7 +81,7 @@ export const InfluxKeep = (Base) =>
         sub: [this._influxKeptNow(), count].filter(Boolean).join(", "),
       }, () => html`
         ${k.away
-          ? note("mdi:lan-disconnect", t("influx_keep_away"), "warn-text")
+          ? note("mdi:lan-disconnect", this._influxAway(k), "warn-text")
           : html`<label class="field influx-keep-all"><span>${t("influx_keep_all")}</span>
           <select .value=${live(chosen ? String(chosen) : "")} ?disabled=${busy} @change=${(e) => { this._influxKeepDraft = e.target.value ? Number(e.target.value) : null; }}>
             <option value="" ?selected=${!chosen}>${this._influxTime(null)}</option>
@@ -127,7 +133,7 @@ export const InfluxKeep = (Base) =>
       const time = this._influxKept(differs ? own : k.default);
       return html`<details class="copy-more" id="detail-influx" tabindex="-1" ?open=${differs || k.paused}>
         <summary>${t(differs ? "influx_keep_differs" : "influx_keep_like", { time })}</summary>
-        ${k.away ? html`<p class="small">${t("influx_keep_away")}</p>` : html`<select aria-label=${t("influx_keep_title")} .value=${live(differs ? String(own) : "")}
+        ${k.away ? html`<p class="small">${this._influxAway(k)}</p>` : html`<select aria-label=${t("influx_keep_title")} .value=${live(differs ? String(own) : "")}
           ?disabled=${(!!this._working && !this._influxCounting) || !!k.running || k.paused}
           @change=${async (e) => {
             const { value } = e.target;
@@ -171,6 +177,9 @@ export const InfluxKeep = (Base) =>
       const { running, last } = this._influx.keep;
       if (!running) this._showToast(last?.error ? this._influxError(last.error) : this.t("influx_keep_saved"));
       this._loadOverview();
+      // the button is gone with the choice
+      await this.updateComplete;
+      if (!this.renderRoot.activeElement) this.renderRoot.querySelector("#sec-influx-keep select")?.focus();
     }
 
     _influxKeepAsk(change, days, p) {
@@ -203,7 +212,7 @@ export const InfluxKeep = (Base) =>
         confirm: t("influx_keep_do"),
         action: () => this._influxKeepSet(change, final),
         body: () => html`${name ? html`<p><b>${named(name)}</b></p>` : nothing}${times}
-          ${!p.points ? html`<p>${t("influx_keep_nothing_yet")}</p>` : html`<div class="copy-tiles">
+          ${!p.points ? html`<p>${t(p.foreign?.length ? "influx_keep_nothing" : "influx_keep_nothing_yet")}</p>` : html`<div class="copy-tiles">
             ${known ? this._tile(kind, icon, size(p.bytes), goes) : this._tile(kind, icon, n(p.points), `${t("influx_keep_values")}, ${goes}`)}
             ${name ? nothing : this._tile("", "mdi:shape-outline", n(p.entities), t("influx_keep_affected"))}</div>`}
           ${final ? this._gonePart(t("influx_keep_final"), [this._warnLine(t(`influx_keep_${p.no_undo}`))]) : nothing}

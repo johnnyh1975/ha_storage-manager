@@ -2279,6 +2279,8 @@ const de = {
   err_influx_partial: "InfluxDB hat eine Antwort gekürzt. Damit nichts übersehen wird, wurde nichts gelöscht. Setze max-row-limit in InfluxDB auf 0.",
   err_influx_bucket: "InfluxDB liest unter diesem Namen nicht sicher denselben Bucket, in den Home Assistant schreibt (DBRP-Zuordnung). Darum wird hier nichts gelöscht.",
   err_influx_undo_full: "Der Platz für Rückgängig (1 GB) reichte nicht. Es wurde nichts gelöscht. Sieh dir die Vorschau noch einmal an.",
+  influx_keep_away_paused: "InfluxDB antwortet gerade nicht. Bestätigen oder ändern kannst du die Zeiten, sobald InfluxDB wieder erreichbar ist.",
+  influx_keep_nothing: "Heute wird nichts gelöscht.",
 };
 
 const en = {
@@ -4560,6 +4562,8 @@ const en = {
   err_influx_partial: "InfluxDB cut an answer short. Nothing was deleted, so that nothing is overlooked. Set max-row-limit in InfluxDB to 0.",
   err_influx_bucket: "It is not certain that InfluxDB reads the same bucket under this name that Home Assistant writes to (DBRP mapping). So nothing is deleted here.",
   err_influx_undo_full: "The room for Undo (1 GB) was not enough. Nothing was deleted. Look at the preview again.",
+  influx_keep_away_paused: "InfluxDB does not answer at the moment. You can confirm or change the times once InfluxDB can be reached again.",
+  influx_keep_nothing: "Nothing is deleted today.",
 };
 
 // English and German are in the bundle. The other languages are chunks of

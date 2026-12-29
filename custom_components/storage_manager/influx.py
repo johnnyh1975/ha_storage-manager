@@ -455,7 +455,7 @@ class Influx:
                 connection,
                 server["version"],
                 None if _unreadable(about) else self._tags(),
-                away=server["error"] is not None,
+                away=server["error"] is not None,  # why: see server["error"]
             )
             if data["sizes"]:
                 at, size = data["sizes"][-1]

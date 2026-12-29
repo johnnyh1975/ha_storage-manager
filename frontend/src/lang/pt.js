@@ -2281,4 +2281,6 @@ export const pt = {
   err_influx_partial: "O InfluxDB cortou uma resposta. Nada foi eliminado, para que nada passe despercebido. Defina max-row-limit como 0 no InfluxDB.",
   err_influx_bucket: "Não é certo que o InfluxDB leia com este nome o mesmo bucket em que o Home Assistant escreve (mapeamento DBRP). Por isso nada é eliminado aqui.",
   err_influx_undo_full: "O espaço para Anular (1 GB) não chegou. Nada foi eliminado. Veja novamente a pré-visualização.",
+  influx_keep_away_paused: "O InfluxDB não responde neste momento. Pode confirmar ou alterar os tempos quando o InfluxDB voltar a responder.",
+  influx_keep_nothing: "Hoje nada é eliminado.",
 };

@@ -2282,4 +2282,6 @@ export const pl = {
   err_influx_partial: "InfluxDB skróciło odpowiedź. Nic nie usunięto, aby niczego nie przeoczyć. Ustaw max-row-limit w InfluxDB na 0.",
   err_influx_bucket: "Nie ma pewności, że InfluxDB czyta pod tą nazwą ten sam bucket, do którego zapisuje Home Assistant (mapowanie DBRP). Dlatego nic się tu nie usuwa.",
   err_influx_undo_full: "Miejsca na Cofnij (1 GB) nie wystarczyło. Nic nie usunięto. Spójrz ponownie na podgląd.",
+  influx_keep_away_paused: "InfluxDB teraz nie odpowiada. Możesz potwierdzić lub zmienić czasy, gdy InfluxDB znów będzie osiągalne.",
+  influx_keep_nothing: "Dziś nic nie zostanie usunięte.",
 };
