@@ -23,6 +23,7 @@
 
 ### Fixed
 - The question before a shorter global retention, or before switching the nightly cleanup on, said that the history goes in the next night. It goes in the first night after the restart that makes the setting count.
+- **The space a shorter retention frees is estimated from the whole history, not from the last 24 hours.** An entity that writes on some days only, such as a door contact, counted as freed completely when it had been quiet for a day; one with an unusually busy day counted too little. An entity that stopped writing long ago counts as freed completely, as it is. Corrected are the previews, the recommendations, the forecasts of rules and *freed* in the activity; the sum shown while you are still choosing in the entity list follows separately. What gets deleted was always right: that goes by the date of each row.
 
 ## 2.1.0 – 2026-12-28
 How long does your history stay, and how far back do your backups take you? Single entities can be kept longer than the rest, the Backups page has one plan with small backups in between, statistics come back from a damaged database, and programs outside Home Assistant count as use. Runs from Home Assistant 2025.12. Coming from 2.0, read [From 2.0 to 2.1](docs/upgrading.md#from-20-to-21) first.

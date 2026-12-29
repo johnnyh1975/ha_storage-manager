@@ -4,7 +4,7 @@
 [![Hassfest](https://github.com/johnnyh1975/ha_storage-manager/actions/workflows/hassfest.yml/badge.svg)](https://github.com/johnnyh1975/ha_storage-manager/actions/workflows/hassfest.yml)
 [![HACS validation](https://github.com/johnnyh1975/ha_storage-manager/actions/workflows/hacs.yml/badge.svg)](https://github.com/johnnyh1975/ha_storage-manager/actions/workflows/hacs.yml)
 
-Rules for contributions are in [AGENTS.md](AGENTS.md). Please report a vulnerability privately, see [SECURITY.md](SECURITY.md).
+The [standards](#standards) for architecture, code and tests, and the panel are below; the working rules are in [AGENTS.md](AGENTS.md). Please report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 ## Set up and test
 
@@ -21,9 +21,64 @@ python -m pytest tests -n auto --dburl="postgresql://user@localhost/sm_test" --d
 python -m pytest tests/load -s --load-rows=2000000
 ```
 
+## Standards
+
+Three standards of equal weight. Architecture rules 1 and 3 to 6 and rule 6 for code and tests hold for all code, without exception. The others hold for everything new; existing code follows step by step, when it is changed anyway. The working rules on top of them (private data, translations, workflows, supported versions) are in [AGENTS.md](AGENTS.md).
+
+### Architecture
+
+1. **Services stay services.** The coordinator gathers data and hands out work; everything else is a service module (`cleanup.py`, `undo_service.py`, `dead.py`, `statistics_age.py`, `recorder_settings.py`, `lean_templates.py`, `advice.py`, `unused_statistics.py`, `entity_list.py`, `safety_service.py`, `retention.py`, `emergency.py`, `folder_explorer.py`, `group_rules.py`, `event_retention.py`, `statistic_move.py`, `renames.py`, `thinning.py`, `small_backups.py`, `keep_longer.py`, `purge_watch.py`, `outlook.py`, `switched_off.py`, `watch.py`, `db_storage_import.py`, `rescue.py`, `settings_copy.py`, `influx.py`) that uses only the coordinator's public methods; `scripts/check_consistency.py` refuses `self._c._private`. New functions go into a module of their own, not into the coordinator. The coordinator keeps a thin method for every public service method, so the WebSocket commands, actions and other callers stay as they are; `tests/test_interface.py` checks the outside interface against `tests/interface.json`.
+2. **Figures live in the backend.** Every calculation is made there; the panel shows the result and does not repeat the formula. It may format, sort, and add up what is selected.
+3. **Preview first.** Every destructive action has a dry run (`async_preview` / `dry_run`) and a confirmation in the panel or repair flow. Backups: the only copy of a backup is never deleted while `require_offsite` is on; the small backups in between, switched on separately, keep a number of their own per location and go only after a new one is stored there complete. The action `create_backup` deletes only with `keep`, by the same rule, and only backups of its own `series`.
+4. **Only catalogued paths.** Files are deleted only through `files.HOG_DEFINITIONS`, inside the config directory, never through symlinks. New categories need a test that proves paths outside are untouched.
+5. **Every engine.** Own SQL must run on SQLite, MariaDB and PostgreSQL (CI runs the suite on all three; locally with `--dburl`). Behaviour that exists only on SQLite is tested with `@pytest.mark.sqlite_only`. A new table or column in own SQL goes into `database.SCHEMA_NEEDS`.
+6. **No private Home Assistant APIs without a fallback.** If an internal (e.g. `recorder.tasks.SynchronizeTask`) is unavoidable, guard the import and keep working without it.
+
+### Code and tests
+
+1. **One calculation, one place.** A figure is worked out by one function, and everything that needs it calls that function.
+2. **Zero, missing and unknown stay apart.** Unknown is `None`, and the panel and the sensors say so; it never turns into 0 on the way. Check every `x or 0` and `if value:` for this.
+3. **New data has a type.** What comes in from outside or passes between modules becomes a dataclass or `TypedDict` where it enters, not a `dict[str, Any]`: there `mypy` cannot find a misspelled key. Older dictionaries get their type when they are changed.
+4. **Tested to the end.** Every value people see has a test from its source to where it is shown: the state of the entity or the text in the panel. For the panel that is a chain of two: a backend test up to the WebSocket answer, and a panel test that starts from a recorded answer.
+5. **Real data, own expectations.** Test data is recorded from a real system and cleaned of anything private, or built after its documentation. The expected value comes from there or is worked out by hand, never copied from a run of the code. The exception is `tests/interface.json`: it lists names, not figures.
+6. **Every fix comes with a test that fails without it.** Run it once without the fix to see that. Tests live in the file of the module they test (`tests/test_<module>.py`); helpers several files use are in `tests/helpers.py`. Run `bash scripts/check_all.sh`; every module needs 95 % line coverage.
+7. **Keep fixes and refactoring separate.** A pull request either corrects behaviour or reorganises code. When a fix needs refactoring first, that is a pull request of its own. Adding types to the lines a fix changes, or replacing copies of a wrong formula with one function, is part of the fix.
+
+### Panel (UX)
+
+**Pages**
+
+1. **One main action per page**, at the top.
+2. **Every number leads somewhere**: selecting it opens what can be done about it. Each check has the action that fits it; a failed backup leads to its error, not to a general page.
+3. **Pictures before tables**: a bar for before and after, a timeline for points in time, large numbers for what matters most.
+4. **A device is a level of its own**, between the integration and its entities.
+5. **One name per thing**, the same on every page, in dialogs, repairs and the documentation.
+
+**Short and visual**
+
+6. **Say what it is for.** One short text at the top of an area says what it is for and what a click does, so that it needs no prior knowledge.
+7. **Then short lines** of icon, term and number. No long explanations.
+8. **Details are folded**, and open by themselves only when something is wrong.
+
+**Deleting**
+
+9. **One dialog for everything that deletes.** It says in large numbers at the top what goes *for good* and what can be *undone for 14 days*, the first in red, the second in blue. What goes for good stands first, needs a tick, and is visible on a phone without scrolling.
+10. **Safety is visible**: the preview, the state of the backups, and Undo. The message at the end leads to Undo in the activity. Automatic deletions appear in the activity too.
+11. **Locked means locked on every page.** A damaged database locks deleting from the database and deleting backups; the way to repair it is under *Database → Health*. In an emergency (the disk is nearly full) the database steps wait. Files and caches can go in both cases.
+12. **Nothing is preselected** while the state of the backups is yellow or red. No backup is called safe to delete without another copy that can be reached.
+13. **Long runs** say that the page can be left, and show their state again on return.
+14. **No list to choose from when there is only one choice.** The confirmation before deleting stays.
+
+**Look**
+
+15. **Home Assistant's style**, light and dark, from 390 to 1440 px wide. Buttons and borders have colours of their own, checked for contrast in both themes.
+16. **Easy to hit on a phone**: targets of 44 px, checkboxes and radio buttons of 24 px.
+17. **Colour never alone**: always with an icon and a word. axe checks every page in both themes in CI, but it cannot see this: check it yourself.
+18. **Show it before it is merged.** A pull request with a new area has pictures of it on a phone, in light and dark, with example data only.
+
 ## Where things are
 
-The coordinator (`coordinator.py`) gathers data and hands out work; each function is a service module of its own that uses only the coordinator's public methods (the list is in AGENTS.md). Tests live in the file of the module they test, `tests/test_<module>.py`, with shared helpers in `tests/helpers.py`; `tests/test_interface.py` pins the WebSocket commands, actions and overview keys (after a deliberate change: `UPDATE_INTERFACE=1 pytest tests/test_interface.py`).
+The backend is described under [Architecture](#architecture), the place of a test under [Code and tests](#code-and-tests). `tests/test_interface.py` pins the WebSocket commands, actions and overview keys (after a deliberate change: `UPDATE_INTERFACE=1 pytest tests/test_interface.py`).
 
 The panel lives in `frontend/src` (Lit, bundled with esbuild): `storage-manager-panel.js` holds the frame, the status line and the activity; each page is a section of its own (`overview-section.js`, `cleanup-section.js`, `database-section.js`, `rules-section.js`, `backups-section.js`, with the health checks in `health-section.js`); the dialog, detail sheet, filters, folder explorer and time window are in `components/`. The browser tests run the panel against recorded answers (`frontend/test/harness.mjs`), with axe on every page in the light and dark theme. The built file is committed so installs need no build step.
 
