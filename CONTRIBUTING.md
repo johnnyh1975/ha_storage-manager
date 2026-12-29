@@ -23,12 +23,12 @@ python -m pytest tests/load -s --load-rows=2000000
 
 ## Standards
 
-Three standards of equal weight. They hold for everything new; existing code follows step by step, when it is changed anyway. The working rules on top of them (private data, translations, workflows, supported versions) are in [AGENTS.md](AGENTS.md).
+Three standards of equal weight. Architecture rules 1 and 3 to 6 and rule 6 for code and tests hold for all code, without exception. The others hold for everything new; existing code follows step by step, when it is changed anyway. The working rules on top of them (private data, translations, workflows, supported versions) are in [AGENTS.md](AGENTS.md).
 
 ### Architecture
 
 1. **Services stay services.** The coordinator gathers data and hands out work; everything else is a service module (`cleanup.py`, `undo_service.py`, `dead.py`, `statistics_age.py`, `recorder_settings.py`, `lean_templates.py`, `advice.py`, `unused_statistics.py`, `entity_list.py`, `safety_service.py`, `retention.py`, `emergency.py`, `folder_explorer.py`, `group_rules.py`, `event_retention.py`, `statistic_move.py`, `renames.py`, `thinning.py`, `small_backups.py`, `keep_longer.py`, `purge_watch.py`, `outlook.py`, `switched_off.py`, `watch.py`, `db_storage_import.py`, `rescue.py`, `settings_copy.py`, `influx.py`) that uses only the coordinator's public methods; `scripts/check_consistency.py` refuses `self._c._private`. New functions go into a module of their own, not into the coordinator. The coordinator keeps a thin method for every public service method, so the WebSocket commands, actions and other callers stay as they are; `tests/test_interface.py` checks the outside interface against `tests/interface.json`.
-2. **Figures live in the backend.** Every calculation is made there; the panel shows the result and does not repeat the formula.
+2. **Figures live in the backend.** Every calculation is made there; the panel shows the result and does not repeat the formula. It may format, sort, and add up what is selected.
 3. **Preview first.** Every destructive action has a dry run (`async_preview` / `dry_run`) and a confirmation in the panel or repair flow. Backups: the only copy of a backup is never deleted while `require_offsite` is on; the small backups in between, switched on separately, keep a number of their own per location and go only after a new one is stored there complete. The action `create_backup` deletes only with `keep`, by the same rule, and only backups of its own `series`.
 4. **Only catalogued paths.** Files are deleted only through `files.HOG_DEFINITIONS`, inside the config directory, never through symlinks. New categories need a test that proves paths outside are untouched.
 5. **Every engine.** Own SQL must run on SQLite, MariaDB and PostgreSQL (CI runs the suite on all three; locally with `--dburl`). Behaviour that exists only on SQLite is tested with `@pytest.mark.sqlite_only`. A new table or column in own SQL goes into `database.SCHEMA_NEEDS`.
@@ -37,12 +37,12 @@ Three standards of equal weight. They hold for everything new; existing code fol
 ### Code and tests
 
 1. **One calculation, one place.** A figure is worked out by one function, and everything that needs it calls that function.
-2. **Zero, missing and unknown stay apart.** Unknown is `None`, and the panel and the sensors say so; it never turns into 0 on the way. Look twice at `x or 0` and `if value:`.
+2. **Zero, missing and unknown stay apart.** Unknown is `None`, and the panel and the sensors say so; it never turns into 0 on the way. Check every `x or 0` and `if value:` for this.
 3. **New data has a type.** What comes in from outside or passes between modules becomes a dataclass or `TypedDict` where it enters, not a `dict[str, Any]`: there `mypy` cannot find a misspelled key. Older dictionaries get their type when they are changed.
-4. **Tested to the end.** Every value people see has a test from its source to where it is shown: the state of the entity or the text in the panel.
-5. **Real data, own expectations.** Test data is recorded from a real system and cleaned of anything private, or built after its documentation. The expected value comes from there or is worked out by hand, never copied from a run of the code.
+4. **Tested to the end.** Every value people see has a test from its source to where it is shown: the state of the entity or the text in the panel. For the panel that is a chain of two: a backend test up to the WebSocket answer, and a panel test that starts from a recorded answer.
+5. **Real data, own expectations.** Test data is recorded from a real system and cleaned of anything private, or built after its documentation. The expected value comes from there or is worked out by hand, never copied from a run of the code. The exception is `tests/interface.json`: it lists names, not figures.
 6. **Every fix comes with a test that fails without it.** Run it once without the fix to see that. Tests live in the file of the module they test (`tests/test_<module>.py`); helpers several files use are in `tests/helpers.py`. Run `bash scripts/check_all.sh`; every module needs 95 % line coverage.
-7. **Fixes and rebuilding apart.** A pull request either corrects behaviour or reorganises code. When a fix needs a rebuild first, that is a pull request of its own.
+7. **Keep fixes and refactoring separate.** A pull request either corrects behaviour or reorganises code. When a fix needs refactoring first, that is a pull request of its own. Adding types to the lines a fix changes, or replacing copies of a wrong formula with one function, is part of the fix.
 
 ### Panel (UX)
 
@@ -62,18 +62,18 @@ Three standards of equal weight. They hold for everything new; existing code fol
 
 **Deleting**
 
-9. **One dialog for everything that deletes.** It says in large numbers at the top what goes *for good* and what can be *undone for 14 days*. What goes for good stands first, needs a tick, and is visible on a phone without scrolling.
+9. **One dialog for everything that deletes.** It says in large numbers at the top what goes *for good* and what can be *undone for 14 days*, the first in red, the second in blue. What goes for good stands first, needs a tick, and is visible on a phone without scrolling.
 10. **Safety is visible**: the preview, the state of the backups, and Undo. The message at the end leads to Undo in the activity. Automatic deletions appear in the activity too.
-11. **A damaged database locks deleting on every page**; the way to repair it is under *Database → Health*.
-12. **Nothing is preselected** when no backup can be reached, and nothing is called safe to delete without another copy.
+11. **Locked means locked on every page.** A damaged database locks deleting from the database and deleting backups; the way to repair it is under *Database → Health*. In an emergency (the disk is nearly full) the database steps wait. Files and caches can go in both cases.
+12. **Nothing is preselected** while the state of the backups is yellow or red. No backup is called safe to delete without another copy that can be reached.
 13. **Long runs** say that the page can be left, and show their state again on return.
 14. **No list to choose from when there is only one choice.** The confirmation before deleting stays.
 
 **Look**
 
-15. **Home Assistant's style**, light and dark, from 390 to 1440 px wide.
+15. **Home Assistant's style**, light and dark, from 390 to 1440 px wide. Buttons and borders have colours of their own, checked for contrast in both themes.
 16. **Easy to hit on a phone**: targets of 44 px, checkboxes and radio buttons of 24 px.
-17. **Colour never alone**: always with an icon and a word. axe checks every page in both themes in CI.
+17. **Colour never alone**: always with an icon and a word. axe checks every page in both themes in CI, but it cannot see this: check it yourself.
 18. **Show it before it is merged.** A pull request with a new area has pictures of it on a phone, in light and dark, with example data only.
 
 ## Where things are

@@ -17,6 +17,6 @@ Coding assistant used (fine either way): yes / no
 - [ ] The new test fails without the change (`CONTRIBUTING.md`, code and tests, rule 6)
 - [ ] Nothing is deleted without a preview and a confirmation (`CONTRIBUTING.md`, architecture, rule 3)
 - [ ] No private data (`AGENTS.md`, rule 5)
-- [ ] If texts changed: in `strings.json`, all translations and both panel dictionaries (rule 6)
+- [ ] If texts changed: in `strings.json`, all translations and both panel dictionaries (`AGENTS.md`, rule 6)
 - [ ] If the panel changed: it follows the panel standard in `CONTRIBUTING.md`, with pictures of new areas
-- [ ] No version bump and no new file in `release-notes/` (rule 8)
+- [ ] No version bump and no new file in `release-notes/` (`AGENTS.md`, rule 8)

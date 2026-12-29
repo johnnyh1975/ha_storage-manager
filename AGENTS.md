@@ -2,11 +2,11 @@
 
 Storage Manager deletes data. These rules exist so that it never deletes the wrong thing.
 
-**Read the [standards in CONTRIBUTING.md](CONTRIBUTING.md#standards) before you change anything: architecture, code and tests, and the panel (UX).** They are as binding as the rules here. Each rule is written down in one place only; where a rule below just links, the text is there.
+**Read the [standards in CONTRIBUTING.md](CONTRIBUTING.md#standards) before you change anything: architecture, code and tests, and the panel (UX).** They are as binding as the rules here. Where a rule below links there, the full text is there; change it only there.
 
 1. **Every fix comes with a test that fails without it.** [Code and tests, rule 6](CONTRIBUTING.md#code-and-tests).
-2. **Only catalogued paths.** [Architecture, rule 4](CONTRIBUTING.md#architecture).
-3. **Preview first.** [Architecture, rule 3](CONTRIBUTING.md#architecture).
+2. **Only catalogued paths.** Files go only through `files.HOG_DEFINITIONS`. Details: [Architecture, rule 4](CONTRIBUTING.md#architecture).
+3. **Preview first.** Nothing is deleted without a preview and a confirmation, and never the only copy of a backup while `require_offsite` is on. Details: [Architecture, rule 3](CONTRIBUTING.md#architecture).
 4. **No private Home Assistant APIs without a fallback.** [Architecture, rule 6](CONTRIBUTING.md#architecture).
 5. **No private data** in code, tests, docs or screenshots: no real e-mail addresses, IPs, tokens, home paths or entity names from a real home. `scripts/check_private_data.py` enforces the obvious cases.
 6. **Texts in all languages.** Change `strings.json`, every `translations/*.json`, both dictionaries in `frontend/src/i18n.js` and every file in `frontend/src/lang/` together. A new panel language is a file in `frontend/src/lang/` plus an entry in `LAZY` in `i18n.js`, and needs the same `translations/*.json`. `scripts/check_translations.py` checks keys, placeholders and that the panel and the integration know the same languages. Polish has more plural forms than the panel's `_one` variant: write counts so they read right for every number.
