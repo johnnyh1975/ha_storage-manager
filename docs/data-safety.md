@@ -110,8 +110,12 @@ There is no Undo for:
 - a statistic move cut short by a restart before it was written,
 - changing the global retention or switching the nightly cleanup on, also by loading settings: Home Assistant deletes that history itself (the panel asks first),
 - the nightly runs (retention, statistics limits and event retention after the first time, and old values in InfluxDB) and the hourly run for _last hour only_,
+- what a switched-off statistic compiled until the restart; it is cleared once after it,
+- the daily deletion by the standard while single entities are kept longer,
 - the emergency path,
 - deleted backups and files.
+
+Every run that deletes on its own is named in the activity; the hourly one once a day. A run that breaks off is named as failed: what it deleted until then is gone.
 
 ### How long restored rows stay
 

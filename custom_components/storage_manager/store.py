@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import time
@@ -737,6 +739,26 @@ class ManagerStore:
             self.data.running["request_id"] = request_id
         await self.async_save()
 
+    @asynccontextmanager
+    async def async_scheduled(
+        self, action: str, note: dict[str, Any], write: Callable[[dict[str, Any]], None]
+    ) -> AsyncIterator[None]:
+        """A run nobody watches: noted while it runs, and logged also when it breaks off.
+
+        ``write`` logs it. It gets ``{"failed": why}`` when the run broke off:
+        what went until then is gone all the same.
+        """
+        await self.async_mark_running(action, note)
+        failed: dict[str, Any] = {}
+        try:
+            yield
+        except BaseException as err:
+            failed = {"failed": str(err)[:200] or type(err).__name__}
+            raise
+        finally:
+            write(failed)
+            await self.async_clear_running()
+
     async def async_clear_running(self) -> None:
         """The change finished (or failed cleanly)."""
         self.data.running = None
@@ -816,11 +838,20 @@ class ManagerStore:
         out.sort(key=lambda e: str(e.get("time") or ""), reverse=True)
         return out
 
-    def log_daily(self, action: str, freed: int, count: int, **details: Any) -> None:
+    def log_daily(
+        self,
+        action: str,
+        freed: int,
+        count: int,
+        *,
+        last: dict[str, Any] | None = None,
+        **details: Any,
+    ) -> None:
         """Record something that repeats on its own: one entry a day, counted up.
 
         Otherwise a dozen small deletions a day would push everything else
-        out of the activity.
+        out of the activity. ``details`` tell entries apart (a series each);
+        ``last`` is what the latest time says, and replaces what stood there.
         """
         today = dt_util.now().date()
         for index in range(len(self.data.history) - 1, -1, -1):
@@ -835,7 +866,7 @@ class ManagerStore:
                 freed += int(entry.get("freed_bytes") or 0)
                 count += int(known.get("count") or 0)
                 break
-        self.log(action, freed, {"count": count, "automatic": True, **details})
+        self.log(action, freed, {"count": count, "automatic": True, **details, **(last or {})})
 
     def log(
         self,

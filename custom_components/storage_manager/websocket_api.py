@@ -215,7 +215,8 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
         "data": data,
         "cleaning": c.cleanup_running(),
         "recommendations": c.recommendations(),
-        "history": c.store.recent(20, undo_available),
+        # enough to reach past some nights of runs to what a person did
+        "history": c.store.recent(50, undo_available),
         "undo_available": undo_available,
         "options": c.options,
         "rescue": c.rescue_status(),

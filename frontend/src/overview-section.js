@@ -3,7 +3,7 @@
 import { html, svg, nothing } from "lit";
 import { bytes, percent } from "./format.js";
 import { UNDO_DAYS, before } from "./util.js";
-import { foldUndone } from "./activity-section.js";
+import { latest } from "./activity-section.js";
 
 const LATEST = 3; // the three latest actions; the rest is in the activity
 const APPS = 3; // the three biggest apps; the rest opens with a click
@@ -474,7 +474,7 @@ export const OverviewSection = (Base) =>
         <div class="row"><h2 id="ov-latest">${t("history_title")}</h2><span class="spacer"></span>
           ${history.length ? html`<button class="linklike small" @click=${open}>${t("activity_all")} <span aria-hidden="true">›</span></button>` : nothing}</div>
         ${history.length === 0 ? html`<p class="muted">${t("history_empty")}</p>` : nothing}
-        ${foldUndone(history).slice(0, LATEST).map((h) => {
+        ${latest(history).slice(0, LATEST).map((h) => {
           const { title, what, icon } = this._historyParts(h);
           return this._ovRow({
             icon,

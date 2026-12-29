@@ -3188,6 +3188,46 @@ describe("2.0: Backups", () => {
       const label = (entry) => page.evaluate((e) => document.querySelector("storage-manager-panel")._historyLabel(e), entry);
       assert.equal(await label({ action: "small_backups", details: { count: 3 } }), "Old small backups deleted: 3");
       assert.equal(await label({ action: "backup_series", details: { count: 1, series: "daily" } }), "Old backups of the series “daily” deleted: 1");
+      assert.equal(await label({ action: "retention_hourly", details: { count: 5, entities: 2 } }), "Hourly run: last hour only");
+      assert.equal(await label({ action: "standard_run", details: { entities: 40 } }), "Daily run: retention by the standard");
+      assert.equal(await label({ action: "statistics_age_run", details: { rows: 24 } }), "Nightly run: long-term statistics by age");
+      assert.equal(await label({ action: "statistics_off_run", details: { statistics: ["sensor.a"] } }), "Daily run: leftovers of switched-off statistics");
+      // the runs by the clock are in the activity, but not the latest: they would hide
+      // what a person did, the hourly one all day
+      await page.evaluate(() => {
+        const o = window.__fixtures.overview;
+        o.history = [
+          { time: new Date().toISOString(), action: "retention_hourly", freed_bytes: 0, details: { count: 5, entities: 2 } },
+          { time: new Date(Date.now() - 60000).toISOString(), action: "standard_run", freed_bytes: 0, details: { entities: 40 } },
+          { time: new Date(Date.now() - 120000).toISOString(), action: "statistics_on", freed_bytes: 0, details: { entities: 1 } },
+        ];
+        document.querySelector("storage-manager-panel")._overview = { ...o };
+      });
+      await panel.locator(".statusline .activity-link", { hasText: "Statistics" }).waitFor();
+      const latest = panel.locator(".card.latest");
+      const show = (history) => page.evaluate((h) => {
+        const p = document.querySelector("storage-manager-panel");
+        p._overview = { ...p._overview, history: h };
+        return p.updateComplete.then(() => p._overview.history);
+      }, history);
+      const all = await page.evaluate(() => window.__fixtures.overview.history);
+      assert.equal(await latest.locator(".ov-row").count(), 1);
+      assert.doesNotMatch(await latest.textContent(), /Hourly run|Daily run/);
+      // one that broke off is news
+      await show([all[0], { ...all[1], details: { entities: 40, failed: "disk full" } }, all[2]]);
+      assert.equal(await latest.locator(".ov-row").count(), 2);
+      assert.match(await latest.textContent(), /Daily run/);
+      // with nothing else they are shown: the card is never empty while something ran
+      await show([all[0]]);
+      assert.match(await latest.textContent(), /Hourly run/);
+      await panel.locator(".statusline .activity-link", { hasText: "Hourly run" }).waitFor();
+      await show(all);
+      await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        p._setTab("activity");
+        p._history = { history: p._overview.history, undo_available: [] };
+      });
+      await panel.locator(".history-row", { hasText: "Hourly run" }).waitFor();
       assert.ok(await panel.isVisible());
       assert.deepEqual(errors, []);
     } finally {
