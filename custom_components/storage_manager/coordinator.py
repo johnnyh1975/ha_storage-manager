@@ -72,6 +72,7 @@ from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
 from .folder_explorer import FolderExplorer
 from .group_rules import GroupRules
+from .influx import Influx
 from .keep_longer import KeepLonger
 from .lean_templates import LeanTemplates
 from .notifications import Notifier
@@ -124,6 +125,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.outlook = Outlook(self)
         self.statistic_move = StatisticMove(self)
         self.rescue = Rescue(self)
+        self.influx = Influx(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)
@@ -1409,6 +1411,40 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_rescue(self, scan_id: str) -> dict[str, Any]:
         """Bring back the hours a preview showed."""
         return await self.rescue.async_bring(scan_id)
+
+    # ---- InfluxDB (influx.py) ------------------------------------------
+
+    async def async_influx_status(self) -> dict[str, Any]:
+        """Connection, choice of entities and the copy of the statistics."""
+        return await self.influx.async_status()
+
+    async def async_influx_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
+        """Which InfluxDB answers at this address."""
+        return await self.influx.async_probe(url, verify_ssl)
+
+    async def async_influx_connect(self, *, copy: bool, **entered: Any) -> dict[str, Any]:
+        """Create database and access, and connect Home Assistant."""
+        return await self.influx.async_connect(copy=copy, **entered)
+
+    async def async_influx_choose(
+        self,
+        mode: str,
+        entities: list[str],
+        areas: list[str],
+        labels: list[str],
+        *,
+        dry_run: bool,
+    ) -> dict[str, Any]:
+        """Choose what goes to InfluxDB, or count what a choice means."""
+        return await self.influx.async_choose(mode, entities, areas, labels, dry_run=dry_run)
+
+    def set_influx_copy(self, on: bool) -> None:
+        """Switch the copy of the long-term statistics on or off."""
+        self.influx.set_copy(on)
+
+    async def async_influx_tick(self, now: datetime) -> None:
+        """The hourly run of the copy."""
+        await self.influx.async_tick(now)
 
     # ---- rules per device and integration (group_rules.py) -------------
 

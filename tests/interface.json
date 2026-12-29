@@ -212,6 +212,39 @@
       "keep_statistics": "optional",
       "request_id": "optional"
     },
+    "storage_manager/influx_check": {
+      "request_id": "optional"
+    },
+    "storage_manager/influx_choose": {
+      "areas": "optional",
+      "dry_run": "optional",
+      "entities": "optional",
+      "labels": "optional",
+      "mode": "required",
+      "request_id": "optional"
+    },
+    "storage_manager/influx_connect": {
+      "copy": "optional",
+      "database": "optional",
+      "password": "optional",
+      "request_id": "optional",
+      "token": "optional",
+      "url": "required",
+      "username": "optional",
+      "verify_ssl": "optional"
+    },
+    "storage_manager/influx_copy": {
+      "on": "required",
+      "request_id": "optional"
+    },
+    "storage_manager/influx_probe": {
+      "request_id": "optional",
+      "url": "required",
+      "verify_ssl": "optional"
+    },
+    "storage_manager/influx_status": {
+      "request_id": "optional"
+    },
     "storage_manager/keep_backup": {
       "backup_id": "required",
       "keep": "required",

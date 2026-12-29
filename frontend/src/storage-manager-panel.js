@@ -8,6 +8,7 @@ import { RulesSection } from "./rules-section.js";
 import { BackupsSection } from "./backups-section.js";
 import { BackupSetup } from "./backup-setup.js";
 import { BackupPlan } from "./backup-plan.js";
+import { InfluxSection } from "./influx-section.js";
 import { SettingsCopy } from "./settings-copy.js";
 import { RescueSection } from "./rescue-section.js";
 import { SmallBackups } from "./small-backups.js";
@@ -47,7 +48,7 @@ const READS = new Set([
   "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
   "switched_off", "undo_preview", "unused_statistics", "writers", "write_heatmap",
-  "statistic_successors", "rescue_copies", "rescue_preview", "history", "gui_recorder_preview", "db_storage_preview",
+  "influx_status", "influx_probe", "statistic_successors", "rescue_copies", "rescue_preview", "history", "gui_recorder_preview", "db_storage_preview",
   "settings_states", "settings_export", "settings_preview",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
@@ -102,7 +103,7 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement))))))))))) {
+class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement)))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -122,6 +123,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     _setupPick: { state: true },
     _setupDaily: { state: true },
     _small: { state: true },
+    _influx: { state: true },
     _retention: { state: true },
     _retentionPick: { state: true },
     _retentionList: { state: true },
@@ -509,6 +511,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     else this._emergency = undefined;
     // the activity page shows the whole history: it follows each change too
     if (this._tab === "activity") await this._loadHistory();
+    // how far the copy to InfluxDB is
+    if (this._tab === "database" && this._influx?.connected) this._loadInflux();
   }
 
   async _retryLoad() {
@@ -707,7 +711,10 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     if (tab === "backups") this._loadBackups();
     // the status line shows the backup protection on every page
     if (tab === "database" || tab === "backups" || !this._health) this._loadHealth();
-    if (tab === "database") this._loadHeat();
+    if (tab === "database") {
+      this._loadHeat();
+      this._loadInflux();
+    }
     if (tab === "cleanup") {
       this._loadUnused();
       this._loadDead();

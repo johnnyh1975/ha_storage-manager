@@ -159,6 +159,35 @@ def _small_backups(value: Any) -> dict[str, Any]:
     return kept
 
 
+def _influx(value: Any) -> dict[str, Any]:
+    """The copy to InfluxDB as stored; what has the wrong shape falls back to its default."""
+    stored = _mapping(value)
+    kept: dict[str, Any] = {
+        "mode": "chosen" if stored.get("mode") == "chosen" else "all",
+        "renamed": [
+            [str(pair[0]), str(pair[1])]
+            for pair in _sequence(stored.get("renamed"))
+            if isinstance(pair, list) and len(pair) == 2
+        ],
+    }
+    for key in ("copy", "by_hand"):
+        kept[key] = stored.get(key) is True
+    for key in ("entities", "areas", "labels"):
+        kept[key] = sorted({str(v) for v in _sequence(stored.get(key))})
+    for key in ("first", "since", "copied_to", "checked_at", "failed_since"):
+        number = stored.get(key)
+        kept[key] = (
+            float(number)
+            if isinstance(number, int | float) and not isinstance(number, bool)
+            else None
+        )
+    for key in ("hours", "statistics"):
+        kept[key] = _number(stored.get(key), int)
+    for key in ("target", "error"):
+        kept[key] = stored[key] if isinstance(stored.get(key), str) else None
+    return kept
+
+
 def _sequence(value: Any) -> list[Any]:
     """A stored list, or empty when the stored value is something else."""
     return value if isinstance(value, list) else []
@@ -208,6 +237,9 @@ class ManagerData:
     external_backups: dict[str, dict[str, Any]] = field(default_factory=dict)
     # the small schedule: settings and last result (small_backups.py)
     small_backups: dict[str, Any] = field(default_factory=dict)
+    # the copy of the statistics to InfluxDB: choice and last result (influx.py);
+    # no address and no sign-in, those are Home Assistant's own integration's
+    influx: dict[str, Any] = field(default_factory=lambda: _influx(None))
     # kind of sensor -> tier or "off" (see advisor.KINDS); missing = built-in rule
     kind_rules: dict[str, str] = field(default_factory=dict)
     # event_type -> days kept (see event_retention.py)
@@ -337,6 +369,7 @@ class ManagerData:
                 if isinstance(v, dict) and isinstance(v.get("seen"), int | float)
             },
             small_backups=_small_backups(data.get("small_backups")),
+            influx=_influx(data.get("influx")),
             event_retention={
                 str(k): int(v)
                 for k, v in _mapping(data.get("event_retention")).items()
@@ -533,6 +566,7 @@ class ManagerData:
             "lean_templates": self.lean_templates,
             "post_disable": self.post_disable,
             "seen_off": self.seen_off,
+            "influx": self.influx,
         }
 
 

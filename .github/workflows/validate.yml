@@ -252,6 +252,9 @@ jobs:
           uv pip install --system "pytest-homeassistant-custom-component==$PACKAGE" "habluetooth<10"
           CONSTRAINTS=$(python -c "import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name('package_constraints.txt'))")
           uv pip install --system "$(grep '^home-assistant-frontend==' "$CONSTRAINTS")"
+          # tests/test_influx*.py use the dialog of its InfluxDB integration
+          MANIFEST="$(dirname "$CONSTRAINTS")/components/influxdb/manifest.json"
+          jq -r '.requirements[]' "$MANIFEST" | xargs uv pip install --system
           VERSION=$(python -c "import homeassistant.const as c; print(c.__version__)")
           echo "Home Assistant $VERSION"
           [[ "$VERSION" == "$HA".* ]] || { echo "::error::$PACKAGE is not for $HA"; exit 1; }

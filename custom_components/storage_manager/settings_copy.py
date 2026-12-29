@@ -156,6 +156,8 @@ NOT_COPIED = frozenset(
         # belong to this installation: its entities, backups and notices
         *("lean_templates", "disabled_dead", "kept_backups", "migrated_from"),
         *("dismissed", "attestations", "hidden_checks", "hidden_unseen"),
+        # the InfluxDB connected here, the choice for it and what was copied
+        "influx",
     }
 )
 

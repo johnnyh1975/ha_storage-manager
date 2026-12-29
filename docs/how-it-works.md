@@ -12,6 +12,7 @@ This page explains what Storage Manager does behind the panel. For what each pag
 | File scan | every 6 hours |
 | Database analysis | nightly and on demand |
 | Nightly maintenance | at 04:37, right after Home Assistant's own nightly purge |
+| Copy to InfluxDB, when switched on | at 7 minutes past each hour; everything is compared at 05:07 |
 
 **The database analysis** runs in the recorder's own database executor, in steps with progress and **Stop**, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`).
 
@@ -184,6 +185,32 @@ Home Assistant has no purge for long-term statistics. Storage Manager deletes ro
 - **The first run** goes through the preview, the safety chain, and a targeted backup. After that the nightly run keeps the limit.
 - **Keep long-term statistics forever** in the detail sheet leaves a statistic out of every limit. When you take that back, the nightly run waits until you apply the limits once more.
 - **The use of a meter stays right.** Home Assistant works out the use of an hour from the total of the hour before, and counts from 0 when there is none: without more, the first hour kept would show the whole total as use. So Storage Manager leaves one row per meter with the last deleted total, dated 1 January 1971. It moves on with every run, and Undo takes it away again. A chart that reaches back to 1971 shows the total there.
+
+## Long-term data in InfluxDB
+
+Home Assistant's own InfluxDB integration sends the live values of your entities, never the long-term statistics. Storage Manager adds those.
+
+**Setting up.** Storage Manager asks the server which version it is, signs in once with what you enter, and creates what is missing:
+
+| | InfluxDB 1 | InfluxDB 2 | InfluxDB 3 Core |
+|---|---|---|---|
+| You enter | an administrator's name and password | a token for everything, or name and password of the first user of a new server | a token |
+| Created | the database and a user for it alone | the bucket and a token for it alone | the database |
+| Home Assistant stores | the new user | the new token | the token you entered |
+
+An existing database or user is not changed. When Home Assistant does not accept the connection, the new user or token is taken back. The sign-in is stored by Home Assistant's integration, not by Storage Manager. Before Home Assistant 2026.3 that integration has no dialog: the panel then shows the lines for `configuration.yaml`.
+
+For a new server, version 1 is recommended. Over the same 1.3 million points, the daily mean of one sensor over two years took 10 ms with version 1, 22 ms with version 2 and 3.5 s with version 3 Core.
+
+**The copy** goes through time in steps of 15 days, the newest first. For each step both databases say how many hours a statistic has and what they add up to. Where that differs, the hours are compared one by one; what is missing or different is written, then read again to check it.
+
+- Seven minutes past each hour the new hours follow, and at 5:07 everything is compared.
+- The hours go into the measurement `ha_statistics`, with the tag `statistic_id` and the fields `mean`, `min`, `max`, `sum`, `state`, `mean_weight`, `last_reset` and `unit`. The time is the start of the hour.
+- **Nothing is deleted.** What goes in Home Assistant, by an age limit or by hand, stays in InfluxDB.
+- **After a rename** the earlier hours are copied under the new entity id as well. The old series stays.
+- While Home Assistant's database is damaged, nothing is copied, so that the damage does not overwrite good values.
+
+**The choice** of entities is a file of its own beside the recorder's, `packages/storage_manager_influxdb.yaml`. Home Assistant's integration is reloaded when it changes. Areas and labels are looked at every hour, so a new device in a chosen area comes along. With a filter of your own under `influxdb:`, or without a packages folder, the panel shows the lines to enter yourself. Statistics without an entity, such as imported ones, are always copied.
 
 ## Imported statistics
 

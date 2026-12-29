@@ -104,6 +104,7 @@ SERVICES = (
     "retention.py",
     "emergency.py",
     "folder_explorer.py",
+    "influx.py",
     "settings_copy.py",
 )
 PRIVATE = re.compile(r"\b(?:self\._c|c)\._[a-z]")

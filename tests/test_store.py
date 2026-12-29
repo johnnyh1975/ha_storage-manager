@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -16,6 +17,13 @@ from custom_components.storage_manager.store import ManagerData, ManagerStore
 
 from .conftest import setup_entry
 from .helpers import _ws
+
+
+def test_every_field_is_saved() -> None:
+    """A field missing in as_dict works until the next restart and is lost then."""
+    unsaved = {f.name for f in fields(ManagerData)} - set(ManagerData().as_dict())
+    assert unsaved == {"unreadable"}  # says how loading went
+
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 

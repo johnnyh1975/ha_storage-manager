@@ -84,6 +84,12 @@ async def async_get_config_entry_diagnostics(
             for k, v in coordinator.store.data.small_backups.items()
             if k != "detail"
         },
+        "influx": {
+            # how many, not which; the address is not known here
+            k: len(v) if isinstance(v, list) else v
+            for k, v in coordinator.store.data.influx.items()
+            if k != "target"
+        },
         "db_samples": coordinator.store.data.db_samples[-10:],
         "analysis": {
             "generated_at": analysis.get("generated_at"),
