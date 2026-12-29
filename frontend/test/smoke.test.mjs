@@ -4371,9 +4371,10 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       await tab(page, panel, "database");
       await panel.locator(".banner", { hasText: "DB Storage Manager is installed" }).locator("button").click();
       await panel.locator(".dialog .actions .btn.primary").click();
-      const preview = panel.locator(".dialog", { hasText: "Apply 2 changes" });
+      const preview = panel.locator(".dialog", { has: page.locator(".change") });
       await preview.waitFor();
-      await preview.locator(".actions .btn.primary").click();
+      assert.equal(await preview.locator(".change").count(), 2);
+      await preview.locator(".actions .btn").last().click();
       await page.waitForFunction(() => window.__calls.some((c) => c.type === "storage_manager/apply"));
       await page.waitForFunction(() => document.querySelector("storage-manager-panel")._working == null);
       const calls = (what) => page.evaluate((w) => window.__calls.filter((c) => c.type === `storage_manager/${w}`), what);
@@ -6554,7 +6555,7 @@ describe("2.2: save and transfer the settings", () => {
       assert.match(await dialog.textContent(), /The database has errors/);
       assert.equal(await dialog.locator("button.danger").isDisabled(), true);
       assert.equal(await dialog.locator(".copy-yes").count(), 0);
-      await dialog.locator("button", { hasText: "To the health check" }).click();
+      await dialog.locator("button", { hasText: "To the repair" }).click();
       assert.equal(await dialog.count(), 0);
       await tab(page, page.locator("storage-manager-panel"), "rules");
       await page.evaluate((changes) => (window.__copyPreview = { changes }), FULL.changes);
