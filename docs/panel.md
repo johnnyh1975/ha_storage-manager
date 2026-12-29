@@ -42,7 +42,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - **Database health**: write buffer (WAL), growth, whether Home Assistant's nightly cleanup keeps up (and why not), error check, sudden heavy writers and the **long-term statistics**: what Home Assistant reports per statistic in plain words (a changed unit, a sensor that is gone), hours without any statistics, and hours a statistic has twice.
 - **A statistic to its successor**: after a device swap the new sensor starts a statistic of its own and the Energy dashboard loses the years before. Storage Manager moves the old statistic to the new sensor instead of deleting it, with the meter running on without a drop.
 - **When is data written?**: new states per hour over the last week; a field shows who wrote in that hour.
-- **Long-term data in InfluxDB** (beta, 2.2): connect an InfluxDB and keep a copy of the long-term statistics there; choose which entities go to it. The two bars show how far back each side reaches. See [how it works](how-it-works.md#long-term-data-in-influxdb).
+- **Long-term data in InfluxDB** (beta, 2.2): connect an InfluxDB and keep a copy of the long-term statistics there; choose which entities go to it. The two bars show how far back each side reaches. If you have set up InfluxDB already, in the interface or in `configuration.yaml`, the page shows what Home Assistant sends there and what stands out. See [how it works](how-it-works.md#long-term-data-in-influxdb).
 
   ![Long-term data in InfluxDB: everything copied, how far back Home Assistant and InfluxDB reach, and the numbers that lead to the choice and the comparison (example data)](images/influxdb.png)
 

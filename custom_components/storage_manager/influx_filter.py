@@ -66,18 +66,43 @@ def read_yaml(config_dir: str) -> tuple[dict[str, Any] | None, bool]:
         return None, True
     core = config.get("homeassistant")
     packages = core.get("packages") if isinstance(core, dict) else None
-    parts = [config.get(INFLUX_DOMAIN)]
+    holders = [config]
     if isinstance(packages, dict):
-        parts += [
-            package.get(INFLUX_DOMAIN)
+        holders += [
+            package
             for name, package in packages.items()
             if name != PACKAGE and isinstance(package, dict)
         ]
-    found = [part for part in parts if isinstance(part, dict)]
+    # "influxdb:" with nothing below it is a setup too: Home Assistant's defaults
+    found = [holder[INFLUX_DOMAIN] or {} for holder in holders if INFLUX_DOMAIN in holder]
+    found = [part for part in found if isinstance(part, dict)]
     if not found:
         return None, False
-    merged = {key: value for part in found for key, value in part.items()}
-    return merged, bool(merged.get("include") or merged.get("exclude"))
+    merged: dict[str, Any] = {}
+    for part in found:
+        _merge(merged, part)
+    return merged, any(
+        isinstance(names, dict) and any(names.values())
+        for names in (merged.get("include"), merged.get("exclude"))
+    )
+
+
+def _merge(into: dict[str, Any], part: dict[str, Any]) -> None:
+    """Add the lines of a package as Home Assistant does: lists add up, the first value stays."""
+    for key, value in part.items():
+        if isinstance(value, dict) and isinstance(into.get(key), dict | None):
+            into[key] = into.get(key) or {}
+            _merge(into[key], value)
+        elif isinstance(value, list) or isinstance(into.get(key), list):
+            before = into.get(key)
+            into[key] = [
+                item
+                for some in (before, value)
+                for item in (some if isinstance(some, list) else [some])
+                if item
+            ]
+        elif into.get(key) is None:
+            into[key] = value
 
 
 def write(info: PackagesInfo, entities: list[str] | None) -> str | None:

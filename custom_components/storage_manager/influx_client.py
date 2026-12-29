@@ -29,6 +29,8 @@ from yarl import URL
 _LOGGER = logging.getLogger(__name__)
 
 INFLUX_DOMAIN = "influxdb"
+# where Home Assistant sends to with api_version 2 and no host
+CLOUD_HOST = "us-west-2-1.aws.cloud2.influxdata.com"
 MEASUREMENT = "ha_statistics"
 TAG = "statistic_id"
 # the values of an hour that are compared; the rest only goes along
@@ -87,7 +89,7 @@ def from_settings(data: Mapping[str, Any]) -> Connection:
         if not url:  # from configuration.yaml: in parts, https unless said otherwise
             port = f":{data['port']}" if data.get("port") else ""
             scheme = "https" if data.get("ssl", True) else "http"
-            url = f"{scheme}://{data.get('host')}{port}{data.get('path') or ''}"
+            url = f"{scheme}://{data.get('host') or CLOUD_HOST}{port}{data.get('path') or ''}"
         return Connection(
             api=api,
             url=str(url).rstrip("/"),

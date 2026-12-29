@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **An InfluxDB that is set up already is shown and explained.** *Long-term data in InfluxDB* reads the `influxdb:` lines of your `configuration.yaml`, also with `!include`, packages and `!secret`, and says what they mean: how many of your entities are sent and which, what is included and left out, the database, how values are named and what happens when InfluxDB does not answer. It points out entities that no longer exist and lines Home Assistant no longer needs. The file is only read. Copying the long-term statistics is an offer of its own below. Suggested by @nareso.
+- For the WebSocket: `influx_status` has `yaml` (what the lines mean, without user, password or token) and `sending` (whether Home Assistant's integration runs).
+
+### Fixed
+- With a filter of your own in YAML, the page no longer says *All* entities go to InfluxDB.
+- `influxdb:` lines without an address are recognised as a connection before Home Assistant 2026.3, where they mean InfluxDB on the same machine. Filters spread over several packages add up as in Home Assistant, and an empty filter no longer counts as one.
+
 ## 2.2.0b1 – 2026-12-29 (public beta)
 
 ### Added

@@ -659,7 +659,7 @@ window.hass = {
       if (window.__influxFails) throw { code: "storage_manager_error", message: window.__influxFails };
       const now = Date.now() / 1000;
       const s = (window.__influx ??= {
-        connected: false, server: null, restart: false,
+        connected: false, sending: null, yaml: null, server: null, restart: false,
         apps: [{ slug: "a0d7b954_influxdb", name: "InfluxDB", started: true, url: "http://a0d7b954-influxdb:8086" }],
         copy: { on: false, running: false, progress: null, copied_to: null, checked_at: null, hours: 0, statistics: 0, error: null, failed_since: null, first: now - 730 * 86400, since: null },
         choice: {
@@ -670,6 +670,7 @@ window.hass = {
       if (type === "influx_probe") return { url: msg.url, version: "1.13.2", major: 1, needs: "password", ...window.__influxFound };
       if (type === "influx_connect") {
         s.connected = true;
+        s.sending = true;
         s.server = { url: msg.url, database: msg.database, version: "1.13.2", keeps: null, error: null };
         if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
         return { version: "1.13.2", database: msg.database, yaml: null, ...window.__influxMade };
