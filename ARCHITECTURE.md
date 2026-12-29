@@ -121,16 +121,16 @@ InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a
 
 ### Without a person
 
-These runs start by the clock (`__init__.py`). Each deletes only what a person set up before.
+These runs start by the clock (`__init__.py`). Each deletes only what a person set up before, waits while the database is damaged, and names what it did in the activity. A new one does the same.
 
 | When | Run | When the database is damaged | In the activity |
 |---|---|---|---|
-| hourly, :17 | Retention _last hour only_ | waits | no |
+| hourly, :17 | Retention _last hour only_ | waits | one entry a day |
 | hourly, :52 | Small backup, when one is due | keeps older ones that hold the database | yes |
-| start and 04:37 | Statistics switched off | does not check | no |
-| 04:37 | The standard, while entities are kept longer | waits | no |
+| start and 04:37 | Statistics switched off | waits | yes |
+| 04:37 | The standard, while entities are kept longer | waits | yes |
 | 04:37 | Nightly: retention | waits | yes |
-| 04:37 | Nightly: statistics by age | waits | no |
+| 04:37 | Nightly: statistics by age | waits | yes |
 | 04:37 | Nightly: events by type | waits | yes |
 | 04:37 | Nightly: local backups | keeps all | yes |
 | 05:07 | Values in InfluxDB | goes on, it is another database | yes |
