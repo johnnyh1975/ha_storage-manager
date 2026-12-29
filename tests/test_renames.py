@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import attr
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 import pytest
@@ -433,3 +435,21 @@ async def test_a_rename_is_found_after_an_undo_that_was_cut_off(hass: HomeAssist
     await hass.async_block_till_done(wait_background_tasks=True)
     data = entry.runtime_data.store.data
     assert data.retention == {long: "365", "sensor.long_new": "365"}
+
+
+async def test_a_shorter_influxdb_time_goes_after_a_rename_unnoticed(hass: HomeAssistant) -> None:
+    """Another entity took the id while this was not loaded: its values stay in InfluxDB."""
+    entry, reg, taken = await _setup(hass)
+    coordinator = entry.runtime_data
+    new = reg.async_get_or_create("sensor", "test", "yy", suggested_object_id="yy").entity_id
+    data = coordinator.store.data
+    data.influx.update(keep=365, keep_own={taken: 7, new: 7})
+    coordinator.renames.remember()
+    data.entity_refs[taken] = "the entity before"
+    data.entity_refs[new] = "the device before it was swapped"
+    entity = reg.async_get(taken)
+    reg.entities[taken] = attr.evolve(entity, modified_at=entity.created_at + timedelta(days=1))
+    await coordinator.renames.async_catch_up()
+    assert data.influx["keep_own"] == {new: 7}
+    assert data.history[-1]["action"] == "rename_leftover"
+    assert data.history[-1]["details"] == {"to": taken, "still": [], "influx": 7}

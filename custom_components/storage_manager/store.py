@@ -204,6 +204,10 @@ def _influx(value: Any) -> dict[str, Any]:
         if isinstance(v, int) and not isinstance(v, bool) and v >= 0
     }
     kept["keep_at"] = _float(stored.get("keep_at"))
+    # what had passed its limit by then came back with Undo, and stays
+    kept["keep_floor"] = _float(stored.get("keep_floor"))
+    # the user's tags the times were confirmed with
+    kept["keep_tags"] = {str(k): str(v) for k, v in _mapping(stored.get("keep_tags")).items()}
     # confirmed and not finished: of which entities ({"only": None}: all of them)
     begun = stored.get("keep_open")
     kept["keep_open"] = (

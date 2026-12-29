@@ -7,13 +7,15 @@ same database. Where the user's ``influxdb:`` lines give every value a tag of
 its own, values with another one there are a second Home Assistant's and stay.
 
 What is counted, saved and deleted is chosen by one condition, written once
-(``condition``).
+(``condition``). Values someone condensed themselves often keep both tags. They
+stay: only the series Home Assistant names its values after are touched, and
+only in the retention policy it writes to.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 import gzip
 import json
 from pathlib import Path
@@ -21,6 +23,7 @@ import re
 import time
 from typing import IO, Any
 
+from homeassistant.components.sensor.const import DEVICE_CLASS_UNITS
 from homeassistant.core import HomeAssistant
 
 from . import undo
@@ -40,6 +43,11 @@ KIND = "influx"
 # read with one question, and written with one
 PAGE = 10_000
 _PLAIN = re.compile(r"[a-z0-9_]+")
+# as measurement_attr names them: by entity, or by domain and kind
+_BY_ENTITY = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+|[a-z0-9_]+__[a-z0-9_]+")
+# the names in the examples of Home Assistant's documentation
+_COMMON = {"state", "units"}
+_NO_POLICY = "retention policy not supported"
 
 
 @dataclass(frozen=True)
@@ -68,6 +76,48 @@ class Series:
     points: int
 
 
+@dataclass
+class Places:
+    """Where the values are."""
+
+    # the retention policy Home Assistant writes to, and the others
+    policy: str
+    others: list[str]
+    # domain -> measurements of Home Assistant
+    names: dict[str, list[str]] = field(default_factory=dict)
+    # with its tags, but not named as it does: they stay
+    foreign: list[str] = field(default_factory=list)
+
+    @property
+    def domains(self) -> list[str]:
+        """The domains there are values of."""
+        return sorted(self.names)
+
+
+def naming(merged: Mapping[str, Any], units: Iterable[str]) -> Callable[[str, str], bool]:
+    """Whether Home Assistant would give a measurement this name, for a domain.
+
+    ``merged``: the ``influxdb:`` lines. ``units``: those in use here. A name
+    from an earlier setting that is not recognised stays, which costs space only.
+    """
+    known = {str(u) for units_of in DEVICE_CLASS_UNITS.values() for u in units_of if u}
+    known |= {*units, *_COMMON}
+    parts = [merged]
+    for key in ("component_config", "component_config_domain", "component_config_glob"):
+        of = merged.get(key)
+        parts += [p for p in of.values() if isinstance(p, dict)] if isinstance(of, dict) else []
+    for part in parts:
+        for key in ("override_measurement", "default_measurement"):
+            if name := part.get(key):
+                known.add(str(name))
+
+    def named(name: str, domain: str) -> bool:
+        own = _BY_ENTITY.fullmatch(name) and re.split(r"\.|__", name)[0] == domain
+        return bool(own) or name == domain or name in known
+
+    return named
+
+
 def condition(span: Span, own: Mapping[str, str]) -> str:
     """The values meant, in InfluxQL. ``own``: the tags the user gives each value."""
     parts = [
@@ -91,13 +141,21 @@ def condition(span: Span, own: Mapping[str, str]) -> str:
     return " AND ".join(parts)
 
 
-async def async_places(client: InfluxClient) -> dict[str, list[str]]:
-    """Domain -> the measurements that hold values of it."""
-    found: dict[str, list[str]] = {}
+async def async_places(client: InfluxClient, named: Callable[[str, str], bool]) -> Places:
+    """The measurements that hold values of Home Assistant. ``named``: see ``naming``."""
+    policy, others = await client.async_policies()
+    found = Places(policy, others)
+    foreign = set()
     for series in await client.async_query(f"SHOW TAG VALUES WITH KEY = {quoted('domain')}"):
         for _key, domain in series["values"]:
-            if series["name"] != MEASUREMENT and _PLAIN.fullmatch(str(domain)):
-                found.setdefault(str(domain), []).append(str(series["name"]))
+            name = str(series["name"])
+            if name == MEASUREMENT or not _PLAIN.fullmatch(str(domain)):
+                continue
+            if named(name, str(domain)):
+                found.names.setdefault(str(domain), []).append(name)
+            else:
+                foreign.add(name)
+    found.foreign = sorted(foreign)
     return found
 
 
@@ -106,22 +164,26 @@ def _most(row: list[Any]) -> int:
     return max((int(n) for n in row[1:] if n), default=0)
 
 
-_COUNT = f"SELECT count({quoted('value')}), count({quoted('state')}) FROM"
+_COUNT = f"SELECT count({quoted('value')}), count({quoted('state')}), count({quoted('mean')}) FROM"
 
 
 async def async_count(
-    client: InfluxClient, places: Mapping[str, list[str]], spans: list[Span], own: Mapping[str, str]
+    client: InfluxClient, places: Places, spans: list[Span], own: Mapping[str, str]
 ) -> list[Series]:
     """What the spans hold, series by series."""
-    found = []
+    found: list[Series] = []
+    mixed = set()
     for span in spans:
-        if not (names := places.get(span.domain)):
+        if not (names := places.names.get(span.domain)):
             continue
         for series in await client.async_query(
             f"{_COUNT} {', '.join(map(quoted, names))} WHERE {condition(span, own)} GROUP BY *"
         ):
             tags = {k: str(v) for k, v in (series.get("tags") or {}).items() if v}
-            points = sum(_most(row) for row in series["values"])
+            points = sum(_most(row[:3]) for row in series["values"])
+            if any((row[3] or 0) > _most(row[:3]) for row in series["values"]):
+                # means without the values they were made of: someone condensed here
+                mixed.add(str(series["name"]))
             if tags.get("domain") == span.domain and tags.get("entity_id") and points:
                 found.append(
                     Series(
@@ -132,6 +194,25 @@ async def async_count(
                         points=points,
                     )
                 )
+    places.foreign = sorted({*places.foreign, *mixed})
+    return [s for s in found if s.measurement not in mixed]
+
+
+async def async_oldest(
+    client: InfluxClient, places: Places, spans: list[Span], own: Mapping[str, str]
+) -> dict[str, float]:
+    """Entity -> the time of the oldest of its values in the spans."""
+    found: dict[str, float] = {}
+    for span in spans:
+        if not (names := places.names.get(span.domain)):
+            continue
+        for series in await client.async_query(
+            f"SELECT {quoted('value')}, {quoted('state')} FROM {', '.join(map(quoted, names))} "
+            f"WHERE {condition(span, own)} GROUP BY {quoted('entity_id')} ORDER BY time ASC LIMIT 1"
+        ):
+            entity_id = f"{span.domain}.{(series.get('tags') or {}).get('entity_id')}"
+            at = float(series["values"][0][0])
+            found[entity_id] = min(at, found.get(entity_id, at))
     return found
 
 
@@ -147,13 +228,54 @@ async def async_total(client: InfluxClient) -> int:
     )
 
 
+def _tables(series: list[Series]) -> list[tuple[Span, str]]:
+    return list(dict.fromkeys((s.span, s.measurement) for s in series))
+
+
+async def async_whole(
+    client: InfluxClient, places: Places, series: list[Series], own: Mapping[str, str]
+) -> bool:
+    """Whether a DELETE has to do without the name of the retention policy.
+
+    InfluxDB 1.8 and 1.11 take none, and delete in every policy (1.13 takes it). Where another
+    one holds such values too, nothing may be deleted: InfluxError "policies".
+    """
+    if not places.others:
+        # one policy: the name says the same, for a server that takes it
+        return True
+    try:
+        # a measurement that is not there, and a time before all others
+        await client.async_delete(
+            f"DELETE FROM {quoted(places.policy)}.{quoted('storage_manager_none')} WHERE time < 1s"
+        )
+    except InfluxError as err:
+        if _NO_POLICY not in err.detail:
+            raise
+    else:
+        return False
+    for policy in places.others:
+        for span, name in _tables(series):
+            if await client.async_query(
+                f"SELECT * FROM {quoted(policy)}.{quoted(name)} WHERE {condition(span, own)} LIMIT 1"
+            ):
+                raise InfluxError("policies", f"{policy}: {name}")
+    return True
+
+
 async def async_delete(
-    client: InfluxClient, places: Mapping[str, list[str]], spans: list[Span], own: Mapping[str, str]
+    client: InfluxClient,
+    places: Places,
+    series: list[Series],
+    own: Mapping[str, str],
+    stopped: Callable[[], bool],
 ) -> None:
-    """Delete what the spans hold."""
-    for span in spans:
-        for name in places.get(span.domain, []):
-            await client.async_delete(f"DELETE FROM {quoted(name)} WHERE {condition(span, own)}")
+    """Delete what was counted. ``stopped``: asked before each step."""
+    whole = await async_whole(client, places, series, own)
+    for span, name in _tables(series):
+        if stopped():
+            raise InfluxError("stopped")
+        table = quoted(name) if whole else f"{quoted(places.policy)}.{quoted(name)}"
+        await client.async_delete(f"DELETE FROM {table} WHERE {condition(span, own)}")
 
 
 # ---- the Undo file -----------------------------------------------------
@@ -210,7 +332,7 @@ async def async_save(
             for one in series:
                 if one.measurement not in kinds:
                     kinds[one.measurement] = await _async_kinds(client, one.measurement)
-                async for lines in _async_lines(client, one, kinds[one.measurement]):
+                async for lines in _async_lines(hass, client, one, kinds[one.measurement]):
                     await run(_put, out, [{"t": KIND, "l": line} for line in lines])
                     saved += len(lines)
                     if (await run(tmp.stat)).st_size > limit:
@@ -231,8 +353,22 @@ async def async_save(
     return {"bytes": (await run(path.stat)).st_size, "rows": {KIND: saved}}
 
 
+def _lines(
+    one: Series, columns: list[str], rows: list[list[Any]], kinds: dict[str, set[str]]
+) -> list[str]:
+    tags, lines = dict(one.tags), []
+    for row in rows:
+        fields = [
+            _field(key, value, kinds.get(key, set()))
+            for key, value in zip(columns[1:], row[1:], strict=True)
+            if value is not None
+        ]
+        lines.append(joined(one.measurement, tags, fields, int(row[0])))
+    return lines
+
+
 async def _async_lines(
-    client: InfluxClient, one: Series, kinds: dict[str, set[str]]
+    hass: HomeAssistant, client: InfluxClient, one: Series, kinds: dict[str, set[str]]
 ) -> AsyncIterator[list[str]]:
     tags = dict(one.tags)
     same = " AND ".join(f"{quoted(k)} = {quoted_text(v)}" for k, v in one.tags)
@@ -251,16 +387,8 @@ async def _async_lines(
             # others can share all tags of this one and have one more
             if {k: str(v) for k, v in (series.get("tags") or {}).items() if v} == tags:
                 rows, columns = series["values"], series["columns"]
-        lines = []
-        for row in rows:
-            fields = [
-                _field(key, value, kinds.get(key, set()))
-                for key, value in zip(columns[1:], row[1:], strict=True)
-                if value is not None
-            ]
-            lines.append(joined(one.measurement, tags, fields, int(row[0])))
-        if lines:
-            yield lines
+        if rows:
+            yield await hass.async_add_executor_job(_lines, one, columns, rows, kinds)
         if len(rows) < PAGE:
             return
         after = f"AND time > {int(rows[-1][0])} "

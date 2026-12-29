@@ -149,6 +149,7 @@ class Renames:
             *data.stats_forever,
             *data.influx["entities"],
             *data.influx["keep_own"],
+            *data.influx["left_out"],
         }
         refs = {
             entity_id: entry.id
@@ -217,5 +218,18 @@ class Renames:
             except Exception:  # noqa: BLE001 - logged; the others are followed all the same
                 _LOGGER.warning("The rename of %s was not followed", old, exc_info=True)
                 self._failed[old] = ref
+        for entity_id in list(data.influx["keep_own"]):
+            # as in _drop_leftovers; after the renames, which may take the time along
+            entry = registry.async_get(entity_id)
+            if (
+                entry is not None
+                and entry.id != data.entity_refs.get(entity_id)
+                and entry.modified_at - entry.created_at >= _UNCHANGED
+                and (days := self._c.influx.keep.drop_leftover(entity_id)) is not None
+            ):
+                self._c.store.log(
+                    "rename_leftover", 0, {"to": entity_id, "still": [], "influx": days}
+                )
+                self._c.store.schedule_save()
         self._caught_up = True
         self.remember()

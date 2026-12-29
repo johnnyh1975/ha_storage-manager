@@ -12,11 +12,13 @@ from __future__ import annotations
 import base64
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 import hashlib
 import logging
 import math
 import re
 import ssl
+import time
 from typing import Any
 
 import aiohttp
@@ -38,6 +40,10 @@ TAG = "statistic_id"
 VALUES = ("mean", "min", "max", "state", "sum")
 EXTRA = ("mean_weight", "last_reset")
 WRITE_LINES = 5000
+# an answer from here on is read beside the event loop
+LARGE = 100_000
+# a question from here on is too long for an address
+LONG = 8000
 # a query of InfluxDB 3 Core reads at most 432 files, one per 10 minutes with data
 SMALLEST_RANGE = 86400
 _FILE_LIMIT = "file limit"
@@ -263,7 +269,7 @@ class InfluxClient:
     async def async_query(self, query: str, epoch: str = "s") -> list[dict[str, Any]]:
         """The series of an InfluxQL statement, each with tags, columns and values."""
         params = {"db": self.connection.database, "epoch": epoch}
-        if self.connection.api == "1":
+        if self.connection.api == "1" or len(query) > LONG:
             # in the body: an address ends up in logs, and one creates a user
             _status, _headers, body = await self.async_request(
                 "POST", "/query", params=params, data={"q": query}
@@ -272,8 +278,13 @@ class InfluxClient:
             _status, _headers, body = await self.async_request(
                 "GET", "/query", params={**params, "q": query}
             )
+        found = (
+            await self._hass.async_add_executor_job(_json, body)
+            if len(body) > LARGE
+            else _json(body)
+        )
         try:
-            results = _json(body)["results"]
+            results = found["results"]
             error = next((r["error"] for r in results if r.get("error")), None)
         except (KeyError, TypeError, AttributeError):
             raise InfluxError("answer", body) from None
@@ -299,6 +310,28 @@ class InfluxClient:
         _status, headers, body = await self.async_request("GET", "/ping")
         found = headers.get("x-influxdb-version") or (_json(body) or {}).get("version")
         return str(found).lstrip("v") if found else None
+
+    async def async_away(self) -> float:
+        """Seconds between the clock of the server and ours; 0 when it does not say."""
+        _status, headers, _body = await self.async_request("GET", "/ping")
+        try:
+            there = parsedate_to_datetime(headers["date"]).timestamp()
+        except (KeyError, ValueError):
+            return 0
+        return abs(time.time() - there)
+
+    async def async_policies(self) -> tuple[str, list[str]]:
+        """The retention policy that is written to without naming one, and the others."""
+        default, others = "autogen", []
+        database = quoted(self.connection.database)
+        for series in await self.async_query(f"SHOW RETENTION POLICIES ON {database}"):
+            for values in series["values"]:
+                row = dict(zip(series["columns"], values, strict=False))
+                if row.get("default"):
+                    default = str(row["name"])
+                else:
+                    others.append(str(row["name"]))
+        return default, others
 
     async def async_retention(self) -> int | None:
         """After how many seconds the database deletes data; None: never."""
@@ -463,4 +496,7 @@ def _reason(status: int, body: str) -> str:
         or "insufficient permission" in said
     ):
         return "denied"
-    return "unreachable" if status >= 500 and not said.strip() else "answer"
+    # a proxy in front answers while InfluxDB behind it is away
+    if status >= 502 or (status >= 500 and not said.strip()):
+        return "unreachable"
+    return "answer"

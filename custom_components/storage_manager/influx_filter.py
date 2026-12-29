@@ -136,6 +136,22 @@ def merge(into: dict[str, Any], part: Mapping[str, Any]) -> None:
             into[key] = value
 
 
+def fits(own: Mapping[str, Any], ours: Mapping[str, Any]) -> bool:
+    """Whether Home Assistant can add ours to the user's lines, whichever comes first.
+
+    A single value of theirs where we have a list is refused when their package
+    is read after ours, and the rest of that package with it.
+    """
+    for key, value in ours.items():
+        there = own.get(key)
+        if isinstance(value, dict):
+            if there is not None and not (isinstance(there, dict) and fits(there, value)):
+                return False
+        elif isinstance(value, list) and there is not None and not isinstance(there, list):
+            return False
+    return True
+
+
 def write(info: PackagesInfo, wanted: Mapping[str, Any] | None) -> str | None:
     """Write what ``lines`` made, or take the file out with None (blocking).
 

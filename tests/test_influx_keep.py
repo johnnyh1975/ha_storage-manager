@@ -8,15 +8,19 @@ import time
 from typing import Any
 from unittest.mock import patch
 
+from homeassistant.components.recorder.util import session_scope
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.loader import async_get_integration
+from homeassistant.util import dt as dt_util
 import pytest
+from sqlalchemy import text
 
 from custom_components.storage_manager import influx_keep, influx_points, undo
 from custom_components.storage_manager.const import CONF_TARGETED_BACKUP, DOMAIN
 from custom_components.storage_manager.influx_client import InfluxClient, InfluxError, from_settings
 from custom_components.storage_manager.influx_keep import Times, spans
+from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 from custom_components.storage_manager.store import ManagerData
 
 from .conftest import setup_entry
@@ -84,6 +88,29 @@ def _ages(server: FakeInflux, entity: str, source: str = "home") -> list[int]:
     )
 
 
+async def _statistics(c, statistic_id: str, days: float) -> None:
+    """An hour of long-term statistics, so many days ago."""
+
+    def write(instance: Any) -> None:
+        with session_scope(session=instance.get_session()) as session:
+            session.execute(
+                text(
+                    "INSERT INTO statistics_meta (statistic_id, source, mean_type, has_sum) "
+                    "VALUES (:s, 'recorder', 1, :no)"
+                ),
+                {"s": statistic_id, "no": False},
+            )
+            session.execute(
+                text(
+                    "INSERT INTO statistics (metadata_id, start_ts, created_ts, mean) "
+                    "SELECT id, :at, :at, 1 FROM statistics_meta WHERE statistic_id = :s"
+                ),
+                {"s": statistic_id, "at": time.time() - days * DAY},
+            )
+
+    assert await async_run_on_recorder(c.hass, write)
+
+
 async def _set(c, change: dict[str, Any], **more: Any) -> dict[str, Any]:
     return await c.async_influx_keep(change, dry_run=False, final=more.get("final", False))
 
@@ -93,10 +120,9 @@ async def test_preview_confirm_and_undo(
 ) -> None:
     """A time for all deletes what is older, of this Home Assistant only; Undo brings all of it back."""
     client = await hass_ws_client(hass)
-    c.store.data.analysis = {
-        **(c.store.data.analysis or {}),
-        "statistics": {"sensor.meter": {"rows": 5}},
-    }
+    await _statistics(c, "sensor.meter", 1001)
+    # begun later than what goes: that says nothing of the time before
+    await _statistics(c, "sensor.power", 500)
     before = server.points()
     ask = {"type": f"{DOMAIN}/influx_keep", "default": 365}
     looked = (await _ws(client, {**ask, "dry_run": True}))["result"]
@@ -294,7 +320,7 @@ async def test_damaged_and_foreign_files(server: FakeInflux, c, hass: HomeAssist
     # a version that knows nothing of InfluxDB refuses it as well
     with pytest.raises(undo.UndoError, match="format"):
         undo.read_header(path)
-    other = from_settings({"host": "192.0.2.1"}), {}
+    other = influx_keep.Target(from_settings({"host": "192.0.2.1"}), {}, bool)
     with (
         patch.object(c.influx.keep, "_target", return_value=other),
         pytest.raises(InfluxError, match="other_database"),
@@ -333,7 +359,7 @@ async def test_where_nothing_can_be_deleted(server: FakeInflux, c) -> None:
         with pytest.raises(InfluxError, match="no_delete"):
             await _set(c, {"default": 30})
     with (
-        patch.object(c.influx.keep, "_target", return_value=(None, {})),
+        patch.object(c.influx.keep, "_target", return_value=influx_keep.Target(None, {}, bool)),
         pytest.raises(InfluxError, match="not_connected"),
     ):
         await _set(c, {"default": 30})
@@ -361,7 +387,8 @@ async def test_pages(server: FakeInflux, c) -> None:
 
 async def test_statistics_with_a_limit_do_not_cover(server: FakeInflux, c) -> None:
     """Long-term statistics that are deleted earlier say nothing of the time that goes."""
-    c.store.data.analysis = {"statistics": {"sensor.meter": {}, "sensor.power": {}}}
+    await _statistics(c, "sensor.meter", 1001)
+    await _statistics(c, "sensor.power", 1001)
     c.store.data.stats_keep_months = 6
     looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
     assert looked["uncovered"] == 3
@@ -396,3 +423,178 @@ def test_stored_times() -> None:
         {"influx": {"keep": "x", "keep_own": {"a.b": -1, "a.c": True, "a.d": 7}, "keep_open": 5}}
     ).influx
     assert (kept["keep"], kept["keep_own"], kept["keep_open"]) == (None, {"a.d": 7}, None)
+
+
+def _config(hass: HomeAssistant, content: str) -> None:
+    (Path(hass.config.config_dir) / "configuration.yaml").write_text(content)
+
+
+async def test_what_someone_condensed_stays(server: FakeInflux, c) -> None:
+    """Means in another measurement, or beside the values, keep the tags and are not ours."""
+    old = int(time.time()) - 900 * DAY
+    condensed = [
+        ("s", f"W_1h,domain=sensor,entity_id=power,source=home mean=5 {old}"),
+        ("s", f"daily,domain=sensor,entity_id=power,source=home value=5 {old}"),
+        ("s", f"kWh,domain=sensor,entity_id=energy,source=home mean=5 {old}"),
+    ]
+    server.lines += condensed
+    looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+    assert looked["points"] == 6
+    assert looked["foreign"] == ["W_1h", "daily", "kWh"]
+    await _set(c, {"default": 365})
+    await c.influx.keep.async_tick(5)
+    assert all(line in server.lines for line in condensed)
+
+
+@pytest.mark.parametrize("takes_policy", [True, False])
+async def test_other_retention_policies(server: FakeInflux, c, takes_policy: bool) -> None:
+    """Values condensed into another policy stay; where that cannot be, nothing is deleted."""
+    server.takes_policy = takes_policy
+    old = int(time.time()) - 900 * DAY
+    kept = [("s", f"W,domain=sensor,entity_id=power,source=home value=5 {old}")]
+    server.policies["years"] = list(kept)
+    if takes_policy:
+        await _set(c, {"default": 365})
+        assert _ages(server, "power") == [1, 10, 100]
+    else:
+        with pytest.raises(InfluxError, match="policies"):
+            await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+        with pytest.raises(InfluxError, match="policies"):
+            await _set(c, {"default": 365})
+        assert len(_ages(server, "power")) == 5
+    assert server.policies["years"] == kept
+    # nothing of the kind in there: deleted, with a server of either kind
+    server.policies["years"] = []
+    await _set(c, {"default": 90})
+    assert _ages(server, "power") == [1, 10]
+
+
+async def test_lines_that_cannot_be_read(server: FakeInflux, c, hass: HomeAssistant) -> None:
+    """Without its tag, the values of the second Home Assistant would go too."""
+    await _set(c, {"default": 365})
+    data = c.store.data.influx
+    data["keep_open"] = {"only": None}
+    _config(hass, "influxdb:\n  tags: {source: !secret gone}\n")
+    with pytest.raises(InfluxError, match="unreadable"):
+        await c.async_influx_keep({"default": 90}, dry_run=True, final=False)
+    await c.influx.keep.async_tick(5)
+    assert data["keep_last"]["error"] == "unreadable"
+    assert len(_ages(server, "power", "cabin")) == 5
+    assert not (await c.async_influx_status())["keep"]["paused"]
+    # other tags than those it was confirmed with: asked again
+    _config(hass, "influxdb: {}\n")
+    await c.influx.keep.async_tick(5)
+    assert len(_ages(server, "power", "cabin")) == 5
+    assert (await c.async_influx_status())["keep"]["paused"]
+    # one entity alone would confirm the times of all others with it
+    with pytest.raises(InfluxError, match="paused"):
+        await c.async_influx_keep({"own": {"light.hall": 0}}, dry_run=True, final=False)
+
+
+async def test_one_entity_while_a_run_is_open(server: FakeInflux, c) -> None:
+    """The question then says that it is about all of them."""
+    await _set(c, {"default": 365})
+    c.store.data.influx["keep_open"] = {"only": None}
+    server.lines.append(
+        ("s", f"W,domain=sensor,entity_id=power,source=home value=5 {int(time.time()) - 900 * DAY}")
+    )
+    looked = await c.async_influx_keep({"own": {"light.hall": 0}}, dry_run=True, final=False)
+    assert looked["all"] and looked["names"] == ["sensor.power"]
+
+
+async def test_nothing_to_delete_yet(server: FakeInflux, c) -> None:
+    """A shorter time deletes every night from now on: said also when nothing goes today."""
+    looked = await c.async_influx_keep({"default": 1825}, dry_run=True, final=False)
+    assert looked["points"] == 0 and looked["shorter"]
+    await _set(c, {"default": 1825})
+    looked = await c.async_influx_keep({"default": None}, dry_run=True, final=False)
+    assert not looked["shorter"]
+
+
+async def test_a_rename_drops_a_shorter_time(server: FakeInflux, c) -> None:
+    """What the id was given for another entity is not taken over unasked."""
+    data, follow = c.store.data.influx, c.influx.follow_rename
+    data.update(keep=365, keep_own={"sensor.a": 7, "sensor.b": 0, "sensor.long": 1825})
+    assert follow("sensor.b", "sensor.a")
+    assert data["keep_own"]["sensor.a"] == 0
+    data["keep_own"]["sensor.a"] = 7
+    assert follow("sensor.new", "sensor.a")
+    assert "sensor.a" not in data["keep_own"]
+    # a longer one costs space only
+    assert not follow("sensor.new", "sensor.long")
+    data["keep_own"] = {"sensor.a": 7}
+    assert c.influx.keep.drop_leftover("sensor.long") is None
+    assert c.influx.keep.drop_leftover("sensor.a") == 7
+    assert data["keep_own"] == {}
+
+
+async def test_undo_after_a_rename(server: FakeInflux, c) -> None:
+    """The time goes back under the new name too, and what came back stays."""
+    await _set(c, {"own": {"sensor.power": 30}})
+    undo_id = c.store.data.history[-1]["details"]["undo"]["id"]
+    c.store.data.renamed.append(["sensor.power", "sensor.power2", time.time() + 1])
+    c.influx.follow_rename("sensor.power", "sensor.power2")
+    await c.async_undo(undo_id)
+    data = c.store.data.influx
+    assert data["keep_own"] == {}
+    data.update(keep=30, keep_at=time.time())
+    now = time.time()
+    server.lines.append(
+        ("s", f"W,domain=sensor,entity_id=power,source=home value=5 {int(now - 31 * DAY)}")
+    )
+    with patch.object(influx_keep.time, "time", return_value=now + DAY / 2):
+        await c.influx.keep.async_tick(5)
+    assert 31 in _ages(server, "power")
+
+
+async def test_a_clock_that_is_wrong(server: FakeInflux, c) -> None:
+    """Neither far from the clock of InfluxDB nor after a long pause is anything deleted."""
+    await _set(c, {"default": 365})
+    data = c.store.data.influx
+    with patch.object(InfluxClient, "async_away", return_value=DAY):
+        await c.influx.keep.async_tick(5)
+    assert data["keep_last"]["error"] == "clock"
+    later = time.time() + 4000 * DAY
+    with patch.object(influx_keep.time, "time", return_value=later):
+        await c.influx.keep.async_tick(9)
+    assert _ages(server, "power") == [1, 10, 100]
+    assert (await c.async_influx_status())["keep"]["paused"]
+
+
+async def test_an_answer_of_another_shape(server: FakeInflux, c) -> None:
+    """Said in the panel; the copy of the statistics goes on."""
+    await _set(c, {"default": 365})
+    server.broken["SHOW TAG VALUES"] = (200, '{"results":[{"series":[{"name":"W"}]}]}')
+    data = c.store.data.influx
+    data["keep_at"] -= 2 * DAY
+    with patch.object(c.influx, "start") as start:
+        await c.influx.async_tick(dt_util.now())
+        assert data["keep_last"]["error"] == "answer"
+        with patch.object(c.influx.keep, "async_tick", side_effect=RuntimeError("x")):
+            await c.influx.async_tick(dt_util.now())
+    assert start.call_count == 2
+
+
+async def test_unloaded_meanwhile(server: FakeInflux, c) -> None:
+    """The times may be others by the next start: it stops between two steps."""
+    with patch.object(influx_keep.InfluxKeep, "_stopped", return_value=True):
+        said = await _set(c, {"default": 365})
+    assert said["keep"]["last"]["error"] == "stopped" and said["keep"]["open"]
+    assert len(_ages(server, "power")) == 5
+
+
+def test_names_of_home_assistant() -> None:
+    """Units, the names in the lines, and those by entity or kind."""
+    named = influx_points.naming(
+        {
+            "default_measurement": "rest",
+            "component_config_glob": {"sensor.x*": {"override_measurement": "apart"}},
+            "component_config": {"sensor.y": None},
+        },
+        {"drops"},
+    )
+    for name in ("°C", "kWh", "drops", "rest", "apart", "state", "sensor", "sensor.a"):
+        assert named(name, "sensor"), name
+    assert named("sensor__power", "sensor")
+    for name in ("W_1h", "light.a", "light", "sensor_means", "daily"):
+        assert not named(name, "sensor"), name

@@ -44,6 +44,9 @@ class FakeInflux:
     shards: dict[str, tuple[str, str, int]] | None = None
     # says it deleted, and did not
     keeps_all: bool = False
+    # other retention policies -> their lines; up to 1.11 a DELETE cannot name one
+    policies: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    takes_policy: bool = True
     # what others wrote: (precision, line)
     lines: list[tuple[str, str]] = field(default_factory=list)
     # part of a path or query -> (status, body) answered instead
@@ -196,10 +199,12 @@ class FakeInflux:
             hours.setdefault(int(at), {}).update(values)
         return web.Response(status=204)
 
-    def points(self) -> list[tuple[str, dict[str, str], dict[str, Any], int]]:
+    def points(
+        self, lines: list[tuple[str, str]] | None = None
+    ) -> list[tuple[str, dict[str, str], dict[str, Any], int]]:
         """What others wrote: measurement, tags, fields and nanoseconds, one per point."""
         found: dict[tuple[str, int], tuple[str, dict[str, str], dict[str, Any], int]] = {}
-        for precision, text in self.lines:
+        for precision, text in self.lines if lines is None else lines:
             head, _, at = text.rpartition(" ")
             series, fields = re.split(r"(?<!\\) ", head, maxsplit=1)
             name, *tags = [re.sub(r"\\([ ,=])", r"\1", p) for p in re.split(r"(?<!\\),", series)]
@@ -220,7 +225,8 @@ class FakeInflux:
     @staticmethod
     def _holds(query: str, tags: dict[str, str], when: int) -> bool:
         """Whether a point is meant by the WHERE of a query."""
-        for part in query.partition(" WHERE ")[2].partition(" GROUP BY")[0].split(" AND "):
+        where = re.split(" GROUP BY| LIMIT ", query.partition(" WHERE ")[2])[0]
+        for part in where.split(" AND "):
             if at := re.fullmatch(r"time (>=|<|>) (-?\d+)(s?)", part):
                 limit = int(at[2]) * (10**9 if at[3] else 1)
                 good = {">=": when >= limit, "<": when < limit, ">": when > limit}[at[1]]
@@ -239,6 +245,21 @@ class FakeInflux:
 
     def _raw(self, query: str) -> list[dict[str, Any]] | None:
         """The questions about values of others; None: it is not one."""
+        if named := re.search(r' FROM "([^"]+)"\."', query):
+            # with the retention policy
+            plain = query.replace(f'"{named[1]}".', "", 1)
+            if query.startswith("DELETE") and not self.takes_policy:
+                raise LookupError("retention policy not supported")
+            if named[1] == "autogen":
+                return self._raw(plain) if plain[0] != "D" else self._delete(plain, [self.lines])
+            of = self.policies[named[1]]
+            if plain.startswith("DELETE"):
+                return self._delete(plain, [of])
+            name = re.search(r'FROM "(.*?)" WHERE', plain)[1]
+            held = [p for p in self.points(of) if p[0] == name and self._holds(plain, p[1], p[3])]
+            return [{"name": name, "columns": ["time"], "values": [[held[0][3]]]}] if held else []
+        if query.startswith("DELETE"):
+            return self._delete(query, [self.lines, *self.policies.values()])
         points = self.points()
         names = sorted({p[0] for p in points})
         if query == 'SHOW TAG VALUES WITH KEY = "domain"':
@@ -262,27 +283,24 @@ class FakeInflux:
             return [
                 {"name": found[1], "columns": ["fieldKey", "fieldType"], "values": sorted(keys)}
             ]
-        if found := re.match(r'DELETE FROM "(.*?)" WHERE ', query):
-            if self.keeps_all:
-                return []
-            gone = {
-                (p[0], str(p[1]), p[3])
-                for p in points
-                if p[0] == found[1] and self._holds(query, p[1], p[3])
-            }
-            kept = []
-            for precision, text in self.lines:
-                whole = self.lines
-                self.lines = [(precision, text)]
-                ((name, tags, _fields, when),) = self.points()
-                self.lines = whole
-                if (name, str(tags), when) not in gone:
-                    kept.append((precision, text))
-            self.lines = kept
-            return []
+        if query.startswith('SELECT "value", "state" FROM'):
+            asked = re.findall(r'"([^"]+)"', query.partition(" FROM ")[2].partition(" WHERE ")[0])
+            first: dict[tuple[str, str], int] = {}
+            for name, tags, _fields, when in points:
+                if name in asked and self._holds(query, tags, when):
+                    first.setdefault((name, tags["entity_id"]), when)
+            return [
+                {
+                    "name": n,
+                    "tags": {"entity_id": e},
+                    "columns": ["time", "value", "state"],
+                    "values": [[when // 10**9, 1, None]],
+                }
+                for (n, e), when in first.items()
+            ]
         if not (
             found := re.match(
-                r'SELECT (\*|count\("value"\), count\("state"\)(?:, count\("mean"\))?) FROM (.*?)(?: WHERE| GROUP|$)',
+                r'SELECT (\*|count\("value"\), count\("state"\), count\("mean"\)) FROM (.*?)(?: WHERE| GROUP|$)',
                 query,
             )
         ):
@@ -302,16 +320,28 @@ class FakeInflux:
                 made = {"name": name, "columns": ["time", *columns], "values": values}
             else:
                 counts = [
-                    sum(1 for _t, f, _w in rows if k in f) or None for k in ("value", "state")
+                    sum(1 for _t, f, _w in rows if k in f) or None
+                    for k in ("value", "state", "mean")
                 ]
                 made = {
                     "name": name,
-                    "columns": ["time", "count", "count_1"],
+                    "columns": ["time", "count", "count_1", "count_2"],
                     "values": [[0, *counts]],
                 }
             # a tag only other series have is there as well, and empty
             out.append({**made, "tags": {"other": "", **rows[0][0]}} if key else made)
         return out
+
+    def _delete(self, query: str, places: list[list[tuple[str, str]]]) -> list[dict[str, Any]]:
+        name = re.match(r'DELETE FROM "(.*?)" WHERE ', query)[1]
+        for lines in places if not self.keeps_all else []:
+            kept = []
+            for one in lines:
+                ((held, tags, _fields, when),) = self.points([one])
+                if held != name or not self._holds(query, tags, when):
+                    kept.append(one)
+            lines[:] = kept
+        return []
 
     def _query(self, query: str, database: str, who: str | None) -> web.Response:
         def said(columns: list[str], rows: list[list[Any]], **more: Any) -> dict[str, Any]:
@@ -367,13 +397,25 @@ class FakeInflux:
             return series([])
         if database not in self.data:
             return error(f"database not found: {database}")
-        if (raw := self._raw(query)) is not None:
+        try:
+            raw = self._raw(query)
+        except LookupError as err:
+            return web.json_response({"error": f"error parsing query: {err.args[0]}"}, status=400)
+        if raw is not None:
             if raw == [] and first == "DELETE" and self.major == 2:
                 return web.json_response({})
             return series(raw)
         if query.startswith("SHOW RETENTION POLICIES"):
             return series(
-                [said(["name", "duration", "default"], [["autogen", self.retention, True]])]
+                [
+                    said(
+                        ["name", "duration", "default"],
+                        [
+                            ["autogen", self.retention, True],
+                            *([p, "0s", False] for p in self.policies),
+                        ],
+                    )
+                ]
             )
         if not (within := RANGE.search(query)):
             return series([])  # a question of Home Assistant's own integration

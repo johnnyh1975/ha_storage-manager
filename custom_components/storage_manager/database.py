@@ -1653,6 +1653,25 @@ async def async_delete_old_statistics(
     return total
 
 
+async def async_first_hours(hass: HomeAssistant, statistic_ids: list[str]) -> dict[str, float]:
+    """Statistic -> its oldest hour, for those of the ids that have one."""
+    query = text(
+        "SELECT m.statistic_id, MIN(s.start_ts) FROM statistics s "
+        "JOIN statistics_meta m ON m.id = s.metadata_id "
+        "WHERE m.statistic_id IN :ids AND s.start_ts > :carry GROUP BY m.statistic_id"
+    ).bindparams(bindparam("ids", expanding=True))
+
+    def read(session: Session) -> dict[str, float]:
+        found: dict[str, float] = {}
+        for i in range(0, len(statistic_ids), 500):
+            params = {"ids": statistic_ids[i : i + 500], "carry": CARRY_TS}
+            found |= {str(s): float(at) for s, at in session.execute(query, params)}
+        return found
+
+    first: dict[str, float] = await async_read(hass, read)
+    return first
+
+
 async def async_imported_statistics(hass: HomeAssistant, statistic_ids: list[str]) -> set[str]:
     """Those of the ids that hold imported hours, read from the database now.
 

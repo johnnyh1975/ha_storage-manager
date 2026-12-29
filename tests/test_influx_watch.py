@@ -18,6 +18,7 @@ import yaml
 
 from custom_components.storage_manager import influx_watch
 from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.influx import Influx
 from custom_components.storage_manager.influx_client import InfluxClient, InfluxError
 from custom_components.storage_manager.store import ManagerData
 
@@ -146,7 +147,10 @@ async def test_what_keeps_it_from_filling(hass: HomeAssistant, server: FakeInflu
     assert data["gap"]
     c.store.data.integrity = None
     # one value InfluxDB does not take holds nothing up
-    with patch.object(InfluxClient, "async_write", side_effect=InfluxError("answer")):
+    with patch.object(InfluxClient, "async_write", side_effect=InfluxError("answer", "413 x")):
+        await _later(c, 120)
+    assert data["gap"]
+    with patch.object(InfluxClient, "async_write", side_effect=InfluxError("answer", "400 x")):
         await _later(c, 120)
     assert data["gap"] is None and data["filled"]["points"] == 0
     gap()
@@ -368,3 +372,49 @@ def _minute() -> Any:
     from datetime import timedelta  # noqa: PLC0415
 
     return timedelta(minutes=1)
+
+
+async def test_unreadable_lines_change_nothing(hass: HomeAssistant, server: FakeInflux, c) -> None:
+    """Half an edit in configuration.yaml must not end what Home Assistant sends."""
+    await c.async_influx_sparse(True)
+    held = _file(hass).read_text()
+    config = Path(hass.config.config_dir) / "configuration.yaml"
+    good = config.read_text()
+    config.write_text(good + "\nbroken: !secret gone\n")
+    with patch.object(hass.config_entries, "async_reload") as reload:
+        await c.async_influx_tick(dt_util.now())
+    assert not reload.called and _file(hass).read_text() == held
+    assert (await c.async_influx_status())["sparse"]["state"] == "unreadable"
+    # after a start nothing is known yet: a gap of before stays as it is
+    data = c.store.data.influx
+    data["gap"] = [1.0, 2.0]
+    fresh = Influx(c)
+    await fresh.async_watch()
+    assert data["gap"] == [1.0, 2.0]
+    config.write_text(good)
+    data["gap"] = None
+    await fresh.async_watch()
+    assert fresh._merged["precision"] == "ms"
+
+
+async def test_a_proxy_in_front(server: FakeInflux, c) -> None:
+    """Its page about an InfluxDB that is away is no sign of life."""
+    server.broken["/ping"] = (502, "<html>Bad Gateway</html>")
+    await c.async_influx_watch()
+    assert c.store.data.influx["away_since"]
+
+
+async def test_a_pattern_beside_single_entities(hass: HomeAssistant, server: FakeInflux, c) -> None:
+    """Named one by one since: a pattern of ours would turn that into "all except"."""
+    await c.async_influx_leave_out(["sensor.job_[0-9]*"], out=True)
+    assert "exclude" in yaml.safe_load(_file(hass).read_text())["influxdb"]
+    hass.states.async_set("sensor.one", "1")
+    hass.states.async_set("sensor.two", "2")
+    config = Path(hass.config.config_dir) / "configuration.yaml"
+    config.write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+        "influxdb:\n  include:\n    entities: [sensor.one]\n"
+    )
+    await c.influx.async_follow_choice()
+    assert not _file(hass).exists()
+    assert (await c.async_influx_status())["sent"]["count"] == 1

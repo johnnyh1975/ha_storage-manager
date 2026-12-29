@@ -131,6 +131,7 @@ async def test_a_range_too_long_is_asked_in_halves(hass: HomeAssistant, server: 
         (404, '{"error":"database not found: ha"}', "no_database"),
         (403, "error authorizing query: create admin user first or disable", "no_admin"),
         (500, "boom", "answer"),
+        (502, "<html>Bad Gateway</html>", "unreachable"),
         (200, "<html>a sign-in page</html>", "answer"),
         (200, '{"results":[{"error":"database not found: ha"}]}', "no_database"),
         (302, "", "answer"),

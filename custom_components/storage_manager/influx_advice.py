@@ -8,7 +8,7 @@ dashboard outside Home Assistant shows one of them cannot be seen from here.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable
-from fnmatch import fnmatchcase
+from fnmatch import translate
 import re
 from typing import TypedDict
 
@@ -20,6 +20,8 @@ WORTH = 0.01
 # rows of which so many only repeat the value
 REPEATS = 0.8
 REPEATS_PER_DAY = 100
+# what these measure is their state; a thermostat has its temperature beside it
+PLAIN_DOMAINS = frozenset({"sensor", "binary_sensor", "switch", "select", "button", "update"})
 # so many names that differ in a number only, none of them there for a day
 FAMILY = 5
 MOST = 10
@@ -57,10 +59,12 @@ def _families(
         # some of them may be there right now; one that lasts means it is no such family
         stays = {m.entity_id for m in members} - {m.entity_id for m in short}
         gone = [m for m in short if m.entity_id not in present]
-        others = any(
-            fnmatchcase(e, glob) for e in present if e not in {m.entity_id for m in members}
-        )
-        if len(gone) >= FAMILY and not stays and not others:
+        if stays or len(gone) < FAMILY:
+            continue
+        names = {m.entity_id for m in members}
+        # translated once: this runs over every entity there is
+        same = re.compile(translate(glob)).match
+        if not any(e not in names and same(e) for e in present):
             found[glob] = short
     return found
 
@@ -100,7 +104,8 @@ def candidates(
         part = share(fact.rows_24h) or 0
         if fact.entity_id in together or part < WORTH or fact.entity_id not in present:
             continue
-        if fact.rows_24h >= REPEATS_PER_DAY and fact.attr_only >= REPEATS * fact.rows:
+        plain = fact.entity_id.partition(".")[0] in PLAIN_DOMAINS
+        if plain and fact.rows_24h >= REPEATS_PER_DAY and fact.attr_only >= REPEATS * fact.rows:
             reason = "repeats"
         elif fact.state_class is None and (kind := noise_kind(fact)):
             reason = kind

@@ -57,7 +57,8 @@ from .influx_client import (
     from_settings,
     line,
 )
-from .influx_keep import InfluxKeep
+from .influx_keep import InfluxKeep, Target
+from .influx_points import naming
 from .influx_watch import InfluxWatch
 
 if TYPE_CHECKING:
@@ -173,6 +174,11 @@ def _outdated(
     return [made for made in lines if made]
 
 
+def _unreadable(about: dict[str, Any]) -> bool:
+    """Whether the configuration could not be read: then nothing is known, nor changed."""
+    return about["own"] is None and bool(about["filtered"])
+
+
 class Influx:
     """Connection, choice of entities and the copy of the statistics."""
 
@@ -189,6 +195,8 @@ class Influx:
         # as the last look at configuration.yaml found them
         self._yaml_connection: Connection | None = None
         self._merged: dict[str, Any] = {}
+        # whether they could be read since the start
+        self._read = False
 
     @property
     def _data(self) -> dict[str, Any]:
@@ -202,7 +210,8 @@ class Influx:
         own, filtered = await hass.async_add_executor_job(
             influx_filter.read_yaml, hass.config.config_dir
         )
-        self._yaml_connection = None
+        if own is not None or not filtered:
+            self._yaml_connection = None  # lines that cannot be read say nothing about it
         about = {"filtered": filtered, "dialog": False, "own": own, "sending": None}
         for entry in hass.config_entries.async_entries(INFLUX_DOMAIN):
             about["dialog"] = True
@@ -214,18 +223,29 @@ class Influx:
             or not (await async_get_integration(hass, INFLUX_DOMAIN)).config_flow
         ):
             self._yaml_connection = from_settings(own)
-            return self._yaml_connection, about
-        return None, about
+        return self._yaml_connection, about
 
-    async def _async_target(self) -> tuple[Connection | None, dict[str, str]]:
-        """Where the data goes, and the tags of the user's that every value gets."""
+    async def _async_target(self) -> Target:
+        """Where the values go, and how Home Assistant marks and names them."""
         connection, about = await self._async_connection()
+        if _unreadable(about):
+            # without the tags, the values of another Home Assistant would be meant too
+            raise InfluxError("unreadable")
         self._merge(about)
+        statistics = await database.async_read(self._c.hass, _statistics)
+        units = {s.unit for s, _source in statistics if s.unit}
+        units |= {
+            str(unit)
+            for state in self._c.hass.states.async_all()
+            if (unit := state.attributes.get("unit_of_measurement"))
+        }
+        return Target(connection, self._tags(), naming(self._merged, units))
+
+    def _tags(self) -> dict[str, str]:
+        """The tags of the user's that every value gets."""
         tags = self._merged.get("tags")
         own = tags if isinstance(tags, dict) else {}
-        return connection, {
-            str(k): str(v) for k, v in own.items() if k not in ("domain", "entity_id")
-        }
+        return {str(k): str(v) for k, v in own.items() if k not in ("domain", "entity_id")}
 
     async def async_keep(
         self, change: dict[str, Any], *, dry_run: bool, final: bool
@@ -244,6 +264,12 @@ class Influx:
 
     async def async_watch(self) -> None:
         """Several times a minute: is InfluxDB there, and what did it miss."""
+        if not self._read:
+            # after a start: where it is and in which precision times are written
+            _connection, about = await self._async_connection()
+            if _unreadable(about):
+                return
+            self._merge(about)
         precision = str(self._merged.get("precision") or "ns")
         await self.watch.async_look(self._connection_now(), precision)
 
@@ -292,9 +318,9 @@ class Influx:
             "on": data["sparse"],
             # without a folder for it the user adds the lines; unreadable lines stay alone
             "state": "unreadable"
-            if about["own"] is None and about["filtered"]
+            if _unreadable(about)
             else "by_hand"
-            if data["by_hand"]
+            if data["by_hand"] or not influx_filter.fits(own, influx_sparse.lines(own))
             else "packages"
             if not self._c.packages.available
             else "ready",
@@ -318,7 +344,12 @@ class Influx:
             influx_filter.merge(trial, own)
             influx_filter.merge(trial, influx_filter.lines(chosen, [*data["left_out"], name]) or {})
             keeps = influx_yaml.sends(trial)
-            return keeps is not None and not keeps(entity_id)
+            # a pattern beside single entities would turn them into "all except"
+            return (
+                keeps is not None
+                and not keeps(entity_id)
+                and (sent is None or not any(keeps(e) and not sent(e) for e in present))
+            )
 
         return {
             "out": data["left_out"],
@@ -401,7 +432,9 @@ class Influx:
             else:
                 await self.watch.async_measure(connection)
             found["server"] = server
-            found["keep"] = self.keep.status(connection, server["version"])
+            found["keep"] = self.keep.status(
+                connection, server["version"], None if _unreadable(about) else self._tags()
+            )
             if data["sizes"]:
                 at, size = data["sizes"][-1]
                 # what is deleted after a while does not grow by the year
@@ -512,6 +545,8 @@ class Influx:
             raise
         # what InfluxDB takes changes with it: measure anew
         self.watch.steady()
+        if "sparse" not in change:
+            data["shard_rate"] = 0.0  # what came before says nothing any more
 
     async def async_sparse(self, on: bool) -> dict[str, Any]:
         """Send less with every value, or everything again."""
@@ -520,8 +555,7 @@ class Influx:
             connection, about = await self._async_connection()
             if connection is None:
                 raise InfluxError("not_connected")
-            unreadable = about["own"] is None and about["filtered"]
-            if on and (unreadable or not self._c.packages.available):
+            if on and (_unreadable(about) or not self._c.packages.available):
                 raise InfluxError("lines")
             before = self.watch.rate() if on else None
             await self._async_take({"sparse": on})
@@ -562,17 +596,28 @@ class Influx:
 
     def _wanted(self, about: dict[str, Any]) -> dict[str, Any] | None:
         """All lines of our own file."""
-        data, own = self._data, about["own"]
-        if own is None and about["filtered"]:
-            return None  # nothing is written beside what is not known
-        return influx_filter.lines(
-            self._choice_lines(about),
-            data["left_out"],
-            influx_sparse.lines(own or {}) if data["sparse"] else None,
-        )
+        data, own = self._data, about["own"] or {}
+        more = influx_sparse.lines(own) if data["sparse"] else None
+        chosen = self._choice_lines(about)
+        wanted = influx_filter.lines(chosen, data["left_out"], more)
+        if data["left_out"] and chosen is None and about["filtered"]:
+            both: dict[str, Any] = {}
+            influx_filter.merge(both, own)
+            influx_filter.merge(both, wanted or {})
+            theirs, ours = influx_yaml.sends(own), influx_yaml.sends(both)
+            if theirs and ours:
+                present = self._c.hass.states.async_entity_ids()
+                if any(ours(e) and not theirs(e) for e in present):
+                    # single entities in the user's lines since: a pattern of ours
+                    # beside them would send everything else
+                    return influx_filter.lines(None, (), more)
+        return wanted
 
     def _merge(self, about: dict[str, Any]) -> None:
         """The user's lines and ours, as Home Assistant adds them up."""
+        if _unreadable(about):
+            return  # as they were read last
+        self._read = True
         merged: dict[str, Any] = {}
         influx_filter.merge(merged, about["own"] or {})
         if self._c.packages.available and not self._data["by_hand"]:
@@ -590,12 +635,18 @@ class Influx:
     async def _async_follow_choice(self) -> bool:
         hass, data, packages = self._c.hass, self._data, self._c.packages
         connection, about = await self._async_connection()
+        if _unreadable(about):
+            # Home Assistant could not read the lines either: a reload now would
+            # end its sending until the next restart
+            return False
         wanted = self._wanted(about)
         if connection is None or not packages.available:
             # without a connection these lines alone would make Home Assistant
             # look for a server on this machine
             wanted = None
         try:
+            if wanted and not influx_filter.fits(about["own"] or {}, wanted):
+                raise FileExistsError  # Home Assistant would drop lines of the user's
             before = await hass.async_add_executor_job(influx_filter.write, packages, wanted)
         except FileExistsError:
             before = None
@@ -698,7 +749,10 @@ class Influx:
         connection = self._connection_now()
         if connection is not None:
             await self.watch.async_measure(connection)
-        await self.keep.async_tick(now.hour)
+        try:
+            await self.keep.async_tick(now.hour)
+        except Exception:  # noqa: BLE001 - logged; the copy goes on
+            _LOGGER.warning("Old values in InfluxDB were not deleted", exc_info=True)
         checked = data["checked_at"]
         self.start(
             full=checked is None or now.hour == CHECK_HOUR or time.time() - checked > CHECK_MAX_AGE

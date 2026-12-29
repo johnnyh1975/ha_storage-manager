@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.core import State
 import pytest
 
-from custom_components.storage_manager import influx_sparse
+from custom_components.storage_manager import influx_filter, influx_sparse
 
 DAY = 86400
 POWER = State(
@@ -60,3 +60,22 @@ def test_growth_needs_a_whole_week() -> None:
     assert influx_sparse.growth(samples, 2 * DAY) is None
     assert influx_sparse.growth(samples, 99 * DAY) is None
     assert influx_sparse.growth([[0, 1000.0], [8 * DAY, 400.0]], 0) is None
+
+
+def test_expected_with_lines_for_single_entities() -> None:
+    """What the user keeps back for an entity already saves nothing more."""
+    own = {
+        "measurement_attr": "domain__device_class",
+        "component_config": {"sensor.power": {"ignore_attributes": ["friendly_name", "icon"]}},
+    }
+    names, _share = influx_sparse.expected([POWER], {"sensor.power": 1}, own)
+    assert names == ["state_class"]
+
+
+@pytest.mark.parametrize("theirs", ["icon", ["icon"]])
+def test_a_single_value_of_theirs_does_not_fit_a_list(theirs: str | list[str]) -> None:
+    """Home Assistant would drop the user's package, with the filter in it."""
+    fits = influx_filter.fits({"ignore_attributes": theirs}, influx_sparse.lines({}))
+    assert fits is isinstance(theirs, list)
+    assert not influx_filter.fits({"exclude": {"entities": "a.b"}}, {"exclude": {"entities": []}})
+    assert influx_filter.fits({"exclude": None}, {"exclude": {"entities": []}})
