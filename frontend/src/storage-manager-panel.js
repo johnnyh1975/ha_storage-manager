@@ -9,6 +9,7 @@ import { BackupsSection } from "./backups-section.js";
 import { BackupSetup } from "./backup-setup.js";
 import { BackupPlan } from "./backup-plan.js";
 import { InfluxSection } from "./influx-section.js";
+import { DeletePreview } from "./delete-preview.js";
 import { SettingsCopy } from "./settings-copy.js";
 import { RescueSection } from "./rescue-section.js";
 import { SmallBackups } from "./small-backups.js";
@@ -23,6 +24,8 @@ import { before, changeCount, connectionLost, notReady, pagePath } from "./util.
 import { TYPED_FROM, bytes, number, relativeTime, dateTime, setTimeSettings, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
+// of a file category, the rest folded
+const PATHS_SHOWN = 3;
 // The address this code was loaded from ends in its version. After an update
 // the open page keeps the old code (an element cannot be registered twice)
 // while Home Assistant already names the new address.
@@ -94,8 +97,6 @@ const CLEAN_ERRORS = [
   ["backup rotation is off", "clean_err_rotation_off"],
   ["file category kept", "clean_err_kept"],
 ];
-// how long an undo file is kept (undo.KEEP_DAYS)
-const UNDO_DAYS = 14;
 const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const REFRESH = "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z";
 const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
@@ -103,7 +104,7 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement)))))))))))) {
+class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -137,7 +138,8 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     _outlook: { state: true },
     _copyStates: { state: true },
     _copyLoading: { state: true },
-    _copyYes: { state: true },
+    _yes: { state: true },
+    _thinOn: { state: true },
     _optionNames: { state: true },
     _includePlan: { state: true },
     _facets: { state: true },
@@ -903,105 +905,98 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
       this._showToast(this._errorText(err));
       return;
     }
-    const items = [];
-    // what goes for good apart from what comes back: two lists in the dialog
+    const t = this.t;
+    const size = (v) => bytes(v || 0, this.lang);
+    const n = (v) => number(v, this.lang);
+    const note = (text) => html`<li class="muted small">${text}</li>`;
+    // what goes for good apart from what comes back: two parts in the dialog
     const undoPlanned = preview.safety?.backup?.action === "undo";
-    const groups = { good: [], back: [], db: [], other: [] };
+    const groups = { gone: [], back: [], other: [] };
     const groupOf = (target) =>
-      ["files", "backups", "docker"].includes(target)
-        ? "good"
-        : target === "repack"
-          ? "other"
-          : undoPlanned && target !== "purge" && target !== "unused_attributes"
-            ? "back"
-            : "db";
+      target === "repack" ? "other"
+        : undoPlanned && !["files", "backups", "docker", "purge", "unused_attributes"].includes(target) ? "back" : "gone";
     for (const target of targets) {
       const p = preview[target];
       if (!p) continue;
-      const from = items.length;
-      if (target === "backups") p.items.forEach((b) => items.push(`${b.name} · ${bytes(b.bytes, this.lang)}`));
-      else if (target === "files") p.items.forEach((f) => items.push(`${this.t(`hog_${f.name}`)} · ${bytes(f.bytes, this.lang)}`));
-      else if (target === "orphans") {
-        items.push(`${this.t("rec_orphans")}: ${p.items.length} · ${bytes(p.bytes, this.lang)}`);
-        // name them: exactly these go, not what counts as an orphan a minute later
-        p.items.slice(0, 10).forEach((id) => items.push(id));
-        if (p.items.length > 10) items.push(this.t("apply_more", { n: p.items.length - 10 }));
-      } else if (target === "statistics") {
-        items.push(`${this.t("rec_statistics")}: ${p.items.length}${p.bytes ? ` · ${bytes(p.bytes, this.lang)}` : ""}`);
-        p.items.slice(0, 10).forEach((id) => items.push(id));
-        if (p.items.length > 10) items.push(this.t("apply_more", { n: p.items.length - 10 }));
-      }
-      else if (target === "purge") items.push(this.t("obsolete_preview_item", { n: number(p.rows, this.lang), bytes: bytes(p.bytes, this.lang) }));
-      else if (target === "unused_attributes") items.push(this.t("left_attrs_preview_item", { n: number(p.rows, this.lang), bytes: bytes(p.bytes, this.lang) }));
-      else if (target === "repack") items.push(`${this.t("rec_repack")} · ${bytes(p.bytes, this.lang)} – ${this._repackPlanText(p.plan)}`);
-      else if (target === "docker") items.push(this.t("docker_title"));
+      const lines = groups[groupOf(target)];
+      const add = (...args) => lines.push(this._line(...args));
+      if (target === "backups") {
+        // every one of them is named: these go for good
+        if (p.items.length) add("mdi:backup-restore", t("copy_backups_go", { n: n(p.items.length) }), size(p.bytes), p.items.map((b) => `${b.name} · ${size(b.bytes)}`), p.items.length, Infinity);
+        if (p.items.length && this._overview.options.require_offsite !== false) add("mdi:cloud-check-outline", t("del_elsewhere"));
+      } else if (target === "files") {
+        p.items.forEach((f) => add("mdi:file-outline", t(`hog_${f.name}`), size(f.bytes), f.paths || []));
+        if (p.items.length) lines.push(note(t("del_regrown")));
+      } else if (target === "orphans") add("mdi:ghost-outline", `${t("rec_orphans")}: ${n(p.items.length)}`, size(p.bytes), p.items);
+      else if (target === "statistics") add("mdi:chart-line", `${t("rec_statistics")}: ${n(p.items.length)}`, p.bytes ? size(p.bytes) : "", p.items);
+      else if (target === "purge") add("mdi:history", t("obsolete_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
+      else if (target === "unused_attributes") add("mdi:code-braces", t("left_attrs_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
+      else if (target === "repack") add("mdi:arrow-collapse-vertical", `${t("rec_repack")} – ${this._repackPlanText(p.plan)}`, size(p.bytes));
+      else if (target === "docker") add("mdi:docker", t("docker_title"));
       else if (target === "unused_statistics") {
-        items.push(`${this.t("unused_title")}: ${p.items.length} · ${bytes(p.bytes, this.lang)}`);
-        if (p.switch_off) items.push(this.t("unused_switch_off_note", { n: p.switch_off }));
+        add("mdi:chart-line-variant", `${t("unused_title")}: ${n(p.items.length)}`, size(p.bytes), p.items.map((i) => i.name || i.statistic_id || i));
+        if (p.switch_off) lines.push(note(t("unused_switch_off_note", { n: p.switch_off })));
       } else if (target === "statistics_age") {
         for (const [group, g] of Object.entries(p.groups || {})) {
-          if (g.rows) items.push(this.t(`stats_ret_preview_${group}`, { n: number(g.statistics, this.lang), rows: number(g.rows, this.lang), bytes: bytes(g.bytes, this.lang), date: g.cutoff ? dateTime(g.cutoff, this.lang) : "" }));
+          if (g.rows) add("mdi:chart-bar", t(`stats_ret_preview_${group}`, { n: n(g.statistics), rows: n(g.rows), bytes: size(g.bytes), date: g.cutoff ? dateTime(g.cutoff, this.lang) : "" }));
         }
-        if (!p.rows) items.push(this.t("stats_ret_nothing"));
+        if (!p.rows) lines.push(note(t("stats_ret_nothing")));
         const waiting = this._statsRet?.waiting || [];
-        if (p.rows && waiting.length) items.push(this.t("stats_ret_preview_waiting", { names: waiting.map((id) => this._rowById(id)?.name || id).join(", ") }));
+        if (p.rows && waiting.length) lines.push(note(t("stats_ret_preview_waiting", { names: waiting.map((id) => this._rowById(id)?.name || id).join(", ") })));
       } else if (target === "dead") {
-        p.items.forEach((i) => items.push(`${i.name} · ${bytes(i.bytes, this.lang)}`));
-        items.push(this.t("dead_confirm_note"));
+        p.items.forEach((i) => add("mdi:ghost-off-outline", i.name, size(i.bytes)));
+        lines.push(note(t("dead_confirm_note")));
         // the preview's items carry no usage: the dead list has it
         const known = new Map((this._dead?.items || []).map((i) => [i.entity_id, i]));
-        this._deadInactiveNotes(p.items.map((i) => known.get(i.entity_id)).filter(Boolean)).forEach((n) => items.push(n));
+        this._deadInactiveNotes(p.items.map((i) => known.get(i.entity_id)).filter(Boolean)).forEach((text) => lines.push(note(text)));
       } else if (target === "events") {
-        p.items.forEach((e) => items.push(`${e.event_type}: ${this.t("events_rows", { n: number(e.rows, this.lang) })} · ${bytes(e.est_bytes || 0, this.lang)}`));
-        if (p.items.some((e) => e.logbook)) items.push(this.t("events_logbook_note"));
+        p.items.forEach((e) => add("mdi:flash-outline", t("copy_events_of", { type: e.event_type, n: n(e.rows) }), size(e.est_bytes)));
+        if (p.items.some((e) => e.logbook)) lines.push(note(t("events_logbook_note")));
       }
-      groups[groupOf(target)].push(...items.splice(from));
     }
-    const sum = (kind) => targets.filter((x) => groupOf(x) === kind).reduce((a, x) => a + Number(preview[x]?.bytes || 0), 0);
-    const diskNow = sum("good");
-    const inDatabase = sum("back") + sum("db");
+    const sum = (wanted) => targets.filter((x) => preview[x] && wanted(x)).reduce((a, x) => a + Number(preview[x].bytes || 0), 0);
+    const onDisk = (x) => ["files", "backups", "docker"].includes(x);
+    const inDatabase = sum((x) => !onDisk(x) && x !== "repack");
     const repackOnly = targets.length === 1 && targets[0] === "repack";
-    const plan = preview.repack?.plan;
-    const canConvert = !!plan?.can_convert;
+    const backupsOnly = targets.length === 1 && targets[0] === "backups";
+    const canConvert = !!preview.repack?.plan?.can_convert;
     this._repackConvert = true;
-    const blockedSpace = preview.safety && !preview.safety.space.ok;
+    const stop = !!preview.safety && !preview.safety.space.ok;
+    // what goes for good needs a tick of its own
+    const tick = groups.gone.length > 0;
+    this._yes = false;
     // the number to type counts what the list above names: the chosen steps only
     const chosen = (target) => (targets.includes(target) ? preview[target] : undefined);
     const entities =
       (chosen("orphans")?.items?.length || 0) + (chosen("dead")?.items?.length || 0) +
       (chosen("unused_statistics")?.items?.length || 0) + (chosen("statistics")?.items?.length || 0) +
       Object.values(chosen("statistics_age")?.groups || {}).reduce((a, g) => a + (g.statistics || 0), 0);
+    // only making the file smaller deletes nothing: not the red button
+    const confirm = t(repackOnly ? "rec_repack" : backupsOnly ? "bk_apply" : "del_go");
+    const tonight = this._overview.options.nightly_run !== false && !this._overview.data.backups.thinning_paused;
     this._dialog = {
-      title: this.t("confirm_title"),
+      title: t(repackOnly ? "rec_repack" : backupsOnly ? "thin_now_title" : "del_title"),
       typed: entities >= TYPED_FROM ? entities : 0,
       typedText: "typed_confirm_entities",
-      body: () => html`<p>${this.t(repackOnly ? "confirm_repack_only" : "confirm_cleanup")}</p>
-        ${[
-          ["good", "confirm_group_good"],
-          ["back", "confirm_group_back"],
-          ["db", "confirm_group_db"],
-          ["other", ""],
-        ].map(([kind, title]) =>
-          groups[kind].length
-            ? html`${title ? html`<p class="confirm-group"><b>${this.t(title, { days: UNDO_DAYS })}</b></p>` : nothing}
-                <ul>${groups[kind].map((i) => html`<li>${i}</li>`)}</ul>`
-            : nothing
-        )}
-        ${diskNow && inDatabase
-          ? html`<p><b>${this.t("confirm_total_split", { disk: bytes(diskNow, this.lang), db: bytes(inDatabase, this.lang) })}</b></p>`
-          : preview.total
-            ? html`<p><b>${this.t("confirm_total", { bytes: bytes(preview.total, this.lang) })}</b></p>`
-            : nothing}
-        ${this._safetyItems(preview.safety, targets)}
+      body: () => { const t = this.t; return html`<p class="muted copy-intro">${repackOnly ? t("confirm_repack_only")
+          : backupsOnly ? `${t("thin_now_intro")}${tonight ? ` ${t("thin_now_else")}` : ""}` : t("del_intro", { button: confirm })}</p>
+        ${this._tiles({ gone: sum((x) => groupOf(x) === "gone"), undo: sum((x) => groupOf(x) === "back"), goneLabel: backupsOnly ? "del_here" : undefined })}
+        ${tick ? this._gonePart(t("copy_later_title"), groups.gone, !stop) : nothing}
+        ${groups.back.length
+          ? this._part("undo", "mdi:undo-variant", t("copy_now_undo"), html`${groups.back}${this._line("mdi:arrow-u-left-top", t("del_undo_hint", { undo: t("undo_button") }))}`) : nothing}
+        ${groups.other.length ? this._part("", "mdi:database-outline", t("copy_changes_title"), groups.other) : nothing}
+        ${inDatabase && !targets.includes("repack") ? html`<p class="muted small">${t("del_db_space")}</p>` : nothing}
+        ${this._checksFold(preview.safety, targets)}
         ${canConvert
           ? html`<label class="check-line"><input type="checkbox" .checked=${this._repackConvert}
               @change=${(e) => (this._repackConvert = e.target.checked)} />
-              <span>${this.t("repack_convert")}<br /><span class="muted small">${this.t("repack_convert_hint")}</span></span></label>`
-          : nothing}`,
-      // only making the file smaller deletes nothing: not the red button
-      confirm: this.t(repackOnly ? "rec_repack" : "free_now"),
+              <span>${t("repack_convert")}<br /><span class="muted small">${t("repack_convert_hint")}</span></span></label>`
+          : nothing}`; },
+      confirm,
       danger: !repackOnly,
-      disabled: blockedSpace,
+      stop,
+      disabled: stop || tick,
+      wait: tick && !stop ? t("copy_yes_wait") : undefined,
       action: () =>
         this._clean(targets, {
           ...extra,
@@ -1951,13 +1946,22 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     const t = this.t;
     // the scan this dialog shows: a file changed after it is not deleted
     const seenAt = this._overview?.data?.files?.scanned_at;
+    const what = t(`hog_${h.key}`);
+    const corrupt = h.key === "corrupt_databases";
+    this._yes = false;
     this._dialog = {
-      title: t(`hog_${h.key}`),
-      body: html`${h.key === "corrupt_databases" ? html`<p class="warn-text">${t("hog_corrupt_hint")}</p>` : nothing}<p>${t("confirm_cleanup")}</p><p class="confirm-group"><b>${t("confirm_group_good")}</b></p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}${(h.path_count || 0) > h.paths.length
-          ? html`<li>${t("apply_more", { n: number(h.path_count - h.paths.length, this.lang) })}</li>`
-          : nothing}</ul>
-        <p><b>${t("confirm_total", { bytes: bytes(h.size_bytes, this.lang) })}</b></p>`,
-      confirm: t("delete"),
+      title: t("hog_title", { what }),
+      body: () => html`${corrupt ? html`<p class="warn-text">${t("hog_corrupt_hint")}</p>`
+          : html`<p class="muted copy-intro">${t("hog_intro")}${h.safety === "safe" ? ` ${t("del_regrown")}` : ""}</p>`}
+        ${this._tiles({ gone: h.size_bytes })}
+        ${this._gonePart(t("copy_later_title"), html`${h.paths.slice(0, PATHS_SHOWN).map((path) => this._line("mdi:folder-outline", html`<code>${path}</code>`))}
+          ${h.paths.length > PATHS_SHOWN || (h.path_count || 0) > h.paths.length
+            ? this._line("mdi:dots-horizontal", t("apply_more", { n: number(Math.max(h.path_count || 0, h.paths.length) - PATHS_SHOWN, this.lang) }), "",
+                h.paths.slice(PATHS_SHOWN), Math.max(h.path_count || 0, h.paths.length) - PATHS_SHOWN)
+            : nothing}`)}`,
+      confirm: t("del_go"),
+      disabled: true,
+      wait: t("copy_yes_wait"),
       danger: true,
       action: () => this._clean(["files"], seenAt ? { hog_keys: [h.key], seen_at: seenAt } : { hog_keys: [h.key] }),
     };
