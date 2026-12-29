@@ -1146,7 +1146,17 @@ export const styles = css`
   .bk-plan ha-icon { flex: none; align-self: flex-start; color: var(--secondary-text-color, #727272); }
   .dialog-links { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 0 -12px; }
   .thin-preview { min-height: 48px; }
-  .thin-preview ul { margin: 4px 0; padding-inline-start: 18px; }
+  .thin-title { font-weight: 500; margin: 8px 0 6px; }
+  .thin-numbers { display: flex; gap: 10px; }
+  .thin-numbers label { flex: 1 1 0; min-width: 0; text-align: center; }
+  .thin-numbers label span { display: block; margin-bottom: 4px; }
+  .thin-numbers input[type="number"] { width: 100%; height: 44px; border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.5)); border-radius: 8px; background: transparent; color: inherit; box-sizing: border-box; text-align: center; font-size: 18px; }
+  .switch-line { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 4px 0 8px; font-weight: 500; cursor: pointer; }
+  .switch-line span { flex: 1; }
+  .switch-line input[type="checkbox"] { appearance: none; flex: none; margin: 0; width: 44px; height: 24px; border-radius: 12px; background: #757575; position: relative; cursor: pointer; }
+  .switch-line input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
+  .switch-line input[type="checkbox"]:checked { background: var(--sm-accent-text, #00708f); }
+  .switch-line input[type="checkbox"]:checked::after { inset-inline-start: 23px; }
   .small-field input[type="number"] { width: 90px; min-height: 40px; box-sizing: border-box; }
   .small-apps { margin: 8px 0; }
   .small-apps summary { cursor: pointer; padding: 6px 0; }

@@ -13,8 +13,9 @@ export class SmDialog extends LightElement {
   };
 
   willUpdate(changed) {
-    // a new dialog starts with an empty typed confirmation
-    if (changed.has("dialog")) this._typed = "";
+    // a new dialog starts with an empty typed confirmation; a tick in the same one keeps what is typed
+    const old = changed.get("dialog");
+    if (changed.has("dialog") && !(old && this.dialog && old.typed === this.dialog.typed && old.title === this.dialog.title)) this._typed = "";
   }
 
   _close() {
@@ -25,7 +26,8 @@ export class SmDialog extends LightElement {
     const d = this.dialog;
     if (!d) return nothing;
     const t = this.t;
-    const wait = d.typed && this._typed !== String(d.typed) ? t("typed_wait", { n: d.typed }) : d.disabled && d.wait;
+    // one step at a time: the tick, then the number below it
+    const wait = d.disabled && d.wait ? d.wait : d.typed && this._typed !== String(d.typed) ? t("typed_wait", { n: d.typed }) : "";
     return html`<div class="scrim" @click=${(e) => e.target === e.currentTarget && this._close()}>
       <div class="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="dialog-title">
         <h2 id="dialog-title">${d.title}</h2>

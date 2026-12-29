@@ -1903,36 +1903,37 @@ export const DatabaseSection = (Base) =>
       const chosen = emptied ? HA_DEFAULT_KEEP_DAYS : Number(settings.purge_keep_days);
       // switched on: tonight's purge deletes what the setting was holding back
       const purgeOn = settings.auto_purge === true && eff.auto_purge === false;
-      if (confirmed !== true && purgeOn && !(chosen && current && chosen < current)) {
-        this._dialog = {
-          title: t("confirm_title"),
-          body: html`<p>${t("purge_turns_on", { days: chosen || current })}</p><p>${t("keep_shorter_no_undo")}</p>`,
-          confirm: t("settings_save"),
-          danger: true,
-          action: () => this._saveSettings(true),
-        };
-        return;
-      }
-      if (confirmed !== true && chosen && current && chosen < current) {
-        // a shorter global retention is deleted by the next nightly purge,
-        // without Storage Manager's backup or undo
-        let freed = this._whatif?.[chosen];
-        if (!freed) {
+      const shorter = !!chosen && !!current && chosen < current;
+      if (confirmed !== true && (purgeOn || shorter)) {
+        // a shorter global retention, or the purge switched on, is deleted by
+        // Home Assistant's own nightly run, without Storage Manager's backup or
+        // undo; both settings count from the next restart
+        let freed = shorter ? this._whatif?.[chosen] : undefined;
+        if (shorter && !freed) {
           try {
             freed = (await this._ws("retention_whatif", { days: [chosen] })).results.find((r) => r.days === chosen);
           } catch (err) {
             freed = undefined;
           }
         }
+        const days = chosen || current;
+        const gone = freed && freed.bytes < 0 ? -freed.bytes : 0;
+        this._yes = false;
         this._dialog = {
-          title: t("confirm_title"),
-          body: html`<p>${t("keep_shorter", { from: current, to: chosen })}</p>
-            ${emptied ? html`<p>${t("keep_default_days", { days: HA_DEFAULT_KEEP_DAYS })}</p>` : nothing}
-            ${purgeOn ? html`<p>${t("purge_turns_on", { days: chosen })}</p>` : nothing}
-            ${freed && freed.bytes < 0 ? html`<p><b>${t("keep_shorter_bytes", { bytes: bytes(-freed.bytes, this.lang) })}</b></p>` : nothing}
-            <p>${t("keep_shorter_no_undo")}</p>`,
-          confirm: t("settings_save"),
+          title: t("keep_title", { n: days }),
+          body: () => html`<p class="muted copy-intro">${t("keep_intro")}</p>
+            ${emptied ? html`<p class="small">${t("keep_default_days", { days: HA_DEFAULT_KEEP_DAYS })}</p>` : nothing}
+            ${this._tiles({ gone })}
+            ${this._gonePart(t("copy_later_title"), html`
+              ${this._line("mdi:history", t("copy_older", { days }), gone ? bytes(gone, this.lang) : "")}
+              ${shorter ? this._daysBar({ from: current, to: chosen }) : nothing}
+              ${purgeOn ? this._line("mdi:broom", t("purge_turns_on")) : nothing}
+              ${this._line("mdi:weather-night", t("keep_when"))}
+              ${this._line("mdi:backup-restore", t("del_back_full"))}`)}`,
+          confirm: shorter ? t("keep_go", { n: chosen }) : t("settings_save"),
           danger: true,
+          disabled: true,
+          wait: t("copy_yes_wait"),
           action: () => this._saveSettings(true),
         };
         return;

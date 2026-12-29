@@ -11,7 +11,12 @@
 - For developers: the WebSocket commands `influx_status`, `influx_probe`, `influx_connect`, `influx_choose`, `influx_copy` and `influx_check`.
 - **Bring earlier settings back, or take them to another Home Assistant.** Under *Rules*, *Save and transfer settings* keeps the last 10 states of your rules, exclusions, recorder settings, limits and options. *Bring back* shows first what changes, which history goes right away (with the safety steps and Undo) and what later runs then delete for good. *Save as a file* writes everything into a file, *Load a file* brings it to another Home Assistant with the same preview; what does not exist there is left out and named. The file holds names of entities, devices and folders, but no passwords. See [Save and transfer](docs/panel.md#save-and-transfer). Over the WebSocket: `settings_states`, `settings_export`, `settings_preview`, `settings_load`; the activity has `settings_loaded`.
 
+### Changed
+- **The dialogs that delete are shorter and show more.** Large numbers say how much goes for good and how much can be brought back for 14 days. What goes for good stands first and needs a tick of its own; the button waits for it. Names and safety checks open with a click. This holds for the cleanup, a single file category, a shorter global retention, letting go of a kept backup, and thinning out local copies.
+- *Thin out local copies* has a switch for *every night* instead of a *Switch off* button. *Thin out now* moved from this dialog to the Backups page, with a question of its own.
+
 ### Fixed
+- The question before a shorter global retention, or before switching the nightly cleanup on, said that the history goes in the next night. It goes in the first night after the restart that makes the setting count.
 - **The space a shorter retention frees is estimated from the whole history, not from the last 24 hours.** An entity that writes on some days only, such as a door contact, counted as freed completely when it had been quiet for a day; one with an unusually busy day counted too little. An entity that stopped writing long ago counts as freed completely, as it is. Corrected are the previews, the recommendations, the forecasts of rules and *freed* in the activity; the sum shown while you are still choosing in the entity list follows separately. What gets deleted was always right: that goes by the date of each row.
 
 ## 2.1.0 – 2026-12-28

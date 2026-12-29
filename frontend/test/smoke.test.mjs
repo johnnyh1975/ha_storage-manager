@@ -55,6 +55,15 @@ async function open(lang, viewport, query = "", { block } = {}) {
   return { page, panel, errors, close: () => context.close() };
 }
 
+const axe = async (page, selector) => {
+  await page.addScriptTag({ content: AXE });
+  return page.evaluate(async (what) => {
+    const box = document.querySelector("storage-manager-panel").shadowRoot.querySelector(what);
+    const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+    return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 120)).join(" | ")}`);
+  }, selector);
+};
+
 async function noOverflow(page, where) {
   // nothing may make the page wider than the screen (the tab row scrolls by itself)
   const wide = await page.evaluate(() => {
@@ -940,6 +949,11 @@ for (const lang of ["en", "de"]) {
           await panel.locator(".dialog").waitFor();
           const sent = await page.evaluate(() => window.__calls.map((c) => c.type));
           assert.ok(!sent.includes("storage_manager/settings"), "not saved before the confirmation");
+          const dialog = panel.locator(".dialog");
+          assert.match(await dialog.textContent(), lang === "de" ? /Nacht nach dem Neustart/ : /night after the restart/);
+          assert.ok(await dialog.locator("button.danger").isDisabled(), "a tick first");
+          await dialog.locator(".copy-yes input").check();
+          assert.ok(await dialog.locator("button.danger").isEnabled());
           await page.keyboard.press("Escape");
           assert.deepEqual(errors, []);
         } finally {
@@ -1240,7 +1254,7 @@ for (const lang of ["en", "de"]) {
           await page.evaluate((l) => { const p = document.querySelector("storage-manager-panel"); p.hass = { ...p.hass, language: l, locale: { language: l } }; }, other);
           await page.waitForTimeout(150);
           const text = await panel.locator(".dialog").textContent();
-          assert.ok(text.includes(other === "de" ? "Folgendes wird entfernt" : "The following will be removed"), "the dialog follows the language");
+          assert.ok(text.includes(other === "de" ? "Prüfe die Liste" : "Check the list"), "the dialog follows the language");
           assert.deepEqual(errors, []);
         } finally {
           await close();
@@ -1278,12 +1292,23 @@ for (const lang of ["en", "de"]) {
           await tab(page, panel, "cleanup");
           await page.evaluate(() => document.querySelector("storage-manager-panel")._previewAndClean(["files", "orphans", "statistics"]));
           await panel.locator(".dialog").waitFor();
-          const groups = await panel.locator(".dialog p.confirm-group").allTextContents();
-          assert.equal(groups.length, 2, `two lists: ${groups}`);
-          assert.ok(groups[0].includes(lang === "de" ? "Endgültig weg" : "Gone for good"), groups[0]);
-          assert.ok(groups[1].includes("14"), groups[1]);
-          const total = await panel.locator(".dialog p b", { hasText: lang === "de" ? "Auf der Platte sofort frei" : "Free on the disk at once" }).textContent();
-          assert.ok(/4(\.|,)77 MB/.test(total) && /26(\.|,)6 MB/.test(total), `the files on the disk, the rows in the file: ${total}`);
+          const dialog = panel.locator(".dialog");
+          const parts = await dialog.locator(".copy-part").evaluateAll((els) => els.map((el) => [el.className.replace("copy-part ", ""), el.querySelector("h3").textContent]));
+          assert.deepEqual(parts.map(([kind]) => kind), ["gone", "undo"], "what goes for good stands first");
+          assert.ok(parts[1][1].includes("14"), parts[1][1]);
+          const tiles = await dialog.locator(".copy-tile").allTextContents();
+          assert.ok(/4(\.|,)77 MB/.test(tiles[0]) && /26(\.|,)6 MB/.test(tiles[1]), `the files on the disk, the rows in the database: ${tiles}`);
+          // the tick and the number: both, in any order, and the tick keeps what is typed
+          const go = dialog.locator(".actions button.primary");
+          const typed = await page.evaluate(() => document.querySelector("storage-manager-panel")._dialog.typed);
+          await dialog.locator("label.typed input").fill(String(typed));
+          assert.ok(await go.isDisabled(), "not without the tick");
+          await dialog.locator(".copy-yes input").check();
+          assert.equal(await dialog.locator("label.typed input").inputValue(), String(typed));
+          assert.ok(await go.isEnabled());
+          await dialog.locator(".copy-yes input").uncheck();
+          assert.ok(await go.isDisabled(), "the tick taken back");
+          assert.deepEqual(await axe(page, ".dialog"), [], "axe on the dialog");
           await noOverflow(page, "confirmation");
           assert.deepEqual(errors, []);
         } finally {
@@ -2327,7 +2352,7 @@ describe("2.0: Cleanup", () => {
       await summary.locator("button.primary").click();
       await panel.locator(".dialog").waitFor();
       let dialog = await panel.locator(".dialog").textContent();
-      assert.match(dialog, /can be brought back[\s\S]*From the database, no Undo:[\s\S]*Leftover attributes, no history affected: 812,345/);
+      assert.match(dialog, /Deleted for good[\s\S]*Leftover attributes, no history affected: 812,345[\s\S]*Undo for 14 days/);
       assert.doesNotMatch(dialog, /No backup needed/);
       await page.keyboard.press("Escape");
       await panel.locator(".dialog").waitFor({ state: "detached" });
@@ -2898,25 +2923,34 @@ describe("2.0: Backups", () => {
       await row.locator("button").click();
       assert.equal(await yes.isDisabled(), true);
       await page.evaluate(() => { window.__thinGo(); window.__thinHold = null; });
-      await dialog.locator("text=This would be deleted: 2 local copies").waitFor();
+      await dialog.locator("text=Local backups: 2").waitFor();
+      assert.equal(await yes.isDisabled(), true, "it goes for good: a tick first");
+      await dialog.locator(".copy-yes input").check();
+      assert.equal(await yes.isDisabled(), false);
       const days = dialog.locator("input[type=number]").first();
       await days.fill("");
       assert.equal(await yes.isDisabled(), true);
       assert.match(await dialog.textContent(), /whole numbers/);
       await days.fill("2");
-      await dialog.locator("text=7 local copies").waitFor();
-      assert.match(await dialog.textContent(), /Backup 5[\s\S]*and 2 more/);
+      await dialog.locator("text=Local backups: 7").waitFor();
+      assert.equal(await yes.isDisabled(), true, "other numbers need their own tick");
+      assert.match(await dialog.textContent(), /Backup 5[\s\S]*Backup 7/);
       assert.doesNotMatch(await dialog.textContent(), /nowhere else/);
-      assert.match(await dialog.textContent(), /gone for good; there is no Undo/);
-      await dialog.locator("input[type=checkbox]").uncheck();
+      assert.match(await dialog.textContent(), /for good tonight[\s\S]*Then every night, without asking again/);
+      const offsite = dialog.locator(".setup-daily:not(.copy-yes) input");
+      await offsite.uncheck();
       await dialog.locator("text=2 of them are stored nowhere else").waitFor();
       if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-1.png` });
-      await dialog.locator("input[type=checkbox]").check();
+      await offsite.check();
       await dialog.locator("text=nowhere else").waitFor({ state: "detached" });
+      await dialog.locator(".copy-yes input").check();
+      assert.deepEqual(await axe(page, ".dialog"), [], "axe on the dialog");
       await yes.click();
       await row.locator("text=Keeps local copies: 2 daily, 4 weekly, 6 monthly").waitFor();
       await row.locator("button", { hasText: "Change" }).click();
-      await dialog.locator("button", { hasText: "Switch off" }).click();
+      await dialog.getByRole("switch").uncheck();
+      assert.equal(await dialog.locator(".copy-yes").count(), 0, "switching off deletes nothing");
+      await yes.click();
       await row.locator("text=Off: Storage Manager deletes no local copies").waitFor();
       assert.deepEqual(await sent(), [{ on: true, keep_daily: 2, keep_weekly: 4, keep_monthly: 6, require_offsite: true }, { on: false }]);
       assert.deepEqual(errors, []);
@@ -2978,12 +3012,14 @@ describe("2.0: Backups", () => {
 
         // this one would go tonight: said first, and nothing sent before the yes
         await box(old).click();
-        assert.match(await dialog.textContent(), /Stop keeping it\?[\s\S]*Before the new wiring[\s\S]*next thinning deletes it from this device, for good[\s\S]*Stays at other locations: /);
+        assert.match(await dialog.textContent(), /Stop keeping this backup\?[\s\S]*next thinning deletes it from this device, for good[\s\S]*stays there[\s\S]*Before the new wiring/);
         if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-ask-${viewport}.png` });
         await page.keyboard.press("Escape");
         assert.equal((await sent()).length, 2);
         assert.equal(await box(old).isChecked(), true, "not let go: the tick is still there");
         await box(old).click();
+        assert.ok(await dialog.locator("button.danger").isDisabled(), "a tick first");
+        await dialog.locator(".copy-yes input").check();
         await dialog.locator("button.danger").click();
         await old.locator(".tag", { hasText: "Goes from this device" }).waitFor();
         assert.deepEqual((await sent()).at(-1), ["hand", false]);
@@ -3180,6 +3216,7 @@ describe("the nightly thinning after an update from 1.x", () => {
       await card.locator("button").click();
       const yes = panel.locator(".dialog button.primary");
       assert.equal((await yes.textContent()).trim(), "Switch on");
+      await panel.locator(".dialog .copy-yes input").check();
       await yes.click();
       await card.locator(".warn-text").waitFor({ state: "detached" });
       assert.deepEqual(errors, []);
@@ -3242,7 +3279,8 @@ describe("2.0: a cleanup run, step by step", () => {
       await page.keyboard.press("Enter");
       await panel.locator(".dialog").waitFor();
       const typed = await page.evaluate(() => document.querySelector("storage-manager-panel")._dialog.typed);
-      if (typed) await panel.locator(".dialog input").fill(String(typed));
+      if (typed) await panel.locator(".dialog label.typed input").fill(String(typed));
+      await panel.locator(".dialog .copy-yes input").check();
       await panel.locator(".dialog .actions button.primary").focus();
       await page.keyboard.press("Enter");
       await panel.locator(".card.run").waitFor();
@@ -3270,7 +3308,8 @@ describe("2.0: a cleanup run, step by step", () => {
       await panel.locator(".cl-summary button.primary").click();
       await panel.locator(".dialog").waitFor();
       const typed = await page.evaluate(() => document.querySelector("storage-manager-panel")._dialog.typed);
-      if (typed) await panel.locator(".dialog input").fill(String(typed));
+      if (typed) await panel.locator(".dialog label.typed input").fill(String(typed));
+      await panel.locator(".dialog .copy-yes input").check();
       await panel.locator(".dialog .actions button.primary").click();
       const run = panel.locator(".card.run");
       await run.waitFor();
@@ -5156,6 +5195,7 @@ describe("2.1: full review", () => {
       assert.doesNotMatch(await panel.locator("#sec-files .list-row", { hasText: "Old log files" }).textContent(), /before the damage/);
       await row.locator("button.danger").click();
       assert.match(await panel.locator(".dialog").textContent(), /can still hold history and statistics from before the damage/);
+      assert.ok(await panel.locator(".dialog button.danger").isDisabled(), "a tick first");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -5897,7 +5937,7 @@ describe("found in the review before 2.1.0", () => {
   });
 
   test("the thinning is off: the way to what could go opens its dialog, not a page without it", async () => {
-    const { page, panel, errors, close } = await open("en", "desktop");
+    const { page, panel, errors, close } = await open("en", "desktop", "&manybackups=1");
     const set = (on) => page.evaluate(async (on) => {
       const p = document.querySelector("storage-manager-panel");
       window.__fixtures.overview.options.backup_rotation = on;
@@ -5913,8 +5953,11 @@ describe("found in the review before 2.1.0", () => {
       await panel.locator(".dialog", { hasText: "Thin out local copies" }).waitFor();
       await page.keyboard.press("Escape");
       await set(true);
-      await card.locator("button", { hasText: "Cleanup" }).click();
-      await until(() => panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
+      await page.evaluate(() => { window.__fixtures.preview.backups = { bytes: 3 * 1024 ** 3, items: [1, 2, 3].map((n) => ({ backup_id: `x${n}`, name: `Backup ${n}`, bytes: 1024 ** 3 })) }; });
+      await card.locator("button", { hasText: "Thin out now" }).click();
+      const dialog = panel.locator(".dialog", { hasText: "Thin out local copies now?" });
+      await dialog.waitFor();
+      assert.ok(await dialog.locator("button.danger").isDisabled(), "a tick first");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -6087,14 +6130,6 @@ describe("2.2: save and transfer the settings", () => {
     standard: { from: 10, to: 5, purge_on: true, bytes: 9000000 },
     backups: { count: 7, bytes: 5e9, only_here: 1, names: ["a", "b", "c", "d", "e", "f", "g"] },
     small: { keep: 3 }, nightly_on: true, statistics_wait: true,
-  };
-  const axe = async (page, selector) => {
-    await page.addScriptTag({ content: AXE });
-    return page.evaluate(async (what) => {
-      const box = document.querySelector("storage-manager-panel").shadowRoot.querySelector(what);
-      const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
-      return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 120)).join(" | ")}`);
-    }, selector);
   };
   const start = async (lang, viewport, setup = {}) => {
     const opened = await open(lang, viewport);
@@ -6289,4 +6324,42 @@ describe("2.2: save and transfer the settings", () => {
       await close();
     }
   });
+});
+
+describe("the dialogs that delete", () => {
+  for (const theme of ["light", "dark"]) {
+    test(`say what goes for good first, with a tick in view on a phone (${theme})`, async () => {
+      const { page, panel, errors, close } = await open("de", "phone", `&manybackups=kept&rotation=1&unlocked=1&theme=${theme}`);
+      const dialog = panel.locator(".dialog");
+      const ways = {
+        cleanup: (p) => p._previewAndClean(["files", "orphans", "statistics"]),
+        file: (p) => p._confirmHog(p._overview.data.files.hogs[0]),
+        unkeep: (p) => p._askUnkeep(p._backups.plan.find((b) => b.goes_unkept)),
+        thinNow: (p) => { window.__fixtures.preview.backups = { bytes: 3 * 1024 ** 3, items: [1, 2, 3].map((n) => ({ backup_id: `x${n}`, name: `Backup ${n}`, bytes: 1024 ** 3 })) }; return p._previewAndClean(["backups"]); },
+        thin: (p) => p._editThin(),
+        retention: (p) => { p._settingsDraft = { filters: {}, settings: { purge_keep_days: 3 } }; return p._saveSettings(); },
+      };
+      try {
+        await tab(page, panel, "backups");
+        await page.waitForFunction(() => document.querySelector("storage-manager-panel")._backups?.plan);
+        for (const [name, way] of Object.entries(ways)) {
+          await panel.evaluate(way);
+          await dialog.locator(".copy-yes input").waitFor();
+          assert.equal(await dialog.locator(".copy-part").first().evaluate((el) => el.classList.contains("gone")), true, name);
+          assert.ok(await dialog.locator(".actions .btn.primary").isDisabled(), `${name}: not without the tick`);
+          assert.match(await dialog.locator(".typed-wait").textContent(), /Häkchen/, name);
+          const inView = await dialog.evaluate((el) => el.querySelector(".copy-yes").getBoundingClientRect().bottom <= el.querySelector(".actions").getBoundingClientRect().top);
+          assert.ok(inView, `${name}: the tick is in view without scrolling`);
+          assert.deepEqual(await axe(page, ".dialog"), [], `${name}: axe`);
+          await noOverflow(page, name);
+          if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${name}-${theme}.png` });
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "detached" });
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+  }
 });

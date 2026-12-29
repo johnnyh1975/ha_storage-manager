@@ -7,7 +7,6 @@ import { TYPED_FROM, bytes, dateTime, number } from "./format.js";
 
 // a file of ours is far smaller; the connection takes no more than 4 MB
 const FILE_MAX = 2 * 1024 * 1024;
-const NAMES_SHOWN = 50;
 const CHIPS = 3; // of a state's differences, the rest as a number
 
 const ICONS = {
@@ -129,39 +128,11 @@ export const SettingsCopy = (Base) =>
       return this.hass.states?.[name]?.attributes?.friendly_name || name;
     }
 
-    /** One line: what, how much, and the names to open. */
-    _copyLine(icon, label, value, names = [], n = names.length) {
-      const shown = names.filter(Boolean).slice(0, NAMES_SHOWN);
-      const line = html`<ha-icon icon=${icon}></ha-icon><span class="what">${label}</span><span class="value">${value}</span>`;
-      if (!shown.length) return html`<li><div class="line">${line}</div></li>`;
-      return html`<li><details class="copy-more"><summary class="line">${line}</summary>
-        <div class="muted small copy-names">${shown.join(", ")}${n > shown.length ? ` ${this.t("plan_thin_more", { n: n - shown.length })}` : ""}</div></details></li>`;
-    }
-
-    _copyPart(kind, icon, title, lines, more = nothing) {
-      return html`<div class="copy-part ${kind}"><h3><ha-icon icon=${icon}></ha-icon>${title}</h3>
-        <ul>${lines}</ul>${more}</div>`;
-    }
-
-    /** The history kept, before and after, as one bar. */
-    _copyDays({ from, to }) {
-      const t = this.t;
-      const share = Math.max(8, Math.min(92, (to / from) * 100));
-      return html`<li><div class="copy-days" role="img" aria-label=${t("copy_days", { from, to })}>
-        <div class="bar"><div class="stays" style="width:${share}%">${t("days", { n: to })}</div><div class="goes"></div></div>
-        <span class="small">${t("days", { n: from })}</span></div></li>`;
-    }
-
     /** The two numbers that matter, large: for good, and with Undo. */
     _copyTiles(p) {
       const later = (p.standard?.bytes || 0) + (p.backups?.bytes || 0);
-      const undo = p.safety?.backup.action === "undo";
-      const tile = (kind, icon, size, label) => html`<div class="copy-tile ${kind}"><ha-icon icon=${icon}></ha-icon>
-        <div><b>${bytes(size, this.lang)}</b><span>${this.t(label)}</span></div></div>`;
-      if (!later && !p.safety) return nothing;
-      return html`<div class="copy-tiles">
-        ${later ? tile("gone", "mdi:delete-forever-outline", later, "copy_tile_gone") : nothing}
-        ${p.safety ? tile(undo ? "undo" : "gone", undo ? "mdi:undo-variant" : "mdi:delete-outline", p.bytes, undo ? "copy_tile_undo" : "copy_tile_now") : nothing}</div>`;
+      if (!p.safety || p.safety.backup.action === "undo") return this._tiles({ gone: later, undo: p.safety ? p.bytes : 0 });
+      return this._tiles({ gone: later, more: this._tile("gone", "mdi:delete-outline", bytes(p.bytes, this.lang), this.t("copy_tile_now")) });
     }
 
     /** What goes right away: with the safety chain and, as a rule, Undo. */
@@ -169,15 +140,12 @@ export const SettingsCopy = (Base) =>
       if (!p.safety) return nothing;
       const t = this.t;
       const n = (v) => number(v, this.lang);
-      const { space, backup } = p.safety;
-      const undo = backup.action === "undo";
-      // the checks stay folded while there is nothing to worry about
-      const fine = space.ok && !["unavailable", "without_database", "stop_no_copy"].includes(backup.action);
-      return this._copyPart(undo ? "undo" : "gone", undo ? "mdi:undo-variant" : "mdi:delete-outline", t(undo ? "copy_now_undo" : "copy_now_title"), html`
-        ${p.entities ? this._copyLine("mdi:shape-outline", t("copy_history_of", { n: n(p.entities) }), bytes(p.bytes - p.events.reduce((sum, e) => sum + e.bytes, 0), this.lang),
+      const undo = p.safety.backup.action === "undo";
+      return this._part(undo ? "undo" : "gone", undo ? "mdi:undo-variant" : "mdi:delete-outline", t(undo ? "copy_now_undo" : "copy_now_title"), html`
+        ${p.entities ? this._line("mdi:shape-outline", t("copy_history_of", { n: n(p.entities) }), bytes(p.bytes - p.events.reduce((sum, e) => sum + e.bytes, 0), this.lang),
           p.entity_ids.map((e) => this._copyName("retention", e)), p.entities) : nothing}
-        ${p.events.map((e) => this._copyLine("mdi:flash-outline", t("copy_events_of", { type: e.event_type, n: n(e.rows) }), bytes(e.bytes, this.lang)))}`,
-        html`<details class="copy-more copy-checks" ?open=${!fine}><summary>${t("copy_checks")}</summary>${this._safetyItems(p.safety)}</details>`);
+        ${p.events.map((e) => this._line("mdi:flash-outline", t("copy_events_of", { type: e.event_type, n: n(e.rows) }), bytes(e.bytes, this.lang)))}`,
+        this._checksFold(p.safety));
     }
 
     /** What later runs delete because of the settings: no Undo, so it needs a tick. */
@@ -186,15 +154,13 @@ export const SettingsCopy = (Base) =>
       if (!s && !b && !small) return nothing;
       const t = this.t;
       const n = (v) => number(v, this.lang);
-      return this._copyPart("gone", "mdi:delete-forever-outline", t("copy_later_title"), html`
-        ${s ? this._copyLine("mdi:history", t("copy_older", { days: s.to }), s.bytes ? bytes(s.bytes, this.lang) : "") : nothing}
-        ${s && s.to < s.from ? this._copyDays(s) : nothing}
-        ${b ? this._copyLine("mdi:backup-restore", b.count === null ? t("copy_backups_unknown") : t("copy_backups_go", { n: n(b.count) }), b.count === null ? "" : bytes(b.bytes, this.lang), b.names, b.count || 0) : nothing}
-        ${b?.only_here ? html`<li class="warn-text"><div class="line"><ha-icon icon="mdi:alert-outline"></ha-icon><span class="what">${t("copy_only_here", { n: n(b.only_here) })}</span></div></li>` : nothing}
-        ${small ? this._copyLine("mdi:backup-restore", t("copy_small", { keep: small.keep }), "") : nothing}`,
-        this._dbDamaged() ? nothing : html`<label class="setup-daily copy-yes"><input type="checkbox" .checked=${!!this._copyYes}
-          @change=${(e) => { this._copyYes = e.target.checked; this._dialog = { ...this._dialog, disabled: this._dialog.stop || !this._copyYes }; }} />
-          <span>${t("copy_yes")}</span></label>`);
+      return this._gonePart(t("copy_later_title"), html`
+        ${s ? this._line("mdi:history", t("copy_older", { days: s.to }), s.bytes ? bytes(s.bytes, this.lang) : "") : nothing}
+        ${s && s.to < s.from ? this._daysBar(s) : nothing}
+        ${b ? this._line("mdi:backup-restore", b.count === null ? t("copy_backups_unknown") : t("copy_backups_go", { n: n(b.count) }), b.count === null ? "" : bytes(b.bytes, this.lang), b.names, b.count || 0) : nothing}
+        ${b?.only_here ? this._warnLine(t("copy_only_here", { n: n(b.only_here) })) : nothing}
+        ${small ? this._line("mdi:backup-restore", t("copy_small", { keep: small.keep }), "") : nothing}`,
+        !this._dbDamaged());
     }
 
     /** The preview of a state (`until`: the time shown for it) or a file, then a yes. */
@@ -228,7 +194,7 @@ export const SettingsCopy = (Base) =>
       const damaged = (deletes || later) && this._dbDamaged();
       // not to be confirmed at all, whatever is ticked
       const stop = damaged || (deletes && !p.safety.space.ok);
-      this._copyYes = false;
+      this._yes = false;
       this._dialog = {
         title,
         // what goes for good first: on a phone the end of the dialog is below the buttons
@@ -239,10 +205,10 @@ export const SettingsCopy = (Base) =>
           ${this._copyLater(p)}
           ${this._copyNow(p)}
           ${!deletes && !later ? html`<p class="copy-safe"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${t("copy_deletes_nothing")}</p>` : nothing}
-          ${this._copyPart("", "mdi:tune-variant", t("copy_changes_title"), html`
-            ${p.changes.map((c) => this._copyLine(ICONS[c.key], t(`copy_key_${c.key}`), number(c.n, this.lang), c.names.map((name) => this._copyName(c.key, name)), c.n))}
-            ${p.nightly_on ? this._copyLine("mdi:weather-night", t("copy_nightly_on"), "") : nothing}
-            ${p.statistics_wait ? this._copyLine("mdi:chart-bar", t("copy_statistics_wait"), "") : nothing}`)}
+          ${this._part("", "mdi:tune-variant", t("copy_changes_title"), html`
+            ${p.changes.map((c) => this._line(ICONS[c.key], t(`copy_key_${c.key}`), number(c.n, this.lang), c.names.map((name) => this._copyName(c.key, name)), c.n))}
+            ${p.nightly_on ? this._line("mdi:weather-night", t("copy_nightly_on"), "") : nothing}
+            ${p.statistics_wait ? this._line("mdi:chart-bar", t("copy_statistics_wait"), "") : nothing}`)}
           ${left(false)}`,
         confirm: t(until ? "copy_back" : "copy_load_go"),
         danger: deletes || later,
