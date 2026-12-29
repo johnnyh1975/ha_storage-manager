@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
+from . import estimate
 from .const import LONG_TIERS
 from .usage import EntityUsage
 
@@ -118,6 +119,9 @@ class EntityFacts:
     device_class: str | None
     entity_category: str | None
     current: str  # effective tier incl. "excluded"
+    oldest: float | None = None  # time of its first row
+    newest: float | None = None  # and of its last one
+    cut_from: float | None = None  # where a purge since the analysis cut (estimate.py)
     attr_only: int = 0  # rows where only attributes changed
     platform: str | None = None  # integration that provides the entity
     unit: str | None = None
@@ -136,8 +140,7 @@ def saving(facts: EntityFacts, action: str) -> int:
     keep = TIER_DAYS.get(action)
     if keep is None:
         return 0
-    kept = 0 if keep == 0 else min(facts.rows_24h * keep, facts.rows)
-    return int(facts.est_state_bytes * (1 - kept / facts.rows))
+    return estimate.freed_bytes(vars(facts), keep)
 
 
 def attribute_share(facts: EntityFacts) -> float:
@@ -391,17 +394,17 @@ def retention_whatif(
 
     Each entity keeps min(its own tier, global days). The rows it would keep
     are estimated from its current rows and its rows per day; history that
-    does not exist yet grows at today's rate. Statistics and events are not
+    does not exist yet grows at its average rate. Statistics and events are not
     included.
     """
     delta = 0
-    rows_delta = 0
+    rows_delta = 0.0
     for entity_id, info in entities.items():
         if entity_id in excluded:
             continue
         rows = int(info.get("rows") or 0)
-        per_day = int(info.get("rows_24h") or 0)
-        size = int(info.get("est_state_bytes", info.get("est_bytes", 0)) or 0)
+        per_day = estimate.rate(info)
+        size = estimate.state_bytes(info)
         if not rows or not size:
             continue
         own = TIER_DAYS.get(tiers.get(entity_id, ""))
@@ -413,12 +416,12 @@ def retention_whatif(
         if new_window == now_window:
             continue
         if new_window < now_window:
-            kept = min(rows, per_day * new_window)
+            kept = rows * estimate.kept_share(info, new_window)
         else:
             kept = rows + per_day * (new_window - now_window)
         rows_delta += kept - rows
         delta += int(size / rows * (kept - rows))
-    return {"days": days, "bytes": delta, "rows": rows_delta}
+    return {"days": days, "bytes": delta, "rows": int(rows_delta)}
 
 
 def kind_summary(
