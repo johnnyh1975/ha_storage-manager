@@ -41,7 +41,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - **When is data written?**: new states per hour over the last week; a field shows who wrote in that hour.
 - **Long-term data in InfluxDB**: connect an InfluxDB and keep a copy of the long-term statistics there; choose which entities go to it. See [how it works](how-it-works.md#long-term-data-in-influxdb).
 - **Effect**: the database size over time, with your changes marked; drag a range to see who wrote in it.
-- **The entity list** with filters (integration, device, usage, origin, last write, retention, status), and a **detail sheet** per entity: rows per day, by time of day, the attributes that cost space, where it is used, the stored rows, and a _lean copy_ without the costly attributes.
+- **The entity list** with filters (integration, device, usage, origin, last write, retention, status), and a **detail sheet** per entity. It starts with what to do: a recommendation with the size before and after, a planned change waiting for **Apply**, or that nothing is to do. Below: how long it stays and why, who uses it, and what it writes per day. **Look closer** opens what causes new rows, the biggest attributes, the time of day, the stored rows, and a _lean copy_ that records the value only.
 
 | Database health | A statistic to its successor |
 |---|---|

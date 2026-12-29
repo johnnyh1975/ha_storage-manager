@@ -1000,7 +1000,6 @@ export const styles = css`
   .list-row code { overflow-wrap: anywhere; }
   .facet-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 8px; }
   .facet-bar .spacer { flex: 1; }
-  details.inspector > summary { cursor: pointer; list-style: revert; }
   details.more-hint { margin: -4px 0 8px; }
   details.hog-names { margin: 2px 0 0; }
   details.more-hint > summary, details.hog-names > summary {
@@ -1009,7 +1008,6 @@ export const styles = css`
     width: fit-content;
   }
   details.more-hint p { margin: 6px 0 0; }
-  details.inspector > summary h3 { display: inline; }
   .table-scroll { overflow-x: auto; }
   .window-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .window-bar .spacer { flex: 1; }
@@ -1114,19 +1112,47 @@ export const styles = css`
   .sheet-head { display: flex; align-items: flex-start; gap: 12px; margin: -20px -24px 16px; padding: 20px 24px 16px; position: sticky; top: -20px; z-index: 2; background: var(--card-background-color, #fff); }
   @media (max-width: 600px) { .sheet-head { margin: -16px -16px 16px; padding: 16px; top: -16px; } }
   .card.bk-list .plan .tag { white-space: normal; }
-  .draft-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, var(--card-background-color, #fff)); }
   .sheet-head > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .sheet-head h2 { margin: 0; font-size: 20px; font-weight: 400; }
-  .sheet h3 { margin: 18px 0 8px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: 0.04em; }
-  .sheet h3 .tag { text-transform: none; letter-spacing: normal; font-weight: 400; vertical-align: 1px; }
+  .sheet h3 { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
+  .sheet section { margin-top: 12px; padding: 14px; border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); border-radius: 14px; }
+  .sheet section p { margin: 8px 0 0; }
+  .sheet section > details { margin-top: 8px; }
+  .ds-top h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+  .ds-top h3 ha-icon { flex: none; }
+  .sheet section.ds-top.advise { border-color: var(--info-color, #039be5); background: color-mix(in srgb, var(--info-color, #039be5) 8%, transparent); }
+  .sheet section.ds-top.good { border-color: var(--success-color, #43a047); background: color-mix(in srgb, var(--success-color, #43a047) 10%, transparent); }
+  .sheet section.ds-top.planned, .sheet section.ds-top.conflict { border-color: var(--warning-color, #ffa600); background: color-mix(in srgb, var(--warning-color, #ffa600) 10%, transparent); }
+  .ds-top .btn { margin-top: 12px; }
+  .ds-top.advise .muted, .ds-top.conflict .muted { color: var(--primary-text-color); }
+  .ds-sizes { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 10px; align-items: center; margin-top: 12px; font-size: 14px; }
+  .ds-sizes i { display: block; height: 16px; border-radius: 5px; background: var(--sm-c7); }
+  .ds-sizes i.after { background: var(--success-color, #43a047); }
+  .sheet .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .sheet .kpi .v { font-size: 18px; overflow-wrap: anywhere; }
+  .ds-more > summary { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 0; cursor: pointer; list-style: none; }
+  .ds-more > summary::-webkit-details-marker { display: none; }
+  .ds-more > summary ha-icon { flex: none; color: var(--secondary-text-color); }
+  .ds-more > summary .txt { flex: 1; min-width: 0; }
+  .ds-more > summary .txt > span { display: block; }
+  .ds-more > summary .val { text-align: end; overflow-wrap: anywhere; max-width: 40%; }
+  .ds-more > summary .go { color: var(--secondary-text-color); }
+  .ds-more[open] > summary .go { transform: rotate(90deg); }
+  .sheet section > details.ds-more { margin: 0; }
+  .sheet section > details.ds-more + details.ds-more { border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
+  .ds-body { padding: 0 0 14px; }
+  .ds-body > .btn { margin-top: 10px; }
+  .ds-body > :first-child { margin-top: 0; }
   .spark { display: flex; align-items: flex-end; gap: 3px; height: 64px; }
   .spark > div { flex: 1; background: var(--sm-c1); opacity: 0.55; border-radius: 2px 2px 0 0; min-height: 0; }
   .spark > div.today { opacity: 1; }
   .spark.hours { height: 48px; gap: 2px; }
   .hours-axis { display: flex; justify-content: space-between; margin-top: 2px; }
   .attr { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--divider-color); }
-  .usage { padding-left: 18px; margin: 4px 0; }
-  .usage li { margin: 4px 0; }
+  .usage { list-style: none; padding: 0; margin: 0; }
+  .usage li { display: flex; align-items: flex-start; gap: 12px; margin: 8px 0; }
+  .usage li > span { min-width: 0; overflow-wrap: anywhere; }
+  .usage li ha-icon { flex: none; color: var(--secondary-text-color); }
   table.noselect td.c-ent { padding-left: 0; }
   .sheet select { width: 100%; }
   .attr .spacer { flex: 1; }
