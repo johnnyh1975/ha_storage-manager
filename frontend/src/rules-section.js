@@ -467,7 +467,7 @@ export const RulesSection = (Base) =>
       const value = this._effective(row);
       const shown = value === "default" && row.group && !row.group.protected ? row.group.tier : value;
       lines.push({ strong: true, text: t("why_applies", { tier: this._tierLabel(shown) }) });
-      if (this._draft.has(row.entity_id)) lines.push({ text: t("why_draft", { tier: this._beforeLabel(row, this._original(row)) }) });
+      if (this._draft.has(row.entity_id)) lines.push({ kind: "draft", text: t("why_draft", { tier: this._beforeLabel(row, this._original(row)) }) });
       if (row.excluded_by_yaml) lines.push({ text: t("why_yaml") });
       else if (row.excluded || row.tier !== "default") lines.push({ text: t("why_own") });
       else if (row.group) {
@@ -481,16 +481,16 @@ export const RulesSection = (Base) =>
         lines.push({ text: t(`why_over_${r.rule.split(":")[0]}`, { tier: this._tierLabel(r.tier) }) });
       }
       const a = row.advice || {};
-      if (a.action && a.action !== value) lines.push({ text: t("why_suggestion", { tier: this._tierLabel(a.action) }) });
+      if (a.action && a.action !== value) lines.push({ kind: "suggestion", text: t("why_suggestion", { tier: this._tierLabel(a.action) }) });
       const used = a.used || {};
       if (used.min_days) {
         const who = [
           used.dashboards ? t("why_dashboards", { n: used.dashboards }) : "",
           used.automations + (used.scripts || 0) ? t("why_automations", { n: used.automations + (used.scripts || 0) }) : "",
         ].filter(Boolean).join(", ");
-        lines.push({ text: t("why_floor", { days: used.min_days, who: who || t("why_something") }) });
+        lines.push({ kind: "floor", text: t("why_floor", { days: used.min_days, who: who || t("why_something") }) });
       }
-      if (used.history) lines.push({ text: t("why_history") });
+      if (used.history) lines.push({ kind: "floor", text: t("why_history") });
       if (used.energy) lines.push({ text: t("why_energy") });
       return lines;
     }

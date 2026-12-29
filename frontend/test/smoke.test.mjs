@@ -874,6 +874,9 @@ for (const lang of ["en", "de"]) {
           await panel.locator("table button.linklike").first().click();
           await panel.locator(".sheet").waitFor();
           const hours = panel.locator(".sheet .spark.hours");
+          assert.equal(await hours.isVisible(), false, "the time of day opens with a click");
+          await panel.locator(".sheet .ds-more", { has: page.locator(".spark.hours") }).locator("summary").click();
+          assert.equal(await hours.isVisible(), true);
           assert.equal(await hours.locator("div").count(), 24, "rows by time of day: 24 bars");
           assert.equal(await hours.locator("div.today").count(), 1, "the busiest hour stands out");
           // 24 or 12 hours, as the language (or the profile) writes times
@@ -1158,6 +1161,7 @@ for (const lang of ["en", "de"]) {
           await tab(page, panel, "database");
           await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
           await panel.locator(".sheet").waitFor();
+          await panel.locator(".sheet .ds-more.lean > summary").click();
           await panel.locator(".sheet button.btn", { hasText: lang === "de" ? "Template erzeugen" : "Create template" }).click();
           const direct = panel.locator(".sheet .tpl-direct button.primary");
           await direct.waitFor();
@@ -1224,6 +1228,7 @@ for (const lang of ["en", "de"]) {
           // the template and the raw rows stay when the Database tab is left
           await openSheet();
           await panel.locator(".sheet .kpis").waitFor();
+          await panel.locator(".sheet .ds-more.lean > summary").click();
           await panel.locator(".sheet button.btn", { hasText: lang === "de" ? "Template erzeugen" : "Create template" }).click();
           await panel.locator(".sheet .tpl-out pre").waitFor();
           await panel.locator(".sheet details.inspector > summary").click();
@@ -4396,6 +4401,43 @@ describe("2.1: programs outside Home Assistant", () => {
       await close();
     }
   });
+  test("the detail sheet starts with what to do: the recommendation, the plan, or nothing", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const show = (id) => page.evaluate((x) => document.querySelector("storage-manager-panel")._openDetail(x), id);
+      await show("sensor.weather_forecast_blob");
+      const top = panel.locator("sm-detail-sheet .ds-top");
+      await top.waitFor();
+      assert.match(await top.textContent(), /Recommended: 1 day instead of 10 days/);
+      assert.match(await top.locator(".ds-sizes").getAttribute("aria-label"), /^Space: 18\.5 MB today, then about 2\.\d+ MB$/);
+      assert.match(await top.textContent(), /Nothing is deleted until you tap “Apply” afterwards/);
+      await top.locator("button.primary").click();
+      assert.match(await top.textContent(), /Planned: 1 day instead of 10 days/);
+      assert.equal(await page.evaluate(() => window.__calls.filter((c) => /apply/.test(c.type)).length), 0, "planning sends nothing");
+      // another planned change goes with it: said before the click
+      assert.doesNotMatch(await top.textContent(), /Planned changes in all/);
+      await page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); p._detail = undefined; p._setValue([p._rowById("sensor.noisy_power")], "7"); });
+      await show("sensor.weather_forecast_blob");
+      await top.waitFor();
+      assert.match(await top.textContent(), /Planned changes in all: 2/);
+      await top.locator("button", { hasText: "Take back" }).click();
+      assert.match(await top.textContent(), /Recommended: 1 day/);
+      // nothing recommended, and the reason why nothing shorter is offered
+      await page.evaluate(() => {
+        const p = document.querySelector("storage-manager-panel");
+        const row = p._rowById("sensor.weather_forecast_blob");
+        row.advice = { ...row.advice, action: null, used: { ...row.advice.used, history: true } };
+        p._detail = { ...p._detail, advice: row.advice };
+      });
+      assert.match(await top.textContent(), /Nothing to do here\s*A helper or a program outside Home Assistant reads/);
+      await page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); p._detail = { ...p._detail, analysis_at: null }; });
+      assert.equal(await top.count(), 0, "without an analysis nothing is claimed");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("the detail sheet says which program reads the history", async () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&outside=1");
     try {
@@ -4949,7 +4991,7 @@ describe("2.1: longer retention, found and brought back", () => {
       await box.fill("WEATHER_forecast_bl");
       await box.press("Enter");
       await sheet.locator("select").last().waitFor();
-      assert.match(await sheet.locator("#detail-retention").textContent(), /·\s*\S+/, "whose retention it is");
+      assert.match(await sheet.locator(".sheet-head h2").textContent(), /Weather Forecast Blob/, "whose retention it is");
       await page.evaluate(() => { document.querySelector("storage-manager-panel")._detail = undefined; });
       await type("sensor.weather_forecast_blob", "insertReplacementText");
       await sheet.locator("select").last().waitFor();
@@ -5267,7 +5309,7 @@ describe("2.1: full review", () => {
       await select.selectOption(value);
       const note = sheet.locator(".draft-note");
       await note.waitFor();
-      assert.match(await note.textContent(), /Not saved yet[\s\S]*Apply/);
+      assert.match(await note.textContent(), /Planned: 7 days instead of 10 days[\s\S]*Nothing has changed yet[\s\S]*Apply/);
       await sheet.locator(".sheet").evaluate((e) => (e.scrollTop = e.scrollHeight));
       const inside = await sheet.locator(".sheet-head .icon-btn").evaluate((e) => {
         const b = e.getBoundingClientRect();
@@ -5278,7 +5320,10 @@ describe("2.1: full review", () => {
       assert.ok(inside, "the way out stays in view, and nothing covers it");
       await noOverflow(page, "the sheet with a change");
       // from a page without the bar for changes
-      await note.locator("button").click();
+      await note.locator("button", { hasText: "Take back" }).click();
+      await note.waitFor({ state: "detached" });
+      await select.selectOption(value);
+      await note.locator("button.primary").click();
       await panel.locator(".dialog").waitFor();
       assert.deepEqual(errors, []);
     } finally {
