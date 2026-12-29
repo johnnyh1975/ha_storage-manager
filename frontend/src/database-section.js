@@ -17,9 +17,10 @@ const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
-export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings"];
+export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx", "files"];
 // sections and the area they live in since 2.0 (the rest is in Database)
-export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", inbox: "rules", settings: "rules" };
+export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", files: "cleanup", inbox: "rules", settings: "rules" };
+const INBOX_SHOWN = 3;
 const FOLD_KEY = "storage_manager.folds";
 
 /** Whether a row of the entity list has a status of the status filter. */
@@ -70,6 +71,7 @@ export const DatabaseSection = (Base) =>
       if (used.automations || used.scripts)
         chips.push(html`<span class="tag" title=${t("note_automation_hint")}>${t("note_automation", { n: used.automations + used.scripts })}</span>`);
       if (used.min_days) chips.push(html`<span class="tag">${t("note_dashboard", { days: used.min_days })}</span>`);
+      if (used.history && !advice.protected) chips.push(html`<span class="tag" title=${t("why_history")}>${t("note_history")}</span>`);
       if (used.energy) chips.push(html`<span class="tag">${t("note_energy")}</span>`);
       if (advice.facts?.state_class) chips.push(html`<span class="tag" title=${t("note_statistics_hint")}>${t("note_statistics")}</span>`);
       if (advice.facts?.entity_category === "diagnostic") chips.push(html`<span class="tag">${t("note_diagnostic")}</span>`);
@@ -83,6 +85,15 @@ export const DatabaseSection = (Base) =>
 
     _rowById(entityId) {
       return this._entities?.rows.find((r) => r.entity_id === entityId);
+    }
+
+    /** A recommendation planned from the inbox: its button is gone, the focus goes on to the next, then to "Apply". */
+    async _acceptHere(entityIds, at = null) {
+      this._accept(entityIds);
+      await this.updateComplete;
+      const left = [...this.renderRoot.querySelectorAll("#sec-inbox .tip-accept")];
+      const next = at == null ? null : left.find((b) => b.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_PRECEDING) || left[0];
+      (next || this.renderRoot.querySelector(".draftbar .btn.primary"))?.focus();
     }
 
     _accept(entityIds) {
@@ -107,10 +118,13 @@ export const DatabaseSection = (Base) =>
     }
 
     async _openDetail(entityId, { at } = {}) {
-      this._detail = { entity_id: entityId, loading: true };
+      const loading = { entity_id: entityId, loading: true };
+      this._detail = loading;
       if (this._statsRet === undefined) this._loadStatsRetention(); // "keep forever" in the sheet
       try {
-        this._detail = await this._ws("entity_detail", { entity_id: entityId });
+        const detail = await this._ws("entity_detail", { entity_id: entityId });
+        if (this._detail !== loading) return; // closed meanwhile, or another one opened
+        this._detail = detail;
         if (at) {
           await this.updateComplete;
           const sheet = this.renderRoot.querySelector("sm-detail-sheet");
@@ -118,6 +132,7 @@ export const DatabaseSection = (Base) =>
           sheet?.renderRoot.querySelector(`#detail-${at}`)?.scrollIntoView({ block: "start" });
         }
       } catch (err) {
+        if (this._detail !== loading) return;
         this._detail = undefined;
         this._showToast(this._errorText(err));
       }
@@ -162,10 +177,20 @@ export const DatabaseSection = (Base) =>
      * ``fold`` is set. ``state`` names what the fold state belongs to: when
      * it changes (a new problem), the default applies again.
      */
-    _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "" }, body) {
+    _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "", icon = "", sub = "", value = "", warn = false }, body) {
       const foldKey = state ? `${key}:${state}` : key;
       const isOpen = !fold || this._foldOpen(foldKey, open);
       const titleId = `sec-${key}-title`;
+      // with an icon it is a line in a list of settings: the name, how it is set, and the body below it
+      if (icon)
+        return html`<section class="setting" id=${`sec-${key}`} tabindex="-1" aria-labelledby=${titleId}>
+          <h3 class="fold-title"><button class="fold-toggle" aria-expanded=${isOpen ? "true" : "false"}
+            aria-controls=${isOpen ? `sec-${key}-body` : nothing} @click=${() => this._setFold(foldKey, !isOpen)}>
+            <ha-icon icon=${icon}></ha-icon><span class="txt"><span class="name" id=${titleId}>${title}</span>
+              <span class="small ${warn ? "warn-text" : "muted"}">${warn ? html`<ha-icon icon="mdi:alert"></ha-icon>` : nothing}${sub}</span></span>
+            ${value ? html`<b class="num">${value}</b>` : nothing}<span class="chev" aria-hidden="true">${isOpen ? "▾" : "›"}</span></button></h3>
+          ${isOpen ? html`<div id=${`sec-${key}-body`}>${body()}</div>` : nothing}
+        </section>`;
       const head = fold
         ? html`<h2 class="fold-title" id=${titleId}><button class="fold-toggle" aria-expanded=${isOpen ? "true" : "false"}
             aria-controls=${isOpen ? `sec-${key}-body` : nothing} @click=${() => this._setFold(foldKey, !isOpen)}>
@@ -181,7 +206,10 @@ export const DatabaseSection = (Base) =>
       const h = this._health?.database;
       // the worst first: the overview names the first one
       const rank = { error: 0, warning: 1 };
-      return (h?.checks || []).filter((c) => c.status in rank).sort((a, b) => rank[a.status] - rank[b.status]);
+      const checks = h?.checks || [];
+      // a stuck cleanup is the reason the database grows then: one finding, not two
+      const stuck = checks.some((c) => c.key === "purge" && c.status in rank);
+      return checks.filter((c) => c.status in rank && !(stuck && c.key === "growth" && c.values?.stuck)).sort((a, b) => rank[a.status] - rank[b.status]);
     }
 
     _jumpItems(ent) {
@@ -191,6 +219,11 @@ export const DatabaseSection = (Base) =>
       if (h) {
         const notes = this._healthNotes().length;
         items.push({ key: "health", label: t("jump_health"), note: notes ? t("jump_notes", { n: notes }) : null, bad: h.status === "error" });
+      }
+      const influx = this._influx;
+      if (influx) {
+        const wrong = influx.connected && (influx.server?.error || influx.copy.error);
+        items.push({ key: "influx", label: "InfluxDB", note: wrong ? t("influx_problem") : null });
       }
       if (ent?.analysis_at) items.push({ key: "inbox", label: t("jump_inbox"), n: (ent.inbox || []).length });
       const d = this._dead;
@@ -265,6 +298,11 @@ export const DatabaseSection = (Base) =>
       if (!el) return;
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       el.focus({ preventScroll: true });
+      // what loads above it meanwhile pushes it down: once more when it settled
+      setTimeout(() => {
+        if (el.isConnected && this.renderRoot.activeElement === el && Math.abs(el.getBoundingClientRect().top) > innerHeight / 2)
+          el.scrollIntoView({ block: "start" });
+      }, 900);
       // a short highlight shows where the jump landed, also after a click
       el.classList.remove("landed");
       void el.offsetWidth;
@@ -282,6 +320,7 @@ export const DatabaseSection = (Base) =>
       const running = db.analysis_running || this._working === "analyze";
       return html`
         <h1 class="page-title">${t("tab_database")}</h1>
+        <p class="muted page-about">${t("db_about")}</p>
         ${db.schema && !db.schema.ok
           ? html`<div class="banner"><ha-icon icon="mdi:database-alert"></ha-icon>
               <div class="txt">${db.schema.error
@@ -367,6 +406,7 @@ export const DatabaseSection = (Base) =>
         ${this._renderEffect(ent)}
         ${this._renderHeatmap()}
         ${this._window.renderResult()}
+        ${this._renderInflux()}
         ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
       `;
     }
@@ -405,7 +445,9 @@ export const DatabaseSection = (Base) =>
         "dead",
         {
           title: d.items.length ? t("dead_title_n", { n: d.items.length }) : t("dead_title"),
-          meta: d.bytes ? html`<span class="muted small">${bytes(d.bytes, this.lang)}</span>` : nothing,
+          icon: "mdi:ghost-outline",
+          sub: t("dead_sub"),
+          value: d.bytes ? bytes(d.bytes, this.lang) : "",
           fold: true,
         },
         () => html`
@@ -553,7 +595,9 @@ export const DatabaseSection = (Base) =>
         "switched_off",
         {
           title: t("switched_off_title_n", { n: so.items.length }),
-          meta: so.bytes ? html`<span class="muted small">${bytes(so.bytes, this.lang)}</span>` : nothing,
+          icon: "mdi:power-plug-off-outline",
+          sub: t("switched_off_sub"),
+          value: so.bytes ? bytes(so.bytes, this.lang) : "",
           fold: true,
         },
         () => html`
@@ -586,7 +630,9 @@ export const DatabaseSection = (Base) =>
         "unused",
         {
           title: u.items.length ? t("unused_title_n", { n: u.items.length }) : t("unused_title"),
-          meta: u.bytes ? html`<span class="muted small">${bytes(u.bytes, this.lang)}</span>` : nothing,
+          icon: "mdi:chart-line-variant",
+          sub: t("unused_sub"),
+          value: u.bytes ? bytes(u.bytes, this.lang) : "",
           fold: true,
         },
         () => html`
@@ -652,7 +698,9 @@ export const DatabaseSection = (Base) =>
         "events",
         {
           title: t("events_title_n", { n: events.length }),
-          meta: total ? html`<span class="muted small">${bytes(total, this.lang)}</span>` : nothing,
+          icon: "mdi:lightning-bolt-outline",
+          sub: t("events_sub"),
+          value: total ? bytes(total, this.lang) : "",
           fold: true,
         },
         () => html`
@@ -693,34 +741,35 @@ export const DatabaseSection = (Base) =>
       const items = ent.inbox || [];
       const ids = (a) => a.entity_ids || [a.entity_id];
       const pending = items.flatMap(ids).filter((id) => !this._draft.has(id));
-      return this._section(
-        "inbox",
-        {
-          title: t("inbox_title"),
-          meta: items.length
-            ? html`<span class="muted small">${t("inbox_summary", { n: items.length, bytes: bytes(ent.inbox_saving, this.lang) })}</span>`
-            : nothing,
-        },
-        () => html`
-        ${items.length === 0
-          ? html`<p class="muted">${t("inbox_empty")}</p>`
+      const all = this._foldOpen("inbox:all", false);
+      // "all" may also keep some longer: said beside the button, not only in the list
+      const longer = items.reduce((sum, a) => sum + ids(a).filter((id) => !this._draft.has(id) && this._rowById(id) && this._keepsMore(this._original(this._rowById(id)), a.action)).length, 0);
+      const said = [
+        longer ? t("inbox_split", { shorter: number(pending.length - longer, this.lang), longer: number(longer, this.lang) }) : "",
+        ent.inbox_saving ? t("inbox_saves", { bytes: bytes(ent.inbox_saving, this.lang) }) : "",
+      ].filter(Boolean);
+      const shown = all ? items : items.slice(0, INBOX_SHOWN);
+      const dismissed = ent.dismissed_count
+        ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
+        : nothing;
+      return this._section("inbox", { title: items.length ? t("inbox_count", { n: number(items.length, this.lang) }) : t("inbox_title") }, () =>
+        items.length === 0
+          ? html`<p class="muted">${t("inbox_empty")}</p>${dismissed}`
           : html`
               ${this._renderUnseen("margin-bottom: 16px")}
-              <p class="muted small" style="margin-top:-4px">${t("inbox_hint")}
-                <button class="linklike" @click=${() => this._openKinds()}>${t("kinds_link")}</button></p>
-              ${items.map((a) => this._renderInboxItem(a))}
-              <div class="row" style="margin-top:12px">
-                ${ent.dismissed_count
-                  ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
-                  : nothing}
-                <span class="spacer"></span>
-                ${pending.length
-                  ? html`<button class="btn primary" @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>`
-                  : nothing}
-              </div>`}
-        ${!items.length && ent.dismissed_count
-          ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
-          : nothing}`
+              <p class="muted small" style="margin-top:0">${t("inbox_hint")}</p>
+              ${pending.length || said.length
+                ? html`<div class="row inbox-all">
+                    ${pending.length
+                      ? html`<button class="btn primary" @click=${() => this._acceptHere(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>`
+                      : nothing}
+                    ${said.length ? html`<span class="small muted">${said.join(" · ")}</span>` : nothing}</div>`
+                : nothing}
+              ${shown.map((a) => this._renderInboxItem(a))}
+              ${items.length > INBOX_SHOWN
+                ? html`<button class="linklike inbox-more" @click=${() => this._setFold("inbox:all", !all)}>${all ? t("exc_fewer") : t("exc_all", { n: items.length })}</button>`
+                : nothing}
+              ${ent.dismissed_count ? html`<div class="row" style="margin-top:12px">${dismissed}</div>` : nothing}`
       );
     }
 
@@ -730,8 +779,16 @@ export const DatabaseSection = (Base) =>
       const t = this.t;
       if (!ent) return html`<div class="center"><span class="spinner"></span></div>`;
       const kinds = ent.kinds || [];
-      return html`${this._shortHint(t("kinds_hint"), t("kinds_auto_hint"))}
-        ${kinds.length ? kinds.map((k) => this._renderKind(k)) : html`<p class="muted">${t("analysis_needed")}</p>`}`;
+      // those with something to save first; a kind you do not have waits folded, unless it was set
+      const here = kinds.filter((k) => k.entities || k.value || k.auto).sort((a, b) => (b.saving ? 1 : 0) - (a.saving ? 1 : 0));
+      const absent = kinds.filter((k) => !here.includes(k));
+      return html`<p class="muted small" style="margin-top:0">${t("kinds_hint")}</p>
+        <details class="more-hint"><summary class="small">${t("more_about")}</summary>
+          <p class="muted small">${t("kinds_more", { tier: t("tier_excluded") })}</p><p class="muted small">${t("kinds_auto_hint")}</p></details>
+        ${kinds.length ? here.map((k) => this._renderKind(k)) : html`<p class="muted">${t("analysis_needed")}</p>`}
+        ${absent.length
+          ? html`<details class="copy-more kinds-absent"><summary class="linklike">${t("kinds_absent", { n: absent.length })}</summary>${absent.map((k) => this._renderKind(k))}</details>`
+          : nothing}`;
     }
 
     async _openKinds() {
@@ -826,7 +883,11 @@ export const DatabaseSection = (Base) =>
           ? t("stats_ret_frees", { n: number(g.statistics, this.lang), rows: number(g.rows, this.lang), bytes: bytes(g.bytes, this.lang), date: g.oldest ? dateTime(g.oldest, this.lang) : "" })
           : t("stats_ret_nothing_older");
       };
-      return this._section("stats", { title: t("stats_ret_title"), fold: true }, () => html`
+      const waits = (r.waiting || []).length > 0;
+      return this._section("stats", {
+        title: t("stats_ret_title"), fold: true, icon: "mdi:chart-line", warn: waits,
+        sub: waits ? t("set_stats_wait") : t("set_stats", { other: label(r.stats_months), energy: label(r.energy_months) }),
+      }, () => html`
         ${this._shortHint(t("stats_ret_hint"))}
         <div class="list-row kind-row">
           <div><div>${t("stats_ret_other")}</div><div class="muted small">${line("other")}</div></div>
@@ -859,33 +920,29 @@ export const DatabaseSection = (Base) =>
       const t = this.t;
       const values = ["7", "3", "1", "drop", ...(k.statistics_only ? [] : ["excluded"]), "off"];
       const label = (v) => (v === "off" ? t("kind_off") : this._tierLabel(v));
-      return html`<div class="list-row kind-row">
-        <div>
-          <div>${t(`kind_${k.kind}`)}</div>
-          <div class="muted small">${t(`kind_${k.kind}_desc`)}</div>
-          <div class="muted small">${k.entities
-            ? t(k.saving ? "kind_stats" : "kind_stats_nosave", { n: number(k.entities, this.lang), bytes: bytes(k.bytes, this.lang), saving: bytes(k.saving, this.lang) })
-            : t("kind_none")}${this._kindRecs(k.kind)
-            ? html` <button class="linklike small" aria-label=${t("action_for", { action: t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) }), what: t(`kind_${k.kind}`) })} @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) })} <span aria-hidden="true">›</span></button>`
-            : nothing}</div>
-          <label class="small kind-auto">
-            <input type="checkbox" .checked=${!!k.auto && k.value !== "off"}
-              aria-label=${t("action_for", { action: k.auto && k.value !== "off" ? t("kind_auto_since", { date: dateTime(k.auto, this.lang) }) : t("kind_auto"), what: t(`kind_${k.kind}`) })}
-              ?disabled=${!!this._working || k.value === "off"}
-              @change=${(e) => this._setKindAuto(k.kind, e.target.checked)} />
-            ${k.auto && k.value !== "off"
-              ? t("kind_auto_since", { date: dateTime(k.auto, this.lang) })
-              : t("kind_auto")}
-          </label>
-        </div>
-        <div></div>
-        <div>
-          <select aria-label=${t(`kind_${k.kind}`)} ?disabled=${!!this._working}
+      const name = t(`kind_${k.kind}`);
+      const recs = this._kindRecs(k.kind);
+      const facts = !k.entities ? "" : t(k.saving ? "kind_saves" : "kind_saves_not", { n: number(k.entities, this.lang), saving: bytes(k.saving, this.lang) });
+      const auto = !!k.auto && k.value !== "off";
+      const autoLabel = auto ? t("kind_auto_since", { date: dateTime(k.auto, this.lang) }) : t("kind_auto");
+      return html`<div class="kind-rule">
+        <div class="kind-head">
+          <div class="txt"><div class="name">${name}</div>
+            <div class="muted small">${t(`kind_${k.kind}_desc`)}</div>
+            ${recs
+              ? html`<button class="linklike small" aria-label=${`${facts ? `${facts}. ` : ""}${t("action_for", { action: t("kind_recs", { n: number(recs, this.lang) }), what: name })}`}
+                  @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${facts || t("kind_recs", { n: number(recs, this.lang) })}&nbsp;<span aria-hidden="true">›</span></button>`
+              : facts ? html`<div class="muted small">${facts}</div>` : nothing}</div>
+          <select aria-label=${name} ?disabled=${!!this._working}
             @change=${(e) => this._setKind(k.kind, e.target.value || null)}>
             <option value="" ?selected=${!k.value}>${t("kind_default", { tier: label(k.default) })}</option>
             ${values.map((v) => html`<option value=${v} ?selected=${k.value === v}>${label(v)}</option>`)}
           </select>
         </div>
+        <label class="switch-line small kind-auto"><span>${autoLabel}</span>
+          <input type="checkbox" role="switch" .checked=${auto} aria-label=${t("action_for", { action: autoLabel, what: name })}
+            ?disabled=${!!this._working || k.value === "off"}
+            @change=${(e) => this._setKindAuto(k.kind, e.target.checked)} /></label>
       </div>`;
     }
 
@@ -933,28 +990,35 @@ export const DatabaseSection = (Base) =>
         ? html`<button class="linklike t" @click=${() => this._toggleGroup(`inbox:${a.group}`)}>
             ${t("inbox_group_title", { integration: this._integrationName(a.integration), n: a.count })}</button>`
         : html`<button class="linklike t" @click=${() => this._openDetail(a.entity_id)}>${a.name}</button>`;
-      return html`<div class="rec ${a.conflict ? "conflict" : ""}">
-        <div class="ico"><ha-icon icon=${a.conflict ? "mdi:alert-outline" : a.entity_ids ? "mdi:format-list-group" : "mdi:lightbulb-on-outline"}></ha-icon></div>
-        <div>
-          ${title}
+      // what it keeps now, when all of a group keep the same
+      const now = [...new Set(ids.map((id) => this._tierShort(this._rowById(id))))];
+      return html`<div class="rec tip ${a.conflict ? "conflict" : ""}">
+        <ha-icon icon=${a.conflict ? "mdi:alert-outline" : a.entity_ids ? "mdi:format-list-group" : "mdi:lightbulb-on-outline"}></ha-icon>
+        <div class="txt">
+          <div class="tip-head">${title}${a.saving ? html`<span class="amount">${bytes(a.saving, this.lang)}</span>` : nothing}</div>
+          <div class="small tip-change">${now.length === 1 && now[0] ? html`${now[0]} ` : nothing}→ <b>${this._tierLabel(a.action)}</b></div>
           <div class="muted small">${a.entity_ids ? t(`group_reason_${a.reason}`, { n: a.count }) : this._reasonText(a, row)}</div>
           ${a.hint ? html`<div class="small hint">${t(`hint_${a.hint}`)}</div>` : nothing}
-          <div class="chips">
-            <span class="tag ${a.conflict ? "warn" : "ok"}">→ ${this._tierLabel(a.action)}</span>
-            ${this._noteChips({ ...a, protected: null })}
-          </div>
           ${a.entity_ids && open
             ? html`<ul class="group-members">${a.entity_ids.map((id) => html`<li><button class="linklike" @click=${() => this._openDetail(id)}>${this._rowById(id)?.name || id}</button></li>`)}</ul>`
             : nothing}
-        </div>
-        <div class="act row">
-          ${a.saving ? html`<span class="amount">${bytes(a.saving, this.lang)}</span>` : nothing}
-          ${inDraft
-            ? html`<span class="tag ok">${t("inbox_in_draft")}</span>`
-            : html`<button class="btn" aria-label=${t("action_for", { action: t("inbox_dismiss"), what })} @click=${() => this._dismiss(ids)}>${t("inbox_dismiss")}</button>
-                <button class="btn" aria-label=${t("action_for", { action: t("inbox_accept"), what })} @click=${() => this._accept(ids)}>${t("inbox_accept")}</button>`}
+          <div class="tip-act">
+            ${inDraft
+              ? html`<span class="tag ok">${t("inbox_in_draft")}</span>`
+              : html`<button class="btn tip-accept" aria-label=${t("action_for", { action: t("inbox_accept"), what })} @click=${(e) => this._acceptHere(ids, e.currentTarget.closest(".tip"))}>${t("inbox_accept")}</button>
+                  <button class="btn" aria-label=${t("action_for", { action: t("inbox_dismiss"), what })} @click=${() => this._dismiss(ids)}>${t("inbox_dismiss")}</button>`}
+          </div>
         </div>
       </div>`;
+    }
+
+    /** What an entity keeps now, as short as it goes: the standard by its days. */
+    _tierShort(row) {
+      if (!row) return "";
+      const tier = this._original(row);
+      if (tier === "default" && row.group && !row.group.protected) return this._tierLabel(row.group.tier);
+      const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days;
+      return (tier === "default" || tier === "standard") && keep ? this.t("days", { n: keep }) : this._tierLabel(tier);
     }
 
     // ------------------------------------------------------------- effect
@@ -1555,7 +1619,7 @@ export const DatabaseSection = (Base) =>
         ${this._selected.size
           ? html`<div class="banner info" style="margin-bottom:8px">
               <div class="txt">${t("selected", { n: this._selected.size })}</div>
-              ${this._tierSelect(null, (v) => this._setValue(ent.rows.filter((r) => this._selected.has(r.entity_id)), v), t("set_for_selection"))}
+              ${this._tierSelect(null, (v) => this._setSelected(ent, v), t("set_for_selection"))}
               <button class="btn" @click=${() => (this._selected = new Set())}>${t("clear_selection")}</button>
             </div>`
           : nothing}
@@ -1653,6 +1717,15 @@ export const DatabaseSection = (Base) =>
       </select>`;
     }
 
+    /** One tier for everything ticked; what something reads for longer stays, as in its own list. */
+    _setSelected(ent, tier) {
+      const picked = ent.rows.filter((r) => this._selected.has(r.entity_id));
+      const free = picked.filter((r) => !this._tierLocked(r, tier));
+      this._setValue(free, tier);
+      const n = picked.length - free.length;
+      if (n) this._showToast(this.t("bulk_locked", { n }));
+    }
+
     /** Whether longer is possible and in force, and what is left to do by hand (keep_longer.py). */
     _keepLonger() {
       return this._entities?.keep_longer || this._overview?.data?.recorder?.keep_longer || {};
@@ -1682,17 +1755,29 @@ export const DatabaseSection = (Base) =>
     }
 
     /** Whether a tier keeps an entity longer than everything else. */
+    /** Whether a change of tier keeps more than before (an hour to a week, a week to the standard). */
+    _keepsMore(before, after) {
+      const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
+      const days = (tier) => LONG_DAYS[tier] ?? (tier === "excluded" ? -1 : TIER_DAYS[tier]) ?? keep;
+      return days(after) > days(before);
+    }
+
     _isLonger(tier) {
       const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
       return (LONG_DAYS[tier] || 0) > keep;
     }
 
     /**
-     * Usage protection: a tier shorter than what a dashboard or automation reads is offered locked,
-     * unless the entity already keeps less, so raising it towards the need stays possible.
+     * Usage protection: a tier shorter than what a dashboard shows is offered locked, and one shorter
+     * than the standard when a helper or a program outside Home Assistant reads the history itself,
+     * unless the entity already keeps less, so raising it towards the need stays possible. What is
+     * saved now can always be chosen again.
      */
     _tierLocked(row, tier) {
-      const min = row?.advice?.used?.min_days || 0;
+      const used = row?.advice?.used;
+      if (!used || tier === this._original(row)) return false;
+      const standard = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
+      const min = Math.max(used.min_days || 0, used.history ? standard : 0);
       if (!min || !(tier in TIER_DAYS) || TIER_DAYS[tier] >= min) return false;
       const now = this._effective(row);
       return !(now in TIER_DAYS) || TIER_DAYS[tier] < TIER_DAYS[now];
@@ -1710,6 +1795,17 @@ export const DatabaseSection = (Base) =>
       return this._settingsDraft;
     }
 
+    /** Something in the recorder settings is changed and not saved yet. */
+    _settingsChanged(rec) {
+      const d = this._settingsDraft;
+      if (!d) return false;
+      // an emptied field (null) is a change where nothing was set
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const was = { settings: rec.settings || {}, filters: rec.filters || {} };
+      return ["settings", "filters"].some((part) =>
+        [...new Set([...Object.keys(d[part]), ...Object.keys(was[part])])].some((k) => !same(d[part][k], was[part][k])));
+    }
+
     _renderSettings(ent) {
       const t = this.t;
       const rec = this._overview.data.recorder;
@@ -1719,12 +1815,13 @@ export const DatabaseSection = (Base) =>
         "settings",
         {
           title: t("settings_title"),
-          badge: orphanCount ? html`<span class="tag warn">${t("orphans_badge", { n: orphanCount })}</span>` : nothing,
+          icon: "mdi:database-cog-outline",
+          warn: !!orphanCount,
+          sub: orphanCount ? t("orphans_text", { n: orphanCount }) : t("set_rec"),
           fold: true,
-          open: !!orphanCount || !!this._settingsDraft,
+          open: this._settingsChanged(rec),
         },
-        () => html`<p class="muted small" style="margin-top:0">${t("settings_hint")}</p>
-          ${this._settingsBody(rec, ent, orphans, orphanCount)}`
+        () => this._settingsBody(rec, ent, orphans, orphanCount)
       );
     }
 
@@ -1734,33 +1831,32 @@ export const DatabaseSection = (Base) =>
       const locked = rec.locked_settings || {};
       const eff = rec.effective_settings || {};
       const update = () => (this._settingsDraft = { ...st });
-      const numberField = (key, min, max, unit) => {
+      const lockNote = html`<ha-icon class="lock" icon="mdi:lock-outline"></ha-icon>${t("setting_locked")}`;
+      const numberField = (key, icon, min, max, unit) => {
         const isLocked = key in locked;
-        const value = isLocked ? locked[key] : st.settings[key] ?? "";
-        return html`<label class="field">
-          <span>${t(`setting_${key}`)}</span>
-          <span class="row">
-            <input type="number" name=${key} min=${min} max=${max} .value=${String(value)} placeholder=${String(eff[key] ?? "")}
-              ?disabled=${isLocked}
-              @change=${(e) => {
-                const v = e.target.value === "" ? null : Number(e.target.value);
-                st.settings = { ...st.settings, [key]: v };
-                update();
-                if (key === "purge_keep_days" && v) this._loadWhatif([v]);
-              }} />
-            <span class="muted small">${unit}</span>
-          </span>
-          <span class="muted small">${isLocked ? t("setting_locked") : t(`setting_${key}_hint`)}</span>
-        </label>`;
+        const text = (note) => html`<ha-icon icon=${icon}></ha-icon>
+          <span class="txt"><span class="name">${t(`setting_${key}`)}</span><span class="muted small">${note}</span></span>`;
+        if (isLocked) return html`<div class="set-row">${text(lockNote)}<b class="set-value">${number(locked[key], this.lang)} ${unit}</b></div>`;
+        const read = (e) => {
+          const v = e.target.value === "" ? null : Number(e.target.value);
+          st.settings = { ...st.settings, [key]: v };
+          update();
+          return v;
+        };
+        return html`<label class="set-row field">${text(t(`setting_${key}_hint`))}
+          <span class="set-input"><input type="number" name=${key} min=${min} max=${max} .value=${String(st.settings[key] ?? "")} placeholder=${String(eff[key] ?? "")}
+            @input=${read}
+            @change=${(e) => { const v = read(e); if (key === "purge_keep_days" && v) this._loadWhatif([v]); }} />
+            <span class="muted small">${unit}</span></span></label>`;
       };
-      const toggleField = (key) => {
+      const toggleField = (key, icon) => {
         const isLocked = key in locked;
         const value = isLocked ? locked[key] : st.settings[key] ?? eff[key];
-        return html`<label class="field toggle">
-          <input type="checkbox" .checked=${!!value} ?disabled=${isLocked}
+        return html`<label class="set-row switch-line"><ha-icon icon=${icon}></ha-icon>
+          <span class="txt"><span class="name">${t(`setting_${key}`)}</span>
+            <span class="muted small">${isLocked ? lockNote : t(`setting_${key}_hint`, { time: hourClock(4, this.lang, 12) })}</span></span>
+          <input type="checkbox" role="switch" name=${key} .checked=${!!value} ?disabled=${isLocked}
             @change=${(e) => { st.settings = { ...st.settings, [key]: e.target.checked }; update(); }} />
-          <span><span>${t(`setting_${key}`)}</span><br />
-            <span class="muted small">${isLocked ? t("setting_locked") : t(`setting_${key}_hint`, { time: hourClock(4, this.lang, 12) })}</span></span>
         </label>`;
       };
       const domains = [...new Set((ent?.rows || []).map((r) => r.domain))].sort();
@@ -1768,6 +1864,7 @@ export const DatabaseSection = (Base) =>
       const listField = (key, suggestions) => {
         const values = st.filters[key] || [];
         const listId = `sm-${key}`;
+        const open = this._filterNew === key;
         // Enter or the button: the typed value joins the list
         const add = (input) => {
           const value = input.value.trim();
@@ -1776,52 +1873,55 @@ export const DatabaseSection = (Base) =>
           input.value = "";
           update();
         };
-        return html`<div class="field">
-          <span>${t(`filter_${key}`)}</span>
-          <div class="chips">
-            ${values.map((v) => html`<span class="tag">${v}
-              <button class="tagx" aria-label=${t("remove_value", { value: v })} @click=${() => { st.filters = { ...st.filters, [key]: values.filter((x) => x !== v) }; update(); }}><span aria-hidden="true">✕</span></button></span>`)}
-          </div>
-          <span class="row">
-            <input type="text" list=${listId} placeholder=${t(`filter_${key}_placeholder`)} aria-label=${t(`filter_${key}`)}
-              @keydown=${(e) => {
-                if (e.key !== "Enter") return;
-                add(e.target);
-              }} />
-            <button class="btn" aria-label=${t("action_for", { action: t("add"), what: t(`filter_${key}`) })} @click=${(e) => add(e.target.closest(".row").querySelector("input"))}>${t("add")}</button>
-            <datalist id=${listId}>${suggestions.map((sug) => html`<option value=${sug}></option>`)}</datalist>
-          </span>
-          <span class="muted small">${t(`filter_${key}_hint`)}</span>
+        const show = async () => {
+          this._filterNew = open ? null : key;
+          await this.updateComplete;
+          this.renderRoot.querySelector(`input[list="${listId}"]`)?.focus();
+        };
+        return html`<div class="set-row set-list" data-list=${key}>
+          <div class="txt"><div class="name">${t(`filter_${key}`)}</div>
+            <div class="chips">
+              ${values.map((v) => html`<span class="tag">${v}
+                <button class="tagx" aria-label=${t("remove_value", { value: v })} @click=${() => { st.filters = { ...st.filters, [key]: values.filter((x) => x !== v) }; update(); }}><span aria-hidden="true">✕</span></button></span>`)}
+            </div></div>
+          <button class="btn" aria-expanded=${open ? "true" : "false"} aria-label=${t("action_for", { action: t("filter_new"), what: t(`filter_${key}`) })} @click=${show}>+ ${t("filter_new")}</button>
+          ${open
+            ? html`<div class="field set-new"><span class="row">
+                <input type="text" list=${listId} placeholder=${t(`filter_${key}_placeholder`)} aria-label=${t(`filter_${key}`)}
+                  @keydown=${(e) => {
+                    if (e.key !== "Enter") return;
+                    add(e.target);
+                  }} />
+                <button class="btn" aria-label=${t("action_for", { action: t("add"), what: t(`filter_${key}`) })} @click=${(e) => add(e.target.closest(".row").querySelector("input"))}>${t("add")}</button>
+                <datalist id=${listId}>${suggestions.map((sug) => html`<option value=${sug}></option>`)}</datalist>
+              </span>
+              <span class="muted small">${t(`filter_${key}_hint`)}</span></div>`
+            : nothing}
         </div>`;
       };
       return html`
-        <p class="muted small" style="margin-top:0">${t("settings_restart_hint")}</p>
-        <h3 class="sub">${t("settings_global")}</h3>
-        <div class="fields">
-          ${numberField("purge_keep_days", 1, 3650, t("unit_days"))}
-          ${this._renderWhatif(st, locked, eff)}
-          ${numberField("commit_interval", 0, 30, t("unit_seconds"))}
-          ${toggleField("auto_purge")}
-          ${toggleField("auto_repack")}
-        </div>
-        <h3 class="sub">${t("settings_filters")}</h3>
-        <div class="fields">
-          ${listField("domains", domains)}
-          ${listField("entity_globs", [])}
-          ${listField("event_types", eventTypes)}
-        </div>
+        <p class="muted small" style="margin-top:0">${t("settings_hint")}</p>
         ${orphanCount
-          ? html`<div class="banner" style="margin-top:12px">
-              <div class="txt">${t("orphans_text", { n: orphanCount })}
-                <div class="muted small">${[...orphans.entities, ...orphans.domains, ...orphans.entity_globs].slice(0, 8).join(", ")}</div></div>
-              <button class="btn" @click=${() => this._askExclusionOrphans(orphans)}>${t("orphans_remove")}</button>
-            </div>`
+          ? this._hsPart("warning orphans", "mdi:alert", t("orphans_text", { n: orphanCount }), html`
+              <p class="muted small">${[...orphans.entities, ...orphans.domains, ...orphans.entity_globs].slice(0, 8).join(", ")}</p>
+              <button class="btn" @click=${() => this._askExclusionOrphans(orphans)}>${t("orphans_remove")}</button>`)
           : nothing}
-        <div class="row" style="margin-top:16px">
-          <span class="spacer"></span>
-          <button class="btn" @click=${() => (this._settingsDraft = undefined)}>${t("discard")}</button>
-          <button class="btn settings-save" ?disabled=${!!this._working} @click=${() => this._saveSettings()}>${t("settings_save")}</button>
-        </div>`;
+        ${numberField("purge_keep_days", "mdi:calendar-range", 1, 3650, t("unit_days"))}
+        ${this._renderWhatif(st, locked, eff)}
+        ${numberField("commit_interval", "mdi:timer-outline", 0, 30, t("unit_seconds"))}
+        ${toggleField("auto_purge", "mdi:weather-night")}
+        ${toggleField("auto_repack", "mdi:arrow-collapse-vertical")}
+        <h4 class="set-group"><ha-icon icon="mdi:eye-off-outline"></ha-icon>${t("settings_filters")}</h4>
+        ${listField("domains", domains)}
+        ${listField("entity_globs", [])}
+        ${listField("event_types", eventTypes)}
+        ${this._settingsChanged(rec)
+          ? html`<div class="row set-save">
+              <span class="spacer"></span>
+              <button class="btn" @click=${() => (this._settingsDraft = undefined)}>${t("discard")}</button>
+              <button class="btn primary settings-save" ?disabled=${!!this._working} @click=${() => this._saveSettings()}>${t("settings_save")}</button>
+            </div>`
+          : nothing}`;
     }
 
     async _loadWhatif(extra = []) {
@@ -1844,18 +1944,29 @@ export const DatabaseSection = (Base) =>
       const current = Number(eff.purge_keep_days);
       const chosen = "purge_keep_days" in locked ? current : Number(st.settings.purge_keep_days ?? current);
       const fmt = (r) => (r.bytes <= 0 ? `−${bytes(-r.bytes, this.lang)}` : `+${bytes(r.bytes, this.lang)}`);
-      const chips = Object.values(this._whatif)
+      const rows = Object.values(this._whatif)
         .filter((r) => r.days !== current && r.days !== chosen)
         .sort((a, b) => a.days - b.days);
+      if (!rows.length && chosen === current) return nothing;
       const mine = chosen !== current ? this._whatif[chosen] : null;
-      return html`<div class="field whatif">
-        <span>${t("whatif_title")}</span>
+      const most = Math.max(...rows.map((r) => Math.abs(r.bytes)), 1);
+      const isLocked = "purge_keep_days" in locked;
+      const row = (r) => {
+        const share = (Math.abs(r.bytes) / most) * 100;
+        const bars = html`<span class="days">${t("days", { n: r.days })}</span>
+          <span class="less" aria-hidden="true"><i style="width:${r.bytes < 0 ? share : 0}%"></i></span>
+          <span class="more" aria-hidden="true"><i style="width:${r.bytes > 0 ? share : 0}%"></i></span><span class="num">${fmt(r)}</span>`;
+        return isLocked
+          ? html`<div class="wi-row">${bars}</div>`
+          : html`<button class="wi-row" title=${t("whatif_pick")} @click=${() => this._pickKeepDays(st, r.days)}>${bars}</button>`;
+      };
+      return html`<div class="whatif">
         ${mine
-          ? html`<b>${t(mine.bytes <= 0 ? "whatif_less" : "whatif_more", { days: chosen, bytes: bytes(Math.abs(mine.bytes), this.lang) })}</b>`
+          ? html`<b class="small">${t(mine.bytes <= 0 ? "whatif_less" : "whatif_more", { days: chosen, bytes: bytes(Math.abs(mine.bytes), this.lang) })}</b>`
           : nothing}
-        <span class="chips">${chips.map((r) => html`<button class="tag tagbtn" ?disabled=${"purge_keep_days" in locked}
-          title=${t("whatif_pick")} @click=${() => this._pickKeepDays(st, r.days)}>${t("days", { n: r.days })}: ${fmt(r)}</button>`)}</span>
-        <span class="muted small">${t("whatif_hint", { days: current })}</span>
+        <div class="muted small">${t("whatif_title")}</div>
+        ${rows.map(row)}
+        <details class="more-hint"><summary class="small">${t("more_about")}</summary><p class="muted small">${t("whatif_hint", { days: current })}</p></details>
       </div>`;
     }
 
@@ -1878,36 +1989,40 @@ export const DatabaseSection = (Base) =>
       const chosen = emptied ? HA_DEFAULT_KEEP_DAYS : Number(settings.purge_keep_days);
       // switched on: tonight's purge deletes what the setting was holding back
       const purgeOn = settings.auto_purge === true && eff.auto_purge === false;
-      if (confirmed !== true && purgeOn && !(chosen && current && chosen < current)) {
-        this._dialog = {
-          title: t("confirm_title"),
-          body: html`<p>${t("purge_turns_on", { days: chosen || current })}</p><p>${t("keep_shorter_no_undo")}</p>`,
-          confirm: t("settings_save"),
-          danger: true,
-          action: () => this._saveSettings(true),
-        };
-        return;
-      }
-      if (confirmed !== true && chosen && current && chosen < current) {
-        // a shorter global retention is deleted by the next nightly purge,
-        // without Storage Manager's backup or undo
-        let freed = this._whatif?.[chosen];
-        if (!freed) {
+      const shorter = !!chosen && !!current && chosen < current;
+      // the recorder's number raised by hand for longer entities: Storage Manager
+      // deletes by the standard itself then, from this night on
+      const tonight = shorter && !!this._keepLonger().raised && !purgeOn && eff.auto_purge !== false;
+      if (confirmed !== true && (purgeOn || shorter)) {
+        // a shorter global retention, or the purge switched on, is deleted by
+        // Home Assistant's own nightly run, without Storage Manager's backup or
+        // undo; both settings count from the next restart
+        let freed = shorter ? this._whatif?.[chosen] : undefined;
+        if (shorter && !freed) {
           try {
             freed = (await this._ws("retention_whatif", { days: [chosen] })).results.find((r) => r.days === chosen);
           } catch (err) {
             freed = undefined;
           }
         }
+        const days = chosen || current;
+        const gone = freed && freed.bytes < 0 ? -freed.bytes : 0;
+        this._yes = false;
         this._dialog = {
-          title: t("confirm_title"),
-          body: html`<p>${t("keep_shorter", { from: current, to: chosen })}</p>
-            ${emptied ? html`<p>${t("keep_default_days", { days: HA_DEFAULT_KEEP_DAYS })}</p>` : nothing}
-            ${purgeOn ? html`<p>${t("purge_turns_on", { days: chosen })}</p>` : nothing}
-            ${freed && freed.bytes < 0 ? html`<p><b>${t("keep_shorter_bytes", { bytes: bytes(-freed.bytes, this.lang) })}</b></p>` : nothing}
-            <p>${t("keep_shorter_no_undo")}</p>`,
-          confirm: t("settings_save"),
+          title: t("keep_title", { n: days }),
+          body: () => html`<p class="muted copy-intro">${t("keep_intro")}</p>
+            ${emptied ? html`<p class="small">${t("keep_default_days", { days: HA_DEFAULT_KEEP_DAYS })}</p>` : nothing}
+            ${this._tiles({ gone })}
+            ${this._gonePart(t("copy_later_title"), html`
+              ${this._line("mdi:history", t("copy_older", { days }), gone ? bytes(gone, this.lang) : "")}
+              ${shorter ? this._daysBar({ from: current, to: chosen }) : nothing}
+              ${purgeOn ? this._line("mdi:broom", t("purge_turns_on")) : nothing}
+              ${this._line("mdi:weather-night", t(tonight ? "keep_when_now" : "keep_when"))}
+              ${this._line("mdi:backup-restore", t("del_back_full"))}`)}`,
+          confirm: shorter ? t("keep_go", { n: chosen }) : t("settings_save"),
           danger: true,
+          disabled: true,
+          wait: t("copy_yes_wait"),
           action: () => this._saveSettings(true),
         };
         return;
@@ -1915,7 +2030,7 @@ export const DatabaseSection = (Base) =>
       this._working = "settings";
       try {
         const res = await this._ws("settings", { filters: st.filters, settings });
-        this._showToast(res.packages_missing ? this.t("packages_banner") : this.t("settings_saved"));
+        this._showToast(res.packages_missing ? this.t("packages_banner") : this.t(tonight ? "settings_saved_now" : "settings_saved"));
         this._settingsDraft = undefined;
         this._whatif = undefined;
         await Promise.all([this._loadOverview(), this._loadEntities()]);

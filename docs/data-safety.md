@@ -6,7 +6,7 @@ Storage Manager deletes data. This page says what protects you before a deletion
 
 | Before deleting | Undo |
 |---|---|
-| ![The preview names what goes (the first ten, then how many more) and the checks before anything is deleted; from 25 entities the number is typed to confirm (example data)](images/safety.png) | ![Undo brings the deleted rows back (example data)](images/undo.png) |
+| ![The preview says how much goes for good and how much Undo brings back; what goes for good needs a tick, and from 25 entities the number is typed (example data)](images/safety.png) | ![Undo brings the deleted rows back (example data)](images/undo.png) |
 
 ### Preview first
 
@@ -42,11 +42,17 @@ Before anything is deleted from the database, Storage Manager checks the free sp
 History is protected when one of these reads it:
 
 - a [dashboard card that Storage Manager recognizes](how-it-works.md#history-cards),
-- an automation or a helper,
+- a helper that reads history (statistics, history stats, or filter),
 - the Energy dashboard,
 - a program outside Home Assistant, such as AppDaemon or Node-RED (see [Programs outside Home Assistant](how-it-works.md#programs-outside-home-assistant)).
 
-A shorter retention is then offered locked, and statistics the Energy dashboard needs are never excluded.
+What the protection does:
+
+- **Recommendations** never go below what is read, and statistics the Energy dashboard needs are never excluded.
+- **The list of tiers in the panel** offers a shorter one locked: shorter than a dashboard shows, or shorter than the standard when a helper or a program outside Home Assistant reads the history. What is saved now can always be chosen again. Setting many entities at once leaves these out and says how many.
+- **A rule per device or integration** leaves out an entity that something reads for longer. The panel names those entities.
+
+An automation or a script usually reads only the current value. The panel names it with the recommendation, but it locks nothing. The action `storage_manager.set_retention` does what you tell it, without this protection.
 
 **When Storage Manager is not sure, it waits.** These protect every entity a rule per device or integration would reach:
 
@@ -66,7 +72,7 @@ When Home Assistant has put the damaged file aside and started a new one, the ba
 - **Your configuration stays yours.** Storage Manager never changes `configuration.yaml`; recorder settings go into a package file of its own. It deletes no automations, helpers, or devices: for those it links to where Home Assistant deletes them.
 - **Only catalogued paths** are deleted from the disk, inside the config folder, never through symbolic links. A file to review (an old log, a damaged database copy) written after the scan you confirmed stays. Unknown large files are listed, never deleted.
 - **Through Home Assistant**: backups are deleted through its backup manager, unused Docker images through the Supervisor.
-- **Nothing leaves your installation** except your backups, which go to the locations you chose, and the notifications you set up. No cloud, no telemetry.
+- **Nothing leaves your installation** except your backups, which go to the locations you chose, the notifications you set up, and, when you connect it, the InfluxDB at the address you entered. No cloud, no telemetry.
 
 ### After a start
 
@@ -82,9 +88,12 @@ These can be undone from the activity:
 - long-term statistics by age (the first run),
 - retention changes applied at once, also rules per device, integration, and event type, and **Don't record** rules,
 - moved statistics,
+- history deleted by [bringing back or loading settings](panel.md#save-and-transfer-settings); the rules of those entities go back too, all other settings you get back from the earlier state,
 - statistics brought back from a damaged database.
 
 Undo works as long as the file is kept: up to 14 days, and 1 GB for all files together. A file older than 14 days goes first; one inside its days is never pushed out by a new one.
+
+**The newer change first**: when statistics were brought back from a damaged database or moved to a successor, and the same statistics were changed again afterwards, Undo asks you to undo the newer change first. Otherwise the totals would be wrong. The message names the time of the newer change. When that one can no longer be undone, for example because its file is damaged, and it raised the totals, the older one cannot be undone either; the message says so.
 
 Undo matches rows by entity and time (events by type and time). Rows that were there before it started are skipped, and rows sharing a time all come back.
 
@@ -97,7 +106,7 @@ There is no Undo for:
 - a deletion too large for the targeted backup, or one whose file would push out an earlier change's file inside its 14 days (a change already undone makes room),
 - any deletion with the targeted backup switched off in the options, also with a full backup,
 - a statistic move cut short by a restart before it was written,
-- changing the global retention or switching the nightly cleanup on: Home Assistant deletes that history itself (the panel asks first),
+- changing the global retention or switching the nightly cleanup on, also by loading settings: Home Assistant deletes that history itself (the panel asks first),
 - the nightly runs (retention, statistics limits and event retention after the first time) and the hourly run for _last hour only_,
 - the emergency path,
 - deleted backups and files.

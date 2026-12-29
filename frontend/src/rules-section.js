@@ -29,13 +29,17 @@ export const RulesSection = (Base) =>
           : !ent.analysis_at
           ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
           : this._renderInbox(ent)}
-        ${ent ? this._renderExceptions(ent) : nothing}
         ${ent?.analysis_at ? this._renderWhy(ent) : nothing}
-        ${ent ? this._renderEventRetention(ent) : nothing}
-        ${this._renderSettings(ent)}
-        ${this._renderStatsRetention()}
-        ${this._section("kinds", { title: t("kinds_title"), fold: true, meta: this._kindsMeta(ent) }, () => this._renderKindsBody(ent))}
-        ${this._section("include", { title: t("include_title"), fold: true }, () => this._renderIncludeBody())}`;
+        <section class="card all-settings" aria-labelledby="all-settings-title">
+          <h2 id="all-settings-title">${t("set_all")}</h2>
+          ${ent ? this._renderExceptions(ent) : nothing}
+          ${this._renderSettings(ent)}
+          ${ent ? this._renderEventRetention(ent) : nothing}
+          ${this._renderStatsRetention()}
+          ${this._section("kinds", { title: t("kinds_title"), fold: true, icon: "mdi:thermometer", sub: this._kindsMeta(ent) }, () => this._renderKindsBody(ent))}
+          ${this._section("include", { title: t("include_title"), fold: true, icon: "mdi:filter-check-outline", sub: t("set_include") }, () => this._renderIncludeBody())}
+          ${this._renderSettingsCopy()}
+        </section>`;
     }
 
     /** The package file held settings at the start that the recorder does not run with. */
@@ -115,20 +119,25 @@ export const RulesSection = (Base) =>
       </section>`;
     }
 
-    /** One sentence: the size in a year, and with the recommendations when that differs enough. */
+    /** The size today and in a year, and with the recommendations when that differs enough: as bars. */
     _renderOutlook() {
       const o = this._outlook;
       if (!o) return nothing;
       const t = this.t;
       const size = (v) => bytes(v, this.lang);
       const less = o.year - o.year_advised > Math.max(o.year * 0.05, 10 * 1024 * 1024);
-      return html`<p class="outlook">${t("outlook", { year: size(o.year), now: size(o.now) })}
-        ${less ? html`<b>${t("outlook_advised", { year: size(o.year_advised) })}</b>` : nothing}</p>`;
+      const most = Math.max(o.now, o.year, less ? o.year_advised : 0, 1);
+      const bar = (label, value, cls) => html`<span>${t(label)}</span><div class="bar"><div class=${cls} style="width:${Math.max((value / most) * 100, 1)}%"></div></div><b>${size(value)}</b>`;
+      const said = [t("outlook_label", { now: size(o.now), year: size(o.year) }), less ? t("outlook_label_with", { year: size(o.year_advised) }) : ""];
+      return html`<div class="outlook"><h3>${t("outlook_title")}</h3>
+        <div class="outlook-bars small" role="img" aria-label=${said.filter(Boolean).join(", ")}>
+          ${bar("outlook_now", o.now, "now")}${bar("outlook_year", o.year, "year")}
+          ${less ? bar("outlook_with", o.year_advised, "with") : nothing}</div></div>`;
     }
 
     _kindsMeta(ent) {
       const changed = (ent?.kinds || []).filter((k) => k.value).length;
-      return changed ? html`<span class="tag">${this.t("kinds_changed", { n: changed })}</span>` : nothing;
+      return changed ? this.t("kinds_changed", { n: changed }) : this.t("set_kinds");
     }
 
     // ------------------------------------------------------------ exceptions
@@ -145,10 +154,14 @@ export const RulesSection = (Base) =>
           : this._integrationName(ref);
         out.push({ key, name, scope: t(`exc_${kind}_rule`, { n: number(members, this.lang) }), group: { key, name, tier } });
       }
+      // an exclusion of the recorder settings reaches it: changed there, not in the file
+      const own = this._overview?.data?.recorder?.filters || {};
+      const globs = (own.entity_globs || []).map((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`));
+      const set = (id) => (own.entities || []).includes(id) || (own.domains || []).includes(id.split(".")[0]) || globs.some((g) => g.test(id));
       for (const r of ent.rows) {
         if (r.orphan) continue;
-        if (r.excluded_by_yaml) out.push({ key: r.entity_id, name: r.name, scope: t("exc_entity_yaml", { id: r.entity_id }), value: t("tier_excluded"), row: r, locked: true });
-        else if (r.excluded || r.tier !== "default") out.push({ key: r.entity_id, name: r.name, scope: t("exc_entity", { id: r.entity_id }), row: r });
+        if (r.excluded_by_yaml) out.push({ key: r.entity_id, name: r.name, row: r, locked: set(r.entity_id) ? "settings" : "yaml" });
+        else if (r.excluded || r.tier !== "default") out.push({ key: r.entity_id, name: r.name, row: r });
       }
       for (const k of ent.kinds || []) {
         if (k.value && k.value !== "off") out.push({ key: `kind:${k.kind}`, name: t(`kind_${k.kind}`), scope: t("exc_kind", { n: number(k.entities, this.lang) }), value: this._tierLabel(k.value), kind: k.kind });
@@ -156,11 +169,14 @@ export const RulesSection = (Base) =>
       const rec = this._overview?.data?.recorder || {};
       const ex = rec.yaml_filters?.exclude || {};
       const orphans = rec.exclusion_orphans || {};
-      const add = (list, kind, gone = []) =>
-        (list || []).forEach((v) => out.push({ key: `${kind}:${v}`, name: v, scope: t(`exc_${kind}`), value: t("tier_excluded"), locked: true, gone: gone.includes(v) }));
-      add(ex.domains, "domain", orphans.domains);
-      add(ex.entity_globs, "glob", orphans.entity_globs);
-      add(ex.event_types, "event");
+      // those set under Recorder settings are changed there, the others only in the file
+      const add = (key, kind) =>
+        (ex[key] || []).forEach((v) => out.push({
+          key: `${kind}:${v}`, name: v, scope: t(`exc_kind_${kind}`), locked: (rec.filters?.[key] || []).includes(v) ? "settings" : "yaml", gone: (orphans[key] || []).includes(v),
+        }));
+      add("domains", "domain");
+      add("entity_globs", "glob");
+      add("event_types", "event");
       return out;
     }
 
@@ -168,32 +184,51 @@ export const RulesSection = (Base) =>
       const t = this.t;
       const all = this._exceptions(ent);
       const showAll = this._foldOpen("exceptions:all", false);
-      const shown = showAll ? all : all.slice(0, SHOWN);
+      const where = [
+        ["", "mdi:shape-outline", "exc_here"],
+        ["settings", "mdi:database-cog-outline", "exc_rec"],
+        ["yaml", "mdi:lock-outline", "exc_yaml"],
+      ].map(([key, icon, label]) => ({ key, icon, label, items: all.filter((x) => (x.locked || "") === key) }));
+      let room = showAll ? all.length : SHOWN;
+      const group = ({ key, icon, label, items }) => {
+        const shown = items.slice(0, room);
+        room -= shown.length;
+        if (!shown.length) return nothing;
+        return html`<h4 class="set-group"><ha-icon icon=${icon}></ha-icon>${t(label, { n: number(items.length, this.lang) })}</h4>
+          ${key ? html`<p class="muted small set-note">${t(`${label}_hint`, { tier: t("tier_excluded"), settings: t("settings_title") })}</p>` : nothing}
+          <ul class="exc-list">${shown.map((x) => this._exceptionRow(x))}</ul>`;
+      };
+      const open = this._excNew;
+      const adder = (key, label) => html`<button class="btn" aria-expanded=${open === key ? "true" : "false"}
+        @click=${() => (this._excNew = open === key ? null : key)}>+ ${t(label)}</button>`;
       return this._section(
         "exceptions",
-        { title: t("exc_title"), meta: html`<span class="muted small">${t("exc_count", { n: all.length })}</span>` },
-        () => html`<p class="muted small" style="margin-top:0">${t("exc_hint")}</p>
-          ${this._renderPickEntity(ent)}
-          ${all.length === 0
-            ? html`<p class="muted">${t("exc_none")}</p>`
-            : html`<ul class="exc-list">${shown.map((x) => html`<li>
-                <div class="exc-name">
-                  ${x.row ? html`<button class="linklike" @click=${() => this._openDetail(x.row.entity_id)}>${x.name}</button>` : html`<span>${x.name}</span>`}
-                  <div class="muted small">${x.scope}</div>
-                  ${x.gone ? html`<div class="small warn-text">${t("exc_gone")}</div>` : nothing}
-                </div>
-                ${x.group
-                  ? this._groupRuleControl(x.group.key, x.group.name)
-                  : x.row && !x.locked
-                  ? this._tierSelect(x.row, (v) => this._setValue([x.row], v))
-                  : html`<span class="exc-value">${x.value}</span>`}
-                ${x.kind ? html`<button class="btn" @click=${() => this._openKinds()}>${t("exc_change")}</button>` : nothing}
-              </li>`)}</ul>
-              ${all.length > SHOWN
-                ? html`<button class="linklike" @click=${() => this._setFold("exceptions:all", !showAll)}>${showAll ? t("exc_fewer") : t("exc_all", { n: all.length })}</button>`
-                : nothing}`}
-          ${this._renderNewGroupRule(ent)}`
+        { title: `${t("exc_title")}: ${number(all.length, this.lang)}`, fold: true, icon: "mdi:playlist-edit", sub: t("set_exc") },
+        () => html`<p class="muted small" style="margin-top:0">${t("exc_hint", { days: t("days", { n: this._entities?.keep_days ?? 10 }) })}</p>
+          ${all.length === 0 ? html`<p class="muted">${t("exc_none")}</p>` : where.map(group)}
+          ${all.length > SHOWN
+            ? html`<button class="linklike" @click=${() => this._setFold("exceptions:all", !showAll)}>${showAll ? t("exc_fewer") : t("exc_all", { n: all.length })}</button>`
+            : nothing}
+          <div class="exc-add">${adder("entity", "exc_add_entity")}${adder("rule", "exc_add_rule")}</div>
+          ${open === "entity" ? this._renderPickEntity(ent) : open === "rule" ? this._renderNewGroupRule(ent) : nothing}`
       );
+    }
+
+    _exceptionRow(x) {
+      const t = this.t;
+      return html`<li>
+        <div class="exc-name">
+          ${x.row ? html`<button class="linklike" title=${x.row.entity_id} @click=${() => this._openDetail(x.row.entity_id)}>${x.name}</button>` : html`<span>${x.name}</span>`}
+          ${x.scope ? html` <span class="muted small">${x.scope}</span>` : nothing}
+        </div>
+        ${x.gone ? html`<span class="small warn-text"><ha-icon icon="mdi:alert"></ha-icon>${t("exc_gone")}</span>` : nothing}
+        ${x.group
+          ? this._groupRuleControl(x.group.key, x.group.name)
+          : x.row && !x.locked
+          ? this._tierSelect(x.row, (v) => this._setValue([x.row], v))
+          : x.value ? html`<span class="exc-value">${x.value}</span>` : nothing}
+        ${x.kind ? html`<button class="btn" @click=${() => this._openKinds()}>${t("exc_change")}</button>` : nothing}
+      </li>`;
     }
 
     /** One entity by name: its sheet opens at the retention, with the longer choices. */
@@ -377,7 +412,10 @@ export const RulesSection = (Base) =>
       const count = Object.keys(rules).length;
       return this._section(
         "evret",
-        { title: t("evret_title"), meta: count ? html`<span class="tag">${t("evret_count", { n: count })}</span>` : nothing },
+        {
+          title: t("evret_title"), fold: true, icon: "mdi:flash-outline",
+          sub: t(count ? "set_ev_own" : "set_ev", { n: number(events.length, this.lang), own: number(count, this.lang) }),
+        },
         () => html`${this._shortHint(t("evret_hint"))}
           <ul class="exc-list">${shown.map((e) => {
             const days = rules[e.event_type] || "";
@@ -433,7 +471,7 @@ export const RulesSection = (Base) =>
       const value = this._effective(row);
       const shown = value === "default" && row.group && !row.group.protected ? row.group.tier : value;
       lines.push({ strong: true, text: t("why_applies", { tier: this._tierLabel(shown) }) });
-      if (this._draft.has(row.entity_id)) lines.push({ text: t("why_draft", { tier: this._beforeLabel(row, this._original(row)) }) });
+      if (this._draft.has(row.entity_id)) lines.push({ kind: "draft", text: t("why_draft", { tier: this._beforeLabel(row, this._original(row)) }) });
       if (row.excluded_by_yaml) lines.push({ text: t("why_yaml") });
       else if (row.excluded || row.tier !== "default") lines.push({ text: t("why_own") });
       else if (row.group) {
@@ -447,15 +485,16 @@ export const RulesSection = (Base) =>
         lines.push({ text: t(`why_over_${r.rule.split(":")[0]}`, { tier: this._tierLabel(r.tier) }) });
       }
       const a = row.advice || {};
-      if (a.action && a.action !== value) lines.push({ text: t("why_suggestion", { tier: this._tierLabel(a.action) }) });
+      if (a.action && a.action !== value) lines.push({ kind: "suggestion", text: t("why_suggestion", { tier: this._tierLabel(a.action) }) });
       const used = a.used || {};
       if (used.min_days) {
         const who = [
           used.dashboards ? t("why_dashboards", { n: used.dashboards }) : "",
           used.automations + (used.scripts || 0) ? t("why_automations", { n: used.automations + (used.scripts || 0) }) : "",
         ].filter(Boolean).join(", ");
-        lines.push({ text: t("why_floor", { days: used.min_days, who: who || t("why_something") }) });
+        lines.push({ kind: "floor", text: t("why_floor", { days: used.min_days, who: who || t("why_something") }) });
       }
+      if (used.history) lines.push({ kind: "floor", text: t("why_history") });
       if (used.energy) lines.push({ text: t("why_energy") });
       return lines;
     }
@@ -470,7 +509,7 @@ export const RulesSection = (Base) =>
       const typing = !!q && rows.some((r) => r.entity_id.toLowerCase().includes(lower) || (r.name || "").toLowerCase().includes(lower));
       return this._section("why", { title: t("why_title") }, () => html`
         <label class="why-pick"><span class="muted small">${t("why_label")}</span>
-          <input type="search" list="why-names" .value=${q} placeholder=${t("why_placeholder")}
+          <input type="search" aria-label=${t("why_title")} list="why-names" .value=${q} placeholder=${t("why_placeholder")}
             @change=${(e) => (this._whyQuery = e.target.value)} @input=${(e) => (this._whyQuery = e.target.value)} />
         </label>
         <datalist id="why-names">${rows.map((r) => html`<option value=${r.entity_id}>${r.name}</option>`)}</datalist>

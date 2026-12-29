@@ -37,8 +37,8 @@ def test_hour_gaps() -> None:
         {"start": 102 * HOUR, "end": 104 * HOUR, "hours": 2},
     ]
     assert statistics_check.hour_gaps([], since)["hours"] == 0
-    many = [float(h * HOUR) for h in range(100, 120, 2)]
-    assert len(statistics_check.hour_gaps(many, since)["spans"]) == statistics_check.SPANS_SHOWN
+    many = [float(h * HOUR) for h in range(100, 200, 2)]
+    assert len(statistics_check.hour_gaps(many, since)["spans"]) == 30
 
 
 async def _seed(hass: HomeAssistant, hours: list[int]) -> None:

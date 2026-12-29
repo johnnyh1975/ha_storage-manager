@@ -1,5 +1,103 @@
 # Changelog
 
+## 2.2.0b1 – 2026-12-29 (public beta)
+
+### Added
+- **InfluxDB as the lasting store for long-term statistics.** Under *Database → Long-term data in InfluxDB*, Storage Manager sets up the connection and copies Home Assistant's long-term statistics there: first everything there is, then each new hour. Every night it compares everything and makes up for corrections, imports and times without a connection. Nothing is deleted in Home Assistant, and hours deleted there later stay in InfluxDB. History and the Energy dashboard keep reading from Home Assistant's own database.
+  - **Set up in two steps**: the address (an installed InfluxDB app is suggested), then one sign-in. Storage Manager creates the database and, with InfluxDB 1 and 2, an access for Home Assistant that is valid for this database only, and fills in the dialog of Home Assistant's own InfluxDB integration. InfluxDB 1, 2 and 3 work. An InfluxDB that is connected already is used as it is.
+  - **Choose what goes there**: everything, or areas, labels and single entities. This holds for the live values Home Assistant sends and for the copy, takes effect without a restart, and follows renames. A filter of your own in YAML is not touched.
+  - A warning when InfluxDB deletes data after a while, and a repair when the copy has not worked for a day.
+  - How it works and what it does not do: [Long-term data in InfluxDB](docs/how-it-works.md#long-term-data-in-influxdb).
+- For developers: the WebSocket commands `influx_status`, `influx_probe`, `influx_connect`, `influx_choose`, `influx_copy` and `influx_check`.
+- **Bring earlier settings back, or take them to another Home Assistant.** Under *Rules*, *Save and transfer settings* keeps the last 10 states of your rules, exclusions, recorder settings, limits and options. *Bring back* shows first what changes, which history goes right away (with the safety steps and Undo) and what later runs then delete for good. *Save as a file* writes everything into a file, *Load a file* brings it to another Home Assistant with the same preview; what does not exist there is left out and named. The file holds names of entities, devices and folders, but no passwords. See [Save and transfer](docs/panel.md#save-and-transfer). Over the WebSocket: `settings_states`, `settings_export`, `settings_preview`, `settings_load`; the activity has `settings_loaded`.
+
+### Changed
+- **The dialogs that delete are shorter and show more.** Large numbers say how much goes for good and how much can be brought back for 14 days. What goes for good stands first and needs a tick of its own; the button waits for it. Names and safety checks open with a click. This holds for the cleanup, a single file category, a shorter global retention, letting go of a kept backup, and thinning out local copies.
+- *Thin out local copies* has a switch for *every night* instead of a *Switch off* button. *Thin out now* moved from this dialog to the Backups page, with a question of its own.
+- **Database health is shorter and shows more.** How many checks need a look and how many are fine stands on top. A stuck nightly cleanup shows how old the history is against the setting, hours without statistics are marked on a strip of 30 days, and every problem says in one line what helps. Checks without findings are folded.
+- **The Rules page is much shorter.** Recommendations say what an entity keeps now and what it would keep, three at first. All settings are one list with a line each that says how it is set. The size in a year and the *what if* of the retention are bars, exceptions are grouped by where you change them, kinds of sensor you do not have are folded, and *Save* appears once something has changed. *Why does this retention apply?* is now *Set one entity*.
+- **The overview says each thing once.** What can be freed stands on top as one bar, split into what goes for good, what can be brought back and what shorter retention adds; it replaces the warning, the band and the next steps that named the same amount three times. The steps are on the Cleanup page. The forecast is next to the disk, the database next to the apps, the folders next to the latest actions, and the notes under them are one line.
+- **The detail sheet of an entity starts with what to do**: the recommendation with the size before and after, a planned change with *Apply* and *Take back*, or that nothing is to do and why. Then how long it stays, who uses it and what it writes. Attributes, the time of day, the stored rows and the lean copy (*Record the value only*) open with a click.
+- **Cleanup is shorter and shows more.** What goes for good stands first, in red, then what can be brought back, in blue, each with its sum. *What you free* shows the free space today and afterwards. What needs a decision and the lists to choose from are two cards side by side, a line each.
+- **The activity is ordered by day** and names what was deleted instead of *Cleanup*. An entry that was undone says *brought back*; the Undo is no longer a line of its own unless it failed or left something out. It says when nothing was deleted and why, and when something cannot be brought back.
+- **Recommendations are planned, not accepted**: *Plan* instead of *Accept*, and *planned* for what waits for *Apply*. The question behind *Apply* looks like the other dialogs that delete: large numbers, the names to open, and a tick when no copy can be saved first.
+- The preview of *Thin out now* says how many of the backups are stored nowhere else. For the WebSocket: `preview` has `only_here` for each backup.
+- The overview names only what Cleanup has a step for. A few leftover attributes or a little free space in the database file, too small to be offered there, no longer count.
+- *All good* on the overview waits for the checks, and does not appear while a question about neighbours of disabled entities is open. Nearly full, only the emergency steps are shown there.
+- The sheet of a deleted entity offers to delete its history, after a preview, instead of asking how long to keep it.
+- The keyboard focus stays where the work goes on after *Plan* and *Take back*.
+
+### Fixed
+- When Storage Manager itself deletes by the standard, because the recorder's number was raised for longer entities, fewer days take effect the same night. The question said that it waits for a restart.
+- The note that Home Assistant creates files again no longer stands beside crash reports and logs, and the hint about debug logging opens the integrations, where it is switched off.
+- The question before a shorter global retention, or before switching the nightly cleanup on, said that the history goes in the next night. It goes in the first night after the restart that makes the setting count.
+- **The space a shorter retention frees is estimated from the whole history, not from the last 24 hours.** An entity that writes on some days only, such as a door contact, counted as freed completely when it had been quiet for a day; one with an unusually busy day counted too little. An entity that stopped writing long ago counts as freed completely, as it is. Corrected are the previews, the recommendations, the forecasts of rules and *freed* in the activity, and the sums shown while you choose in the entity list and before you apply. What gets deleted was always right: that goes by the date of each row. For the WebSocket: each row of `entities` has `frees` (bytes per tier), and `apply_preview` has `grows`.
+
+## 2.1.0 – 2026-12-28
+How long does your history stay, and how far back do your backups take you? Single entities can be kept longer than the rest, the Backups page has one plan with small backups in between, statistics come back from a damaged database, and programs outside Home Assistant count as use. Runs from Home Assistant 2025.12. Coming from 2.0, read [From 2.0 to 2.1](docs/upgrading.md#from-20-to-21) first.
+
+Everything new since 2.0.1 is in the sections 2.1.0b1 to 2.1.0rc3 below; this section lists what came after the last release candidate.
+
+### Changed
+- The repair *Set up packages* warns that the `packages:` line must be indented, says where it goes in a split configuration, asks for *Check configuration* before the restart, and links to the [instructions](docs/configuration.md#set-up-packages), so that they can be found again ([#84](https://github.com/johnnyh1975/ha_storage-manager/issues/84)).
+
+### Fixed
+- The `packages:` line is also found when your `homeassistant:` section is in a file of its own (`homeassistant: !include ...`). Storage Manager said the line was missing, although Home Assistant read it.
+
+## 2.1.0rc3 – 2026-12-28 (release candidate)
+
+### Changed
+- **The options ask before nightly deletion of backups starts.** Switching on *Thin out local copies* in the integration's options, or numbers that take more copies, now shows how many go for good and how many of them are stored nowhere else. Nothing is saved before you confirm, nor when the options were changed elsewhere in the meantime. The repair about the nightly thinning says the same.
+- **Usage protection locks more in the list of tiers.** A tier shorter than the standard is now also offered locked when a history helper (statistics, history stats, filter) or a program outside Home Assistant reads the history. Before, only dashboards counted there. Setting many entities at once leaves the protected ones out, and *Why does this retention apply?* names the reason. The documentation no longer promises the lock for automations, which usually read only the current value.
+- Back in the browser returns to the page before within Storage Manager, instead of leaving it. An open dialog or detail sheet closes first.
+- A page loaded while a cleanup runs shows its steps and how it ended. Over the WebSocket: `overview` has `cleaning`.
+- After applying a shorter retention or moving a statistic, the message says that Undo is possible in the activity. *Accept all* stands above the recommendations. The buttons in the header and the backups on the timeline are easier to hit.
+- Repairs say more: that confirming the restart repair restarts at once, and which recorder settings are not in force.
+
+### Fixed
+- The sensor *Freed in total* may go down after an Undo. Home Assistant wrote a warning to the log (`its state is not strictly increasing`), and took a big step down for a new start of the count, so that its long-term statistics grew too large.
+- Bringing back statistics from a damaged database could leave a jump where the old hours meet the new ones: for a meter with exactly the same use every hour, or when older hours had been deleted by something else. The whole total then counted as the use of one hour.
+- Undo of statistics brought back from a damaged database could say it was done and leave hours behind, when an age limit had deleted hours of the same statistics afterwards. Now all of them come back or go. When the same statistic was changed again later, by bringing hours back, moving it or an age limit, Storage Manager asks you to undo the newer change first and names its time; otherwise the totals would be wrong. It says so when that newer change can no longer be undone.
+- A total nobody can explain no longer counts as the use of the first hour brought back.
+- **Days of history raised by hand in `storage_manager.yaml` stay.** A later change in the panel wrote the lower number again without a word, and the next night would have deleted the older history. A higher number, or a purge switched off there, now stays until you confirm the repair *The recorder package file was edited* or change that setting in the panel. When you keep an entity as long or longer, the number raised by hand becomes the standard for everything else.
+- An entity whose name Home Assistant no longer accepts (such as `sensor.a__b`, from an old database) can no longer be excluded from recording: with it in the file, the recorder would not have started again. The panel names it and applies the rest of the draft.
+- The repair *Set up packages* says what went wrong when its file cannot be written, for example on a full disk.
+- Diagnostics no longer contain the names of the notify services (often a person's phone) or what the database driver said about a failed connection, which could name the server and its user.
+- Actions and buttons say in Home Assistant's language why a safety step stopped them, instead of a short key such as `no_space`.
+- Stopping Home Assistant during an analysis no longer writes *Cannot operate on a closed database* to the log. A part that cannot be read is logged once, not with every update.
+- *Look at it in Cleanup* on the Backups page led in a circle while the thinning was off. The button now opens the thinning with its preview.
+
+## 2.1.0rc2 – 2026-12-28 (release candidate)
+
+### Fixed
+- **After an update, a page that stayed open says so.** The browser kept the old panel, and Home Assistant's log showed `the name "sm-detail-sheet" has already been used with this registry`. The error is gone, and a notice with a button to reload the page appears instead ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)).
+- **The notice *Restart to apply recorder changes* goes after the restart** ([#84](https://github.com/johnnyh1975/ha_storage-manager/issues/84)). It stayed for good when `packages/storage_manager.yaml` was no longer as Storage Manager had written it, for example after an edit by hand or a crash. Such a file now has a repair of its own: it shows what writing the file again would add and take out, and how many days of history are kept before and after. Until you confirm it, or change recorder settings or exclusions in the panel, the file stays as it is. One exception protects history: when your own `purge_keep_days` line is gone and the file has none either, the number set in the panel is added, if it is above the 10 days Home Assistant keeps by itself; the other lines stay. Whenever Storage Manager writes over a file edited by hand, the old one stays beside it as `storage_manager.yaml.bak`.
+- **A `packages:` line at the left edge no longer counts** ([#84](https://github.com/johnnyh1975/ha_storage-manager/issues/84)). Home Assistant reads it only indented under `homeassistant:`; Storage Manager took it for right, wrote its file, and nothing in it was ever in force. Now the repair *Set up packages to stop recording entities* shows how the line has to look.
+- **Repairs ask before they act.** Opened under *Settings → Repairs*, *Restart to apply recorder changes* restarted Home Assistant at once, the question about thinning out local backups every night was taken as a yes, and disabled entities were enabled again, each without showing its question first. *Set up packages* and *The recorder package file was edited* showed an error before anything was tried. If you never agreed to the nightly thinning, look on the Backups page under *Thin out local copies* whether it runs every night.
+- **A number of days written into the package file by hand holds for everything.** While an entity was kept longer, the daily run took such a number for its own and cut the rest to the standard.
+
+## 2.1.0rc1 – 2026-12-27 (release candidate)
+
+### Changed
+- The extra tick for small backups that Google Drive Backup counts is easier to see ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)): it has a frame of its own, and beside the button that waits for it the dialog says so.
+
+## 2.1.0b3 – 2026-12-27 (public beta)
+
+### New
+- **Keep a single backup for good.** A tick *Keep* beside each backup in the list on the Backups page: the thinning, the small backups' own number and the action `create_backup` then leave it alone, at every location. It stays in sight in the list and has its own colour on the timeline. Taking it off asks first when the backup would then be deleted. Home Assistant deletes automatic backups and those before an app update by its own number, so *Keep* is offered for automatic ones only while Home Assistant keeps them all, and never for those before an app update. Earlier versions do not know kept backups: see *Going back* in the documentation. Over the WebSocket: `storage_manager/keep_backup`; a kept one has the reason `kept` in the plan.
+
+### Changed
+- **Small backups that Google Drive Backup counts need a yes of their own** ([#26](https://github.com/johnnyh1975/ha_storage-manager/issues/26)). The app can delete older full backups for them, for good; with 2.1.0b1 that happened to a tester. While it counts them, they can be switched on for this device or a network storage only with an extra tick, not just past a warning. Those already on stay on, with the warning on the Backups page. When the Supervisor does not say which apps are installed, the tick is asked for too. Over the WebSocket: `small_backups_set` refuses with `small_counted` until `accept_counted` is given.
+
+### Fixed
+- The dialog of the small backups reads the setting of Google Drive Backup each time it opens. Before, a change in the app showed only after up to a minute. Over the WebSocket: `small_backups` with `fresh`.
+- **Typing two digits in a dialog works.** In the numbers for *Thin out local copies* and for a location, the focus jumped to *Cancel* after the first digit, so 12 became 1. The boxes in the dialog of the small backups lost the focus the same way.
+- **No false alarm about debug logging** ([#74](https://github.com/johnnyh1975/ha_storage-manager/issues/74)). Some libraries, such as pyasn1 and scapy, set a logger of their own to debug when they load, without writing anything. A library now counts only when its debug logging was switched on through Home Assistant.
+- **Long-term statistics by age no longer make a meter's use jump.** After the old hours were deleted, Home Assistant showed the whole meter total as use in the first hour kept, for example 1,752 instead of 0.2 kWh, also in the Energy dashboard. The total of the last deleted hour is now carried on. Where it already happened (since 1.1.0), the next nightly run puts it right while the limits are on; otherwise see *Known limitations*. Undo works in any order, and bringing statistics back or moving one to a successor takes the carried total into account.
+
+### Documentation
+- The README is a short start page now: what the five pages answer, safety, installation and first steps. The details moved to [docs/](docs/).
+
 ## 2.1.0b2 – 2026-12-26 (public beta)
 
 ### New
@@ -29,12 +127,12 @@
 - One name for one thing: the overview calls them apps now, like the rest of the panel, instead of add-ons, in all eight languages.
 - On a phone, the file categories under *Files that can be cleaned* keep their width, with the buttons below; boxes to tick, fields and *More about it* are big enough for a finger. *Cancel* in the list of backup places no longer looks like the main action.
 - The nightly run with a shorter time for many hundred entities no longer logs *Event data for call_service exceed maximum size* ([#49](https://github.com/johnnyh1975/ha_storage-manager/issues/49)): the entities go to the recorder in several calls. The history was deleted correctly before, too.
-- **Statistics imported without a name are recognized too**, for example those of the integration *Import Statistics*, which never writes one. Once their entity was deleted, they were offered for deletion, and the `cleanup` action with the target `statistics` deleted them. Storage Manager now also looks at when the hours were written: an import writes many at once, Home Assistant one after the other, also when it catches up after days off. This holds for `unused_statistics` as well, and is checked again right before a deletion. What still cannot be told apart is in the README under *Known limitations*.
+- **Statistics imported without a name are recognized too**, for example those of the integration *Import Statistics*, which never writes one. Once their entity was deleted, they were offered for deletion, and the `cleanup` action with the target `statistics` deleted them. Storage Manager now also looks at when the hours were written: an import writes many at once, Home Assistant one after the other, also when it catches up after days off. This holds for `unused_statistics` as well, and is checked again right before a deletion. What still cannot be told apart is under [Known limitations](docs/limitations.md).
 
 ## 2.1.0b1 – 2026-12-26 (public beta)
 
 ### New
-- **Keep what matters longer.** Single entities can be kept for 30 days, 90 days, 1 or 2 years, in the same list as the shorter choices; everything else keeps the standard. Home Assistant's nightly purge stays on: Storage Manager raises its number of days in the package file and deletes daily what the standard no longer keeps of the rest (states, events, 5-minute statistics). Choosing it deletes nothing and takes effect with the next restart. If Storage Manager stops running, the database grows at most up to the longest choice. When your own `configuration.yaml` sets `purge_keep_days` (or there is no packages line), the panel names the larger number to write there, and your number stays the standard for the rest. Before going back to 2.0, read the note in the README.
+- **Keep what matters longer.** Single entities can be kept for 30 days, 90 days, 1 or 2 years, in the same list as the shorter choices; everything else keeps the standard. Home Assistant's nightly purge stays on: Storage Manager raises its number of days in the package file and deletes daily what the standard no longer keeps of the rest (states, events, 5-minute statistics). Choosing it deletes nothing and takes effect with the next restart. If Storage Manager stops running, the database grows at most up to the longest choice. When your own `configuration.yaml` sets `purge_keep_days` (or there is no packages line), the panel names the larger number to write there, and your number stays the standard for the rest. Before going back to 2.0, read [Going back](docs/upgrading.md).
 - **A warning when Home Assistant does not use Storage Manager's recorder settings.** When the recorder runs without the number of days or the exclusions in the package file (the same key in your own YAML, a missing file or packages line, or a Home Assistant version that keeps these settings elsewhere), a repair message and the panel say so and name what is missing, before a night deletes history you wanted to keep. A missing package file is written again.
 - **The database in a year.** *Rules → How long things stay* says in one sentence how large the database will be in a year, and with the recommendations.
 - **Keep a statistic forever.** In the detail sheet a long-term statistic can be left out of the age limits.
@@ -61,7 +159,7 @@
 - Thinning out local copies no longer lets a backup without apps (such as the one before a cleanup) take the day of a complete one.
 - Backups from before a damaged database stay until you delete the damaged copy, also after Home Assistant has started a new database.
 - *Back up now* says that Home Assistant then deletes older automatic backups beyond its number, and the activity names what the thinning deleted.
-- **Imported statistics are no longer taken for the remains of deleted entities.** Statistics imported under a sensor's id that has no entity (such as the old years of a meter) were offered for deletion, and the `cleanup` action with the target `statistics` deleted them. They are recognized by their name, also right before a deletion; one imported without a name cannot be told apart (see the README). The target `unused_statistics` of the action leaves imported statistics alone as well; those without new hours for 90 days can be deleted in the panel, where you see them first.
+- **Imported statistics are no longer taken for the remains of deleted entities.** Statistics imported under a sensor's id that has no entity (such as the old years of a meter) were offered for deletion, and the `cleanup` action with the target `statistics` deleted them. They are recognized by their name, also right before a deletion; one imported without a name cannot be told apart (see [Known limitations](docs/limitations.md)). The target `unused_statistics` of the action leaves imported statistics alone as well; those without new hours for 90 days can be deleted in the panel, where you see them first.
 - **Backups of another Home Assistant on the same share no longer count as your own.** Before, a recent backup of a second installation could stand in for the safety backup before a deletion, and the backup checks counted it. A backup without an installation id (for example from the action `hassio.backup_full`) is no longer taken as the safety backup; the backup checks still count it.
 - With the database in the MariaDB app, the backup checks look whether that app is in the backup. Before, they looked at Home Assistant's switch for its own database file. With a database outside Home Assistant they say that no backup here holds the history.
 - Dead entities whose history or statistic you keep longer on purpose are no longer offered for deletion.

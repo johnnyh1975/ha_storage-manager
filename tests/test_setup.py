@@ -26,6 +26,7 @@ import yaml
 
 from custom_components.storage_manager import (
     button,
+    errors,
     recorder_config,
 )
 from custom_components.storage_manager import coordinator as coordinator_mod
@@ -193,6 +194,11 @@ async def test_options_flow(hass: HomeAssistant) -> None:
             "analysis_hour": 2.0,
         },
     )
+    # it deletes backups every night from now on: asked first, nothing saved yet
+    assert (result["type"], result["step_id"]) == ("form", "thinning")
+    assert result["description_placeholders"]["count"] == "?"  # no backups read here
+    assert not entry.options.get("backup_rotation")
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     assert entry.options["keep_daily"] == 5
@@ -375,7 +381,12 @@ async def test_buttons_diagnostics_and_schedules(
     assert diag["options"]["low_space_percent"] == 15
     # backup names, paths and own folders stay out of a file meant for an issue
     hass.config_entries.async_update_entry(
-        entry, options={**entry.options, "extra_folders": ["/media/private"]}
+        entry,
+        options={
+            **entry.options,
+            "extra_folders": ["/media/private"],
+            "notify_services": ["mobile_app_annas_phone"],
+        },
     )
     await hass.async_block_till_done()
     coordinator = entry.runtime_data
@@ -387,11 +398,24 @@ async def test_buttons_diagnostics_and_schedules(
     (config / "www" / "holiday.mp4").write_bytes(b"x" * 60 * 1024 * 1024)
     coordinator.invalidate("files")
     await coordinator.async_refresh()
+    coordinator.data["database"]["schema"] = {
+        "ok": False,
+        "missing": [],
+        "error": "Access denied for user 'anna'@'nas.local'",
+    }
     scanned = json.dumps(coordinator.data["files"])
     assert "holiday.mp4" in scanned, scanned
     assert "secret_name" in scanned, scanned
     text = str(await async_get_config_entry_diagnostics(hass, entry))
-    for private in ("/media/private", "Elm Street", "holiday.mp4", "secret_name", str(config)):
+    for private in (
+        "/media/private",
+        "annas_phone",
+        "nas.local",
+        "Elm Street",
+        "holiday.mp4",
+        "secret_name",
+        str(config),
+    ):
         assert private not in text, private
 
     with (
@@ -779,14 +803,29 @@ async def test_actions_and_buttons_fail_when_nothing_was_deleted(hass: HomeAssis
     """
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    stopped = {"blocked": {"reason": "no_space", "detail": "1"}}
+    stopped = {"blocked": {"reason": "no_space", "detail": str(2 * 1024**3)}}
     with patch.object(coordinator, "async_clean", AsyncMock(return_value=stopped)):
         with pytest.raises(HomeAssistantError) as err:
             await hass.services.async_call(
                 DOMAIN, "cleanup", {"targets": ["orphans"]}, blocking=True, return_response=True
             )
         assert err.value.translation_key == "cleanup_blocked"
-        assert err.value.translation_placeholders == {"reason": "no_space"}
+        reason = (err.value.translation_placeholders or {})["reason"]
+        assert reason.startswith("Deleting and the safety backup need about 2.0 GB of free space")
+        hass.config.language = "de"
+        assert (
+            "etwa 2,0 GB freier Speicher"
+            in (
+                await errors.async_blocked(hass, stopped["blocked"], what="cleanup_blocked")
+            ).translation_placeholders["reason"]
+        )
+        # outdated rows go into no undo file: a reason of its own, with the option to change
+        purge = {"reason": "undo_failed", "detail": "purge"}
+        said = await errors.async_blocked(hass, purge, what="cleanup_blocked")
+        assert "Veraltete Einträge" in said.translation_placeholders["reason"]
+        # a later reason without a text yet
+        later = await errors.async_blocked(hass, {"reason": "new"}, what="cleanup_blocked")
+        assert later.translation_placeholders == {"reason": "new"}
         with pytest.raises(HomeAssistantError) as err:
             await hass.services.async_call(
                 "button",

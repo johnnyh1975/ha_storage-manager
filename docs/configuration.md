@@ -21,7 +21,7 @@ To change the options, go to **Settings > Devices & services > Storage Manager >
 - **Update interval** (default: 15 min): How often the disk is read; backups are read hourly and when one finishes.
 - **Daily database analysis at** (default: 3): The hour of the analysis (always at :05); it also runs on demand.
 - **More folders for the folder explorer** (default: none): Absolute paths the folder explorer may also scan, for example a mounted drive. Read-only. `/`, `/proc`, `/sys`, `/dev`, `/run` and symbolic links are refused.
-- **Send notifications to** (default: none): Phones (the Home Assistant app) or other notify services that get a message when the disk is almost full or full soon, the backup protection is red, or the database is damaged.
+- **Send notifications to** (default: none): Phones (the Home Assistant app) or other notify services that get a message when the disk is almost full or full soon, the backup protection is red, small backups fail several times in a row, or the database is damaged.
   - Each problem is announced once when it starts, again only after it was gone for a day, and not again after a restart.
   - A phone opens Storage Manager from the message (the panel is for administrators only).
   - Three switches choose which kinds (all on), and **Send a test notification when saving** checks the choice.
@@ -32,18 +32,34 @@ Home Assistant reads recorder filters only from YAML and only at startup. Storag
 
 Lean copies you set up from the detail sheet also go into that file, under `template:`. They need a reload of the templates, not a restart.
 
-Without packages, a repair issue shows the lines to add yourself. Once they are there, confirm the repair and restart:
-
-```yaml
-homeassistant:
-  packages: !include_dir_named packages
-```
+This needs a packages folder, see [Set up packages](#set-up-packages).
 
 A **Don't record** rule for a device or an integration writes its entities into the same file:
 
 - **Entities added later** are included too. The nightly maintenance takes them in, and each change needs a restart.
 - **The history so far** is deleted when you set the rule, after a preview and with Undo. An entity added later is only no longer recorded; its older history goes with the standard retention.
 - **Long-term statistics** get no new values either for an entity that is not recorded.
-- **Entities that stay recorded**: those whose history a [recognized dashboard card](how-it-works.md#history-cards) shows or a history helper reads, whose long-term statistics the Energy dashboard or a statistics card needs, or that a custom card of another kind names.
+- **Entities that stay recorded**: those whose history a [recognized dashboard card](how-it-works.md#history-cards) shows or a history helper reads, whose long-term statistics the Energy dashboard or a statistics card needs, that a custom card of another kind names, or whose history a [program outside Home Assistant](how-it-works.md#programs-outside-home-assistant) reads.
 
-If your `configuration.yaml` already has a `homeassistant:` section, add only the `packages:` line under it. A recorder key you set yourself (in `configuration.yaml` or another package) is never written again and shows as locked in the panel.
+A recorder key you set yourself (in `configuration.yaml` or another package) is never written again and shows as locked in the panel.
+
+### Set up packages
+
+Without packages, a repair issue shows the lines to add yourself:
+
+```yaml
+homeassistant:
+  packages: !include_dir_named packages
+```
+
+> [!WARNING]
+> The `packages:` line must stand under `homeassistant:`, indented by two spaces. At the left edge, Home Assistant takes it for an integration, reports `Integration 'packages' not found` and reads no package.
+
+1. **Add the line.** Where it goes depends on your `configuration.yaml`:
+   - There is no `homeassistant:` section: add both lines.
+   - There is one: add only the `packages:` line under it.
+   - It is split and reads `homeassistant: !include some_file.yaml`: add `packages: !include_dir_named packages` to that file, there without indentation. Home Assistant then looks for the folder next to that file.
+2. **Run *Check configuration*.** If it shows an error, don't restart; correct the line first.
+3. **Confirm the repair and restart.**
+
+A `recorder: !include ...` can stay as it is.

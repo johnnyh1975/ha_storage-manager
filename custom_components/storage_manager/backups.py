@@ -7,7 +7,7 @@ backup location (NAS, cloud, ...) holds the same backup.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Iterable
+from collections.abc import Callable, Container, Hashable, Iterable
 import contextlib
 from datetime import datetime, timedelta
 import glob
@@ -25,10 +25,14 @@ _LOGGER = logging.getLogger(__name__)
 
 # marks a backup of the small schedule (small_backups.py) in its metadata
 SMALL = "small"
+# what Home Assistant writes into the backup before an app update (hassio/backup.py)
+TAG_APP_UPDATE = "supervisor.addon_update"
 # one of the safety steps before a deletion (without apps)
 BEFORE_CLEANUP = "before_cleanup"
 # and one of the action create_backup
 CHOSEN = "action"
+# the reason of a copy a person keeps
+KEPT = "kept"
 
 
 def backup_manager(hass: HomeAssistant) -> Any | None:
@@ -101,6 +105,8 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
                 "name": backup.name,
                 "date": backup.date,
                 "automatic": bool(backup.with_automatic_settings),
+                # Home Assistant keeps only its own number of these per app
+                "app_update": TAG_APP_UPDATE in meta,
                 "small": meta.get(DOMAIN) == SMALL,
                 # made by the action create_backup: the kind, by what the caller chose
                 "chosen": (
@@ -187,6 +193,8 @@ def plan_rotation(
     recent: frozenset[str] = frozenset(),
     small_on: bool = False,
     damaged: Iterable[datetime] = (),
+    kept: Container[str] = (),
+    small_keep: int = 0,
 ) -> list[dict[str, Any]]:
     """Decide for each local copy whether it stays and why (pure function).
 
@@ -197,6 +205,9 @@ def plan_rotation(
     With the small schedule on, its backups follow their own number and take
     no place here; switched off, what is left of them is thinned out too.
     ``damaged``: when a damaged database was put aside (``before_damage``).
+    ``kept`` names backups a person keeps: they stay whatever the schedule
+    says and change nothing for the others. ``goes_unkept`` tells whether such
+    a copy would go without that (a small one: beyond ``small_keep``).
     """
     local = [b for b in backups if b["local_agents"]]
     local.sort(key=_newest_first)
@@ -261,6 +272,8 @@ def plan_rotation(
         ((_parse(b["date"]), b["backup_id"]) for b in local if b.get("history")), damaged
     )
 
+    small_beyond = {b["backup_id"] for b in [b for b in local if b.get("small")][small_keep:]}
+
     plan: list[dict[str, Any]] = []
     for item in local:
         reason = keep_reason.get(item["backup_id"])
@@ -279,7 +292,11 @@ def plan_rotation(
             else:
                 action = "delete_local"
                 reason = "rotated"
-        plan.append({**item, "action": action, "reason": reason})
+        entry = {**item, "action": action, "reason": reason}
+        if item["backup_id"] in kept:
+            goes = item["backup_id"] in small_beyond if reason == SMALL else action != "keep"
+            entry.update(action="keep", reason=KEPT, goes_unkept=goes)
+        plan.append(entry)
     return plan
 
 
@@ -296,11 +313,16 @@ def _parse(value: str) -> datetime | None:
 
 
 async def async_apply_rotation(
-    hass: HomeAssistant, plan: list[dict[str, Any]], gone: list[str] | None = None
+    hass: HomeAssistant,
+    plan: list[dict[str, Any]],
+    gone: list[str] | None = None,
+    *,
+    is_kept: Callable[[str], bool] = lambda _backup_id: False,
 ) -> tuple[int, list[str]]:
     """Delete the local copies marked in plan. Returns (freed bytes, errors).
 
-    The names of the deleted ones go into ``gone``.
+    The names of the deleted ones go into ``gone``. ``is_kept`` is asked right
+    before each: a person may have kept one since the plan was made.
     """
     manager = backup_manager(hass)
     if manager is None:
@@ -308,7 +330,7 @@ async def async_apply_rotation(
     freed = 0
     errors: list[str] = []
     for item in plan:
-        if item["action"] != "delete_local":
+        if item["action"] != "delete_local" or is_kept(item["backup_id"]):
             continue
         agent_errors = await manager.async_delete_backup(
             item["backup_id"], agent_ids=list(item["local_agents"])

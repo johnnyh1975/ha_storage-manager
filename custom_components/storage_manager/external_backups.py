@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.hassio import is_hassio
 from homeassistant.util import dt as dt_util
 
 from . import addons
@@ -210,9 +211,12 @@ async def async_counts_ours(hass: HomeAssistant) -> dict[str, Any] | None:
     Read in its code (0.112.1): unless ``ignore_other_backups`` is on, every
     backup on this device takes one of its places (4 here and 4 in Google
     Drive by default), and it deletes the oldest beyond them, full ones too.
-    ``read`` is False when the Supervisor did not give its settings.
+    ``read`` is False when the Supervisor did not give its settings, and
+    ``slug`` None when it did not even say which apps are there.
     """
     installed = await addons.async_installed(hass)
+    if installed is None and is_hassio(hass):
+        return {"slug": None, "read": False}
     app = next(
         (
             a

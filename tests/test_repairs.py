@@ -11,9 +11,9 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
-from custom_components.storage_manager import repairs
+from custom_components.storage_manager import errors, repairs
 from custom_components.storage_manager.const import DOMAIN, PACKAGE_FILE
 
 from .conftest import setup_entry
@@ -258,10 +258,10 @@ async def test_restart_fix_flow_confirms(hass: HomeAssistant) -> None:
 
 def test_human_sizes() -> None:
     """Byte formatting for fix flow placeholders."""
-    assert repairs._human(0) == "0 B"
-    assert repairs._human(1536) == "1.5 KB"
-    assert repairs._human(5 * GB) == "5.0 GB"
-    assert repairs._human(None) == "0 B"
+    assert errors.human_size(0) == "0 B"
+    assert errors.human_size(1536) == "1.5 KB"
+    assert errors.human_size(5 * GB) == "5.0 GB"
+    assert errors.human_size(None) == "0 B"
 
 
 async def test_packages_fix_flow_never_writes_configuration(hass: HomeAssistant) -> None:
@@ -307,3 +307,67 @@ async def test_damaged_database_issue(hass: HomeAssistant) -> None:
     coordinator.store.data.integrity = {"result": "ok", "at": 0}
     repairs.async_update_issues(hass, coordinator)
     assert registry.async_get_issue(DOMAIN, "database_damaged") is None
+
+
+@pytest.mark.parametrize(
+    "issue_id",
+    [
+        "restart_required",
+        "package_file_edited",
+        "nightly_thinning",
+        "packages_missing",
+        "post_disable_w1",
+    ],
+)
+async def test_opening_a_repair_only_asks(hass: HomeAssistant, hass_client, issue_id: str) -> None:
+    """Opened as the frontend does it: the question, without an error; the yes comes after."""
+    assert await async_setup_component(hass, REPAIRS_DOMAIN, {})
+    config = Path(hass.config.config_dir)
+    if issue_id != "packages_missing":
+        (config / "configuration.yaml").write_text(
+            "homeassistant:\n  packages: !include_dir_named packages\n"
+        )
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    (config / "packages").mkdir(exist_ok=True)
+    (config / "packages" / "storage_manager.yaml").write_text("recorder:\n  commit_interval: 9\n")
+    before = (config / "packages" / "storage_manager.yaml").read_text()
+    options = dict(entry.options)
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        data={"watch": "w1"},
+        is_fixable=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="restart_required",
+        translation_placeholders={"count": "1"},
+    )
+    restarts = async_mock_service(hass, "homeassistant", "restart")
+    watch = {"id": "w1", "title": "x", "disabled": [], "failed": []}
+    client = await hass_client()
+    with (
+        patch.object(coordinator.watch, "summary", return_value=[watch]),
+        patch.object(coordinator, "async_watch_enable", AsyncMock()) as enabled,
+    ):
+        response = await client.post(
+            "/api/repairs/issues/fix", json={"handler": DOMAIN, "issue_id": issue_id}
+        )
+        form = await response.json()
+        await hass.async_block_till_done()
+        assert form["type"] == "form", form
+        assert not form["errors"]
+        assert restarts == []
+        assert enabled.await_count == 0
+        assert dict(entry.options) == options
+        assert (config / "packages" / "storage_manager.yaml").read_text() == before
+        # the answer is one
+        answer = await (
+            await client.post(f"/api/repairs/issues/fix/{form['flow_id']}", json={})
+        ).json()
+        await hass.async_block_till_done()
+    if issue_id == "packages_missing":
+        assert answer["errors"] == {"base": "not_found"}
+    else:
+        assert answer["type"] == "create_entry"
+    assert len(restarts) == (issue_id == "restart_required")

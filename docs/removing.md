@@ -11,12 +11,15 @@ Four steps, and what stays afterwards.
 
 Removing the integration deletes the stored settings and empties the package file.
 
-- **Recorder settings** you made under **Rules > Recorder settings** (how many days, the commit interval, the nightly cleanup and repack) stay in that file, and a notification says so. Without them the recorder would fall back to 10 days and delete older history the next night. Delete the file yourself when you want Home Assistant's defaults.
-- **The package file** is deleted when there are no such settings. A file edited by hand that cannot be read is left as it is.
+- **Recorder settings** you made under **Rules > Recorder settings** (how many days, the commit interval, the nightly cleanup and repack) stay in that file, and a notification says so. The number of days then holds for all entities, also when you raised it only to keep single ones longer. Without them the recorder would fall back to 10 days and delete older history the next night. Delete the file yourself when you want Home Assistant's defaults.
+- **Your own YAML** is yours: a `purge_keep_days` you raised there for entities kept longer stays. Set it back yourself, then restart.
+- **The package file** is deleted when there are no such settings. A file edited by hand that cannot be read is left as it is. Lines of your own in the file stay beside it as `storage_manager.yaml.bak`.
 - **Entities disabled as dead** stay disabled. Enable them under **Settings > Entities**.
 - **The `packages:` line** in `configuration.yaml` is yours and stays.
 - **Lean copies** go with the package file. Remove their leftover entries under **Settings > Entities**.
 - **Statistics nobody needs** that were switched off (their `state_class` removed in that file) are compiled again after the restart.
+- **Backups** stay, also those you keep. Which ones you keep is forgotten: after installing again, thinning treats them like the others.
+- **InfluxDB**: the filter file `packages/storage_manager_influxdb.yaml` goes, so Home Assistant sends all entities again. The connection and everything in InfluxDB stay, also the user or token made there for Home Assistant. Remove the connection under **Settings > Devices & services > InfluxDB**.
 - **Undo files** stay under `.storage/storage_manager/undo/`. Delete that folder by hand.
 
 ## Undo exclusions without removing

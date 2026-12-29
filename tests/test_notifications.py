@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from typing import Any
 from unittest.mock import patch
 
@@ -381,3 +382,22 @@ async def test_the_options_offer_the_services_and_send_a_test(hass: HomeAssistan
     assert len(phone) == 1
     assert entry.options["notify_services"] == ["mobile_app_phone"]
     assert "notify_test" not in entry.options
+
+
+async def test_a_test_message_while_storage_manager_is_not_running(hass: HomeAssistant) -> None:
+    """The options open also then: the test is refused with the reason, not saved."""
+    entry = await setup_entry(hass)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    with contextlib.suppress(AttributeError):  # newer versions take it off themselves
+        del entry.runtime_data
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"notify_services": [], "notify_test": True}
+    )
+    assert result["errors"] == {"notify_services": "notify_no_services"}
+    async_mock_service(hass, "notify", "mobile_app_phone")
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"notify_services": ["mobile_app_phone"], "notify_test": True}
+    )
+    assert result["errors"] == {"base": "notify_not_loaded"}

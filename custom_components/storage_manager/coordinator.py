@@ -26,6 +26,7 @@ from . import (
     addons,
     database,
     disk,
+    estimate,
     external_backups,
     files,
     health,
@@ -55,7 +56,9 @@ from .const import (
     DOMAIN,
     EVENT_NIGHTLY_RUN,
     FILES_MAX_AGE,
+    HA_DEFAULT_KEEP_DAYS,
     PACKAGE_AT_START,
+    PACKAGE_DAYS_OURS,
     PACKAGE_EXPECTED,
     RULES_START_GRACE,
     SAMPLE_INTERVAL_MIN,
@@ -70,6 +73,7 @@ from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
 from .folder_explorer import FolderExplorer
 from .group_rules import GroupRules
+from .influx import Influx
 from .keep_longer import KeepLonger
 from .lean_templates import LeanTemplates
 from .notifications import Notifier
@@ -80,6 +84,7 @@ from .renames import Renames
 from .rescue import Rescue
 from .retention import Retention
 from .safety_service import Safety
+from .settings_copy import SettingsCopy
 from .small_backups import SmallBackups
 from .statistic_move import StatisticMove
 from .statistics_age import StatisticsAge
@@ -91,6 +96,9 @@ from .unused_statistics import UnusedStatistics
 from .watch import PostDisableWatch
 
 _LOGGER = logging.getLogger(__name__)
+
+# seconds an open repair is given before a needed number of days is written
+REPAIR_OPEN = 600
 
 
 class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -118,6 +126,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.outlook = Outlook(self)
         self.statistic_move = StatisticMove(self)
         self.rescue = Rescue(self)
+        self.influx = Influx(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)
@@ -129,6 +138,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.cleanup = CleanupService(self)
         self.watch = PostDisableWatch(self)
         self.switched_off = SwitchedOff(self)
+        self.settings_copy = SettingsCopy(self)
         super().__init__(
             hass,
             _LOGGER,
@@ -145,6 +155,14 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.excluded_at_start: list[str] = []
         self.package_at_start: dict[str, Any] = {}
         self.package_expected: dict[str, Any] = {}
+        # the package file as it is now
+        self.package_found: dict[str, Any] = {}
+        # the user's own line is gone, and the number is not in the package file yet
+        self.days_to_write = False
+        # when the repair last asked about it: it may still be open
+        self._days_asked_at: float | None = None
+        # whether Storage Manager wrote the number of days the recorder started with
+        self.package_days_ours = True
         self.locked_settings: dict[str, Any] = {}
         self.core_entity_options = recorder_config.core_entity_options()
         self.yaml_filters: dict[str, Any] = {}
@@ -170,6 +188,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._running_since: float | None = 0.0 if hass.state is CoreState.running else None
         self.busy: str | None = None
         self._analysis_control: database.AnalysisControl | None = None
+        self._failing: set[str] = set()  # cached parts that could not be read last time
         self.analysis_progress: dict[str, Any] | None = None
         self._progress_sent = 0.0
 
@@ -180,14 +199,43 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_detect_packages(self) -> None:
         """(Re-)detect the packages directory."""
         self.packages = await self.hass.async_add_executor_job(
-            recorder_config.detect_packages, self.hass.config.config_dir
+            recorder_config.detect_packages, self.hass.config.config_dir, self.packages
         )
+        self.package_found = await self.hass.async_add_executor_job(
+            recorder_config.read_package, self.packages
+        )
+
+    async def async_look_at_package(self) -> None:
+        """The packages line and the file as they are now (a repair is open)."""
+        await self.async_detect_packages()
+        await self.async_refresh_locked(ask=True)
+        await self.async_read_package()
+        await self.recorder_settings.async_look_who_waits()
+
+    async def async_read_package(self) -> None:
+        """The file as it is now, not as the start found it (a write comes)."""
+        self.package_found = await self.hass.async_add_executor_job(
+            recorder_config.read_package, self.packages
+        )
+        await self._async_forget_missing_file()
+
+    async def _async_forget_missing_file(self) -> None:
+        # with a folder, but without the file (one that cannot be read stays as it is)
+        gone = self.packages.available and not await self.hass.async_add_executor_job(
+            recorder_config.package_exists, self.packages
+        )
+        if gone and self.store.data.package_written:
+            # deleted, or not restored with a backup: what is stored as written is
+            # not there, so the next write brings the file back
+            _LOGGER.warning("The recorder package file is missing; it is written again")
+            self.store.data.package_written = {}
+            self.store.schedule_save()
 
     async def async_prepare(self) -> None:
         """One-time preparation before the first refresh."""
         await self.async_detect_packages()
         hass = self.hass
-        current = await hass.async_add_executor_job(recorder_config.read_package, self.packages)
+        current = self.package_found
         # what the recorder runs with: the file as it was when Home Assistant
         # started, not as a reload finds it (the restart is still due then)
         self.package_at_start = hass.data.setdefault(PACKAGE_AT_START, current)
@@ -199,7 +247,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not data.package_written and data.excluded_written:
             # stored by 0.1.x: only entities were managed
             data.package_written = recorder_config.build_block(data.excluded_written, {}, {})
-        if not data.package_written and current:
+        adopted = not data.package_written and bool(current)
+        if adopted:
             # package file exists but the store was lost: adopt the file
             data.excluded = recorder_config.block_entities(current)
             data.filters = recorder_config.block_filters(current)
@@ -208,8 +257,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data.stats_off = sorted(
                 e for e in current.get(recorder_config.CUSTOMIZE_KEY) or [] if isinstance(e, str)
             )
-            data.package_written = dict(current)
             self.lean_templates.adopt(current)
+            # templates of the user's own are not taken over: they stay in the file
+            data.package_written = recorder_config.build_block(
+                data.excluded,
+                data.filters,
+                data.settings,
+                data.stats_off,
+                self.recorder_settings.desired_block().get(recorder_config.TEMPLATE_KEY),
+            )
         try:
             # types and ranges only: a setting locked in YAML since is no damage
             recorder_config.validate_settings(data.settings, set())
@@ -242,20 +298,18 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 data.settings["purge_keep_days"] = kept
             data.unreadable = []
             self.store.schedule_save()
+        # a file taken over: only the number an entity kept longer needs is ours
+        ours = self.keep_longer.recorder_setting() if adopted else None
+        self.package_days_ours = hass.data.setdefault(
+            PACKAGE_DAYS_OURS,
+            current.get("purge_keep_days") == (ours or data.package_written.get("purge_keep_days")),
+        )
+        self.recorder_settings.forget_sweeps()
         # what should have been in force since the start, also when the file is gone
         self.package_expected = hass.data.setdefault(
             PACKAGE_EXPECTED, current or dict(data.package_written)
         )
-        # with a folder, but without the file (one that cannot be read stays as it is)
-        gone = self.packages.available and not await hass.async_add_executor_job(
-            recorder_config.package_exists, self.packages
-        )
-        if gone and data.package_written:
-            # deleted, or not restored with a backup: what is stored as written is
-            # not there, so the next write brings the file back
-            _LOGGER.warning("The recorder package file is missing; it is written again")
-            data.package_written = {}
-            self.store.schedule_save()
+        await self._async_forget_missing_file()
         data.excluded_written = recorder_config.block_entities(data.package_written)
         self.yaml_filters = recorder_config.summarize_filters(
             await recorder_config.async_yaml_recorder_config(self.hass)
@@ -275,7 +329,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.database_ready = True
         self.keep_longer.settle()
         try:
-            await self.async_sync_package()  # the standard it took over
+            await self.async_sync_package(automatic=True)  # the standard it took over
         except OSError:
             # a full disk: the panel shows the file as not written
             _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
@@ -296,8 +350,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             try:
                 self._cache[key] = await factory()
             except Exception as err:  # noqa: BLE001 - keep other data flowing
-                _LOGGER.warning("Collecting %s failed: %s", key, err)
+                # tried again with later updates: said once, and when it works again
+                level = logging.DEBUG if key in self._failing else logging.WARNING
+                _LOGGER.log(level, "Collecting %s failed: %s", key, err)
+                self._failing.add(key)
                 self._cache.setdefault(key, None)
+            else:
+                if key in self._failing:
+                    self._failing.discard(key)
+                    _LOGGER.info("Collecting %s works again", key)
             self._cache_at[key] = time.time()
         return self._cache[key]
 
@@ -321,6 +382,12 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # a failed check (the recorder starting, a database restarting)
             # is repeated with every update until it passes
             await self.async_schema()
+
+        if self.days_to_write and (
+            self._days_asked_at is None or time.monotonic() - self._days_asked_at > REPAIR_OPEN
+        ):
+            # the repair was closed without a yes, or the disk was full
+            await self.async_refresh_locked()
 
         now = time.time()
         if now - self._last_sample >= SAMPLE_INTERVAL_MIN * 60 - 30:
@@ -468,7 +535,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "emergency": usage["free"] < safety.EMERGENCY_BELOW,
             "retention_potential": potential,
             "logging": {
-                "debug": logs.debug_sources(),
+                "debug": logs.debug_sources(hass),
                 "log_bytes": await hass.async_add_executor_job(
                     logs.log_file_size, hass.config.config_dir
                 ),
@@ -670,6 +737,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_analyze(self, force_sizes: bool) -> dict[str, Any]:
         """One analysis run (async_run_analysis starts it and lets others join)."""
+        if self.hass.is_stopping:
+            raise database.AnalysisCancelled("Analysis stopped")
         await self.async_require_schema()
         self.analysis_running = True
         self.analysis_progress = {"phase": "states", "share": 0.0}
@@ -889,12 +958,14 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """The size of the database in a year, as things are and with the recommendations."""
         return await self.outlook.async_get()
 
-    async def async_refresh_locked(self) -> None:
+    async def async_refresh_locked(self, *, ask: bool = False) -> None:
         """Read again which recorder settings the user's own YAML sets.
 
         A line removed there frees the setting before the restart: entities kept
         longer then need the number in the package file, or the recorder would
-        come back with its default.
+        come back with its default. ``ask``: a repair is open and asks before it
+        writes over an edited file; closed without a yes, the next call writes
+        (the entities page, or an update once the repair had its time).
         """
         before, standard = "purge_keep_days" in self.locked_settings, self.standard_days()
         try:
@@ -906,9 +977,37 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:  # noqa: BLE001 - being edited: what was read before holds
             _LOGGER.debug("configuration.yaml not readable now", exc_info=True)
             return
-        if before and "purge_keep_days" not in self.locked_settings:
+        if "purge_keep_days" in self.locked_settings:
+            self.days_to_write = False
+            return
+        if before:
             self.keep_longer.take_over(standard)
-            await self.async_sync_package()
+            self.days_to_write = True
+        if not self.days_to_write:
+            return
+        if ask:
+            self._days_asked_at = time.monotonic()
+        # a number of the user's own in the file, or a purge switched off, waits for
+        # the repair; without them the recorder would come back with its default.
+        # A number that is no higher protects nothing, so it waits too
+        needed = int(self.recorder_settings.desired_block().get("purge_keep_days") or 0)
+        waits = (
+            ask
+            or needed <= HA_DEFAULT_KEEP_DAYS
+            or self.locked_settings.get("auto_purge", True) is False
+            or await self.hass.async_add_executor_job(recorder_config.settles_days, self.packages)
+        )
+        try:
+            if waits:
+                written = await self.async_sync_package(automatic=True)
+            else:
+                written = await self.recorder_settings.async_add_days(needed)
+        except OSError:
+            # a full disk: tried again with the next update or opening of the page
+            _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
+            return
+        # without the packages line nothing was written: it stays due
+        self.days_to_write = not written or (ask and self.recorder_settings.file_edited())
 
     def standard_days(self) -> int:
         """Days of history kept by what has no setting of its own (keep_longer.py)."""
@@ -926,13 +1025,19 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Switch the thinning of local backups on, change it or switch it off."""
         return await self.thinning.async_configure(on, options)
 
-    async def async_small_backups_status(self) -> dict[str, Any]:
+    async def async_small_backups_status(self, *, fresh: bool = False) -> dict[str, Any]:
         """Settings and last result of the small backups in between."""
-        return await self.small_backups.async_status()
+        return await self.small_backups.async_status(fresh=fresh)
 
     def configure_small_backups(self, changes: dict[str, Any]) -> dict[str, Any]:
         """Change the settings of the small backups."""
         return self.small_backups.configure(changes)
+
+    async def async_configure_small_backups(
+        self, changes: dict[str, Any], *, accept_counted: bool = False
+    ) -> dict[str, Any]:
+        """The same for a person: asks first when another app counts them."""
+        return await self.small_backups.async_configure(changes, accept_counted=accept_counted)
 
     async def async_run_small_backup(self) -> dict[str, Any]:
         """Make a small backup now."""
@@ -942,13 +1047,17 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Once an hour: make a small backup when one is due."""
         return await self.small_backups.async_tick(now)
 
+    def is_backup_kept(self, backup_id: str) -> bool:
+        """A person keeps this backup."""
+        return self.thinning.is_kept(backup_id)
+
+    async def async_keep_backup(self, backup_id: str, keep: bool) -> None:
+        """Keep one backup out of every deletion here, or let it go again."""
+        await self.thinning.async_keep(backup_id, keep)
+
     def thinning_paused(self) -> bool:
         """Nightly thinning waits for a yes (rotation on since 1.x)."""
         return self.thinning.paused()
-
-    def thinning_due_if_on(self) -> int:
-        """Local copies the nightly thinning would delete once agreed."""
-        return self.thinning.due_if_on()
 
     def cancel_folder_scan(self) -> dict[str, Any]:
         """Stop the running folder scan; it returns what it has seen so far."""
@@ -1004,14 +1113,17 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 info = entities.get(entity_id)
                 if not info or not info.get("rows"):
                     continue
-                kept = 0 if keep_days == 0 else min(info["rows_24h"] * keep_days, info["rows"])
-                share = kept / info["rows"]
-                state_bytes = info.get("est_state_bytes", info.get("est_bytes", 0))
+                share = estimate.kept_share(info, keep_days)
+                kept = info["rows"] * share
+                state_bytes = estimate.state_bytes(info)
                 stat_bytes = info.get("est_bytes", 0) - state_bytes
                 info["rows"] = int(kept)
                 info["rows_24h"] = min(info["rows_24h"], int(kept))
                 info["est_state_bytes"] = int(state_bytes * share)
                 info["est_bytes"] = info["est_state_bytes"] + stat_bytes
+                # the next estimate counts from here; "oldest" stays as it was read:
+                # after an Undo the older rows are back, and a rule must see them
+                info["cut_from"] = max(info.get("cut_from", 0), time.time() - keep_days * 86400)
         self.store.analysis_changed()
         self.store.schedule_save()
 
@@ -1035,6 +1147,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_clean(self, targets: list[str], **kwargs: Any) -> dict[str, Any]:
         """Run cleanup targets."""
         return await self.cleanup.async_clean(targets, **kwargs)
+
+    def cleanup_running(self) -> dict[str, Any] | None:
+        """The cleanup that runs now: its targets and since when."""
+        return self.cleanup.running
 
     async def async_keep_files(self, key: str, keep: bool) -> dict[str, Any]:
         """Keep a file category out of every cleanup, or let it go again."""
@@ -1153,13 +1269,22 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Status of tiers/exclusions/settings incl. pending restart."""
         return self.recorder_settings.status()
 
-    async def async_sync_package(self) -> bool:
+    async def async_sync_package(self, *, automatic: bool = False) -> bool:
         """Write the package file if it differs. False when packages are missing.
 
         The exclusions of "don't record" rules are brought up to date first.
+        ``automatic``: nobody changed anything in the panel (a start, a rename,
+        the nightly run); a file edited by hand then waits for its repair.
         """
         await self.group_rules.async_refresh_excluded()
-        return await self.recorder_settings.async_sync_package()
+        return await self.recorder_settings.async_sync_package(automatic=automatic)
+
+    async def async_rewrite_package(self) -> bool:
+        """Write the package file again although it was edited by hand (the repair asks first)."""
+        await self.group_rules.async_refresh_excluded()
+        written = await self.recorder_settings.async_sync_package(force=True)
+        await self.async_refresh()
+        return written
 
     async def async_apply_settings(
         self,
@@ -1169,6 +1294,28 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> dict[str, Any]:
         """Change exclusion filters and/or global recorder settings."""
         return await self.recorder_settings.async_apply(filters=filters, settings=settings)
+
+    # ---- states of the settings (settings_copy.py) ---------------------------
+
+    def settings_states(self) -> dict[str, Any]:
+        """The earlier states of the settings, with what differs from now."""
+        return self.settings_copy.states()
+
+    def settings_export(self) -> dict[str, Any]:
+        """The settings in force as a file."""
+        return self.settings_copy.export()
+
+    async def async_settings_preview(
+        self, *, state_id: str | None = None, content: Any = None
+    ) -> dict[str, Any]:
+        """What loading a state or a file changes, deletes and leaves out."""
+        return await self.settings_copy.async_preview(state_id=state_id, content=content)
+
+    async def async_settings_load(
+        self, token: str, *, state_id: str | None = None, content: Any = None
+    ) -> dict[str, Any]:
+        """Load a state or a file, as its preview said."""
+        return await self.settings_copy.async_load(token, state_id=state_id, content=content)
 
     def exclusion_orphans(self) -> dict[str, list[str]]:
         """Our exclusions that match nothing that exists any more."""
@@ -1268,6 +1415,40 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_rescue(self, scan_id: str) -> dict[str, Any]:
         """Bring back the hours a preview showed."""
         return await self.rescue.async_bring(scan_id)
+
+    # ---- InfluxDB (influx.py) ------------------------------------------
+
+    async def async_influx_status(self) -> dict[str, Any]:
+        """Connection, choice of entities and the copy of the statistics."""
+        return await self.influx.async_status()
+
+    async def async_influx_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
+        """Which InfluxDB answers at this address."""
+        return await self.influx.async_probe(url, verify_ssl)
+
+    async def async_influx_connect(self, *, copy: bool, **entered: Any) -> dict[str, Any]:
+        """Create database and access, and connect Home Assistant."""
+        return await self.influx.async_connect(copy=copy, **entered)
+
+    async def async_influx_choose(
+        self,
+        mode: str,
+        entities: list[str],
+        areas: list[str],
+        labels: list[str],
+        *,
+        dry_run: bool,
+    ) -> dict[str, Any]:
+        """Choose what goes to InfluxDB, or count what a choice means."""
+        return await self.influx.async_choose(mode, entities, areas, labels, dry_run=dry_run)
+
+    def set_influx_copy(self, on: bool) -> None:
+        """Switch the copy of the long-term statistics on or off."""
+        self.influx.set_copy(on)
+
+    async def async_influx_tick(self, now: datetime) -> None:
+        """The hourly run of the copy."""
+        await self.influx.async_tick(now)
 
     # ---- rules per device and integration (group_rules.py) -------------
 

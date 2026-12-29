@@ -1,13 +1,13 @@
 # Storage Manager for Home Assistant
 
-[![Version](https://img.shields.io/badge/version-2.1.0b2-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
+[![Version](https://img.shields.io/badge/version-2.2.0b1-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.12%2B-blue.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/johnnyh1975/ha_storage-manager/blob/main/LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/johnnyh1975/ha_storage-manager/total?label=downloads)](https://github.com/johnnyh1975/ha_storage-manager/releases)
 
 **See what fills the disk of your Home Assistant, and free space without guesswork.** Made for people who are not database experts.
 
-![Storage Manager overview: free space, a forecast of when the disk is full, what can be freed and the next steps (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/overview.png)
+![Storage Manager overview: what can be freed, the disk, a forecast of when it is full, and the latest actions (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/overview.png)
 
 [Install](#installation) · [First steps](#first-steps) · [Documentation](#documentation) · [Compared with other tools](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/comparison.md) · [Forum](https://community.home-assistant.io/t/ha-storage-manager-keep-your-storage-under-control/1036177)
 
@@ -25,7 +25,7 @@
 
 Choose what goes. You see what comes back and what is gone for good before you confirm.
 
-![Cleanup: steps grouped by whether they come back, with a summary beside them (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/readme-cleanup.png)
+![Cleanup: steps grouped by whether they come back, with the free space before and after (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/readme-cleanup.png)
 
 ### Database
 
@@ -61,7 +61,7 @@ More pictures and every function: [The panel, page by page](https://github.com/j
 
 - **Preview first.** Nothing you start in the panel is deleted before you confirm it.
 - **Undo for up to 14 days** for most of what goes from the database. Deleted files and backups are gone for good.
-- **Used history is protected**: dashboards, automations, helpers, and the Energy dashboard are checked first.
+- **Used history is protected**: dashboards, helpers that read history, the Energy dashboard, and programs such as AppDaemon are checked first.
 - **Your `configuration.yaml` is never changed.** No cloud, no telemetry.
 
 The exceptions are listed under [Data safety and Undo](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/data-safety.md).

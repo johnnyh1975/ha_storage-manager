@@ -30,7 +30,23 @@ export const SmallBackups = (Base) =>
       return slugs.map((slug) => items.find((a) => a.slug === slug)?.name || slug).join(", ");
     }
 
-    _editSmall() {
+    /** Opens the dialog with what the backup app is set to now, not a minute ago. */
+    async _editSmall() {
+      const before = this._small;
+      this._working = "small";
+      try {
+        this._small = await this._ws("small_backups", { fresh: true });
+        // the check on the page says the same as the dialog
+        if (before?.counted_by?.slug !== this._small.counted_by?.slug) this._loadHealth();
+      } catch {
+        // the dialog opens with what is known; saving asks the app again
+      } finally {
+        this._working = null;
+      }
+      if (this._small && !this._dialog) this._smallDialog();
+    }
+
+    _smallDialog() {
       const t = this.t;
       const s = this._small;
       this._smallDraft = { every: s.every, keep: s.keep, database: s.database, agents: [...s.agents], addons: [...(s.addons || [])] };
@@ -44,10 +60,16 @@ export const SmallBackups = (Base) =>
       const local = new Set(s.places.filter((p) => p.local).map((p) => p.id));
       // without a key Home Assistant would store it readable: only here then
       const unsafe = (d) => s.encrypted === false && d.agents.some((id) => !local.has(id));
-      const blocked = (d) => !d.agents.length || unsafe(d);
+      // the app deletes full backups for them: a yes of its own, before they start there
+      const seen = (agents) => agents.some((id) => id.startsWith("hassio."));
+      const counted = (d) => s.counted_by && seen(d.agents);
+      const ask = (d) => counted(d) && !(s.on && seen(s.agents));
+      const blocked = (d) => !d.agents.length || unsafe(d) || (ask(d) && !d.accept_counted);
+      // said at the button when only the tick is missing
+      const wait = (d) => (d.agents.length && !unsafe(d) && ask(d) && !d.accept_counted ? t("small_counted_below") : undefined);
       const set = (change) => {
         this._smallDraft = { ...this._smallDraft, ...change };
-        this._dialog = { ...this._dialog, disabled: blocked(this._smallDraft) };
+        this._dialog = { ...this._dialog, disabled: blocked(this._smallDraft), wait: wait(this._smallDraft) };
       };
       const select = (key, values, label) => html`<label class="small-field"><span>${label}</span>
         <select .value=${String(this._smallDraft[key])} @change=${(e) => set({ [key]: Number(e.target.value) })}>
@@ -88,9 +110,15 @@ export const SmallBackups = (Base) =>
             </fieldset>`}
             ${unsafe(d) ? html`<p class="warn-text">${t("small_readable")}</p>
               <button class="btn" @click=${() => { this._dialog = undefined; this._navigate("/config/backup"); }}>${t("setup_open")}</button>` : nothing}
-            ${s.counted_by && d.agents.some((id) => id.startsWith("hassio."))
-              ? html`<p class="warn-text">${t(`check_small_counted_warning${s.counted_by.read ? "" : "_unread"}`)}</p>
-                <button class="btn" @click=${() => { this._dialog = undefined; this._navigate(`/config/app/${s.counted_by.slug}/config`); }}>${t("app_open_settings")}</button>`
+            ${counted(d)
+              ? html`<p class="warn-text">${t(!s.counted_by.slug ? "small_apps_unknown" : `check_small_counted_warning${s.counted_by.read ? "" : "_unread"}`)}</p>
+                ${ask(d)
+                  ? html`<label class="setup-daily counted-yes"><input type="checkbox" .checked=${!!d.accept_counted} @change=${(e) => set({ accept_counted: e.target.checked || undefined })} />
+                      <span>${t("small_counted_yes")}</span></label>`
+                  : nothing}
+                ${s.counted_by.slug
+                  ? html`<button class="btn" @click=${() => { this._dialog = undefined; this._navigate(`/config/app/${s.counted_by.slug}/config`); }}>${t("app_open_settings")}</button>`
+                  : nothing}`
               : nothing}
             ${goes.map(([id, n]) => html`<p class="small small-goes"><b>${t("small_goes_at", { n, place: this._setupAgentName(places.find((p) => p.id === id) || { id }) })}</b></p>`)}
             <p class="muted small">${t("small_consent")}</p>
@@ -106,6 +134,7 @@ export const SmallBackups = (Base) =>
         },
         confirm: t(s.on ? "settings_save" : "small_enable"),
         disabled: blocked(this._smallDraft),
+        wait: wait(this._smallDraft),
         action: async () => {
           const first = !s.on;
           if ((await this._setSmall({ on: true, ...this._smallDraft }, first ? null : "small_saved")) && first) await this._runSmall();

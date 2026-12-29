@@ -238,13 +238,23 @@ export const BackupPlan = (Base) =>
       const paused = !!this._overview.data.backups.thinning_paused;
       this._thinDraft = { keep_daily: o.keep_daily ?? 7, keep_weekly: o.keep_weekly ?? 4, keep_monthly: o.keep_monthly ?? 6, require_offsite: o.require_offsite !== false };
       this._thinShown = null;
+      this._thinOn = true;
+      this._yes = false;
       const limits = { keep_daily: [1, 60], keep_weekly: [0, 52], keep_monthly: [0, 36] };
       const valid = () => Object.entries(limits).every(([k, [lo, hi]]) => Number.isInteger(this._thinDraft[k]) && this._thinDraft[k] >= lo && this._thinDraft[k] <= hi);
-      // nothing can be confirmed before its preview is there
-      const ready = () => { if (this._dialog?.thin) this._dialog = { ...this._dialog, disabled: !valid() || !this._thinShown }; };
+      // a run every night needs a yes when it is switched on, and whenever something goes tonight
+      const asks = () => this._thinOn && (!on || paused || (!!this._thinShown?.count && !this._thinShown.held));
+      // nothing can be confirmed before its preview is there, or when it was off and stays off
+      const stop = () => (this._thinOn ? !valid() || !this._thinShown : !on);
+      const ready = () => {
+        if (!this._dialog?.thin) return;
+        this._dialog = { ...this._dialog, disabled: stop() || (asks() && !this._yes), wait: !stop() && asks() ? t("copy_yes_wait") : undefined,
+          danger: asks(), confirm: t(this._thinOn && (!on || paused) ? "small_enable" : "settings_save") };
+      };
       const look = async () => {
         const asked = this._thinDraft;
         this._thinShown = null;
+        this._yes = false; // other numbers, another yes
         ready();
         if (!valid()) return;
         try {
@@ -257,7 +267,7 @@ export const BackupPlan = (Base) =>
         ready();
       };
       const set = (change) => { this._thinDraft = { ...this._thinDraft, ...change }; look(); };
-      const number = (key, label) => html`<label class="small-field"><span>${label}</span>
+      const number = (key, label) => html`<label><span class="small">${label}</span>
         <input type="number" inputmode="numeric" min=${limits[key][0]} max=${limits[key][1]} .value=${String(this._thinDraft[key])}
           @input=${(e) => set({ [key]: e.target.value === "" ? NaN : Number(e.target.value) })} /></label>`;
       const save = async (turnOn) => {
@@ -277,33 +287,34 @@ export const BackupPlan = (Base) =>
         title: t("plan_thin"),
         body: () => {
           const p = this._thinShown;
-          return html`<p>${t("plan_thin_text")}</p>
-            ${number("keep_daily", t("plan_keep_daily"))}
-            ${number("keep_weekly", t("plan_keep_weekly"))}
-            ${number("keep_monthly", t("plan_keep_monthly"))}
+          const nightly = this._overview.options.nightly_run !== false;
+          const intro = html`<p class="muted copy-intro">${t("plan_thin_text")}</p>
+            <label class="switch-line"><span>${t("thin_switch")}</span>
+              <input type="checkbox" role="switch" .checked=${this._thinOn} @change=${(e) => { this._thinOn = e.target.checked; this._yes = false; ready(); }} /></label>`;
+          if (!this._thinOn) return html`${intro}<p class="copy-safe"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${t("thin_off_safe")}</p>`;
+          return html`${intro}
+            <div role="group" aria-labelledby="thin-count"><div class="thin-title" id="thin-count">${t("thin_count")}</div>
+            <div class="thin-numbers">
+              ${number("keep_daily", t("thin_daily"))}
+              ${number("keep_weekly", t("thin_weekly"))}
+              ${number("keep_monthly", t("thin_monthly"))}</div></div>
             <label class="setup-daily"><input type="checkbox" .checked=${this._thinDraft.require_offsite} @change=${(e) => set({ require_offsite: e.target.checked })} />
               <span>${t("plan_thin_offsite")}</span></label>
             ${valid() && this._thinTooShort(this._thinDraft) ? html`<p class="small warn-text">${this._thinTooShort(this._thinDraft)}</p>` : nothing}
             <div class="thin-preview" aria-live="polite">${!valid()
               ? html`<p class="small warn-text">${t("plan_thin_invalid")}</p>`
               : !p ? html`<p class="small muted">${t("plan_thin_wait")}</p>`
-              : p.held ? html`<p class="small warn-text">${t("bk_thin_held")}</p>`
-              : !p.count ? html`<p class="small">${t("plan_thin_nothing")}</p>`
-              : html`<p class="small"><b>${t("plan_thin_goes", { n: p.count, bytes: bytes(p.bytes, this.lang) })}</b></p>
-                  ${p.only_here ? html`<p class="small warn-text">${t("plan_thin_lost", { n: p.only_here })}</p>` : nothing}
-                  <ul class="small muted">${p.backups.slice(0, NAMES_SHOWN).map((b) => html`<li>${b.name} · ${dateTime(b.date, this.lang)}</li>`)}
-                    ${p.count > NAMES_SHOWN ? html`<li>${t("plan_thin_more", { n: p.count - NAMES_SHOWN })}</li>` : nothing}</ul>`}</div>
-            <p class="muted small">${t(this._overview.options.nightly_run === false ? "bk_thin_no_nightly" : "plan_thin_when")}</p>
-            ${on
-              ? html`<div class="dialog-links">
-                  ${this._overview.data.backups.deletable_count && !this._dbDamaged?.()
-                    ? html`<button class="btn" @click=${() => { this._dialog = undefined; this._previewAndClean(["backups"]); }}>${t("bk_apply")}</button>` : nothing}
-                  <button class="btn" @click=${() => { this._dialog = undefined; save(false); }}>${t("small_disable")}</button></div>`
-              : nothing}`;
+              : html`${p.held ? html`<p class="small warn-text">${t("bk_thin_held")}</p>` : nothing}
+                ${this._gonePart(t(nightly && p.count && !p.held ? "thin_tonight" : "copy_later_title"), html`
+                  ${p.held ? nothing : !p.count ? this._line("mdi:backup-restore", t("plan_thin_nothing"))
+                    : this._line("mdi:backup-restore", t("copy_backups_go", { n: p.count }), bytes(p.bytes, this.lang), p.backups.map((b) => `${b.name} · ${dateTime(b.date, this.lang)}`), p.count)}
+                  ${p.held || !p.count ? nothing : p.only_here ? this._warnLine(t("plan_thin_lost", { n: p.only_here })) : this._line("mdi:cloud-check-outline", t("del_elsewhere"))}
+                  ${nightly ? this._line("mdi:weather-night", t("thin_every")) : this._warnLine(t("bk_thin_no_nightly"))}`, asks())}`}</div>`;
         },
         confirm: t(on && !paused ? "settings_save" : "small_enable"),
         disabled: true,
-        action: () => save(true),
+        stop,
+        action: () => save(this._thinOn),
       };
       look();
     }

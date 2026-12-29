@@ -179,6 +179,8 @@ if (params.get("lowspace")) {
   const d = fixtures.overview.data;
   d.disk.percent_used = 95;
   d.reclaimable = { backups: 0, files: 0, orphans: 40 * 1024 ** 2, repack: 80 * 1024 ** 2, total: 120 * 1024 ** 2, unknown: [] };
+  // the backend offers the repack from 50 MB on
+  fixtures.overview.recommendations.push({ id: "repack", bytes: 80 * 1024 ** 2, action: "clean", targets: ["repack"] });
 }
 // checks that need a look: the database grows fast, an entity writes far
 // more than usual, there is no backup with the database
@@ -241,6 +243,14 @@ if (params.get("manybackups")) {
   add(12, "daily", "delete_local", true);
   add(19, "daily", "delete_local", true);
   for (let m = 1; m < 6; m++) add(30 * m + 2, "monthly", "keep", true);
+  // two a person made: one from before a rebuild, kept, and one the plan no longer needs
+  if (params.get("manybackups") === "kept") {
+    plan.push({ ...plan[0], backup_id: "hand", name: "Before the new wiring", date: new Date(Date.now() - 100 * day).toISOString(), automatic: false, action: "keep", reason: "kept", was: ["rotated", "delete_local"], goes_unkept: true });
+    Object.assign(plan.find((b) => b.backup_id === "b12"), { name: "Before the update to 2026.10", automatic: false, reason: "rotated" });
+    // made by Home Assistant before an app update: it deletes these itself
+    Object.assign(plan.find((b) => b.backup_id === "b4"), { name: "File editor 5.8.0", automatic: false, app_update: true });
+    Object.assign(plan.find((b) => b.backup_id === "b2"), { name: "Friday evening", automatic: false });
+  }
   fixtures.backups.plan = plan.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   // the summary, the disk card and the checks agree with that list: a daily
   // schedule, the newest backup today, a copy on the NAS
@@ -313,9 +323,6 @@ if (params.get("rotation")) {
     o.data.freed_total = (o.data.freed_total || 0) + 2 * 1024 ** 3;
   }
 }
-// which kind of sensor made a recommendation (since 1.9)
-const KIND = { noise: "noise", noise_statistics: "noise", time: "time", time_statistics: "time", power_statistics: "power", energy_statistics: "energy", gps_tracker: "gps", fast_presence: "presence", attribute_updates: "attribute_updates", attributes: "attributes", statistics_kept: "frequent", frequent: "frequent" };
-for (const row of fixtures.entities.rows) if (row.advice) row.advice.kind = KIND[row.advice.reason] || null;
 {
   const dead = fixtures.dead_entities.items.find((i) => i.selectable);
   if (dead) dead.inactive = [{ type: "automation", id: "automation.holiday_lights" }];
@@ -323,8 +330,6 @@ for (const row of fixtures.entities.rows) if (row.advice) row.advice.kind = KIND
 const calls = [];
 window.__calls = calls;
 window.__fixtures = fixtures;
-for (const r of fixtures.entities.rows) r.device_id = r.device ? "dev_" + r.device.toLowerCase().replace(/[^a-z0-9]+/g, "_") : null;
-fixtures.entities.group_rules = fixtures.entities.group_rules || {};
 // a week of writes: busy days, a quiet night, one storm, hours still to come
 {
   const days = [];
@@ -545,6 +550,14 @@ window.hass = {
       for (const key of ["keep_daily", "keep_weekly", "keep_monthly", "require_offsite"]) if (key in msg) options[key] = msg[key];
       return { count: 0, bytes: 0, only_here: 0, held: false, backups: [] };
     }
+    // one backup kept for good: as backups.plan_rotation tells it
+    if (type === "keep_backup") {
+      const b = fixtures.backups.plan.find((x) => x.backup_id === msg.backup_id);
+      if (!b) throw { code: "home_assistant_error", message: "backup_gone" };
+      if (msg.keep) Object.assign(b, { was: [b.reason, b.action], goes_unkept: b.action !== "keep", reason: "kept", action: "keep" });
+      else [b.reason, b.action] = b.was || [b.reason, b.action];
+      return structuredClone(fixtures.backups);
+    }
     // small backups in between (small-backups.js)
     if (type.startsWith("small_backups")) {
       const small = (window.__small ??= {
@@ -571,6 +584,22 @@ window.hass = {
       ret.forever = msg.on ? [...new Set([...ret.forever, msg.statistic_id])] : ret.forever.filter((id) => id !== msg.statistic_id);
       if (!msg.on) ret.active = false;
       return structuredClone(ret);
+    }
+    // the settings: earlier states, a file, and loading one (settings_copy.py)
+    if (type === "settings_states") return structuredClone({ states: window.__copyStates || [], loading: !!window.__copyLoading });
+    if (type === "settings_export") {
+      return { filename: "storage-manager-settings-2026-12-29.json", content: { type: "storage_manager_settings", format: 1, version: "2.2.0", saved_at: "2026-12-29T10:00:00+00:00", settings: {} } };
+    }
+    if (type === "settings_preview" || type === "settings_load") {
+      if (msg.content && msg.content.type !== "storage_manager_settings") throw { code: "home_assistant_error", message: "settings_file_wrong" };
+      if (window.__copyError) throw { code: "home_assistant_error", message: window.__copyError };
+      const preview = {
+        source: { kind: msg.state_id ? "state" : "file", at: 1798538400 }, changes: [], left_out: [], entities: 0, entity_ids: [], events: [], bytes: 0,
+        safety: null, standard: null, backups: null, small: null, nightly_on: false, statistics_wait: false, token: "a".repeat(32), ...(window.__copyPreview || {}),
+      };
+      if (type === "settings_preview") return structuredClone(preview);
+      if (window.__copyDelay) await new Promise((resolve) => setTimeout(resolve, window.__copyDelay));
+      return structuredClone({ changed: false, blocked: null, undo: null, events_blocked: [], packages_missing: false, restart_required: false, ...(window.__copyResult?.changed ? { preview } : {}), ...(window.__copyResult || {}) });
     }
     // retention per event type
     if (type === "event_retention") {
@@ -625,6 +654,32 @@ window.hass = {
       return { ...preview, done: true, undo: { id: "9-move" } };
     }
     // a damaged database copy: which there are, what is in one, bring it back
+    // InfluxDB: not connected at first; a test sets window.__influx to begin elsewhere
+    if (type.startsWith("influx_")) {
+      if (window.__influxFails) throw { code: "storage_manager_error", message: window.__influxFails };
+      const now = Date.now() / 1000;
+      const s = (window.__influx ??= {
+        connected: false, server: null, restart: false,
+        apps: [{ slug: "a0d7b954_influxdb", name: "InfluxDB", started: true, url: "http://a0d7b954-influxdb:8086" }],
+        copy: { on: false, running: false, progress: null, copied_to: null, checked_at: null, hours: 0, statistics: 0, error: null, failed_since: null, first: now - 730 * 86400, since: null },
+        choice: {
+          mode: "all", entities: [], areas: [], labels: [], state: "all", own_filter: false, count: null, yaml: null,
+          all_areas: [{ id: "kitchen", name: "Kitchen" }, { id: "cellar", name: "Cellar" }], all_labels: [{ id: "keep", name: "Keep for long" }],
+        },
+      });
+      if (type === "influx_probe") return { url: msg.url, version: "1.13.2", major: 1, needs: "password", ...window.__influxFound };
+      if (type === "influx_connect") {
+        s.connected = true;
+        s.server = { url: msg.url, database: msg.database, version: "1.13.2", keeps: null, error: null };
+        if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
+        return { version: "1.13.2", database: msg.database, yaml: null, ...window.__influxMade };
+      }
+      if (type === "influx_choose" && msg.dry_run) return { entities: msg.mode === "all" ? 812 : 14, statistics: msg.mode === "all" ? 233 : 9 };
+      if (type === "influx_choose") s.choice = { ...s.choice, mode: msg.mode, entities: msg.entities, areas: msg.areas, labels: msg.labels, state: "active", count: 14 };
+      if (type === "influx_copy") s.copy = { ...s.copy, on: msg.on, running: msg.on };
+      if (type === "influx_check") s.copy = { ...s.copy, running: true };
+      return structuredClone(s);
+    }
     if (type === "rescue_copies") {
       return { copies: window.__copies || [
         { name: "home-assistant_v2.db.corrupt.2026-10-01", size: 3e9, damaged_at: 1790823600 },
@@ -713,7 +768,7 @@ window.hass = {
     },
   },
 };
-await import("/panel.js");
+await import("/panel.js?v=1");
 const panel = document.createElement("storage-manager-panel");
 panel.hass = window.hass;
 panel.narrow = innerWidth < 870;

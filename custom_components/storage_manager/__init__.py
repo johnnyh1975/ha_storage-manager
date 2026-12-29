@@ -8,27 +8,35 @@ from pathlib import Path
 from typing import Any
 
 from homeassistant.components import persistent_notification
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+)
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_STATE_CHANGED, Platform
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import translation
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from . import (
     backups as backup_mod,
 )
 from . import (
     folder_explorer,
+    influx_filter,
     panel,
     recorder_config,
     repairs,
     rescue,
     services,
+    settings_copy,
     websocket_api,
 )
 from .const import (
@@ -40,6 +48,7 @@ from .const import (
 )
 from .coordinator import StorageCoordinator
 from .errors import stopped_by_unload
+from .influx_client import INFLUX_DOMAIN
 from .store import ManagerStore
 from .undo_service import REVERTS_KEY as UNDO_REVERTS
 
@@ -109,7 +118,7 @@ async def _async_setup_entry(
         # a change outside the lock that ended after the last instance closed
         # wrote its settings but not the file
         try:
-            await coordinator.async_sync_package()
+            await coordinator.async_sync_package(automatic=True)
         except OSError:
             # a full disk must not keep the panel away; it shows the file as
             # not written, and the next change writes it again
@@ -129,6 +138,10 @@ async def _async_setup_entry(
         await coordinator.renames.async_catch_up()
     except Exception:  # noqa: BLE001 - logged; the next start tries again
         _LOGGER.warning("Renames made meanwhile were not followed", exc_info=True)
+
+    # the last states of the settings, noted with every update from here on
+    await coordinator.settings_copy.async_start()
+    entry.async_on_unload(coordinator.async_add_listener(coordinator.settings_copy.note))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await panel.async_register(hass)
@@ -210,7 +223,7 @@ async def _async_setup_entry(
 
     async def _sync_after_device() -> None:
         try:
-            await coordinator.async_sync_package()
+            await coordinator.async_sync_package(automatic=True)
         except Exception:  # noqa: BLE001 - the next start or nightly run writes it
             _LOGGER.warning("Package file not rewritten after a device was removed", exc_info=True)
 
@@ -268,6 +281,24 @@ async def _async_setup_entry(
             if not stopped_by_unload(err):  # a reload stopped it: no failure
                 _LOGGER.warning("Clearing switched-off statistics failed", exc_info=True)
 
+        await _influx(dt_util.now())
+
+    async def _influx(now: datetime) -> None:
+        try:
+            await coordinator.async_influx_tick(now)
+        except Exception:  # noqa: BLE001 - logged; the next hour tries again
+            _LOGGER.warning("The hourly run for InfluxDB failed", exc_info=True)
+
+    @callback
+    def _influx_entry(change: ConfigEntryChange, changed: ConfigEntry) -> None:
+        # connected or removed: the filter file goes with the connection
+        if changed.domain == INFLUX_DOMAIN and change is not ConfigEntryChange.UPDATED:
+            coordinator.influx.follow_soon()
+
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _influx_entry)
+    )
+
     async def _started(_hass: HomeAssistant) -> None:
         coordinator.mark_started()
         # not during setup: Home Assistant cancels a setup that waits on a
@@ -292,6 +323,8 @@ async def _async_setup_entry(
     entry.async_on_unload(async_track_time_change(hass, _small_backup, minute=52, second=0))
     # Hourly for "keep nothing", daily after HA's own nightly purge (04:12)
     entry.async_on_unload(async_track_time_change(hass, _hourly, minute=17, second=0))
+    # Home Assistant works out the last hour's statistics just after the hour
+    entry.async_on_unload(async_track_time_change(hass, _influx, minute=7, second=0))
     entry.async_on_unload(async_track_time_change(hass, _daily, hour=4, minute=37, second=0))
     entry.async_on_unload(
         async_track_time_change(
@@ -341,6 +374,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
     if unloaded:
         # written now, and no later write of this instance overwrites what
         # the instance after a reload saves
+        await entry.runtime_data.settings_copy.async_close()
         await entry.runtime_data.store.async_close()
         panel.async_unregister(hass)
     else:
@@ -365,11 +399,22 @@ async def async_remove_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> 
         # how long history is kept stays: without it the recorder falls back to
         # its default, and the next nightly purge deletes what was meant to stay
         kept = {k: block[k] for k in recorder_config.SETTING_KEYS if k in block}
+        # something of the user's own in it stays beside it
+        written: dict[str, Any] = {}
+        try:
+            written = (await ManagerStore(hass).async_load()).package_written
+        except Exception:  # noqa: BLE001 - not readable: a copy too many does no harm
+            _LOGGER.warning("The stored settings could not be read", exc_info=True)
+        await hass.async_add_executor_job(recorder_config.keep_edited, info, written)
         await hass.async_add_executor_job(recorder_config.write_package, info, kept)
         if kept:
             await _async_tell_settings_kept(hass, info, kept)
-    # both files: the settings and history, and the analysis
+    if await hass.async_add_executor_job(influx_filter.write, info, None) is not None:
+        for influx in hass.config_entries.async_loaded_entries(INFLUX_DOMAIN):
+            hass.config_entries.async_schedule_reload(influx.entry_id)
+    # all files: the settings and history, the analysis, and the earlier states
     await ManagerStore(hass).async_remove()
+    await settings_copy.async_remove_store(hass)
     await folder_explorer.async_remove_store(hass)
 
 

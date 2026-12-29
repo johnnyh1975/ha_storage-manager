@@ -17,7 +17,7 @@ from homeassistant.components.websocket_api.messages import (
     BASE_COMMAND_MESSAGE_SCHEMA,
     event_message,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from sqlalchemy.exc import (
@@ -54,7 +54,25 @@ from .targets import ALL_CLEAN_TARGETS
 
 _LOGGER = logging.getLogger(__name__)
 
+SHORT_TEXT = vol.All(str, vol.Length(min=1, max=512))
+# any text: Home Assistant writes a refused value into its log
+SECRET = str
 ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
+
+
+def _not_accepted(msg: Msg) -> list[str]:
+    """Take what cannot be excluded out of the draft, and name it.
+
+    What is excluded goes into the recorder's configuration, which must stay
+    valid. A database can still hold ids Home Assistant takes no longer
+    (``sensor.a__b``): those can be cleaned up and included, not excluded.
+    """
+    excluded = msg.get("excluded") or {}
+    wrong = sorted(e for e, flag in excluded.items() if flag and not valid_entity_id(e))
+    if wrong:
+        msg["excluded"] = {e: flag for e, flag in excluded.items() if e not in wrong}
+    return wrong
+
 
 # the rotation of local backups, with the limits of the options (config_flow.py)
 THINNING_OPTIONS = (CONF_KEEP_DAILY, CONF_KEEP_WEEKLY, CONF_KEEP_MONTHLY, CONF_REQUIRE_OFFSITE)
@@ -192,6 +210,7 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
     undo_available = await c.async_undo_available()
     return {
         "data": data,
+        "cleaning": c.cleanup_running(),
         "recommendations": c.recommendations(),
         "history": c.store.recent(20, undo_available),
         "undo_available": undo_available,
@@ -236,6 +255,24 @@ async def _entity_detail(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -
 
 async def _settings(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_apply_settings(filters=msg.get("filters"), settings=msg.get("settings"))
+
+
+async def _settings_states(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return c.settings_states()
+
+
+async def _settings_export(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return c.settings_export()
+
+
+async def _settings_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_settings_preview(state_id=msg.get("state_id"), content=msg.get("content"))
+
+
+async def _settings_load(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_settings_load(
+        msg["token"], state_id=msg.get("state_id"), content=msg.get("content")
+    )
 
 
 async def _remove_exclusion_orphans(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -288,6 +325,35 @@ async def _rescue(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_rescue(msg["scan"])
 
 
+async def _influx_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_status()
+
+
+async def _influx_probe(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_probe(msg["url"], msg["verify_ssl"])
+
+
+async def _influx_connect(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    keys = ("url", "verify_ssl", "database", "username", "password", "token")
+    return await c.async_influx_connect(copy=msg["copy"], **{k: msg[k] for k in keys if k in msg})
+
+
+async def _influx_choose(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_choose(
+        msg["mode"], msg["entities"], msg["areas"], msg["labels"], dry_run=msg["dry_run"]
+    )
+
+
+async def _influx_copy(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    c.set_influx_copy(msg["on"])
+    return await c.async_influx_status()
+
+
+async def _influx_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    c.influx.start()
+    return await c.async_influx_status()
+
+
 async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_group_rule(
         msg["key"], msg.get("tier"), dry_run=msg["dry_run"], expect=msg.get("expect")
@@ -309,19 +375,23 @@ async def _ack_writers(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> 
 
 
 async def _apply(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_apply_recorder_changes(
+    wrong = _not_accepted(msg)
+    done = await c.async_apply_recorder_changes(
         retention=msg.get("retention") or {},
         excluded=msg.get("excluded") or {},
         purge_now=msg.get("purge_now", True),
         skip_backup=msg.get("skip_backup", False),
         expect=msg.get("expect"),
     )
+    return {**done, "not_accepted": wrong}
 
 
 async def _apply_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_apply_preview(
+    wrong = _not_accepted(msg)
+    preview = await c.async_apply_preview(
         retention=msg.get("retention") or {}, excluded=msg.get("excluded") or {}
     )
+    return {**preview, "not_accepted": wrong}
 
 
 async def _analyze(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -488,11 +558,14 @@ async def _thinning_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) ->
 
 
 async def _small_backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_small_backups_status()
+    return await c.async_small_backups_status(fresh=msg.get("fresh", False))
 
 
 async def _small_backups_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    c.configure_small_backups({k: msg[k] for k in SMALL_DEFAULTS if k in msg})
+    await c.async_configure_small_backups(
+        {k: msg[k] for k in SMALL_DEFAULTS if k in msg},
+        accept_counted=msg.get("accept_counted", False),
+    )
     return await c.async_small_backups_status()
 
 
@@ -513,6 +586,11 @@ async def _check_integrity(hass: HomeAssistant, c: StorageCoordinator, msg: Msg)
 async def _backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     c.invalidate("backups")
     await c.async_refresh()
+    return {"plan": c.backup_plan(), "summary": c.data["backups"]}
+
+
+async def _keep_backup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    await c.async_keep_backup(msg["backup_id"], msg["keep"])
     return {"plan": c.backup_plan(), "summary": c.data["backups"]}
 
 
@@ -616,6 +694,24 @@ def async_setup(hass: HomeAssistant) -> None:
         },
         _settings,
     )
+    _register(hass, {"type": f"{DOMAIN}/settings_states"}, _settings_states)
+    _register(hass, {"type": f"{DOMAIN}/settings_export"}, _settings_export)
+    # one of the states kept, or the content of a file (settings_copy.py checks it)
+    source = {
+        vol.Optional("state_id"): vol.All(str, vol.Match(r"^[0-9a-f]{16}$")),
+        vol.Optional("content"): object,
+    }
+    _register(hass, {"type": f"{DOMAIN}/settings_preview", **source}, _settings_preview)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/settings_load",
+            # the preview the person said yes to
+            vol.Required("token"): vol.All(str, vol.Match(r"^[0-9a-f]{32}$")),
+            **source,
+        },
+        _settings_load,
+    )
     _register(hass, {"type": f"{DOMAIN}/remove_exclusion_orphans"}, _remove_exclusion_orphans)
     _register(
         hass,
@@ -668,6 +764,44 @@ def async_setup(hass: HomeAssistant) -> None:
             },
         },
         _move_statistic,
+    )
+    _register(hass, {"type": f"{DOMAIN}/influx_status"}, _influx_status)
+    _register(hass, {"type": f"{DOMAIN}/influx_check"}, _influx_check)
+    _register(hass, {"type": f"{DOMAIN}/influx_copy", vol.Required("on"): bool}, _influx_copy)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_probe",
+            vol.Required("url"): SHORT_TEXT,
+            vol.Optional("verify_ssl", default=True): bool,
+        },
+        _influx_probe,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_connect",
+            vol.Required("url"): SHORT_TEXT,
+            vol.Optional("verify_ssl", default=True): bool,
+            vol.Optional("database", default=""): vol.All(str, vol.Length(max=64)),
+            vol.Optional("username"): SECRET,
+            vol.Optional("password"): SECRET,
+            vol.Optional("token"): SECRET,
+            vol.Optional("copy", default=True): bool,
+        },
+        _influx_connect,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_choose",
+            vol.Required("mode"): vol.In(["all", "chosen"]),
+            vol.Optional("entities", default=[]): [ENTITY_ID],
+            vol.Optional("areas", default=[]): [str],
+            vol.Optional("labels", default=[]): [str],
+            vol.Optional("dry_run", default=False): bool,
+        },
+        _influx_choose,
     )
     _register(hass, {"type": f"{DOMAIN}/rescue_copies"}, _rescue_copies)
     _register(
@@ -915,6 +1049,15 @@ def async_setup(hass: HomeAssistant) -> None:
     )
     _register(hass, {"type": f"{DOMAIN}/backups"}, _backups)
     _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/keep_backup",
+            vol.Required("backup_id"): str,
+            vol.Required("keep"): bool,
+        },
+        _keep_backup,
+    )
+    _register(
         hass, {"type": f"{DOMAIN}/thinning_preview", **THINNING_OPTIONS_SCHEMA}, _thinning_preview
     )
     _register(
@@ -926,7 +1069,11 @@ def async_setup(hass: HomeAssistant) -> None:
         },
         _thinning_set,
     )
-    _register(hass, {"type": f"{DOMAIN}/small_backups"}, _small_backups)
+    _register(
+        hass,
+        {"type": f"{DOMAIN}/small_backups", vol.Optional("fresh", default=False): bool},
+        _small_backups,
+    )
     _register(
         hass,
         {
@@ -937,6 +1084,7 @@ def async_setup(hass: HomeAssistant) -> None:
             vol.Optional("database"): bool,
             vol.Optional("agents"): [str],
             vol.Optional("addons"): [str],
+            vol.Optional("accept_counted", default=False): bool,
         },
         _small_backups_set,
     )

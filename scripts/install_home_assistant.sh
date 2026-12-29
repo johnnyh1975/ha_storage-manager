@@ -10,9 +10,12 @@ set -euo pipefail
 uv pip install --system "$1"
 version=$(python -c "import homeassistant.const as c; print(c.__version__)")
 constraints=$(python -c "import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name('package_constraints.txt'))")
+# what its InfluxDB integration needs (tests/test_influx*.py use its dialog)
+influx=$(python -c "import homeassistant, json, pathlib; print(*json.loads(pathlib.Path(homeassistant.__file__).with_name('components').joinpath('influxdb', 'manifest.json').read_text())['requirements'], sep='\n')")
+mapfile -t influx <<< "$influx"
 overrides=$(mktemp)
 trap 'rm -f "$overrides"' EXIT
 { cat "$constraints"; echo "homeassistant==$version"; } > "$overrides"
 uv pip install --system --override "$overrides" \
-  home-assistant-frontend pytest-homeassistant-custom-component
+  home-assistant-frontend pytest-homeassistant-custom-component "${influx[@]}"
 echo "Home Assistant $version"

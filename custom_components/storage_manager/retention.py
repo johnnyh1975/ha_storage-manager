@@ -11,6 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from . import (
     database,
+    estimate,
     safety,
     undo,
 )
@@ -228,13 +229,13 @@ class Retention:
             apply()
             return result
         raise_if_busy(self._c.lock)
-        estimate = self._estimate_purge(by_tier)
-        result["estimate"] = estimate
+        expected = self._estimate_purge(by_tier)
+        result["estimate"] = expected
         async with self._c.lock:
             try:
                 planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
                 chain = await self._c.async_safety(
-                    skip_backup=skip_backup or planned, delete_bytes=estimate
+                    skip_backup=skip_backup or planned, delete_bytes=expected
                 )
                 if planned:
                     spec = undo.Spec()
@@ -244,7 +245,7 @@ class Retention:
                         before = None if keep_days == 0 else cutoff - keep_days * 86400
                         spec.states.update(dict.fromkeys(ids, before))
                     result["undo"] = await self._c.undo.async_protect(
-                        spec, estimate, skip_backup, chain
+                        spec, expected, skip_backup, chain
                     )
                 result["backup"] = chain.get("backup")
             except safety.SafetyError as err:
@@ -287,7 +288,7 @@ class Retention:
                 # written at once); also a purge that failed half way: its Undo
                 # must stay reachable
                 self._c.store.data.running = None
-                self._c.store.log(action, estimate, info)
+                self._c.store.log(action, expected, info)
         self._c.adjust_analysis(by_tier)
         self._c.schedule_reanalysis()
         return result
@@ -298,7 +299,7 @@ class Retention:
         """What applying a draft deletes right away, and the safety chain before it."""
         await self._check_tiers(retention.values())
         by_tier = await self._shortened(retention, excluded)
-        estimate = self._estimate_purge(by_tier)
+        expected = self._estimate_purge(by_tier)
         entities = sorted({e for ids in by_tier.values() for e in ids})
         planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
         # an own setting comes before every rule per device or integration
@@ -314,9 +315,11 @@ class Retention:
             "entities": len(entities),
             # which ones lose rows at once: named in the confirmation
             "entity_ids": entities,
-            "bytes": estimate,
+            "bytes": expected,
+            # what entities kept longer than the standard add over time
+            "grows": self._estimate_growth(retention),
             "safety": (
-                await self._c.async_safety_plan(delete_bytes=estimate, undo=planned)
+                await self._c.async_safety_plan(delete_bytes=expected, undo=planned)
                 if entities
                 else None
             ),
@@ -329,19 +332,19 @@ class Retention:
         total = 0
         for keep_days, entity_ids in by_tier.items():
             for entity_id in entity_ids:
-                info = entities.get(entity_id)
-                if not info or not info.get("rows"):
-                    continue
                 # long-term statistics are not touched by purge_entities
-                state_part = info.get("est_state_bytes", info.get("est_bytes", 0))
-                if keep_days == 0:
-                    share = 1.0
-                else:
-                    per_day = info.get("rows_24h", 0)
-                    kept = min(per_day * keep_days, info["rows"])
-                    share = 1 - kept / info["rows"]
-                total += int(state_part * max(share, 0))
+                total += estimate.freed_bytes(entities.get(entity_id) or {}, keep_days)
         return total
+
+    def _estimate_growth(self, retention: dict[str, str]) -> int:
+        """Rough bytes that come on top once the longer times have passed."""
+        entities = (self._c.store.data.analysis or {}).get("entities") or {}
+        standard = self._c.standard_days()
+        return sum(
+            estimate.grown_bytes(entities.get(entity_id) or {}, LONG_TIERS[tier] - standard)
+            for entity_id, tier in retention.items()
+            if LONG_TIERS.get(tier, 0) > standard
+        )
 
     async def async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
         """Enforce retention tiers (called by the scheduler); returns the entities purged.
@@ -352,7 +355,7 @@ class Retention:
         data = self._c.store.data
         if include_daily and (data.group_rules or data.rule_excluded):
             try:
-                await self._c.async_sync_package()
+                await self._c.async_sync_package(automatic=True)
             except Exception:  # noqa: BLE001 - the retention still runs
                 _LOGGER.warning("The package file could not be brought up to date", exc_info=True)
         return await self._async_run_retention(

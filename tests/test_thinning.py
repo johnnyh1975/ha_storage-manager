@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.components.repairs import DOMAIN as REPAIRS_DOMAIN
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 import pytest
@@ -16,6 +19,7 @@ import voluptuous as vol
 from custom_components.storage_manager import backups as backup_mod
 from custom_components.storage_manager import repairs
 from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.store import ManagerData
 
 from .conftest import setup_entry
 from .helpers import _ws
@@ -184,7 +188,11 @@ async def test_saving_the_options_for_something_else_is_no_yes_to_thinning(
             for key in result["data_schema"].schema
             if key.default is not vol.UNDEFINED
         }
-        await hass.config_entries.options.async_configure(result["flow_id"], {**values, **changes})
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {**values, **changes}
+        )
+        if result["type"] == "form":  # asked before it starts
+            await hass.config_entries.options.async_configure(result["flow_id"], {})
         await hass.async_block_till_done(wait_background_tasks=True)
 
     await save(update_interval=30)
@@ -287,3 +295,200 @@ async def test_switched_on_from_the_panel_after_a_preview(
         coordinator.store.data.integrity = {"result": "corrupt", "at": 0}
         held = (await ask("thinning_preview", **rule))["result"]
         assert (held["count"], held["held"]) == (0, True)
+
+
+async def test_a_kept_backup_stays(hass: HomeAssistant, hass_ws_client) -> None:
+    """Whatever the plan says, across a restart, until the person lets it go again."""
+    coordinator = (await setup_entry(hass, {"backup_rotation": True})).runtime_data
+    client = await hass_ws_client(hass)
+
+    async def keep(backup_id: str, on: bool) -> dict[str, Any]:
+        return await _ws(
+            client, {"type": f"{DOMAIN}/keep_backup", "backup_id": backup_id, "keep": on}
+        )
+
+    deleted: list[str] = []
+
+    async def delete(backup_id: str, *, agent_ids: list[str]) -> dict[str, Any]:
+        deleted.append(backup_id)
+        return {}
+
+    manager = SimpleNamespace(async_delete_backup=delete)
+    with (
+        patch.object(backup_mod, "async_list", AsyncMock(return_value=LISTING)),
+        patch.object(backup_mod, "backup_manager", return_value=manager),
+    ):
+        coordinator.invalidate("backups")
+        await coordinator.async_refresh()
+        before = {p["backup_id"]: p for p in coordinator.backup_plan()}
+        going = [i for i, p in before.items() if p["action"] == "delete_local"]
+        first, second = going[0], going[-1]
+        due = coordinator.data["backups"]["deletable_count"]
+        answer = (await keep(first, True))["result"]
+        assert answer["summary"]["deletable_count"] == due - 1
+        plan = {p["backup_id"]: p for p in answer["plan"]}
+        assert (plan[first]["action"], plan[first]["reason"]) == ("keep", "kept")
+        assert plan[first]["goes_unkept"] is True
+        # it changes nothing for the others
+        assert {i: p for i, p in plan.items() if i != first} == {
+            i: p for i, p in before.items() if i != first
+        }
+        stays = next(i for i, p in before.items() if p["reason"] == "newest")
+        plan = {p["backup_id"]: p for p in (await keep(stays, True))["result"]["plan"]}
+        assert plan[stays]["goes_unkept"] is False
+        saved = ManagerData.from_dict(coordinator.store.data.as_dict())
+        assert saved.kept_backups == sorted([first, stays])
+
+        # one that is gone cannot be kept
+        assert not (await keep("nowhere", True))["success"]
+        with pytest.raises(HomeAssistantError, match="backup_gone"):
+            await coordinator.async_keep_backup("nowhere", True)
+        assert not coordinator.is_backup_kept("nowhere")
+
+        # kept while the deletion runs already: asked again before each one
+        real = coordinator.backup_plan
+
+        def planned(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+            made = real(*args, **kwargs)
+            coordinator.store.data.kept_backups = sorted([first, second])
+            return made
+
+        with patch.object(coordinator, "backup_plan", planned):
+            await coordinator.async_clean(["backups"])
+        assert set(deleted) == set(going) - {first, second}
+
+        deleted.clear()
+        await keep(first, False)
+        await coordinator.async_clean(["backups"])
+        assert first in deleted
+        assert second not in deleted
+
+
+async def test_a_backup_kept_while_the_deletion_runs_stays(hass: HomeAssistant) -> None:
+    """Asked right before each one, not only when the plan is made."""
+    coordinator = (await setup_entry(hass, {"backup_rotation": True})).runtime_data
+    deleted: list[str] = []
+
+    async def delete(backup_id: str, *, agent_ids: list[str]) -> dict[str, Any]:
+        deleted.append(backup_id)
+        coordinator.store.data.kept_backups = sorted(p["backup_id"] for p in going)
+        return {}
+
+    with (
+        patch.object(backup_mod, "async_list", AsyncMock(return_value=LISTING)),
+        patch.object(
+            backup_mod,
+            "backup_manager",
+            return_value=SimpleNamespace(async_delete_backup=delete),
+        ),
+    ):
+        coordinator.invalidate("backups")
+        await coordinator.async_refresh()
+        going = [p for p in coordinator.backup_plan() if p["action"] == "delete_local"]
+        assert len(going) > 2
+        await coordinator.async_clean(["backups"])
+    assert len(deleted) == 1
+
+
+async def test_a_kept_backup_is_saved_at_once(hass: HomeAssistant, hass_storage: Any) -> None:
+    """A power cut right after the click must not cost it."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    with patch.object(backup_mod, "async_list", AsyncMock(return_value=LISTING)):
+        backup_id = LISTING["backups"][3]["backup_id"]
+        await coordinator.async_keep_backup(backup_id, True)
+    stored = [v["data"].get("kept_backups") for k, v in hass_storage.items() if DOMAIN in k]
+    assert [backup_id] in stored
+
+
+async def test_the_options_say_what_goes_before_it_starts(hass: HomeAssistant) -> None:
+    """Switching the thinning on or taking more copies is asked with the count; else not."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    counts = {7: 3, 5: 4}
+
+    def preview(options: dict[str, Any]) -> dict[str, Any]:
+        count = counts[int(options.get("keep_daily", coordinator.options["keep_daily"]))]
+        gone = [{"name": f"b{n}", "date": f"2026-01-0{n + 1}"} for n in range(count)]
+        return {"count": count, "bytes": count * 1024**3, "only_here": 1, "backups": gone}
+
+    async def save(**changes: Any) -> dict[str, Any]:
+        opened = await hass.config_entries.options.async_init(entry.entry_id)
+        values = {
+            key.schema: entry.options.get(key.schema, key.default())
+            for key in opened["data_schema"].schema
+            if key.default is not vol.UNDEFINED
+        }
+        with (
+            patch.object(entry.runtime_data, "thinning_preview", preview),
+            patch.object(entry.runtime_data, "cached_value", return_value=known),
+        ):
+            return await hass.config_entries.options.async_configure(
+                opened["flow_id"], {**values, "keep_daily": 7, **changes}
+            )
+
+    known: Any = {"backups": []}
+    asked = await save(backup_rotation=True)
+    assert asked["step_id"] == "thinning"
+    shown = asked["description_placeholders"]
+    assert (shown["count"], shown["size"], shown["only_here"]) == ("3", "3.0 GB", "1")
+    assert entry.runtime_data is coordinator and not entry.options.get("backup_rotation")
+    # not read yet: said, not taken for nothing
+    known = None
+    asked = await save(backup_rotation=True)
+    assert asked["description_placeholders"]["count"] == "?"
+    await hass.config_entries.options.async_configure(asked["flow_id"], {})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.options["nightly_thinning"] is True
+
+    known = {"backups": []}
+    assert (await save(update_interval=30))["type"] == "create_entry"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    asked = await save(keep_daily=5)
+    assert asked["description_placeholders"]["count"] == "4"
+    assert entry.options["keep_daily"] == 7
+    # not read yet: asked whenever fewer copies may stay, not for more
+    known = None
+    assert (await save(keep_daily=5))["step_id"] == "thinning"
+    assert (await save(require_offsite=False))["step_id"] == "thinning"
+    assert (await save(update_interval=20))["type"] == "create_entry"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert (await save(backup_rotation=False))["type"] == "create_entry"
+
+
+async def test_an_old_question_about_the_thinning_saves_nothing(hass: HomeAssistant) -> None:
+    """Options changed in the panel meanwhile stay; other backups by now are asked again."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    count = 3
+
+    def preview(options: dict[str, Any]) -> dict[str, Any]:
+        return {"count": count, "bytes": 0, "only_here": 0, "backups": []}
+
+    async def ask() -> dict[str, Any]:
+        opened = await hass.config_entries.options.async_init(entry.entry_id)
+        values = {
+            key.schema: entry.options.get(key.schema, key.default())
+            for key in opened["data_schema"].schema
+            if key.default is not vol.UNDEFINED
+        }
+        return await hass.config_entries.options.async_configure(
+            opened["flow_id"], {**values, "backup_rotation": True}
+        )
+
+    async def confirm(asked: dict[str, Any]) -> dict[str, Any]:
+        return await hass.config_entries.options.async_configure(asked["flow_id"], {})
+
+    with (
+        patch.object(coordinator, "thinning_preview", preview),
+        patch.object(coordinator, "cached_value", return_value={"backups": []}),
+    ):
+        asked = await ask()
+        count = 4
+        again = await confirm(asked)
+        assert (again["step_id"], again["description_placeholders"]["count"]) == ("thinning", "4")
+        assert not entry.options.get("backup_rotation")
+        await coordinator.async_configure_thinning(False, {"keep_daily": 20})
+        stale = await confirm(again)
+        assert (stale["step_id"], stale["errors"]) == ("init", {"base": "options_changed"})
+    assert entry.options["backup_rotation"] is False
+    assert entry.options["keep_daily"] == 20

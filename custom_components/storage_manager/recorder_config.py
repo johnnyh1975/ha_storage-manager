@@ -8,25 +8,29 @@ coexists with any recorder block the user already has.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 from pathlib import Path
-import re
 import secrets
+import shutil
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, valid_entity_id
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.recorder import get_instance
 import yaml
 
+from .compat import vol
 from .const import PACKAGE_FILE, PACKAGE_NAME
 
 _LOGGER = logging.getLogger(__name__)
 
-PACKAGES_RE = re.compile(
-    r"^\s*packages\s*:\s*!(include_dir_named|include_dir_merge_named)\s+['\"]?([^'\"\s#]+)",
-    re.MULTILINE,
-)
+INCLUDE_TAG = "!include"
+PACKAGE_TAGS = ("!include_dir_named", "!include_dir_merge_named")
+MERGE_TAG = "tag:yaml.org,2002:merge"
+# the order Home Assistant reads in: libyaml takes some files the Python loader refuses
+LOADERS = (getattr(yaml, "CSafeLoader", yaml.SafeLoader), yaml.SafeLoader)
 HEADER = (
     "# Managed by Storage Manager - do not edit, changes are overwritten.\n"
     "# Recorder exclusions, settings and lean template copies chosen in the Storage Manager panel.\n"
@@ -54,23 +58,73 @@ class PackagesInfo:
         }
 
 
-def detect_packages(config_dir: str) -> PackagesInfo:
-    """Find a directory based packages include in configuration.yaml (blocking)."""
+def _read(read: Callable[..., Any], text: str, loaders: tuple[Any, ...] = LOADERS) -> Any:
+    """``yaml.load`` or ``yaml.compose``, with the second loader where the first refuses."""
+    try:
+        return read(text, Loader=loaders[0])
+    except yaml.YAMLError:
+        return read(text, Loader=loaders[1])
+
+
+def _compose(text: str) -> yaml.Node | None:
+    """The nodes only: tags such as !secret are not followed."""
+    node: yaml.Node | None = _read(yaml.compose, text)
+    return node
+
+
+def _entry(node: yaml.Node | None, key: str) -> yaml.Node | None:
+    """The value of ``key`` as Home Assistant reads it: the last one, before what ``<<`` brings."""
+    if not isinstance(node, yaml.MappingNode):
+        return None
+    own = merged = None
+    for name, value in node.value:
+        if name.tag == MERGE_TAG:
+            sources = value.value if isinstance(value, yaml.SequenceNode) else [value]
+            found = (_entry(source, key) for source in sources)
+            merged = next((entry for entry in found if entry is not None), merged)
+        elif isinstance(name, yaml.ScalarNode) and name.value == key:
+            own = value
+    return own if own is not None else merged
+
+
+def _follow(node: yaml.Node | None, folder: Path) -> tuple[yaml.Node | None, Path]:
+    """The content of an ``!include``, and the folder its own includes count from."""
+    if not isinstance(node, yaml.ScalarNode) or node.tag != INCLUDE_TAG:
+        return node, folder
+    file = folder / node.value
+    return _compose(file.read_text(encoding="utf-8-sig")), file.parent
+
+
+def detect_packages(config_dir: str, known: PackagesInfo | None = None) -> PackagesInfo:
+    """Find a directory based packages include in configuration.yaml (blocking).
+
+    Only under ``homeassistant:``: at the left edge Home Assistant takes it for
+    an integration and reads no package. A split configuration may keep that
+    section in a file of its own (``homeassistant: !include ...``); the packages
+    folder then counts from that file. ``known`` holds while the file is not
+    valid YAML, being edited for example.
+    """
+    missing = PackagesInfo(mode=None, directory=None, file=None)
     config_file = Path(config_dir) / "configuration.yaml"
     try:
-        content = config_file.read_text(encoding="utf-8")
+        root = _compose(config_file.read_text(encoding="utf-8-sig"))
+        core, folder = _follow(_entry(root, "homeassistant"), Path(config_dir))
+        line = _entry(core, "packages")
     except OSError:
-        return PackagesInfo(mode=None, directory=None, file=None)
-    match = PACKAGES_RE.search(content)
-    if not match:
-        return PackagesInfo(mode=None, directory=None, file=None)
-    mode, rel_dir = match.group(1), match.group(2)
-    directory = (Path(config_dir) / rel_dir).resolve()
+        return missing
+    except (UnicodeDecodeError, yaml.YAMLError, RecursionError):
+        _LOGGER.debug("configuration.yaml not readable now", exc_info=True)
+        return known or missing
+    if not isinstance(line, yaml.ScalarNode) or line.tag not in PACKAGE_TAGS or not line.value:
+        return missing
+    directory = (folder / line.value).resolve()
     try:
         directory.relative_to(Path(config_dir).resolve())
     except ValueError:
-        return PackagesInfo(mode=None, directory=None, file=None)
-    return PackagesInfo(mode=mode, directory=directory, file=directory / PACKAGE_FILE)
+        return missing
+    return PackagesInfo(
+        mode=line.tag.removeprefix("!"), directory=directory, file=directory / PACKAGE_FILE
+    )
 
 
 def packages_snippet() -> str:
@@ -108,11 +162,13 @@ def build_block(
     block: dict[str, Any] = {}
     if templates:
         block[TEMPLATE_KEY] = [dict(t) for t in templates]
-    if stats_off:
-        block[CUSTOMIZE_KEY] = sorted(set(stats_off))
+    # an id Home Assistant does not accept (from an old database) would make the
+    # whole recorder configuration invalid, and nothing would be recorded
+    if off := sorted({e for e in stats_off or [] if valid_entity_id(e)}):
+        block[CUSTOMIZE_KEY] = off
     exclude: dict[str, list[str]] = {}
-    if entities:
-        exclude["entities"] = sorted(set(entities))
+    if named := sorted({e for e in entities if valid_entity_id(e)}):
+        exclude["entities"] = named
     for key in FILTER_KEYS:
         values = sorted({str(v) for v in filters.get(key) or [] if str(v).strip()})
         if values:
@@ -173,11 +229,15 @@ def write_package(info: PackagesInfo, block: dict[str, Any]) -> None:
             info.file.unlink()
         return
     info.directory.mkdir(parents=True, exist_ok=True)
+    _write(info.file, render_package(block, info.mode))
+
+
+def _write(file: Path, text: str) -> None:
     # a name of its own per write: a second writer never finds its file taken away
-    tmp = info.file.with_suffix(f".{secrets.token_hex(4)}.tmp")
+    tmp = file.with_suffix(f".{secrets.token_hex(4)}.tmp")
     try:
-        tmp.write_text(render_package(block, info.mode), encoding="utf-8")
-        tmp.replace(info.file)
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(file)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -188,9 +248,82 @@ def package_readable(info: PackagesInfo) -> bool:
         return True
     try:
         yaml.safe_load(info.file.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return False
     return True
+
+
+# comment lines earlier versions wrote; none of them is an edit
+OLD_HEADERS = (
+    "# Entities listed here are not written to the recorder database.",
+    "# Recorder exclusions and settings chosen in the Storage Manager panel.",
+)
+
+
+def holds_only(info: PackagesInfo, block: dict[str, Any], *, comments: bool = False) -> bool:
+    """Whether the file holds what writing ``block`` puts there and nothing else (blocking).
+
+    A missing file holds nothing that could be lost. ``comments``: a comment
+    added by hand counts as something else.
+    """
+    if info.file is None or not info.file.exists():
+        return True
+    try:
+        text = info.file.read_text(encoding="utf-8")
+        found = yaml.safe_load(text) or {}
+    except (UnicodeDecodeError, yaml.YAMLError):
+        return False  # not readable here: certainly not what was written
+    if found != (yaml.safe_load(render_package(block, info.mode)) or {}):
+        return False
+    own = {*HEADER.splitlines(), *OLD_HEADERS}
+    lines = (line for line in text.splitlines() if line.lstrip().startswith("#"))
+    return not comments or all(line in own for line in lines)
+
+
+def keep_edited(info: PackagesInfo, block: dict[str, Any]) -> Path | None:
+    """Copy the package file aside when it is not what ``block`` wrote (blocking).
+
+    Something added by hand (a ``db_url``, a sensor, a comment) would be gone
+    with the next write. Home Assistant does not read the copy, and a copy
+    already there is never written over.
+    """
+    if info.file is None or holds_only(info, block, comments=True):
+        return None
+    raw = info.file.read_bytes()
+    number = 0
+    while True:
+        copy = info.file.with_name(f"{info.file.name}.bak{number or ''}")
+        if not copy.exists():
+            shutil.copy2(info.file, copy)
+            return copy
+        if copy.is_file() and copy.read_bytes() == raw:
+            return copy
+        number += 1
+
+
+@dataclass(frozen=True)
+class _Tagged:
+    """A value behind a tag: known to be there, not what it is."""
+
+
+def _tag(_loader: yaml.SafeLoader, _suffix: str, _node: yaml.Node) -> _Tagged:
+    return _Tagged()
+
+
+# read past ``!secret`` and other tags of Home Assistant: what they stand for is not ours
+TOLERANT: tuple[Any, ...] = tuple(type("TolerantLoader", (base,), {}) for base in LOADERS)
+for _loader in TOLERANT:
+    _loader.add_multi_constructor("!", _tag)
+
+
+def _setting(key: str, value: Any) -> int | bool | None:
+    """A setting as Home Assistant reads it (``"365"``, ``"off"``); None: not known here."""
+    try:
+        if SETTING_KEYS[key][0] is bool:
+            return cv.boolean(value)
+        return None if isinstance(value, bool) else int(value)
+    except (TypeError, ValueError, OverflowError, vol.Invalid):
+        return None
 
 
 def package_exists(info: PackagesInfo) -> bool:
@@ -198,24 +331,120 @@ def package_exists(info: PackagesInfo) -> bool:
     return info.file is not None and info.file.exists()
 
 
-def read_package(info: PackagesInfo) -> dict[str, Any]:
-    """The recorder block currently in the managed package file (blocking)."""
+def _parse(text: str) -> Any:
+    """The content with tags skipped, by safe loaders only."""
+    return _read(yaml.load, text, TOLERANT)
+
+
+def _load_package(info: PackagesInfo) -> dict[str, Any]:
+    """The content of the managed package file, tags skipped (blocking)."""
     if info.file is None or not info.file.exists():
         return {}
     try:
-        data = yaml.safe_load(info.file.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
+        data = _parse(info.file.read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return {}
     if isinstance(data, dict) and PACKAGE_NAME in data:
         data = data[PACKAGE_NAME] or {}
-    if not isinstance(data, dict):
-        return {}  # edited by hand into something else: nothing of ours to read
+    # edited by hand into something else: nothing of ours to read
+    return data if isinstance(data, dict) else {}
+
+
+def settles_days(info: PackagesInfo) -> bool:
+    """Whether the file sets how long history is kept, or may set it (blocking).
+
+    By a number, or with ``auto_purge`` off, which keeps everything. It may when
+    one of them, the block or the whole file is behind a tag (``recorder:
+    !include ...``), and when the file cannot be read.
+    """
+    if info.file is None or not info.file.exists():
+        return False
+    try:
+        data = _parse(info.file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return True
+    if isinstance(data, dict) and info.mode == "include_dir_merge_named":
+        data = data.get(PACKAGE_NAME)  # at the top nothing is read
+    recorder = data.get("recorder") if isinstance(data, dict) else data
+    if isinstance(recorder, dict):
+        purges = _setting("auto_purge", recorder.get("auto_purge", True))
+        return "purge_keep_days" in recorder or not purges
+    return isinstance(recorder, _Tagged)
+
+
+def add_days(info: PackagesInfo, days: int) -> bool:
+    """Put the number of days into a file edited by hand, all else as it is (blocking).
+
+    False when it cannot be placed safely; nothing is written then.
+    """
+    if info.file is None or not info.file.exists():
+        return False
+    line = f"purge_keep_days: {days}"
+    try:
+        text = info.file.read_text(encoding="utf-8")
+        root, before = _compose(text), _parse(text)
+        named = _entry(root, PACKAGE_NAME)
+        if (named is not None) is not (info.mode == "include_dir_merge_named"):
+            return False  # written for the other kind of include: not read there
+        package = named or root
+        recorder = _entry(package, "recorder")
+        if isinstance(recorder, yaml.MappingNode) and recorder.value:
+            first = recorder.value[0][0].start_mark
+            lines = text.splitlines(keepends=True)
+            lines.insert(first.line, f"{' ' * first.column}{line}\n")
+            new = "".join(lines)
+        elif recorder is None and package is root:
+            new = f"{text.rstrip()}\nrecorder:\n  {line}\n"
+        else:
+            return False
+        after = _parse(new)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return False
+    # read again: the number is in, and nothing else changed
+    block = after.get(PACKAGE_NAME, after) if isinstance(after, dict) else None
+    settings = block.get("recorder") if isinstance(block, dict) else None
+    if not isinstance(block, dict) or not isinstance(settings, dict):
+        return False
+    if settings.get("purge_keep_days") != days:
+        return False
+    # a block of its own: what an alias (``*name``) repeats elsewhere keeps the number
+    block["recorder"] = {k: v for k, v in settings.items() if k != "purge_keep_days"}
+    if recorder is None:
+        del after["recorder"]
+    if after != (before or {}):
+        return False
+    _write(info.file, new)
+    return True
+
+
+def read_package(info: PackagesInfo) -> dict[str, Any]:
+    """The recorder block currently in the managed package file (blocking)."""
+    data = _load_package(info)
     recorder = data.get("recorder") or {}
-    block = dict(recorder) if isinstance(recorder, dict) else {}
+    recorder = recorder if isinstance(recorder, dict) else {}
+    # only what is ours: a db_url or an include added by hand is the user's
+    block: dict[str, Any] = {
+        key: value
+        for key in SETTING_KEYS
+        if (value := _setting(key, recorder.get(key))) is not None
+    }
+    exclude = recorder.get("exclude")
+    if isinstance(exclude, dict):
+        lists = {
+            # by hand one value, or several with commas, may stand without a list
+            key: [v.strip() for v in values.split(",")] if isinstance(values, str) else values
+            for key in ("entities", *FILTER_KEYS)
+            if isinstance(values := exclude.get(key), str | list)
+        }
+        block["exclude"] = {
+            key: [value for value in values if isinstance(value, str)]
+            for key, values in lists.items()
+        }
     templates = data.get("template")
     if isinstance(templates, list) and templates:
         block[TEMPLATE_KEY] = templates
-    customize = (data.get("homeassistant") or {}).get("customize") or {}
+    core = data.get("homeassistant") or {}
+    customize = core.get("customize") if isinstance(core, dict) else None
     if isinstance(customize, dict):
         off = sorted(
             e
@@ -332,7 +561,7 @@ def summarize_filters(recorder_conf: dict[str, Any]) -> dict[str, Any]:
                 str(v) for v in ([block[key]] if isinstance(block[key], str) else block[key])
             )
             for key in ("domains", "entity_globs", "entities", "event_types")
-            if block.get(key)
+            if isinstance(block.get(key), str | list) and block[key]
         }
         if filters:
             out[section] = filters

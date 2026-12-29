@@ -108,6 +108,8 @@ class Renames:
             data.stats_forever.append(new)
             moved.append("stats_forever")
         move_item(data.auto_applied, "auto_applied")
+        if self._c.influx.follow_rename(old, new):
+            moved.append("influx")
         for copy in data.lean_templates.values():
             ids = copy.get("entity_ids") or []
             if old in ids:
@@ -130,7 +132,7 @@ class Renames:
         if _IN_PACKAGE & set(moved):
             # without packages the stored rule still moves; the repair issue
             # for missing packages tells the user, as for any other exclusion
-            await self._c.async_sync_package()
+            await self._c.async_sync_package(automatic=True)
         self._c.store.schedule_save()
         self._c.invalidate_usage()
         await self._c.async_request_refresh()
@@ -145,6 +147,7 @@ class Renames:
         kept = {
             *(e for e, tier in data.retention.items() if tier in LONG_TIERS),
             *data.stats_forever,
+            *data.influx["entities"],
         }
         refs = {
             entity_id: entry.id

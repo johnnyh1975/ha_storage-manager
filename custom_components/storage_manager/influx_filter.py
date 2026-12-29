@@ -1,0 +1,127 @@
+"""Which entities Home Assistant sends to InfluxDB: a package file of its own.
+
+Home Assistant reads the filter of its InfluxDB integration from YAML only. A
+package file works for that too, and takes effect when the integration is
+reloaded, without a restart. It is a file beside the recorder's, so that
+neither can break the other. Someone with a filter of their own keeps it: two
+would add up to more than was chosen, so the panel then shows the text to copy.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+import secrets
+from typing import Any
+
+from homeassistant.core import valid_entity_id
+import yaml
+
+from .influx_client import INFLUX_DOMAIN
+from .recorder_config import PackagesInfo
+
+_LOGGER = logging.getLogger(__name__)
+
+PACKAGE = "storage_manager_influxdb"
+FIRST_LINE = "# Managed by Storage Manager: which entities Home Assistant sends to InfluxDB."
+HEADER = f"{FIRST_LINE}\n# Chosen in the Storage Manager panel, changes here are overwritten.\n"
+
+
+def block(entities: list[str]) -> dict[str, Any]:
+    """The filter for these entities and nothing else."""
+    named = sorted(e for e in entities if valid_entity_id(e))
+    if named:
+        return {INFLUX_DOMAIN: {"include": {"entities": named}}}
+    # Home Assistant takes an empty list for "no filter" and would send everything
+    return {INFLUX_DOMAIN: {"exclude": {"entity_globs": ["*"]}}}
+
+
+def snippet(entities: list[str]) -> str:
+    """The filter as text for the user's own configuration."""
+    return yaml.safe_dump(block(entities), sort_keys=True, allow_unicode=True)
+
+
+def _file(info: PackagesInfo) -> Path | None:
+    return info.directory / f"{PACKAGE}.yaml" if info.directory is not None else None
+
+
+def _ours(file: Path) -> bool:
+    return file.read_text(encoding="utf-8").startswith(FIRST_LINE)
+
+
+def read_yaml(config_dir: str) -> tuple[dict[str, Any] | None, bool]:
+    """The user's own ``influxdb:`` lines merged, and whether they filter (blocking).
+
+    (None, False): there are none. A configuration that cannot be read counts
+    as one with a filter: nothing is written beside what is not known.
+    """
+    try:
+        from homeassistant.util.yaml import Secrets, load_yaml_dict  # noqa: PLC0415
+
+        config = load_yaml_dict(Path(config_dir) / "configuration.yaml", Secrets(Path(config_dir)))
+    except FileNotFoundError:
+        return None, False
+    except Exception as err:  # noqa: BLE001 - broken YAML: Home Assistant complains itself
+        _LOGGER.debug("Could not read configuration.yaml: %s", err)
+        return None, True
+    core = config.get("homeassistant")
+    packages = core.get("packages") if isinstance(core, dict) else None
+    parts = [config.get(INFLUX_DOMAIN)]
+    if isinstance(packages, dict):
+        parts += [
+            package.get(INFLUX_DOMAIN)
+            for name, package in packages.items()
+            if name != PACKAGE and isinstance(package, dict)
+        ]
+    found = [part for part in parts if isinstance(part, dict)]
+    if not found:
+        return None, False
+    merged = {key: value for part in found for key, value in part.items()}
+    return merged, bool(merged.get("include") or merged.get("exclude"))
+
+
+def write(info: PackagesInfo, entities: list[str] | None) -> str | None:
+    """Write the filter, or take it out with None (blocking).
+
+    Returns what the file held before when it changed ("": there was none),
+    None when it is as it should be. A file of this name someone else wrote
+    stays untouched (FileExistsError).
+    """
+    file = _file(info)
+    if file is None:
+        if entities is None:
+            return None
+        raise FileNotFoundError("Packages directory not configured")
+    before = file.read_text(encoding="utf-8") if file.exists() else ""
+    if before and not _ours(file):
+        if entities is None:
+            return None
+        raise FileExistsError(file.name)
+    if entities is None:
+        wanted = ""
+    else:
+        body: dict[str, Any] = block(entities)
+        if info.mode == "include_dir_merge_named":
+            body = {PACKAGE: body}
+        wanted = HEADER + yaml.safe_dump(body, sort_keys=True, allow_unicode=True)
+    if wanted == before:
+        return None
+    put(info, wanted)
+    return before
+
+
+def put(info: PackagesInfo, content: str) -> None:
+    """Put this text into the file; "" deletes it (blocking)."""
+    file = _file(info)
+    if file is None:
+        return
+    if not content:
+        file.unlink(missing_ok=True)
+        return
+    file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = file.with_suffix(f".{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(content, encoding="utf-8")
+        tmp.replace(file)
+    finally:
+        tmp.unlink(missing_ok=True)

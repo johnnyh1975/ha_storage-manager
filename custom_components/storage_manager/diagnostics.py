@@ -12,6 +12,7 @@ from . import StorageConfigEntry
 # names people give their backups, file paths and own folders can be private:
 # a diagnostics file is meant to be posted in an issue
 TO_REDACT = {
+    "notify_services",  # the names of phones and their people
     "extra_folders",
     "name",
     "path",
@@ -27,7 +28,11 @@ def _numbers(data: dict[str, Any] | None) -> dict[str, Any]:
     """The coordinator's data; how many small backups, not where."""
     backups = (data or {}).get("backups") or {}
     small = sorted((backups.get("small") or {}).values())
-    return {**(data or {}), "backups": {**backups, "small": small}}
+    base = dict((data or {}).get("database") or {})
+    if (base.get("schema") or {}).get("error"):
+        # what the driver said may name the server, its address and the user
+        base["schema"] = {**base["schema"], "error": True}
+    return {**(data or {}), "backups": {**backups, "small": small}, "database": base}
 
 
 def _entry(item: dict[str, Any]) -> dict[str, Any]:
@@ -71,12 +76,19 @@ async def async_get_config_entry_diagnostics(
         "dismissed": coordinator.store.data.dismissed,
         "hidden_checks": sorted(coordinator.store.data.hidden_checks),
         "kept_files": coordinator.store.data.kept_files,
+        "kept_backups": len(coordinator.store.data.kept_backups),
         "external_backups": sorted(coordinator.store.data.external_backups),
         "small_backups": {
             # places carry the names people gave their storage: only how many
             k: len(v) if k == "agents" else v
             for k, v in coordinator.store.data.small_backups.items()
             if k != "detail"
+        },
+        "influx": {
+            # how many, not which; the address is not known here
+            k: len(v) if isinstance(v, list) else v
+            for k, v in coordinator.store.data.influx.items()
+            if k != "target"
         },
         "db_samples": coordinator.store.data.db_samples[-10:],
         "analysis": {

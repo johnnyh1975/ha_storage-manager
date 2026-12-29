@@ -121,6 +121,32 @@ export function dateOnly(value, lang = "en") {
   return new Intl.DateTimeFormat(lang, { dateStyle: "short", timeZone }).format(d);
 }
 
+/** The day an instant falls on, to tell days apart. */
+export function dayKey(value) {
+  return new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone }).format(new Date(value));
+}
+
+/** "Today", "Yesterday", "23 December", with the year when it is another one. */
+export function dayTitle(value, lang = "en", now = Date.now()) {
+  const ago = Math.round((Date.parse(dayKey(now)) - Date.parse(dayKey(value))) / 86400000);
+  if (ago === 0 || ago === 1) {
+    const text = new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-ago, "day");
+    return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1);
+  }
+  const year = dayKey(now).slice(0, 4) === dayKey(value).slice(0, 4) ? undefined : "numeric";
+  return new Intl.DateTimeFormat(lang, { day: "numeric", month: "long", year, timeZone }).format(new Date(value));
+}
+
+/** Names as a sentence lists them: "a, b and c". */
+export function list(names, lang = "en") {
+  return new Intl.ListFormat(lang, { type: "conjunction" }).format(names);
+}
+
+/** The time alone, where the day is said already. */
+export function clock(value, lang = "en") {
+  return new Intl.DateTimeFormat(lang, { timeStyle: "short", hour12, timeZone }).format(new Date(value * 1000));
+}
+
 export function dateTime(value, lang = "en", seconds = false) {
   if (!value) return unavailable;
   const d = typeof value === "number" ? new Date(value * 1000) : new Date(value);

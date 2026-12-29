@@ -1,13 +1,18 @@
 // Storage Manager sidebar panel.
 import { LitElement, html, nothing } from "lit";
-import { DatabaseSection, FIRST, LONG_DAYS, TIER_DAYS } from "./database-section.js";
+import { DatabaseSection, FIRST, LONG_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
+import { DbHealth } from "./db-health.js";
 import { OverviewSection } from "./overview-section.js";
-import { CleanupSection, REC_JUMPS } from "./cleanup-section.js";
+import { ActivitySection } from "./activity-section.js";
+import { CleanupSection } from "./cleanup-section.js";
 import { RulesSection } from "./rules-section.js";
 import { BackupsSection } from "./backups-section.js";
 import { BackupSetup } from "./backup-setup.js";
 import { BackupPlan } from "./backup-plan.js";
+import { InfluxSection } from "./influx-section.js";
+import { DeletePreview } from "./delete-preview.js";
+import { SettingsCopy } from "./settings-copy.js";
 import { RescueSection } from "./rescue-section.js";
 import { SmallBackups } from "./small-backups.js";
 import { styles } from "./styles.js";
@@ -17,10 +22,17 @@ import "./components/sm-facets.js";
 import { TimeWindow } from "./components/time-window.js";
 import "./components/sm-folder-explorer.js";
 import { translator, locale, loadLanguage } from "./i18n.js";
-import { before, changeCount, connectionLost, notReady, pagePath } from "./util.js";
+import { changeCount, connectionLost, notReady, pagePath } from "./util.js";
 import { TYPED_FROM, bytes, number, relativeTime, dateTime, setTimeSettings, setUnavailable } from "./format.js";
 
 const DOMAIN = "storage_manager";
+// of a file category, the rest folded
+const PATHS_SHOWN = 3;
+// The address this code was loaded from ends in its version. After an update
+// the open page keeps the old code (an element cannot be registered twice)
+// while Home Assistant already names the new address.
+const versionOf = (url) => (url ? new URL(url, location.href).searchParams.get("v") : null);
+const LOADED = versionOf(import.meta.url);
 // 2.0: five areas; the activity is a page of its own without a tab
 const TABS = ["overview", "cleanup", "database", "rules", "backups"];
 // links and bookmarks from 1.x keep working
@@ -41,7 +53,8 @@ const READS = new Set([
   "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
   "switched_off", "undo_preview", "unused_statistics", "writers", "write_heatmap",
-  "statistic_successors", "rescue_copies", "rescue_preview", "history", "gui_recorder_preview", "db_storage_preview",
+  "influx_status", "influx_probe", "statistic_successors", "rescue_copies", "rescue_preview", "history", "gui_recorder_preview", "db_storage_preview",
+  "settings_states", "settings_export", "settings_preview",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
 // after a lost answer: up to ten minutes to get back (a slow start), half
@@ -52,29 +65,12 @@ const FINISH_POLLS = 600;
 const SUBSCRIBE_DELAYS = [1000, 2000, 3000, 5000, 10000, 20000, 30000];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const REC_ICONS = {
-  backups: "mdi:backup-restore",
-  backups_rotation_off: "mdi:backup-restore",
-  backups_offsite: "mdi:cloud-alert",
-  files: "mdi:file-cabinet",
-  orphans: "mdi:ghost-outline",
-  statistics: "mdi:chart-box-outline",
-  repack: "mdi:database-refresh",
-  unused_attributes: "mdi:tag-off-outline",
-  top_entities: "mdi:database-alert",
-  unused_statistics: "mdi:chart-line-variant",
-  dead_entities: "mdi:power-plug-off-outline",
-  system_log_events: "mdi:text-box-remove-outline",
-  system_log_rows: "mdi:text-box-remove-outline",
-  debug_logging: "mdi:bug-outline",
-  retention: "mdi:calendar-clock",
-  switched_off: "mdi:toggle-switch-off-outline",
-};
-
 
 const svgIcon = (path) => html`<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
   <path fill="currentColor" d=${path}></path></svg>`;
 // the start of a problem the cleanup reports -> the panel's text for it
+// caches that fill again by themselves: a note says so; crash reports and logs do not
+const REGROWN = new Set(["esphome_build", "tts_cache"]);
 const CLEAN_ERRORS = [
   ["stopped: too little free space", "clean_err_stopped"],
   ["backup rotation skipped", "clean_err_agents"],
@@ -86,13 +82,14 @@ const CLEAN_ERRORS = [
   ["backup rotation is off", "clean_err_rotation_off"],
   ["file category kept", "clean_err_kept"],
 ];
-// how long an undo file is kept (undo.KEEP_DAYS)
-const UNDO_DAYS = 14;
 const MENU = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 const REFRESH = "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z";
 const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z";
 
-class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(RulesSection(CleanupSection(OverviewSection(HealthSection(DatabaseSection(LitElement)))))))))) {
+// marks the browser history step of an open dialog or detail sheet
+const OWN_STEP = "storageManagerOpen";
+
+class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(ActivitySection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -112,6 +109,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     _setupPick: { state: true },
     _setupDaily: { state: true },
     _small: { state: true },
+    _influx: { state: true },
     _retention: { state: true },
     _retentionPick: { state: true },
     _retentionList: { state: true },
@@ -123,6 +121,11 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     _statsDraft: { state: true },
     _statsPlan: { state: true },
     _outlook: { state: true },
+    _copyStates: { state: true },
+    _copyLoading: { state: true },
+    _yes: { state: true },
+    _thinOn: { state: true },
+    _optionNames: { state: true },
     _includePlan: { state: true },
     _facets: { state: true },
     _facetsOpen: { state: true },
@@ -149,10 +152,13 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     _openGroups: { state: true },
     _tmLevel: { state: true },
     _cleanOff: { state: true },
+    _undoneOpen: { state: true },
     _cleanOn: { state: true },
     _whyQuery: { state: true },
     _run: { state: true },
     _newRule: { state: true },
+    _excNew: { state: true },
+    _filterNew: { state: true },
     _bkPick: { state: true },
     _movePick: { state: true },
     _heat: { state: true },
@@ -200,10 +206,29 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
 
   connectedCallback() {
     super.connectedCallback();
+    this._path = window.location.pathname;
     this._hashListener = () => {
-      const tab = route(window.location.hash.replace("#", ""));
-      if (tab && tab !== this._tab) this._setTab(tab, false);
+      // Back from another area to the address without one: the overview
+      const hash = window.location.hash.replace("#", "");
+      const tab = route(hash) || (!hash && window.location.pathname === this._path ? "overview" : undefined);
+      if (!tab || tab === this._tab) return;
+      this._dialog = this._detail = undefined;
+      this._setTab(tab, false);
     };
+    // Back closes what is open first, as on a phone. For that, an open dialog or
+    // detail sheet has a step of its own in the browser's history (see updated)
+    this._ownStep = !!history.state?.[OWN_STEP];
+    this._backListener = () => {
+      const had = this._ownStep;
+      this._ownStep = !!history.state?.[OWN_STEP];
+      const hash = window.location.hash.replace("#", "");
+      if (window.location.pathname !== this._path || (hash ? route(hash) : "overview") !== this._tab) return;
+      if (this._dialog || this._detail) {
+        this._closeTop();
+        this._addStep(); // the sheet under the dialog
+      } else if (had && !this._ownStep) history.back(); // closed before: its step is none for the person
+    };
+    window.addEventListener("popstate", this._backListener);
     window.addEventListener("hashchange", this._hashListener);
     this._resizeListener = () => {
       this._tabsEdge();
@@ -217,9 +242,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
         return;
       }
       if (e.key !== "Escape") return;
-      if (this._dialog) this._dialog = undefined;
-      else if (this._detail) this._detail = undefined;
-      else return;
+      if (!this._dialog && !this._detail) return;
+      this._closeTop();
       e.stopPropagation();
     };
     this.addEventListener("keydown", this._keyListener);
@@ -230,6 +254,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
   disconnectedCallback() {
     super.disconnectedCallback();
     window.removeEventListener("hashchange", this._hashListener);
+    window.removeEventListener("popstate", this._backListener);
     window.removeEventListener("resize", this._resizeListener);
     this.removeEventListener("keydown", this._keyListener);
     this._unwatch();
@@ -249,10 +274,13 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
   }
 
   updated(changed) {
+    // something may have been set on this page: another earlier state then
+    if (changed.has("_overview") && this._tab === "rules" && this._copyStates) this._loadCopyStates();
     // the dialog's body may read the panel's state (a function body): it is
     // drawn again with every render of the panel, as when it was part of it
     if (this._dialog && !changed.has("_dialog")) this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
-    this._manageFocus(changed, "_dialog", ".dialog label.typed input, .dialog .actions .btn");
+    if (changed.has("_dialog") || changed.has("_detail")) this._addStep();
+    this._manageFocus(changed, "_dialog", ".dialog .copy-yes input, .dialog label.typed input, .dialog .actions .btn");
     this._manageFocus(changed, "_detail", ".sheet .icon-btn");
     this._runFocus(changed);
     if (changed.has("_tab") || changed.has("_overview")) {
@@ -365,8 +393,9 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     if (!changed.has(key)) return;
     const was = changed.get(key);
     const now = this[key];
-    // a dialog that replaces another one takes the focus too (the sheet only on opening)
-    if (now && (!was || (key === "_dialog" && now !== was))) {
+    // a dialog that replaces another one takes the focus too (the sheet only on opening);
+    // the same one with its button enabled does not: someone is typing in it
+    if (now && (!was || (key === "_dialog" && (now.body !== was.body || now.title !== was.title)))) {
       // one dialog replacing another keeps the original place to return to
       if (!was) this._returnFocus = this._returnFocus || this.renderRoot.activeElement;
       // a component renders after the panel: wait for it before moving the focus
@@ -391,6 +420,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     if (!changed.has("_run")) return;
     const was = changed.get("_run");
     if (this._run && !was) {
+      // found running after a reload: nobody clicked, so the focus stays
+      if (this._run.adopted) return;
       this._runReturn = this.renderRoot.activeElement || undefined;
       this.renderRoot.querySelector("#run-title")?.focus({ preventScroll: false });
     } else if (!this._run && was) {
@@ -461,6 +492,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     try {
       this._overview = await this._ws("overview");
       this._error = undefined;
+      this._runAdopt(this._overview);
       this._runSeen(this._overview?.data?.busy);
     } catch (err) {
       this._error = err.message || String(err);
@@ -469,6 +501,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     else this._emergency = undefined;
     // the activity page shows the whole history: it follows each change too
     if (this._tab === "activity") await this._loadHistory();
+    // how far the copy to InfluxDB is
+    if (this._tab === "database" && this._influx?.connected) this._loadInflux();
   }
 
   async _retryLoad() {
@@ -501,25 +535,12 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     }
   }
 
-  /** Undone: when, under the label (the cell keeps at most the button; on a phone it would crush the label). */
-  _undoneLine(h) {
-    const u = h.details?.undo;
-    if (!h.details?.undone || !u || typeof u !== "object") return nothing;
-    return html`<div class="muted small">${this.t("undo_done_at")} · ${dateTime(h.details.undone, this.lang)}</div>`;
-  }
-
-  _undoCell(h) {
-    const u = h.details?.undo;
-    if (!u || typeof u !== "object") return nothing;
-    // the date in the text itself: a title shows nothing on a phone or to a screen reader
-    const available = (this._history?.undo_available || this._overview?.undo_available || []).includes(u.id);
-    // undone: the "brought back" line goes under the label (_undoneLine); with
-    // its file still there, doing it again brings back what went again
-    if (h.details.undone && !available) return nothing;
-    if (!available) return html`<span class="muted small">${this.t("undo_expired")}</span>`;
-    return html`<button class="btn" ?disabled=${!!this._working}
-      aria-label=${this.t("action_for", { action: this.t("undo_button"), what: `${this._historyLabel(h)}, ${dateTime(h.time, this.lang)}` })}
-      @click=${() => this._previewUndo(u.id)}>${this.t("undo_button")}</button>`;
+  /** Why an Undo does not go; "undo_later:1767…" names the time of the newer change. */
+  _undoError(err) {
+    const [reason, when] = (err.message || "").replace("undo_", "").split(":");
+    const key = `undo_error_${reason}`;
+    const text = this.t(key, { date: when ? dateTime(new Date(Number(when) * 1000).toISOString(), this.lang) : "" });
+    return text !== key ? text : this._errorText(err);
   }
 
   async _previewUndo(undoId) {
@@ -528,10 +549,8 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     try {
       p = await this._ws("undo_preview", { undo_id: undoId });
     } catch (err) {
-      const key = `undo_error_${(err.message || "").replace("undo_", "")}`;
-      const text = t(key) !== key ? t(key) : this._errorText(err);
       // why there is no Undo is worth a message that stays
-      this._dialog = { title: t("undo_title"), body: html`<p>${text}</p>`, info: true };
+      this._dialog = { title: t("undo_title"), body: html`<p>${this._undoError(err)}</p>`, info: true };
       return;
     }
     const rows = Object.entries(p.rows).filter(([, n]) => n);
@@ -609,7 +628,13 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
           info: true,
         };
       } else {
-        this._showToast(res.removed === undefined
+        if (res.changed) {
+          this._dialog = {
+            title: t("undo_partial_title"),
+            body: html`<p>${t("undo_rescued_done", { n: number(res.removed, this.lang) })}</p><p>${t("undo_rescued_left", { n: number(res.changed, this.lang) })}</p>`,
+            info: true,
+          };
+        } else this._showToast(res.removed === undefined
           ? t("undo_success", { n: number(added, this.lang) })
           : t("undo_rescued_done", { n: number(res.removed, this.lang) }));
       }
@@ -617,8 +642,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       if (this._unused) await this._loadUnused();
       if (this._dead) await this._loadDead();
     } catch (err) {
-      const key = `undo_error_${(err.message || "").replace("undo_", "")}`;
-      this._showToast(t(key) !== key ? t(key) : this._errorText(err));
+      this._showToast(this._undoError(err));
     } finally {
       this._working = null;
     }
@@ -656,7 +680,10 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     if (tab === "backups") this._loadBackups();
     // the status line shows the backup protection on every page
     if (tab === "database" || tab === "backups" || !this._health) this._loadHealth();
-    if (tab === "database") this._loadHeat();
+    if (tab === "database") {
+      this._loadHeat();
+      this._loadInflux();
+    }
     if (tab === "cleanup") {
       this._loadUnused();
       this._loadDead();
@@ -665,6 +692,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     if (tab === "rules") {
       this._loadStatsRetention();
       this._loadOutlook();
+      this._loadCopyStates();
     }
     if (tab === "activity") this._loadHistory();
     // the explorer asks for the roots on every visit, also when the overview is chosen again
@@ -752,9 +780,28 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     }
   }
 
+  /** A step in the browser's history for what is open, so that Back closes it. */
+  _addStep() {
+    if (this._ownStep || !(this._dialog || this._detail)) return;
+    history.pushState({ ...history.state, [OWN_STEP]: true }, "");
+    this._ownStep = true;
+  }
+
+  /** Close the open dialog, or else the detail sheet. */
+  _closeTop() {
+    if (this._dialog) this._dialog = undefined;
+    else this._detail = undefined;
+  }
+
   _setTab(tab, pushHash = true) {
+    // each area is a step of its own: Back in the browser returns to the one before
+    if (pushHash && tab !== this._tab) {
+      const { [OWN_STEP]: own, ...state } = history.state || {};
+      // the step of a dialog closed by now becomes that of the area
+      history[own ? "replaceState" : "pushState"](state, "", `#${tab}`);
+      this._ownStep = false;
+    }
     this._tab = tab;
-    if (pushHash) history.replaceState(null, "", `#${tab}`);
     this._loadTab(tab);
   }
 
@@ -825,104 +872,101 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       this._showToast(this._errorText(err));
       return;
     }
-    const items = [];
-    // what goes for good apart from what comes back: two lists in the dialog
+    const t = this.t;
+    const size = (v) => bytes(v || 0, this.lang);
+    const n = (v) => number(v, this.lang);
+    const note = (text) => html`<li class="muted small">${text}</li>`;
+    // what goes for good apart from what comes back: two parts in the dialog
     const undoPlanned = preview.safety?.backup?.action === "undo";
-    const groups = { good: [], back: [], db: [], other: [] };
+    const groups = { gone: [], back: [], other: [] };
     const groupOf = (target) =>
-      ["files", "backups", "docker"].includes(target)
-        ? "good"
-        : target === "repack"
-          ? "other"
-          : undoPlanned && target !== "purge" && target !== "unused_attributes"
-            ? "back"
-            : "db";
+      target === "repack" ? "other"
+        : undoPlanned && !["files", "backups", "docker", "purge", "unused_attributes"].includes(target) ? "back" : "gone";
     for (const target of targets) {
       const p = preview[target];
       if (!p) continue;
-      const from = items.length;
-      if (target === "backups") p.items.forEach((b) => items.push(`${b.name} · ${bytes(b.bytes, this.lang)}`));
-      else if (target === "files") p.items.forEach((f) => items.push(`${this.t(`hog_${f.name}`)} · ${bytes(f.bytes, this.lang)}`));
-      else if (target === "orphans") {
-        items.push(`${this.t("rec_orphans")}: ${p.items.length} · ${bytes(p.bytes, this.lang)}`);
-        // name them: exactly these go, not what counts as an orphan a minute later
-        p.items.slice(0, 10).forEach((id) => items.push(id));
-        if (p.items.length > 10) items.push(this.t("apply_more", { n: p.items.length - 10 }));
-      } else if (target === "statistics") {
-        items.push(`${this.t("rec_statistics")}: ${p.items.length}${p.bytes ? ` · ${bytes(p.bytes, this.lang)}` : ""}`);
-        p.items.slice(0, 10).forEach((id) => items.push(id));
-        if (p.items.length > 10) items.push(this.t("apply_more", { n: p.items.length - 10 }));
-      }
-      else if (target === "purge") items.push(this.t("obsolete_preview_item", { n: number(p.rows, this.lang), bytes: bytes(p.bytes, this.lang) }));
-      else if (target === "unused_attributes") items.push(this.t("left_attrs_preview_item", { n: number(p.rows, this.lang), bytes: bytes(p.bytes, this.lang) }));
-      else if (target === "repack") items.push(`${this.t("rec_repack")} · ${bytes(p.bytes, this.lang)} – ${this._repackPlanText(p.plan)}`);
-      else if (target === "docker") items.push(this.t("docker_title"));
+      const lines = groups[groupOf(target)];
+      const add = (...args) => lines.push(this._line(...args));
+      if (target === "backups") {
+        // every one of them is named: these go for good
+        if (p.items.length) add("mdi:backup-restore", t("copy_backups_go", { n: n(p.items.length) }), size(p.bytes), p.items.map((b) => `${b.name} · ${size(b.bytes)}`), p.items.length, Infinity);
+        const lost = p.items.filter((b) => b.only_here).length;
+        if (lost) lines.push(this._warnLine(t("plan_thin_lost", { n: n(lost) })));
+        // a backend still from before an update does not say it: then only the option does
+        else if (p.items.length && (this._overview.options.require_offsite !== false || p.items.every((b) => b.only_here === false))) add("mdi:cloud-check-outline", t("del_elsewhere"));
+      } else if (target === "files") {
+        p.items.forEach((f) => add("mdi:file-outline", t(`hog_${f.name}`), size(f.bytes), f.paths || []));
+        if (p.items.length && p.items.every((f) => REGROWN.has(f.name))) lines.push(note(t("del_regrown")));
+      } else if (target === "orphans") add("mdi:ghost-outline", `${t("rec_orphans")}: ${n(p.items.length)}`, size(p.bytes), p.items);
+      else if (target === "statistics") add("mdi:chart-line", `${t("rec_statistics")}: ${n(p.items.length)}`, p.bytes ? size(p.bytes) : "", p.items);
+      else if (target === "purge") add("mdi:history", t("obsolete_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
+      else if (target === "unused_attributes") add("mdi:code-braces", t("left_attrs_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
+      else if (target === "repack") add("mdi:arrow-collapse-vertical", `${t("rec_repack")} – ${this._repackPlanText(p.plan)}`, size(p.bytes));
+      else if (target === "docker") add("mdi:docker", t("docker_title"));
       else if (target === "unused_statistics") {
-        items.push(`${this.t("unused_title")}: ${p.items.length} · ${bytes(p.bytes, this.lang)}`);
-        if (p.switch_off) items.push(this.t("unused_switch_off_note", { n: p.switch_off }));
+        add("mdi:chart-line-variant", `${t("unused_title")}: ${n(p.items.length)}`, size(p.bytes), p.items.map((i) => i.name || i.statistic_id || i));
+        if (p.switch_off) lines.push(note(t("unused_switch_off_note", { n: p.switch_off })));
       } else if (target === "statistics_age") {
         for (const [group, g] of Object.entries(p.groups || {})) {
-          if (g.rows) items.push(this.t(`stats_ret_preview_${group}`, { n: number(g.statistics, this.lang), rows: number(g.rows, this.lang), bytes: bytes(g.bytes, this.lang), date: g.cutoff ? dateTime(g.cutoff, this.lang) : "" }));
+          if (g.rows) add("mdi:chart-bar", t(`stats_ret_preview_${group}`, { n: n(g.statistics), rows: n(g.rows), bytes: size(g.bytes), date: g.cutoff ? dateTime(g.cutoff, this.lang) : "" }));
         }
-        if (!p.rows) items.push(this.t("stats_ret_nothing"));
+        if (!p.rows) lines.push(note(t("stats_ret_nothing")));
         const waiting = this._statsRet?.waiting || [];
-        if (p.rows && waiting.length) items.push(this.t("stats_ret_preview_waiting", { names: waiting.map((id) => this._rowById(id)?.name || id).join(", ") }));
+        if (p.rows && waiting.length) lines.push(note(t("stats_ret_preview_waiting", { names: waiting.map((id) => this._rowById(id)?.name || id).join(", ") })));
       } else if (target === "dead") {
-        p.items.forEach((i) => items.push(`${i.name} · ${bytes(i.bytes, this.lang)}`));
-        items.push(this.t("dead_confirm_note"));
+        p.items.forEach((i) => add("mdi:ghost-off-outline", i.name, size(i.bytes)));
+        lines.push(note(t("dead_confirm_note")));
         // the preview's items carry no usage: the dead list has it
         const known = new Map((this._dead?.items || []).map((i) => [i.entity_id, i]));
-        this._deadInactiveNotes(p.items.map((i) => known.get(i.entity_id)).filter(Boolean)).forEach((n) => items.push(n));
+        this._deadInactiveNotes(p.items.map((i) => known.get(i.entity_id)).filter(Boolean)).forEach((text) => lines.push(note(text)));
       } else if (target === "events") {
-        p.items.forEach((e) => items.push(`${e.event_type}: ${this.t("events_rows", { n: number(e.rows, this.lang) })} · ${bytes(e.est_bytes || 0, this.lang)}`));
-        if (p.items.some((e) => e.logbook)) items.push(this.t("events_logbook_note"));
+        p.items.forEach((e) => add("mdi:flash-outline", t("copy_events_of", { type: e.event_type, n: n(e.rows) }), size(e.est_bytes)));
+        if (p.items.some((e) => e.logbook)) lines.push(note(t("events_logbook_note")));
       }
-      groups[groupOf(target)].push(...items.splice(from));
     }
-    const sum = (kind) => targets.filter((x) => groupOf(x) === kind).reduce((a, x) => a + Number(preview[x]?.bytes || 0), 0);
-    const diskNow = sum("good");
-    const inDatabase = sum("back") + sum("db");
+    const sum = (wanted) => targets.filter((x) => preview[x] && wanted(x)).reduce((a, x) => a + Number(preview[x].bytes || 0), 0);
+    const onDisk = (x) => ["files", "backups", "docker"].includes(x);
+    const inDatabase = sum((x) => !onDisk(x) && x !== "repack");
     const repackOnly = targets.length === 1 && targets[0] === "repack";
-    const plan = preview.repack?.plan;
-    const canConvert = !!plan?.can_convert;
+    const backupsOnly = targets.length === 1 && targets[0] === "backups";
+    const canConvert = !!preview.repack?.plan?.can_convert;
     this._repackConvert = true;
-    const blockedSpace = preview.safety && !preview.safety.space.ok;
+    const stop = !!preview.safety && !preview.safety.space.ok;
+    // what goes for good needs a tick of its own
+    const tick = groups.gone.length > 0;
+    this._yes = false;
     // the number to type counts what the list above names: the chosen steps only
     const chosen = (target) => (targets.includes(target) ? preview[target] : undefined);
     const entities =
       (chosen("orphans")?.items?.length || 0) + (chosen("dead")?.items?.length || 0) +
       (chosen("unused_statistics")?.items?.length || 0) + (chosen("statistics")?.items?.length || 0) +
       Object.values(chosen("statistics_age")?.groups || {}).reduce((a, g) => a + (g.statistics || 0), 0);
+    // only making the file smaller deletes nothing: not the red button
+    const confirm = t(repackOnly ? "rec_repack" : backupsOnly ? "bk_apply" : "del_go");
+    const tonight = this._overview.options.nightly_run !== false && !this._overview.data.backups.thinning_paused;
     this._dialog = {
-      title: this.t("confirm_title"),
+      title: t(repackOnly ? "rec_repack" : backupsOnly ? "thin_now_title" : "del_title"),
       typed: entities >= TYPED_FROM ? entities : 0,
-      body: () => html`<p>${this.t(repackOnly ? "confirm_repack_only" : "confirm_cleanup")}</p>
-        ${[
-          ["good", "confirm_group_good"],
-          ["back", "confirm_group_back"],
-          ["db", "confirm_group_db"],
-          ["other", ""],
-        ].map(([kind, title]) =>
-          groups[kind].length
-            ? html`${title ? html`<p class="confirm-group"><b>${this.t(title, { days: UNDO_DAYS })}</b></p>` : nothing}
-                <ul>${groups[kind].map((i) => html`<li>${i}</li>`)}</ul>`
-            : nothing
-        )}
-        ${diskNow && inDatabase
-          ? html`<p><b>${this.t("confirm_total_split", { disk: bytes(diskNow, this.lang), db: bytes(inDatabase, this.lang) })}</b></p>`
-          : preview.total
-            ? html`<p><b>${this.t("confirm_total", { bytes: bytes(preview.total, this.lang) })}</b></p>`
-            : nothing}
-        ${this._safetyItems(preview.safety, targets)}
+      typedText: "typed_confirm_entities",
+      body: () => { const t = this.t; return html`<p class="muted copy-intro">${repackOnly ? t("confirm_repack_only")
+          : backupsOnly ? `${t("thin_now_intro")}${tonight ? ` ${t("thin_now_else")}` : ""}` : t("del_intro", { button: confirm })}</p>
+        ${this._tiles({ gone: sum((x) => groupOf(x) === "gone"), undo: sum((x) => groupOf(x) === "back"), goneLabel: backupsOnly ? "del_here" : undefined })}
+        ${tick ? this._gonePart(t("copy_later_title"), html`${groups.gone}${this._noCopyLine(preview.safety)}`, !stop) : nothing}
+        ${groups.back.length
+          ? this._part("undo", "mdi:undo-variant", t("copy_now_undo"), html`${groups.back}${this._line("mdi:arrow-u-left-top", t("del_undo_hint", { undo: t("undo_button") }))}`) : nothing}
+        ${groups.other.length ? this._part("", "mdi:database-outline", t("copy_changes_title"), groups.other) : nothing}
+        ${inDatabase && !targets.includes("repack") ? html`<p class="muted small">${t("del_db_space")}</p>` : nothing}
+        ${this._checksFold(preview.safety, targets)}
         ${canConvert
           ? html`<label class="check-line"><input type="checkbox" .checked=${this._repackConvert}
               @change=${(e) => (this._repackConvert = e.target.checked)} />
-              <span>${this.t("repack_convert")}<br /><span class="muted small">${this.t("repack_convert_hint")}</span></span></label>`
-          : nothing}`,
-      // only making the file smaller deletes nothing: not the red button
-      confirm: this.t(repackOnly ? "rec_repack" : "free_now"),
+              <span>${t("repack_convert")}<br /><span class="muted small">${t("repack_convert_hint")}</span></span></label>`
+          : nothing}`; },
+      confirm,
       danger: !repackOnly,
-      disabled: blockedSpace,
+      stop,
+      disabled: stop || tick,
+      wait: tick && !stop ? t("copy_yes_wait") : undefined,
       action: () =>
         this._clean(targets, {
           ...extra,
@@ -1212,15 +1256,11 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     this._draft = draft;
   }
 
+  /** What the chosen times free, added up from the figures of the backend (estimate.py). */
   _draftEstimate() {
     let total = 0;
-    for (const { value, row } of this._draft.values()) {
-      if (!(value in TIER_DAYS) || !row.rows) continue;
-      const keep = TIER_DAYS[value];
-      const kept = keep === 0 ? 0 : Math.min(row.rows_24h * keep, row.rows);
-      total += row.est_state_bytes * (1 - kept / row.rows);
-    }
-    return Math.max(total, 0);
+    for (const { value, row } of this._draft.values()) total += row.frees?.[value] ?? 0;
+    return total;
   }
 
   async _applyDraft() {
@@ -1239,8 +1279,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       }
       if (value !== before) changes.push({ name: row.name || entityId, before, after: value, row });
     }
-    const count = new Set([...Object.keys(retention), ...Object.keys(excluded)]).size;
-    if (!count) return;
+    if (!Object.keys(retention).length && !Object.keys(excluded).length) return;
     let preview;
     try {
       preview = await this._ws("apply_preview", { retention, excluded });
@@ -1248,38 +1287,61 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       this._showToast(this._errorText(err));
       return;
     }
+    // ids of an old database Home Assistant no longer takes: the rest goes on without them
+    const refused = preview.not_accepted || [];
+    if (refused.length) {
+      const draft = new Map(this._draft);
+      for (const id of refused) {
+        draft.delete(id);
+        delete excluded[id];
+        const i = changes.findIndex((c) => c.row.entity_id === id);
+        if (i >= 0) changes.splice(i, 1);
+      }
+      this._draft = draft;
+    }
+    const refusedText = refused.length ? t("apply_not_accepted", { names: refused.join(", ") }) : "";
+    const count = new Set([...Object.keys(retention), ...Object.keys(excluded)]).size;
+    if (!count) {
+      this._dialog = { title: t("confirm_title"), body: html`<p>${refusedText}</p>`, info: true };
+      return;
+    }
+    const change = (c) => `${this._beforeLabel(c.row, c.before)} → ${this._tierLabel(c.after)}`;
     const shown = changes.slice(0, 8);
+    const rest = changes.slice(shown.length);
+    const cut = preview.entities || 0;
+    // with an undo file the rows come back; anything else is for good here
+    const back = preview.safety?.backup?.action === "undo";
+    const tick = cut > 0 && !back;
+    const confirm = t(cut ? "apply_go" : "apply");
+    const names = (preview.entity_ids || []).map((id) => this._rowById(id)?.name || id);
+    const history = this._line("mdi:history", t("copy_history_of", { n: number(cut, this.lang) }), bytes(preview.bytes || 0, this.lang), names, cut, Infinity);
+    this._yes = false;
     const longer = changes.filter((c) => this._isLonger(c.after));
-    // at today's rate, once the longer time has passed
-    const more = longer.reduce((sum, { row, after }) => {
-      const per = row.rows ? row.est_state_bytes / row.rows : 0;
-      return sum + per * (row.rows_24h || 0) * (LONG_DAYS[after] - (this._entities?.keep_days ?? 0));
-    }, 0);
+    const more = preview.grows ?? 0;
     this._dialog = {
-      title: t("confirm_title"),
-      body: html`<p>${t("apply_summary", { n: count })}</p>
-        <ul class="changes">${shown.map(
-          (c) => html`<li>${c.name}: ${this._beforeLabel(c.row, c.before)} → <b>${this._tierLabel(c.after)}</b></li>`
-        )}${changes.length > shown.length ? html`<li class="muted">${t("apply_more", { n: changes.length - shown.length })}</li>` : nothing}</ul>
-        ${preview.overrides?.length
-          ? html`<p class="muted small">${t("apply_overrides", { n: number(preview.overrides.length, this.lang) })}</p>`
-          : nothing}
+      title: cut ? t("apply_title", { n: cut }) : t("apply_title_set", { n: count }),
+      body: () => html`<p class="muted copy-intro">${cut ? t("apply_intro", { button: confirm }) : t("apply_no_delete")}</p>
+        ${cut ? this._tiles(back ? { undo: preview.bytes } : { gone: preview.bytes }) : nothing}
+        ${!cut ? nothing : back
+          ? this._part("undo", "mdi:undo-variant", t("copy_now_undo"), html`${history}${this._line("mdi:arrow-u-left-top", t("del_undo_hint", { undo: t("undo_button") }))}`)
+          : this._gonePart(t("copy_later_title"), html`${history}${this._noCopyLine(preview.safety)}`)}
+        ${this._part("", "mdi:calendar-clock", t("copy_changes_title"), html`
+          ${shown.map((c) => this._line(this._keepsMore(c.before, c.after) ? "mdi:arrow-expand-horizontal" : "mdi:arrow-collapse-horizontal", html`${c.name}<br><span class="small muted change">${change(c)}</span>`))}
+          ${rest.length ? this._line("mdi:dots-horizontal", t("apply_more", { n: number(rest.length, this.lang) }), "", rest.map((c) => `${c.name}: ${change(c)}`), rest.length, Infinity) : nothing}
+          ${refusedText ? this._warnLine(refusedText) : nothing}`,
+          preview.overrides?.length ? html`<p class="muted small">${t("apply_overrides", { n: number(preview.overrides.length, this.lang) })}</p>` : nothing)}
         ${longer.length
-          ? html`<p>${t("apply_longer", { n: number(longer.length, this.lang), days: this._entities?.keep_days })}
+          ? html`<p class="small">${t("apply_longer", { n: number(longer.length, this.lang), days: this._entities?.keep_days })}
               ${more >= 1024 * 1024 ? t("apply_longer_size", { bytes: bytes(more, this.lang) }) : nothing}</p>
-              ${this._handStepFor(Math.max(...longer.map((c) => LONG_DAYS[c.after]))) ? html`<p>${t("hand_next")}</p>` : nothing}`
+              ${this._handStepFor(Math.max(...longer.map((c) => LONG_DAYS[c.after]))) ? html`<p class="small">${t("hand_next")}</p>` : nothing}`
           : nothing}
-        ${preview.entities
-          ? html`<p><b>${t("apply_deletes", { n: preview.entities, bytes: bytes(preview.bytes, this.lang) })}</b></p>
-              ${preview.entity_ids?.length
-                ? html`<ul class="scroll-list">${preview.entity_ids.map((id) => html`<li>${this._rowById(id)?.name || id} <code class="muted small">${id}</code></li>`)}</ul>`
-                : nothing}
-              ${this._safetyItems(preview.safety)}`
-          : html`<p>${t("apply_no_delete")}</p>`}
-        ${count >= TYPED_FROM ? html`<p>${t("apply_many", { n: count })}</p>` : nothing}`,
+        ${cut ? this._checksFold(preview.safety) : nothing}`,
       typed: count >= TYPED_FROM ? count : undefined,
-      confirm: t("apply"),
-      danger: !!preview.entities,
+      typedText: "typed_confirm_entities",
+      confirm,
+      danger: cut > 0,
+      disabled: tick,
+      wait: tick ? t("copy_yes_wait") : undefined,
       // only what this dialog named is purged at once
       action: () => this._sendApply({ retention, excluded, purge_now: true, expect: preview.entity_ids || [] }),
     };
@@ -1307,6 +1369,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
         if (res.backup) parts.push(this.t("backup_used", { name: res.backup.name }));
         // the recorder's purge outlasted the wait: it goes on by itself, the sizes follow later
         if (res.rows_left) parts.push(this.t("clean_err_purge_running", { n: number(res.rows_left, this.lang), detail: "" }));
+        if (res.undo) parts.push(this.t("undo_saved"));
         this._showToast(parts.join(" "));
       }
       if (after) await after();
@@ -1353,6 +1416,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       ${this._overview ? this._renderStatusLine() : nothing}
       <main>
         ${this._error && this._overview ? html`<div class="banner"><div class="txt">${this._errorText({ message: this._error })}</div></div>` : nothing}
+        ${this._updatedBanner()}
         ${this._busyBanner()}
         ${!this._overview && this._error
           ? html`<div class="center load-failed" role="alert">
@@ -1369,6 +1433,13 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       ${this._renderDetailSheet()}
       <sm-dialog .host=${this} .dialog=${this._dialog} @close=${() => (this._dialog = undefined)}></sm-dialog>
     `;
+  }
+
+  _updatedBanner() {
+    const current = versionOf(this.panel?.config?._panel_custom?.module_url);
+    if (!LOADED || !current || current === LOADED) return nothing;
+    return html`<div class="banner info updated" role="status"><div class="txt">${this.t("panel_updated")}</div>
+      <button class="btn primary" @click=${() => location.reload()}>${this.t("panel_reload")}</button></div>`;
   }
 
   _busyBanner() {
@@ -1436,85 +1507,13 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
 
   // -------------------------------------------------------------- overview
 
-  _historyRow(h) {
-    const t = this.t;
-    return html`<div class="list-row history-row">
-      <div>${this._historyLabel(h)}${this._postDisableTag(h)}<div class="muted small">${dateTime(h.time, this.lang)}${h.details?.interrupted_action
-        ? ` · ${t(`action_${h.details.interrupted_action}`)}`
-        : ""}${h.details?.settings_back ? ` · ${t("history_settings_back", { n: number(h.details.settings_back, this.lang) })}` : ""}${(h.details?.targets || []).length
-        ? ` · ${h.details.targets.map((x) => t(`target_${x}`)).join(", ")}`
-        : ""}${h.details?.blocked ? ` · ${t("history_blocked")}` : ""}${h.details?.failed ? ` · ${t("history_failed")}` : ""}</div>${(h.details?.deleted?.backups || []).length
-        ? html`<details class="small muted"><summary>${t("backup_names")}</summary>${h.details.deleted.backups.map((name) => html`<div>${name}</div>`)}</details>`
-        : nothing}${this._undoneLine(h)}</div>
-      <div>${this._undoCell(h)}</div>
-      <div class="num">${h.freed_bytes > 0 ? html`<b>${bytes(h.freed_bytes, this.lang)}</b>` : nothing}</div>
-    </div>`;
-  }
-
-  /** Everything Storage Manager did, with Undo where it still can. */
-  _renderActivity() {
-    const t = this.t;
-    const { data } = this._overview;
-    const history = this._history?.history || this._overview.history;
-    return html`<div class="card">
-      <button class="linklike small" @click=${() => this._setTab("overview")}>‹ ${t("tab_overview")}</button>
-      <h1 class="page-title">${t("activity_title")}</h1>
-      <p class="muted">${t("history_total", { bytes: bytes(data.freed_total, this.lang) })}</p>
-      ${history.length === 0 ? html`<p class="muted">${t("history_empty")}</p>` : history.map((h) => this._historyRow(h))}
-    </div>`;
-  }
-
-  /** What can be freed, the database cleanups and the files: everything that deletes once. */
   /** From the free space to what can be freed. */
   _jumpReclaim() {
-    const el = this.renderRoot?.getElementById?.("reclaim");
+    // nearly full, the emergency steps stand in for the card
+    const el = this.renderRoot?.getElementById?.("reclaim") || this.renderRoot?.getElementById?.("emergency-title");
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
     el.focus({ preventScroll: true });
-  }
-
-  /** The history line: what happened, with the entity where it says which. */
-  _historyLabel(h) {
-    const t = this.t;
-    if (h.action === "small_backups" || h.action === "backup_series")
-      return t(`action_${h.action}`, { n: h.details?.count ?? 0, series: h.details?.series || "" });
-    if (h.action === "lean_template" && typeof h.details?.set_up === "boolean") {
-      const id = h.details.entity_id;
-      const name = this.hass.states[id]?.attributes?.friendly_name || id;
-      return t(h.details.set_up ? "action_lean_template_on" : "action_lean_template_off", { name });
-    }
-    if (h.action === "cleanup" && h.details?.automatic && (h.details.targets || []).includes("backups")) {
-      const { backups_count: n, backups_skipped: skipped } = h.details.deleted || {};
-      if (skipped) return t("action_backups_skipped", { place: skipped.map((a) => this._agentName(a)).join(", ") });
-      return n ? t("action_backups_thinned_n", { n: number(n, this.lang) }) : t("action_backups_thinned");
-    }
-    // an Undo that stopped half way: rows already back stay, trying again is safe
-    if (h.action === "undo" && h.details?.failed) return t("action_undo_failed");
-    if (h.action === "undo" && h.details?.recreated?.length) return t("action_undo_partly");
-    if (h.action === "rename_followed") {
-      return t("action_rename_followed", { old: h.details?.from ?? "", new: h.details?.to ?? "" });
-    }
-    if (h.action === "rename_leftover") {
-      const vars = { new: h.details?.to ?? "" };
-      const said = (h.details?.still || []).map((key) => t(`action_rename_still_${key}`, vars));
-      return [...(h.details?.dropped ? [t("action_rename_dropped", vars)] : []), ...said].join(" · ")
-        || t("action_rename_leftover", vars);
-    }
-    return t(`action_${h.action}`);
-  }
-
-  /** Entities a history entry disabled: the post-disable watch that names them. */
-  _watchFor(h) {
-    const ids = h.details?.entities || h.details?.deleted?.dead;
-    if (!Array.isArray(ids) || !ids.length) return undefined;
-    return (this._overview?.data?.post_disable || []).find((w) => w.disabled.some((d) => ids.includes(d.entity_id)));
-  }
-
-  _postDisableTag(h) {
-    if (h.action !== "disable_dead" && h.action !== "cleanup") return nothing;
-    const w = this._watchFor(h);
-    if (!w) return nothing;
-    return html` <span class="tag warn">${this.t("post_disable_tag", { n: w.failed.length })}</span>`;
   }
 
   /** Neighbours that failed after disabling dead entities: the hint, with its two answers. */
@@ -1569,7 +1568,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     // every item not named here is counted: all of them go without a backup
     const hidden = dbItems - Math.min(e.orphans.length, 5) - Math.min(e.events.length, 3);
     return html`<section class="card emergency" aria-labelledby="emergency-title">
-      <h2 id="emergency-title"><ha-icon icon="mdi:harddisk-remove"></ha-icon>${t("emergency_title")}</h2>
+      <h2 id="emergency-title" tabindex="-1"><ha-icon icon="mdi:harddisk-remove"></ha-icon>${t("emergency_title")}</h2>
       <p>${t("emergency_intro", { free: bytes(e.free, this.lang), total: bytes(e.total, this.lang) })}</p>
       <ol class="emergency-steps">
         <li>
@@ -1646,31 +1645,6 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     return this._overview.options.backup_rotation && !this._dbDamaged() ? ["backups", "files"] : ["files"];
   }
 
-  _renderRec(r) {
-    const t = this.t;
-    const { title, desc } = this._recText(r);
-    const busy = !!this._working;
-    const jump = REC_JUMPS[r.id];
-    const go = jump ? () => this._goTo(jump.key, jump.opts) : null;
-    return html`<div class="rec">
-      <div class="ico"><ha-icon icon=${REC_ICONS[r.id] || "mdi:broom"}></ha-icon></div>
-      <div>
-        <div class="t">${title}</div>
-        <div class="muted small">${desc}</div>
-      </div>
-      <div class="act row">
-        ${r.bytes ? html`<span class="amount">${bytes(r.bytes, this.lang)}</span>` : nothing}
-        ${r.action === "clean" && go
-          ? html`<button class="btn" aria-label=${t("action_for", { action: t("rec_show_list"), what: title })} @click=${go}>${t("rec_show_list")}</button>`
-          : nothing}
-        ${r.action === "clean"
-          ? html`<button class="btn" aria-label=${t("action_for", { action: t("preview"), what: title })} ?disabled=${busy || !!this._cleanLock(r)}
-              @click=${() => this._previewAndClean(r.targets)}>${t("preview")}</button>`
-          : html`<button class="btn" aria-label=${t("action_for", { action: t("open"), what: title })}
-              @click=${() => (r.url ? this._navigate(r.url) : go ? go() : this._setTab(r.view))}>${t("open")}</button>`}
-      </div>
-    </div>`;
-  }
 
   /** The overview's folder explorer at /media or /share. */
   async _showFolder(name) {
@@ -1700,7 +1674,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     const estimate = this._draftEstimate();
     return html`<div class="draftbar" role="region" aria-label=${t("draft", { n: this._draft.size })}>
       <div>
-        <div class="txt">${t("draft", { n: this._draft.size })}</div>
+        <div class="txt" role="status">${t("draft", { n: this._draft.size })}</div>
         ${estimate > 0 ? html`<div class="muted small">${t("draft_estimate", { bytes: bytes(estimate, this.lang) })}</div>` : nothing}
       </div>
       <button class="btn" @click=${() => { this._draft = new Map(); this._afterApply = undefined; }}>${t("discard")}</button>
@@ -1733,7 +1707,9 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     return html`
       ${this._section("files", {
         title: t("files_hogs_n", { n: scan.hogs.length }),
-        meta: hogBytes ? html`<span class="muted small">${bytes(hogBytes, this.lang)}</span>` : nothing,
+        icon: "mdi:file-outline",
+        sub: scan.hogs.length ? scan.hogs.map((h) => t(`hog_${h.key}`)).join(", ") : t("files_none"),
+        value: hogBytes ? bytes(hogBytes, this.lang) : "",
         fold: true,
       }, () => html`${scan.hogs.length === 0
           ? html`<p class="muted">${t("files_none")}</p>`
@@ -1763,7 +1739,9 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
 
       ${this._section("maintenance", {
         title: t("maintenance"),
-        meta: data.reclaimable.repack ? html`<span class="muted small">${bytes(data.reclaimable.repack, this.lang)}</span>` : nothing,
+        icon: "mdi:wrench-outline",
+        sub: [t("repack_title"), ...(data.is_hassio ? [t("docker_title")] : [])].join(", "),
+        value: data.reclaimable.repack ? bytes(data.reclaimable.repack, this.lang) : "",
         fold: true,
       }, () => html`
         <div class="list-row">
@@ -1780,8 +1758,7 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
           : nothing}`)}
 
       ${scan.large_files.length
-        ? this._section("large", { title: t("files_large"), fold: true }, () => html`
-            <p class="muted small" style="margin-top:0">${t("files_large_hint")}</p>
+        ? this._section("large", { title: t("files_large"), icon: "mdi:file-search-outline", sub: t("files_large_hint"), fold: true }, () => html`
             ${scan.large_files.map((f) => html`<div class="list-row"><div style="overflow-wrap:anywhere"><code>${f.path}</code></div><div></div><div class="num">${bytes(f.size_bytes, this.lang)}</div></div>`)}`)
         : nothing}
     `;
@@ -1796,33 +1773,6 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
       <details class="hog-names"><summary class="small">${t("hog_names")}</summary>
         <div class="muted small" style="overflow-wrap:anywhere">${h.paths.join(", ")}${count > h.paths.length ? " …" : ""}</div>
       </details>`;
-  }
-
-  _renderAddons() {
-    const t = this.t;
-    const a = this._overview.data.addons;
-    if (!a || !(a.items.length || a.leftovers.length)) return nothing;
-    const max = Math.max(1, ...a.items.map((x) => x.total), ...a.leftovers.map((x) => x.total));
-    const row = (x, name, tag) => html`<div class="addon-row">
-        <div class="addon-name">${name}${tag}</div>
-        <span class="bar"><span style=${`width:${x.total ? Math.max((x.total / max) * 100, 0.5) : 0}%`}></span></span>
-        <span class="num"><b>${bytes(x.total, this.lang)}</b></span>
-        <span class="muted small addon-split">${t("addons_split", { data: bytes(x.data, this.lang), config: bytes(x.config, this.lang) })}</span>
-      </div>`;
-    return html`<div class="card" id="addons">
-      <h2 class="wrap">${t(before(this.hass?.config?.version, 2026, 2) ? "addons_title_old" : "addons_title")}<span class="spacer"></span>
-        ${a.measured ? html`<span class="muted small">${t("addons_total", { bytes: bytes(a.total, this.lang), n: a.items.length })}</span>` : nothing}</h2>
-      <p class="muted small" style="margin-top:0">${a.measured ? t("addons_hint") : t("addons_unmeasured")}</p>
-      ${a.stopped_bytes ? html`<p class="small">${t("addons_stopped", { bytes: bytes(a.stopped_bytes, this.lang) })}</p>` : nothing}
-      ${a.items.map((x) => row(x, html`<button class="linklike" @click=${() => this._navigate(`/config/app/${x.slug}/info`)}>${x.name}</button>`, x.state !== "started"
-        ? html` <span class="tag">${t(x.state === "stopped" ? "addons_state_stopped" : "addons_state_other", { state: x.state })}</span>`
-        : nothing))}
-      ${a.leftovers.length
-        ? html`<h3 class="sub">${t("addons_leftovers")}</h3>
-          <p class="muted small" style="margin-top:0">${t("addons_leftovers_hint")}</p>
-          ${a.leftovers.map((x) => row(x, html`<code>${x.slug}</code>`, nothing))}`
-        : nothing}
-    </div>`;
   }
 
   _showAddons() {
@@ -1844,13 +1794,22 @@ class StorageManagerPanel extends RescueSection(BackupPlan(SmallBackups(BackupSe
     const t = this.t;
     // the scan this dialog shows: a file changed after it is not deleted
     const seenAt = this._overview?.data?.files?.scanned_at;
+    const what = t(`hog_${h.key}`);
+    const corrupt = h.key === "corrupt_databases";
+    this._yes = false;
     this._dialog = {
-      title: t(`hog_${h.key}`),
-      body: html`${h.key === "corrupt_databases" ? html`<p class="warn-text">${t("hog_corrupt_hint")}</p>` : nothing}<p>${t("confirm_cleanup")}</p><p class="confirm-group"><b>${t("confirm_group_good")}</b></p><ul>${h.paths.map((p) => html`<li><code>${p}</code></li>`)}${(h.path_count || 0) > h.paths.length
-          ? html`<li>${t("apply_more", { n: number(h.path_count - h.paths.length, this.lang) })}</li>`
-          : nothing}</ul>
-        <p><b>${t("confirm_total", { bytes: bytes(h.size_bytes, this.lang) })}</b></p>`,
-      confirm: t("delete"),
+      title: t("hog_title", { what }),
+      body: () => html`${corrupt ? html`<p class="warn-text">${t("hog_corrupt_hint")}</p>`
+          : html`<p class="muted copy-intro">${t("hog_intro")}${REGROWN.has(h.key) ? ` ${t("del_regrown")}` : ""}</p>`}
+        ${this._tiles({ gone: h.size_bytes })}
+        ${this._gonePart(t("copy_later_title"), html`${h.paths.slice(0, PATHS_SHOWN).map((path) => this._line("mdi:folder-outline", html`<code>${path}</code>`))}
+          ${h.paths.length > PATHS_SHOWN || (h.path_count || 0) > h.paths.length
+            ? this._line("mdi:dots-horizontal", t("apply_more", { n: number(Math.max(h.path_count || 0, h.paths.length) - PATHS_SHOWN, this.lang) }), "",
+                h.paths.slice(PATHS_SHOWN), Math.max(h.path_count || 0, h.paths.length) - PATHS_SHOWN)
+            : nothing}`)}`,
+      confirm: t("del_go"),
+      disabled: true,
+      wait: t("copy_yes_wait"),
       danger: true,
       action: () => this._clean(["files"], seenAt ? { hog_keys: [h.key], seen_at: seenAt } : { hog_keys: [h.key] }),
     };

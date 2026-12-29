@@ -1,13 +1,17 @@
 # The panel, page by page
 
-Storage Manager is a panel in the sidebar with five pages. A status line on every page shows the free space, whether the backups protect, and the last action; selecting the last action opens the **activity**: the last 50 things Storage Manager did, with **Undo** wherever it still can (an entry whose Undo file is still kept stays listed however much happened since).
+Storage Manager is a panel in the sidebar with five pages. A status line on every page shows the free space, whether the backups protect, and the last action; selecting the last action opens the **activity**: the last 50 things Storage Manager did, day by day, with **Undo** wherever it still can (an entry whose Undo file is still kept stays listed however much happened since). What came back says so in its own line; a click there offers Undo once more.
+
+![The activity: what was deleted, by day, with Undo and what was brought back (example data)](images/activity.png)
 
 ## Overview: how full is it, and what can go?
 
-- **The disk as one bar**: database, local backups, the rest of the configuration and what lies outside Home Assistant. With the Supervisor (Home Assistant OS or Supervised) also app data, media, share and system, and every app with its size as the Supervisor reports it.
-- **Forecast**: when the disk is full at today's growth, as a range, and the same after the cleanup.
-- **What can be freed**, split into what goes for good (files, backups) and what can be brought back (the database), and the next steps with their size.
+- **What can be freed** stands on top, as one bar: what goes for good (backups, caches), what can be brought back for 14 days (history of deleted entities), what costs nothing (empty space in the database file), and what shorter retention would add. **See the cleanup** leads to the steps; nothing is deleted before a preview. When nothing needs a look, it says so.
+- **The disk as one bar**: database, local backups, the rest of the configuration and what lies outside Home Assistant. With the Supervisor (Home Assistant OS or Supervised) also app data, media, share and system.
+- **Forecast**, next to the disk: when it is full at today's growth, as a range, and the same after the cleanup.
+- **Database** and **apps**: the size and its growth, the biggest consumer and the notes of the health check; and the biggest apps as the Supervisor reports them, with folders a removed app left behind.
 - **Explore folders**: what takes the space in the config folder, media, share and your own folders, as a map you can open level by level, with the largest files. Read-only.
+- **Latest**: the three latest actions; a click opens the activity.
 - **First visit**: until the first analysis has run, a card says what is already shown and what follows.
 - **Emergency path** below 1 GB free: first what frees space outside the database, then the biggest causes one step at a time, then making the database file smaller.
 
@@ -17,12 +21,13 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 ## Cleanup: free space in one go
 
-![Cleanup: steps grouped by whether they come back, with a summary, the disk before and after, and what is saved first (example data)](images/cleanup.png)
+![Cleanup: steps grouped by whether they come back, with the free space before and after beside them (example data)](images/cleanup.png)
 
-- The steps are grouped by **whether they come back**: from the database (saved first, **Undo** for up to 14 days), from the disk (for good), and making the database file smaller. Leftover attributes, which no entry in the history uses any more and Home Assistant never deletes by itself, are a group of their own: no history hangs on them.
-- A summary beside the list adds up what is chosen, shows the free space before and after, and says what is saved first. **One button** previews the whole selection; nothing goes before you confirm.
+- The steps are grouped by **whether they come back**: from the disk (red, for good), from the database (blue, saved first, **Undo** for up to 14 days), and making the database file smaller. The arrow of a step opens its list. Leftover attributes, which no entry in the history uses any more and Home Assistant never deletes by itself, are a group of their own: no history hangs on them.
+- **What you free** shows the free space today and afterwards, and what only comes free inside the database. When nothing is saved first, or the backups need a look, it says so. **One button** previews the whole selection; nothing goes before you confirm.
 - While it runs, the cleanup shows its steps (files and backups, checks and backup, deleting in the database, making the file smaller) and ends with what was freed.
-- **Look at each part**: dead entities (unavailable for at least 7 days, or no longer provided by their integration for a week), helpers and automations switched off for 30 days, sensors the Energy dashboard no longer makes, statistics nobody needs, events by type, caches and old logs, and the largest files.
+- **Your decision**: what no tick can do, such as shorter retention or debug logging; a click opens the right page.
+- **Look at each part**, a line for each list: dead entities (unavailable for at least 7 days, or no longer provided by their integration for a week), helpers and automations switched off for 30 days, sensors the Energy dashboard no longer makes, statistics nobody needs, events by type, caches and old logs, and the largest files.
 - **Bring statistics back from a damaged database**: after damage Home Assistant starts an empty database and puts the old one aside. **Bring statistics back**, beside **Corrupt database copies** and under **Database > Database health**, reads the hourly values that are still in that copy and puts them in front of today's, before you delete it.
 
   ![Bring statistics back: what was found in the damaged copy, what is lost and what stays in it, before anything is written (example data)](images/rescue.png)
@@ -37,37 +42,50 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - **Database health**: write buffer (WAL), growth, whether Home Assistant's nightly cleanup keeps up (and why not), error check, sudden heavy writers and the **long-term statistics**: what Home Assistant reports per statistic in plain words (a changed unit, a sensor that is gone), hours without any statistics, and hours a statistic has twice.
 - **A statistic to its successor**: after a device swap the new sensor starts a statistic of its own and the Energy dashboard loses the years before. Storage Manager moves the old statistic to the new sensor instead of deleting it, with the meter running on without a drop.
 - **When is data written?**: new states per hour over the last week; a field shows who wrote in that hour.
+- **Long-term data in InfluxDB**: connect an InfluxDB and keep a copy of the long-term statistics there; choose which entities go to it. See [how it works](how-it-works.md#long-term-data-in-influxdb).
 - **Effect**: the database size over time, with your changes marked; drag a range to see who wrote in it.
-- **The entity list** with filters (integration, device, usage, origin, last write, retention, status), and a **detail sheet** per entity: rows per day, by time of day, the attributes that cost space, where it is used, the stored rows, and a _lean copy_ without the costly attributes.
+- **The entity list** with filters (integration, device, usage, origin, last write, retention, status), and a **detail sheet** per entity. It starts with what to do: a recommendation with the size before and after, a planned change waiting for **Apply**, or that nothing is to do. Below: how long it stays and why, who uses it, and what it writes per day. **Look closer** opens what causes new rows, the biggest attributes, the time of day, the stored rows, and a _lean copy_ that records the value only.
 
 | Database health | A statistic to its successor |
 |---|---|
-| ![Database health with the statistics check per statistic and the hours without statistics (example data)](images/health.png) | ![Choosing the successor of a statistic, with what happens before it is moved (example data)](images/move-statistic.png) |
+| ![Database health: how many checks need a look, the statistics with a problem, and a gap on a strip of 30 days (example data)](images/health.png) | ![Choosing the successor of a statistic, with what happens before it is moved (example data)](images/move-statistic.png) |
 
 | When is data written? | Who wrote in that hour |
 |---|---|
 | ![New states per hour over seven days, the busiest hour marked (example data)](images/heatmap.png) | ![The entities that wrote most in one hour, with rows and bytes (example data)](images/time-window.png) |
 
-![Detail sheet of an entity: rows per day and by time of day, the attributes that keep changing, usage and the suggestion (example data)](images/detail.png)
+![Detail sheet of an entity: the recommendation with the size before and after, how long it stays, who uses it, and what it writes (example data)](images/detail.png)
 
 ## Rules: what applies for good
 
 ![Rules: how long things stay, as a ladder with one entity kept for a year, and the recommendations with their reason and saving (example data)](images/rules.png)
 
-- **How long things stay**: the standard and everything that differs from it, as a ladder from _last hour only_ to **forever**; each row leads to where it is changed. One sentence below says how large the database will be in a year, and with the recommendations.
-- **Keep longer**: 30 days, 90 days, 1 or 2 years for single entities; pick one by name under **Exceptions**, or change it in its detail sheet. Everything else keeps the standard.
-- **Recommendations** with the reason ("91 % of the space is attributes", "technical diagnostic value") and the saving. Accept, dismiss, or accept all into a draft that you apply.
-- **Exceptions** in one list: per entity, **per device and per integration** (also for entities added later), and what your recorder configuration excludes.
-  - A rule for a device or an integration can also **stop recording** it altogether; the device's sheet says when it is recorded only partly.
-  - **Why does this retention apply?** explains one entity line by line, with the rules its setting overrides.
-- **Events**: an event type can be kept 7, 3 or 1 day instead of the standard. Setting it deletes the older events right away, after a preview and the safety steps, with Undo.
-- **Folded below**:
+- **How long things stay**: the standard and everything that differs from it, as a ladder from _last hour only_ to **forever**; each row leads to where it is changed. Three bars below say how large the database will be in a year, and with the recommendations.
+- **Keep longer**: 30 days, 90 days, 1 or 2 years for single entities; pick one by name under **Set one entity** or **Exceptions**, or change it in its detail sheet. Everything else keeps the standard.
+- **Recommendations** with the reason ("91 % of it is attributes, hardly any states", "a technical value, its history is hardly ever needed") and the saving. **Plan** one or all of them, or dismiss them. Nothing is deleted until **Apply**, which first shows what goes and what can be brought back.
+- **Set one entity** explains line by line why an entity stays as long as it does, with the rules its setting overrides, and changes it.
+- **All settings**, one line each that says how it is set, and opens with a click:
+  - **Exceptions** in one list: per entity, **per device and per integration** (also for entities added later), and what your recorder configuration excludes.
+    - A rule for a device or an integration can also **stop recording** it altogether; the device's sheet says when it is recorded only partly.
+  - **Events**: an event type can be kept 7, 3 or 1 day instead of the standard. Setting it deletes the older events right away, after a preview and the safety steps, with Undo.
   - the **recorder settings** without YAML: retention, commit interval, nightly cleanup, exclusions, with a _what if_ for other values,
   - **long-term statistics by age**: Home Assistant keeps them forever; the Energy dashboard gets its own limit,
   - **rules by kind of sensor** ([the rules and their sources](sensor-rules.md)),
-  - the **include assistant**: what recording only the entities you use would mean.
+  - the **include assistant**: what recording only the entities you use would mean,
+  - **[Save and transfer settings](#save-and-transfer-settings)**: bring earlier settings back, or take them to another Home Assistant.
 
 ![Keeping one entity for a year in its detail sheet, with the choice to keep its long-term statistics forever (example data)](images/keep-longer.png)
+
+### Save and transfer settings
+
+**What belongs to it:** the retention of entities, rules per device, integration, event type and kind of sensor, exclusions, recorder settings, limits for long-term statistics, statistics kept forever or switched off, files that stay, the small backups, and the options of the integration.
+
+- **Earlier states.** Storage Manager keeps the state before each change, the last 10; of many changes in a row, those in between go first. The list says until when each was in force and how it differs from now. **Bring back** replaces the present settings, which then become an earlier state themselves.
+- **As a file.** **Save as a file** writes the settings in force. **Load a file** replaces the settings here, or in another Home Assistant with the same or a newer version of Storage Manager. Parts the file does not have stay as they are.
+- **The preview comes first.** It shows what changes, which history is deleted right away (after the safety steps, with Undo for up to 14 days), and what Home Assistant's nightly cleanup, the thinning of backups or the small backups delete later for good; that part stands first and needs a tick. With a damaged database, nothing that deletes can be loaded. If something has changed by the time you confirm, you see the new preview instead. If a safety check stops the deletion, no setting is changed.
+- **Left out and named:** entities, devices, integrations, folders, backup locations, apps and notification targets that do not exist there, and what `configuration.yaml` sets. A device is recognized by its id, otherwise by its name, manufacturer and model, if only one matches.
+- **Limits for long-term statistics** delete nothing until you apply them under *Keep long-term statistics*.
+- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and the InfluxDB connection with its choice of entities. The file holds names of entities, devices and folders, but no passwords or access tokens.
 
 ## Backups: do they protect?
 
@@ -84,6 +102,8 @@ The verdict says whether the backups protect. It checks:
 - whether you saved the emergency kit, and whether you tested a restore in the last six months.
 
 A check that needs a look leads to its own cause: **Set up a schedule**, **Set up a place**, **See the error**.
+
+![Two backup checks that need a look: an app and a folder missing in the newest backup, and an outdated copy at one place (example data)](images/backup-checks.png)
 
 - **Back up now** is at the top and makes a backup with the settings of the automatic ones. Afterwards Home Assistant deletes its oldest automatic ones beyond its number, so do not make several in a row while something is broken.
 - **How old the copy is at each place.** With copies at more than one place off this device, the newest at each is listed. A place of your automatic backups that has fallen behind by more than 8 days gets a warning, even when another place has a fresh copy. Places Home Assistant's schedule does not use are only listed.
@@ -104,6 +124,16 @@ The plan says how far back it takes you and has one line each for Home Assistant
 - **A number per location** for the automatic backups: how many Home Assistant keeps at each, for example 3 here and 14 in the cloud. This is Home Assistant's own setting; it deletes after its next backup.
 - **A timeline** of every backup on this device: what stays and why, what goes, and which ones exist only here.
 
+### Keep a single backup
+
+The tick **Keep** beside a backup in the list holds a state for good, for example the one from before a big change.
+
+- Storage Manager then never deletes it: not when thinning out, not beyond the number of small backups, not with the action `create_backup`. This holds at every location.
+- **Home Assistant deletes some by its own number**: automatic backups, unless it keeps them all, and those it makes before an app update. The tick is not there for them. Make a backup by hand in Home Assistant for a state you want to hold on to.
+- **Taking the tick off** asks first when the backup would then be deleted.
+- Other tools, such as Google Drive Backup, delete by their own rules and do not know about it.
+- Versions before 2.1.0b3 do not know it either, and removing the integration forgets which ones you keep. See [Going back to 2.0](upgrading.md#going-back-to-20).
+
 ### Small backups in between
 
 Once you switch them on, they save the configuration every 1 to 12 hours, next to Home Assistant's daily backup, at the locations you choose. Unless you change it, that is every 4 hours and the last 12.
@@ -114,10 +144,12 @@ Once you switch them on, they save the configuration every 1 to 12 hours, next t
 - **When they fail**: after three failures in a row the problem sensor turns on, and your phone gets a message when you chose one in the options.
 - **Without an encryption key** (Home Assistant's backup setup is not finished) none is stored away from this device, because every password in the configuration would be readable there. Finish that setup first, or keep them on this device.
 
-**With the app Google Drive Backup**: it counts the small ones by default and can delete older full backups for them. Storage Manager warns about it.
+**With the app Google Drive Backup**: it counts the small ones by default and can delete older full backups for them. Storage Manager warns about it, and switching them on for this device or a network storage then needs an extra tick.
 
 - If the app makes your backups, switch on its setting **Ignore Other Backups**. It then uploads only its own, **no longer those of Home Assistant**.
 - If Home Assistant makes them and the app only uploads, leave that setting off, and store the small backups only in a cloud or do without them.
+
+<img src="images/small-backups-tick.png" width="300" alt="Small backups on a phone: the warning about Google Drive Backup, the box to tick in a frame, and the button that waits for it (example data)">
 
 ### Backups of other tools
 
@@ -131,7 +163,7 @@ With Home Assistant's own schedule off, backups that arrive in a rhythm are reco
 
 Every night this keeps 7 daily, 4 weekly, and 6 monthly local copies (adjustable), manual ones included. Full backups and partial ones (an app update) each keep their own schedule.
 
-- **Switch it on** with **Thin out local copies** in the plan, after a preview of what goes, or in the options. It needs the nightly maintenance on, which is the default.
+- **Switch it on and off** with **Thin out every night** under **Thin out local copies** in the plan, after a preview of what goes, or in the options. **Thin out now** in the card about the space on this device does it at once, after a question of its own. It needs the nightly maintenance on, which is the default.
 - **Only delete if stored elsewhere** (on by default): a local copy only goes when the same backup is also kept off this device.
 - Nothing goes while the database is damaged.
 

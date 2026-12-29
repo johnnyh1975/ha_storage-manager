@@ -1,0 +1,224 @@
+"""A small InfluxDB for the tests: versions 1, 2 and 3 as Storage Manager uses them.
+
+Behaves as the real servers did when the calls were tried on them (1.13.2,
+2.10.3 and 3 Core 3.12.4). It keeps the points of our own measurement only.
+"""
+
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass, field
+import re
+from typing import Any
+
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+from custom_components.storage_manager.influx_client import EXTRA, MEASUREMENT, VALUES
+
+VERSIONS = {1: "1.13.2", 2: "v2.10.3", 3: "3.12.4"}
+LINE = re.compile(rf"^{MEASUREMENT},statistic_id=(\S+) (.*) (\d+)$")
+RANGE = re.compile(r"time >= (-?\d+)s AND time < (-?\d+)s")
+
+
+@dataclass
+class FakeInflux:
+    """One server; what it holds and how it is to behave are plain attributes."""
+
+    major: int
+    # user -> password (version 1), or the tokens (2 and 3); empty: asks nobody
+    users: dict[str, str] = field(default_factory=dict)
+    tokens: set[str] = field(default_factory=set)
+    admins: set[str] = field(default_factory=set)
+    # database -> statistic -> hour -> fields
+    data: dict[str, dict[str, dict[int, dict[str, Any]]]] = field(default_factory=dict)
+    retention: str = "0s"
+    # version 2: no first user yet
+    fresh: bool = False
+    # a query over more seconds than this fails, as with version 3 Core
+    longest: float | None = None
+    # takes the points of these statistics without keeping them
+    loses: set[str] = field(default_factory=set)
+    # part of a path or query -> (status, body) answered instead
+    broken: dict[str, tuple[int, str]] = field(default_factory=dict)
+    # lines received per write, the queries, and everything as "METHOD path"
+    writes: list[int] = field(default_factory=list)
+    queries: list[str] = field(default_factory=list)
+    calls: list[str] = field(default_factory=list)
+    server: TestServer | None = None
+
+    async def start(self) -> str:
+        """Listen on a free port of this machine; returns the address."""
+        app = web.Application()
+        app.router.add_route("*", "/{path:.*}", self._answer)
+        self.server = TestServer(app, host="127.0.0.1")
+        await self.server.start_server()
+        return self.url
+
+    @property
+    def url(self) -> str:
+        """The address."""
+        assert self.server is not None
+        return str(self.server.make_url("")).rstrip("/")
+
+    async def stop(self) -> None:
+        """No longer reachable."""
+        assert self.server is not None
+        await self.server.close()
+
+    # ---- answers --------------------------------------------------------
+
+    def _who(self, request: web.Request) -> str | None:
+        """User or token of the request; None: not signed in as anyone known."""
+        kind, _, value = request.headers.get("Authorization", "").partition(" ")
+        if kind == "Basic":
+            user, _, password = base64.b64decode(value).decode().partition(":")
+            return user if self.users.get(user) == password else None
+        return value if value in self.tokens else None
+
+    async def _answer(self, request: web.Request) -> web.Response:
+        path = request.path
+        form = await request.post() if path == "/query" and request.method == "POST" else {}
+        query = str(form.get("q") or request.query.get("q") or "")
+        self.calls.append(f"{request.method} {path}")
+        for part, (status, body) in self.broken.items():
+            if part in path or part in query:
+                return web.Response(status=status, text=body)
+        who = self._who(request)
+        asks = bool(self.users if self.major == 1 else self.tokens)
+        version = {"X-Influxdb-Version": VERSIONS[self.major]}
+        if path == "/ping":
+            if self.major == 3:
+                if asks and who is None:
+                    return web.Response(status=401, headers={"cluster-uuid": "x"})
+                return web.json_response({"version": VERSIONS[3]}, headers=version)
+            return web.Response(status=204, headers=version)
+        if path == "/api/v2/setup" and self.major == 2:
+            return await self._setup(request)
+        if asks and who is None:
+            return web.json_response({"error": "authorization failed"}, status=401)
+        if path == "/query":
+            self.queries.append(query)
+            return self._query(query, str(request.query.get("db") or ""), who)
+        if path in ("/write", "/api/v2/write"):
+            database = request.query.get("db") or request.query.get("bucket") or ""
+            return self._write(database, await request.text())
+        if path == "/api/v2/query":  # only Home Assistant's own dialog asks this way
+            return web.Response(text="", content_type="text/csv")
+        if self.major == 2:
+            return await self._v2(request, who)
+        if path == "/api/v3/configure/database" and self.major == 3:
+            name = (await request.json())["db"]
+            status = 409 if name in self.data else 200
+            self.data.setdefault(name, {})
+            return web.Response(status=status)
+        return web.Response(status=404, text="page not found")
+
+    async def _setup(self, request: web.Request) -> web.Response:
+        if request.method == "GET":
+            return web.json_response({"allowed": self.fresh})
+        entered = await request.json()
+        self.fresh = False
+        self.tokens.add("first")
+        self.admins.add("first")
+        self.data[entered["bucket"]] = {}
+        return web.json_response({"auth": {"token": "first"}}, status=201)
+
+    async def _v2(self, request: web.Request, who: str | None) -> web.Response:
+        path = request.path
+        if path == "/api/v2/buckets" and request.method == "GET":
+            name = request.query["name"]
+            found = (
+                [{"id": f"b-{name}", "name": name, "orgID": "org1"}] if name in self.data else []
+            )
+            return web.json_response({"buckets": found})
+        if path == "/api/v2/orgs":
+            orgs = [{"id": "org1", "name": "home"}] if who in self.admins else []
+            return web.json_response({"orgs": orgs})
+        if path.startswith("/api/v2/authorizations"):
+            if who not in self.admins:
+                return web.json_response({"code": "unauthorized"}, status=401)
+            if request.method == "DELETE":
+                self.tokens.discard(path.rpartition("/")[2])
+                return web.Response(status=204)
+            new = f"made{len(self.tokens)}"
+            self.tokens.add(new)
+            return web.json_response({"id": new, "token": new}, status=201)
+        name = (await request.json())["name"]
+        self.data[name] = {}
+        return web.json_response({"id": f"b-{name}", "name": name, "orgID": "org1"}, status=201)
+
+    def _write(self, database: str, body: str) -> web.Response:
+        if database not in self.data:
+            return web.json_response({"error": f'database not found: "{database}"'}, status=404)
+        lines = [found for text in body.splitlines() if (found := LINE.match(text))]
+        self.writes.append(len(lines))
+        for statistic_id, fields, at in (found.groups() for found in lines):
+            if statistic_id in self.loses:
+                continue
+            values: dict[str, Any] = {}
+            for pair in fields.split(","):
+                key, _, value = pair.partition("=")
+                values[key] = value.strip('"') if key == "unit" else float(value)
+            hours = self.data[database].setdefault(statistic_id, {})
+            hours.setdefault(int(at), {}).update(values)
+        return web.Response(status=204)
+
+    def _query(self, query: str, database: str, who: str | None) -> web.Response:
+        def said(columns: list[str], rows: list[list[Any]], **more: Any) -> dict[str, Any]:
+            return {"name": MEASUREMENT, "columns": columns, "values": rows, **more}
+
+        def series(found: list[dict[str, Any]]) -> web.Response:
+            return web.json_response({"results": [{"statement_id": 0, "series": found}]})
+
+        def error(text: str, status: int = 200) -> web.Response:
+            return web.json_response({"results": [{"error": text}]}, status=status)
+
+        first = query.split(" ", 1)[0]
+        manages = first in ("CREATE", "GRANT", "DROP") or query == "SHOW USERS"
+        if manages and self.users and who not in self.admins:
+            return error("requires admin privilege", 403)
+        if query == "SHOW DATABASES":
+            return series([said(["name"], [[name] for name in self.data])])
+        if query == "SHOW USERS":
+            return series([said(["user", "admin"], [[u, u in self.admins] for u in self.users])])
+        if found := re.match(r'CREATE DATABASE "(.*)"', query):
+            self.data[found[1]] = {}
+            return series([])
+        if found := re.match(r"CREATE USER \"(.*)\" WITH PASSWORD '(.*)'", query):
+            self.users[found[1]] = found[2]
+            return series([])
+        if found := re.match(r'DROP USER "(.*)"', query):
+            self.users.pop(found[1])
+            return series([])
+        if first == "GRANT":
+            return series([])
+        if database not in self.data:
+            return error(f"database not found: {database}")
+        if query.startswith("SHOW RETENTION POLICIES"):
+            return series(
+                [said(["name", "duration", "default"], [["autogen", self.retention, True]])]
+            )
+        if not (within := RANGE.search(query)):
+            return series([])  # a question of Home Assistant's own integration
+        start, end = int(within[1]), int(within[2])
+        if self.longest is not None and end - start > self.longest:
+            return error("Query would scan 500 Parquet files, exceeding the file limit.")
+        named = set(re.findall(r"\"statistic_id\" = '([^']+)'", query))
+        out = []
+        for statistic_id, hours in sorted(self.data[database].items()):
+            rows = {at: row for at, row in sorted(hours.items()) if start <= at < end}
+            if not rows or (named and statistic_id not in named):
+                continue
+            if "count(" in query:
+                columns, row = ["time"], [start]
+                for value in VALUES:
+                    held = [r[value] for r in rows.values() if value in r]
+                    columns += [f"c_{value}", f"s_{value}"]
+                    row += [len(held), sum(held) if held else None]
+                values = [row]
+            else:
+                columns = ["time", *VALUES, *EXTRA, "unit"]
+                values = [[at, *(row.get(c) for c in columns[1:])] for at, row in rows.items()]
+            out.append(said(columns, values, tags={"statistic_id": statistic_id}))
+        return series(out)

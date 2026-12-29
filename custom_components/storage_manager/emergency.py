@@ -145,9 +145,14 @@ class Emergency:
         self,
         backup_list: dict[str, Any] | None = None,
         options: Mapping[str, Any] | None = None,
+        small: Mapping[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        """Rotation plan for local backup copies, with other ``options`` for a preview."""
+        """Rotation plan for local backup copies, with other ``options`` for a preview.
+
+        ``small``: other settings of the small backups; switched off, theirs are thinned out too.
+        """
         options = {**self._c.options, **(options or {})}
+        small = {**self._c.small_backups.settings, **(small or {})}
         backup_list = backup_list if backup_list is not None else self._c.cached_value("backups")
         if not backup_list:
             return []
@@ -159,8 +164,10 @@ class Emergency:
             require_offsite=bool(options[CONF_REQUIRE_OFFSITE]),
             hold="db_damaged" if self._database_damaged() else None,
             recent=self._backups_before_changes(),
-            small_on=self._c.small_backups.on,
+            small_on=bool(small["on"]),
             damaged=backup_list.get("damaged") or (),
+            kept=self._c.store.data.kept_backups,
+            small_keep=int(small["keep"]),
         )
 
     def _backups_before_changes(self) -> frozenset[str]:

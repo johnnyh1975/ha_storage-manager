@@ -174,6 +174,7 @@ async def async_thin(
     made: dict[str, Any],
     *,
     damaged: Callable[[], Awaitable[bool]],
+    is_kept: Callable[[str], bool],
     lost: Iterable[str] = (),
 ) -> tuple[list[str], int]:
     """Per location that got the new one: the copies beyond ``keep`` go.
@@ -186,7 +187,8 @@ async def async_thin(
     damaged database (asked only when one that holds it would go) those that
     hold it stay: an older one may be the last healthy one. ``lost`` are
     add-ons that no new backup holds any more (removed since): the newest
-    copy of each stays.
+    copy of each stays. Those a person keeps (``is_kept``, asked right before
+    each goes) stay at every location.
     """
     manager = backup_mod.backup_manager(hass)
     if manager is None:
@@ -227,6 +229,8 @@ async def async_thin(
             del gone[backup_id]
     deleted: list[str] = []
     for backup_id, agent_ids in gone.items():
+        if is_kept(backup_id):
+            continue
         sizes = {a: int(getattr(listed[backup_id].agents[a], "size", 0) or 0) for a in agent_ids}
         try:
             errors = await manager.async_delete_backup(backup_id, agent_ids=agent_ids)
@@ -251,6 +255,11 @@ def _holds_database(hass: HomeAssistant) -> Callable[[Any], bool]:
     if addon is None:
         return lambda b: bool(b.database_included)
     return lambda b: addon in _slugs(b)
+
+
+def _app_sees(agents: list[str]) -> bool:
+    """Whether a backup app sees them: this device or a network storage, no cloud."""
+    return any(a.startswith("hassio.") for a in agents)
 
 
 class SmallBackups:
@@ -302,12 +311,41 @@ class SmallBackups:
             },
         }
 
-    async def async_status(self) -> dict[str, Any]:
-        """The same, with the app that would count them among its own (``counted_by``)."""
+    async def async_status(self, *, fresh: bool = False) -> dict[str, Any]:
+        """The same, with the app that would count them among its own (``counted_by``).
+
+        ``fresh``: ask the app now. The person may just have changed its setting.
+        """
+        before = self._c.cached_value("counted_by")
+        if fresh:
+            self._c.invalidate("counted_by")
         counted_by = await self._c.cached(
             "counted_by", APP_MAX_AGE, lambda: external_backups.async_counts_ours(self._c.hass)
         )
+        if counted_by != before:
+            self._c.invalidate("health")  # its check says the same
         return {**self.status(), "counted_by": counted_by}
+
+    async def async_configure(
+        self, changes: dict[str, Any], *, accept_counted: bool = False
+    ) -> dict[str, Any]:
+        """Change the settings; with a yes first where another app counts the backups.
+
+        That app then deletes older full backups for the small ones, for good.
+        So switching them on where it sees them, or moving them there, needs
+        ``accept_counted``; what already runs there only warns.
+        """
+        if not accept_counted and await self.async_needs_yes(changes):
+            raise HomeAssistantError("small_counted")
+        return self.configure(changes)
+
+    async def async_needs_yes(self, changes: dict[str, Any]) -> bool:
+        """Whether these changes start small backups where another app counts them."""
+        manager = backup_mod.backup_manager(self._c.hass)
+        on = changes.get("on", self.on)
+        agents = changes.get("agents") or self._agents(manager)
+        starts = on and _app_sees(agents) and not (self.on and _app_sees(self._agents(manager)))
+        return bool(starts and (await self.async_status(fresh=True))["counted_by"])
 
     def _agents(self, manager: Any) -> list[str]:
         """Where they go: the chosen places that exist, else this device."""
@@ -429,6 +467,7 @@ class SmallBackups:
                     self.settings["keep"],
                     made,
                     damaged=lambda: async_damaged(self._c),
+                    is_kept=self._c.is_backup_kept,
                     lost=made["gone_addons"],
                 )
                 if deleted:
@@ -642,6 +681,7 @@ async def async_create_from_action(
             keep,
             made,
             damaged=lambda: async_damaged(coordinator),
+            is_kept=coordinator.is_backup_kept,
         )
         if deleted:
             coordinator.store.log_daily("backup_series", freed, len(deleted), series=series)

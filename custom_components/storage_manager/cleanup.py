@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 import logging
 import secrets
@@ -12,6 +14,7 @@ from homeassistant.core import CoreState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.hassio import is_hassio
 from homeassistant.helpers.recorder import get_instance
+from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
 from . import database, disk, files, repack, safety, unused_attributes
@@ -130,6 +133,7 @@ class CleanupService:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Initialize."""
         self._c = coordinator
+        self.running: dict[str, Any] | None = None
         self._plans: dict[str, tuple[float, frozenset[str], dict[str, Any]]] = {}
 
     async def async_select(
@@ -299,7 +303,14 @@ class CleanupService:
             preview["backups"] = {
                 "bytes": sum(p["local_size"] for p in plan),
                 "items": [
-                    {"name": p["name"], "date": p["date"], "bytes": p["local_size"]} for p in plan
+                    {
+                        "name": p["name"],
+                        "date": p["date"],
+                        "bytes": p["local_size"],
+                        # with "only if stored elsewhere" off it may be the last copy
+                        "only_here": not p.get("remote_agents"),
+                    }
+                    for p in plan
                 ],
             }
         if "files" in targets:
@@ -388,7 +399,7 @@ class CleanupService:
         plan = self._take_plan(plan_id, targets) if plan_id is not None else None
         # the entry unloads: stopped, not busy (the nightly run says interrupted)
         raise_if_busy(self._c.lock)
-        async with self._c.lock:
+        async with self._c.lock, self._shown(targets):
             await self._c.async_refresh()
             before = self._c.data["disk"]["free"] if self._c.data else 0
             if emergency and (not self._c.last_update_success or before >= safety.EMERGENCY_BELOW):
@@ -600,6 +611,16 @@ class CleanupService:
                 "undo": undo_info if blocked is None else None,
             }
 
+    @asynccontextmanager
+    async def _shown(self, targets: list[str]) -> AsyncIterator[None]:
+        """What runs since when: a panel opened or loaded again meanwhile shows its steps."""
+        self.running = {"targets": list(targets), "since": dt_util.utcnow().isoformat()}
+        try:
+            yield
+        finally:
+            self.running = None
+            self._c.notify()
+
     async def _free_now(self) -> int:
         """Free space on this disk right now (between the steps of the emergency path)."""
         usage = await self._c.hass.async_add_executor_job(
@@ -676,7 +697,9 @@ class CleanupService:
                     shown = set(plan.get("backups") or [])
                     rotation = [p for p in rotation if p["backup_id"] in shown]
                 gone: list[str] = []
-                freed, errs = await backup_mod.async_apply_rotation(self._c.hass, rotation, gone)
+                freed, errs = await backup_mod.async_apply_rotation(
+                    self._c.hass, rotation, gone, is_kept=self._c.is_backup_kept
+                )
                 if gone:
                     deleted["backups"] = gone[:LOG_IDS_MAX]
                     deleted["backups_count"] = len(gone)

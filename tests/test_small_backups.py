@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -872,6 +873,11 @@ async def test_encrypted_also_while_the_usual_place_is_away(
 
 async def test_the_hour_makes_one(hass: HomeAssistant, manager: _Manager) -> None:
     """The schedule itself: at minute 52, and at no other."""
+    # not while the real clock passes it: the run would then be due during the test
+    while (
+        abs((dt_util.utcnow() - dt_util.utcnow().replace(minute=52, second=0)).total_seconds()) < 5
+    ):
+        await asyncio.sleep(1)
     await _setup(hass, manager)
     due = dt_util.utcnow().replace(minute=52, second=0, microsecond=0)
     if due <= dt_util.utcnow():
@@ -1434,7 +1440,9 @@ async def test_an_app_that_counts_them_is_named(
         asked = await _ws(client, {"type": f"{DOMAIN}/small_backups"})
         assert asked["result"]["counted_by"] == counted
         assert "small_counted" not in await checks(), "they are off: nothing to push out"
-        done = await _ws(client, {"type": f"{DOMAIN}/small_backups_set", "on": True})
+        done = await _ws(
+            client, {"type": f"{DOMAIN}/small_backups_set", "on": True, "accept_counted": True}
+        )
         assert done["result"]["counted_by"] == counted
         check = (await checks())["small_counted"]
         assert (check["status"], check["values"]) == (health.WARNING, counted)
@@ -1452,5 +1460,105 @@ async def test_an_app_that_counts_them_is_named(
         c.configure_small_backups({"agents": ["cloud.x"]})
         assert "small_counted" not in await checks()
         c.configure_small_backups({"agents": [HERE]})
+        # no app list is no finding, and has no app to open
+        found.return_value = {"slug": None, "read": False}
+        c.invalidate("counted_by")
+        assert "small_counted" not in await checks()
         found.return_value = None  # its setting is on now
         assert "small_counted" not in await checks()
+
+
+async def test_small_backups_an_app_counts_need_a_yes(
+    hass: HomeAssistant, manager: _Manager, hass_ws_client: Any
+) -> None:
+    """The app deletes full backups for them: not switched on, and not moved to
+    where it sees them, without a yes of its own (#26)."""
+    c = (await setup_entry(hass)).runtime_data
+    client = await hass_ws_client(hass)
+    found = AsyncMock(return_value={"slug": "x_hassio_google_drive_backup", "read": True})
+    cloud = "cloud.x"
+    manager.backup_agents[cloud] = SimpleNamespace(name="x")
+
+    async def save(**changes: Any) -> dict[str, Any]:
+        return await _ws(client, {"type": f"{DOMAIN}/small_backups_set", **changes})
+
+    with patch.object(external_backups, "async_counts_ours", found):
+        refused = await save(on=True, agents=[NAS])
+        assert not refused["success"]
+        assert refused["error"]["message"] == "small_counted"
+        assert not c.small_backups.on
+        # settings alone delete nothing, and in a cloud the app does not see them
+        assert (await save(every=4))["success"]
+        assert (await save(on=True, agents=[cloud]))["success"]
+        assert not (await save(agents=[cloud, NAS]))["success"]
+        assert c.store.data.small_backups["agents"] == [cloud]
+        assert (await save(agents=[cloud, NAS], accept_counted=True))["success"]
+        assert "accept_counted" not in c.store.data.small_backups
+        # they run there already: a change does not ask again
+        assert (await save(keep=8))["success"]
+        assert (await save(on=False))["success"]
+        assert not (await save(on=True))["success"], "a new start asks again"
+        # its setting was changed a moment ago: asked now, not taken from before
+        found.return_value = None
+        assert (await save(on=True))["success"]
+
+
+async def test_the_dialog_reads_the_apps_setting_anew(
+    hass: HomeAssistant, manager: _Manager, hass_ws_client: Any
+) -> None:
+    """A setting changed in the app a moment ago shows, also in the checks (#26)."""
+    c = (await setup_entry(hass)).runtime_data
+    client = await hass_ws_client(hass)
+    counted = {"slug": "x_hassio_google_drive_backup", "read": True}
+    found = AsyncMock(return_value=None)
+
+    async def warned() -> bool:
+        checks = (await c.async_health())["backups"]["checks"]
+        return "small_counted" in [i["key"] for i in checks]
+
+    with patch.object(external_backups, "async_counts_ours", found):
+        c.configure_small_backups({"on": True, "agents": [NAS]})
+        assert not await warned()
+        found.return_value = counted
+        asked = await _ws(client, {"type": f"{DOMAIN}/small_backups"})
+        assert asked["result"]["counted_by"] is None, "a look at the page may be a minute old"
+        asked = await _ws(client, {"type": f"{DOMAIN}/small_backups", "fresh": True})
+        assert asked["result"]["counted_by"] == counted
+        assert await warned()
+
+
+async def test_a_kept_small_backup_stays_at_every_location(
+    hass: HomeAssistant, manager: _Manager
+) -> None:
+    """Beyond the number it stays, here and elsewhere, and takes no place of the newer ones."""
+    c = await _setup(hass, manager, keep=2, agents=[HERE, NAS])
+    for hours in (4, 8, 12):
+        manager.add(f"s{hours}", hours, agents=[HERE, NAS])
+    await c.async_keep_backup("s12", True)
+    await c.async_keep_backup("s4", True)
+    plan = {p["backup_id"]: p for p in c.backup_plan()}
+    assert (plan["s12"]["reason"], plan["s12"]["goes_unkept"]) == ("kept", True)
+    assert (plan["s4"]["reason"], plan["s4"]["goes_unkept"]) == ("kept", False)
+    assert plan["s8"]["reason"] == backups.SMALL
+    await c.small_backups.async_run()
+    assert [name for name, _ in manager.deleted] == ["s8"]
+    await c.async_keep_backup("s12", False)
+    await c.small_backups.async_run()
+    assert ("s12", [HERE, NAS]) in manager.deleted
+
+
+async def test_the_action_leaves_a_kept_backup(hass: HomeAssistant, manager: _Manager) -> None:
+    """A series with a number of its own deletes around it."""
+    c = await _setup(hass, manager, on=False)
+    meta = {DOMAIN: backups.CHOSEN, backups.META_SERIES: "weekly"}
+    for hours in (24, 48):
+        manager.add(f"w{hours}", hours, meta=meta)
+    await c.async_keep_backup("w48", True)
+    await hass.services.async_call(
+        DOMAIN,
+        "create_backup",
+        {"series": "weekly", "keep": 1, "locations": [HERE]},
+        blocking=True,
+        return_response=True,
+    )
+    assert [name for name, _ in manager.deleted] == ["w24"]

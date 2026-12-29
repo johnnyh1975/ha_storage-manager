@@ -194,6 +194,7 @@ async def test_preview_and_clean_all_targets(hass: HomeAssistant) -> None:
         preview = await coordinator.async_preview(targets)
         assert set(targets) <= set(preview)
         assert preview["backups"]["bytes"] == GB
+        assert [i["only_here"] for i in preview["backups"]["items"]] == [False]
         assert preview["statistics"]["items"] == ["sensor.gone"]
         result = await coordinator.async_clean(targets)
     rotate.assert_awaited_once()
@@ -1185,3 +1186,35 @@ async def test_the_undo_preview_names_event_types_a_rule_keeps_shorter(
         "noisy_event": [7, None]
     }
     assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == ["noisy_event"]
+
+
+async def test_a_running_cleanup_is_named_for_a_page_loaded_meanwhile(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """Loaded again, the panel shows the steps; the end clears it, also after an error."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    client = await hass_ws_client(hass)
+
+    async def cleaning() -> dict | None:
+        return (await _ws(client, {"type": f"{DOMAIN}/overview"}))["result"]["cleaning"]
+
+    assert await cleaning() is None
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def held(*_args, **_kwargs) -> None:  # noqa: ANN002, ANN003
+        entered.set()
+        await release.wait()
+        raise HomeAssistantError("no")
+
+    with patch.object(coordinator.cleanup, "async_select", held):
+        run = asyncio.ensure_future(coordinator.async_clean(["orphans"]))
+        await entered.wait()
+        now = await cleaning()
+        assert now is not None
+        assert now["targets"] == ["orphans"]
+        release.set()
+        with pytest.raises(HomeAssistantError):
+            await run
+    assert await cleaning() is None
+    # the entry of the activity is there by then, and not older than the start
+    assert coordinator.store.data.history[-1]["time"] >= now["since"]

@@ -16,6 +16,8 @@ There is nothing to set up again, and Home Assistant 2025.12 is enough (2.0 need
 
 Going back needs Home Assistant 2026.10 or newer. When you keep entities longer, first set the retention under **Rules > Recorder settings** to your longest time and restart. Otherwise Home Assistant deletes their older history. The details, also for small backups, are under [Keeping single entities longer](how-it-works.md#keeping-single-entities-longer).
 
+2.0, 2.1.0b1 and 2.1.0b2 do not know [backups you keep](panel.md#keep-a-single-backup) and can delete them. Before you go back, switch off **Thin out local copies** and the small backups, or store a copy of these backups elsewhere.
+
 ## From 1.x to 2.0
 
 2.0 orders the same functions by the question you have, in five pages instead of tabs by data type. Nothing is lost; your rules, dismissed recommendations, undo files and history stay.
@@ -26,9 +28,9 @@ Going back needs Home Assistant 2026.10 or newer. When you keep entities longer,
 | Database: recommendations | **Rules > Recommendations** |
 | Database: dead entities, switched off, statistics nobody needs, events | **Cleanup > Look at each part** |
 | Database: health, entity list, detail sheet, effect chart | **Database**, below the new map |
-| Files: caches, logs, repack | **Cleanup** (**From the disk**, **Make the database file smaller**) |
+| Files: caches, logs, repack | **Cleanup** (**Caches and old logs**, **Make the database file smaller**) |
 | Files: apps, folder explorer | **Overview** |
-| Settings: recorder settings, kinds of sensor, include assistant, statistics by age | **Rules**, folded below the exceptions |
+| Settings: recorder settings, kinds of sensor, include assistant, statistics by age | **Rules > All settings** |
 | Backups: checks and list | **Backups**, with a verdict, the thinning and a timeline |
 | Overview: history with Undo | **Activity**, from the last action in the status line on every page (and **All activity** in the overview) |
 

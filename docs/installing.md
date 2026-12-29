@@ -22,4 +22,4 @@ Copy `custom_components/storage_manager` from the [latest release](https://githu
 
 Go to **Settings > Devices & services > Add integration > Storage Manager**. There is nothing to fill in.
 
-Storage Manager 2.0 needs Home Assistant 2026.10; 2.1 needs 2025.12.
+Storage Manager needs Home Assistant 2025.12 or newer (2.0 needed 2026.10).

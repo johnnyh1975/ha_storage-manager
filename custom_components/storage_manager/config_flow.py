@@ -39,7 +39,12 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
     NAME,
+    PANEL_URL_PATH,
 )
+from .errors import human_size
+
+# what decides which local copies go
+THINNING_NUMBERS = (CONF_KEEP_DAILY, CONF_KEEP_WEEKLY, CONF_KEEP_MONTHLY, CONF_REQUIRE_OFFSITE)
 
 
 def _number(minimum: int, maximum: int, unit: str | None = None) -> selector.NumberSelector:
@@ -103,6 +108,20 @@ def _schema(options: dict[str, Any], services: list[str] | None = None) -> vol.S
     )
 
 
+def valid_option(key: str, value: Any, services: list[str]) -> bool:
+    """Whether the form would take this value (settings_copy.py loads options from a file)."""
+    if type(value) is not type(DEFAULT_OPTIONS.get(key, False)):
+        return False
+    field = next((s for k, s in _schema({}, services).schema.items() if str(k) == key), None)
+    if field is None:
+        return key == CONF_NIGHTLY_THINNING  # stored beside the form
+    try:
+        field(value)
+    except vol.Invalid:
+        return False
+    return True
+
+
 def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, value in user_input.items():
@@ -144,6 +163,13 @@ class StorageManagerConfigFlow(ConfigFlow, domain=DOMAIN):
 class StorageManagerOptionsFlow(OptionsFlow):
     """Thresholds, backup rotation and schedule."""
 
+    def __init__(self) -> None:
+        """Nothing chosen yet."""
+        self._chosen: dict[str, Any] = {}
+        # the options when the question about the thinning was asked
+        self._asked_with: dict[str, Any] = {}
+        self._thinning: dict[str, str] = {}
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Manage options."""
         errors: dict[str, str] = {}
@@ -165,28 +191,75 @@ class StorageManagerOptionsFlow(OptionsFlow):
                 resolved = [
                     await self.hass.async_add_executor_job(explorer.resolve, f) for f in folders
                 ]
-                return self.async_create_entry(
-                    data=_clean(
-                        {
-                            **user_input,
-                            CONF_EXTRA_FOLDERS: sorted(set(resolved)),
-                            # switching the rotation on here, where the options say it
-                            # thins out every night, is the yes; any other save keeps
-                            # what was (after an update from 1.x: waiting for the yes
-                            # in the repair issue)
-                            CONF_NIGHTLY_THINNING: _thinning_after_save(
-                                self.config_entry.options, user_input
-                            ),
-                        }
-                    )
+                self._chosen = _clean(
+                    {
+                        **user_input,
+                        CONF_EXTRA_FOLDERS: sorted(set(resolved)),
+                        # switching the rotation on here, with the question that
+                        # says what goes, is the yes; any other save keeps what was
+                        # (after an update from 1.x: waiting for the yes in the
+                        # repair issue)
+                        CONF_NIGHTLY_THINNING: _thinning_after_save(
+                            self.config_entry.options, user_input
+                        ),
+                    }
                 )
+                self._asked_with = dict(self.config_entry.options)
+                if self._deletes_more():
+                    return await self.async_step_thinning()
+                return self.async_create_entry(data=self._chosen)
+        return self._form(user_input or {}, errors)
+
+    def _form(self, chosen: dict[str, Any], errors: dict[str, str]) -> ConfigFlowResult:
+        """All options, with what was entered so far."""
         return self.async_show_form(
             step_id="init",
             data_schema=_schema(
-                {**self.config_entry.options, **(user_input or {})},
-                notifications.targets(self.hass),
+                {**self.config_entry.options, **chosen}, notifications.targets(self.hass)
             ),
             errors=errors,
+        )
+
+    def _deletes_more(self) -> bool:
+        """Whether the nightly thinning starts with these options, or takes more copies."""
+        before, chosen = self.config_entry.options, self._chosen
+        if not (chosen.get(CONF_BACKUP_ROTATION) and chosen[CONF_NIGHTLY_THINNING]):
+            return False
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        plan, now = None, set()
+        if coordinator is not None and coordinator.cached_value("backups"):
+            plan = coordinator.thinning_preview(
+                {k: chosen[k] for k in THINNING_NUMBERS if k in chosen}
+            )
+            now = {(b["name"], b["date"]) for b in coordinator.thinning_preview({})["backups"]}
+        self._thinning = {
+            "count": str(plan["count"]) if plan else "?",
+            "size": human_size(plan["bytes"], self.hass.config.language) if plan else "?",
+            "only_here": str(plan["only_here"]) if plan else "?",
+            "panel": f"/{PANEL_URL_PATH}",
+        }
+        if not (before.get(CONF_BACKUP_ROTATION) and before.get(CONF_NIGHTLY_THINNING)):
+            return True
+        if plan is not None:
+            return any((b["name"], b["date"]) not in now for b in plan["backups"])
+        # the backups are not read yet: ask whenever fewer copies may stay
+        old, new = ({**DEFAULT_OPTIONS, **o} for o in (before, chosen))
+        return any(new[k] < old[k] for k in THINNING_NUMBERS)
+
+    async def async_step_thinning(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Say what goes for good before the nightly thinning starts or takes more."""
+        if user_input is not None:
+            if dict(self.config_entry.options) != self._asked_with:
+                # saved elsewhere (the panel) while the question was open
+                return self._form({}, {"base": "options_changed"})
+            shown = self._thinning
+            if not self._deletes_more() or shown == self._thinning:
+                return self.async_create_entry(data=self._chosen)
+            # other backups by now: the question again, with the new numbers
+        return self.async_show_form(
+            step_id="thinning", data_schema=vol.Schema({}), description_placeholders=self._thinning
         )
 
     async def _test(self, services: list[str]) -> dict[str, str]:

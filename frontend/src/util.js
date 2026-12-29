@@ -2,6 +2,9 @@
 //
 import { number } from "./format.js";
 
+// how long an undo file is kept (undo.KEEP_DAYS)
+export const UNDO_DAYS = 14;
+
 export const TM_COLORS = ["#4f9bd9", "#f0a04b", "#5db36b", "#d9667a", "#9a7bd1", "#3fb7b0", "#c2b74a", "#8d99a6"];
 
 // WCAG contrast of two #rrggbb colours

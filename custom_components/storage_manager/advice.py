@@ -104,6 +104,9 @@ class Advice:
             est_bytes=int(info.get("est_bytes", 0)),
             stat_rows=int(info.get("stat_rows", 0)),
             est_attr_bytes=int(info.get("est_attr_bytes", 0)),
+            oldest=info.get("oldest"),
+            newest=info.get("newest"),
+            cut_from=info.get("cut_from"),
             attr_only=int(info.get("attr_only", 0)),
             platform=entry.platform if entry else None,
             unit=attrs.get("unit_of_measurement"),
@@ -170,6 +173,8 @@ class Advice:
                     "statistics_cards": len(entity_usage.statistics_cards),
                     "dynamic": len(entity_usage.dynamic),
                     "outside": len(entity_usage.outside),
+                    # a helper or a program outside Home Assistant reads the history itself
+                    "history": bool(entity_usage.history_readers) or entity_usage.outside_reads,
                 }
                 if entity_usage
                 else None
@@ -345,7 +350,7 @@ class Advice:
                     "count": len(debug),
                     "sources": debug,
                     "action": "navigate",
-                    "url": "/config/logs",
+                    "url": "/config/integrations",
                 }
             )
         recs.sort(key=lambda r: r["bytes"], reverse=True)

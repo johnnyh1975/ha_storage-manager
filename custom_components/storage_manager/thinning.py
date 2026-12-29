@@ -12,6 +12,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.exceptions import HomeAssistantError
+
+from . import backups as backup_mod
 from .const import CONF_BACKUP_ROTATION, CONF_NIGHTLY_THINNING
 
 if TYPE_CHECKING:
@@ -36,10 +39,6 @@ class BackupThinning:
         return bool(self._c.options[CONF_BACKUP_ROTATION]) and not self._c.options.get(
             CONF_NIGHTLY_THINNING, False
         )
-
-    def due_if_on(self) -> int:
-        """How many local copies the nightly thinning would delete once agreed."""
-        return sum(1 for p in self._c.backup_plan() if p["action"] == "delete_local")
 
     def due(self) -> int:
         """How many local copies the plan would delete now (0 with the rotation off)."""
@@ -74,6 +73,32 @@ class BackupThinning:
         self._c.options_in_place(entry.options)
         await self._c.async_refresh()
         return self.preview({})
+
+    def is_kept(self, backup_id: str) -> bool:
+        """A person keeps this backup: nothing here deletes it."""
+        return backup_id in self._c.store.data.kept_backups
+
+    async def async_keep(self, backup_id: str, keep: bool) -> None:
+        """Keep one backup for good, or let it follow the plan again.
+
+        That holds for the thinning, the small backups and the action
+        ``create_backup``. Home Assistant deletes its automatic ones by its own
+        number, and other tools by theirs. An id whose backup is not listed any
+        more is left alone: its location may only be away for now.
+        """
+        data = self._c.store.data
+        before = data.kept_backups
+        # noted first: a deletion that runs right now asks before each one
+        data.kept_backups = sorted({*before, backup_id} if keep else {*before} - {backup_id})
+        if keep and backup_id not in before:
+            listed = await backup_mod.async_list(self._c.hass)
+            if not any(b["backup_id"] == backup_id for b in (listed or {}).get("backups", [])):
+                data.kept_backups = sorted({*data.kept_backups} - {backup_id})
+                raise HomeAssistantError("backup_gone")
+        # at once: a power cut right after the click must not cost the backup
+        await self._c.store.async_save()
+        self._c.invalidate("backups")
+        await self._c.async_refresh()
 
     async def async_run(self, errors: list[str] | None = None) -> int:
         """Delete the local copies the plan no longer keeps; the bytes freed.

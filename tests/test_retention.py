@@ -270,6 +270,7 @@ async def test_apply_preview(hass: HomeAssistant, hass_ws_client) -> None:
         "entities": 0,
         "entity_ids": [],
         "bytes": 0,
+        "grows": 0,
         "safety": None,
     }
     with pytest.raises(HomeAssistantError):
@@ -346,7 +347,7 @@ async def test_the_action_says_when_a_safety_step_stopped_it(hass: HomeAssistant
         patch.object(
             safety_mod, "async_run", AsyncMock(side_effect=safety.SafetyError("no_space", "1"))
         ),
-        pytest.raises(HomeAssistantError, match="no_space"),
+        pytest.raises(HomeAssistantError, match="need about 1 B of free space"),
     ):
         await hass.services.async_call(
             DOMAIN, "set_retention", {"entity_id": ["sensor.a"], "tier": "1"}, blocking=True

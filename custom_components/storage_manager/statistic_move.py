@@ -45,6 +45,7 @@ from sqlalchemy.orm import Session
 
 from . import database, safety, undo
 from . import usage as usage_mod
+from .const import CARRY_TS
 from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
 
@@ -82,12 +83,13 @@ def _meta(session: Session, statistic_id: str) -> dict[str, Any] | None:
 
 
 def _span(session: Session, table: str, metadata_id: int) -> dict[str, Any]:
+    """Its rows; a total carried on (database.py) is none."""
     row = session.execute(
         text(
             f"SELECT COUNT(*), MIN(start_ts), MAX(start_ts) FROM {table} "  # noqa: S608 - fixed names
-            "WHERE metadata_id = :m"
+            "WHERE metadata_id = :m AND start_ts > :carry"
         ),
-        {"m": metadata_id},
+        {"m": metadata_id, "carry": CARRY_TS},
     ).first()
     count, first, last = row if row is not None else (0, None, None)
     return {"rows": int(count or 0), "first": first, "last": last}
@@ -165,6 +167,7 @@ def plan(
 ) -> dict[str, Any]:
     """What moving old_id to new_id would do, or why it cannot (blocked)."""
     result: dict[str, Any] = {"statistic_id": old_id, "target": new_id, "blocked": None}
+    result["carry"] = None
     if new_id == old_id:
         result["blocked"] = "same"
         return result
@@ -205,9 +208,11 @@ def plan(
         ):
             result["blocked"] = "overlap"
         new_short = new["short_rows"]
-        # successor rows of their own continue from 0: they rise by the old total
+        # successor rows of their own continue from 0 (or from the total carried on for
+        # deleted ones, which the old hours take the place of): they rise by the old total
+        result["carry"] = database.carried_total(session, int(new_meta["id"]))
         result["adjustment"] = (
-            _newest_sum(session, int(old_meta["id"]))
+            _newest_sum(session, int(old_meta["id"])) - (result["carry"] or (0.0,))[0]
             if old["has_sum"] and (new["rows"] or new_short)
             else 0.0
         )
@@ -284,6 +289,9 @@ def move(
         assert new_meta is not None  # noqa: S101 - plan() found it in the same session
         target_id = int(new_meta["id"])
         adjustment = float(done["adjustment"])
+        if done["old"]["rows"]:
+            # its hours take the place of the total carried on; without any it is raised too
+            database.drop_carried_total(session, target_id)
         for table in TABLES:
             if adjustment:
                 session.execute(
@@ -316,6 +324,7 @@ def _moved(result: dict[str, Any]) -> dict[str, Any]:
             "mode",
             "split",
             "adjustment",
+            "carry",
             "meta",
             "continuity",
             "target_metadata_id",
@@ -323,14 +332,35 @@ def _moved(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
-    """Put the old hours back under the old name; take the raise off the new sums."""
+def _aged(session: Session, metadata_id: int, split: float) -> bool:
+    """Whether no hour before ``split`` is left."""
+    return (
+        session.execute(
+            text(
+                "SELECT 1 FROM statistics WHERE metadata_id = :m "
+                "AND start_ts > :carry AND start_ts < :split LIMIT 1"
+            ),
+            {"m": metadata_id, "carry": CARRY_TS, "split": split},
+        ).first()
+        is None
+    )
+
+
+def not_revertible(session: Session, moved: dict[str, Any]) -> str | None:
+    """Why a move cannot be taken back; None when it can."""
     new_meta = _meta(session, moved["target"])
     if new_meta is None or int(new_meta["id"]) != int(moved["target_metadata_id"]):
         # deleted or created anew since: not the statistic the move wrote to
-        raise HomeAssistantError("move_undo_changed")
-    if _meta(session, moved["statistic_id"]) is not None:
-        raise HomeAssistantError("move_undo_taken")
+        return "move_undo_changed"
+    return "move_undo_taken" if _meta(session, moved["statistic_id"]) is not None else None
+
+
+def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
+    """Put the old hours back under the old name; take the raise off the new sums."""
+    if reason := not_revertible(session, moved):
+        raise HomeAssistantError(reason)
+    new_meta = _meta(session, moved["target"])
+    assert new_meta is not None  # noqa: S101 - checked just now
     target_id = int(new_meta["id"])
     if (row := moved.get("continuity")) is not None:
         session.execute(
@@ -357,12 +387,15 @@ def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
         adjustment = float(row.get("sum") or 0.0)
     for table in TABLES:
         split = moved["split"][table]
+        # all old hours deleted by age since: the total carried on is the successor's
+        aged = table == LONG and _aged(session, target_id, split)
+        after = CARRY_TS if aged else 0
         rows = session.execute(
             text(
                 f"UPDATE {table} SET metadata_id = :old "  # noqa: S608 - fixed names
-                "WHERE metadata_id = :new AND start_ts < :split"
+                "WHERE metadata_id = :new AND start_ts < :split AND start_ts > :after"
             ),
-            {"old": old_meta["id"], "new": target_id, "split": split},
+            {"old": old_meta["id"], "new": target_id, "split": split, "after": after},
         )
         back[table] = int(getattr(rows, "rowcount", 0) or 0)
         if adjustment:
@@ -373,6 +406,8 @@ def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
                 ),
                 {"adj": adjustment, "new": target_id},
             )
+        if table == LONG and not aged and moved.get("carry"):
+            database.carry_total(session, target_id, *moved["carry"])
     back["metadata_ids"] = [target_id, int(old_meta["id"])]
     return back
 

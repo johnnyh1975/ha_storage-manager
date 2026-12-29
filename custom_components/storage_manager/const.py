@@ -7,7 +7,7 @@ from typing import Any, Final
 
 DOMAIN: Final = "storage_manager"
 NAME: Final = "Storage Manager"
-VERSION: Final = "2.1.0b2"
+VERSION: Final = "2.2.0b1"
 
 STORAGE_KEY: Final = f"{DOMAIN}.data"
 STORAGE_VERSION: Final = 1
@@ -122,15 +122,21 @@ ISSUE_LOW_SPACE: Final = "low_space"
 ISSUE_FORECAST: Final = "disk_full_forecast"
 ISSUE_RESTART: Final = "restart_required"
 ISSUE_PACKAGES: Final = "packages_missing"
+PACKAGES_DOCS: Final = (
+    "https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/configuration.md"
+    "#set-up-packages"
+)
 ISSUE_HEAVY_WRITERS: Final = "heavy_writers"
 ISSUE_PURGE_STUCK: Final = "purge_stuck"
 ISSUE_DATABASE_DAMAGED: Final = "database_damaged"
 ISSUE_SCHEMA: Final = "schema_unknown"
+ISSUE_FILE_EDITED: Final = "package_file_edited"
 ISSUE_NOT_TAKEN_OVER: Final = "settings_not_taken_over"
 ISSUE_THINNING: Final = "nightly_thinning"
 ISSUE_USAGE_DROPPED: Final = "usage_dropped"
 ISSUE_RULE_NOTICE: Final = "rule_notice"
 ISSUE_STATISTICS_WAIT = "statistics_wait"
+ISSUE_INFLUX: Final = "influx_failing"
 # one issue per watch: f"{ISSUE_POST_DISABLE}_{watch id}"
 ISSUE_POST_DISABLE: Final = "post_disable"
 
@@ -139,6 +145,7 @@ PACKAGE_FILE: Final = "storage_manager.yaml"
 # hass.data: the package file as Home Assistant started with it (kept across reloads)
 PACKAGE_AT_START: Final = "storage_manager_package_at_start"
 # the same, or what was written last when the file is gone
+PACKAGE_DAYS_OURS: Final = "storage_manager_package_days_ours"
 PACKAGE_EXPECTED: Final = "storage_manager_package_expected"
 
 SIGNAL_UPDATED: Final = f"{DOMAIN}_updated"
@@ -183,3 +190,8 @@ ORPHAN_QUIET_HOURS: Final = 24
 # after Home Assistant has started, rules per device and integration wait
 # this long: YAML helpers that read history may still be setting up
 RULES_START_GRACE: Final = 600
+
+# start of the row that carries a meter's total on when its old hours go (1 Jan
+# 1971 UTC). Home Assistant counts the first hour it finds as use from 0; this
+# row takes that place, far from every period anyone looks at
+CARRY_TS = 365 * 86400.0

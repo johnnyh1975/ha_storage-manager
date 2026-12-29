@@ -39,6 +39,7 @@ async def test_a_number_the_recorder_ignores_is_said(hass: HomeAssistant) -> Non
     issue = _issue(hass)
     assert issue is not None
     assert issue.severity is ir.IssueSeverity.ERROR
+    assert issue.translation_placeholders == {"settings": "- *purge_keep_days*: 365 → 10"}
     entry = coordinator.config_entry
     assert entry is not None
     await hass.config_entries.async_unload(entry.entry_id)
