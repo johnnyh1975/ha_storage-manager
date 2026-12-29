@@ -978,7 +978,7 @@ for (const lang of ["en", "de"]) {
           await page.keyboard.press("Escape");
           await field.fill("365");
           await field.dispatchEvent("change");
-          const purge = panel.locator("label.field.toggle", { hasText: lang === "de" ? "Nächtliches Aufräumen" : "Nightly cleanup" }).first().locator("input");
+          const purge = panel.locator('input[name="auto_purge"]');
           await purge.check();
           await panel.locator("button.settings-save").click();
           await dialog.waitFor();
@@ -1873,8 +1873,8 @@ describe("statistics lead to actions (1.9)", () => {
     try {
       await tab(page, panel, "rules");
       await panel.locator("#sec-kinds .fold-toggle").click();
-      const link = panel.locator(".kind-row button.linklike", { hasText: "See recommendations" }).first();
-      const n = Number((await link.textContent()).match(/\((\d+)\)/)[1]);
+      const link = panel.locator('.kind-rule button.linklike[aria-label*="See recommendations"]').first();
+      const n = Number((await link.getAttribute("aria-label")).match(/\((\d+)\)/)[1]);
       await link.click();
       await page.waitForTimeout(300);
       assert.equal(await panel.locator('.chip[aria-pressed="true"]', { hasText: "With recommendation" }).count(), 1, "only recommendations");
@@ -1883,7 +1883,7 @@ describe("statistics lead to actions (1.9)", () => {
 
       await tab(page, panel, "rules");
       if (!(await panel.locator("#sec-settings-body").count())) await panel.locator("#sec-settings .fold-toggle").click();
-      const chip = panel.locator(".whatif button.tag").first();
+      const chip = panel.locator(".whatif button.wi-row").first();
       await chip.waitFor();
       const days = Number((await chip.textContent()).match(/(\d+)/)[1]);
       const before = (await sent(page, "storage_manager/settings")).length;
@@ -2044,9 +2044,9 @@ describe("the last gaps and the smaller points (1.10)", () => {
     try {
       await tab(page, panel, "rules");
       await panel.locator("#sec-kinds .fold-toggle").click();
-      const card = panel.locator(".card", { has: page.locator("h2", { hasText: "Regeln nach Sensorart" }) }).first();
+      const card = panel.locator("#sec-kinds");
       await card.locator("details.more-hint").first().waitFor();
-      assert.equal(await card.locator("p.muted.small", { hasText: "Die Regeln ändern nur die Empfehlungen." }).count(), 1);
+      assert.equal(await card.locator("p.muted.small", { hasText: "Bestimmt, was dir je Sensorart empfohlen wird." }).count(), 1);
       assert.equal(await card.getByText("Automatisch gilt nur").isVisible(), false);
       await card.locator("details.more-hint summary", { hasText: "Mehr dazu" }).click();
       assert.equal(await card.getByText("Automatisch gilt nur", { exact: false }).isVisible(), true);
@@ -2487,14 +2487,16 @@ describe("2.0: Rules", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "rules");
-      const list = panel.locator("#sec-exceptions ul.exc-list");
+      await panel.locator("#sec-exceptions .fold-toggle").click();
+      const list = panel.locator("#sec-exceptions-body");
       await list.waitFor();
       const txt = await list.textContent();
+      assert.match(txt, /Set here: 2.*From the recorder settings: 4/s);
       assert.match(txt, /Noisy Power/);
       assert.match(txt, /Wifi RSSI Kitchen/);
-      assert.match(txt, /media_player\s*Domain · from the recorder configuration\s*matches nothing any more/);
+      assert.match(txt, /media_player\s*Domain\s*matches nothing any more/);
       assert.match(txt, /sensor\.\*_rssi\*/);
-      assert.match(txt, /call_service\s*Event type/);
+      assert.match(txt, /call_service\s*Event/);
       // an entity's own exception is changed right there, into the draft
       const row = list.locator("li", { hasText: "Noisy Power" });
       await row.locator("select").selectOption("default");
@@ -2502,6 +2504,45 @@ describe("2.0: Rules", () => {
       assert.deepEqual(errors, []);
     } finally {
       await close();
+    }
+  });
+
+  test("recorder settings: save only shows with a change, a list opens to add; every setting passes axe", async () => {
+    for (const query of ["&unlocked=1", "&unlocked=1&theme=dark", "&theme=dark"]) {
+      const { page, panel, errors, close } = await open("en", "phone", query);
+      try {
+        await tab(page, panel, "rules");
+        const toggles = panel.locator(".all-settings > section.setting .fold-toggle");
+        for (let i = 0; i < (await toggles.count()); i++) await toggles.nth(i).click();
+        await noOverflow(page, "every setting open");
+        assert.deepEqual(await axe(page, ".all-settings"), [], `axe on the settings ${query}`);
+        assert.deepEqual(await axe(page, "#sec-inbox"), [], `axe on the recommendations ${query}`);
+        assert.deepEqual(await axe(page, ".card.ladder"), [], `axe on the ladder ${query}`);
+        const body = panel.locator("#sec-settings-body");
+        const save = body.locator("button.settings-save");
+        assert.equal(await save.count(), 0, "nothing changed, nothing to save");
+        const list = body.locator('.set-list[data-list="domains"]');
+        await list.locator("button", { hasText: "New" }).click();
+        const input = list.locator("input");
+        await until(() => input.evaluate((e) => e.getRootNode().activeElement === e), true, "the field is ready to type");
+        await input.fill("sun");
+        await input.press("Enter");
+        assert.match(await list.locator(".chips").textContent(), /media_player.*sun/s);
+        await save.waitFor();
+        await list.locator(".tagx").last().click();
+        await until(() => save.count(), 0, "back as it was");
+        if (query.includes("unlocked")) {
+          // typed and not left yet: the button is there already
+          await body.locator('input[name="purge_keep_days"]').pressSequentially("12");
+          await save.waitFor();
+        } else {
+          assert.match(await body.textContent(), /Retention\s*set in your configuration\.yaml\s*10 days/);
+          assert.equal(await body.locator('input[name="purge_keep_days"]').count(), 0);
+        }
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
     }
   });
 
@@ -2555,14 +2596,33 @@ describe("2.0: Rules", () => {
     }
   });
 
-  test("kinds of sensor and the include list are folded below; the inbox link opens the kinds", async () => {
+  test("the settings are one folded list that says how each is set", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "rules");
       assert.equal(await panel.locator("#sec-kinds-body").count(), 0, "kinds folded");
       assert.equal(await panel.locator("#sec-include-body").count(), 0, "include folded");
-      await panel.locator("#sec-inbox button.linklike", { hasText: /kind/i }).first().click();
-      await panel.locator("#sec-kinds-body").waitFor();
+      const list = panel.locator(".all-settings");
+      assert.equal(await list.locator("section.setting > div").count(), 0, "nothing open at first");
+      const lines = (await list.locator(".fold-toggle .txt").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
+      assert.equal(lines.length, 7);
+      assert.equal(lines[0], "Exceptions: 6 What stays differently from the standard");
+      assert.equal(lines[1], "Recorder settings 2 exclusions match nothing any more");
+      assert.match(lines[2], /Types: 15, all by the standard/);
+      await list.locator(".fold-toggle", { hasText: "Rules by kind" }).click();
+      const kinds = panel.locator("#sec-kinds-body");
+      await kinds.waitFor();
+      // a kind nobody has waits folded; those with something to save come first
+      assert.equal(await kinds.locator(".kind-rule:visible").count(), 5);
+      assert.match(await kinds.locator(".kind-rule").first().textContent(), /saves/);
+      await kinds.locator("summary", { hasText: "4 kinds you do not have" }).click();
+      assert.equal(await kinds.locator(".kind-rule:visible").count(), 9);
+      // the recommendations: three, then all; what each keeps now stands before what it would keep
+      const tips = panel.locator("#sec-inbox .rec.tip");
+      assert.equal(await tips.count(), 3);
+      assert.match((await tips.nth(1).locator(".tip-change").textContent()).trim(), /^10 days → 1 day$/);
+      await panel.locator("#sec-inbox .inbox-more").click();
+      assert.equal(await tips.count(), 6);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -3429,6 +3489,7 @@ describe("2.0: rules per device and integration", () => {
       assert.match(option, /As the integration: 3 days/);
       // the rules page lists it, and removing it asks too
       await tab(page, panel, "rules");
+      await panel.locator("#sec-exceptions .fold-toggle").click();
       const row = panel.locator("#sec-exceptions li", { hasText: "Integration · entities:" });
       await row.waitFor();
       await row.locator("select").selectOption("");
@@ -3483,6 +3544,8 @@ describe("2.0: rules per device and integration", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "rules");
+      await panel.locator("#sec-exceptions .fold-toggle").click();
+      await panel.locator("#sec-exceptions .exc-add button", { hasText: "Rule for a device" }).click();
       const form = panel.locator("#sec-exceptions .new-rule");
       const go = form.locator("button");
       assert.equal(await go.isDisabled(), true, "nothing chosen yet");
@@ -3588,7 +3651,7 @@ describe("2.0: retention per event type", () => {
     try {
       await tab(page, panel, "rules");
       const card = panel.locator("#sec-evret");
-      await card.waitFor();
+      await card.locator(".fold-toggle").click();
       const row = card.locator("li").first();
       const type = (await row.locator("code").textContent()).trim();
       await row.locator("select").selectOption("3");
@@ -3602,7 +3665,7 @@ describe("2.0: retention per event type", () => {
       await page.waitForTimeout(300);
       let call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/event_retention")).pop());
       assert.deepEqual([call.event_type, call.days], [type, 3]);
-      assert.match(await card.locator(".tag").textContent(), /Rules: 1/);
+      assert.match(await card.locator(".fold-toggle").textContent(), /with a rule of their own: 1/);
       // removing needs no confirmation
       await card.locator("li", { hasText: type }).locator("select").selectOption("");
       await page.waitForTimeout(300);
@@ -3704,9 +3767,8 @@ describe("2.0: how long what stays", () => {
       const names = await ladder.locator(".ladder-row .name").allTextContents();
       assert.equal(names[0], "History (standard)");
       assert.ok(names.some((n) => /^Entities: \d+$/.test(n)), names.join(" | "));
-      // the recorder settings open by themselves only while something needs a look (here: exclusions that match nothing)
-      assert.equal(await panel.locator("#sec-settings-body").count(), 1);
-      await panel.locator("#sec-settings .fold-toggle").click();
+      // folded, also while something needs a look: its line says so
+      assert.match(await panel.locator("#sec-settings .fold-toggle .warn-text").textContent(), /2 exclusions match nothing any more/);
       assert.equal(await panel.locator("#sec-settings-body").count(), 0);
       await ladder.locator(".ladder-row .name").first().click();
       await panel.locator("#sec-settings-body").waitFor();
@@ -3780,6 +3842,8 @@ describe("2.0: rules only where Home Assistant knows the integration", () => {
       await fill.locator("g.tm[aria-label^='Sensor']").click();
       assert.equal(await fill.locator(".crumbs + label.group-rule, .crumbs ~ label.group-rule").count(), 0);
       await tab(page, panel, "rules");
+      await panel.locator("#sec-exceptions .fold-toggle").click();
+      await panel.locator("#sec-exceptions .exc-add button", { hasText: "Rule for a device" }).click();
       const options = await panel.locator("#sec-exceptions .new-rule select").nth(1).locator("option").allTextContents();
       assert.ok(!options.includes("Sensor"), options.join(", "));
       assert.deepEqual(errors, []);
@@ -4431,7 +4495,7 @@ describe("2.1: keep what matters longer", () => {
       const { page, panel, errors, close } = await open(lang, viewport);
       try {
         await tab(page, panel, "rules");
-        await panel.locator("#sec-exceptions .exc-list").waitFor();
+        await panel.locator("#sec-exceptions .fold-toggle").waitFor();
         await page.evaluate((id) => {
           window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, safety: null, overrides: [] };
           return document.querySelector("storage-manager-panel")._openDetail(id);
@@ -4633,7 +4697,8 @@ describe("2.1: keep what matters longer", () => {
       const text = (await ladder.textContent()).replace(/\s+/g, " ");
       assert.match(text, /Entitäten: 1 1 Jahr/);
       assert.match(text, /Statistiken ohne Grenze: 2 Für immer/);
-      assert.match(text, /in einem Jahr etwa 1,2 GB groß \(heute 700 MB\)\. Mit den Empfehlungen wären es etwa 590 MB\./);
+      assert.match(text, /Heute ?700 MB ?In einem Jahr ?1,2 GB ?Mit Empfehlungen ?590 MB/);
+      assert.equal(await ladder.locator(".outlook-bars").getAttribute("aria-label"), "Heute 700 MB, in einem Jahr etwa 1,2 GB, mit den Empfehlungen etwa 590 MB");
       await noOverflow(page, "rules with a longer entity");
       // no real difference: no second sentence; no estimate: none at all
       await page.evaluate(async () => {
@@ -4642,7 +4707,7 @@ describe("2.1: keep what matters longer", () => {
         await p._loadOutlook();
         await p.updateComplete;
       });
-      assert.doesNotMatch(await ladder.textContent(), /Mit den Empfehlungen/);
+      assert.doesNotMatch(await ladder.textContent(), /Mit Empfehlungen/);
       await page.evaluate(async () => {
         const p = document.querySelector("storage-manager-panel");
         window.__fixtures.outlook = { outlook: null };
@@ -4689,6 +4754,7 @@ describe("2.0: the detail sheet on every page", () => {
     try {
       const sheet = panel.locator("sm-detail-sheet select").first();
       await tab(page, panel, "rules");
+      await panel.locator("#sec-exceptions .fold-toggle").click();
       await panel.locator("#sec-exceptions .exc-list button.linklike").first().click();
       await sheet.waitFor();
       await page.keyboard.press("Escape");
@@ -4815,6 +4881,8 @@ describe("2.1: longer retention, found and brought back", () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
       await tab(page, panel, "rules");
+      await panel.locator("#sec-exceptions .fold-toggle").click();
+      await panel.locator("#sec-exceptions .exc-add button", { hasText: "Exception for an entity" }).click();
       const box = panel.locator("#sec-exceptions input[type=search]");
       const note = panel.locator("#sec-exceptions .pick-note");
       const sheet = panel.locator("sm-detail-sheet");
@@ -4850,6 +4918,8 @@ describe("2.1: longer retention, found and brought back", () => {
     const { page, panel, errors, close } = await open("de", "phone");
     try {
       await tab(page, panel, "rules");
+      await panel.locator("#sec-exceptions .fold-toggle").click();
+      await panel.locator("#sec-exceptions .exc-add button", { hasText: "Ausnahme für Entität" }).click();
       const box = panel.locator("#sec-exceptions input[type=search]");
       await panel.locator("#sec-exceptions label", { hasText: "Eine einzelne Entität länger oder kürzer behalten" }).waitFor();
       await box.fill("sensor.weather_forecast_blob");

@@ -26,7 +26,7 @@ Usage protection is not the same on every level:
 - An entity's own retention: in the panel a tier is offered locked when it is shorter than what a dashboard shows, or shorter than the standard while a history helper or a program outside Home Assistant reads the history; one set before is flagged. An automation locks nothing, because it usually reads only the current value. The action `storage_manager.set_retention` does what you tell it.
 - A device or integration rule leaves an entity that something reads for longer at the standard, and also every entity whose use cannot be read. The panel names them.
 - Longer than the standard is possible for single entities (30 or 90 days, 1 or 2 years), in the same list; it counts as the entity's own retention.
-- The global standard is Home Assistant's own setting and applies to everything. **Rules > How long things stay** shows the standard and every exception on one ladder, and *Why does this retention apply?* explains one entity.
+- The global standard is Home Assistant's own setting and applies to everything. **Rules > How long things stay** shows the standard and every exception on one ladder, and *Set one entity* explains one entity.
 
 ## Rules
 

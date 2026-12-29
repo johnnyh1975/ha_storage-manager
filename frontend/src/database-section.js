@@ -20,6 +20,7 @@ export const FIRST = 15;
 export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx"];
 // sections and the area they live in since 2.0 (the rest is in Database)
 export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", inbox: "rules", settings: "rules" };
+const INBOX_SHOWN = 3;
 const FOLD_KEY = "storage_manager.folds";
 
 /** Whether a row of the entity list has a status of the status filter. */
@@ -167,10 +168,20 @@ export const DatabaseSection = (Base) =>
      * ``fold`` is set. ``state`` names what the fold state belongs to: when
      * it changes (a new problem), the default applies again.
      */
-    _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "" }, body) {
+    _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "", icon = "", sub = "", warn = false }, body) {
       const foldKey = state ? `${key}:${state}` : key;
       const isOpen = !fold || this._foldOpen(foldKey, open);
       const titleId = `sec-${key}-title`;
+      // with an icon it is a line in a list of settings: the name, how it is set, and the body below it
+      if (icon)
+        return html`<section class="setting" id=${`sec-${key}`} tabindex="-1" aria-labelledby=${titleId}>
+          <h3 class="fold-title"><button class="fold-toggle" aria-expanded=${isOpen ? "true" : "false"}
+            aria-controls=${isOpen ? `sec-${key}-body` : nothing} @click=${() => this._setFold(foldKey, !isOpen)}>
+            <ha-icon icon=${icon}></ha-icon><span class="txt"><span class="name" id=${titleId}>${title}</span>
+              <span class="small ${warn ? "warn-text" : "muted"}">${warn ? html`<ha-icon icon="mdi:alert"></ha-icon>` : nothing}${sub}</span></span>
+            <span class="chev" aria-hidden="true">${isOpen ? "▾" : "›"}</span></button></h3>
+          ${isOpen ? html`<div id=${`sec-${key}-body`}>${body()}</div>` : nothing}
+        </section>`;
       const head = fold
         ? html`<h2 class="fold-title" id=${titleId}><button class="fold-toggle" aria-expanded=${isOpen ? "true" : "false"}
             aria-controls=${isOpen ? `sec-${key}-body` : nothing} @click=${() => this._setFold(foldKey, !isOpen)}>
@@ -707,34 +718,29 @@ export const DatabaseSection = (Base) =>
       const items = ent.inbox || [];
       const ids = (a) => a.entity_ids || [a.entity_id];
       const pending = items.flatMap(ids).filter((id) => !this._draft.has(id));
-      return this._section(
-        "inbox",
-        {
-          title: t("inbox_title"),
-          meta: items.length
-            ? html`<span class="muted small">${t("inbox_summary", { n: items.length, bytes: bytes(ent.inbox_saving, this.lang) })}</span>`
-            : nothing,
-        },
-        () => html`
-        ${items.length === 0
-          ? html`<p class="muted">${t("inbox_empty")}</p>`
+      const all = this._foldOpen("inbox:all", false);
+      const shown = all ? items : items.slice(0, INBOX_SHOWN);
+      const dismissed = ent.dismissed_count
+        ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
+        : nothing;
+      return this._section("inbox", { title: items.length ? t("inbox_count", { n: number(items.length, this.lang) }) : t("inbox_title") }, () =>
+        items.length === 0
+          ? html`<p class="muted">${t("inbox_empty")}</p>${dismissed}`
           : html`
               ${this._renderUnseen("margin-bottom: 16px")}
-              <p class="muted small" style="margin-top:-4px">${t("inbox_hint")}
-                <button class="linklike" @click=${() => this._openKinds()}>${t("kinds_link")}</button></p>
-              ${pending.length
-                ? html`<div class="row" style="margin-bottom:12px"><span class="spacer"></span>
-                    <button class="btn primary" @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button></div>`
+              <p class="muted small" style="margin-top:0">${t("inbox_hint")}</p>
+              ${pending.length || ent.inbox_saving
+                ? html`<div class="row inbox-all">
+                    ${pending.length
+                      ? html`<button class="btn primary" @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>`
+                      : nothing}
+                    ${ent.inbox_saving ? html`<span class="small muted">${t("inbox_saves", { bytes: bytes(ent.inbox_saving, this.lang) })}</span>` : nothing}</div>`
                 : nothing}
-              ${items.map((a) => this._renderInboxItem(a))}
-              <div class="row" style="margin-top:12px">
-                ${ent.dismissed_count
-                  ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
-                  : nothing}
-              </div>`}
-        ${!items.length && ent.dismissed_count
-          ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
-          : nothing}`
+              ${shown.map((a) => this._renderInboxItem(a))}
+              ${items.length > INBOX_SHOWN
+                ? html`<button class="linklike inbox-more" @click=${() => this._setFold("inbox:all", !all)}>${all ? t("exc_fewer") : t("exc_all", { n: items.length })}</button>`
+                : nothing}
+              ${ent.dismissed_count ? html`<div class="row" style="margin-top:12px">${dismissed}</div>` : nothing}`
       );
     }
 
@@ -744,8 +750,16 @@ export const DatabaseSection = (Base) =>
       const t = this.t;
       if (!ent) return html`<div class="center"><span class="spinner"></span></div>`;
       const kinds = ent.kinds || [];
-      return html`${this._shortHint(t("kinds_hint"), t("kinds_auto_hint"))}
-        ${kinds.length ? kinds.map((k) => this._renderKind(k)) : html`<p class="muted">${t("analysis_needed")}</p>`}`;
+      // those with something to save first; a kind you do not have waits folded, unless it was set
+      const here = kinds.filter((k) => k.entities || k.value || k.auto).sort((a, b) => (b.saving ? 1 : 0) - (a.saving ? 1 : 0));
+      const absent = kinds.filter((k) => !here.includes(k));
+      return html`<p class="muted small" style="margin-top:0">${t("kinds_hint")}</p>
+        <details class="more-hint"><summary class="small">${t("more_about")}</summary>
+          <p class="muted small">${t("kinds_more", { tier: t("tier_excluded") })}</p><p class="muted small">${t("kinds_auto_hint")}</p></details>
+        ${kinds.length ? here.map((k) => this._renderKind(k)) : html`<p class="muted">${t("analysis_needed")}</p>`}
+        ${absent.length
+          ? html`<details class="copy-more kinds-absent"><summary class="linklike">${t("kinds_absent", { n: absent.length })}</summary>${absent.map((k) => this._renderKind(k))}</details>`
+          : nothing}`;
     }
 
     async _openKinds() {
@@ -840,7 +854,11 @@ export const DatabaseSection = (Base) =>
           ? t("stats_ret_frees", { n: number(g.statistics, this.lang), rows: number(g.rows, this.lang), bytes: bytes(g.bytes, this.lang), date: g.oldest ? dateTime(g.oldest, this.lang) : "" })
           : t("stats_ret_nothing_older");
       };
-      return this._section("stats", { title: t("stats_ret_title"), fold: true }, () => html`
+      const waits = (r.waiting || []).length > 0;
+      return this._section("stats", {
+        title: t("stats_ret_title"), fold: true, icon: "mdi:chart-line", warn: waits,
+        sub: waits ? t("set_stats_wait") : t("set_stats", { other: label(r.stats_months), energy: label(r.energy_months) }),
+      }, () => html`
         ${this._shortHint(t("stats_ret_hint"))}
         <div class="list-row kind-row">
           <div><div>${t("stats_ret_other")}</div><div class="muted small">${line("other")}</div></div>
@@ -873,33 +891,29 @@ export const DatabaseSection = (Base) =>
       const t = this.t;
       const values = ["7", "3", "1", "drop", ...(k.statistics_only ? [] : ["excluded"]), "off"];
       const label = (v) => (v === "off" ? t("kind_off") : this._tierLabel(v));
-      return html`<div class="list-row kind-row">
-        <div>
-          <div>${t(`kind_${k.kind}`)}</div>
-          <div class="muted small">${t(`kind_${k.kind}_desc`)}</div>
-          <div class="muted small">${k.entities
-            ? t(k.saving ? "kind_stats" : "kind_stats_nosave", { n: number(k.entities, this.lang), bytes: bytes(k.bytes, this.lang), saving: bytes(k.saving, this.lang) })
-            : t("kind_none")}${this._kindRecs(k.kind)
-            ? html` <button class="linklike small" aria-label=${t("action_for", { action: t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) }), what: t(`kind_${k.kind}`) })} @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${t("kind_recs", { n: number(this._kindRecs(k.kind), this.lang) })} <span aria-hidden="true">›</span></button>`
-            : nothing}</div>
-          <label class="small kind-auto">
-            <input type="checkbox" .checked=${!!k.auto && k.value !== "off"}
-              aria-label=${t("action_for", { action: k.auto && k.value !== "off" ? t("kind_auto_since", { date: dateTime(k.auto, this.lang) }) : t("kind_auto"), what: t(`kind_${k.kind}`) })}
-              ?disabled=${!!this._working || k.value === "off"}
-              @change=${(e) => this._setKindAuto(k.kind, e.target.checked)} />
-            ${k.auto && k.value !== "off"
-              ? t("kind_auto_since", { date: dateTime(k.auto, this.lang) })
-              : t("kind_auto")}
-          </label>
-        </div>
-        <div></div>
-        <div>
-          <select aria-label=${t(`kind_${k.kind}`)} ?disabled=${!!this._working}
+      const name = t(`kind_${k.kind}`);
+      const recs = this._kindRecs(k.kind);
+      const facts = !k.entities ? "" : t(k.saving ? "kind_saves" : "kind_saves_not", { n: number(k.entities, this.lang), saving: bytes(k.saving, this.lang) });
+      const auto = !!k.auto && k.value !== "off";
+      const autoLabel = auto ? t("kind_auto_since", { date: dateTime(k.auto, this.lang) }) : t("kind_auto");
+      return html`<div class="kind-rule">
+        <div class="kind-head">
+          <div class="txt"><div class="name">${name}</div>
+            <div class="muted small">${t(`kind_${k.kind}_desc`)}</div>
+            ${recs
+              ? html`<button class="linklike small" aria-label=${`${facts ? `${facts}. ` : ""}${t("action_for", { action: t("kind_recs", { n: number(recs, this.lang) }), what: name })}`}
+                  @click=${() => this._goTo("entities", { view: "all", facets: { kind: k.kind }, advice: true })}>${facts || t("kind_recs", { n: number(recs, this.lang) })}&nbsp;<span aria-hidden="true">›</span></button>`
+              : facts ? html`<div class="muted small">${facts}</div>` : nothing}</div>
+          <select aria-label=${name} ?disabled=${!!this._working}
             @change=${(e) => this._setKind(k.kind, e.target.value || null)}>
             <option value="" ?selected=${!k.value}>${t("kind_default", { tier: label(k.default) })}</option>
             ${values.map((v) => html`<option value=${v} ?selected=${k.value === v}>${label(v)}</option>`)}
           </select>
         </div>
+        <label class="switch-line small kind-auto"><span>${autoLabel}</span>
+          <input type="checkbox" role="switch" .checked=${auto} aria-label=${t("action_for", { action: autoLabel, what: name })}
+            ?disabled=${!!this._working || k.value === "off"}
+            @change=${(e) => this._setKindAuto(k.kind, e.target.checked)} /></label>
       </div>`;
     }
 
@@ -947,28 +961,35 @@ export const DatabaseSection = (Base) =>
         ? html`<button class="linklike t" @click=${() => this._toggleGroup(`inbox:${a.group}`)}>
             ${t("inbox_group_title", { integration: this._integrationName(a.integration), n: a.count })}</button>`
         : html`<button class="linklike t" @click=${() => this._openDetail(a.entity_id)}>${a.name}</button>`;
-      return html`<div class="rec ${a.conflict ? "conflict" : ""}">
-        <div class="ico"><ha-icon icon=${a.conflict ? "mdi:alert-outline" : a.entity_ids ? "mdi:format-list-group" : "mdi:lightbulb-on-outline"}></ha-icon></div>
-        <div>
-          ${title}
+      // what it keeps now, when all of a group keep the same
+      const now = [...new Set(ids.map((id) => this._tierShort(this._rowById(id))))];
+      return html`<div class="rec tip ${a.conflict ? "conflict" : ""}">
+        <ha-icon icon=${a.conflict ? "mdi:alert-outline" : a.entity_ids ? "mdi:format-list-group" : "mdi:lightbulb-on-outline"}></ha-icon>
+        <div class="txt">
+          <div class="tip-head">${title}${a.saving ? html`<span class="amount">${bytes(a.saving, this.lang)}</span>` : nothing}</div>
+          <div class="small tip-change">${now.length === 1 && now[0] ? html`${now[0]} ` : nothing}→ <b>${this._tierLabel(a.action)}</b></div>
           <div class="muted small">${a.entity_ids ? t(`group_reason_${a.reason}`, { n: a.count }) : this._reasonText(a, row)}</div>
           ${a.hint ? html`<div class="small hint">${t(`hint_${a.hint}`)}</div>` : nothing}
-          <div class="chips">
-            <span class="tag ${a.conflict ? "warn" : "ok"}">→ ${this._tierLabel(a.action)}</span>
-            ${this._noteChips({ ...a, protected: null })}
-          </div>
           ${a.entity_ids && open
             ? html`<ul class="group-members">${a.entity_ids.map((id) => html`<li><button class="linklike" @click=${() => this._openDetail(id)}>${this._rowById(id)?.name || id}</button></li>`)}</ul>`
             : nothing}
-        </div>
-        <div class="act row">
-          ${a.saving ? html`<span class="amount">${bytes(a.saving, this.lang)}</span>` : nothing}
-          ${inDraft
-            ? html`<span class="tag ok">${t("inbox_in_draft")}</span>`
-            : html`<button class="btn" aria-label=${t("action_for", { action: t("inbox_dismiss"), what })} @click=${() => this._dismiss(ids)}>${t("inbox_dismiss")}</button>
-                <button class="btn" aria-label=${t("action_for", { action: t("inbox_accept"), what })} @click=${() => this._accept(ids)}>${t("inbox_accept")}</button>`}
+          <div class="tip-act">
+            ${inDraft
+              ? html`<span class="tag ok">${t("inbox_in_draft")}</span>`
+              : html`<button class="btn" aria-label=${t("action_for", { action: t("inbox_accept"), what })} @click=${() => this._accept(ids)}>${t("inbox_accept")}</button>
+                  <button class="btn" aria-label=${t("action_for", { action: t("inbox_dismiss"), what })} @click=${() => this._dismiss(ids)}>${t("inbox_dismiss")}</button>`}
+          </div>
         </div>
       </div>`;
+    }
+
+    /** What an entity keeps now, as short as it goes: the standard by its days. */
+    _tierShort(row) {
+      if (!row) return "";
+      const tier = this._original(row);
+      if (tier === "default" && row.group && !row.group.protected) return this._tierLabel(row.group.tier);
+      const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days;
+      return (tier === "default" || tier === "standard") && keep ? this.t("days", { n: keep }) : this._tierLabel(tier);
     }
 
     // ------------------------------------------------------------- effect
@@ -1738,6 +1759,17 @@ export const DatabaseSection = (Base) =>
       return this._settingsDraft;
     }
 
+    /** Something in the recorder settings is changed and not saved yet. */
+    _settingsChanged(rec) {
+      const d = this._settingsDraft;
+      if (!d) return false;
+      // an emptied field (null) is a change where nothing was set
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const was = { settings: rec.settings || {}, filters: rec.filters || {} };
+      return ["settings", "filters"].some((part) =>
+        [...new Set([...Object.keys(d[part]), ...Object.keys(was[part])])].some((k) => !same(d[part][k], was[part][k])));
+    }
+
     _renderSettings(ent) {
       const t = this.t;
       const rec = this._overview.data.recorder;
@@ -1747,12 +1779,13 @@ export const DatabaseSection = (Base) =>
         "settings",
         {
           title: t("settings_title"),
-          badge: orphanCount ? html`<span class="tag warn">${t("orphans_badge", { n: orphanCount })}</span>` : nothing,
+          icon: "mdi:database-cog-outline",
+          warn: !!orphanCount,
+          sub: orphanCount ? t("orphans_text", { n: orphanCount }) : t("set_rec"),
           fold: true,
-          open: !!orphanCount || !!this._settingsDraft,
+          open: this._settingsChanged(rec),
         },
-        () => html`<p class="muted small" style="margin-top:0">${t("settings_hint")}</p>
-          ${this._settingsBody(rec, ent, orphans, orphanCount)}`
+        () => this._settingsBody(rec, ent, orphans, orphanCount)
       );
     }
 
@@ -1762,33 +1795,32 @@ export const DatabaseSection = (Base) =>
       const locked = rec.locked_settings || {};
       const eff = rec.effective_settings || {};
       const update = () => (this._settingsDraft = { ...st });
-      const numberField = (key, min, max, unit) => {
+      const lockNote = html`<ha-icon class="lock" icon="mdi:lock-outline"></ha-icon>${t("setting_locked")}`;
+      const numberField = (key, icon, min, max, unit) => {
         const isLocked = key in locked;
-        const value = isLocked ? locked[key] : st.settings[key] ?? "";
-        return html`<label class="field">
-          <span>${t(`setting_${key}`)}</span>
-          <span class="row">
-            <input type="number" name=${key} min=${min} max=${max} .value=${String(value)} placeholder=${String(eff[key] ?? "")}
-              ?disabled=${isLocked}
-              @change=${(e) => {
-                const v = e.target.value === "" ? null : Number(e.target.value);
-                st.settings = { ...st.settings, [key]: v };
-                update();
-                if (key === "purge_keep_days" && v) this._loadWhatif([v]);
-              }} />
-            <span class="muted small">${unit}</span>
-          </span>
-          <span class="muted small">${isLocked ? t("setting_locked") : t(`setting_${key}_hint`)}</span>
-        </label>`;
+        const text = (note) => html`<ha-icon icon=${icon}></ha-icon>
+          <span class="txt"><span class="name">${t(`setting_${key}`)}</span><span class="muted small">${note}</span></span>`;
+        if (isLocked) return html`<div class="set-row">${text(lockNote)}<b class="set-value">${number(locked[key], this.lang)} ${unit}</b></div>`;
+        const read = (e) => {
+          const v = e.target.value === "" ? null : Number(e.target.value);
+          st.settings = { ...st.settings, [key]: v };
+          update();
+          return v;
+        };
+        return html`<label class="set-row field">${text(t(`setting_${key}_hint`))}
+          <span class="set-input"><input type="number" name=${key} min=${min} max=${max} .value=${String(st.settings[key] ?? "")} placeholder=${String(eff[key] ?? "")}
+            @input=${read}
+            @change=${(e) => { const v = read(e); if (key === "purge_keep_days" && v) this._loadWhatif([v]); }} />
+            <span class="muted small">${unit}</span></span></label>`;
       };
-      const toggleField = (key) => {
+      const toggleField = (key, icon) => {
         const isLocked = key in locked;
         const value = isLocked ? locked[key] : st.settings[key] ?? eff[key];
-        return html`<label class="field toggle">
-          <input type="checkbox" .checked=${!!value} ?disabled=${isLocked}
+        return html`<label class="set-row switch-line"><ha-icon icon=${icon}></ha-icon>
+          <span class="txt"><span class="name">${t(`setting_${key}`)}</span>
+            <span class="muted small">${isLocked ? lockNote : t(`setting_${key}_hint`, { time: hourClock(4, this.lang, 12) })}</span></span>
+          <input type="checkbox" role="switch" name=${key} .checked=${!!value} ?disabled=${isLocked}
             @change=${(e) => { st.settings = { ...st.settings, [key]: e.target.checked }; update(); }} />
-          <span><span>${t(`setting_${key}`)}</span><br />
-            <span class="muted small">${isLocked ? t("setting_locked") : t(`setting_${key}_hint`, { time: hourClock(4, this.lang, 12) })}</span></span>
         </label>`;
       };
       const domains = [...new Set((ent?.rows || []).map((r) => r.domain))].sort();
@@ -1796,6 +1828,7 @@ export const DatabaseSection = (Base) =>
       const listField = (key, suggestions) => {
         const values = st.filters[key] || [];
         const listId = `sm-${key}`;
+        const open = this._filterNew === key;
         // Enter or the button: the typed value joins the list
         const add = (input) => {
           const value = input.value.trim();
@@ -1804,52 +1837,55 @@ export const DatabaseSection = (Base) =>
           input.value = "";
           update();
         };
-        return html`<div class="field">
-          <span>${t(`filter_${key}`)}</span>
-          <div class="chips">
-            ${values.map((v) => html`<span class="tag">${v}
-              <button class="tagx" aria-label=${t("remove_value", { value: v })} @click=${() => { st.filters = { ...st.filters, [key]: values.filter((x) => x !== v) }; update(); }}><span aria-hidden="true">✕</span></button></span>`)}
-          </div>
-          <span class="row">
-            <input type="text" list=${listId} placeholder=${t(`filter_${key}_placeholder`)} aria-label=${t(`filter_${key}`)}
-              @keydown=${(e) => {
-                if (e.key !== "Enter") return;
-                add(e.target);
-              }} />
-            <button class="btn" aria-label=${t("action_for", { action: t("add"), what: t(`filter_${key}`) })} @click=${(e) => add(e.target.closest(".row").querySelector("input"))}>${t("add")}</button>
-            <datalist id=${listId}>${suggestions.map((sug) => html`<option value=${sug}></option>`)}</datalist>
-          </span>
-          <span class="muted small">${t(`filter_${key}_hint`)}</span>
+        const show = async () => {
+          this._filterNew = open ? null : key;
+          await this.updateComplete;
+          this.renderRoot.querySelector(`input[list="${listId}"]`)?.focus();
+        };
+        return html`<div class="set-row set-list" data-list=${key}>
+          <div class="txt"><div class="name">${t(`filter_${key}`)}</div>
+            <div class="chips">
+              ${values.map((v) => html`<span class="tag">${v}
+                <button class="tagx" aria-label=${t("remove_value", { value: v })} @click=${() => { st.filters = { ...st.filters, [key]: values.filter((x) => x !== v) }; update(); }}><span aria-hidden="true">✕</span></button></span>`)}
+            </div></div>
+          <button class="btn" aria-expanded=${open ? "true" : "false"} aria-label=${t("action_for", { action: t("filter_new"), what: t(`filter_${key}`) })} @click=${show}>+ ${t("filter_new")}</button>
+          ${open
+            ? html`<div class="field set-new"><span class="row">
+                <input type="text" list=${listId} placeholder=${t(`filter_${key}_placeholder`)} aria-label=${t(`filter_${key}`)}
+                  @keydown=${(e) => {
+                    if (e.key !== "Enter") return;
+                    add(e.target);
+                  }} />
+                <button class="btn" aria-label=${t("action_for", { action: t("add"), what: t(`filter_${key}`) })} @click=${(e) => add(e.target.closest(".row").querySelector("input"))}>${t("add")}</button>
+                <datalist id=${listId}>${suggestions.map((sug) => html`<option value=${sug}></option>`)}</datalist>
+              </span>
+              <span class="muted small">${t(`filter_${key}_hint`)}</span></div>`
+            : nothing}
         </div>`;
       };
       return html`
-        <p class="muted small" style="margin-top:0">${t("settings_restart_hint")}</p>
-        <h3 class="sub">${t("settings_global")}</h3>
-        <div class="fields">
-          ${numberField("purge_keep_days", 1, 3650, t("unit_days"))}
-          ${this._renderWhatif(st, locked, eff)}
-          ${numberField("commit_interval", 0, 30, t("unit_seconds"))}
-          ${toggleField("auto_purge")}
-          ${toggleField("auto_repack")}
-        </div>
-        <h3 class="sub">${t("settings_filters")}</h3>
-        <div class="fields">
-          ${listField("domains", domains)}
-          ${listField("entity_globs", [])}
-          ${listField("event_types", eventTypes)}
-        </div>
+        <p class="muted small" style="margin-top:0">${t("settings_hint")}</p>
         ${orphanCount
-          ? html`<div class="banner" style="margin-top:12px">
-              <div class="txt">${t("orphans_text", { n: orphanCount })}
-                <div class="muted small">${[...orphans.entities, ...orphans.domains, ...orphans.entity_globs].slice(0, 8).join(", ")}</div></div>
-              <button class="btn" @click=${() => this._askExclusionOrphans(orphans)}>${t("orphans_remove")}</button>
-            </div>`
+          ? this._hsPart("warning orphans", "mdi:alert", t("orphans_text", { n: orphanCount }), html`
+              <p class="muted small">${[...orphans.entities, ...orphans.domains, ...orphans.entity_globs].slice(0, 8).join(", ")}</p>
+              <button class="btn" @click=${() => this._askExclusionOrphans(orphans)}>${t("orphans_remove")}</button>`)
           : nothing}
-        <div class="row" style="margin-top:16px">
-          <span class="spacer"></span>
-          <button class="btn" @click=${() => (this._settingsDraft = undefined)}>${t("discard")}</button>
-          <button class="btn settings-save" ?disabled=${!!this._working} @click=${() => this._saveSettings()}>${t("settings_save")}</button>
-        </div>`;
+        ${numberField("purge_keep_days", "mdi:calendar-range", 1, 3650, t("unit_days"))}
+        ${this._renderWhatif(st, locked, eff)}
+        ${numberField("commit_interval", "mdi:timer-outline", 0, 30, t("unit_seconds"))}
+        ${toggleField("auto_purge", "mdi:weather-night")}
+        ${toggleField("auto_repack", "mdi:arrow-collapse-vertical")}
+        <h4 class="set-group"><ha-icon icon="mdi:eye-off-outline"></ha-icon>${t("settings_filters")}</h4>
+        ${listField("domains", domains)}
+        ${listField("entity_globs", [])}
+        ${listField("event_types", eventTypes)}
+        ${this._settingsChanged(rec)
+          ? html`<div class="row set-save">
+              <span class="spacer"></span>
+              <button class="btn" @click=${() => (this._settingsDraft = undefined)}>${t("discard")}</button>
+              <button class="btn primary settings-save" ?disabled=${!!this._working} @click=${() => this._saveSettings()}>${t("settings_save")}</button>
+            </div>`
+          : nothing}`;
     }
 
     async _loadWhatif(extra = []) {
@@ -1872,18 +1908,29 @@ export const DatabaseSection = (Base) =>
       const current = Number(eff.purge_keep_days);
       const chosen = "purge_keep_days" in locked ? current : Number(st.settings.purge_keep_days ?? current);
       const fmt = (r) => (r.bytes <= 0 ? `−${bytes(-r.bytes, this.lang)}` : `+${bytes(r.bytes, this.lang)}`);
-      const chips = Object.values(this._whatif)
+      const rows = Object.values(this._whatif)
         .filter((r) => r.days !== current && r.days !== chosen)
         .sort((a, b) => a.days - b.days);
+      if (!rows.length && chosen === current) return nothing;
       const mine = chosen !== current ? this._whatif[chosen] : null;
-      return html`<div class="field whatif">
-        <span>${t("whatif_title")}</span>
+      const most = Math.max(...rows.map((r) => Math.abs(r.bytes)), 1);
+      const isLocked = "purge_keep_days" in locked;
+      const row = (r) => {
+        const share = (Math.abs(r.bytes) / most) * 100;
+        const bars = html`<span class="days">${t("days", { n: r.days })}</span>
+          <span class="less" aria-hidden="true"><i style="width:${r.bytes < 0 ? share : 0}%"></i></span>
+          <span class="more" aria-hidden="true"><i style="width:${r.bytes > 0 ? share : 0}%"></i></span><span class="num">${fmt(r)}</span>`;
+        return isLocked
+          ? html`<div class="wi-row">${bars}</div>`
+          : html`<button class="wi-row" title=${t("whatif_pick")} @click=${() => this._pickKeepDays(st, r.days)}>${bars}</button>`;
+      };
+      return html`<div class="whatif">
         ${mine
-          ? html`<b>${t(mine.bytes <= 0 ? "whatif_less" : "whatif_more", { days: chosen, bytes: bytes(Math.abs(mine.bytes), this.lang) })}</b>`
+          ? html`<b class="small">${t(mine.bytes <= 0 ? "whatif_less" : "whatif_more", { days: chosen, bytes: bytes(Math.abs(mine.bytes), this.lang) })}</b>`
           : nothing}
-        <span class="chips">${chips.map((r) => html`<button class="tag tagbtn" ?disabled=${"purge_keep_days" in locked}
-          title=${t("whatif_pick")} @click=${() => this._pickKeepDays(st, r.days)}>${t("days", { n: r.days })}: ${fmt(r)}</button>`)}</span>
-        <span class="muted small">${t("whatif_hint", { days: current })}</span>
+        <div class="muted small">${t("whatif_title")}</div>
+        ${rows.map(row)}
+        <details class="more-hint"><summary class="small">${t("more_about")}</summary><p class="muted small">${t("whatif_hint", { days: current })}</p></details>
       </div>`;
     }
 

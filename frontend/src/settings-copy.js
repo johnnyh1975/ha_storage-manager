@@ -45,7 +45,7 @@ export const SettingsCopy = (Base) =>
       // also when the load was started before this page was opened
       const running = this._working === "settings_load" || !!this._copyLoading;
       const busy = running || !!this._working;
-      return this._section("copy", { title: t("copy_title"), fold: true, open: running, state: running ? "running" : "" }, () => html`
+      return this._section("copy", { title: t("copy_title"), fold: true, icon: "mdi:content-save-outline", sub: t("set_copy"), open: running, state: running ? "running" : "" }, () => html`
         ${running
           ? html`<p class="copy-running" role="status"><span class="spinner"></span> ${t("copy_running")}</p>` : nothing}
         <p class="muted copy-intro">${t("copy_intro")}</p>

@@ -55,14 +55,14 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 ![Rules: how long things stay, as a ladder with one entity kept for a year, and the recommendations with their reason and saving (example data)](images/rules.png)
 
-- **How long things stay**: the standard and everything that differs from it, as a ladder from _last hour only_ to **forever**; each row leads to where it is changed. One sentence below says how large the database will be in a year, and with the recommendations.
-- **Keep longer**: 30 days, 90 days, 1 or 2 years for single entities; pick one by name under **Exceptions**, or change it in its detail sheet. Everything else keeps the standard.
+- **How long things stay**: the standard and everything that differs from it, as a ladder from _last hour only_ to **forever**; each row leads to where it is changed. Three bars below say how large the database will be in a year, and with the recommendations.
+- **Keep longer**: 30 days, 90 days, 1 or 2 years for single entities; pick one by name under **Set one entity** or **Exceptions**, or change it in its detail sheet. Everything else keeps the standard.
 - **Recommendations** with the reason ("91 % of the space is attributes", "technical diagnostic value") and the saving. Accept, dismiss, or accept all into a draft that you apply.
-- **Exceptions** in one list: per entity, **per device and per integration** (also for entities added later), and what your recorder configuration excludes.
-  - A rule for a device or an integration can also **stop recording** it altogether; the device's sheet says when it is recorded only partly.
-  - **Why does this retention apply?** explains one entity line by line, with the rules its setting overrides.
-- **Events**: an event type can be kept 7, 3 or 1 day instead of the standard. Setting it deletes the older events right away, after a preview and the safety steps, with Undo.
-- **Folded below**:
+- **Set one entity** explains line by line why an entity stays as long as it does, with the rules its setting overrides, and changes it.
+- **All settings**, one line each that says how it is set, and opens with a click:
+  - **Exceptions** in one list: per entity, **per device and per integration** (also for entities added later), and what your recorder configuration excludes.
+    - A rule for a device or an integration can also **stop recording** it altogether; the device's sheet says when it is recorded only partly.
+  - **Events**: an event type can be kept 7, 3 or 1 day instead of the standard. Setting it deletes the older events right away, after a preview and the safety steps, with Undo.
   - the **recorder settings** without YAML: retention, commit interval, nightly cleanup, exclusions, with a _what if_ for other values,
   - **long-term statistics by age**: Home Assistant keeps them forever; the Energy dashboard gets its own limit,
   - **rules by kind of sensor** ([the rules and their sources](sensor-rules.md)),
