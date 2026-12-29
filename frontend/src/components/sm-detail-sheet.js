@@ -147,7 +147,7 @@ export class SmDetailSheet extends LightElement {
     // the box above says what is recommended or planned; without either it names the lower limit
     const why = !row ? [] : planned ? host._whyLines(row).filter((l) => l.kind === "draft") : host._whyLines(row).filter((l) => !l.strong && l.kind !== "suggestion" && (l.kind !== "floor" || recommends || !d.analysis_at));
     return html`<section class="ds-box">
-      <h3 id="detail-retention">${t("ds_keep")}</h3>
+      <h3 id="detail-retention" tabindex="-1">${t("ds_keep")}</h3>
       ${row ? host._tierSelect(row, (v) => host._setValue([row], v)) : nothing}
       <p class="small">${host._isLonger(value)
         ? `${t("impact_longer", { tier: host._tierLabel(value), days: d.keep_days })}${(row?.stat_rows || 0) > 0 && this.limits && !this.limits.active ? ` ${t("impact_longer_stats")}` : ""}`

@@ -95,7 +95,7 @@ In beta (2.2).
 
 - **Left out and named:** entities, devices, integrations, folders, backup locations, apps and notification targets that do not exist there, and what `configuration.yaml` sets. A device is recognized by its id, otherwise by its name, manufacturer and model, if only one matches.
 - **Limits for long-term statistics** delete nothing until you apply them under *Keep long-term statistics*.
-- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and the InfluxDB connection with its choice of entities. The file holds names of entities, devices and folders, but no passwords or access tokens.
+- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and everything about InfluxDB: the connection, the choice of entities, *Send less*, what is left out, and how long it keeps values. The file holds names of entities, devices and folders, but no passwords or access tokens.
 
 ## Backups: do they protect?
 

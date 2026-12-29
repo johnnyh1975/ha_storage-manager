@@ -118,7 +118,7 @@ export const ActivitySection = (Base) =>
       if (h.action === "rename_leftover") {
         const vars = { new: h.details?.to ?? "" };
         const said = (h.details?.still || []).map((key) => t(`action_rename_still_${key}`, vars));
-        return [...(h.details?.dropped ? [t("action_rename_dropped", vars)] : []), ...said].join(" · ")
+        return [...(h.details?.dropped ? [t("action_rename_dropped", vars)] : []), ...(h.details?.influx ? [t("action_rename_influx", vars)] : []), ...said].join(" · ")
           || t("action_rename_leftover", vars);
       }
       // what was deleted, not just "Cleanup"; a run that stopped says so instead
@@ -129,7 +129,9 @@ export const ActivitySection = (Base) =>
         if (gone.length) return t("done_several", { what: list(gone.map((x) => t(`target_${x}`)), this.lang) });
         if ((h.details?.targets || []).length) return t("act_nothing");
       }
-      if (h.action === "influx_keep_run") return t("action_influx_keep_run", { n: number(h.details?.count || 0, this.lang) });
+      if (h.action === "influx_keep") return this._influxKeepSaid(h.details || {});
+      if (["influx_keep_run", "influx_filled", "influx_left_out", "influx_sent_again"].includes(h.action))
+        return t(`action_${h.action}`, { n: number(h.details?.count || 0, this.lang) });
       return t(`action_${h.action}`);
     }
 
@@ -172,6 +174,7 @@ export const ActivitySection = (Base) =>
     /** Whether what a cleanup deleted can come back, when there is no Undo. */
     _goneNote(h, done) {
       const d = h.details || {};
+      if (["influx_keep", "influx_keep_run"].includes(h.action)) return (d.points || d.count) && !d.undo ? this.t("act_for_good") : "";
       // one that failed says so; without results it is not known how far it came
       if (h.action !== "cleanup" || d.undo || !done.length || (d.failed && !d.results)) return "";
       // a full backup made before holds the rows

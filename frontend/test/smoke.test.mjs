@@ -5714,7 +5714,7 @@ describe("2.1: full review", () => {
           include: { domains: ["sensor", "climate"], entity_globs: [], entities: ["sensor.sold_last_year"] },
           exclude: { domains: [], entity_globs: ["sensor.*_max"], entities: ["sensor.a", "sensor.b"] },
         },
-        table: "one", table_name: "ha", exceptions: 1, tags: 2, ignored_attributes: 0, retries: 3,
+        table: "one", table_name: "ha", table_else: null, precision: "ms", exceptions: 1, tags: 2, ignored_attributes: 0, retries: 3,
       };
       await show(yaml);
       await section.getByText("412 of 812 entities").waitFor();
@@ -5722,7 +5722,7 @@ describe("2.1: full review", () => {
       assert.match(text, /Connected ?InfluxDB 1\.13\.2/);
       assert.match(text, /Included ?sensor, climate, 1 single one.*Left out ?sensor\.\*_max, 2 single ones.*homeassistant, kept for good/);
       assert.match(text, /1 entity named there no longer exists: sensor\.sold_last_year.*already taken over the address/);
-      assert.match(text, /in one table: ha\..*Exceptions.*: 1.*Extra tags.*: 2.*tries again 3 times/);
+      assert.match(text, /in one table: ha\..*Precision of the time: ms.*Exceptions.*: 1.*Extra tags.*: 2.*tries again 3 times/);
       assert.doesNotMatch(text, /not sent along/);
       await section.locator(".influx-setup-facts > summary").scrollIntoViewIfNeeded();
       await section.locator(".influx-names summary").click();
@@ -5741,9 +5741,9 @@ describe("2.1: full review", () => {
       if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/yaml.png` });
 
       // only left out; another address in the file; no filter Home Assistant takes; a file nobody can read
-      await show({ ...yaml, connection: "other", gone: [], filter: { ...yaml.filter, include: { domains: [], entity_globs: [], entities: [] } }, table: "unit", retries: 0 }, { sending: false });
+      await show({ ...yaml, connection: "other", gone: [], filter: { ...yaml.filter, include: { domains: [], entity_globs: [], entities: [] } }, table: "unit", table_else: "rest", retries: 0 }, { sending: false });
       await section.getByText("names another address or database").waitFor();
-      assert.match(await section.textContent(), /sends nothing to InfluxDB at the moment.*everything else.*adds the values of that time afterwards/s);
+      assert.match(await section.textContent(), /sends nothing to InfluxDB at the moment.*everything else.*no unit is under rest.*adds the values of that time afterwards/s);
       await show({ ...yaml, connection: null, gone: [], filter: null, sent: null, entities: null });
       await section.getByText("The filter in the YAML has a mistake").waitFor();
       assert.equal(await section.locator(".influx-sent").count(), 0);
@@ -5796,7 +5796,7 @@ describe("2.1: full review", () => {
       await section.getByRole("button", { name: "Preview" }).click();
       const dialog = panel.locator(".dialog");
       await dialog.getByText("Keep only 1 year in InfluxDB?").waitFor();
-      assert.match((await dialog.textContent()).replace(/\s+/g, " "), /3\.5 GB ?Undo for 14 days.*408 ?entities affected.*Today ?5\.4 GB ?After ?about 1\.9 GB.*Long-term statistics cover this time/);
+      assert.match((await dialog.textContent()).replace(/\s+/g, " "), /3\.5 GB ?Undo for 14 days.*408 ?entities affected.*Today ?5\.4 GB ?After ?about 1\.9 GB.*Home Assistant keeps the hourly values.*Nothing of it stays in InfluxDB.*every night what gets older, without Undo/);
       await look(".dialog", "the question");
       assert.deepEqual(await calls(), [{ default: 365, dry_run: true }]);
       await dialog.getByRole("button", { name: "Shorten now" }).click();
@@ -5819,7 +5819,7 @@ describe("2.1: full review", () => {
       assert.deepEqual((await calls()).at(-1), { default: 30, final: true });
 
       // one entity: folded, a time of its own opens it; a longer one asks nothing
-      await page.evaluate(() => (window.__influxGoes = { points: 0 }));
+      await page.evaluate(() => (window.__influxGoes = { points: 0, shorter: false }));
       const id = await host("(h) => h._entities.rows[0].entity_id");
       await host("(h, id) => h._openDetail(id)", id);
       const own = panel.locator("#detail-influx");
@@ -5828,7 +5828,36 @@ describe("2.1: full review", () => {
       await own.getByText("In InfluxDB: Forever, its own time").waitFor();
       assert.deepEqual((await calls()).at(-1), { own: { [id]: 0 }, final: false });
       assert.equal(await dialog.count(), 0);
+      assert.equal(await own.locator("select").inputValue(), "0");
+
+      // nothing that old yet: the nights delete from now on, so it asks; cancelled, the old time shows
+      await page.evaluate(() => (window.__influxGoes = { points: 0, shorter: true, names: [], entities: 0 }));
+      await own.locator("select").selectOption("90");
+      await dialog.getByText("Nothing is deleted today: there are no values that old yet.").waitFor();
+      assert.equal(await dialog.locator(".copy-tile").count(), 0);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      assert.equal(await own.locator("select").inputValue(), "0");
+      // a run cut short goes along: it says that it is about more than this entity
+      await page.evaluate(() => (window.__influxGoes = { all: true, foreign: ["W_1h"] }));
+      await own.locator("select").selectOption("90");
+      await dialog.getByText("Delete in InfluxDB by these times?").waitFor();
+      assert.match((await dialog.textContent()).replace(/\s+/g, " "), /Default for all entities ?30 days.*Exceptions: 1.*: 90 days.*408 ?entities affected.*tables Home Assistant did not make itself ?1 ?W_1h/);
+      await look(".dialog", "the question about all");
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+
+      // paused: a single time would confirm all of them, so the way leads to the rules
+      await show({ paused: true });
+      assert.ok(await own.locator("select").isDisabled());
+      await look("#detail-influx", "the sheet while paused");
+      await own.getByRole("button", { name: "To the rules" }).click();
+      await own.waitFor({ state: "detached" });
+      await show({ paused: false });
+      // from the list the sheet opens at this place
+      await section.getByText("Exceptions: 1", { exact: true }).click();
+      await section.locator(".list-row button").click();
+      await until(() => host(`(h) => h.renderRoot.querySelector("sm-detail-sheet")?.renderRoot.activeElement?.id || document.querySelector("storage-manager-panel").renderRoot.activeElement?.id`), "detail-influx", "the keyboard goes along");
       await host("(h) => { h._detail = undefined; }");
+      await section.getByText("Exceptions: 1", { exact: true }).click();
       await section.getByText("Exceptions: 1", { exact: true }).click();
 
       // at work, cut short, another database, and a server that cannot delete
@@ -5838,11 +5867,31 @@ describe("2.1: full review", () => {
       await show({ running: null, open: true, last: { error: "unreachable" } });
       await section.getByText(/does not answer.*It goes on at night/).waitFor();
       await show({ open: false, last: null, paused: true });
-      await section.getByText(/set for another database/).waitFor();
+      await section.getByText(/Nothing is deleted here until you confirm the times/).waitFor();
       await page.evaluate(() => (window.__influxGoes = {}));
       await section.getByRole("button", { name: "Preview" }).click();
       await dialog.getByText("Delete in InfluxDB by these times?").waitFor();
       await dialog.getByRole("button", { name: "Cancel" }).click();
+      assert.match(await panel.locator(".ladder").textContent(), /In InfluxDB\s*30 days, paused/);
+
+      // InfluxDB itself deletes earlier: that is what applies
+      await host("async (h) => { window.__influx.server.keeps = 7 * 86400; window.__influx.keep.paused = false; await h._loadInflux(); }");
+      await until(async () => /In InfluxDB\s*7 days/.test(await panel.locator(".ladder").textContent()), true, "the shorter of the two");
+      await host("async (h) => { window.__influx.server.keeps = null; await h._loadInflux(); }");
+
+      // the activity says which time, how much went, and that it is gone
+      const said = (action, details) => host(`(h, x) => { const p = h._historyParts(x); return [p.title, p.what, h._goneNote(x, [])]; }`, { action, details, time: new Date().toISOString() });
+      assert.deepEqual(await said("influx_keep", { days: 365, points: 5120000 }), ["Retention in InfluxDB changed", "1 year · 5,120,000 values deleted", "for good"]);
+      assert.deepEqual(await said("influx_keep", { own: { "sensor.gone_long_ago": null }, points: 1, undo: { id: "x" } }), ["Retention in InfluxDB changed", "sensor.gone_long_ago: like the default · 1 value deleted", ""]);
+      assert.equal((await said("influx_keep_run", { count: 1234 }))[2], "for good");
+      assert.deepEqual((await said("influx_filled", { count: 1234 })).slice(0, 2), ["Missing values added to InfluxDB", "1,234"]);
+      assert.equal((await said("rename_leftover", { to: "sensor.b", influx: 7 }))[1], "sensor.b keeps its values there");
+
+      // the InfluxDB section leads here, or says that single values stay
+      await tab(page, panel, "database");
+      await host("(h) => h._setFold('influx', true)");
+      await panel.locator(".influx-kept", { hasText: "Kept: 30 days" }).click();
+      await section.waitFor();
       await show({ possible: false });
       await section.waitFor({ state: "detached" });
       assert.deepEqual(errors, []);
@@ -5903,6 +5952,7 @@ describe("2.1: full review", () => {
       await leave.getByText("Left out: 2. What is there already stays.").waitFor();
       assert.deepEqual((await calls("influx_leave_out"))[0].names, ["sensor.router_uptime", "sensor.strike_[0-9]*"]);
       assert.match(await text(), /sensor\.strike_\*/);
+      assert.match(await page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.className), /cap/, "the keyboard stays there");
       await leave.getByRole("button", { name: "Send again: sensor.router_uptime" }).click();
       await leave.getByText("Left out: 1.").waitFor();
       assert.deepEqual((await calls("influx_leave_out"))[1].names, ["sensor.router_uptime"]);
@@ -5934,6 +5984,12 @@ describe("2.1: full review", () => {
       await show({ filling: false, filled: { from: now - 3000, to: now - 600, points: 1234 } });
       await section.getByText(/Gap filled: .* to .*Values added: 1,234/).waitFor();
       await look("a week later");
+      // a long list of what is left out is folded
+      const some = Array.from({ length: 8 }, (_, i) => `sensor.many_${i}`);
+      await show({ leave: { out: some.slice(0, 5), offered: [], analysed: true } });
+      assert.ok(await leave.getByText("sensor.many_4").isVisible());
+      await show({ leave: { out: some, offered: [], analysed: true } });
+      await until(() => leave.getByText("sensor.many_4").isVisible(), false, "folded");
       await show({ filled: { from: now - 30 * 86400, to: now - 29 * 86400, points: 5 }, size: { bytes: 5e9, at: now - 5 * 86400, per_day: null } });
       assert.doesNotMatch(await text(), /Gap filled/);
       assert.match(await text(), /used, as of .*growth per year, known from/);

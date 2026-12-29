@@ -17,9 +17,9 @@ const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
-export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx", "files"];
+export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx", "influx-keep", "files"];
 // sections and the area they live in since 2.0 (the rest is in Database)
-export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", files: "cleanup", inbox: "rules", settings: "rules" };
+export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", files: "cleanup", inbox: "rules", settings: "rules", "influx-keep": "rules" };
 const INBOX_SHOWN = 3;
 const FOLD_KEY = "storage_manager.folds";
 
@@ -130,7 +130,9 @@ export const DatabaseSection = (Base) =>
           await this.updateComplete;
           const sheet = this.renderRoot.querySelector("sm-detail-sheet");
           await sheet?.updateComplete;
-          sheet?.renderRoot.querySelector(`#detail-${at}`)?.scrollIntoView({ block: "start" });
+          const part = sheet?.renderRoot.querySelector(`#detail-${at}`);
+          part?.scrollIntoView({ block: "start" });
+          part?.focus({ preventScroll: true });
         }
       } catch (err) {
         if (this._detail !== loading) return;

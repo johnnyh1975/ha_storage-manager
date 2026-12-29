@@ -112,6 +112,7 @@ class StorageManagerPanel extends InfluxKeep(InfluxSection(RescueSection(BackupP
     _small: { state: true },
     _influx: { state: true },
     _influxKeepDraft: { state: true },
+    _influxCounting: { state: true },
     _retention: { state: true },
     _retentionPick: { state: true },
     _retentionList: { state: true },

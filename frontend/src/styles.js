@@ -1340,6 +1340,9 @@ export const styles = css`
   .influx-leave ul { list-style: none; margin: 8px 0 12px; padding: 0; }
   .influx-leave li { border-top: 1px solid var(--divider-color); }
   .influx-out { margin-top: 16px; }
+  .influx-leave .cap:focus, #detail-influx:focus, #detail-retention:focus { outline: none; }
+  /* below the title of the sheet, which stays in place */
+  #detail-influx, #detail-retention { scroll-margin-top: 90px; }
   .influx-leave .line { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; font-size: 14px; }
   .influx-leave .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .influx-leave .what .small { display: block; }

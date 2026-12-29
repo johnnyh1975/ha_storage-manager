@@ -702,7 +702,7 @@ window.hass = {
       if (type === "influx_keep" && msg.dry_run) {
         return {
           points: 5120000, entities: 408, names: ["sensor.power", "light.hall"], size: 5.4 * 1024 ** 3, bytes: 3.5 * 1024 ** 3,
-          uncovered: 0, uncovered_names: [], no_undo: null, ...window.__influxGoes,
+          uncovered: 0, uncovered_names: [], no_undo: null, shorter: true, all: false, foreign: [], ...window.__influxGoes,
         };
       }
       if (type === "influx_keep") {

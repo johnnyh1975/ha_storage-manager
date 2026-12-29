@@ -8,6 +8,8 @@ const DAY = 86400;
 const FILLED_SHOWN = 7 * DAY;
 // from here on a share shows as more than nothing
 const LEAST_SHARE = 0.005;
+// a longer list of what is left out is folded
+const OUT_SHOWN = 5;
 // counted again this long after the last tick or name
 const COUNT_AFTER = 400;
 
@@ -176,6 +178,8 @@ export const InfluxSection = (Base) =>
       return html`<details class="more-hint influx-yaml"><summary class="small">${t("influx_from_yaml")}</summary>
         ${[
           t(`influx_named_${yaml.table}`, { name: yaml.table_name }),
+          ...(yaml.table_else ? [t("influx_named_else", { name: yaml.table_else })] : []),
+          ...(yaml.precision ? [t("influx_precision", { unit: yaml.precision })] : []),
           ...some("influx_exceptions", yaml.exceptions),
           ...some("influx_tags", yaml.tags),
           ...some("influx_ignored", yaml.ignored_attributes),
@@ -230,6 +234,15 @@ export const InfluxSection = (Base) =>
           ? html`<div class="kpi"><div class="v">…</div><div class="l">${t("influx_grows_from", { date: dateOnly(sparse.measured_at, this.lang) })}</div></div>`
           : nothing}
       </div>`;
+    }
+
+    /** How long it keeps values, and the way to change that. */
+    _influxKeepLine({ server, keep }) {
+      const t = this.t;
+      if (server.error || !keep) return nothing;
+      const line = (what) => html`<p class="influx-made"><ha-icon icon="mdi:database-clock-outline"></ha-icon><span>${what}</span></p>`;
+      if (!keep.possible) return line(t("err_influx_no_delete"));
+      return line(html`<button class="linklike influx-kept" @click=${() => this._goTo("influx-keep")}>${t("influx_kept", { time: this._influxKeptNow() })} <span aria-hidden="true">›</span></button>`);
     }
 
     _influxBar(name, share, value, cls) {
@@ -300,12 +313,15 @@ export const InfluxSection = (Base) =>
         if (await this._influxDo("influx_leave_out", { names, out: away })) {
           this._influxPicked = [];
           this._showToast(t(away ? "influx_left_done" : "influx_again_done"));
+          // the button is gone with its line
+          await this.updateComplete;
+          this.renderRoot.querySelector(".influx-leave .cap")?.focus();
         }
       };
       const share = (o) => (o.share == null ? "" : o.share < LEAST_SHARE ? `< ${percent(0.01, this.lang)}` : percent(o.share, this.lang));
       const about = (o) => html`<span class="what">${o.count > 1 ? t("influx_and_more", { name: name(o.example), n: number(o.count - 1, this.lang) }) : name(o.id)}
           <span class="muted small">${t(`influx_why_${o.reason}`)}${o.by_hand ? html`<br />${t("influx_why_by_hand")}` : nothing}</span></span><b>${share(o)}</b>`;
-      return html`<div class="influx-block influx-leave"><b class="cap">${t("influx_leave_title")}</b>
+      return html`<div class="influx-block influx-leave"><b class="cap" tabindex="-1">${t("influx_leave_title")}</b>
         <p class="muted small">${t(!analysed ? "influx_leave_later" : offered.length ? "influx_leave_text" : "influx_leave_none")}</p>
         ${offered.length
           ? html`<ul>${offered.map((o) => html`<li>${o.by_hand
@@ -316,10 +332,10 @@ export const InfluxSection = (Base) =>
                 : nothing}`
           : nothing}
         ${out.length
-          ? html`<p class="small influx-out">${t("influx_left_out", { n: number(out.length, this.lang) })}</p>
+          ? html`<details class="more-hint influx-out" ?open=${out.length <= OUT_SHOWN}><summary class="small">${t("influx_left_out", { n: number(out.length, this.lang) })}</summary>
               <ul>${out.map((id) => html`<li><div class="line"><span class="what">${name(id)}</span>
                 <button class="linklike" aria-label=${t("action_for", { action: t("influx_send_again"), what: name(id) })} ?disabled=${!!this._working}
-                  @click=${() => leave([id], false)}>${t("influx_send_again")}</button></div></li>`)}</ul>`
+                  @click=${() => leave([id], false)}>${t("influx_send_again")}</button></div></li>`)}</ul></details>`
           : nothing}
       </div>`;
     }
@@ -405,9 +421,9 @@ export const InfluxSection = (Base) =>
           : nothing}
         ${server.keeps
           ? html`<div class="banner"><ha-icon icon="mdi:timer-sand"></ha-icon>
-              <div class="txt">${t("influx_keeps", { n: number(Math.round(server.keeps / DAY), this.lang) })}</div></div>`
+              <div class="txt">${t(s.copy.on ? "influx_keeps" : "influx_keep_server", { n: number(Math.round(server.keeps / DAY), this.lang) })}</div></div>`
           : nothing}
-        ${this._influxSize(s)}${this._influxSparse(s)}${this._influxLeave(s)}
+        ${this._influxSize(s)}${this._influxKeepLine(s)}${this._influxSparse(s)}${this._influxLeave(s)}
         <div class="influx-block">${this._influxCopy(s)}${this._influxSetup(s)}</div>`;
     }
 

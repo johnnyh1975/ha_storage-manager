@@ -2,6 +2,19 @@
 
 See the [changelog](../CHANGELOG.md) for every change.
 
+## The 2.2 beta
+
+There is nothing to set up again. An InfluxDB you use already stays as it is: *Send less*, leaving entities out and a time for old values do nothing until you choose them.
+
+### Going back from 2.2.0b2
+
+2.2.0b1 and 2.1 do not know *Send less*, the list of entities left out, or how long InfluxDB keeps values, and forget these settings. Before you go back:
+
+1. Under **Database > Long-term data in InfluxDB**, switch *Send less* off and choose *Send again* for what you left out. Going back to 2.1, also set the choice of entities to **All**. Otherwise the file `packages/storage_manager_influxdb.yaml` keeps applying, and no page shows it any more. You can also delete this file and restart Home Assistant.
+2. Undo what you want back in InfluxDB. The older versions cannot bring these values back.
+
+Older versions delete nothing in InfluxDB, so from then on it keeps everything again.
+
 ## From 2.0 to 2.1
 
 There is nothing to set up again, and Home Assistant 2025.12 is enough (2.0 needed 2026.10). Keeping entities longer and the small backups do nothing until you choose them.
