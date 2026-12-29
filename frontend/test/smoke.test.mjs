@@ -6871,6 +6871,11 @@ describe("found in the independent review of the short pages", () => {
       // nothing measured yet is not "nothing to free"
       await said({ backups: ok, database: ok }, { reclaimable: { files: 0, backups: 0, orphans: 0, total: 0, unknown: ["files"] } });
       assert.match(await panel.locator("#reclaim h2").textContent(), /Not known yet what can go/);
+      // too little for a step of its own: Cleanup offers nothing, so the overview promises nothing
+      const little = { files: 0, backups: 0, orphans: 0, repack: 3e6, unused_attributes: 145005, total: 3145005, unknown: [] };
+      assert.equal(await said({ backups: ok, database: ok }, { reclaimable: little }), true);
+      await set(page, (p) => (p._overview = { ...p._overview, recommendations: [{ id: "repack", action: "clean", targets: ["repack"], bytes: 3e6 }] }));
+      assert.match(await panel.locator("#reclaim h2").textContent(), /2\.86 MB/, "only the step Cleanup has");
       assert.deepEqual(errors, []);
     } finally {
       await close();

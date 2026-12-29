@@ -179,6 +179,8 @@ if (params.get("lowspace")) {
   const d = fixtures.overview.data;
   d.disk.percent_used = 95;
   d.reclaimable = { backups: 0, files: 0, orphans: 40 * 1024 ** 2, repack: 80 * 1024 ** 2, total: 120 * 1024 ** 2, unknown: [] };
+  // the backend offers the repack from 50 MB on
+  fixtures.overview.recommendations.push({ id: "repack", bytes: 80 * 1024 ** 2, action: "clean", targets: ["repack"] });
 }
 // checks that need a look: the database grows fast, an entity writes far
 // more than usual, there is no backup with the database
