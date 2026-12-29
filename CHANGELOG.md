@@ -19,9 +19,16 @@
 - **The overview says each thing once.** What can be freed stands on top as one bar, split into what goes for good, what can be brought back and what shorter retention adds; it replaces the warning, the band and the next steps that named the same amount three times. The steps are on the Cleanup page. The forecast is next to the disk, the database next to the apps, the folders next to the latest actions, and the notes under them are one line.
 - **The detail sheet of an entity starts with what to do**: the recommendation with the size before and after, a planned change with *Apply* and *Take back*, or that nothing is to do and why. Then how long it stays, who uses it and what it writes. Attributes, the time of day, the stored rows and the lean copy (*Record the value only*) open with a click.
 - **Cleanup is shorter and shows more.** What goes for good stands first, in red, then what can be brought back, in blue, each with its sum. *What you free* shows the free space today and afterwards. What needs a decision and the lists to choose from are two cards side by side, a line each.
-- **The activity is ordered by day** and names what was deleted instead of *Cleanup*. An entry that was undone says *brought back*; the Undo is no longer a line of its own unless it failed or left something out.
+- **The activity is ordered by day** and names what was deleted instead of *Cleanup*. An entry that was undone says *brought back*; the Undo is no longer a line of its own unless it failed or left something out. It says when nothing was deleted and why, and when something cannot be brought back.
+- **Recommendations are planned, not accepted**: *Plan* instead of *Accept*, and *planned* for what waits for *Apply*. The question behind *Apply* looks like the other dialogs that delete: large numbers, the names to open, and a tick when no copy can be saved first.
+- The preview of *Thin out now* says how many of the backups are stored nowhere else. For the WebSocket: `preview` has `only_here` for each backup.
+- *All good* on the overview waits for the checks, and does not appear while a question about neighbours of disabled entities is open. Nearly full, only the emergency steps are shown there.
+- The sheet of a deleted entity leads to the cleanup instead of asking how long to keep it.
+- The keyboard focus stays where the work goes on after *Plan* and *Take back*.
 
 ### Fixed
+- When Storage Manager itself deletes by the standard, because the recorder's number was raised for longer entities, fewer days take effect the same night. The question said that it waits for a restart.
+- The note that Home Assistant creates files again no longer stands beside crash reports and logs, and the hint about debug logging opens the integrations, where it is switched off.
 - The question before a shorter global retention, or before switching the nightly cleanup on, said that the history goes in the next night. It goes in the first night after the restart that makes the setting count.
 
 ## 2.1.0 – 2026-12-28

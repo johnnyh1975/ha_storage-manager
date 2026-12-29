@@ -45,12 +45,12 @@ export const DbHealth = (Base) =>
       const growth = told.find((c) => c.key === "growth")?.values;
       const all = fine === checks.length;
       const open = this._okOpen === "database";
-      const tile = (kind, icon, n, label) => (n
-        ? html`<div class="copy-tile ${kind}"><ha-icon icon=${icon}></ha-icon><div><b>${number(n, this.lang)}</b> <span>${t(label)}</span></div></div>`
-        : nothing);
-      return html`<p class="muted hs-intro">${t(look.length ? "hs_intro_look" : "hs_intro_ok")}</p>
+      const tile = (kind, icon, n, label) => (n ? this._tile(kind, icon, number(n, this.lang), t(label, { n })) : nothing);
+      const bad = look.filter((c) => c.status === "error").length;
+      return html`<p class="muted hs-intro">${t(bad ? "hs_intro_bad" : look.length ? "hs_intro_look" : "hs_intro_ok")}</p>
         <div class="copy-tiles hs-tiles">
-          ${tile("look", "mdi:alert-outline", look.length, "hs_look")}
+          ${tile("bad", "mdi:alert-circle-outline", bad, "hs_problem")}
+          ${tile("look", "mdi:alert-outline", look.length - bad, "hs_look")}
           ${tile("note", "mdi:information-outline", infos.length, "hs_info")}
           ${tile("note", "mdi:help-circle-outline", rest.length - fine, "hs_unknown")}
           ${tile("fine", "mdi:check-circle-outline", fine, all ? "hs_all_fine" : "hs_fine")}
@@ -65,10 +65,6 @@ export const DbHealth = (Base) =>
               ${open ? rest.map((c) => this._checkRow(c, this._checkAction(c))) : nothing}`
           : nothing}
         <div class="hs-again"><button class="btn" ?disabled=${!!this._working} @click=${() => this._loadHealth(true)}>${t("check_again")}</button></div>`;
-    }
-
-    _hsPart(status, icon, title, body) {
-      return html`<div class="hs-part ${status}"><h3><ha-icon icon=${icon}></ha-icon><span>${title}</span></h3>${body}</div>`;
     }
 
     _hsRow(title, text, action = nothing) {

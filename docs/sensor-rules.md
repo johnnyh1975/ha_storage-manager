@@ -30,7 +30,7 @@ Usage protection is not the same on every level:
 
 ## Rules
 
-Every kind can be set to another tier or switched off under **Rules > Rules by kind of sensor** (folded at the bottom of the Rules page). The rules only change the recommendations; nothing is applied until it is accepted under **Rules > Recommendations** and applied. Power and energy meters cannot be set to "don't record" because that would drop their statistics; for other kinds, entities with statistics keep 1 day instead.
+Every kind can be set to another tier or switched off under **Rules > Rules by kind of sensor** (under **All settings**). The rules only change the recommendations; nothing is applied until it is planned under **Rules > Recommendations** and applied. Power and energy meters cannot be set to "don't record" because that would drop their statistics; for other kinds, entities with statistics keep 1 day instead.
 
 Each kind has a switch *Set up new sensors of this kind automatically*. It applies only to entities created in the entity registry after the switch was turned on:
 

@@ -92,12 +92,23 @@ export class SmDetailSheet extends LightElement {
   _top(d, row) {
     const t = this.t;
     const host = this.host;
+    // deleted in Home Assistant: how long it is kept is no question any more
+    if (row?.orphan)
+      return html`<section class="ds-top advise"><h3 tabindex="-1"><ha-icon icon="mdi:ghost-outline"></ha-icon><span>${t("ds_orphan")}</span></h3>
+        <p>${t("ds_orphan_text")}</p>
+        <button class="btn primary" @click=${() => { host._detail = undefined; host._setTab("cleanup"); }}>${t("ds_orphan_go")}</button></section>`;
     if (!row || !d.analysis_at) return nothing;
     const advice = d.advice || {};
     const now = host._tierShort(row);
     const tier = (v) => (v === "default" ? host._tierLabel(row.group && !row.group.protected ? row.group.tier : v) : host._tierLabel(v));
     const box = (kind, icon, title, body) => html`<section class="ds-top ${kind}">
-      <h3><ha-icon icon=${icon}></ha-icon><span>${title}</span></h3>${body}</section>`;
+      <h3 tabindex="-1"><ha-icon icon=${icon}></ha-icon><span>${title}</span></h3>${body}</section>`;
+    // the button just pressed is gone with its box: the focus goes to what the box says now
+    const then = async () => {
+      await host.updateComplete;
+      await this.updateComplete;
+      this.renderRoot.querySelector(".ds-top h3")?.focus();
+    };
     // the saving belongs to the recommended time only
     const sizes = (v) => {
       const size = d.info?.est_bytes || 0;
@@ -113,11 +124,11 @@ export class SmDetailSheet extends LightElement {
         <p>${t("ds_planned_hint")}</p>${sizes(planned.value)}
         ${host._draft.size > 1 ? html`<p class="small">${t("ds_planned_all", { n: host._draft.size })}</p>` : nothing}
         <div class="row"><button class="btn primary" ?disabled=${!!host._working} @click=${() => host._applyDraft()}>${t("apply")} …</button>
-          <button class="btn" ?disabled=${!!host._working} @click=${() => host._setValue([row], host._original(row))}>${t("ds_unplan")}</button></div>`);
+          <button class="btn" ?disabled=${!!host._working} @click=${() => { host._setValue([row], host._original(row)); then(); }}>${t("ds_unplan")}</button></div>`);
     if (advice.action && advice.action !== host._original(row) && !row.excluded_by_yaml)
       return box(advice.conflict ? "conflict" : "advise", advice.conflict ? "mdi:alert-outline" : "mdi:lightbulb-on-outline", t("ds_rec", { tier: tier(advice.action), now }), html`
         <p>${host._reasonText(advice, row)}</p>${sizes(advice.action)}
-        <button class="btn primary" @click=${() => host._accept([d.entity_id])}>${t("ds_plan", { tier: tier(advice.action) })}</button>
+        <button class="btn primary" @click=${() => { host._accept([d.entity_id]); then(); }}>${t("ds_plan", { tier: tier(advice.action) })}</button>
         <p class="small muted">${t("ds_plan_hint")}</p>`);
     const floor = host._whyLines(row).filter((l) => l.kind === "floor");
     return box("good", "mdi:check-circle-outline", t("ds_good"),
@@ -235,7 +246,7 @@ export class SmDetailSheet extends LightElement {
   }
 
   _detailBody(d, row) {
-    return html`${this._top(d, row)}${this._keep(d, row)}${this._uses(d)}${this._writes(d)}
+    return html`${this._top(d, row)}${row?.orphan ? nothing : this._keep(d, row)}${this._uses(d)}${this._writes(d)}
       <section class="ds-box">
         <h3>${this.t("ds_more")}</h3>
         ${this._renderTemplate(d, d.advice)}${this._drivers(d)}${this._attributes(d)}${this._hours(d)}${this._renderInspector(d.entity_id)}

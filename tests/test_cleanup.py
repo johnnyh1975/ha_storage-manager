@@ -194,6 +194,7 @@ async def test_preview_and_clean_all_targets(hass: HomeAssistant) -> None:
         preview = await coordinator.async_preview(targets)
         assert set(targets) <= set(preview)
         assert preview["backups"]["bytes"] == GB
+        assert [i["only_here"] for i in preview["backups"]["items"]] == [False]
         assert preview["statistics"]["items"] == ["sensor.gone"]
         result = await coordinator.async_clean(targets)
     rotate.assert_awaited_once()

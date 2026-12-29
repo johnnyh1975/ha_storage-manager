@@ -69,6 +69,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const svgIcon = (path) => html`<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
   <path fill="currentColor" d=${path}></path></svg>`;
 // the start of a problem the cleanup reports -> the panel's text for it
+// caches that fill again by themselves: a note says so; crash reports and logs do not
+const REGROWN = new Set(["esphome_build", "tts_cache"]);
 const CLEAN_ERRORS = [
   ["stopped: too little free space", "clean_err_stopped"],
   ["backup rotation skipped", "clean_err_agents"],
@@ -278,7 +280,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     // drawn again with every render of the panel, as when it was part of it
     if (this._dialog && !changed.has("_dialog")) this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
     if (changed.has("_dialog") || changed.has("_detail")) this._addStep();
-    this._manageFocus(changed, "_dialog", ".dialog label.typed input, .dialog .actions .btn");
+    this._manageFocus(changed, "_dialog", ".dialog .copy-yes input, .dialog label.typed input, .dialog .actions .btn");
     this._manageFocus(changed, "_detail", ".sheet .icon-btn");
     this._runFocus(changed);
     if (changed.has("_tab") || changed.has("_overview")) {
@@ -532,8 +534,6 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
       this._unused = { items: [], off: [], bytes: 0, packages: false };
     }
   }
-
-
 
   /** Why an Undo does not go; "undo_later:1767…" names the time of the newer change. */
   _undoError(err) {
@@ -890,10 +890,12 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
       if (target === "backups") {
         // every one of them is named: these go for good
         if (p.items.length) add("mdi:backup-restore", t("copy_backups_go", { n: n(p.items.length) }), size(p.bytes), p.items.map((b) => `${b.name} · ${size(b.bytes)}`), p.items.length, Infinity);
-        if (p.items.length && this._overview.options.require_offsite !== false) add("mdi:cloud-check-outline", t("del_elsewhere"));
+        const lost = p.items.filter((b) => b.only_here).length;
+        if (lost) lines.push(this._warnLine(t("plan_thin_lost", { n: n(lost) })));
+        else if (p.items.length) add("mdi:cloud-check-outline", t("del_elsewhere"));
       } else if (target === "files") {
         p.items.forEach((f) => add("mdi:file-outline", t(`hog_${f.name}`), size(f.bytes), f.paths || []));
-        if (p.items.length) lines.push(note(t("del_regrown")));
+        if (p.items.length && p.items.every((f) => REGROWN.has(f.name))) lines.push(note(t("del_regrown")));
       } else if (target === "orphans") add("mdi:ghost-outline", `${t("rec_orphans")}: ${n(p.items.length)}`, size(p.bytes), p.items);
       else if (target === "statistics") add("mdi:chart-line", `${t("rec_statistics")}: ${n(p.items.length)}`, p.bytes ? size(p.bytes) : "", p.items);
       else if (target === "purge") add("mdi:history", t("obsolete_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
@@ -948,7 +950,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
       body: () => { const t = this.t; return html`<p class="muted copy-intro">${repackOnly ? t("confirm_repack_only")
           : backupsOnly ? `${t("thin_now_intro")}${tonight ? ` ${t("thin_now_else")}` : ""}` : t("del_intro", { button: confirm })}</p>
         ${this._tiles({ gone: sum((x) => groupOf(x) === "gone"), undo: sum((x) => groupOf(x) === "back"), goneLabel: backupsOnly ? "del_here" : undefined })}
-        ${tick ? this._gonePart(t("copy_later_title"), groups.gone, !stop) : nothing}
+        ${tick ? this._gonePart(t("copy_later_title"), html`${groups.gone}${this._noCopyLine(preview.safety)}`, !stop) : nothing}
         ${groups.back.length
           ? this._part("undo", "mdi:undo-variant", t("copy_now_undo"), html`${groups.back}${this._line("mdi:arrow-u-left-top", t("del_undo_hint", { undo: t("undo_button") }))}`) : nothing}
         ${groups.other.length ? this._part("", "mdi:database-outline", t("copy_changes_title"), groups.other) : nothing}
@@ -1306,7 +1308,17 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
       this._dialog = { title: t("confirm_title"), body: html`<p>${refusedText}</p>`, info: true };
       return;
     }
+    const change = (c) => `${this._beforeLabel(c.row, c.before)} → ${this._tierLabel(c.after)}`;
     const shown = changes.slice(0, 8);
+    const rest = changes.slice(shown.length);
+    const cut = preview.entities || 0;
+    // with an undo file the rows come back; anything else is for good here
+    const back = preview.safety?.backup?.action === "undo";
+    const tick = cut > 0 && !back;
+    const confirm = t(cut ? "apply_go" : "apply");
+    const names = (preview.entity_ids || []).map((id) => this._rowById(id)?.name || id);
+    const history = this._line("mdi:history", t("copy_history_of", { n: number(cut, this.lang) }), bytes(preview.bytes || 0, this.lang), names, cut, Infinity);
+    this._yes = false;
     const longer = changes.filter((c) => this._isLonger(c.after));
     // at today's rate, once the longer time has passed
     const more = longer.reduce((sum, { row, after }) => {
@@ -1314,32 +1326,29 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
       return sum + per * (row.rows_24h || 0) * (LONG_DAYS[after] - (this._entities?.keep_days ?? 0));
     }, 0);
     this._dialog = {
-      title: t("confirm_title"),
-      body: html`<p>${t("apply_summary", { n: count })}</p>
-        <ul class="changes">${shown.map(
-          (c) => html`<li>${c.name}: ${this._beforeLabel(c.row, c.before)} → <b>${this._tierLabel(c.after)}</b></li>`
-        )}${changes.length > shown.length ? html`<li class="muted">${t("apply_more", { n: changes.length - shown.length })}</li>` : nothing}</ul>
-        ${refusedText ? html`<p>${refusedText}</p>` : nothing}
-        ${preview.overrides?.length
-          ? html`<p class="muted small">${t("apply_overrides", { n: number(preview.overrides.length, this.lang) })}</p>`
-          : nothing}
+      title: cut ? t("apply_title", { n: cut }) : t("apply_title_set", { n: count }),
+      body: () => html`<p class="muted copy-intro">${cut ? t("apply_intro", { button: confirm }) : t("apply_no_delete")}</p>
+        ${cut ? this._tiles(back ? { undo: preview.bytes } : { gone: preview.bytes }) : nothing}
+        ${!cut ? nothing : back
+          ? this._part("undo", "mdi:undo-variant", t("copy_now_undo"), html`${history}${this._line("mdi:arrow-u-left-top", t("del_undo_hint", { undo: t("undo_button") }))}`)
+          : this._gonePart(t("copy_later_title"), html`${history}${this._noCopyLine(preview.safety)}`)}
+        ${this._part("", "mdi:calendar-clock", t("copy_changes_title"), html`
+          ${shown.map((c) => this._line(this._keepsMore(c.before, c.after) ? "mdi:arrow-expand-horizontal" : "mdi:arrow-collapse-horizontal", html`${c.name}<br><span class="small muted change">${change(c)}</span>`))}
+          ${rest.length ? this._line("mdi:dots-horizontal", t("apply_more", { n: number(rest.length, this.lang) }), "", rest.map((c) => `${c.name}: ${change(c)}`), rest.length, Infinity) : nothing}
+          ${refusedText ? this._warnLine(refusedText) : nothing}`,
+          preview.overrides?.length ? html`<p class="muted small">${t("apply_overrides", { n: number(preview.overrides.length, this.lang) })}</p>` : nothing)}
         ${longer.length
-          ? html`<p>${t("apply_longer", { n: number(longer.length, this.lang), days: this._entities?.keep_days })}
+          ? html`<p class="small">${t("apply_longer", { n: number(longer.length, this.lang), days: this._entities?.keep_days })}
               ${more >= 1024 * 1024 ? t("apply_longer_size", { bytes: bytes(more, this.lang) }) : nothing}</p>
-              ${this._handStepFor(Math.max(...longer.map((c) => LONG_DAYS[c.after]))) ? html`<p>${t("hand_next")}</p>` : nothing}`
+              ${this._handStepFor(Math.max(...longer.map((c) => LONG_DAYS[c.after]))) ? html`<p class="small">${t("hand_next")}</p>` : nothing}`
           : nothing}
-        ${preview.entities
-          ? html`<p><b>${t("apply_deletes", { n: preview.entities, bytes: bytes(preview.bytes, this.lang) })}</b></p>
-              ${preview.entity_ids?.length
-                ? html`<ul class="scroll-list">${preview.entity_ids.map((id) => html`<li>${this._rowById(id)?.name || id} <code class="muted small">${id}</code></li>`)}</ul>`
-                : nothing}
-              ${this._safetyItems(preview.safety)}`
-          : html`<p>${t("apply_no_delete")}</p>`}
-        ${count >= TYPED_FROM ? html`<p>${t("apply_many", { n: count })}</p>` : nothing}`,
+        ${cut ? this._checksFold(preview.safety) : nothing}`,
       typed: count >= TYPED_FROM ? count : undefined,
       typedText: "typed_confirm_entities",
-      confirm: t("apply"),
-      danger: !!preview.entities,
+      confirm,
+      danger: cut > 0,
+      disabled: tick,
+      wait: tick ? t("copy_yes_wait") : undefined,
       // only what this dialog named is purged at once
       action: () => this._sendApply({ retention, excluded, purge_now: true, expect: preview.entity_ids || [] }),
     };
@@ -1505,19 +1514,14 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
 
   // -------------------------------------------------------------- overview
 
-
-
-  /** What can be freed, the database cleanups and the files: everything that deletes once. */
   /** From the free space to what can be freed. */
   _jumpReclaim() {
-    const el = this.renderRoot?.getElementById?.("reclaim");
+    // nearly full, the emergency steps stand in for the card
+    const el = this.renderRoot?.getElementById?.("reclaim") || this.renderRoot?.getElementById?.("emergency-title");
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
     el.focus({ preventScroll: true });
   }
-
-
-
 
   /** Neighbours that failed after disabling dead entities: the hint, with its two answers. */
   _renderPostDisable() {
@@ -1571,7 +1575,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     // every item not named here is counted: all of them go without a backup
     const hidden = dbItems - Math.min(e.orphans.length, 5) - Math.min(e.events.length, 3);
     return html`<section class="card emergency" aria-labelledby="emergency-title">
-      <h2 id="emergency-title"><ha-icon icon="mdi:harddisk-remove"></ha-icon>${t("emergency_title")}</h2>
+      <h2 id="emergency-title" tabindex="-1"><ha-icon icon="mdi:harddisk-remove"></ha-icon>${t("emergency_title")}</h2>
       <p>${t("emergency_intro", { free: bytes(e.free, this.lang), total: bytes(e.total, this.lang) })}</p>
       <ol class="emergency-steps">
         <li>
@@ -1677,7 +1681,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     const estimate = this._draftEstimate();
     return html`<div class="draftbar" role="region" aria-label=${t("draft", { n: this._draft.size })}>
       <div>
-        <div class="txt">${t("draft", { n: this._draft.size })}</div>
+        <div class="txt" role="status">${t("draft", { n: this._draft.size })}</div>
         ${estimate > 0 ? html`<div class="muted small">${t("draft_estimate", { bytes: bytes(estimate, this.lang) })}</div>` : nothing}
       </div>
       <button class="btn" @click=${() => { this._draft = new Map(); this._afterApply = undefined; }}>${t("discard")}</button>
@@ -1803,7 +1807,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     this._dialog = {
       title: t("hog_title", { what }),
       body: () => html`${corrupt ? html`<p class="warn-text">${t("hog_corrupt_hint")}</p>`
-          : html`<p class="muted copy-intro">${t("hog_intro")}${h.safety === "safe" ? ` ${t("del_regrown")}` : ""}</p>`}
+          : html`<p class="muted copy-intro">${t("hog_intro")}${REGROWN.has(h.key) ? ` ${t("del_regrown")}` : ""}</p>`}
         ${this._tiles({ gone: h.size_bytes })}
         ${this._gonePart(t("copy_later_title"), html`${h.paths.slice(0, PATHS_SHOWN).map((path) => this._line("mdi:folder-outline", html`<code>${path}</code>`))}
           ${h.paths.length > PATHS_SHOWN || (h.path_count || 0) > h.paths.length

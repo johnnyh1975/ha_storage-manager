@@ -202,7 +202,7 @@ async def test_whatif_and_debug_in_overview(hass: HomeAssistant, hass_ws_client)
         "count": 1,
         "sources": ["mqtt"],
         "action": "navigate",
-        "url": "/config/logs",
+        "url": "/config/integrations",
     }
     with patch.object(logs, "debug_sources", return_value=[]):
         await coordinator.async_refresh()

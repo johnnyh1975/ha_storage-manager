@@ -154,9 +154,13 @@ export const RulesSection = (Base) =>
           : this._integrationName(ref);
         out.push({ key, name, scope: t(`exc_${kind}_rule`, { n: number(members, this.lang) }), group: { key, name, tier } });
       }
+      // an exclusion of the recorder settings reaches it: changed there, not in the file
+      const own = this._overview?.data?.recorder?.filters || {};
+      const globs = (own.entity_globs || []).map((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`));
+      const set = (id) => (own.entities || []).includes(id) || (own.domains || []).includes(id.split(".")[0]) || globs.some((g) => g.test(id));
       for (const r of ent.rows) {
         if (r.orphan) continue;
-        if (r.excluded_by_yaml) out.push({ key: r.entity_id, name: r.name, row: r, locked: "yaml" });
+        if (r.excluded_by_yaml) out.push({ key: r.entity_id, name: r.name, row: r, locked: set(r.entity_id) ? "settings" : "yaml" });
         else if (r.excluded || r.tier !== "default") out.push({ key: r.entity_id, name: r.name, row: r });
       }
       for (const k of ent.kinds || []) {

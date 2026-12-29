@@ -87,6 +87,15 @@ export const DatabaseSection = (Base) =>
       return this._entities?.rows.find((r) => r.entity_id === entityId);
     }
 
+    /** A recommendation planned from the inbox: its button is gone, the focus goes on to the next, then to "Apply". */
+    async _acceptHere(entityIds, at = null) {
+      this._accept(entityIds);
+      await this.updateComplete;
+      const left = [...this.renderRoot.querySelectorAll("#sec-inbox .tip-accept")];
+      const next = at == null ? null : left.find((b) => b.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_PRECEDING) || left[0];
+      (next || this.renderRoot.querySelector(".draftbar .btn.primary"))?.focus();
+    }
+
     _accept(entityIds) {
       const draft = new Map(this._draft);
       for (const id of entityIds) {
@@ -289,6 +298,11 @@ export const DatabaseSection = (Base) =>
       if (!el) return;
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       el.focus({ preventScroll: true });
+      // what loads above it meanwhile pushes it down: once more when it settled
+      setTimeout(() => {
+        if (el.isConnected && this.renderRoot.activeElement === el && Math.abs(el.getBoundingClientRect().top) > innerHeight / 2)
+          el.scrollIntoView({ block: "start" });
+      }, 900);
       // a short highlight shows where the jump landed, also after a click
       el.classList.remove("landed");
       void el.offsetWidth;
@@ -306,6 +320,7 @@ export const DatabaseSection = (Base) =>
       const running = db.analysis_running || this._working === "analyze";
       return html`
         <h1 class="page-title">${t("tab_database")}</h1>
+        <p class="muted page-about">${t("db_about")}</p>
         ${db.schema && !db.schema.ok
           ? html`<div class="banner"><ha-icon icon="mdi:database-alert"></ha-icon>
               <div class="txt">${db.schema.error
@@ -727,6 +742,12 @@ export const DatabaseSection = (Base) =>
       const ids = (a) => a.entity_ids || [a.entity_id];
       const pending = items.flatMap(ids).filter((id) => !this._draft.has(id));
       const all = this._foldOpen("inbox:all", false);
+      // "all" may also keep some longer: said beside the button, not only in the list
+      const longer = items.reduce((sum, a) => sum + ids(a).filter((id) => !this._draft.has(id) && this._rowById(id) && this._keepsMore(this._original(this._rowById(id)), a.action)).length, 0);
+      const said = [
+        longer ? t("inbox_split", { shorter: number(pending.length - longer, this.lang), longer: number(longer, this.lang) }) : "",
+        ent.inbox_saving ? t("inbox_saves", { bytes: bytes(ent.inbox_saving, this.lang) }) : "",
+      ].filter(Boolean);
       const shown = all ? items : items.slice(0, INBOX_SHOWN);
       const dismissed = ent.dismissed_count
         ? html`<button class="btn" @click=${() => this._dismiss([], true)}>${t("inbox_show_dismissed", { n: ent.dismissed_count })}</button>`
@@ -737,12 +758,12 @@ export const DatabaseSection = (Base) =>
           : html`
               ${this._renderUnseen("margin-bottom: 16px")}
               <p class="muted small" style="margin-top:0">${t("inbox_hint")}</p>
-              ${pending.length || ent.inbox_saving
+              ${pending.length || said.length
                 ? html`<div class="row inbox-all">
                     ${pending.length
-                      ? html`<button class="btn primary" @click=${() => this._accept(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>`
+                      ? html`<button class="btn primary" @click=${() => this._acceptHere(pending)}>${t("inbox_accept_all", { n: pending.length })}</button>`
                       : nothing}
-                    ${ent.inbox_saving ? html`<span class="small muted">${t("inbox_saves", { bytes: bytes(ent.inbox_saving, this.lang) })}</span>` : nothing}</div>`
+                    ${said.length ? html`<span class="small muted">${said.join(" · ")}</span>` : nothing}</div>`
                 : nothing}
               ${shown.map((a) => this._renderInboxItem(a))}
               ${items.length > INBOX_SHOWN
@@ -984,7 +1005,7 @@ export const DatabaseSection = (Base) =>
           <div class="tip-act">
             ${inDraft
               ? html`<span class="tag ok">${t("inbox_in_draft")}</span>`
-              : html`<button class="btn" aria-label=${t("action_for", { action: t("inbox_accept"), what })} @click=${() => this._accept(ids)}>${t("inbox_accept")}</button>
+              : html`<button class="btn tip-accept" aria-label=${t("action_for", { action: t("inbox_accept"), what })} @click=${(e) => this._acceptHere(ids, e.currentTarget.closest(".tip"))}>${t("inbox_accept")}</button>
                   <button class="btn" aria-label=${t("action_for", { action: t("inbox_dismiss"), what })} @click=${() => this._dismiss(ids)}>${t("inbox_dismiss")}</button>`}
           </div>
         </div>
@@ -1734,6 +1755,13 @@ export const DatabaseSection = (Base) =>
     }
 
     /** Whether a tier keeps an entity longer than everything else. */
+    /** Whether a change of tier keeps more than before (an hour to a week, a week to the standard). */
+    _keepsMore(before, after) {
+      const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
+      const days = (tier) => LONG_DAYS[tier] ?? (tier === "excluded" ? -1 : TIER_DAYS[tier]) ?? keep;
+      return days(after) > days(before);
+    }
+
     _isLonger(tier) {
       const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
       return (LONG_DAYS[tier] || 0) > keep;
@@ -1962,6 +1990,9 @@ export const DatabaseSection = (Base) =>
       // switched on: tonight's purge deletes what the setting was holding back
       const purgeOn = settings.auto_purge === true && eff.auto_purge === false;
       const shorter = !!chosen && !!current && chosen < current;
+      // the recorder's number raised by hand for longer entities: Storage Manager
+      // deletes by the standard itself then, from this night on
+      const tonight = shorter && !!this._keepLonger().raised && !purgeOn && eff.auto_purge !== false;
       if (confirmed !== true && (purgeOn || shorter)) {
         // a shorter global retention, or the purge switched on, is deleted by
         // Home Assistant's own nightly run, without Storage Manager's backup or
@@ -1986,7 +2017,7 @@ export const DatabaseSection = (Base) =>
               ${this._line("mdi:history", t("copy_older", { days }), gone ? bytes(gone, this.lang) : "")}
               ${shorter ? this._daysBar({ from: current, to: chosen }) : nothing}
               ${purgeOn ? this._line("mdi:broom", t("purge_turns_on")) : nothing}
-              ${this._line("mdi:weather-night", t("keep_when"))}
+              ${this._line("mdi:weather-night", t(tonight ? "keep_when_now" : "keep_when"))}
               ${this._line("mdi:backup-restore", t("del_back_full"))}`)}`,
           confirm: shorter ? t("keep_go", { n: chosen }) : t("settings_save"),
           danger: true,
@@ -1999,7 +2030,7 @@ export const DatabaseSection = (Base) =>
       this._working = "settings";
       try {
         const res = await this._ws("settings", { filters: st.filters, settings });
-        this._showToast(res.packages_missing ? this.t("packages_banner") : this.t("settings_saved"));
+        this._showToast(res.packages_missing ? this.t("packages_banner") : this.t(tonight ? "settings_saved_now" : "settings_saved"));
         this._settingsDraft = undefined;
         this._whatif = undefined;
         await Promise.all([this._loadOverview(), this._loadEntities()]);

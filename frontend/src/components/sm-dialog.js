@@ -38,7 +38,7 @@ export class SmDialog extends LightElement {
                 @input=${(e) => (this._typed = e.target.value.trim())} /></label>`
           : nothing}
         <div class="actions">
-          ${wait ? html`<p class="muted small typed-wait" id="typed-wait">${wait}</p>` : nothing}
+          ${wait ? html`<p class="muted small typed-wait" id="typed-wait" role="status">${wait}</p>` : nothing}
           ${d.info
             ? html`<button class=${d.close ? "btn" : "btn primary"} @click=${() => this._close()}>${d.close || t("ok")}</button>`
             : html`<button class="btn" @click=${() => this._close()}>${t("cancel")}</button>

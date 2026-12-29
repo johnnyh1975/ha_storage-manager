@@ -4778,7 +4778,7 @@
     "sources": [
      "storage_manager"
     ],
-    "url": "/config/logs"
+    "url": "/config/integrations"
    }
   ],
   "undo_available": [
