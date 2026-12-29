@@ -50,6 +50,12 @@ def _filter(own: Mapping[str, Any]) -> tuple[EntityFilter, dict[str, dict[str, l
         return None
 
 
+def sends(merged: Mapping[str, Any]) -> EntityFilter | None:
+    """Whether an entity is sent, by these lines; None: Home Assistant would not take them."""
+    found = _filter(merged)
+    return found[0] if found else None
+
+
 def _count(value: Any) -> int:
     if isinstance(value, dict | list):
         return len(value)
@@ -57,19 +63,24 @@ def _count(value: Any) -> int:
 
 
 def meaning(
-    own: Mapping[str, Any], present: Collection[str], known: Collection[str] | None
+    own: Mapping[str, Any],
+    present: Collection[str],
+    known: Collection[str] | None,
+    merged: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The lines in terms of the panel.
 
     ``present``: the entities with a state. ``known``: all there are, also
-    without one; None while that cannot be said.
+    without one; None while that cannot be said. ``merged``: with the lines of
+    our own file; they decide what is sent.
     """
     found = _filter(own)
     names = found[1] if found else None
     named = {e for side in names.values() for e in side["entities"]} if names else set()
     one = own.get("override_measurement")
-    retries = own.get("max_retries")
-    sent = sorted(e for e in present if found[0](e)) if found else None
+    retries = (merged or own).get("max_retries")
+    sends_it = sends(own if merged is None else merged) if found else None
+    sent = sorted(e for e in present if sends_it(e)) if sends_it else None
     return {
         # None: Home Assistant does not take the filter
         "filter": names,

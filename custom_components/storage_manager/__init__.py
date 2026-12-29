@@ -289,6 +289,12 @@ async def _async_setup_entry(
         except Exception:  # noqa: BLE001 - logged; the next hour tries again
             _LOGGER.warning("The hourly run for InfluxDB failed", exc_info=True)
 
+    async def _influx_watch(_now: datetime) -> None:
+        try:
+            await coordinator.async_influx_watch()
+        except Exception:  # noqa: BLE001 - logged; tried again soon
+            _LOGGER.warning("Looking after InfluxDB failed", exc_info=True)
+
     @callback
     def _influx_entry(change: ConfigEntryChange, changed: ConfigEntry) -> None:
         # connected or removed: the filter file goes with the connection
@@ -325,6 +331,7 @@ async def _async_setup_entry(
     entry.async_on_unload(async_track_time_change(hass, _hourly, minute=17, second=0))
     # Home Assistant works out the last hour's statistics just after the hour
     entry.async_on_unload(async_track_time_change(hass, _influx, minute=7, second=0))
+    entry.async_on_unload(async_track_time_change(hass, _influx_watch, second="/15"))
     entry.async_on_unload(async_track_time_change(hass, _daily, hour=4, minute=37, second=0))
     entry.async_on_unload(
         async_track_time_change(

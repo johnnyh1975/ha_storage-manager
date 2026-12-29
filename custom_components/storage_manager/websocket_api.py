@@ -58,6 +58,8 @@ SHORT_TEXT = vol.All(str, vol.Length(min=1, max=512))
 # any text: Home Assistant writes a refused value into its log
 SECRET = str
 ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
+# the same with [0-9]* for a number
+ENTITY_NAME_OR_GLOB = vol.All(str, vol.Match(r"^[a-z0-9_]+\.(?:[a-z0-9_]|\[0-9\]\*)+$"))
 
 
 def _not_accepted(msg: Msg) -> list[str]:
@@ -347,6 +349,14 @@ async def _influx_choose(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -
 async def _influx_copy(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     c.set_influx_copy(msg["on"])
     return await c.async_influx_status()
+
+
+async def _influx_sparse(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_sparse(msg["on"])
+
+
+async def _influx_leave_out(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_leave_out(msg["names"], out=msg["out"])
 
 
 async def _influx_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -768,6 +778,16 @@ def async_setup(hass: HomeAssistant) -> None:
     _register(hass, {"type": f"{DOMAIN}/influx_status"}, _influx_status)
     _register(hass, {"type": f"{DOMAIN}/influx_check"}, _influx_check)
     _register(hass, {"type": f"{DOMAIN}/influx_copy", vol.Required("on"): bool}, _influx_copy)
+    _register(hass, {"type": f"{DOMAIN}/influx_sparse", vol.Required("on"): bool}, _influx_sparse)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_leave_out",
+            vol.Required("names"): vol.All([ENTITY_NAME_OR_GLOB], vol.Length(min=1, max=500)),
+            vol.Required("out"): bool,
+        },
+        _influx_leave_out,
+    )
     _register(
         hass,
         {

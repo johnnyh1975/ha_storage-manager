@@ -660,6 +660,7 @@ window.hass = {
       const now = Date.now() / 1000;
       const s = (window.__influx ??= {
         connected: false, sending: null, yaml: null, server: null, restart: false,
+        sent: null, size: null, sparse: null, leave: null, away_since: null, filling: false, filled: null,
         apps: [{ slug: "a0d7b954_influxdb", name: "InfluxDB", started: true, url: "http://a0d7b954-influxdb:8086" }],
         copy: { on: false, running: false, progress: null, copied_to: null, checked_at: null, hours: 0, statistics: 0, error: null, failed_since: null, first: now - 730 * 86400, since: null },
         choice: {
@@ -672,12 +673,31 @@ window.hass = {
         s.connected = true;
         s.sending = true;
         s.server = { url: msg.url, database: msg.database, version: "1.13.2", keeps: null, error: null };
+        s.sent = { count: 812, total: 812 };
+        s.size = { bytes: 5.4 * 1024 ** 3, at: now, per_day: (1.9 * 1024 ** 3) / 365 };
+        s.sparse = {
+          on: false, state: "ready", attributes: ["friendly_name", "icon", "device_class", "state_class"], expected: 0.63,
+          before: (1.9 * 1024 ** 3) / 365, now: null, measured_at: now + 5 * 86400, yaml: "influxdb:\\n  precision: ms\\n",
+        };
+        s.leave = {
+          out: [], analysed: true,
+          offered: [
+            { id: "sensor.router_uptime", example: "sensor.router_uptime", count: 1, reason: "noise", share: 0.18, by_hand: false },
+            { id: "sensor.strike_[0-9]*", example: "sensor.strike_48291", count: 127, reason: "short_lived", share: 0.003, by_hand: false },
+            { id: "sensor.phone_ssid", example: "sensor.phone_ssid", count: 1, reason: "repeats", share: 0.14, by_hand: true },
+          ],
+        };
         if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
         return { version: "1.13.2", database: msg.database, yaml: null, ...window.__influxMade };
       }
       if (type === "influx_choose" && msg.dry_run) return { entities: msg.mode === "all" ? 812 : 14, statistics: msg.mode === "all" ? 233 : 9 };
       if (type === "influx_choose") s.choice = { ...s.choice, mode: msg.mode, entities: msg.entities, areas: msg.areas, labels: msg.labels, state: "active", count: 14 };
       if (type === "influx_copy") s.copy = { ...s.copy, on: msg.on, running: msg.on };
+      if (type === "influx_sparse") s.sparse = { ...s.sparse, on: msg.on };
+      if (type === "influx_leave_out") {
+        s.leave.out = msg.out ? [...s.leave.out, ...msg.names] : s.leave.out.filter((n) => !msg.names.includes(n));
+        s.leave.offered = s.leave.offered.filter((o) => !msg.names.includes(o.id));
+      }
       if (type === "influx_check") s.copy = { ...s.copy, running: true };
       return structuredClone(s);
     }

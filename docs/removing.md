@@ -19,7 +19,7 @@ Removing the integration deletes the stored settings and empties the package fil
 - **Lean copies** go with the package file. Remove their leftover entries under **Settings > Entities**.
 - **Statistics nobody needs** that were switched off (their `state_class` removed in that file) are compiled again after the restart.
 - **Backups** stay, also those you keep. Which ones you keep is forgotten: after installing again, thinning treats them like the others.
-- **InfluxDB**: the filter file `packages/storage_manager_influxdb.yaml` goes, so Home Assistant sends all entities again. The connection and everything in InfluxDB stay, also the user or token made there for Home Assistant. Remove the connection under **Settings > Devices & services > InfluxDB**.
+- **InfluxDB**: the file `packages/storage_manager_influxdb.yaml` goes, so Home Assistant sends all entities and attributes again. The connection and everything in InfluxDB stay, also the user or token made there for Home Assistant. Remove the connection under **Settings > Devices & services > InfluxDB**.
 - **Undo files** stay under `.storage/storage_manager/undo/`. Delete that folder by hand.
 
 ## Undo exclusions without removing

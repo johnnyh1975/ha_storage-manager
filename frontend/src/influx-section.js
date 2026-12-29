@@ -1,9 +1,13 @@
 // InfluxDB as the lasting store (influx.py): connect it, choose entities, copy the long-term statistics.
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
-import { dateOnly, number, relativeTime } from "./format.js";
+import { bytes, clock, dateOnly, dateTime, dayKey, number, percent, relativeTime } from "./format.js";
 
 const DAY = 86400;
+// how long the page says what was made up for
+const FILLED_SHOWN = 7 * DAY;
+// from here on a share shows as more than nothing
+const LEAST_SHARE = 0.005;
 // counted again this long after the last tick or name
 const COUNT_AFTER = 400;
 
@@ -37,7 +41,7 @@ export const InfluxSection = (Base) =>
       const t = this.t;
       const s = this._influx;
       if (!s) return nothing;
-      const bad = s.connected && (s.server?.error || s.copy.error);
+      const bad = s.connected && (s.server?.error || s.copy.error || s.away_since || s.sending === false);
       return this._section(
         "influx",
         {
@@ -117,24 +121,6 @@ export const InfluxSection = (Base) =>
       return html`<div class="influx-spans">${bar("Home Assistant", copy.first, "ha")}${bar("InfluxDB", since, "influx")}</div>`;
     }
 
-    /** The two ways into InfluxDB: Home Assistant's live values, and the copy of the statistics. */
-    _influxLanes(s) {
-      const t = this.t;
-      const live = s.sending !== false && !s.server.error;
-      const lane = (name, { kind, icon, state, percent }) => html`<div class="lane ${kind}">
-        <div class="names"><span>${name}</span><span class="state" role="status"><ha-icon icon=${icon}></ha-icon>${state}</span></div>
-        <div class="pipe" aria-hidden="true"><i style="width:${percent ?? (kind === "ok" ? 100 : 0)}%"></i></div></div>`;
-      const copy = this._influxState(s.copy);
-      return html`<div class="influx-flow ${copy.kind}">
-        <div class="end"><ha-icon icon="mdi:home-assistant"></ha-icon><b>Home Assistant</b></div>
-        <div class="link">${lane(t("influx_lane_live"), live
-          ? { kind: "ok", icon: "mdi:check-circle-outline", state: t("influx_live_on") }
-          : { kind: "bad", icon: "mdi:alert-circle-outline", state: t("influx_live_off") })}
-          ${lane(t("influx_lane_statistics"), copy)}</div>
-        <div class="end"><ha-icon icon="mdi:database"></ha-icon><b>InfluxDB ${s.server.version || ""}</b></div>
-      </div>`;
-    }
-
     /** What Home Assistant sends and where to; the filter in the user's own words. */
     _influxFacts({ server, yaml, choice }) {
       const t = this.t;
@@ -197,48 +183,202 @@ export const InfluxSection = (Base) =>
         ].map((line) => html`<p class="muted small">${line}</p>`)}</details>`;
     }
 
-    _influxOn(s) {
+    /** A time today by the clock, else with its day. */
+    _influxWhen(ts) {
+      return dayKey(ts * 1000) === dayKey(Date.now()) ? clock(ts, this.lang) : dateTime(ts, this.lang);
+    }
+
+    /** Connected or not, and what was made up for. */
+    _influxHead(s) {
       const t = this.t;
-      const { server, copy, choice, yaml } = s;
+      const { server, sent } = s;
+      const away = s.away_since;
+      const bad = away || server.error || s.sending === false;
+      const title = away
+        ? t("influx_away", { time: this._influxWhen(away) })
+        : t(bad ? "influx_troubled" : "influx_on");
+      const count = (n) => number(n, this.lang);
+      const about = away
+        ? t("influx_away_text")
+        : [
+            `InfluxDB ${server.version || ""}`.trim(),
+            ...(sent ? [t("influx_sent", { sent: count(sent.count), total: count(sent.total) })] : []),
+          ].join(" · ");
+      const filled = !bad && !s.filling && s.filled && s.filled.to > Date.now() / 1000 - FILLED_SHOWN ? s.filled : null;
+      return html`<div class="influx-head ${bad ? "bad" : ""}" role="status"><ha-icon icon=${bad ? "mdi:alert-circle" : "mdi:check-circle"}></ha-icon>
+          <div><b>${title}</b><span class="muted small">${about}</span></div></div>
+        ${away
+          ? html`<button class="btn influx-again" ?disabled=${!!this._influxLoading} @click=${() => this._loadInflux()}>${t("influx_look_again")}</button>`
+          : nothing}
+        ${s.filling && !away ? html`<p class="influx-made"><ha-icon icon="mdi:sync"></ha-icon><span>${t("influx_filling")}</span></p>` : nothing}
+        ${filled
+          ? html`<p class="influx-made"><ha-icon icon="mdi:check"></ha-icon><span>${t("influx_filled", { from: this._influxWhen(filled.from), to: this._influxWhen(filled.to), n: count(filled.points) })}</span></p>`
+          : nothing}`;
+    }
+
+    /** What InfluxDB takes, and how much a year adds. */
+    _influxSize({ size, server, sparse }) {
+      const t = this.t;
+      if (!size) return nothing;
+      const old = Date.now() / 1000 - size.at > 2 * DAY;
+      return html`<div class="kpis influx-size">
+        <div class="kpi"><div class="v">${bytes(size.bytes, this.lang)}</div>
+          <div class="l">${old ? t("influx_size_old", { date: dateOnly(size.at, this.lang) }) : t("influx_size")}</div></div>
+        ${size.per_day != null
+          ? html`<div class="kpi"><div class="v">+${bytes(size.per_day * 365, this.lang)}</div><div class="l">${t("influx_grows")}</div></div>`
+          : !server.keeps && sparse?.measured_at
+          ? html`<div class="kpi"><div class="v">…</div><div class="l">${t("influx_grows_from", { date: dateOnly(sparse.measured_at, this.lang) })}</div></div>`
+          : nothing}
+      </div>`;
+    }
+
+    _influxBar(name, share, value, cls) {
+      return html`<span class="name">${name}</span>
+        <div class="track" aria-hidden="true"><i class=${cls} style="width:${Math.max(1, 100 * share)}%"></i></div>
+        <b class="value">${value}</b>`;
+    }
+
+    /** One switch: less with every value, and what it brings. */
+    _influxSparse(s) {
+      const t = this.t;
+      const p = s.sparse;
+      if (!p) return nothing;
+      const size = (n) => bytes(n, this.lang);
+      const year = (n) => t("influx_a_year", { size: size(n * 365) });
+      const day = (n) => t("influx_a_day", { size: size(n) });
+      let text = t("influx_sparse_text");
+      let bars = nothing;
+      if (!p.on && p.expected) {
+        const left = 1 - p.expected;
+        bars = p.before
+          ? [this._influxBar(t("influx_today"), 1, year(p.before), "now"), this._influxBar(t("influx_then"), left, t("influx_about", { size: size(p.before * left * 365) }), "less")]
+          : [this._influxBar(t("influx_today"), 1, percent(1, this.lang), "now"), this._influxBar(t("influx_then"), left, t("influx_about", { size: percent(left, this.lang) }), "less")];
+      } else if (p.on && p.now) {
+        const less = p.before ? Math.round(100 * (1 - p.now / p.before)) : 0;
+        text = less > 0 ? t("influx_measured", { percent: percent(less / 100, this.lang) }) : t("influx_measured_now");
+        const most = Math.max(p.before || 0, p.now);
+        bars = [
+          p.before ? this._influxBar(t("influx_before"), p.before / most, day(p.before), "now") : nothing,
+          this._influxBar(t("influx_now"), p.now / most, day(p.now), "less"),
+        ];
+      } else if (p.on && s.size && p.measured_at) text = t("influx_measuring", { date: dateOnly(p.measured_at, this.lang) });
+      const ready = p.on || p.state === "ready";
+      return html`<div class="influx-block influx-sparse">
+        <label class="switch-line"><span>${t("influx_sparse")}</span>
+          <input type="checkbox" role="switch" .checked=${live(p.on)} ?disabled=${!!this._working || !ready}
+            @change=${async (e) => { const on = e.target.checked; if (await this._influxDo("influx_sparse", { on })) this._showToast(t(on ? "influx_sparse_done" : "influx_sparse_undone")); }} /></label>
+        <p class="muted small">${text}</p>
+        ${bars === nothing ? nothing : html`<div class="influx-bars">${bars}</div>`}
+        ${p.on ? nothing : html`<p class="influx-made"><ha-icon icon="mdi:view-dashboard-outline"></ha-icon><span>${t("influx_sparse_dashboards")}</span></p>`}
+        ${ready ? nothing : html`<p class="influx-made"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${t(p.state === "unreadable" ? "influx_unreadable" : "err_influx_lines")}</span></p>`}
+        <details class="more-hint" ?open=${!ready}><summary class="small">${t("influx_details")}</summary>
+          <dl class="influx-facts">
+            ${p.attributes.length ? html`<div><dt>${t(p.on ? "influx_not_sent" : "influx_would_not_send")}</dt><dd>${p.attributes.join(", ")}</dd></div>` : nothing}
+            <div><dt>${t("influx_time")}</dt><dd>${t("influx_time_ms")}</dd></div>
+            <div><dt>${t("influx_where_written")}</dt><dd>${t("influx_own_file")}</dd></div>
+          </dl>
+          <details class="hand-step"><summary class="small">${t("influx_show_lines")}</summary>
+            <pre tabindex="0">${p.yaml}</pre>
+            <button class="btn" @click=${() => this._copy(p.yaml)}>${t("tpl_copy")}</button></details></details>
+        ${s.restart && p.on ? html`<p class="small">${t("influx_restart")}</p>` : nothing}
+      </div>`;
+    }
+
+    /** What takes room there and is of little use: chosen one by one, nothing ticked. */
+    _influxLeave(s) {
+      const t = this.t;
+      const { out = [], offered = [], analysed } = s.leave || {};
+      if (!s.leave || (!out.length && !offered.length && analysed)) return nothing;
+      const states = this.hass?.states || {};
+      const name = (id) => states[id]?.attributes?.friendly_name || id.replaceAll("[0-9]*", "*");
+      const picked = (this._influxPicked || []).filter((id) => offered.some((o) => o.id === id && !o.by_hand));
+      const pick = (id, on) => {
+        this._influxPicked = on ? [...picked, id] : picked.filter((x) => x !== id);
+        this.requestUpdate();
+      };
+      const leave = async (names, away) => {
+        if (await this._influxDo("influx_leave_out", { names, out: away })) {
+          this._influxPicked = [];
+          this._showToast(t(away ? "influx_left_done" : "influx_again_done"));
+        }
+      };
+      const share = (o) => (o.share == null ? "" : o.share < LEAST_SHARE ? `< ${percent(0.01, this.lang)}` : percent(o.share, this.lang));
+      const about = (o) => html`<span class="what">${o.count > 1 ? t("influx_and_more", { name: name(o.example), n: number(o.count - 1, this.lang) }) : name(o.id)}
+          <span class="muted small">${t(`influx_why_${o.reason}`)}${o.by_hand ? html`<br />${t("influx_why_by_hand")}` : nothing}</span></span><b>${share(o)}</b>`;
+      return html`<div class="influx-block influx-leave"><b class="cap">${t("influx_leave_title")}</b>
+        <p class="muted small">${t(!analysed ? "influx_leave_later" : offered.length ? "influx_leave_text" : "influx_leave_none")}</p>
+        ${offered.length
+          ? html`<ul>${offered.map((o) => html`<li>${o.by_hand
+                ? html`<div class="line"><ha-icon icon="mdi:file-lock-outline"></ha-icon>${about(o)}</div>`
+                : html`<label class="line"><input type="checkbox" .checked=${live(picked.includes(o.id))} @change=${(e) => pick(o.id, e.target.checked)} />${about(o)}</label>`}</li>`)}</ul>
+              ${offered.some((o) => !o.by_hand)
+                ? html`<button class="btn influx-leave-out" ?disabled=${!!this._working || !picked.length} @click=${() => leave(picked, true)}>${t("influx_leave_do")}</button>`
+                : nothing}`
+          : nothing}
+        ${out.length
+          ? html`<p class="small influx-out">${t("influx_left_out", { n: number(out.length, this.lang) })}</p>
+              <ul>${out.map((id) => html`<li><div class="line"><span class="what">${name(id)}</span>
+                <button class="linklike" aria-label=${t("action_for", { action: t("influx_send_again"), what: name(id) })} ?disabled=${!!this._working}
+                  @click=${() => leave([id], false)}>${t("influx_send_again")}</button></div></li>`)}</ul>`
+          : nothing}
+      </div>`;
+    }
+
+    /** The copy of the long-term statistics; open by itself while it runs or stands still. */
+    _influxCopy(s) {
+      const t = this.t;
+      const { server, copy } = s;
       const busy = !!this._working;
       const count = (n) => number(n, this.lang);
-      const own = choice.state === "by_hand" || choice.state === "packages";
       const failed = copy.on && !copy.running && copy.error;
       const compare = () => this._influxDo("influx_check");
-      const bad = failed || server.error;
+      const { kind, icon, state, percent: done } = this._influxState(copy);
+      const body = copy.on
+        ? html`<div class="influx-flow ${kind}">
+              <div class="end"><ha-icon icon="mdi:home-assistant"></ha-icon><b>Home Assistant</b></div>
+              <div class="link"><div class="pipe" aria-hidden="true"><i style="width:${done ?? (kind === "ok" ? 100 : 0)}%"></i></div>
+                <span class="state" role="status"><ha-icon icon=${icon}></ha-icon>${state}</span></div>
+              <div class="end"><ha-icon icon="mdi:database"></ha-icon><b>InfluxDB</b></div></div>
+            ${failed
+              ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt">${this._influxError(copy.error)}</div>
+                  <button class="btn influx-check" ?disabled=${busy} @click=${compare}>${t("influx_retry")}</button></div>`
+              : nothing}
+            ${this._influxSpans(server, copy)}
+            ${copy.running ? html`<p class="muted small">${t("influx_leave")}</p>` : nothing}
+            ${copy.checked_at
+              ? html`<div class="kpis influx-kpis">
+                  <button class="kpi link influx-statistics" title=${t("influx_choose")} ?disabled=${busy} @click=${() => this._influxChoose()}>
+                    <div class="v">${count(copy.statistics)}<span class="go" aria-hidden="true">›</span></div>
+                    <div class="l">${t("influx_statistics", { hours: count(copy.hours) })}</div></button>
+                  <button class="kpi link influx-check-kpi" title=${t("influx_check")} ?disabled=${busy || copy.running} @click=${compare}>
+                    <div class="v">${relativeTime(copy.checked_at, t, this.lang)}<span class="go" aria-hidden="true">›</span></div>
+                    <div class="l">${t("influx_compared")}</div></button></div>`
+              : nothing}
+            ${this._influxMore([t("influx_how"), t("influx_limits"), t("influx_no_undo")])}
+            <button class="btn influx-stop" ?disabled=${busy} @click=${() => this._influxStop()}>${t("influx_stop")}</button>`
+        : html`<p class="small">${t("influx_add_text")}</p>
+            <button class="btn influx-start" ?disabled=${busy} @click=${() => this._influxDo("influx_copy", { on: true })}>${t("influx_start")}</button>
+            ${this._influxMore([t("influx_how"), t("influx_limits"), t("influx_no_undo")])}`;
+      // it does not shut in front of someone who watches it finish
+      if (copy.on && (copy.running || copy.error)) this._influxCopyOpen = true;
+      return html`<details class="more-hint influx-copy" ?open=${!!this._influxCopyOpen}>
+        <summary>${t("influx_copy_fold")}: ${copy.on ? state : t("influx_state_off")}</summary>${body}</details>`;
+    }
+
+    /** What is sent and where to; open by itself when the user's lines need a look. */
+    _influxSetup(s) {
+      const t = this.t;
+      const { choice, yaml } = s;
+      const own = choice.state === "by_hand" || choice.state === "packages";
       // with a filter of their own, "all" would be wrong for the live values
-      const chooser = !(choice.own_filter && choice.mode === "all") && (copy.on || choice.mode !== "all");
-      return html`<div class="influx-head ${bad ? "bad" : ""}"><ha-icon icon=${bad ? "mdi:alert-circle" : "mdi:check-circle"}></ha-icon>
-          <div><b>${copy.on ? t("influx_copied_title") : t("influx_ready")}</b>
-            <span class="muted small">${copy.on ? t("influx_how") : t(yaml?.readable ? "influx_ready_yaml" : "influx_ready_dialog")}</span></div></div>
-        ${this._influxLanes(s)}
-        ${bad
-          ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon>
-              <div class="txt">${this._influxError(bad)}</div>
-              ${failed ? html`<button class="btn influx-check" ?disabled=${busy} @click=${compare}>${t("influx_retry")}</button>` : nothing}</div>`
-          : nothing}
-        ${server.keeps
-          ? html`<div class="banner"><ha-icon icon="mdi:timer-sand"></ha-icon>
-              <div class="txt">${t("influx_keeps", { n: count(Math.round(server.keeps / DAY)) })}</div></div>`
-          : nothing}
-        ${copy.on ? this._influxSpans(server, copy) : this._influxFacts(s)}
-        ${copy.running ? html`<p class="muted small">${t("influx_leave")}</p>` : nothing}
-        ${chooser || copy.checked_at
-          ? html`<div class="kpis influx-kpis">
-              ${chooser
-                ? html`<button class="kpi link influx-choose" title=${t("influx_choose")} ?disabled=${busy} @click=${() => this._influxChoose()}>
-                    <div class="v">${choice.mode === "all" ? t("influx_everything") : count(choice.count)}<span class="go" aria-hidden="true">›</span></div>
-                    <div class="l">${t("influx_entities")}</div></button>`
-                : nothing}
-              ${copy.checked_at
-                ? html`<button class="kpi link influx-statistics" title=${t("influx_choose")} ?disabled=${busy} @click=${() => this._influxChoose()}>
-                      <div class="v">${count(copy.statistics)}<span class="go" aria-hidden="true">›</span></div>
-                      <div class="l">${t("influx_statistics", { hours: count(copy.hours) })}</div></button>
-                    <button class="kpi link influx-check-kpi" title=${t("influx_check")} ?disabled=${busy || copy.running || !copy.on} @click=${compare}>
-                      <div class="v">${relativeTime(copy.checked_at, t, this.lang)}<span class="go" aria-hidden="true">›</span></div>
-                      <div class="l">${t("influx_compared")}</div></button>`
-                : nothing}
-            </div>`
+      const chooser = !(choice.own_filter && choice.mode === "all");
+      const look = own || (yaml && (!yaml.readable || !yaml.filter || yaml.gone.length || yaml.connection === "other"));
+      if (look) this._influxSetupOpen = true;
+      return html`<details class="more-hint influx-setup-facts" ?open=${!!this._influxSetupOpen}><summary>${t("influx_your_setup")}</summary>
+        ${chooser
+          ? html`<div class="kpis influx-kpis"><button class="kpi link influx-choose" title=${t("influx_choose")} ?disabled=${!!this._working} @click=${() => this._influxChoose()}>
+              <div class="v">${choice.mode === "all" ? t("influx_everything") : number(choice.count, this.lang)}<span class="go" aria-hidden="true">›</span></div>
+              <div class="l">${t("influx_entities")}</div></button></div>`
           : nothing}
         ${own
           ? html`<div class="banner"><ha-icon icon="mdi:filter-outline"></ha-icon><div class="txt">${t(`influx_${choice.state}`)}
@@ -246,24 +386,29 @@ export const InfluxSection = (Base) =>
                 <pre tabindex="0">${choice.yaml}</pre>
                 <button class="btn" @click=${() => this._copy(choice.yaml)}>${t("tpl_copy")}</button></details></div></div>`
           : s.restart && choice.mode !== "all" ? html`<p class="small">${t("influx_restart")}</p>` : nothing}
+        ${this._influxFacts(s)}
         ${this._influxNoticed(yaml)}
-        ${copy.on
-          ? nothing
-          : html`<div class="influx-add"><b>${t("influx_add_title")}</b><p class="small">${t("influx_add_text")}</p>
-              <button class="btn primary influx-start" ?disabled=${busy} @click=${() => this._influxDo("influx_copy", { on: true })}>${t("influx_start")}</button></div>`}
-        ${copy.on
-          ? html`<details class="more-hint influx-setup-facts"><summary class="small">${t("influx_your_setup")}</summary>${this._influxFacts(s)}</details>`
-          : nothing}
         ${this._influxYaml(yaml)}
-        <div class="row influx-row">
-          <div class="txt">${this._influxMore([
-            ...(copy.on ? [] : [t("influx_how")]),
-            ...(choice.mode === "all" && choice.own_filter ? [t("influx_own_filter")] : []), t("influx_limits"), t("influx_no_undo"),
-          ])}</div>
-          ${copy.on
-            ? html`<button class="btn influx-stop" ?disabled=${busy} @click=${() => this._influxStop()}>${t("influx_stop")}</button>`
-            : nothing}
-        </div>`;
+        ${choice.mode === "all" && choice.own_filter && s.copy.on ? html`<p class="muted small">${t("influx_own_filter")}</p>` : nothing}
+      </details>`;
+    }
+
+    _influxOn(s) {
+      const t = this.t;
+      const { server } = s;
+      return html`${this._influxHead(s)}
+        ${server.error && !s.away_since
+          ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt">${this._influxError(server.error)}</div></div>`
+          : nothing}
+        ${!server.error && s.sending === false
+          ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt">${t("influx_not_sending")}</div></div>`
+          : nothing}
+        ${server.keeps
+          ? html`<div class="banner"><ha-icon icon="mdi:timer-sand"></ha-icon>
+              <div class="txt">${t("influx_keeps", { n: number(Math.round(server.keeps / DAY), this.lang) })}</div></div>`
+          : nothing}
+        ${this._influxSize(s)}${this._influxSparse(s)}${this._influxLeave(s)}
+        <div class="influx-block">${this._influxCopy(s)}${this._influxSetup(s)}</div>`;
     }
 
     /** One command that answers with the new state. */

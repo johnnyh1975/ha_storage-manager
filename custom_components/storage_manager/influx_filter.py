@@ -1,14 +1,17 @@
-"""Which entities Home Assistant sends to InfluxDB: a package file of its own.
+"""What Home Assistant sends to InfluxDB, and how: a package file of its own.
 
-Home Assistant reads the filter of its InfluxDB integration from YAML only. A
-package file works for that too, and takes effect when the integration is
-reloaded, without a restart. It is a file beside the recorder's, so that
-neither can break the other. Someone with a filter of their own keeps it: two
-would add up to more than was chosen, so the panel then shows the text to copy.
+Home Assistant reads this from YAML only. A package file works for that too,
+and takes effect when the integration is reloaded, without a restart. It is a
+file beside the recorder's, so that neither can break the other. Someone with a
+filter of their own keeps it: a choice of entities on top would add up to more
+than was chosen, so the panel then shows the text to copy. Leaving out single
+entities, and sending less with each value, goes together with it.
 """
 
 from __future__ import annotations
 
+from collections.abc import Collection, Mapping
+from fnmatch import fnmatchcase
 import logging
 from pathlib import Path
 import secrets
@@ -24,21 +27,49 @@ _LOGGER = logging.getLogger(__name__)
 
 PACKAGE = "storage_manager_influxdb"
 FIRST_LINE = "# Managed by Storage Manager: which entities Home Assistant sends to InfluxDB."
+GLOB_MARKS = frozenset("*?[")
 HEADER = f"{FIRST_LINE}\n# Chosen in the Storage Manager panel, changes here are overwritten.\n"
 
 
-def block(entities: list[str]) -> dict[str, Any]:
-    """The filter for these entities and nothing else."""
-    named = sorted(e for e in entities if valid_entity_id(e))
-    if named:
-        return {INFLUX_DOMAIN: {"include": {"entities": named}}}
-    # Home Assistant takes an empty list for "no filter" and would send everything
-    return {INFLUX_DOMAIN: {"exclude": {"entity_globs": ["*"]}}}
+def is_glob(name: str) -> bool:
+    """Whether a name left out stands for several entities."""
+    return bool(GLOB_MARKS & set(name))
 
 
-def snippet(entities: list[str]) -> str:
-    """The filter as text for the user's own configuration."""
-    return yaml.safe_dump(block(entities), sort_keys=True, allow_unicode=True)
+def lines(
+    entities: Collection[str] | None,
+    left_out: Collection[str] = (),
+    more: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """What goes below ``influxdb:``; None: nothing is wanted.
+
+    ``entities``: only these (None: no choice). ``left_out``: names and globs
+    not to send. ``more``: lines that are no filter.
+    """
+    found: dict[str, Any] = dict(more or {})
+    globs = sorted(name for name in left_out if is_glob(name))
+    single = sorted(name for name in left_out if not is_glob(name) and valid_entity_id(name))
+    if entities is not None:
+        named = sorted(
+            e
+            for e in entities
+            if valid_entity_id(e)
+            and e not in single
+            and not any(fnmatchcase(e, glob) for glob in globs)
+        )
+        # Home Assistant takes an empty list for "no filter" and would send everything
+        found |= {"include": {"entities": named}} if named else {"exclude": {"entity_globs": ["*"]}}
+    elif single or globs:
+        found["exclude"] = {
+            **({"entities": single} if single else {}),
+            **({"entity_globs": globs} if globs else {}),
+        }
+    return found or None
+
+
+def snippet(wanted: Mapping[str, Any]) -> str:
+    """The lines as text for the user's own configuration."""
+    return yaml.safe_dump({INFLUX_DOMAIN: dict(wanted)}, sort_keys=True, allow_unicode=True)
 
 
 def _file(info: PackagesInfo) -> Path | None:
@@ -80,19 +111,19 @@ def read_yaml(config_dir: str) -> tuple[dict[str, Any] | None, bool]:
         return None, False
     merged: dict[str, Any] = {}
     for part in found:
-        _merge(merged, part)
+        merge(merged, part)
     return merged, any(
         isinstance(names, dict) and any(names.values())
         for names in (merged.get("include"), merged.get("exclude"))
     )
 
 
-def _merge(into: dict[str, Any], part: dict[str, Any]) -> None:
+def merge(into: dict[str, Any], part: Mapping[str, Any]) -> None:
     """Add the lines of a package as Home Assistant does: lists add up, the first value stays."""
     for key, value in part.items():
         if isinstance(value, dict) and isinstance(into.get(key), dict | None):
             into[key] = into.get(key) or {}
-            _merge(into[key], value)
+            merge(into[key], value)
         elif isinstance(value, list) or isinstance(into.get(key), list):
             before = into.get(key)
             into[key] = [
@@ -105,8 +136,8 @@ def _merge(into: dict[str, Any], part: dict[str, Any]) -> None:
             into[key] = value
 
 
-def write(info: PackagesInfo, entities: list[str] | None) -> str | None:
-    """Write the filter, or take it out with None (blocking).
+def write(info: PackagesInfo, wanted: Mapping[str, Any] | None) -> str | None:
+    """Write what ``lines`` made, or take the file out with None (blocking).
 
     Returns what the file held before when it changed ("": there was none),
     None when it is as it should be. A file of this name someone else wrote
@@ -114,24 +145,23 @@ def write(info: PackagesInfo, entities: list[str] | None) -> str | None:
     """
     file = _file(info)
     if file is None:
-        if entities is None:
+        if wanted is None:
             return None
         raise FileNotFoundError("Packages directory not configured")
     before = file.read_text(encoding="utf-8") if file.exists() else ""
     if before and not _ours(file):
-        if entities is None:
+        if wanted is None:
             return None
         raise FileExistsError(file.name)
-    if entities is None:
-        wanted = ""
-    else:
-        body: dict[str, Any] = block(entities)
+    content = ""
+    if wanted is not None:
+        body: dict[str, Any] = {INFLUX_DOMAIN: dict(wanted)}
         if info.mode == "include_dir_merge_named":
             body = {PACKAGE: body}
-        wanted = HEADER + yaml.safe_dump(body, sort_keys=True, allow_unicode=True)
-    if wanted == before:
+        content = HEADER + yaml.safe_dump(body, sort_keys=True, allow_unicode=True)
+    if content == before:
         return None
-    put(info, wanted)
+    put(info, content)
     return before
 
 
