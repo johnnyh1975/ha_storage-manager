@@ -174,7 +174,7 @@ def _influx(value: Any) -> dict[str, Any]:
         kept[key] = stored.get(key) is True
     for key in ("entities", "areas", "labels"):
         kept[key] = sorted({str(v) for v in _sequence(stored.get(key))})
-    for key in ("since", "copied_to", "checked_at", "failed_since"):
+    for key in ("first", "since", "copied_to", "checked_at", "failed_since"):
         number = stored.get(key)
         kept[key] = (
             float(number)
@@ -566,6 +566,7 @@ class ManagerData:
             "lean_templates": self.lean_templates,
             "post_disable": self.post_disable,
             "seen_off": self.seen_off,
+            "influx": self.influx,
         }
 
 

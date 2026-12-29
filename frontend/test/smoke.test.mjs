@@ -5163,7 +5163,7 @@ describe("2.1: full review", () => {
   });
 
   test("InfluxDB: set up, follow the copy, choose entities", async () => {
-    const { page, panel, errors, close } = await open("en", "phone");
+    const { page, panel, errors, close } = await open("en", "phone", "&theme=light");
     try {
       const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)), type);
       const axe = async (what) => {
@@ -5185,7 +5185,7 @@ describe("2.1: full review", () => {
       assert.equal(await section.locator(".influx-setup").count(), 0);
       await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
       await section.locator(".influx-setup").waitFor();
-      assert.match(await section.textContent(), /Nothing is deleted in Home Assistant.*not from InfluxDB/s);
+      assert.match(await section.textContent(), /second database.*Nothing is deleted in Home Assistant.*Not connected.*sign in once.*not from InfluxDB/s);
       await axe("the offer");
 
       // the address of the app is filled in; an error leads back to it
@@ -5212,7 +5212,7 @@ describe("2.1: full review", () => {
       assert.ok(await connect.isDisabled());
       await field("username").fill("admin");
       await field("password").fill("secret");
-      assert.match(await dialog.textContent(), /does not store your sign-in/);
+      assert.match(await dialog.textContent(), /Step 2 of 2.*not stored/s);
       await axe("the sign-in");
       await shot("signin");
       await page.evaluate(() => (window.__influxFails = "influx_denied"));
@@ -5221,12 +5221,16 @@ describe("2.1: full review", () => {
       assert.equal(await field("password").inputValue(), "secret");
       await page.evaluate(() => (window.__influxFails = null));
       await connect.click();
-      await section.locator(".influx-progress").waitFor();
+      await section.locator(".influx-flow.running").waitFor();
       const { type, request_id: _request, ...sent } = (await calls("influx_connect")).at(-1);
       assert.deepEqual(sent, { url: "https://192.0.2.10:8086", verify_ssl: false, database: "home_assistant", copy: true, username: "admin", password: "secret" });
-      assert.equal(await section.locator("[role=progressbar]").getAttribute("aria-valuenow"), "20");
+      assert.match(await section.locator(".influx-flow").textContent(), /Copying … 20 %/);
+      // a first copy grows from today backwards on the time axis
+      const width = (cls) => section.locator(`.influx-spans i.${cls}`).evaluate((el) => parseFloat(el.style.width));
+      assert.ok(Math.abs((await width("influx")) - 20.5) < 1 && (await width("ha")) === 100);
       assert.match(await section.textContent(), /You can leave this page/);
       assert.equal(await section.locator(".influx-check").count(), 0, "nothing to start while it runs");
+      assert.equal(await section.locator(".influx-check-kpi").count(), 0, "nothing compared yet");
       await axe("the running copy");
       await section.scrollIntoViewIfNeeded();
       await shot("running");
@@ -5237,23 +5241,25 @@ describe("2.1: full review", () => {
         window.__influx = { ...s, server: { ...s.server, ...c.server }, copy: { ...s.copy, ...c.copy }, choice: { ...s.choice, ...c.choice }, restart: !!c.restart };
         return document.querySelector("storage-manager-panel")._loadOverview();
       }, change);
-      await set({ copy: { running: false, progress: null, checked_at: Date.now() / 1000 - 120, hours: 1234567, statistics: 233 } });
-      await section.getByText("1,234,567 hourly values of 233 statistics").waitFor();
+      await set({ copy: { running: false, progress: null, checked_at: Date.now() / 1000 - 120, hours: 1234567, statistics: 233, first: Date.now() / 1000 - 365 * 86400, since: Date.now() / 1000 - 730 * 86400 } });
+      await section.getByText("1,234,567 hourly values").waitFor();
+      assert.ok(Math.abs((await width("ha")) - 50) < 1, "InfluxDB reaches back twice as far");
+      await axe("the finished copy");
       await shot("done");
-      await section.locator(".influx-check").click();
-      await section.locator(".influx-progress").waitFor();
+      await section.locator(".influx-check-kpi").click();
+      await section.locator(".influx-flow.running").waitFor();
 
       // the choice: areas, labels, single entities, counted while choosing
       await set({ copy: { running: false } });
       await section.locator(".influx-choose").click();
-      await dialog.getByText("Entities: 812. Statistics to copy: 233.").waitFor();
-      await dialog.getByLabel("Only chosen ones").check();
+      await dialog.getByText("812 of 812 entities, 233 with").waitFor();
+      await dialog.getByRole("button", { name: "Only chosen ones" }).click();
       const save = dialog.getByRole("button", { name: "Save" });
       assert.ok(await save.isDisabled());
       assert.match(await dialog.textContent(), /Choose at least one/);
-      await dialog.getByLabel("Kitchen").check();
-      await dialog.getByLabel("Keep for long").check();
-      await dialog.getByText("Entities: 14. Statistics to copy: 9.").waitFor();
+      await dialog.getByRole("button", { name: "Kitchen" }).click();
+      await dialog.getByRole("button", { name: "Keep for long" }).click();
+      await dialog.getByText("14 of 812 entities, 9 with").waitFor();
       const single = dialog.getByLabel("Add a single entity");
       await single.fill("nothing like that");
       await single.press("Enter");
@@ -5265,7 +5271,7 @@ describe("2.1: full review", () => {
       await axe("the choice");
       await shot("choice");
       await save.click();
-      await section.getByText("14 chosen entities").waitFor();
+      await section.locator(".influx-choose", { hasText: "14" }).waitFor();
       const chose = (await calls("influx_choose")).at(-1);
       assert.deepEqual([chose.mode, chose.entities, chose.areas, chose.labels, chose.dry_run], ["chosen", [id], ["kitchen"], ["keep"], undefined]);
 
@@ -5274,21 +5280,24 @@ describe("2.1: full review", () => {
         server: { keeps: 30 * 86400, error: "unreachable" }, copy: { error: "unreachable" },
         choice: { state: "by_hand", yaml: "influxdb:\n  include:\n    entities:\n    - sensor.a\n" },
       });
-      await section.getByText("deletes everything in this database after 30 days").waitFor();
+      await section.getByText("deletes everything here after 30 days").waitFor();
       const text = await section.textContent();
-      assert.match(text, /The next try is at the next hour.*filter of your own in YAML.*sensor\.a/s);
-      assert.doesNotMatch(text, /Everything is in InfluxDB/);
+      assert.match(text, /Copy stopped.*Try again.*Your own YAML filter.*sensor\.a/s);
+      assert.doesNotMatch(text, /Everything copied/);
       assert.match(await panel.locator(".jumpbar").textContent(), /InfluxDB\s*Problem/);
       await axe("the problems");
       await section.scrollIntoViewIfNeeded();
       await shot("problems");
+      await section.locator(".influx-check").click();
+      await section.locator(".influx-flow.running").waitFor();
+      await set({ copy: { running: false } });
       await set({ server: { keeps: null, error: null }, copy: { error: null, checked_at: null }, choice: { state: "active", yaml: null }, restart: true });
       await section.getByText("only at the next restart").waitFor();
-      assert.match(await section.textContent(), /The first copy starts with the next hour/);
+      assert.match(await section.textContent(), /Starts with the next hour/);
 
       await section.locator(".influx-stop").click();
       await dialog.getByRole("button", { name: "Stop copying" }).click();
-      await section.getByText("Not copied.").waitFor();
+      await section.getByText("Copy off").waitFor();
       await section.locator(".influx-start").click();
       await until(async () => (await calls("influx_copy")).map((c) => c.on).join(), "false,true", "off and on again");
       assert.deepEqual(errors, []);
@@ -5314,10 +5323,10 @@ describe("2.1: full review", () => {
         await page.evaluate((f) => (window.__influxFound = f), found);
         await section.locator(".influx-setup").click();
         await dialog.getByRole("button", { name: "Weiter" }).click();
-        await dialog.locator("input[name=database]").waitFor();
+        await dialog.getByText("Schritt 2 von 2").waitFor();
         return dialog.textContent();
       };
-      assert.match(await step({ version: "2.10.3", major: 2, needs: "new" }), /noch nicht eingerichtet.*Mindestens 8 Zeichen/s);
+      assert.match(await step({ version: "2.10.3", major: 2, needs: "new" }), /Noch nicht eingerichtet.*Mindestens 8 Zeichen/s);
       // back to the address, which is still there
       await dialog.getByRole("button", { name: "Andere Adresse" }).click();
       assert.equal(await dialog.locator("input[name=url]").inputValue(), "http://x-influxdb:8086");
@@ -5325,7 +5334,7 @@ describe("2.1: full review", () => {
       assert.match(await step({ version: "1.8.10", major: 1, needs: "nothing" }), /verlangt keine Anmeldung/);
       assert.equal(await dialog.locator("input[type=password]").count(), 0);
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
-      assert.match(await step({ version: "3.12.4", major: 3, needs: "token" }), /viel langsamer.*speichert deshalb genau dieses/s);
+      assert.match(await step({ version: "3.12.4", major: 3, needs: "token" }), /deutlich langsamer.*speichert dieses Token/s);
       await dialog.locator("input[name=token]").fill(" abc ");
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/v3-dark.png` });
       await page.evaluate(() => (window.__influxMade = { yaml: "influxdb:\n  api_version: 2\n" }));
@@ -5333,7 +5342,7 @@ describe("2.1: full review", () => {
       await dialog.locator("pre", { hasText: "api_version: 2" }).waitFor();
       assert.equal(await page.evaluate(() => window.__calls.find((c) => c.type.endsWith("influx_connect")).token), "abc");
       await dialog.getByRole("button", { name: "OK" }).click();
-      await section.getByText("Wird verglichen und kopiert").waitFor();
+      await section.getByText("Kopiert … 20").waitFor();
       if (process.env.SHOTS) { await section.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/on-dark.png` }); }
       assert.deepEqual(errors, []);
     } finally {

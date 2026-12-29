@@ -51,13 +51,26 @@ export const InfluxSection = (Base) =>
       );
     }
 
+    /** Home Assistant on the left, InfluxDB on the right, and between them how the copy is doing. */
+    _influxFlow({ kind, icon, state, to, percent }) {
+      return html`<div class="influx-flow ${kind}">
+        <div class="end"><ha-icon icon="mdi:home-assistant"></ha-icon><b>Home Assistant</b></div>
+        <div class="link">
+          <div class="pipe" aria-hidden="true"><i style="width:${percent ?? (kind === "ok" ? 100 : 0)}%"></i></div>
+          <span class="state" role="status"><ha-icon icon=${icon}></ha-icon>${state}</span>
+        </div>
+        <div class="end"><ha-icon icon="mdi:database"></ha-icon><b>${to}</b></div>
+      </div>`;
+    }
+
     _influxOff(s) {
       const t = this.t;
       const app = s.apps.find((a) => a.started) || s.apps[0];
       return html`<p>${t("influx_intro")}</p>
-        <p class="muted small">${t("influx_limits")}</p>
+        ${this._influxFlow({ kind: "off", icon: "mdi:connection", state: t("influx_state_open"), to: "InfluxDB" })}
+        <p>${t("influx_steps")}</p>
         <div class="row influx-row">
-          <span class="small">${app
+          <span class="small muted">${app
             ? t(app.started ? "influx_app" : "influx_app_stopped", { name: app.name })
             : t("influx_app_none")}</span>
           <span class="spacer"></span>
@@ -65,7 +78,43 @@ export const InfluxSection = (Base) =>
             ? html`<button class="btn" @click=${() => this._navigate(`/config/app/${app.slug}/info`)}>${t("influx_app_open")}</button>`
             : nothing}
           <button class="btn influx-setup" ?disabled=${!!this._working} @click=${() => this._influxAddress(app)}>${t("influx_setup")}</button>
-        </div>`;
+        </div>
+        ${this._influxMore([t("influx_how"), t("influx_limits"), t("influx_no_undo")])}`;
+    }
+
+    _influxMore(lines) {
+      return html`<details class="more-hint"><summary class="small">${this.t("more_about")}</summary>
+        ${lines.map((line) => html`<p class="muted small">${line}</p>`)}</details>`;
+    }
+
+    /** What the picture says about the copy. */
+    _influxState(copy) {
+      const t = this.t;
+      if (!copy.on) return { kind: "off", icon: "mdi:pause-circle-outline", state: t("influx_state_off") };
+      if (copy.running) {
+        const percent = copy.progress ? Math.round((100 * copy.progress.done) / copy.progress.of) : 0;
+        return { kind: "running", icon: "mdi:sync", percent, state: t("influx_state_running", { percent }) };
+      }
+      if (copy.error) return { kind: "bad", icon: "mdi:alert-circle-outline", state: t("influx_state_bad") };
+      return copy.checked_at
+        ? { kind: "ok", icon: "mdi:check-circle-outline", state: t("influx_state_ok") }
+        : { kind: "off", icon: "mdi:clock-outline", state: t("influx_state_wait") };
+    }
+
+    /** How far back each of the two reaches, on one time axis. */
+    _influxSpans(server, copy) {
+      const t = this.t;
+      if (!copy.first) return nothing;
+      const now = Date.now() / 1000;
+      // a first copy at work grows from today backwards
+      const growing = copy.running && !copy.checked_at;
+      let since = growing ? copy.progress?.at : copy.checked_at ? copy.since : null;
+      if (since && server.keeps) since = Math.max(since, now - server.keeps);
+      const start = Math.min(copy.first, since || copy.first);
+      const bar = (name, from, cls) => html`<span class="name">${name}</span>
+        <div class="track" aria-hidden="true">${from ? html`<i class=${cls} style="width:${Math.max(1, (100 * (now - from)) / (now - start || 1))}%"></i>` : nothing}</div>
+        <span class="from">${from ? t("influx_since", { date: dateOnly(from, this.lang) }) : "–"}</span>`;
+      return html`<div class="influx-spans">${bar("Home Assistant", copy.first, "ha")}${bar("InfluxDB", since, "influx")}</div>`;
     }
 
     _influxOn(s) {
@@ -74,55 +123,49 @@ export const InfluxSection = (Base) =>
       const busy = !!this._working;
       const count = (n) => number(n, this.lang);
       const own = choice.state === "by_hand" || choice.state === "packages";
-      return html`
-        <p class="influx-server"><b>InfluxDB ${server.version || ""}</b> <span class="muted">${server.database} · ${server.url}</span></p>
-        ${server.error && server.error !== copy.error ? html`<p class="warn-text">${this._influxError(server.error)}</p>` : nothing}
-        ${server.keeps
-          ? html`<p class="warn-text">${t("influx_keeps", { n: count(Math.round(server.keeps / DAY)) })}</p>`
+      const failed = copy.on && !copy.running && copy.error;
+      const compare = () => this._influxDo("influx_check");
+      return html`<p>${t("influx_on_text")}</p>
+        ${this._influxFlow({ ...this._influxState(copy), to: `InfluxDB ${server.version || ""}` })}
+        ${failed || server.error
+          ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon>
+              <div class="txt">${this._influxError(failed || server.error)}</div>
+              ${failed ? html`<button class="btn influx-check" ?disabled=${busy} @click=${compare}>${t("influx_retry")}</button>` : nothing}</div>`
           : nothing}
-        <h3 class="sub">${t("influx_copy")}</h3>
-        <div class="row influx-row"><div class="txt" aria-live="polite">${this._influxCopyText(copy)}</div><span class="spacer"></span>
-          ${copy.on
-            ? html`${copy.running
-                ? nothing
-                : html`<button class="btn influx-check" ?disabled=${busy} @click=${() => this._influxDo("influx_check")}>${t("influx_check")}</button>`}
-              <button class="btn influx-stop" ?disabled=${busy} @click=${() => this._influxStop()}>${t("influx_stop")}</button>`
-            : html`<button class="btn influx-start" ?disabled=${busy} @click=${() => this._influxDo("influx_copy", { on: true })}>${t("influx_start")}</button>`}
+        ${server.keeps
+          ? html`<div class="banner"><ha-icon icon="mdi:timer-sand"></ha-icon>
+              <div class="txt">${t("influx_keeps", { n: count(Math.round(server.keeps / DAY)) })}</div></div>`
+          : nothing}
+        ${this._influxSpans(server, copy)}
+        ${copy.running ? html`<p class="muted small">${t("influx_leave")}</p>` : nothing}
+        <div class="kpis influx-kpis">
+          <button class="kpi link influx-choose" title=${t("influx_choose")} ?disabled=${busy} @click=${() => this._influxChoose()}>
+            <div class="v">${choice.mode === "all" ? t("influx_everything") : count(choice.count)}<span class="go" aria-hidden="true">›</span></div>
+            <div class="l">${t("influx_entities")}</div></button>
+          ${copy.checked_at
+            ? html`<button class="kpi link influx-statistics" title=${t("influx_choose")} ?disabled=${busy} @click=${() => this._influxChoose()}>
+                  <div class="v">${count(copy.statistics)}<span class="go" aria-hidden="true">›</span></div>
+                  <div class="l">${t("influx_statistics", { hours: count(copy.hours) })}</div></button>
+                <button class="kpi link influx-check-kpi" title=${t("influx_check")} ?disabled=${busy || copy.running || !copy.on} @click=${compare}>
+                  <div class="v">${relativeTime(copy.checked_at, t, this.lang)}<span class="go" aria-hidden="true">›</span></div>
+                  <div class="l">${t("influx_compared")}</div></button>`
+            : nothing}
         </div>
-        <h3 class="sub">${t("influx_entities")}</h3>
-        <div class="row influx-row"><div class="txt">${choice.mode === "all"
-            ? t(choice.own_filter ? "influx_own_filter" : "influx_all")
-            : t("influx_chosen", { n: count(choice.count) })}</div><span class="spacer"></span>
-          <button class="btn influx-choose" ?disabled=${busy} @click=${() => this._influxChoose()}>${t("influx_choose")}</button></div>
         ${own
-          ? html`<p class="warn-text">${t(`influx_${choice.state}`)}</p>
-              <div class="hand-step"><pre tabindex="0">${choice.yaml}</pre>
-                <button class="btn" @click=${() => this._copy(choice.yaml)}>${t("tpl_copy")}</button></div>`
+          ? html`<div class="banner"><ha-icon icon="mdi:filter-outline"></ha-icon><div class="txt">${t(`influx_${choice.state}`)}
+              <details class="hand-step"><summary class="small">${t("influx_show_lines")}</summary>
+                <pre tabindex="0">${choice.yaml}</pre>
+                <button class="btn" @click=${() => this._copy(choice.yaml)}>${t("tpl_copy")}</button></details></div></div>`
           : s.restart && choice.mode !== "all" ? html`<p class="small">${t("influx_restart")}</p>` : nothing}
-        <p class="muted small">${t("influx_limits")} ${t("influx_no_undo")}</p>`;
-    }
-
-    _influxCopyText(copy) {
-      const t = this.t;
-      const count = (n) => number(n, this.lang);
-      if (!copy.on) return t("influx_copy_off");
-      if (copy.running) {
-        const p = copy.progress;
-        const share = p ? Math.round((100 * p.done) / p.of) : 0;
-        return html`${p
-            ? t("influx_copying", { from: dateOnly(p.from, this.lang), at: dateOnly(p.at, this.lang) })
-            : t("influx_copy_starts")}
-          <div class="progress influx-progress" role="progressbar" aria-label=${t("influx_copy")} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${share}><div style="width:${share}%"></div></div>
-          <div class="muted small">${t("influx_leave")}</div>`;
-      }
-      if (copy.error)
-        return html`<span class="warn-text">${this._influxError(copy.error)}</span>
-          <div class="small">${t("influx_again")} ${copy.checked_at
-            ? t("influx_last", { when: relativeTime(copy.checked_at, t, this.lang) })
-            : nothing}</div>`;
-      return copy.checked_at
-        ? t("influx_copied", { hours: count(copy.hours), statistics: count(copy.statistics), when: relativeTime(copy.checked_at, t, this.lang) })
-        : t("influx_copy_first");
+        <div class="row influx-row">
+          <div class="txt">${this._influxMore([
+            `${server.database} · ${server.url}`, t("influx_how"),
+            ...(choice.mode === "all" && choice.own_filter ? [t("influx_own_filter")] : []), t("influx_limits"), t("influx_no_undo"),
+          ])}</div>
+          ${copy.on
+            ? html`<button class="btn influx-stop" ?disabled=${busy} @click=${() => this._influxStop()}>${t("influx_stop")}</button>`
+            : html`<button class="btn influx-start" ?disabled=${busy} @click=${() => this._influxDo("influx_copy", { on: true })}>${t("influx_start")}</button>`}
+        </div>`;
     }
 
     /** One command that answers with the new state. */
@@ -159,13 +202,17 @@ export const InfluxSection = (Base) =>
         ${hint ? html`<span class="muted small">${hint}</span>` : nothing}</label>`;
     }
 
+    _influxStep(n) {
+      return html`<div class="influx-step"><i class="on"></i><i class=${n > 1 ? "on" : ""}></i><span class="muted small">${this.t("influx_step", { step: n })}</span></div>`;
+    }
+
     /** Step 1: where it is. */
     _influxAddress(app, d) {
       const t = this.t;
       d ??= { url: app?.url || "http://", verify_ssl: true, database: "home_assistant", username: "", password: "", token: "", copy: true };
       this._dialog = {
         title: t("influx_setup_title"),
-        body: () => html`<p>${t("influx_where")}</p>
+        body: () => html`${this._influxStep(1)}<p>${t("influx_where")}</p>
           ${this._influxField(d, "url", t("influx_url"), { hint: t("influx_url_hint") })}
           ${d.url.trim().startsWith("https:")
             ? html`<label class="setup-daily"><input type="checkbox" .checked=${d.verify_ssl} @change=${(e) => (d.verify_ssl = e.target.checked)} />
@@ -213,7 +260,7 @@ export const InfluxSection = (Base) =>
       const named = needs === "password" || needs === "new";
       this._dialog = {
         title: t("influx_setup_title"),
-        body: () => html`<p><b>${t("influx_found", { version: found.version })}</b> ${t(`influx_needs_${needs}`)}</p>
+        body: () => html`${this._influxStep(2)}<p><b>${t("influx_found", { version: found.version })}</b> ${t(`influx_needs_${needs}`)}</p>
           ${major === 3 ? html`<p class="small">${t("influx_v3")}</p>` : nothing}
           ${named
             ? html`${this._influxField(d, "username", t("influx_username"), { auto: "off" })}
@@ -221,9 +268,10 @@ export const InfluxSection = (Base) =>
             : needs === "token"
             ? this._influxField(d, "token", t("influx_token"), { type: "password", hint: t(major === 3 ? "influx_token_hint_3" : "influx_token_hint") })
             : nothing}
-          ${this._influxField(d, "database", t("influx_database"), { hint: t("influx_database_hint") })}
           <label class="setup-daily"><input type="checkbox" .checked=${d.copy} @change=${(e) => (d.copy = e.target.checked)} />
             <span>${t("influx_copy_too")}</span></label>
+          <details class="small-apps"><summary>${t("influx_database")}: ${d.database}</summary>
+            ${this._influxField(d, "database", t("influx_database"), { hint: t("influx_database_hint") })}</details>
           <p class="muted small">${t("influx_sends")}</p>
           <div aria-live="assertive">${d.error ? html`<p class="warn-text">${d.error}</p>` : nothing}</div>
           <p><button class="linklike small" @click=${() => { d.error = undefined; this._influxAddress(app, d); }}>${t("influx_back")}</button></p>`,
@@ -265,12 +313,14 @@ export const InfluxSection = (Base) =>
       const name = (id) => states[id]?.attributes?.friendly_name || id;
       const known = Object.keys(states).sort();
       let asked = 0;
+      let total = null; // everything there is: the whole of the bar
       let timer;
       const data = () => ({ mode: d.mode, entities: d.entities, areas: d.areas, labels: d.labels });
       const count = async () => {
         const mine = ++asked;
         try {
-          const found = await this._ws("influx_choose", { ...data(), dry_run: true });
+          total ??= await this._ws("influx_choose", { mode: "all", dry_run: true });
+          const found = d.mode === "all" ? total : await this._ws("influx_choose", { ...data(), dry_run: true });
           if (mine === asked) d.count = found;
         } catch {
           if (mine === asked) d.count = null; // saving says what is wrong
@@ -282,12 +332,15 @@ export const InfluxSection = (Base) =>
         timer = setTimeout(count, COUNT_AFTER);
         this._dialogAgain();
       };
-      const ticks = (key, all, legend) => all.length
-        ? html`<fieldset class="move-pick"><legend class="small">${legend}</legend>${all.map((i) => html`<label>
-            <input type="checkbox" .checked=${d[key].includes(i.id)} @change=${(e) => {
-              d[key] = e.target.checked ? [...d[key], i.id] : d[key].filter((x) => x !== i.id);
-              change();
-            }} /><span>${i.name}</span></label>`)}</fieldset>`
+      const chips = (key, all, legend) => all.length
+        ? html`<div class="influx-chips" role="group" aria-label=${legend}><div class="small muted">${legend}</div>
+            ${all.map((i) => {
+              const on = d[key].includes(i.id);
+              return html`<button class="chip pick" aria-pressed=${on ? "true" : "false"} @click=${() => {
+                d[key] = on ? d[key].filter((x) => x !== i.id) : [...d[key], i.id];
+                change();
+              }}>${i.name}</button>`;
+            })}</div>`
         : nothing;
       const add = (e) => {
         const q = e.target.value.trim();
@@ -301,15 +354,24 @@ export const InfluxSection = (Base) =>
         change();
       };
       const empty = () => d.mode === "chosen" && !d.entities.length && !d.areas.length && !d.labels.length;
-      const how = (value, label) => html`<label><input type="radio" name="influx-mode" .checked=${d.mode === value}
-        @change=${() => { d.mode = value; change(); }} /><span>${label}</span></label>`;
+      const how = (value, label) => html`<button aria-pressed=${d.mode === value ? "true" : "false"}
+        @click=${() => { d.mode = value; change(); }}>${label}</button>`;
+      const share = () => {
+        const shown = d.count && !empty() ? d.count : null;
+        const part = shown && total ? Math.min(100, (100 * shown.entities) / (total.entities || 1)) : 0;
+        return html`<div class="influx-share" role="status">
+          <div class="bar" aria-hidden="true"><div style="width:${part}%"></div></div>
+          <div class="small">${shown && total
+            ? t("influx_count", { entities: number(shown.entities, this.lang), all: number(total.entities, this.lang), statistics: number(shown.statistics, this.lang) })
+            : nothing}</div></div>`;
+      };
       this._dialog = {
         title: t("influx_choose_title"),
         body: () => html`<p>${t("influx_choose_text")}</p>
-          <fieldset class="move-pick influx-mode"><legend class="sr-only">${t("influx_entities")}</legend>
-            ${how("all", t("influx_all"))}${how("chosen", t("influx_only"))}</fieldset>
+          <div class="segmented" role="group" aria-label=${t("influx_choose_title")}>${how("all", t("influx_all"))}${how("chosen", t("influx_only"))}</div>
+          ${share()}
           ${d.mode === "chosen"
-            ? html`${ticks("areas", all_areas, t("influx_areas"))}${ticks("labels", all_labels, t("influx_labels"))}
+            ? html`${chips("areas", all_areas, t("influx_areas"))}${chips("labels", all_labels, t("influx_labels"))}
                 <label class="field influx-field"><span>${t("influx_single")}</span>
                   <input type="text" list="influx-names" autocomplete="off" placeholder=${t("why_placeholder")} @change=${add}
                     @input=${(e) => { if (!e.inputType || e.inputType === "insertReplacementText") add(e); }} /></label>
@@ -320,9 +382,6 @@ export const InfluxSection = (Base) =>
                       <button class="btn" aria-label=${t("influx_remove", { name: name(id) })} @click=${() => { d.entities = d.entities.filter((x) => x !== id); change(); }}>${t("influx_take_out")}</button></li>`)}</ul>`
                   : nothing}`
             : nothing}
-          <p class="influx-count" aria-live="polite">${d.count && !empty()
-            ? t("influx_count", { entities: number(d.count.entities, this.lang), statistics: number(d.count.statistics, this.lang) })
-            : nothing}</p>
           <p class="muted small">${t("influx_choose_note")}</p>`,
         confirm: t("settings_save"),
         get disabled() {

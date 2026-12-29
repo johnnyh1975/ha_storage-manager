@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+import json
 from pathlib import Path
 import time
 from typing import Any
@@ -161,6 +162,12 @@ async def test_every_hour_arrives_once(hass: HomeAssistant, server: FakeInflux, 
     # what Home Assistant deleted stays
     assert len(held["sensor.power"]) == HOURS + 1 and len(held["sensor.meter"]) == HOURS
     assert data["copied_to"] == now + HOUR
+    # InfluxDB reaches further back than Home Assistant now
+    copy = (await c.async_influx_status())["copy"]
+    assert (copy["since"], copy["first"]) == (now - HOURS * HOUR, now - 900 * HOUR)
+    # and a restart forgets nothing of it
+    again = ManagerData.from_dict(json.loads(json.dumps(c.store.data.as_dict())))
+    assert again.influx == c.store.data.influx and again.influx["copy"]
 
 
 async def test_goes_on_after_an_outage(hass: HomeAssistant, server: FakeInflux, c) -> None:

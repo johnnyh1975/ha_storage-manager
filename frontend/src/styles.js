@@ -1104,14 +1104,36 @@ export const styles = css`
   .small-field { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; }
   .influx-row { gap: 8px 12px; margin: 8px 0; }
   .influx-row .txt { flex: 1 1 260px; min-width: 0; }
-  .influx-server { overflow-wrap: anywhere; }
-  .progress.influx-progress { max-width: 420px; margin: 8px 0; }
+  .influx-kpis .kpi { align-self: start; }
+  .influx-flow { display: flex; align-items: center; gap: 12px; margin: 8px 0 16px; }
+  .influx-flow .end { flex: 0 1 auto; min-width: 88px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 13px; }
+  .influx-flow .end ha-icon { --mdc-icon-size: 32px; color: var(--sm-accent-text); }
+  .influx-flow .link { flex: 1; min-width: 0; text-align: center; }
+  .influx-flow .pipe { height: 8px; border-radius: 4px; background: var(--sm-free); overflow: hidden; }
+  .influx-flow .pipe i { display: block; height: 100%; background: var(--sm-c1); transition: width 0.4s ease; }
+  .influx-flow.ok .pipe i { background: var(--success-color, #43a047); }
+  .influx-flow.bad .pipe { background: repeating-linear-gradient(90deg, var(--warning-color, #ffa600) 0 8px, transparent 8px 16px); }
+  .influx-flow.off .pipe { background: repeating-linear-gradient(90deg, var(--sm-free) 0 8px, transparent 8px 16px); }
+  .influx-flow .state { display: inline-flex; align-items: center; justify-content: center; gap: 4px; margin-top: 6px; font-size: 13px; font-weight: 500; }
+  .influx-flow .state ha-icon { --mdc-icon-size: 18px; }
+  .influx-spans { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto; gap: 8px 12px; align-items: center; margin: 12px 0 16px; font-size: 13px; }
+  .influx-spans .track { height: 14px; border-radius: 4px; background: var(--sm-free); overflow: hidden; display: flex; justify-content: flex-end; }
+  .influx-spans i { display: block; height: 100%; background: var(--sm-c1); transition: width 0.4s ease; }
+  .influx-spans i.influx { background: var(--sm-c3); }
+  .influx-kpis { margin: 12px 0; }
+  .influx-step { display: flex; align-items: center; gap: 6px; }
+  .influx-step i { width: 32px; height: 4px; border-radius: 2px; background: var(--sm-free); }
+  .influx-step i.on { background: var(--sm-c1); }
+  .influx-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+  .influx-chips > div { flex-basis: 100%; }
+  .influx-share { margin: 12px 0; min-height: 30px; }
+  .influx-share .bar { height: 10px; border-radius: 5px; margin: 0 0 6px; }
+  .influx-share .bar > div { background: var(--sm-c3); transition: width 0.3s ease; }
   .field.influx-field { margin: 12px 0; }
   .field.influx-field input { font-size: 16px; }
   .dialog ul.influx-list { list-style: none; margin: 8px 0; padding: 0; }
   .influx-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--divider-color); padding: 4px 0; overflow-wrap: anywhere; }
   .influx-list .btn { flex: none; }
-  .influx-count { min-height: 1.5em; font-weight: 500; }
   .setup-daily { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; margin: 8px 0; }
   /* easy to miss under a long warning: a frame of its own */
   .setup-daily.counted-yes {

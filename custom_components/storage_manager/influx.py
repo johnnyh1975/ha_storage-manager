@@ -219,6 +219,9 @@ class Influx:
                 "running": self.running,
                 "progress": self._progress,
                 **{k: data[k] for k in ("copied_to", "checked_at", "hours", "statistics", "error")},
+                # the oldest hour in Home Assistant, and the oldest ever copied
+                "first": data["first"],
+                "since": data["since"],
                 "failed_since": data["failed_since"],
             },
             "choice": await self._async_choice_status(about["filtered"]),
@@ -501,7 +504,7 @@ class Influx:
             raise InfluxError("not_connected")
         if data["target"] != connection.target:
             # another database: everything anew
-            data.update(target=connection.target, checked_at=None, copied_to=None)
+            data.update(target=connection.target, checked_at=None, copied_to=None, since=None)
             full = True
         client = InfluxClient(hass, connection)
         chosen = set(self._resolve(data)) if data["mode"] == CHOSEN else set()
@@ -510,6 +513,7 @@ class Influx:
         if span is None:
             return
         first, last = span[0], span[1] + HOUR
+        data["first"] = first
         keeps = await client.async_retention()
         if keeps is not None:
             # older hours are refused, or gone again at once

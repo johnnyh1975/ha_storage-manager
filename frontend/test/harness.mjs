@@ -648,7 +648,7 @@ window.hass = {
       const s = (window.__influx ??= {
         connected: false, server: null, restart: false,
         apps: [{ slug: "a0d7b954_influxdb", name: "InfluxDB", started: true, url: "http://a0d7b954-influxdb:8086" }],
-        copy: { on: false, running: false, progress: null, copied_to: null, checked_at: null, hours: 0, statistics: 0, error: null, failed_since: null },
+        copy: { on: false, running: false, progress: null, copied_to: null, checked_at: null, hours: 0, statistics: 0, error: null, failed_since: null, first: now - 730 * 86400, since: null },
         choice: {
           mode: "all", entities: [], areas: [], labels: [], state: "all", own_filter: false, count: null, yaml: null,
           all_areas: [{ id: "kitchen", name: "Kitchen" }, { id: "cellar", name: "Cellar" }], all_labels: [{ id: "keep", name: "Keep for long" }],
