@@ -321,9 +321,6 @@ if (params.get("rotation")) {
     o.data.freed_total = (o.data.freed_total || 0) + 2 * 1024 ** 3;
   }
 }
-// which kind of sensor made a recommendation (since 1.9)
-const KIND = { noise: "noise", noise_statistics: "noise", time: "time", time_statistics: "time", power_statistics: "power", energy_statistics: "energy", gps_tracker: "gps", fast_presence: "presence", attribute_updates: "attribute_updates", attributes: "attributes", statistics_kept: "frequent", frequent: "frequent" };
-for (const row of fixtures.entities.rows) if (row.advice) row.advice.kind = KIND[row.advice.reason] || null;
 {
   const dead = fixtures.dead_entities.items.find((i) => i.selectable);
   if (dead) dead.inactive = [{ type: "automation", id: "automation.holiday_lights" }];
@@ -331,8 +328,6 @@ for (const row of fixtures.entities.rows) if (row.advice) row.advice.kind = KIND
 const calls = [];
 window.__calls = calls;
 window.__fixtures = fixtures;
-for (const r of fixtures.entities.rows) r.device_id = r.device ? "dev_" + r.device.toLowerCase().replace(/[^a-z0-9]+/g, "_") : null;
-fixtures.entities.group_rules = fixtures.entities.group_rules || {};
 // a week of writes: busy days, a quiet night, one storm, hours still to come
 {
   const days = [];
