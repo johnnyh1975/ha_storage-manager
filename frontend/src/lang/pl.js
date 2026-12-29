@@ -1470,7 +1470,7 @@ export const pl = {
   keep_default_days: "Puste pole oznacza wartość domyślną Home Assistant: {days} dni.",
   whatif_more: "Przy dniach: {days} około {bytes} więcej",
   whatif_more_one: "Przy 1 dniu około {bytes} więcej",
-  whatif_hint: "Oszacowane na podstawie ostatniej analizy, w porównaniu z dniem dzisiejszym (dni: {days}): tylko historia stanów, bez zdarzeń i statystyk. Uwzględniane jest przechowywanie ustawione dla poszczególnych encji. Dodatkowe dni rosną w dzisiejszym tempie.",
+  whatif_hint: "Oszacowane na podstawie ostatniej analizy, w porównaniu z dniem dzisiejszym (dni: {days}): tylko historia stanów, bez zdarzeń i statystyk. Uwzględniane jest przechowywanie ustawione dla poszczególnych encji. Dodatkowe dni rosną w średnim tempie.",
   check_writers: "Nagle intensywnie zapisujące",
   check_writers_ok: "Żadna encja nie zapisuje znacznie więcej niż zwykle.",
   check_writers_warning: "Encje zapisujące co najmniej dziesięć razy więcej wierszy dziennie niż zwykle (albo co kilka sekund jako nowa encja): {count}.",

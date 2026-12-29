@@ -1,6 +1,6 @@
 // Storage Manager sidebar panel.
 import { LitElement, html, nothing } from "lit";
-import { DatabaseSection, FIRST, LONG_DAYS, TIER_DAYS } from "./database-section.js";
+import { DatabaseSection, FIRST, LONG_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
 import { DbHealth } from "./db-health.js";
 import { OverviewSection } from "./overview-section.js";
@@ -1256,15 +1256,11 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     this._draft = draft;
   }
 
+  /** What the chosen times free, added up from the figures of the backend (estimate.py). */
   _draftEstimate() {
     let total = 0;
-    for (const { value, row } of this._draft.values()) {
-      if (!(value in TIER_DAYS) || !row.rows) continue;
-      const keep = TIER_DAYS[value];
-      const kept = keep === 0 ? 0 : Math.min(row.rows_24h * keep, row.rows);
-      total += row.est_state_bytes * (1 - kept / row.rows);
-    }
-    return Math.max(total, 0);
+    for (const { value, row } of this._draft.values()) total += row.frees?.[value] ?? 0;
+    return total;
   }
 
   async _applyDraft() {
@@ -1321,11 +1317,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     const history = this._line("mdi:history", t("copy_history_of", { n: number(cut, this.lang) }), bytes(preview.bytes || 0, this.lang), names, cut, Infinity);
     this._yes = false;
     const longer = changes.filter((c) => this._isLonger(c.after));
-    // at today's rate, once the longer time has passed
-    const more = longer.reduce((sum, { row, after }) => {
-      const per = row.rows ? row.est_state_bytes / row.rows : 0;
-      return sum + per * (row.rows_24h || 0) * (LONG_DAYS[after] - (this._entities?.keep_days ?? 0));
-    }, 0);
+    const more = preview.grows ?? 0;
     this._dialog = {
       title: cut ? t("apply_title", { n: cut }) : t("apply_title_set", { n: count }),
       body: () => html`<p class="muted copy-intro">${cut ? t("apply_intro", { button: confirm }) : t("apply_no_delete")}</p>

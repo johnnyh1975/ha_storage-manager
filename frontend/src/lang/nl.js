@@ -1468,7 +1468,7 @@ export const nl = {
   keep_default_days: "Leeg gelaten geldt de standaard van Home Assistant: {days} dagen.",
   whatif_more: "Met {days} dagen ongeveer {bytes} meer",
   whatif_more_one: "Met 1 dag ongeveer {bytes} meer",
-  whatif_hint: "Geschat op basis van de laatste analyse, vergeleken met vandaag ({days} dagen): alleen statusgeschiedenis, zonder gebeurtenissen en statistieken. Per entiteit ingestelde bewaartermijnen worden meegenomen. Meer dagen groeien in het tempo van vandaag.",
+  whatif_hint: "Geschat op basis van de laatste analyse, vergeleken met vandaag ({days} dagen): alleen statusgeschiedenis, zonder gebeurtenissen en statistieken. Per entiteit ingestelde bewaartermijnen worden meegenomen. Meer dagen groeien in het gemiddelde tempo.",
   check_writers: "Plotselinge veelschrijvers",
   check_writers_ok: "Geen entiteit schrijft veel meer dan gewoonlijk.",
   check_writers_warning: "{count} entiteiten schrijven minstens tien keer zoveel rijen per dag als gewoonlijk (of als nieuwe entiteit om de paar seconden).",

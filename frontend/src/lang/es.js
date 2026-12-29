@@ -1468,7 +1468,7 @@ export const es = {
   keep_default_days: "Si se deja vacío, se aplica el valor predeterminado de Home Assistant: {days} días.",
   whatif_more: "Con {days} días, unos {bytes} más",
   whatif_more_one: "Con 1 día, unos {bytes} más",
-  whatif_hint: "Estimado a partir del último análisis, comparado con hoy ({days} días): solo historial de estados, sin eventos ni estadísticas. Se tiene en cuenta la conservación fijada por entidad. Más días crecen al ritmo de hoy.",
+  whatif_hint: "Estimado a partir del último análisis, comparado con hoy ({days} días): solo historial de estados, sin eventos ni estadísticas. Se tiene en cuenta la conservación fijada por entidad. Más días crecen al ritmo medio.",
   check_writers: "Escritores intensos repentinos",
   check_writers_ok: "Ninguna entidad escribe mucho más de lo habitual.",
   check_writers_warning: "{count} entidades escriben al menos diez veces más filas al día de lo habitual (o cada pocos segundos como entidad nueva).",

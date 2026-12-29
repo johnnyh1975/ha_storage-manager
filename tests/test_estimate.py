@@ -109,3 +109,37 @@ async def test_every_place_says_the_same(hass: HomeAssistant) -> None:
     coordinator.adjust_analysis({1: [DOOR]})
     coordinator.adjust_analysis({7: [DOOR]})
     assert left["rows"] == pytest.approx(100, abs=2)
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_list_and_the_preview_carry_the_figures_the_panel_shows(
+    hass: HomeAssistant,
+) -> None:
+    """The panel only adds up: per row what each shorter tier frees, per draft what is added."""
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    door = _door()
+    coordinator.store.data.analysis = {
+        **(coordinator.store.data.analysis or {}),
+        "entities": {DOOR: door, "sensor.empty": {**door, "rows": 0, "est_state_bytes": 0}},
+    }
+    rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
+    assert rows[DOOR]["frees"] == {
+        tier: pytest.approx(expected, abs=10)
+        for tier, expected in {
+            "drop": 100_000,
+            "1": 90_000,
+            "3": 70_000,
+            "7": 30_000,
+            "excluded": 100_000,
+        }.items()
+    }
+    assert rows["sensor.empty"]["frees"] == {}
+    # 100 rows of 100 bytes a day, for the 20 days beyond the standard of 10
+    preview = await coordinator.async_apply_preview(
+        retention={DOOR: "30", "sensor.unknown": "365"}, excluded={}
+    )
+    assert preview["grows"] == pytest.approx(200_000, abs=100)
+    shorter = await coordinator.async_apply_preview(retention={DOOR: "7"}, excluded={})
+    assert shorter["grows"] == 0
