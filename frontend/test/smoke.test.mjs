@@ -3053,7 +3053,7 @@ describe("2.0: Backups", () => {
         };
         return document.querySelector("storage-manager-panel")._loadRetention();
       }, { used, change });
-      const updates = () => page.evaluate(() => window.__calls.filter((c) => c.type === "backup/config/update").map(({ type, ...c }) => c));
+      const updates = () => page.evaluate(() => window.__calls.filter((c) => c.type === "backup/config/update").map(({ type, request_id, ...c }) => c));
       // not readable, not set up, off
       assert.match(await daily.textContent(), /could not be read/);
       await load(["hassio.local"], { automatic_backups_configured: false });
@@ -5755,6 +5755,96 @@ describe("2.1: full review", () => {
       await section.locator(".influx-copy > summary").click();
       await section.locator(".influx-start").click();
       await section.locator(".influx-flow.running").waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("InfluxDB: how long it keeps values, for all and for one entity", async () => {
+    const { page, panel, errors, close } = await open("en", "phone", "&theme=light");
+    try {
+      const calls = () => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("influx_keep")).map(({ type, request_id, ...c }) => c));
+      const host = (fn, arg) => page.evaluate(`(${fn})(document.querySelector("storage-manager-panel"), ${JSON.stringify(arg ?? null)})`);
+      await tab(page, panel, "rules");
+      await page.addScriptTag({ content: AXE });
+      const look = async (selector, what) => {
+        const found = await page.evaluate(async (sel) => {
+          const root = document.querySelector("storage-manager-panel").renderRoot;
+          const result = await window.axe.run(root.querySelector(sel), { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+          return result.violations.map((v) => `${v.id}: ${v.nodes[0].html.slice(0, 120)}`);
+        }, selector);
+        assert.deepEqual(found, [], `axe on ${what}`);
+        await noOverflow(page, what);
+      };
+      const section = panel.locator("#sec-influx-keep");
+      assert.equal(await section.count(), 0, "nothing without a connection");
+      const show = (change) => host(`async (h, c) => {
+        if (!window.__influx?.connected) await h._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
+        Object.assign(window.__influx.keep, c);
+        h._setFold("influx-keep", true);
+        await h._loadInflux();
+        await h.updateComplete;
+      }`, change);
+      await show({});
+      await section.waitFor();
+      assert.match(await panel.locator(".ladder").textContent(), /In InfluxDB\s*Forever/);
+      assert.equal(await section.getByRole("button", { name: "Preview" }).count(), 0, "nothing changed yet");
+
+      // a shorter time asks first; what can be undone needs no tick
+      await section.locator("select").selectOption("365");
+      await section.getByRole("button", { name: "Preview" }).click();
+      const dialog = panel.locator(".dialog");
+      await dialog.getByText("Keep only 1 year in InfluxDB?").waitFor();
+      assert.match((await dialog.textContent()).replace(/\s+/g, " "), /3\.5 GB ?Undo for 14 days.*408 ?entities affected.*Today ?5\.4 GB ?After ?about 1\.9 GB.*Long-term statistics cover this time/);
+      await look(".dialog", "the question");
+      assert.deepEqual(await calls(), [{ default: 365, dry_run: true }]);
+      await dialog.getByRole("button", { name: "Shorten now" }).click();
+      await section.getByText("Values deleted: 5,120,000. Undo is under Activity.").waitFor();
+      assert.deepEqual((await calls())[1], { default: 365, final: false });
+      assert.match(await panel.locator(".ladder").textContent(), /In InfluxDB\s*1 year/);
+      await look("#sec-influx-keep", "the times");
+
+      // what cannot come back needs the tick, and says why
+      await page.evaluate(() => (window.__influxGoes = { no_undo: "too_many", bytes: null, uncovered: 12, uncovered_names: ["sensor.x"] }));
+      await section.locator("select").selectOption("30");
+      await section.getByRole("button", { name: "Preview" }).click();
+      const go = dialog.getByRole("button", { name: "Shorten now" });
+      assert.ok(await go.isDisabled());
+      assert.match((await dialog.textContent()).replace(/\s+/g, " "), /5,120,000 ?values, gone for good.*cannot save that many values first.*nothing is left of this time ?12/);
+      await look(".dialog", "the question without a way back");
+      await dialog.getByRole("checkbox").check();
+      await go.click();
+      await section.getByText("Values deleted: 5,120,000", { exact: true }).waitFor();
+      assert.deepEqual((await calls()).at(-1), { default: 30, final: true });
+
+      // one entity: folded, a time of its own opens it; a longer one asks nothing
+      await page.evaluate(() => (window.__influxGoes = { points: 0 }));
+      const id = await host("(h) => h._entities.rows[0].entity_id");
+      await host("(h, id) => h._openDetail(id)", id);
+      const own = panel.locator("#detail-influx");
+      await own.getByText("In InfluxDB: 30 days, the default").click();
+      await own.locator("select").selectOption("0");
+      await own.getByText("In InfluxDB: Forever, its own time").waitFor();
+      assert.deepEqual((await calls()).at(-1), { own: { [id]: 0 }, final: false });
+      assert.equal(await dialog.count(), 0);
+      await host("(h) => { h._detail = undefined; }");
+      await section.getByText("Exceptions: 1", { exact: true }).click();
+
+      // at work, cut short, another database, and a server that cannot delete
+      await show({ running: "saving", last: null });
+      await section.getByText(/being saved, then deleted/).waitFor();
+      assert.ok(await section.locator("select").isDisabled());
+      await show({ running: null, open: true, last: { error: "unreachable" } });
+      await section.getByText(/does not answer.*It goes on at night/).waitFor();
+      await show({ open: false, last: null, paused: true });
+      await section.getByText(/set for another database/).waitFor();
+      await page.evaluate(() => (window.__influxGoes = {}));
+      await section.getByRole("button", { name: "Preview" }).click();
+      await dialog.getByText("Delete in InfluxDB by these times?").waitFor();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await show({ possible: false });
+      await section.waitFor({ state: "detached" });
       assert.deepEqual(errors, []);
     } finally {
       await close();

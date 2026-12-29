@@ -196,9 +196,28 @@ def _influx(value: Any) -> dict[str, Any]:
     filled = {k: _float(v) for k, v in _mapping(stored.get("filled")).items()}
     whole = all(filled.get(k) is not None for k in ("from", "to", "points"))
     kept["filled"] = filled if whole else None
+    # how long values stay there: days for all, for single entities (0: for ever)
+    kept["keep"] = _months(stored.get("keep"))
+    kept["keep_own"] = {
+        str(k): v
+        for k, v in _mapping(stored.get("keep_own")).items()
+        if isinstance(v, int) and not isinstance(v, bool) and v >= 0
+    }
+    kept["keep_at"] = _float(stored.get("keep_at"))
+    # confirmed and not finished: of which entities ({"only": None}: all of them)
+    begun = stored.get("keep_open")
+    kept["keep_open"] = (
+        {"only": sorted(map(str, only)) if isinstance(only := begun.get("only"), list) else None}
+        if isinstance(begun, dict)
+        else None
+    )
+    last = _mapping(stored.get("keep_last"))
+    kept["keep_last"] = (
+        {k: last.get(k) for k in ("at", "points", "error", "undo")} if last else None
+    )
     for key in ("hours", "statistics"):
         kept[key] = _number(stored.get(key), int)
-    for key in ("target", "watched", "error"):
+    for key in ("target", "watched", "error", "keep_target"):
         kept[key] = stored[key] if isinstance(stored.get(key), str) else None
     return kept
 

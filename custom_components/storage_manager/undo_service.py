@@ -8,6 +8,7 @@ switched off. The coordinator owns the state; this service works on it.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
@@ -370,9 +371,15 @@ class UndoService:
                 return f"undo_never:{when}"
         return None
 
+    async def _async_of_influx(self, path: Path) -> bool:
+        """Whether a file holds values of InfluxDB, which go back there."""
+        return "influx" in await self._c.hass.async_add_executor_job(undo.head, path)
+
     async def async_preview(self, undo_id: str) -> dict[str, Any]:
         """What restoring would bring back and undo."""
         path = undo.path_for(self._c.hass.config.config_dir, undo_id)
+        if await self._async_of_influx(path):
+            return await self._c.influx.keep.async_undo_preview(undo_id)
         try:
             info: dict[str, Any] = await self._c.hass.async_add_executor_job(undo.describe, path)
         except undo.UndoError as err:
@@ -637,10 +644,15 @@ class UndoService:
             # logged, and the package written (takes effect after a restart)
             await self._c.async_statistics_on(done["statistics_on"])
         await self._c.async_sync_package()
+        self.mark_undone(undo_id, partly=bool(result.get("recreated") or result.get("changed")))
+        return done
+
+    def mark_undone(self, undo_id: str, *, partly: bool = False) -> None:
+        """The activity says that a change was taken back."""
         entry = self.entry(undo_id)
         if entry is not None and not entry["details"].get("undone"):
             entry["details"]["undone"] = dt_util.utcnow().isoformat()
-            if result.get("recreated") or result.get("changed"):
+            if partly:
                 # rows that stayed in the file (a statistic created anew): it is
                 # no spare, it keeps its days like any other
                 entry["details"]["partly"] = True
@@ -652,11 +664,12 @@ class UndoService:
             # the space is taken again: the running total should say so
             data = self._c.store.data
             data.freed_total = max(data.freed_total - int(entry.get("freed_bytes") or 0), 0)
-        return done
 
     async def async_undo(self, undo_id: str) -> dict[str, Any]:
         """Bring the rows of a cleanup back and revert what it switched off."""
         preview = await self.async_preview(undo_id)
+        if "influx" in preview:
+            return await self._c.influx.keep.async_undo(undo_id)
         if not preview["schema_ok"]:
             raise HomeAssistantError("undo_schema")
         if preview["free"] < preview["need"]:

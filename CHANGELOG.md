@@ -6,9 +6,10 @@
 - **Make an InfluxDB that is connected leaner**, whether you set it up here, in the dialog of Home Assistant or in YAML. Storage Manager writes a file of its own beside your lines; your `configuration.yaml` stays as it is.
   - **Send less**: one switch. Name, icon and kind no longer go along with every value; all measured values stay. The page estimates what that saves, and shows what was measured after a week.
   - **Need not go to InfluxDB**: a list of entities that write much and are of little use there, each with the reason and its share. You choose, and can send them again at any time.
+- **Set how long InfluxDB keeps values**, for all entities under *Rules* and for one in its sheet (InfluxDB 1 and 2). A shorter time shows first what goes and what long-term statistics still cover; Undo works for 14 days, up to 5 million values or 1 GB. After that, what becomes too old goes every night. The copied long-term statistics and values of other programs stay.
 - **What InfluxDB missed is added afterwards.** When InfluxDB was not reachable, Storage Manager sends what Home Assistant recorded in the meantime once it is back, also over a restart of Home Assistant.
 - The section shows first how InfluxDB is doing: connected or not reachable since when, how much space it takes and how much is added per year (InfluxDB 1 and 2).
-- For the WebSocket: `influx_sparse`, `influx_leave_out`, and in `influx_status` the fields `sent`, `size`, `sparse`, `leave`, `away_since`, `filling` and `filled`.
+- For the WebSocket: `influx_sparse`, `influx_leave_out`, `influx_keep`, and in `influx_status` the fields `keep`, `sent`, `size`, `sparse`, `leave`, `away_since`, `filling` and `filled`.
 
 ### Changed
 - **An InfluxDB that is set up already is shown and explained.** *Long-term data in InfluxDB* reads the `influxdb:` lines of your `configuration.yaml`, also with `!include`, packages and `!secret`, and says what they mean: how many of your entities are sent and which, what is included and left out, the database, how values are named and what happens when InfluxDB does not answer. It points out entities that no longer exist and lines Home Assistant no longer needs. The file is only read. Copying the long-term statistics is an offer of its own below. Suggested by @nareso.

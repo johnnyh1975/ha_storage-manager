@@ -237,6 +237,13 @@
       "on": "required",
       "request_id": "optional"
     },
+    "storage_manager/influx_keep": {
+      "default": "optional",
+      "dry_run": "optional",
+      "final": "optional",
+      "own": "optional",
+      "request_id": "optional"
+    },
     "storage_manager/influx_leave_out": {
       "names": "required",
       "out": "required",

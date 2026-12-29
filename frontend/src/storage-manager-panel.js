@@ -10,6 +10,7 @@ import { RulesSection } from "./rules-section.js";
 import { BackupsSection } from "./backups-section.js";
 import { BackupSetup } from "./backup-setup.js";
 import { BackupPlan } from "./backup-plan.js";
+import { InfluxKeep } from "./influx-keep.js";
 import { InfluxSection } from "./influx-section.js";
 import { DeletePreview } from "./delete-preview.js";
 import { SettingsCopy } from "./settings-copy.js";
@@ -89,7 +90,7 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(ActivitySection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))))) {
+class StorageManagerPanel extends InfluxKeep(InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(ActivitySection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement)))))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -110,6 +111,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     _setupDaily: { state: true },
     _small: { state: true },
     _influx: { state: true },
+    _influxKeepDraft: { state: true },
     _retention: { state: true },
     _retentionPick: { state: true },
     _retentionList: { state: true },
@@ -501,8 +503,8 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
     else this._emergency = undefined;
     // the activity page shows the whole history: it follows each change too
     if (this._tab === "activity") await this._loadHistory();
-    // how far the copy to InfluxDB is
-    if (this._tab === "database" && this._influx?.connected) this._loadInflux();
+    // how far the copy to InfluxDB is, or a deletion there
+    if (["database", "rules"].includes(this._tab) && this._influx?.connected) this._loadInflux();
   }
 
   async _retryLoad() {
@@ -573,6 +575,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
         ${Object.keys(p.retention || {}).length ? html`<p>${t("undo_retention", { n: Object.keys(p.retention).length })}</p>` : nothing}
         ${longer}
         ${(p.include || []).length ? html`<p>${t("undo_include", { n: p.include.length })}</p>` : nothing}
+        ${p.influx?.times ? html`<p>${t("undo_influx_times")}</p>` : nothing}
         ${p.statistics_limits ? html`<p>${t("undo_statistics_limits")}</p>` : nothing}
         ${p.kept_shorter ? html`<p>${t("undo_kept_shorter", { n: number(p.kept_shorter, this.lang) })}</p>` : nothing}
         ${p.go_again
@@ -693,6 +696,7 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
       this._loadStatsRetention();
       this._loadOutlook();
       this._loadCopyStates();
+      this._loadInflux();
     }
     if (tab === "activity") this._loadHistory();
     // the explorer asks for the roots on every visit, also when the overview is chosen again

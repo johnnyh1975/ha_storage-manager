@@ -3,7 +3,7 @@
 Home Assistant sends states to InfluxDB, never its long-term statistics. Here
 every hour of them is copied: what is there at first, then each new hour, and
 once a night everything is compared, so that a correction, an import or a time
-without a connection is made up for. Nothing is deleted, neither in Home
+without a connection is made up for. The copy deletes nothing, neither in Home
 Assistant nor in InfluxDB: hours that are gone in Home Assistant stay in the
 copy, which is what it is for.
 
@@ -57,6 +57,7 @@ from .influx_client import (
     from_settings,
     line,
 )
+from .influx_keep import InfluxKeep
 from .influx_watch import InfluxWatch
 
 if TYPE_CHECKING:
@@ -184,6 +185,7 @@ class Influx:
         self._following: asyncio.Task[None] | None = None
         self._told = 0.0
         self.watch = InfluxWatch(coordinator)
+        self.keep = InfluxKeep(coordinator, self._async_target)
         # as the last look at configuration.yaml found them
         self._yaml_connection: Connection | None = None
         self._merged: dict[str, Any] = {}
@@ -214,6 +216,25 @@ class Influx:
             self._yaml_connection = from_settings(own)
             return self._yaml_connection, about
         return None, about
+
+    async def _async_target(self) -> tuple[Connection | None, dict[str, str]]:
+        """Where the data goes, and the tags of the user's that every value gets."""
+        connection, about = await self._async_connection()
+        self._merge(about)
+        tags = self._merged.get("tags")
+        own = tags if isinstance(tags, dict) else {}
+        return connection, {
+            str(k): str(v) for k, v in own.items() if k not in ("domain", "entity_id")
+        }
+
+    async def async_keep(
+        self, change: dict[str, Any], *, dry_run: bool, final: bool
+    ) -> dict[str, Any]:
+        """Change how long InfluxDB keeps values; ``dry_run`` says what that deletes."""
+        if dry_run:
+            return await self.keep.async_preview(change)
+        await self.keep.async_set(change, final=final)
+        return await self.async_status()
 
     def _connection_now(self) -> Connection | None:
         """The same without reading a file, for every look."""
@@ -264,6 +285,8 @@ class Influx:
         states = [s for s in self._c.hass.states.async_all() if sent and sent(s.entity_id)]
         names, share = influx_sparse.expected(states, {f.entity_id: f.rows_24h for f in facts}, own)
         steady, rate = data["steady_since"], self.watch.rate()
+        if data["keep"]:
+            steady = None  # what goes at night hides what comes in
         measured = influx_sparse.growth(data["sizes"], steady) if steady else None
         return {
             "on": data["sparse"],
@@ -332,6 +355,7 @@ class Influx:
             "size": None,
             "sparse": None,
             "leave": None,
+            "keep": None,
             "away_since": data["away_since"],
             "filling": data["gap"] is not None and data["away_since"] is None,
             "filled": data["filled"],
@@ -377,10 +401,11 @@ class Influx:
             else:
                 await self.watch.async_measure(connection)
             found["server"] = server
+            found["keep"] = self.keep.status(connection, server["version"])
             if data["sizes"]:
                 at, size = data["sizes"][-1]
                 # what is deleted after a while does not grow by the year
-                rate = None if server["keeps"] else self.watch.rate()
+                rate = None if server["keeps"] or self._data["keep"] else self.watch.rate()
                 found["size"] = {"bytes": size, "at": at, "per_day": rate}
         return found
 
@@ -627,7 +652,7 @@ class Influx:
             data["renamed"] = [p for p in [*pairs, [old, new]] if p[0] != p[1]][-500:]
         if chosen or out:
             self.follow_soon(RENAMES_PAUSE)
-        return chosen or out
+        return self.keep.follow_rename(old, new) or chosen or out
 
     # ---- the copy ------------------------------------------------------
 
@@ -673,6 +698,7 @@ class Influx:
         connection = self._connection_now()
         if connection is not None:
             await self.watch.async_measure(connection)
+        await self.keep.async_tick(now.hour)
         checked = data["checked_at"]
         self.start(
             full=checked is None or now.hour == CHECK_HOUR or time.time() - checked > CHECK_MAX_AGE
