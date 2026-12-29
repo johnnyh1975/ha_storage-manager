@@ -19,30 +19,55 @@ def state_bytes(info: Mapping[str, Any]) -> int:
     return int(info.get("est_state_bytes", info.get("est_bytes", 0)) or 0)
 
 
-def rows_per_day(rows: int, rows_24h: int, oldest: float | None) -> float:
-    """Rows a day: the average over its history (a door writes on some days only), else today's."""
-    if isinstance(oldest, int | float) and not isinstance(oldest, bool) and oldest > 0:
-        return rows / max(1.0, (time.time() - oldest) / DAY)
-    return float(rows_24h)
+def _time(value: object) -> float | None:
+    if isinstance(value, int | float) and not isinstance(value, bool) and value > 0:
+        return float(value)
+    return None
+
+
+def since(info: Mapping[str, Any]) -> float | None:
+    """The time of the first row; after a purge, until the next analysis, where it cut.
+
+    ``cut_from`` is a key of its own: ``oldest`` stays what was read from the
+    database, others decide by it (the notice before a rule cuts).
+    """
+    oldest = _time(info.get("oldest"))
+    if oldest is None:
+        return None
+    return max(oldest, _time(info.get("cut_from")) or 0.0)
 
 
 def rate(info: Mapping[str, Any]) -> float:
-    """Rows a day of one entity of the analysis."""
-    return rows_per_day(
-        int(info.get("rows") or 0), int(info.get("rows_24h") or 0), info.get("oldest")
-    )
+    """Rows a day: the average over its history (a door writes on some days only), else today's."""
+    start = since(info)
+    if start is None:
+        return float(info.get("rows_24h") or 0)
+    return int(info.get("rows") or 0) / max(1.0, (time.time() - start) / DAY)
 
 
-def kept_share(rows: int, per_day: float, days: float) -> float:
-    """The part (0 to 1) of an entity's rows that is left with this many days."""
-    if rows <= 0:
+def kept_share(info: Mapping[str, Any], days: float) -> float:
+    """The part (0 to 1) of an entity's rows that is left with this many days.
+
+    Its rows count as spread evenly from the first to the newest: of an entity
+    that stopped writing before the days kept, nothing is left.
+    """
+    rows = int(info.get("rows") or 0)
+    if rows <= 0 or days <= 0:
         return 0.0
-    return min(per_day * days / rows, 1.0)
+    now = time.time()
+    first, cutoff = since(info), now - days * DAY
+    if first is None:
+        return min(rate(info) * days / rows, 1.0)
+    last = min(_time(info.get("newest")) or now, now)
+    if first >= cutoff:
+        return 1.0
+    if last <= cutoff:
+        return 0.0
+    return (last - cutoff) / (last - first)
 
 
 def freed_bytes(info: Mapping[str, Any], days: float) -> int:
     """Bytes gone when one entity's history is cut to this many days."""
-    rows = int(info.get("rows") or 0)
-    if not rows:
+    if not info.get("rows"):
         return 0
-    return int(state_bytes(info) * (1 - kept_share(rows, rate(info), days)))
+    return int(state_bytes(info) * (1 - kept_share(info, days)))

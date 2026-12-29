@@ -406,7 +406,7 @@ class GroupRules:
         Per member: bytes per row x rows per day x the days it keeps (the
         effective retention: excluded keeps nothing, then its own tier, then
         an enforced rule, else the recorder's standard). Steady state at
-        today's rate of writing; statistics and events are not included.
+        the average rate of writing; statistics and events are not included.
         None before the first analysis.
         """
         entities = (self._c.store.data.analysis or {}).get("entities") or {}

@@ -41,11 +41,24 @@ def test_the_whole_history_counts_not_the_last_day(rows_24h: int) -> None:
 def test_without_what_is_needed() -> None:
     """No rows; no first row: today's rate; no bytes of the states: the total."""
     assert estimate.freed_bytes({}, 7) == 0
-    assert estimate.kept_share(0, 5, 7) == 0
+    assert estimate.kept_share({"rows": 0, "rows_24h": 5}, 7) == 0
     old = {"rows": 100, "rows_24h": 10, "oldest": None, "est_bytes": 1000}
     assert estimate.freed_bytes(old, 7) == pytest.approx(300, abs=1)
     # an entity recorded for an hour: its rows are one day's, not 24 times as many
-    assert estimate.rows_per_day(50, 50, time.time() - 3600) == 50
+    young = {"rows": 50, "rows_24h": 50, "oldest": time.time() - 3600, "est_bytes": 500}
+    assert estimate.rate(young) == 50
+    assert estimate.freed_bytes(young, 1) == 0
+
+
+def test_an_entity_that_stopped_writing() -> None:
+    """Rows from 10 to 8 days ago: 7 days keep none of them, 9 days half."""
+    now = time.time()
+    stopped = {**_door(), "oldest": now - 10 * DAY, "newest": now - 8 * DAY}
+    assert estimate.freed_bytes(stopped, 7) == 100_000
+    assert estimate.freed_bytes(stopped, 9) == pytest.approx(50_000, abs=10)
+    assert estimate.freed_bytes(stopped, 30) == 0
+    fewer = advisor.retention_whatif({DOOR: stopped}, keep_days=10, days=7, tiers={})
+    assert fewer["bytes"] == -100_000
 
 
 def test_changing_the_standard() -> None:
@@ -68,6 +81,8 @@ async def test_every_place_says_the_same(hass: HomeAssistant) -> None:
 
     facts = coordinator.advice.facts(DOOR, _door())
     assert advisor.saving(facts, "7") == about
+    stopped = {**_door(), "newest": time.time() - 8 * DAY}
+    assert advisor.saving(coordinator.advice.facts(DOOR, stopped), "7") == 100_000
     assert coordinator.estimate_purge({7: [DOOR]}) == about
     with (
         patch.object(database, "async_purge_entities", AsyncMock(return_value=0)),
@@ -83,6 +98,14 @@ async def test_every_place_says_the_same(hass: HomeAssistant) -> None:
     assert left["rows"] == pytest.approx(700, abs=1)
     assert left["est_state_bytes"] == pytest.approx(70_000, abs=10)
     assert left["est_bytes"] == pytest.approx(75_000, abs=10)
+    # what was read from the database stays: a rule decides by it whether it may cut
+    # without notice, and after an Undo the older rows are back
+    assert left["oldest"] == pytest.approx(time.time() - 10 * DAY, abs=60)
+    assert coordinator.group_rules._young(DOOR, 7, time.time()) is False
     # the history is 7 days long now: a second cut starts from there
     assert coordinator.estimate_purge({7: [DOOR]}) == pytest.approx(0, abs=10)
     assert coordinator.estimate_purge({1: [DOOR]}) == pytest.approx(60_000, abs=100)
+    # and a longer time brings nothing back
+    coordinator.adjust_analysis({1: [DOOR]})
+    coordinator.adjust_analysis({7: [DOOR]})
+    assert left["rows"] == pytest.approx(100, abs=2)

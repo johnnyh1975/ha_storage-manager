@@ -1113,18 +1113,17 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 info = entities.get(entity_id)
                 if not info or not info.get("rows"):
                     continue
-                share = estimate.kept_share(info["rows"], estimate.rate(info), keep_days)
+                share = estimate.kept_share(info, keep_days)
                 kept = info["rows"] * share
                 state_bytes = estimate.state_bytes(info)
                 stat_bytes = info.get("est_bytes", 0) - state_bytes
                 info["rows"] = int(kept)
                 info["rows_24h"] = min(info["rows_24h"], int(kept))
                 info["est_state_bytes"] = int(state_bytes * share)
-                if info.get("oldest"):
-                    # the rate is counted from here, also by the next estimate
-                    cutoff = time.time() - keep_days * 86400
-                    info["oldest"] = max(info["oldest"], cutoff) if kept else None
                 info["est_bytes"] = info["est_state_bytes"] + stat_bytes
+                # the next estimate counts from here; "oldest" stays as it was read:
+                # after an Undo the older rows are back, and a rule must see them
+                info["cut_from"] = max(info.get("cut_from", 0), time.time() - keep_days * 86400)
         self.store.analysis_changed()
         self.store.schedule_save()
 
