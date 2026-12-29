@@ -92,3 +92,9 @@ def test_entities_that_come_and_go() -> None:
     # nothing written lately: no share, still worth a line
     quiet = [_facts(s.entity_id, 0, oldest=s.oldest, newest=s.newest) for s in strikes]
     assert _found(quiet, set())[glob]["share"] is None
+
+
+def test_what_measures_in_its_attributes_is_no_candidate() -> None:
+    """A thermostat stays at "heat" while its temperature changes."""
+    facts = [_facts("climate.living", 600, attr_only=5900), _facts("sensor.other", 400)]
+    assert "climate.living" not in _found(facts, {"climate.living", "sensor.other"})

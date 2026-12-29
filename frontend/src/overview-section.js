@@ -479,7 +479,7 @@ export const OverviewSection = (Base) =>
           return this._ovRow({
             icon,
             title,
-            text: [what, this._historyWhen(h)].filter(Boolean).join(" · "),
+            text: [what, this._historyStopped(h), this._historyWhen(h)].filter(Boolean).join(" · "),
             value: h.freed_bytes > 0 ? bytes(h.freed_bytes, this.lang) : "",
             go: open,
           });

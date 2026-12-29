@@ -91,6 +91,9 @@ def meaning(
         "gone": sorted(named - set(known)) if known is not None else [],
         "table": "one" if one else NAMED_BY.get(own.get("measurement_attr") or "", "unit"),
         "table_name": str(one) if one else None,
+        # the name for what has no unit or kind; None: the entity's own
+        "table_else": str(rest) if (rest := own.get("default_measurement")) and not one else None,
+        "precision": str(own["precision"]) if own.get("precision") else None,
         "exceptions": sum(
             _count(own.get(key))
             for key in ("component_config", "component_config_domain", "component_config_glob")

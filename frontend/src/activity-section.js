@@ -135,7 +135,7 @@ export const ActivitySection = (Base) =>
       if (h.action === "rename_leftover") {
         const vars = { new: h.details?.to ?? "" };
         const said = (h.details?.still || []).map((key) => t(`action_rename_still_${key}`, vars));
-        return [...(h.details?.dropped ? [t("action_rename_dropped", vars)] : []), ...said].join(" · ")
+        return [...(h.details?.dropped ? [t("action_rename_dropped", vars)] : []), ...(h.details?.influx ? [t("action_rename_influx", vars)] : []), ...said].join(" · ")
           || t("action_rename_leftover", vars);
       }
       // what was deleted, not just "Cleanup"; a run that stopped says so instead
@@ -146,7 +146,10 @@ export const ActivitySection = (Base) =>
         if (gone.length) return t("done_several", { what: list(gone.map((x) => t(`target_${x}`)), this.lang) });
         if ((h.details?.targets || []).length) return t("act_nothing");
       }
-      if (h.action === "influx_keep_run") return t("action_influx_keep_run", { n: number(h.details?.count || 0, this.lang) });
+      if (h.action === "influx_keep_run" && h.details?.failed) return t("action_influx_keep_failed");
+      if (h.action === "influx_keep") return this._influxKeepSaid(h.details || {});
+      if (["influx_keep_run", "influx_filled", "influx_left_out", "influx_sent_again"].includes(h.action))
+        return t(`action_${h.action}`, { n: number(h.details?.count || 0, this.lang) });
       return t(`action_${h.action}`);
     }
 
@@ -189,6 +192,7 @@ export const ActivitySection = (Base) =>
     /** Whether what a cleanup deleted can come back, when there is no Undo. */
     _goneNote(h, done) {
       const d = h.details || {};
+      if (["influx_keep", "influx_keep_run"].includes(h.action)) return (d.points || d.count) && !d.undo && !d.failed ? this.t("act_for_good") : "";
       // one that failed says so; without results it is not known how far it came
       if (h.action !== "cleanup" || d.undo || !done.length || (d.failed && !d.results)) return "";
       // a full backup made before holds the rows
@@ -200,6 +204,11 @@ export const ActivitySection = (Base) =>
       return html`<button class="btn" ?disabled=${!!this._working}
         aria-label=${this.t("action_for", { action: this.t(label), what: `${this._historyLabel(h)}, ${dateTime(h.time, this.lang)}` })}
         @click=${() => this._previewUndo(h.details.undo.id)}>${this.t(label)}</button>`;
+    }
+
+    /** That a run did not get through, in words. */
+    _historyStopped({ details: d = {} }) {
+      return [d?.blocked && this.t("history_blocked"), d?.failed && this.t("history_failed")].filter(Boolean).join(" · ");
     }
 
     _historyRow(h) {
@@ -223,8 +232,7 @@ export const ActivitySection = (Base) =>
         h.action === "cleanup" && stopped ? list(targets.map((x) => t(`target_${x}`)), this.lang) : "",
         !stopped && done.length > 1 && done.includes("repack") ? t("done_repack") : "",
         this._goneNote(h, done),
-        d.blocked ? t("history_blocked") : "",
-        d.failed ? t("history_failed") : "",
+        this._historyStopped(h),
         d.undo && !undone && !available ? t("undo_expired") : "",
       ].filter(Boolean);
       const names = d.deleted?.backups || [];

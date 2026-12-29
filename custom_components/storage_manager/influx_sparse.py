@@ -17,6 +17,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from homeassistant.core import State
+from homeassistant.helpers.entity_values import EntityValues
 
 DAY = 86400
 # what describes an entity and does not measure anything
@@ -56,12 +57,23 @@ def expected(
     """
     ignored, tags = _names(own.get("ignore_attributes")), _names(own.get("tags_attributes"))
     by_unit = own.get("measurement_attr") in (None, "unit_of_measurement")
+    by_kind = own.get("measurement_attr") == "domain__device_class"
+    single = EntityValues(
+        *(
+            {str(k): v for k, v in part.items() if isinstance(v, dict)}
+            if isinstance(part := own.get(key), dict)
+            else {}
+            for key in ("component_config", "component_config_domain", "component_config_glob")
+        )
+    )
     found: set[str] = set()
     before = less = 0.0
     for state in states:
-        sent = set(state.attributes) - ignored - tags
-        if by_unit and not own.get("override_measurement"):
-            sent.discard("unit_of_measurement")
+        apart = single.get(state.entity_id)
+        sent = set(state.attributes) - ignored - tags - _names(apart.get("ignore_attributes"))
+        if not own.get("override_measurement") and not apart.get("override_measurement"):
+            # in the name of the series already
+            sent -= {"unit_of_measurement"} if by_unit else {"device_class"} if by_kind else set()
         away = sent & set(DESCRIBING)
         found |= away
         writes = per_day.get(state.entity_id, 0)

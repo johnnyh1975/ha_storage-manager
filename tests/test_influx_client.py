@@ -56,6 +56,10 @@ def _client(hass: HomeAssistant, server: FakeInflux, **more) -> InfluxClient:
         ({"api_version": 2, "host": "h"}, "https://h", "Home Assistant"),
         ({"api_version": 2, "bucket": "b"}, f"https://{CLOUD_HOST}", "b"),
         ({"api_version": 2, "host": "h", "port": 1, "ssl": False}, "http://h:1", "Home Assistant"),
+        # an IPv6 address, and what is no address at all: never an exception
+        ({"host": "fd00::5"}, "http://[fd00::5]:8086", "home_assistant"),
+        ({"host": "[fd00::5]"}, "http://[fd00::5]:8086", "home_assistant"),
+        ({"host": "h", "port": "x"}, "http://h:x", "home_assistant"),
     ],
 )
 def test_connection_from_home_assistants_settings(settings, url, database) -> None:
@@ -69,6 +73,7 @@ def test_a_connection_shows_no_secret() -> None:
     c = Connection("2", "http://u:pw@h:1/x", "d", username="u", password="pw", token="tok")
     assert "tok" not in repr(c).replace("token", "") and "password" not in repr(c)
     assert c.shown == "http://h:1/x"
+    assert Connection("1", "http://h:x", "d").shown == ""
     assert c.target != Connection("2", "http://h:1/x", "other").target
 
 
@@ -131,6 +136,10 @@ async def test_a_range_too_long_is_asked_in_halves(hass: HomeAssistant, server: 
         (404, '{"error":"database not found: ha"}', "no_database"),
         (403, "error authorizing query: create admin user first or disable", "no_admin"),
         (500, "boom", "answer"),
+        (500, "", "unreachable"),
+        (200, '{"results":[{"series":[],"partial":true}]}', "partial"),
+        (200, '{"results":[{"series":[{"name":"W","partial":true}]}]}', "partial"),
+        (502, "<html>Bad Gateway</html>", "unreachable"),
         (200, "<html>a sign-in page</html>", "answer"),
         (200, '{"results":[{"error":"database not found: ha"}]}', "no_database"),
         (302, "", "answer"),
@@ -240,4 +249,9 @@ def test_a_point_as_home_assistant_sends_it() -> None:
     )
     assert point(made, "ns").endswith(" 1798564732501999000")
     assert point(made, "s").endswith(" 1798564732")
+    # the library for version 2 divides by a fraction
+    made["time"] = dt_util.utc_from_timestamp(1798545601).replace(microsecond=16)
+    assert point(made, "us").endswith(" 1798545601000016")
+    assert point(made, "us", "2").endswith(" 1798545601000015")
+    assert point(made, "ns", "2").endswith(" 1798545601000016000")
     assert point({**made, "fields": {"bad": float("nan")}}, "ns") == ""

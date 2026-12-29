@@ -78,7 +78,7 @@ def _read(session: Session, at: float, after: int, end: float) -> list[_Row]:
     ]
 
 
-def _points(rows: list[_Row], convert: Convert, precision: str) -> list[str]:
+def _points(rows: list[_Row], convert: Convert, precision: str, api: str) -> list[str]:
     """The rows as Home Assistant would have sent them."""
     lines = []
     for row in rows:
@@ -98,7 +98,7 @@ def _points(rows: list[_Row], convert: Convert, precision: str) -> list[str]:
             time_fired_timestamp=row.at,
         )
         if made := convert(event):
-            lines.append(point(made, precision))
+            lines.append(point(made, precision, api))
     return [line for line in lines if line]
 
 
@@ -170,9 +170,12 @@ class InfluxWatch:
         """Home Assistant's way to make a point; and whether it sends just now."""
         hass = self._c.hass
         sender, sends = hass.data.get(INFLUX_DOMAIN), True
-        for entry in hass.config_entries.async_entries(INFLUX_DOMAIN):
+        entries = hass.config_entries.async_entries(INFLUX_DOMAIN)
+        for entry in entries:
             sends = entry.state is ConfigEntryState.LOADED
             sender = getattr(entry, "runtime_data", None) if sends else None
+        if not entries and sender is None:
+            sends = False  # before 2026.3: it tries again once a minute
         convert = getattr(sender, "event_to_json", None)
         return convert if callable(convert) else None, sends
 
@@ -217,13 +220,15 @@ class InfluxWatch:
         while rows := await database.async_read(
             self._c.hass, partial(_read, at=at, after=after, end=end)
         ):
-            lines = await self._c.hass.async_add_executor_job(_points, rows, convert, precision)
+            lines = await self._c.hass.async_add_executor_job(
+                _points, rows, convert, precision, client.connection.api
+            )
             try:
                 if lines:
                     await client.async_write(lines, precision)
                     sent += len(lines)
             except InfluxError as err:
-                if err.key != "answer":
+                if err.key != "answer" or not err.detail.startswith(("400", "422")):
                     # away again: this time stays open and the next look tries again
                     _LOGGER.debug("Not made up for yet: %s (%s)", err.key, err.detail)
                     return
@@ -235,7 +240,8 @@ class InfluxWatch:
         if data["gap"] is not gap:
             return
         data.update(gap=None, filled={"from": begin + EARLY, "to": end, "points": sent})
-        self._c.store.log("influx_filled", 0, {"points": sent})
+        # a line that comes and goes must not push the rest out of the activity
+        self._c.store.log_daily("influx_filled", 0, sent)
         self._c.store.schedule_save()
         self._c.async_update_listeners()
 
@@ -279,6 +285,6 @@ class InfluxWatch:
             return None
         measured = influx_sparse.growth(data["sizes"], data["steady_since"])
         if measured is None and not data["sparse"] and not data["left_out"]:
-            shard: float | None = data["shard_rate"]
-            return shard
+            shard: float = data["shard_rate"] or 0
+            return shard or None
         return measured

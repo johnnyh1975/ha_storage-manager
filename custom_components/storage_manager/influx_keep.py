@@ -13,19 +13,21 @@ same database are never touched (influx_points.py).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import logging
 import time
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
-from . import influx_points, undo
+from . import database, influx_points, safety, undo
 from .const import CONF_TARGETED_BACKUP
 from .errors import raise_if_busy
 from .influx_client import Connection, InfluxClient, InfluxError
-from .influx_points import Series, Span
+from .influx_points import Places, Series, Span
 from .targets import UNDO_SPACE_MARGIN
 
 if TYPE_CHECKING:
@@ -49,8 +51,31 @@ WAIT = 8
 BYTES_PER_POINT = 20
 NAMES = 50
 MONTH = 30.4375
+# not one night for so long: a pause this long, or a clock that is wrong
+LONG_AGO = 60 * DAY
+CLOCK = 6 * 3600
 
-Target = Callable[[], Awaitable[tuple[Connection | None, dict[str, str]]]]
+
+@dataclass(frozen=True)
+class Target:
+    """Where the values go, and how Home Assistant marks and names them."""
+
+    connection: Connection | None
+    # the tags the user gives each value
+    own: dict[str, str]
+    # whether a measurement, for a domain, is one Home Assistant would write
+    named: Callable[[str, str], bool]
+    # the names of attributes Home Assistant sends as tags
+    marks: tuple[str, ...] = ()
+
+
+@contextmanager
+def _understood() -> Iterator[None]:
+    """An answer of another shape is an error of InfluxDB, not one of ours."""
+    try:
+        yield
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError) as err:
+        raise InfluxError("answer", f"{type(err).__name__}: {err}") from err
 
 
 @dataclass(frozen=True)
@@ -63,6 +88,11 @@ class Times:
     def of(self, entity_id: str) -> int | None:
         """Days this entity is kept; None: for ever."""
         return self.own.get(entity_id, self.default) or None
+
+    @property
+    def any(self) -> bool:
+        """Whether anything is not kept for ever."""
+        return bool(self.default or any(self.own.values()))
 
     def changed(self, change: dict[str, Any]) -> Times:
         """With a change: ``default``, and ``own`` with None for an exception that ends."""
@@ -82,8 +112,13 @@ def spans(
     *,
     only: list[str] | None = None,
     since: float | None = None,
+    floor: float | None = None,
 ) -> list[Span]:
-    """What the times no longer keep. ``only``: of these entities; ``since``: the last run."""
+    """What the times no longer keep.
+
+    ``only``: of these entities. ``since``: the last run. ``floor``: what had
+    passed its limit by then stays: Undo brought it back.
+    """
     single: dict[tuple[str, int], list[str]] = {}
     named: dict[str, list[str]] = {}
     for entity_id in sorted(times.own if only is None else only):
@@ -94,7 +129,7 @@ def spans(
 
     def made(domain: str, names: list[str], days: int, *, but: bool = False) -> Span:
         end = now - days * DAY
-        start = None if since is None else since - days * DAY - OVERLAP
+        start = None if since is None else max(since - OVERLAP, floor or 0) - days * DAY
         return Span(domain, tuple(names), end, start, but)
 
     found = [made(domain, names, days) for (domain, days), names in single.items()]
@@ -112,7 +147,7 @@ class _Job:
     own: dict[str, str]
     # the entities it is about; None: all
     only: list[str] | None
-    places: dict[str, list[str]] = field(default_factory=dict)
+    places: Places = field(default_factory=lambda: Places("", []))
     spans: list[Span] = field(default_factory=list)
     series: list[Series] = field(default_factory=list)
 
@@ -124,12 +159,16 @@ class _Job:
 class InfluxKeep:
     """The times, the confirmed run, the nightly one, and Undo."""
 
-    def __init__(self, coordinator: StorageCoordinator, target: Target) -> None:
-        """``target``: the connection now, and the tags the user gives each value."""
+    def __init__(
+        self, coordinator: StorageCoordinator, target: Callable[[], Awaitable[Target]]
+    ) -> None:
+        """``target``: says where the values go now."""
         self._c = coordinator
         self._target = target
         self._task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
+        # one question after the other: each counts through the whole database
+        self._looking = asyncio.Lock()
         self._step: str | None = None
 
     @property
@@ -143,23 +182,43 @@ class InfluxKeep:
     @property
     def active(self) -> bool:
         """Whether anything is deleted by age."""
-        times = self._times
-        return bool(times.default or any(times.own.values()))
+        return self._times.any
 
     @property
     def _busy(self) -> bool:
         return self._step is not None or self._lock.locked()
 
-    def status(self, connection: Connection, version: str | None) -> dict[str, Any]:
+    def _moved(self, connection: Connection, own: dict[str, str] | None) -> bool:
+        """Whether the times were confirmed for other values than those of now.
+
+        Another database, or other tags: without the one that tells two Home
+        Assistants apart, the values of the other would be meant too. ``own``:
+        None while the lines cannot be read.
+        """
+        data = self._data
+        return data["keep_target"] != connection.target or (
+            own is not None and data["keep_tags"] != own
+        )
+
+    def status(
+        self,
+        connection: Connection,
+        version: str | None,
+        own: dict[str, str] | None,
+        *,
+        away: bool = False,
+    ) -> dict[str, Any]:
         """What the panel shows; ``possible`` is false where the server cannot delete values."""
         data = self._data
         return {
-            "possible": not (version or "").startswith("3"),
+            # a server that never answered says nothing about what it can do
+            "possible": not version.startswith("3") if version else self.active,
+            "away": away,
             "options": list(OPTIONS),
             "default": data["keep"],
             "own": dict(data["keep_own"]),
-            # confirmed for another database: nothing is deleted in this one
-            "paused": self.active and data["keep_target"] != connection.target,
+            # confirmed for other values: nothing is deleted
+            "paused": self.active and self._moved(connection, own),
             "running": self._step,
             # confirmed, and not finished yet: the night goes on
             "open": data["keep_open"] is not None and self._step is None,
@@ -168,14 +227,16 @@ class InfluxKeep:
 
     # ---- preview and confirmed run -------------------------------------
 
-    async def _async_client(self) -> tuple[InfluxClient, dict[str, str]]:
-        connection, own = await self._target()
-        if connection is None:
+    async def _async_client(self) -> tuple[InfluxClient, Target]:
+        target = await self._target()
+        if target.connection is None:
             raise InfluxError("not_connected")
-        client = InfluxClient(self._c.hass, connection, TIMEOUT)
+        client = InfluxClient(self._c.hass, target.connection, TIMEOUT)
         if (await client.async_version() or "").startswith("3"):
             raise InfluxError("no_delete")
-        return client, own
+        if await client.async_away() > CLOCK:
+            raise InfluxError("clock")
+        return client, target
 
     def _check(self, change: dict[str, Any]) -> None:
         wanted = [change["default"]] if change.get("default") is not None else []
@@ -183,11 +244,18 @@ class InfluxKeep:
         if any(days not in OPTIONS for days in wanted):
             raise HomeAssistantError(f"Unsupported number of days: {wanted}")
 
-    def _scope(self, after: Times, connection: Connection) -> list[str] | None:
+    def _scope(
+        self, change: dict[str, Any], connection: Connection, own: dict[str, str]
+    ) -> list[str] | None:
         """The entities that keep less than now; None: any of them can."""
         before, data = self._times, self._data
-        moved = data["keep_target"] != connection.target
-        if (self.active and moved) or data["keep_open"]:
+        after = before.changed(change)
+        if self.active and self._moved(connection, own):
+            if change.get("own"):
+                # that would confirm the times of all others along the way
+                raise InfluxError("paused")
+            return None
+        if data["keep_open"]:
             return None
         if _shorter(after.default, before.default):
             return None
@@ -196,43 +264,79 @@ class InfluxKeep:
 
     async def _async_look(self, change: dict[str, Any]) -> _Job:
         self._check(change)
-        client, own = await self._async_client()
+        client, target = await self._async_client()
+        own = target.own
         after = self._times.changed(change)
-        only = self._scope(after, client.connection)
+        only = self._scope(change, client.connection, own)
         job = _Job(change, client, own, only)
         if only != []:
-            job.places = await influx_points.async_places(client)
-            job.spans = spans(after, sorted(job.places), time.time(), only=only)
-            job.series = await influx_points.async_count(client, job.places, job.spans, own)
+            with _understood():
+                job.places = await influx_points.async_places(
+                    client, target.named, (*own, *target.marks)
+                )
+                job.spans = spans(after, job.places.domains, time.time(), only=only)
+                job.series = await influx_points.async_count(client, job.places, job.spans, own)
+                await influx_points.async_whole(client, job.places, job.series, own)
         return job
 
-    def _no_undo(self, points: int) -> str | None:
+    async def _async_no_undo(self, points: int) -> str | None:
         """Why what goes cannot be saved first; None: it can."""
         if not self._c.options[CONF_TARGETED_BACKUP]:
             return "off"
         if points > undo.MAX_ROWS:
             return "too_many"
-        free = int(self._c.data["disk"]["free"])
-        return "no_space" if free < points * BYTES_PER_POINT + UNDO_SPACE_MARGIN else None
+        need = points * BYTES_PER_POINT
+        if int(self._c.data["disk"]["free"]) < need + UNDO_SPACE_MARGIN:
+            return "no_space"
+        room = await self._async_room()
+        tried, then = (self._data["keep_last"] or {}).get("too_large") or (float("inf"), 0)
+        if need <= room and not (points >= tried and room <= then):
+            return None
+        # with all the room free it does not get better by waiting
+        return "full" if room < undo.MAX_TOTAL_BYTES else "too_many"
 
-    def _uncovered(self, series: list[Series]) -> list[str]:
-        """Entities of which nothing is left of the time that goes: no long-term statistics."""
-        data = self._c.store.data
-        there = (data.analysis or {}).get("statistics") or {}
+    async def _async_room(self) -> int:
+        """Bytes for a new Undo file: an earlier change keeps its way back."""
+        config_dir, spare = self._c.hass.config.config_dir, self._c.undo.undone_ids()
+        kept = await self._c.hass.async_add_executor_job(
+            lambda: undo.kept_bytes(config_dir, spare=spare)
+        )
+        return undo.MAX_TOTAL_BYTES - kept
+
+    async def _async_uncovered(self, job: _Job) -> list[str]:
+        """Entities of which something of the time that goes is in no long-term statistics."""
+        data, series = self._c.store.data, job.series
+        entities = sorted({s.entity_id for s in series})
+        if not entities:
+            return []
+        with _understood():
+            oldest = await influx_points.async_oldest(job.client, job.places, job.spans, job.own)
+        begun = await database.async_first_hours(self._c.hass, entities)
         limits = [m for m in (data.stats_keep_months, data.energy_stats_keep_months) if m]
-        kept = min(limits) * MONTH if limits and not data.influx["copy"] else None
+        kept = min(limits) * MONTH if limits and not self._copied else None
         now = time.time()
         return sorted(
             {
                 s.entity_id
                 for s in series
-                if s.entity_id not in there
+                # the first hour is whole a little after the first value
+                if begun.get(s.entity_id, now) > oldest.get(s.entity_id, 0) + DAY
                 or (kept is not None and (now - s.span.end) / DAY >= kept)
             }
         )
 
+    @property
+    def _copied(self) -> bool:
+        """Whether InfluxDB holds the long-term statistics, as far as is known."""
+        data = self._data
+        return bool(data["copy"] and data["checked_at"] and not data["error"])
+
     async def async_preview(self, change: dict[str, Any]) -> dict[str, Any]:
         """What a change deletes at once."""
+        async with self._looking:
+            return await self._async_preview(change)
+
+    async def _async_preview(self, change: dict[str, Any]) -> dict[str, Any]:
         job = await self._async_look(change)
         points, series = job.points, job.series
         per_entity: dict[str, int] = {}
@@ -241,19 +345,28 @@ class InfluxKeep:
         size = self._data["sizes"][-1][1] if self._data["sizes"] else None
         goes = None
         if points and size is not None:
-            total = await influx_points.async_total(job.client)
+            with _understood():
+                total = await influx_points.async_total(job.client)
             goes = int(size * points / max(total, points))
         by_size = sorted(per_entity, key=lambda e: (-per_entity[e], e))
-        uncovered = self._uncovered(series)
+        uncovered = await self._async_uncovered(job)
         return {
             "points": points,
             "entities": len(per_entity),
             "names": by_size[:NAMES],
+            # a time gets shorter: the night deletes from now on, also when nothing goes today
+            "shorter": job.only != [] and self._times.changed(change).any,
+            # more than what was changed: a time not confirmed yet, or a run cut short
+            "all": job.only is None and "default" not in change,
+            # with the tags of Home Assistant, but not named as it does: they stay
+            "foreign": job.places.foreign[:NAMES],
             "size": size,
             "bytes": goes,
             "uncovered": len(uncovered),
             "uncovered_names": uncovered[:NAMES],
-            "no_undo": self._no_undo(points) if points else None,
+            # the hourly values stay in InfluxDB as well
+            "copied": self._copied,
+            "no_undo": await self._async_no_undo(points) if points else None,
         }
 
     async def async_set(self, change: dict[str, Any], *, final: bool) -> None:
@@ -264,13 +377,12 @@ class InfluxKeep:
         async with self._lock:
             job = await self._async_look(change)
             if not job.points:
-                self._save(change, job.client.connection)
-                self._data["keep_at"] = self._data["keep_at"] or time.time()
+                self._save(job)
                 self._data["keep_open"] = None
                 self._c.store.log("influx_keep", 0, self._said(change))
                 self._c.store.schedule_save()
                 return
-            if self._no_undo(job.points) and not final:
+            if not final and await self._async_no_undo(job.points):
                 raise InfluxError("no_undo")
         self._step = "deleting" if final else "saving"
         self._task = self._c.config_entry.async_create_background_task(
@@ -288,10 +400,24 @@ class InfluxKeep:
             said["own"] = own
         return said
 
-    def _save(self, change: dict[str, Any], connection: Connection) -> None:
-        after = self._times.changed(change)
+    def _save(self, job: _Job) -> None:
+        after = self._times.changed(job.change)
+        apart = {
+            said
+            for said in self._data["keep_apart"]
+            if job.only is not None and said.rpartition(": ")[2] not in job.only
+        }
+        if job.only is None or not self.active:
+            # what is older goes now: the nights begin here, whenever the last one was
+            self._data["keep_at"] = None
         self._data.update(
-            keep=after.default, keep_own=after.own, keep_target=connection.target, keep_last=None
+            keep_at=self._data["keep_at"] or time.time(),
+            keep=after.default,
+            keep_own=after.own,
+            keep_target=job.client.connection.target,
+            keep_tags=job.own,
+            keep_apart=sorted(apart | job.places.mixed),
+            keep_last=None,
         )
         self._c.renames.remember()
         # what is there changes with it: measure anew
@@ -300,14 +426,15 @@ class InfluxKeep:
     async def _async_run(self, job: _Job, final: bool) -> None:
         data, client, points = self._data, job.client, job.points
         async with self._lock:
+            details = self._said(job.change)
             try:
-                saved = None if final else await self._async_export(client, job.series)
+                with _understood():
+                    saved = None if final else await self._async_export(client, job)
                 before = self._times
-                begun = time.time()
-                self._save(job.change, client.connection)
-                data["keep_at"] = data["keep_at"] or begun
+                self._save(job)
                 data["keep_open"] = {"only": job.only}
-                details = {**self._said(job.change), "points": points}
+                # until it is done, the night has the rest to do
+                details |= {"points": points, "failed": "interrupted"}
                 if saved:
                     details["undo"] = saved
                     details["revert"] = {"influx_keep": _pairs(before, self._times)}
@@ -316,11 +443,21 @@ class InfluxKeep:
                 self._c.store.log("influx_keep", 0, details)
                 await self._c.store.async_save()
                 self._tell("deleting")
-                await influx_points.async_delete(client, job.places, job.spans, job.own)
-                left = await influx_points.async_count(client, job.places, job.spans, job.own)
+                with _understood():
+                    await influx_points.async_delete(
+                        client, job.places, job.series, job.own, self._stopped
+                    )
+                    try:
+                        left = await influx_points.async_count(
+                            client, job.places, job.spans, job.own
+                        )
+                    except InfluxError as err:
+                        # deleted, but not looked at: the night does it again
+                        raise InfluxError("left", err.detail) from err
                 if left:
                     raise InfluxError("left", str(sum(s.points for s in left)))
                 data["keep_open"] = None
+                del details["failed"]
                 data["keep_last"] = {
                     "at": time.time(),
                     "points": points,
@@ -330,28 +467,36 @@ class InfluxKeep:
             except (HomeAssistantError, undo.UndoError, OSError) as err:
                 key = err.key if isinstance(err, InfluxError) else "no_copy"
                 _LOGGER.warning("InfluxDB was not shortened: %s", getattr(err, "detail", "") or err)
+                if "failed" in details:
+                    details["failed"] = key
                 data["keep_last"] = {"at": time.time(), "points": None, "error": key}
+                if isinstance(err, undo.UndoError) and err.reason == "too_large":
+                    room = await self._async_room()
+                    data["keep_last"] |= {"error": "undo_full", "too_large": [points, room]}
             finally:
                 self._tell(None)
                 self._c.store.schedule_save()
+
+    def _stopped(self) -> bool:
+        """Unloaded meanwhile: the times may be others by now."""
+        return self._c.store.closed
 
     def _tell(self, step: str | None) -> None:
         self._step = step
         self._c.async_update_listeners()
 
-    async def _async_export(self, client: InfluxClient, series: list[Series]) -> dict[str, Any]:
+    async def _async_export(self, client: InfluxClient, job: _Job) -> dict[str, Any]:
         hass, service = self._c.hass, self._c.undo
         config_dir = hass.config.config_dir
         spare = service.undone_ids()
-        kept = await hass.async_add_executor_job(lambda: undo.kept_bytes(config_dir, spare=spare))
         undo_id = undo.new_id()
         info = await influx_points.async_save(
             hass,
             client,
             undo.path_for(config_dir, undo_id),
-            series,
-            # an earlier change keeps its way back
-            undo.MAX_TOTAL_BYTES - kept,
+            job.places,
+            job.series,
+            await self._async_room(),
         )
         await hass.async_add_executor_job(lambda: undo.prune(config_dir, keep=undo_id, spare=spare))
         self._c.invalidate("files")
@@ -367,23 +512,55 @@ class InfluxKeep:
             return
         if last is not None and hour != RUN_HOUR and now - last < RUN_MAX_AGE:
             return
+        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+            _LOGGER.warning("Old values stay in InfluxDB: the database failed its integrity check")
+            return  # what is there may be the only good copy
+        if last is not None and now - last > LONG_AGO:
+            # the clock is wrong, or much piled up: looked at once more first
+            _LOGGER.warning("Old values stay in InfluxDB until the times are confirmed again")
+            data["keep_target"] = None
+            self._c.store.schedule_save()
+            return
         begun = data["keep_open"]
+        begun_deleting = False
+
+        def gone(points: int) -> None:
+            """Name what went at once: a stop in between must not lose it."""
+            nonlocal begun_deleting
+            begun_deleting = True
+            if points:
+                self._c.store.log_daily("influx_keep_run", 0, points)
+
         async with self._lock:
             try:
-                client, own = await self._async_client()
-                if client.connection.target != data["keep_target"]:
+                client, target = await self._async_client()
+                own = target.own
+                if self._moved(client.connection, own):
                     return
-                places = await influx_points.async_places(client)
-                wanted = spans(self._times, sorted(places), now, since=last)
-                if begun:
-                    # confirmed, and cut short: all that is older
-                    wanted += spans(self._times, sorted(places), now, only=begun["only"])
-                series = await influx_points.async_count(client, places, wanted, own)
-                points = sum(s.points for s in series)
-                if points:
-                    await influx_points.async_delete(client, places, wanted, own)
-                    self._c.store.log_daily("influx_keep_run", 0, points)
+                with _understood():
+                    places = await influx_points.async_places(
+                        client, target.named, (*own, *target.marks)
+                    )
+                    apart, series = data["keep_apart"], []
+                    # confirmed, and cut short: all that is older, each value once
+                    rest = begun["only"] if begun else []
+                    if rest != []:
+                        wanted = spans(self._times, places.domains, now, only=rest)
+                        series += await influx_points.async_count(
+                            client, places, wanted, own, apart
+                        )
+                    if rest is not None:
+                        wanted = spans(
+                            self._times, places.domains, now, since=last, floor=data["keep_floor"]
+                        )
+                        found = await influx_points.async_count(client, places, wanted, own, apart)
+                        series += [s for s in found if s.entity_id not in rest]
+                    await influx_points.async_delete(
+                        client, places, series, own, self._stopped, gone
+                    )
             except InfluxError as err:
+                if begun_deleting:
+                    self._c.store.log_daily("influx_keep_run", 0, 0, last={"failed": err.key})
                 level = logging.DEBUG if (data["keep_last"] or {}).get("error") else logging.WARNING
                 _LOGGER.log(level, "Old values stay in InfluxDB: %s (%s)", err.key, err.detail)
                 data["keep_last"] = {"at": now, "points": None, "error": err.key}
@@ -394,12 +571,26 @@ class InfluxKeep:
             self._c.store.schedule_save()
 
     def follow_rename(self, old: str, new: str) -> bool:
-        """The exception goes along, and stays for what was sent under the old name."""
-        own = self._data["keep_own"]
-        if old not in own or new in own:
+        """The exception goes along, and stays for what was sent under the old name.
+
+        One the new id still has was set for an entity that is gone. Where it is
+        shorter it goes: nobody confirmed it for this entity (as in renames.py).
+        """
+        own, times = self._data["keep_own"], self._times
+        if new in own and not _shorter(times.of(new), times.of(old)):
             return False
-        own[new] = own[old]
-        return True
+        if old in own:
+            own[new] = own[old]
+            return True
+        return own.pop(new, None) is not None
+
+    def drop_leftover(self, entity_id: str) -> int | None:
+        """Another entity took this id: a time shorter than the one for all goes."""
+        own, times = self._data["keep_own"], self._times
+        if entity_id in own and _shorter(times.of(entity_id), times.default):
+            days: int = own.pop(entity_id)
+            return days
+        return None
 
     # ---- Undo ----------------------------------------------------------
 
@@ -410,9 +601,13 @@ class InfluxKeep:
         times, change = self._times, {}
         if (pair := pairs.get("default")) and times.default == pair[1]:
             change["default"] = pair[0]
-        own = {
-            e: old for e, (old, new) in (pairs.get("own") or {}).items() if times.own.get(e) == new
-        }
+        own: dict[str, int | None] = {}
+        said = dt_util.parse_datetime(str((entry or {}).get("time") or ""))
+        since = said.timestamp() if said else 0.0
+        for entity_id, (old, new) in (pairs.get("own") or {}).items():
+            # renamed since: the time is there under both names
+            now = undo.follow(self._c.store.data.renamed, entity_id, since)
+            own |= {e: old for e in (entity_id, now) if times.own.get(e) == new}
         return {**change, "own": own} if own else change
 
     async def async_undo_preview(self, undo_id: str) -> dict[str, Any]:
@@ -422,7 +617,7 @@ class InfluxKeep:
             info = await self._c.hass.async_add_executor_job(influx_points.describe, path)
         except undo.UndoError as err:
             raise HomeAssistantError(f"undo_{err.reason}") from err
-        connection, _own = await self._target()
+        connection = (await self._target()).connection
         if connection is None or connection.target != info["target"]:
             raise InfluxError("other_database")
         entry = self._c.undo.entry(undo_id)
@@ -450,13 +645,14 @@ class InfluxKeep:
         if self._busy:
             raise HomeAssistantError("Another cleanup is running")
         async with self._lock:
-            connection, _own = await self._target()
+            connection = (await self._target()).connection
             if connection is None:  # pragma: no cover - gone since the preview
                 raise InfluxError("not_connected")
             after = self._times.changed(self._back(self._c.undo.entry(undo_id)))
             self._data.update(keep=after.default, keep_own=after.own, keep_last=None)
             # not finished deleting: what comes back must not go in the night
             self._data["keep_open"] = None
+            self._data["keep_floor"] = time.time()
             await self._c.store.async_save()
             self._tell("restoring")
             try:

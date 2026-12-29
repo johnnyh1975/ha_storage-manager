@@ -1,6 +1,6 @@
 # The panel, page by page
 
-Storage Manager is a panel in the sidebar with five pages. A status line on every page shows the free space, whether the backups protect, and the last action; selecting the last action opens the **activity**: the last 50 things Storage Manager did, day by day, with **Undo** wherever it still can (an entry whose Undo file is still kept stays listed however much happened since). What came back says so in its own line; a click there offers Undo once more.
+Storage Manager is a panel in the sidebar with five pages. A status line on every page shows the free space, whether the backups protect, and the last thing you did or that failed; selecting it opens the **activity**: the last 150 things Storage Manager did, day by day, with **Undo** wherever it still can (an entry whose Undo file is still kept stays listed however much happened since). What came back says so in its own line; a click there offers Undo once more.
 
 ![The activity: what was deleted, by day, with Undo and what was brought back (example data)](images/activity.png)
 
@@ -95,7 +95,7 @@ In beta (2.2).
 
 - **Left out and named:** entities, devices, integrations, folders, backup locations, apps and notification targets that do not exist there, and what `configuration.yaml` sets. A device is recognized by its id, otherwise by its name, manufacturer and model, if only one matches.
 - **Limits for long-term statistics** delete nothing until you apply them under *Keep long-term statistics*.
-- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and the InfluxDB connection with its choice of entities. The file holds names of entities, devices and folders, but no passwords or access tokens.
+- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and everything about InfluxDB: the connection, the choice of entities, *Send less*, what is left out, and how long it keeps values. The file holds names of entities, devices and folders, but no passwords or access tokens.
 
 ## Backups: do they protect?
 

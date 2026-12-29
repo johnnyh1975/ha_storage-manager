@@ -62,6 +62,8 @@ def test_a_typical_setup(tmp_path: Path) -> None:
     assert own is not None and filtered and influx_yaml.names_connection(own)
     said = _meaning(own)
     assert said == {
+        "table_else": "state",
+        "precision": None,
         "filter": {
             "include": {
                 "domains": ["sensor", "climate"],

@@ -12,11 +12,13 @@ from __future__ import annotations
 import base64
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 import hashlib
 import logging
 import math
 import re
 import ssl
+import time
 from typing import Any
 
 import aiohttp
@@ -38,6 +40,10 @@ TAG = "statistic_id"
 VALUES = ("mean", "min", "max", "state", "sum")
 EXTRA = ("mean_weight", "last_reset")
 WRITE_LINES = 5000
+# an answer from here on is read beside the event loop
+LARGE = 100_000
+# a question from here on is too long for an address
+LONG = 8000
 # a query of InfluxDB 3 Core reads at most 432 files, one per 10 minutes with data
 SMALLEST_RANGE = 86400
 _FILE_LIMIT = "file limit"
@@ -82,7 +88,10 @@ class Connection:
     @property
     def shown(self) -> str:
         """The address for the panel, without a user or password someone wrote into it."""
-        return str(URL(self.url).with_user(None).with_query(None))
+        try:
+            return str(URL(self.url).with_user(None).with_query(None))
+        except ValueError:
+            return ""
 
 
 def from_settings(data: Mapping[str, Any]) -> Connection:
@@ -104,16 +113,19 @@ def from_settings(data: Mapping[str, Any]) -> Connection:
             verify_ssl=verify,
             ca_cert=data.get("ssl_ca_cert"),
         )
-    path = (data.get("path") or "").strip("/")
-    url = URL.build(
-        scheme="https" if data.get("ssl") else "http",
-        host=str(data.get("host") or "localhost"),
-        port=int(data.get("port") or 8086),
-        path=f"/{path}" if path else "",
-    )
+    path = str(data.get("path") or "").strip("/")
+    host = str(data.get("host") or "localhost").strip("[]")
+    scheme = "https" if data.get("ssl") else "http"
+    number = data.get("port") or 8086
+    way = f"/{path}" if path else ""
+    try:
+        url = str(URL.build(scheme=scheme, host=host, port=int(number), path=way)).rstrip("/")
+    except (TypeError, ValueError):
+        # no address, for Home Assistant either: it is not reached
+        url = f"{scheme}://{host}:{number}{way}"
     return Connection(
         api=api,
-        url=str(url).rstrip("/"),
+        url=url,
         database=str(data.get("database") or "home_assistant"),
         username=data.get("username"),
         password=data.get("password"),
@@ -125,6 +137,11 @@ def from_settings(data: Mapping[str, Any]) -> Connection:
 def quoted(name: str) -> str:
     """A name in InfluxQL."""
     return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def tag(name: str) -> str:
+    """A tag in InfluxQL, also where a field has the same name."""
+    return f"{quoted(name)}::tag"
 
 
 def quoted_text(value: str) -> str:
@@ -161,12 +178,12 @@ def escaped(value: Any) -> str:
     return f"{found} " if found.endswith("\\") else found
 
 
-def point(made: Mapping[str, Any], precision: str) -> str:
+def point(made: Mapping[str, Any], precision: str, api: str = "1") -> str:
     """A point as Home Assistant's integration makes it, in the line protocol.
 
     ``made``: measurement, tags, time and fields, numbers as float. "" when it
     holds no value. Written as the client libraries do, so that it replaces the
-    same point sent before.
+    same point sent before; the one for ``api`` 2 rounds a time in its own way.
     """
     fields = []
     for key, value in made["fields"].items():
@@ -181,6 +198,9 @@ def point(made: Mapping[str, Any], precision: str) -> str:
     when = made["time"]
     whole = int(when.replace(microsecond=0).timestamp()) * _PER_SECOND[precision]
     at = whole + when.microsecond * _PER_SECOND[precision] // 10**6
+    if api == "2" and precision != "ns":
+        exact = int(when.replace(microsecond=0).timestamp()) * 10**9 + when.microsecond * 1000
+        at = int(exact / (10**9 / _PER_SECOND[precision]))
     return joined(str(made["measurement"]), made["tags"], fields, at)
 
 
@@ -263,7 +283,7 @@ class InfluxClient:
     async def async_query(self, query: str, epoch: str = "s") -> list[dict[str, Any]]:
         """The series of an InfluxQL statement, each with tags, columns and values."""
         params = {"db": self.connection.database, "epoch": epoch}
-        if self.connection.api == "1":
+        if self.connection.api == "1" or len(query) > LONG:
             # in the body: an address ends up in logs, and one creates a user
             _status, _headers, body = await self.async_request(
                 "POST", "/query", params=params, data={"q": query}
@@ -272,14 +292,23 @@ class InfluxClient:
             _status, _headers, body = await self.async_request(
                 "GET", "/query", params={**params, "q": query}
             )
+        found = (
+            await self._hass.async_add_executor_job(_json, body)
+            if len(body) > LARGE
+            else _json(body)
+        )
         try:
-            results = _json(body)["results"]
+            results = found["results"]
             error = next((r["error"] for r in results if r.get("error")), None)
         except (KeyError, TypeError, AttributeError):
             raise InfluxError("answer", body) from None
         if error:
             raise InfluxError(_reason(400, str(error)), str(error))
-        return [series for result in results for series in result.get("series") or []]
+        series = [series for result in results for series in result.get("series") or []]
+        if any(part.get("partial") for part in [*results, *series]):
+            # cut off by max-row-limit: what is missing would count as not there
+            raise InfluxError("partial")
+        return series
 
     async def async_delete(self, query: str) -> None:
         """A DELETE of InfluxQL, which versions 1 and 2 take; 3 cannot delete values.
@@ -299,6 +328,52 @@ class InfluxClient:
         _status, headers, body = await self.async_request("GET", "/ping")
         found = headers.get("x-influxdb-version") or (_json(body) or {}).get("version")
         return str(found).lstrip("v") if found else None
+
+    async def async_away(self) -> float:
+        """Seconds between the clock of the server and ours; 0 when it does not say."""
+        _status, headers, _body = await self.async_request("GET", "/ping")
+        try:
+            there = parsedate_to_datetime(headers["date"]).timestamp()
+        except (KeyError, ValueError):
+            return 0
+        return abs(time.time() - there)
+
+    async def async_same_place(self) -> None:
+        """Version 2: whether a question reads the bucket Home Assistant writes to.
+
+        InfluxQL looks a name up among mappings (DBRP). One can lead to another
+        bucket, for example after an upgrade from version 1. InfluxError "bucket".
+        """
+        if self.connection.api != "2":
+            return
+        name = self.connection.database
+        try:
+            _status, _headers, body = await self.async_request(
+                "GET", "/api/v2/buckets", params={"name": name}
+            )
+            bucket = _json(body)["buckets"][0]
+            _status, _headers, body = await self.async_request(
+                "GET", "/api/v2/dbrps", params={"db": name, "orgID": str(bucket["orgID"])}
+            )
+            ways = [way for way in _json(body)["content"] if way.get("default")]
+            same = len(ways) == 1 and ways[0]["bucketID"] == bucket["id"]
+        except (KeyError, IndexError, TypeError, AttributeError):
+            same = False
+        if not same:
+            raise InfluxError("bucket", name)
+
+    async def async_policies(self) -> tuple[str, list[str]]:
+        """The retention policy that is written to without naming one, and the others."""
+        default, others = "autogen", []
+        database = quoted(self.connection.database)
+        for series in await self.async_query(f"SHOW RETENTION POLICIES ON {database}"):
+            for values in series["values"]:
+                row = dict(zip(series["columns"], values, strict=False))
+                if row.get("default"):
+                    default = str(row["name"])
+                else:
+                    others.append(str(row["name"]))
+        return default, others
 
     async def async_retention(self) -> int | None:
         """After how many seconds the database deletes data; None: never."""
@@ -463,4 +538,7 @@ def _reason(status: int, body: str) -> str:
         or "insufficient permission" in said
     ):
         return "denied"
-    return "unreachable" if status >= 500 and not said.strip() else "answer"
+    # a proxy in front answers while InfluxDB behind it is away
+    if status >= 502 or (status >= 500 and not said.strip()):
+        return "unreachable"
+    return "answer"

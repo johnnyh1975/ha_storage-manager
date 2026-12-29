@@ -205,7 +205,13 @@ def _influx(value: Any) -> dict[str, Any]:
         for k, v in _mapping(stored.get("keep_own")).items()
         if isinstance(v, int) and not isinstance(v, bool) and v >= 0
     }
+    # "measurement: entity" that stays, because something else is among its points
+    kept["keep_apart"] = [str(v) for v in _sequence(stored.get("keep_apart"))]
     kept["keep_at"] = _float(stored.get("keep_at"))
+    # what had passed its limit by then came back with Undo, and stays
+    kept["keep_floor"] = _float(stored.get("keep_floor"))
+    # the user's tags the times were confirmed with
+    kept["keep_tags"] = {str(k): str(v) for k, v in _mapping(stored.get("keep_tags")).items()}
     # confirmed and not finished: of which entities ({"only": None}: all of them)
     begun = stored.get("keep_open")
     kept["keep_open"] = (
@@ -215,8 +221,12 @@ def _influx(value: Any) -> dict[str, Any]:
     )
     last = _mapping(stored.get("keep_last"))
     kept["keep_last"] = (
-        {k: last.get(k) for k in ("at", "points", "error", "undo")} if last else None
+        {k: last.get(k) for k in ("at", "points", "error", "undo", "too_large")} if last else None
     )
+    if kept["keep_last"]:
+        # [values, the room there was in bytes]
+        large = [_float(n) for n in _sequence(last.get("too_large"))]
+        kept["keep_last"]["too_large"] = large if len(large) == 2 and None not in large else None
     for key in ("hours", "statistics"):
         kept[key] = _number(stored.get(key), int)
     for key in ("target", "watched", "error", "keep_target"):
@@ -848,7 +858,9 @@ class ManagerStore:
         Otherwise a dozen small deletions a day would push everything else
         out of the activity. ``details`` tell entries apart (a series each);
         ``last`` is what the latest time says, and replaces what stood there.
+        Those that broke off (``failed`` in ``last``) have an entry of their own.
         """
+        failed = "failed" in (last or {})
         today = dt_util.now().date()
         for index in range(len(self.data.history) - 1, -1, -1):
             entry = self.data.history[index]
@@ -856,7 +868,8 @@ class ManagerStore:
             if when is None or dt_util.as_local(when).date() != today:
                 break
             known = entry.get("details") or {}
-            if entry.get("action") == action and all(known.get(k) == v for k, v in details.items()):
+            same = all(known.get(k) == v for k, v in details.items())
+            if entry.get("action") == action and same and ("failed" in known) == failed:
                 del self.data.history[index]
                 self.data.freed_total -= int(entry.get("freed_bytes") or 0)
                 freed += int(entry.get("freed_bytes") or 0)
