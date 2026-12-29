@@ -8,6 +8,7 @@ away, after the safety chain, with Undo.
 from __future__ import annotations
 
 from pathlib import Path
+import time
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -1028,6 +1029,23 @@ async def test_the_preview_forecasts_what_the_members_hold_for_good(
     with patch.object(recorder, "keep_days", 5):
         fc = (await coordinator.group_rules.async_preview(device, "7"))["forecast"]
     assert fc == {"now": 2000, "before": 2 * 100 * 5, "after": 2 * 100 * 5}
+
+
+async def test_the_forecast_counts_a_quiet_day_as_the_others(hass: HomeAssistant) -> None:
+    """1000 bytes over 10 days, none today: 100 bytes a day all the same."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    home = await _home(hass)
+    door = {
+        "rows": 100,
+        "rows_24h": 0,
+        "oldest": time.time() - 10 * 86400,
+        "est_state_bytes": 1000,
+    }
+    coordinator.store.data.analysis = {"generated_at": 1, "entities": {home["power"]: door}}
+    fc = (await coordinator.group_rules.async_preview(f"device:{home['device']}", "3"))["forecast"]
+    assert fc["before"] == pytest.approx(1000, abs=1)
+    assert fc["after"] == pytest.approx(300, abs=1)
 
 
 # "Don't record" as a rule per device or integration (idea from GUI Recorder)

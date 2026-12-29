@@ -8,10 +8,9 @@ a limit stops it. An estimate for a sentence in the panel, nothing acts on it.
 from __future__ import annotations
 
 from collections.abc import Mapping
-import time
 from typing import TYPE_CHECKING, Any
 
-from . import database
+from . import database, estimate
 from . import usage as usage_mod
 from .const import TIER_DROP, TIER_KEEPS
 
@@ -34,14 +33,6 @@ def _window(tier: str | None, excluded: bool, standard: int) -> float:
     return float(min(days if days is not None else standard, YEAR_DAYS))
 
 
-def _per_day(info: Mapping[str, Any], rows: int) -> float:
-    """Rows a day: the average over its history (a door writes on some days only), else today's."""
-    oldest = info.get("oldest")
-    if isinstance(oldest, int | float) and not isinstance(oldest, bool) and oldest > 0:
-        return rows / max(1.0, (time.time() - oldest) / 86400)
-    return float(info.get("rows_24h") or 0)
-
-
 class Outlook:
     """The size of the database in a year."""
 
@@ -57,9 +48,9 @@ class Outlook:
         for entity_id, days in windows.items():
             info = entities[entity_id]
             rows = int(info.get("rows") or 0)
-            size = int(info.get("est_state_bytes") or 0)
+            size = estimate.state_bytes(info)
             if rows and size:
-                delta += size / rows * _per_day(info, rows) * days - size
+                delta += size / rows * estimate.rate(info) * days - size
         return delta
 
     def _statistics(self, statistics: Mapping[str, Mapping[str, Any]], energy: set[str]) -> float:
