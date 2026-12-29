@@ -226,6 +226,26 @@ async def test_what_the_recorder_still_deletes_is_in_the_activity(hass: HomeAssi
     assert coordinator.store.data.history[-1]["details"]["rows_left"] == 7
 
 
+async def test_a_standard_run_cut_short_is_in_the_activity(hass: HomeAssistant) -> None:
+    """The first step's rows are gone when the second fails: the activity says so."""
+    coordinator = await _coordinator(hass)
+    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "90"})
+    await _old_rows(hass, 20)
+    with (
+        _restarted(coordinator, 90),
+        patch.object(keep_longer, "PURGE_CHUNK", 10),
+        patch.object(
+            database, "async_purge_entities", AsyncMock(side_effect=[0, OSError("disk full")])
+        ),
+        pytest.raises(OSError),
+    ):
+        await coordinator.async_keep_standard()
+    logged = coordinator.store.data.history[-1]
+    assert logged["action"] == "standard_run"
+    assert logged["details"]["failed"] == "disk full"
+    assert coordinator.store.data.running is None
+
+
 async def test_each_longer_tier_is_enforced(hass: HomeAssistant) -> None:
     """With one entity at a year, the one at 30 days still loses what is older."""
     coordinator = await _coordinator(hass)

@@ -15,6 +15,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 from sqlalchemy import text
 
+from custom_components.storage_manager import database
 from custom_components.storage_manager import safety as safety_mod
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.store import ManagerData
@@ -101,6 +102,23 @@ async def test_nightly_run_deletes_only_older_events(hass: HomeAssistant) -> Non
     assert await instance.async_add_executor_job(_event_rows, hass, "other_event") == 1
     again.assert_called_once()
     assert coordinator.store.data.history[-1]["action"] == "event_retention_run"
+
+
+async def test_a_nightly_run_cut_short_is_in_the_activity(hass: HomeAssistant) -> None:
+    """The events of the first rule are gone when the second fails: the activity says so."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    coordinator.store.data.event_retention = {"noisy_event": 3, "other_event": 7}
+    delete = AsyncMock(side_effect=[2, OSError("disk full")])
+    with patch.object(database, "async_delete_events", delete), pytest.raises(OSError):
+        await coordinator.event_retention.async_run()
+    logged = coordinator.store.data.history[-1]
+    assert logged["action"] == "event_retention_run"
+    assert logged["details"] == {
+        "rows": 2,
+        "by_days": {"3": ["noisy_event"]},
+        "failed": "disk full",
+    }
+    assert coordinator.store.data.running is None
 
 
 async def test_a_rule_removed_while_the_nightly_run_waits_holds(hass: HomeAssistant) -> None:

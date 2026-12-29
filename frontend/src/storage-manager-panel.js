@@ -4,7 +4,7 @@ import { DatabaseSection, FIRST, LONG_DAYS } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
 import { DbHealth } from "./db-health.js";
 import { OverviewSection } from "./overview-section.js";
-import { ActivitySection } from "./activity-section.js";
+import { ActivitySection, latest } from "./activity-section.js";
 import { CleanupSection } from "./cleanup-section.js";
 import { RulesSection } from "./rules-section.js";
 import { BackupsSection } from "./backups-section.js";
@@ -1481,7 +1481,7 @@ class StorageManagerPanel extends InfluxKeep(InfluxSection(RescueSection(BackupP
     const backups = this._health?.backups?.status === "ok" && hidden ? "hidden" : this._health?.backups?.status;
     const unseen = backups === "ok" && this._backupsUnseen();
     const dbBad = this._health?.database?.status === "error";
-    const last = history.find((h) => h.action !== "retention_hourly");
+    const last = latest(history)[0];
     const lowSpace = 100 - data.disk.percent_used < this._overview.options.low_space_percent;
     return html`<div class="statusline">
       ${dbBad

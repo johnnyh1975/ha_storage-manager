@@ -68,10 +68,17 @@ export function foldUndone(history) {
   return history.filter((h) => !told.includes(h) && !(h.action === "enable_dead" && enabledBy(h)));
 }
 
-/** What the overview and the status line call the latest: the run of every hour
- * would stand first all day, and hide what a person did. */
+// runs that start by the clock
+const RUNS = new Set(["retention_hourly", "retention_run", "event_retention_run", "standard_run",
+  "statistics_age_run", "statistics_off_run", "influx_keep_run"]);
+
+/** What the overview and the status line call the latest: what a person did, and a run
+ * that broke off. The others would stand there every morning, one of them all day; they
+ * are shown when there is nothing else. */
 export function latest(history) {
-  return foldUndone(history).filter((h) => h.action !== "retention_hourly");
+  const all = foldUndone(history);
+  const chosen = all.filter((h) => h.details?.failed || !RUNS.has(h.action));
+  return chosen.length ? chosen : all;
 }
 
 // deleted in the database: Undo brings these back when a copy was saved

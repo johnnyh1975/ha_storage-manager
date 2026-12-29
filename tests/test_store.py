@@ -203,7 +203,7 @@ async def test_activity_keeps_entries_undo_can_still_revert(
         overview = await _ws(client, {"type": f"{DOMAIN}/overview"})
     assert len(full["result"]["history"]) == HISTORY_MAX + 1
     assert full["result"]["undo_available"] == ["old-undo"]
-    assert len(overview["result"]["history"]) == 21
+    assert len(overview["result"]["history"]) == 51
 
 
 def test_the_activity_shows_an_entry_once_after_a_restart() -> None:

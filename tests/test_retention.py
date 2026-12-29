@@ -242,9 +242,31 @@ async def test_the_hourly_run_is_one_entry_a_day(hass: HomeAssistant) -> None:
     coordinator.store.data.retention = {"sensor.noisy": "drop"}
     with patch.object(database, "async_purge_entities", AsyncMock(return_value=0)):
         await coordinator.async_run_retention(include_drop=True, include_daily=False)
+        # still one entry when there are more entities the next time
+        coordinator.store.data.retention["sensor.other"] = "drop"
         await coordinator.async_run_retention(include_drop=True, include_daily=False)
     logged = [e for e in coordinator.store.data.history if e["action"] == "retention_hourly"]
-    assert [e["details"] for e in logged] == [{"count": 2, "automatic": True, "entities": 1}]
+    assert [e["details"] for e in logged] == [{"count": 2, "automatic": True, "entities": 2}]
+
+
+@pytest.mark.parametrize(
+    ("daily", "action"), [(False, "retention_hourly"), (True, "retention_run")]
+)
+async def test_a_run_cut_short_is_in_the_activity(
+    hass: HomeAssistant, daily: bool, action: str
+) -> None:
+    """What went before it broke off is gone: the activity says that the run failed."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    coordinator.store.data.retention = {"sensor.a": "drop", "sensor.b": "1"}
+    purge = AsyncMock(side_effect=[0, OSError("disk full")])
+    if not daily:
+        purge.side_effect = OSError("disk full")
+    with patch.object(database, "async_purge_entities", purge), pytest.raises(OSError):
+        await coordinator.async_run_retention(include_drop=True, include_daily=daily)
+    logged = coordinator.store.data.history[-1]
+    assert logged["action"] == action
+    assert logged["details"]["failed"] == "disk full"
+    assert coordinator.store.data.running is None
 
 
 async def test_retention_skipped_on_damaged_database(hass: HomeAssistant) -> None:

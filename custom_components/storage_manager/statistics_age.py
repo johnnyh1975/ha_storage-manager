@@ -214,13 +214,19 @@ class StatisticsAge:
             plan["items"] = due
             if not due:
                 return 0
-            await self._c.store.async_mark_running(
-                "statistics_age", {"statistics": len(plan["items"])}
-            )
-            try:
+            rows = 0
+
+            def write(failed: dict[str, Any]) -> None:
+                if failed:
+                    # how many went until then is not known
+                    told = {"statistics": len(due), **failed}
+                else:
+                    told = {"rows": rows, "statistics": len(due)}
+                if rows or failed:
+                    self._c.store.log("statistics_age_run", 0, told)
+
+            async with self._c.store.async_scheduled(
+                "statistics_age", {"statistics": len(due)}, write
+            ):
                 rows = await self.async_delete(plan)
-            finally:
-                await self._c.store.async_clear_running()
-        if rows:
-            self._c.store.log("statistics_age_run", 0, {"rows": rows, "statistics": len(due)})
         return rows

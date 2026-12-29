@@ -113,7 +113,7 @@ There is no Undo for:
 - the emergency path,
 - deleted backups and files.
 
-Every run that deletes on its own is named in the activity; the hourly one once a day.
+Every run that deletes on its own is named in the activity; the hourly one once a day. A run that breaks off is named as failed: what it deleted until then is gone.
 
 ### How long restored rows stay
 
