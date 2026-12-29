@@ -96,7 +96,8 @@ export class SmDetailSheet extends LightElement {
     if (row?.orphan)
       return html`<section class="ds-top advise"><h3 tabindex="-1"><ha-icon icon="mdi:ghost-outline"></ha-icon><span>${t("ds_orphan")}</span></h3>
         <p>${t("ds_orphan_text")}</p>
-        <button class="btn primary" @click=${() => { host._detail = undefined; host._setTab("cleanup"); }}>${t("ds_orphan_go")}</button></section>`;
+        <button class="btn primary" ?disabled=${!!host._working || host._dbDamaged()}
+          @click=${() => { host._detail = undefined; host._previewAndClean(["orphans"], { entity_ids: [d.entity_id] }); }}>${t("ds_orphan_go")}</button></section>`;
     if (!row || !d.analysis_at) return nothing;
     const advice = d.advice || {};
     const now = host._tierShort(row);

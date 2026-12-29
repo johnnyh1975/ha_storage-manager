@@ -892,7 +892,8 @@ class StorageManagerPanel extends InfluxSection(RescueSection(BackupPlan(SmallBa
         if (p.items.length) add("mdi:backup-restore", t("copy_backups_go", { n: n(p.items.length) }), size(p.bytes), p.items.map((b) => `${b.name} · ${size(b.bytes)}`), p.items.length, Infinity);
         const lost = p.items.filter((b) => b.only_here).length;
         if (lost) lines.push(this._warnLine(t("plan_thin_lost", { n: n(lost) })));
-        else if (p.items.length) add("mdi:cloud-check-outline", t("del_elsewhere"));
+        // a backend still from before an update does not say it: then only the option does
+        else if (p.items.length && (this._overview.options.require_offsite !== false || p.items.every((b) => b.only_here === false))) add("mdi:cloud-check-outline", t("del_elsewhere"));
       } else if (target === "files") {
         p.items.forEach((f) => add("mdi:file-outline", t(`hog_${f.name}`), size(f.bytes), f.paths || []));
         if (p.items.length && p.items.every((f) => REGROWN.has(f.name))) lines.push(note(t("del_regrown")));

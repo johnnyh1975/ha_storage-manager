@@ -69,7 +69,10 @@ const OUTSIDE = new Set(["files", "backups", "docker"]);
 const COUNTS = {
   backups: (gone) => gone.backups_count,
   orphans: (gone) => gone.entities?.length,
-  events: (gone) => gone.event_rows,
+  events: (gone) => gone.event_rows ?? 0,
+  statistics: (gone) => gone.statistics?.length,
+  unused_statistics: (gone) => gone.unused_statistics?.length,
+  dead: (gone) => gone.dead?.length,
   unused_attributes: (gone) => gone.unused_attribute_rows,
   statistics_age: (gone) => gone.statistics_age?.rows,
 };
@@ -186,7 +189,7 @@ export const ActivitySection = (Base) =>
       const stopped = d.failed || d.blocked;
       const targets = d.targets || [];
       const done = h.action === "cleanup" ? stepsDone(d) : [];
-      const errors = h.action === "cleanup" ? d.errors || [] : [];
+      const errors = h.action === "cleanup" ? (d.errors || []).filter((e) => !(d.deleted?.backups_skipped && !done.length && String(e).startsWith("backup rotation skipped"))) : [];
       const available = this._undoAvailable(h);
       const undone = !!d.undone && !!d.undo;
       const open = undone && this._undoneOpen === d.undo.id;

@@ -5945,7 +5945,7 @@ describe("2.1: full review", () => {
     try {
       const label = (deleted) => page.evaluate((deleted) => document.querySelector("storage-manager-panel")._historyLabel({ action: "cleanup", details: { automatic: true, targets: ["backups"], deleted } }), deleted);
       assert.equal(await label({ backups: ["a", "b"], backups_count: 2 }), "Backups thinned out automatically, deleted: 2");
-      assert.match(await label({ backups_skipped: ["hassio.nas"] }), /not thinned out, no answer from: nas/);
+      assert.match(await label({ backups_skipped: ["hassio.nas"] }), /not thinned out: no answer from nas/);
       assert.equal(await label(undefined), "Backups thinned out automatically");
       await tab(page, panel, "backups");
       await page.evaluate(() => {
@@ -6758,9 +6758,11 @@ describe("found in the independent review of the short pages", () => {
       assert.equal(await say(["files"], { files: 0 }, { errors: ["file category kept: tts_cache"] }), "Nothing deleted");
       assert.equal(await say(["orphans"], { orphans: 0 }, { deleted: { entities: [] } }), "Nothing deleted");
       assert.equal(await say(["events"], { events: 0 }, { deleted: { event_types: ["a"], event_rows: 0 } }), "Nothing deleted");
+      assert.equal(await say(["events"], { events: 0 }), "Nothing deleted", "gone between the preview and the run");
+      assert.equal(await say(["dead"], { dead: 0 }, { deleted: { dead: [] } }), "Nothing deleted");
       assert.equal(await say(["repack"], {}, { errors: ["not enough free space for repack"] }), "Nothing deleted");
       assert.equal(await say(["files", "repack"], { files: 5 }), "Files deleted");
-      assert.match(await say(["backups"], { backups: 0 }, { deleted: { backups_skipped: ["hassio.nas"] } }), /not thinned out, no answer from: nas/, "also when started by hand");
+      assert.match(await say(["backups"], { backups: 0 }, { deleted: { backups_skipped: ["hassio.nas"] } }), /not thinned out: no answer from nas/, "also when started by hand");
       // what went wrong stands below, and whether it comes back
       const at = (i) => new Date(Date.now() - i * 1000).toISOString();
       const entries = [
@@ -6769,7 +6771,10 @@ describe("found in the independent review of the short pages", () => {
         { time: at(3), action: "cleanup", freed_bytes: 9, details: { targets: ["orphans"], results: { orphans: 9 }, deleted: { entities: ["sensor.a"] }, backup: "Before cleanup", errors: [] } },
       ];
       await tab(page, panel, "overview");
-      await set(page, (p, history) => { p._setTab("activity"); p._history = { history, undo_available: [] }; window.__fixtures.history = { history, undo_available: [] }; }, entries);
+      await set(page, (p) => p._setTab("activity"));
+      await panel.locator(".history-row").first().waitFor();
+      await until(() => panel.evaluate((p) => !!p._history), true, "the page has loaded its own list");
+      await set(page, (p, history) => { p._history = { history, undo_available: [] }; }, entries);
       const rows = panel.locator(".history-row");
       await until(() => rows.count(), 3, "three entries");
       assert.ok(await rows.nth(0).evaluate((e) => e.classList.contains("warn")));
@@ -6800,10 +6805,12 @@ describe("found in the independent review of the short pages", () => {
     try {
       const items = (lost) => ({ backups: { bytes: 3e9, items: [1, 2, 3].map((n) => ({ name: `Backup ${n}`, bytes: 1e9, only_here: n <= lost })) } });
       const both = await show(["backups"], items(2), { require_offsite: false, nightly_run: true }, { thinning_paused: false });
-      assert.match(both, /Of these, 2 are stored nowhere else/);
+      assert.match(both, /2 of them are stored nowhere else/);
       assert.doesNotMatch(both, /Also stored at another location/);
       assert.match(both, /Otherwise this happens tonight/);
       assert.match(await show(["backups"], items(0)), /Also stored at another location/);
+      const unsaid = { backups: { bytes: 1e9, items: [{ name: "Backup 1", bytes: 1e9 }] } };
+      assert.doesNotMatch(await show(["backups"], unsaid), /Also stored/, "a backend from before the update does not say it");
       // no nightly run, or a paused thinning: nothing would happen tonight
       assert.doesNotMatch(await show(["backups"], items(0), { nightly_run: false }), /tonight/);
       assert.doesNotMatch(await show(["backups"], items(0), { nightly_run: true }, { thinning_paused: true }), /tonight/);
@@ -6911,7 +6918,7 @@ describe("found in the independent review of the short pages", () => {
     }
   });
 
-  test("a deleted entity's sheet leads to the cleanup and asks for no retention", async () => {
+  test("a deleted entity's sheet offers to delete its history, only its own, and asks for no retention", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
       await tab(page, panel, "database");
@@ -6924,7 +6931,10 @@ describe("found in the independent review of the short pages", () => {
       await sheet.locator(".ds-top", { hasText: "Deleted entity: its history can go" }).waitFor();
       assert.equal(await sheet.locator("#detail-retention").count(), 0);
       await sheet.locator("button", { hasText: "Delete history" }).click();
-      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Cleanup");
+      await panel.locator(".dialog", { hasText: "Delete this data?" }).waitFor();
+      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/preview")).pop());
+      assert.deepEqual(call.targets, ["orphans"]);
+      assert.equal(call.entity_ids.length, 1, "this one, not every deleted entity");
       assert.equal(await sheet.count(), 0);
       assert.deepEqual(errors, []);
     } finally {

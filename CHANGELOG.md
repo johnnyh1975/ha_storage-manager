@@ -23,7 +23,7 @@
 - **Recommendations are planned, not accepted**: *Plan* instead of *Accept*, and *planned* for what waits for *Apply*. The question behind *Apply* looks like the other dialogs that delete: large numbers, the names to open, and a tick when no copy can be saved first.
 - The preview of *Thin out now* says how many of the backups are stored nowhere else. For the WebSocket: `preview` has `only_here` for each backup.
 - *All good* on the overview waits for the checks, and does not appear while a question about neighbours of disabled entities is open. Nearly full, only the emergency steps are shown there.
-- The sheet of a deleted entity leads to the cleanup instead of asking how long to keep it.
+- The sheet of a deleted entity offers to delete its history, after a preview, instead of asking how long to keep it.
 - The keyboard focus stays where the work goes on after *Plan* and *Take back*.
 
 ### Fixed
