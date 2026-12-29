@@ -170,22 +170,44 @@ def _influx(value: Any) -> dict[str, Any]:
             if isinstance(pair, list) and len(pair) == 2
         ],
     }
-    for key in ("copy", "by_hand"):
+    for key in ("copy", "by_hand", "sparse"):
         kept[key] = stored.get(key) is True
-    for key in ("entities", "areas", "labels"):
+    for key in ("entities", "areas", "labels", "left_out"):
         kept[key] = sorted({str(v) for v in _sequence(stored.get(key))})
-    for key in ("first", "since", "copied_to", "checked_at", "failed_since"):
-        number = stored.get(key)
-        kept[key] = (
-            float(number)
-            if isinstance(number, int | float) and not isinstance(number, bool)
-            else None
-        )
+    for key in (
+        *("first", "since", "copied_to", "checked_at", "failed_since"),
+        *("steady_since", "rate_before", "shard_rate", "away_since"),
+    ):
+        kept[key] = _float(stored.get(key))
+    # [time, bytes] per day
+    kept["sizes"] = [
+        [at, size]
+        for pair in _sequence(stored.get("sizes"))
+        if isinstance(pair, list)
+        and len(pair) == 2
+        and (at := _float(pair[0])) is not None
+        and (size := _float(pair[1])) is not None
+    ]
+    # what InfluxDB missed: from, and until when (None: still away)
+    gap = _sequence(stored.get("gap"))
+    kept["gap"] = (
+        [_float(gap[0]), _float(gap[1])] if len(gap) == 2 and _float(gap[0]) is not None else None
+    )
+    filled = {k: _float(v) for k, v in _mapping(stored.get("filled")).items()}
+    whole = all(filled.get(k) is not None for k in ("from", "to", "points"))
+    kept["filled"] = filled if whole else None
     for key in ("hours", "statistics"):
         kept[key] = _number(stored.get(key), int)
-    for key in ("target", "error"):
+    for key in ("target", "watched", "error"):
         kept[key] = stored[key] if isinstance(stored.get(key), str) else None
     return kept
+
+
+def _float(value: Any) -> float | None:
+    """A stored number, or None when the stored value is something else."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return float(value)
+    return None
 
 
 def _sequence(value: Any) -> list[Any]:

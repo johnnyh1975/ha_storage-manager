@@ -40,6 +40,7 @@ from . import (
 from . import backups as backup_mod
 from . import usage as usage_mod
 from .advice import Advice
+from .advisor import EntityFacts
 from .cleanup import CleanupService
 from .const import (
     ADDONS_MAX_AGE,
@@ -1446,6 +1447,18 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Switch the copy of the long-term statistics on or off."""
         self.influx.set_copy(on)
 
+    async def async_influx_sparse(self, on: bool) -> dict[str, Any]:
+        """Send less with every value, or everything again."""
+        return await self.influx.async_sparse(on)
+
+    async def async_influx_leave_out(self, names: list[str], *, out: bool) -> dict[str, Any]:
+        """Leave entities out of what goes to InfluxDB, or send them again."""
+        return await self.influx.async_leave_out(names, out=out)
+
+    async def async_influx_watch(self) -> None:
+        """Several times a minute: does InfluxDB answer, and what did it miss."""
+        await self.influx.async_watch()
+
     async def async_influx_tick(self, now: datetime) -> None:
         """The hourly run of the copy."""
         await self.influx.async_tick(now)
@@ -1482,6 +1495,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.entity_list._usage_at = 0.0
 
     # ---- Advice (advice.py)
+
+    def entity_facts(self, entity_id: str, info: dict[str, Any]) -> EntityFacts:
+        """What is known of an entity; ``info`` is its entry in the analysis."""
+        return self.advice.facts(entity_id, info)
 
     async def async_advice(self) -> dict[str, dict[str, Any]]:
         """Recommendation per analysed entity."""

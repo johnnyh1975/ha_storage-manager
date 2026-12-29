@@ -1,7 +1,8 @@
 """A small InfluxDB for the tests: versions 1, 2 and 3 as Storage Manager uses them.
 
 Behaves as the real servers did when the calls were tried on them (1.13.2,
-2.10.3 and 3 Core 3.12.4). It keeps the points of our own measurement only.
+2.10.3 and 3 Core 3.12.4). It keeps the points of our own measurement by hour, and the lines of the others as
+they came.
 """
 
 from __future__ import annotations
@@ -39,6 +40,10 @@ class FakeInflux:
     longest: float | None = None
     # takes the points of these statistics without keeping them
     loses: set[str] = field(default_factory=set)
+    # shard -> (start, end, bytes), for every database; None: it does not say
+    shards: dict[str, tuple[str, str, int]] | None = None
+    # what others wrote: (precision, line)
+    lines: list[tuple[str, str]] = field(default_factory=list)
     # part of a path or query -> (status, body) answered instead
     broken: dict[str, tuple[int, str]] = field(default_factory=dict)
     # lines received per write, the queries, and everything as "METHOD path"
@@ -102,7 +107,11 @@ class FakeInflux:
             return self._query(query, str(request.query.get("db") or ""), who)
         if path in ("/write", "/api/v2/write"):
             database = request.query.get("db") or request.query.get("bucket") or ""
-            return self._write(database, await request.text())
+            return self._write(database, await request.text(), request.query.get("precision", "ns"))
+        if path == "/metrics" and self.major == 2:
+            return web.Response(text=self._metrics())
+        if path == "/debug/vars" and self.major == 1:
+            return web.json_response(self._vars())
         if path == "/api/v2/query":  # only Home Assistant's own dialog asks this way
             return web.Response(text="", content_type="text/csv")
         if self.major == 2:
@@ -113,6 +122,25 @@ class FakeInflux:
             self.data.setdefault(name, {})
             return web.Response(status=status)
         return web.Response(status=404, text="page not found")
+
+    def _metrics(self) -> str:
+        sizes = [
+            f'storage_shard_disk_size{{bucket="b-{name}",engine="tsm1",id="{shard}",path="x"}} {size}'
+            for name in (*self.data, "another")
+            for shard, (_start, _end, size) in (self.shards or {}).items()
+        ]
+        return "\n".join(["# TYPE storage_shard_disk_size gauge", *sizes, "go_threads 8"])
+
+    def _vars(self) -> dict[str, Any]:
+        found: dict[str, Any] = {"system": {"uptime": 6}, "cmdline": ["influxd"]}
+        for name in (*self.data, "_internal"):
+            for shard, (_start, _end, size) in (self.shards or {}).items():
+                found[f"shard:/{name}/{shard}"] = {
+                    "name": "shard",
+                    "tags": {"database": name, "id": shard},
+                    "values": {"diskBytes": size, "writeReq": 0},
+                }
+        return found
 
     async def _setup(self, request: web.Request) -> web.Response:
         if request.method == "GET":
@@ -148,11 +176,13 @@ class FakeInflux:
         self.data[name] = {}
         return web.json_response({"id": f"b-{name}", "name": name, "orgID": "org1"}, status=201)
 
-    def _write(self, database: str, body: str) -> web.Response:
+    def _write(self, database: str, body: str, precision: str) -> web.Response:
         if database not in self.data:
             return web.json_response({"error": f'database not found: "{database}"'}, status=404)
         lines = [found for text in body.splitlines() if (found := LINE.match(text))]
         self.writes.append(len(lines))
+        others = [text for text in body.splitlines() if text and not LINE.match(text)]
+        self.lines += [(precision, text) for text in others]
         for statistic_id, fields, at in (found.groups() for found in lines):
             if statistic_id in self.loses:
                 continue
@@ -178,6 +208,29 @@ class FakeInflux:
         manages = first in ("CREATE", "GRANT", "DROP") or query == "SHOW USERS"
         if manages and self.users and who not in self.admins:
             return error("requires admin privilege", 403)
+        if query in ("SHOW STATS FOR 'shard'", "SHOW SHARDS"):
+            if self.users and who not in self.admins:
+                return error("requires admin privilege", 403)
+            names, shards = (*self.data, "_internal"), (self.shards or {}).items()
+            if query == "SHOW SHARDS":
+                columns = ["id", "database", "start_time", "end_time"]
+                return series(
+                    [
+                        {**said(columns, [[int(i), n, a, b] for i, (a, b, _) in shards]), "name": n}
+                        for n in names
+                    ]
+                )
+            return series(
+                [
+                    {
+                        **said(["diskBytes", "writeReq"], [[size, 0]]),
+                        "name": "shard",
+                        "tags": {"database": n, "id": i},
+                    }
+                    for n in names
+                    for i, (_start, _end, size) in shards
+                ]
+            )
         if query == "SHOW DATABASES":
             return series([said(["name"], [[name] for name in self.data])])
         if query == "SHOW USERS":

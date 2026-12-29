@@ -23,6 +23,7 @@ import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 from homeassistant.util.json import json_loads
 from yarl import URL
 
@@ -40,6 +41,10 @@ WRITE_LINES = 5000
 # a query of InfluxDB 3 Core reads at most 432 files, one per 10 minutes with data
 SMALLEST_RANGE = 86400
 _FILE_LIMIT = "file limit"
+_SHARD_SIZE = re.compile(r"^storage_shard_disk_size\{(.*)\} (\S+)$", re.MULTILINE)
+_SHARD_ID = re.compile(r'\bid="([^"]*)"')
+# a shard is packed in full some hours after its last value
+SETTLED = 12 * 3600
 _DURATION = re.compile(r"(\d+)(ns|us|µs|ms|[smhdw])")
 _SECONDS = {"ns": 1e-9, "us": 1e-6, "µs": 1e-6, "ms": 1e-3, "s": 1, "m": 60, "h": 3600}
 _SECONDS |= {"d": 86400, "w": 604800}
@@ -146,6 +151,44 @@ def line(statistic_id: str, unit: str | None, start: float, values: Mapping[str,
     return f"{MEASUREMENT},{TAG}={tag} {','.join(fields)} {int(start)}"
 
 
+_PER_SECOND = {"s": 1, "ms": 10**3, "us": 10**6, "ns": 10**9}
+
+
+def _escaped(value: Any) -> str:
+    found = re.sub(r"([,= ])", r"\\\1", str(value).replace("\n", " "))
+    # one at the end would take the separator behind it along
+    return f"{found} " if found.endswith("\\") else found
+
+
+def point(made: Mapping[str, Any], precision: str) -> str:
+    """A point as Home Assistant's integration makes it, in the line protocol.
+
+    ``made``: measurement, tags, time and fields, numbers as float. "" when it
+    holds no value. Written as the client libraries do, so that it replaces the
+    same point sent before.
+    """
+    fields = []
+    for key, value in made["fields"].items():
+        if isinstance(value, float):
+            if math.isfinite(value):
+                fields.append(f"{_escaped(key)}={value!r}")
+        elif value is not None:
+            said = str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+            fields.append(f'{_escaped(key)}="{said}"')
+    if not fields:
+        return ""
+    tags = "".join(
+        f",{_escaped(key)}={_escaped(value)}"
+        for key, value in sorted(made["tags"].items())
+        if value not in (None, "")
+    )
+    when = made["time"]
+    whole = int(when.replace(microsecond=0).timestamp()) * _PER_SECOND[precision]
+    at = whole + when.microsecond * _PER_SECOND[precision] // 10**6
+    name = re.sub(r"([, ])", r"\\\1", str(made["measurement"]).replace("\n", " "))
+    return f"{name}{tags} {','.join(fields)} {at}"
+
+
 def seconds(duration: str) -> int | None:
     """A duration such as ``168h0m0s`` in seconds; None: kept for good."""
     total = sum(int(n) * _SECONDS[unit] for n, unit in _DURATION.findall(duration or ""))
@@ -248,11 +291,74 @@ class InfluxClient:
                     return seconds(str(row.get("duration") or ""))
         return None
 
-    async def async_write(self, lines: list[str]) -> None:
-        """Write points; what is there already for the same hour is replaced."""
+    async def async_shards(self) -> dict[str, int] | None:
+        """Shard -> bytes on disk of this database; None: the server does not say.
+
+        Version 1 tells an administrator, and by default everyone under
+        ``/debug/vars``. Version 2 tells it among its metrics. Version 3 has no
+        such figure.
+        """
+        name = self.connection.database
+        if self.connection.api == "2":
+            _status, _headers, body = await self.async_request(
+                "GET", "/api/v2/buckets", params={"name": name}
+            )
+            try:
+                bucket = str(_json(body)["buckets"][0]["id"])
+            except (KeyError, IndexError, TypeError):
+                return None
+            _status, _headers, body = await self.async_request("GET", "/metrics")
+            return {
+                shard[1]: int(float(value))
+                for labels, value in _SHARD_SIZE.findall(body)
+                if f'bucket="{bucket}"' in labels and (shard := _SHARD_ID.search(labels))
+            } or None
+        found: dict[str, int] = {}
+        try:
+            for series in await self.async_query("SHOW STATS FOR 'shard'"):
+                tags = series.get("tags") or {}
+                if series.get("name") == "shard" and tags.get("database") == name:
+                    row = dict(zip(series["columns"], series["values"][0], strict=False))
+                    found[str(tags["id"])] = int(row["diskBytes"])
+        except InfluxError as err:
+            if err.key == "unreachable":
+                raise
+            _status, _headers, body = await self.async_request("GET", "/debug/vars")
+            for item in (_json(body) or {}).values():
+                if not isinstance(item, dict) or item.get("name") != "shard":
+                    continue
+                tags, values = item.get("tags") or {}, item.get("values") or {}
+                if tags.get("database") == name and "diskBytes" in values:
+                    found[str(tags.get("id"))] = int(values["diskBytes"])
+        return found or None
+
+    async def async_full_shard(self, sizes: Mapping[str, int], now: float) -> float | None:
+        """Bytes a day in the last shard that is complete; version 1, for an administrator."""
+        if self.connection.api != "1":
+            return None
+        spans = []
+        for series in await self.async_query("SHOW SHARDS"):
+            if series.get("name") != self.connection.database:
+                continue
+            for values in series["values"]:
+                row = dict(zip(series["columns"], values, strict=False))
+                start, end = (
+                    dt_util.parse_datetime(str(row[k])) for k in ("start_time", "end_time")
+                )
+                if start and end and end.timestamp() + SETTLED < now and str(row["id"]) in sizes:
+                    spans.append((end.timestamp(), start.timestamp(), sizes[str(row["id"])]))
+        if not spans or now - max(spans)[0] > 14 * 86400:
+            return None
+        end_ts, start_ts, size = max(spans)
+        return size / ((end_ts - start_ts) / 86400)
+
+    async def async_write(self, lines: list[str], precision: str = "s") -> None:
+        """Write points; what is there already for the same time is replaced."""
         c = self.connection
         path = "/write" if c.api == "1" else "/api/v2/write"
-        params = {"precision": "s"}
+        if c.api == "1" and precision == "us":
+            precision = "u"  # its name there
+        params = {"precision": precision}
         params |= {"db": c.database} if c.api == "1" else {"bucket": c.database, "org": c.org}
         for at in range(0, len(lines), WRITE_LINES):
             body = "\n".join(lines[at : at + WRITE_LINES]).encode()

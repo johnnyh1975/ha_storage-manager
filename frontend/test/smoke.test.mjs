@@ -5620,6 +5620,8 @@ describe("2.1: full review", () => {
       const set = (change) => page.evaluate((c) => {
         const s = window.__influx;
         window.__influx = { ...s, server: { ...s.server, ...c.server }, copy: { ...s.copy, ...c.copy }, choice: { ...s.choice, ...c.choice }, restart: !!c.restart };
+        const root = document.querySelector("storage-manager-panel").renderRoot;
+        for (const fold of root.querySelectorAll("#sec-influx .influx-copy, #sec-influx .influx-setup-facts")) fold.open = true;
         return document.querySelector("storage-manager-panel")._loadOverview();
       }, change);
       await set({ copy: { running: false, progress: null, checked_at: Date.now() / 1000 - 120, hours: 1234567, statistics: 233, first: Date.now() / 1000 - 365 * 86400, since: Date.now() / 1000 - 730 * 86400 } });
@@ -5663,7 +5665,7 @@ describe("2.1: full review", () => {
       });
       await section.getByText("deletes everything here after 30 days").waitFor();
       const text = await section.textContent();
-      assert.match(text, /Copy stopped.*Try again.*Your own YAML filter.*sensor\.a/s);
+      assert.match(text, /Connection trouble.*Copy stopped.*Try again.*Your own YAML filter.*sensor\.a/s);
       assert.doesNotMatch(text, /Everything copied/);
       assert.match(await panel.locator(".jumpbar").textContent(), /InfluxDB\s*Problem/);
       await axe("the problems");
@@ -5678,8 +5680,8 @@ describe("2.1: full review", () => {
 
       await section.locator(".influx-stop").click();
       await dialog.getByRole("button", { name: "Stop copying" }).click();
-      await section.locator(".lane.off", { hasText: "off" }).waitFor();
-      assert.match(await section.textContent(), /already set up.*Your setup stays as it is.*Live values\s*connected.*add the long-term statistics/s);
+      await section.locator(".influx-start").waitFor();
+      assert.match(await section.textContent(), /Connected.*Copy long-term statistics: off.*adds the hourly values/s);
       await axe("connected, no copy");
       await section.locator(".influx-start").click();
       await until(async () => (await calls("influx_copy")).map((c) => c.on).join(), "false,true", "off and on again");
@@ -5717,11 +5719,12 @@ describe("2.1: full review", () => {
       await show(yaml);
       await section.getByText("412 of 812 entities").waitFor();
       const text = (await section.textContent()).replace(/\s+/g, " ");
-      assert.match(text, /already set up.*Read from your configuration\.yaml/);
+      assert.match(text, /Connected ?InfluxDB 1\.13\.2/);
       assert.match(text, /Included ?sensor, climate, 1 single one.*Left out ?sensor\.\*_max, 2 single ones.*homeassistant, kept for good/);
       assert.match(text, /1 entity named there no longer exists: sensor\.sold_last_year.*already taken over the address/);
       assert.match(text, /in one table: ha\..*Exceptions.*: 1.*Extra tags.*: 2.*tries again 3 times/);
       assert.doesNotMatch(text, /not sent along/);
+      await section.locator(".influx-setup-facts > summary").scrollIntoViewIfNeeded();
       await section.locator(".influx-names summary").click();
       assert.deepEqual(await section.locator(".influx-names li .muted").allTextContents(), ["climate.bath", "sensor.power"]);
       assert.equal(await section.locator(".influx-choose").count(), 0, "no \"All\" beside a filter of their own");
@@ -5740,7 +5743,7 @@ describe("2.1: full review", () => {
       // only left out; another address in the file; no filter Home Assistant takes; a file nobody can read
       await show({ ...yaml, connection: "other", gone: [], filter: { ...yaml.filter, include: { domains: [], entity_globs: [], entities: [] } }, table: "unit", retries: 0 }, { sending: false });
       await section.getByText("names another address or database").waitFor();
-      assert.match(await section.textContent(), /no connection.*everything else.*live values of that time are lost/s);
+      assert.match(await section.textContent(), /sends nothing to InfluxDB at the moment.*everything else.*adds the values of that time afterwards/s);
       await show({ ...yaml, connection: null, gone: [], filter: null, sent: null, entities: null });
       await section.getByText("The filter in the YAML has a mistake").waitFor();
       assert.equal(await section.locator(".influx-sent").count(), 0);
@@ -5748,9 +5751,113 @@ describe("2.1: full review", () => {
       await section.getByText("could not be read").waitFor();
       assert.doesNotMatch(await section.textContent(), /Read from your configuration/);
 
-      // the copy is on: the setup is one click away
+      // the copy is off and folded; it opens by itself while it runs
+      await section.locator(".influx-copy > summary").click();
       await section.locator(".influx-start").click();
-      await section.locator(".influx-setup-facts").waitFor();
+      await section.locator(".influx-flow.running").waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("InfluxDB: how it is doing, send less, leave out", async () => {
+    const { page, panel, errors, close } = await open("en", "phone", "&theme=light");
+    try {
+      const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)), type);
+      await tab(page, panel, "database");
+      await page.addScriptTag({ content: AXE });
+      const section = panel.locator("#sec-influx");
+      const text = async () => (await section.textContent()).replace(/\s+/g, " ");
+      const show = (change = {}) => page.evaluate(async (c) => {
+        const host = document.querySelector("storage-manager-panel");
+        if (!window.__influx?.connected) await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
+        const s = window.__influx;
+        window.__influx = { ...s, ...c, sparse: { ...s.sparse, ...c.sparse }, server: { ...s.server, ...c.server } };
+        host._setFold("influx", true);
+        await host._loadInflux();
+      }, change);
+      const look = async (what) => {
+        const found = await page.evaluate(async () => {
+          const root = document.querySelector("storage-manager-panel").renderRoot;
+          const result = await window.axe.run(root.querySelector("#sec-influx"), { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+          return result.violations.map((v) => `${v.id}: ${v.nodes[0].html.slice(0, 120)}`);
+        });
+        assert.deepEqual(found, [], `axe on ${what}`);
+        await noOverflow(page, what);
+        if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/${what.replaceAll(" ", "-")}.png` });
+      };
+      const width = (cls) => section.locator(`.influx-bars i.${cls}`).evaluate((el) => parseFloat(el.style.width));
+
+      // the state, the size, and what sending less would bring
+      await show({ sent: { count: 412, total: 812 } });
+      await section.getByText("InfluxDB 1.13.2 · 412 of 812 entities").waitFor();
+      assert.match(await text(), /Connected.*5\.4 GB ?used in InfluxDB ?\+1\.9 GB ?added per year/);
+      assert.match(await text(), /Today ?1\.9 GB a year ?After ?about 720 MB/);
+      assert.equal(await width("less"), 37);
+      assert.match(await text(), /no longer finds new values/);
+
+      // nothing is ticked; what stands in the user's lines cannot be
+      const leave = section.locator(".influx-leave");
+      assert.match(await text(), /sensor\.router_uptime ?Technical value without long-term statistics ?18%/);
+      assert.match(await text(), /sensor\.strike_48291 and similar \(\+126\) ?Each was there for less than a day ?< 1%/);
+      assert.match(await text(), /sensor\.phone_ssid.*take it out there\. ?14%/);
+      assert.equal(await leave.locator("input:checked").count(), 0);
+      assert.equal(await leave.locator("input").count(), 2);
+      const button = leave.locator(".influx-leave-out");
+      assert.ok(await button.isDisabled());
+      await look("how it starts");
+      await leave.locator("input").first().check();
+      await leave.locator("input").nth(1).check();
+      await button.click();
+      await leave.getByText("Left out: 2. What is there already stays.").waitFor();
+      assert.deepEqual((await calls("influx_leave_out"))[0].names, ["sensor.router_uptime", "sensor.strike_[0-9]*"]);
+      assert.match(await text(), /sensor\.strike_\*/);
+      await leave.getByRole("button", { name: "Send again: sensor.router_uptime" }).click();
+      await leave.getByText("Left out: 1.").waitFor();
+      assert.deepEqual((await calls("influx_leave_out"))[1].names, ["sensor.router_uptime"]);
+
+      // on: first being measured, then measured
+      await section.getByRole("switch", { name: "Send less" }).click();
+      await section.getByText(/What it saves is being measured and shown here from/).waitFor();
+      assert.equal((await calls("influx_sparse"))[0].on, true);
+      await show({ sparse: { now: (0.6 * 1024 ** 3) / 365 } });
+      await section.getByText("Measured over a week: 68% less than before.").waitFor();
+      assert.match(await text(), /Before ?5\.33 MB a day ?Now ?1\.68 MB a day/);
+      await show({ sparse: { before: null } });
+      await section.getByText("Measured over a week.", { exact: true }).waitFor();
+      await show({ sparse: { before: 5e6 } });
+
+      // away, coming back, made up for
+      const now = Date.now() / 1000;
+      await show({ away_since: now - 600, server: { error: "unreachable" } });
+      await section.getByText(/Not reachable since/).waitFor();
+      assert.match(await text(), /is added by itself afterwards/);
+      assert.doesNotMatch(await text(), /does not answer at this address/);
+      assert.match(await panel.locator(".jumpbar").textContent(), /InfluxDB\s*Problem/);
+      await look("away");
+      const asked = (await calls("influx_status")).length;
+      await section.locator(".influx-again").click();
+      await until(async () => (await calls("influx_status")).length > asked, true, "asked again");
+      await show({ away_since: null, filling: true, server: { error: null } });
+      await section.getByText("Adding the missing values").waitFor();
+      await show({ filling: false, filled: { from: now - 3000, to: now - 600, points: 1234 } });
+      await section.getByText(/Gap filled: .* to .*Values added: 1,234/).waitFor();
+      await look("a week later");
+      await show({ filled: { from: now - 30 * 86400, to: now - 29 * 86400, points: 5 }, size: { bytes: 5e9, at: now - 5 * 86400, per_day: null } });
+      assert.doesNotMatch(await text(), /Gap filled/);
+      assert.match(await text(), /used, as of .*growth per year, known from/);
+
+      // nothing measured: the share alone; no folder to write to: why, and the lines
+      await show({ size: null, sparse: { on: false, before: null, state: "packages" } });
+      assert.match(await text(), /Today ?100% ?After ?about 37%/);
+      assert.match(await text(), /there is no packages folder.*precision: ms/);
+      assert.ok(await section.getByRole("switch", { name: "Send less" }).isDisabled());
+      await show({ leave: { out: [], offered: [], analysed: false }, sparse: { expected: null } });
+      await section.getByText("after the next analysis").waitFor();
+      await show({ leave: { out: [], offered: [], analysed: true } });
+      assert.equal(await leave.count(), 0);
+      assert.equal(await section.locator(".influx-bars").count(), 0);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -5793,7 +5900,7 @@ describe("2.1: full review", () => {
       await dialog.locator("pre", { hasText: "api_version: 2" }).waitFor();
       assert.equal(await page.evaluate(() => window.__calls.find((c) => c.type.endsWith("influx_connect")).token), "abc");
       await dialog.getByRole("button", { name: "OK" }).click();
-      await section.getByText("Kopiert … 20").waitFor();
+      await section.locator(".influx-flow").getByText("Kopiert … 20").waitFor();
       if (process.env.SHOTS) { await section.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/on-dark.png` }); }
       assert.deepEqual(errors, []);
     } finally {

@@ -192,6 +192,13 @@ def _is_time(facts: EntityFacts) -> bool:
     )
 
 
+def noise_kind(facts: EntityFacts) -> str | None:
+    """ "time" or "noise" for a value nobody looks back at, else None."""
+    if _is_time(facts):
+        return "time"
+    return "noise" if _is_noise(facts) else None
+
+
 def _kind_rule(facts: EntityFacts) -> tuple[str, str] | None:
     """Rules by kind of sensor; long-term statistics are always kept."""
     has_statistics = facts.state_class is not None

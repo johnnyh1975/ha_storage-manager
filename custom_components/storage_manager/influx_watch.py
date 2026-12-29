@@ -1,0 +1,284 @@
+"""How InfluxDB is doing: whether it answers, how it grows, and what it missed.
+
+Home Assistant gives up a value it cannot send. Four times a minute InfluxDB is
+asked for a sign of life; a time without it that is shorter can be missed. After a time without one, what the recorder kept of that time
+is sent once more, made into points by Home Assistant's own code: same name,
+same tags, same time. A value InfluxDB has already is replaced by itself, so it
+does no harm to begin a little early and to end a little late.
+
+Once a day the size is noted. Only a whole week with nothing changed says how
+much InfluxDB grows.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
+import logging
+import time
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import Event, State
+from homeassistant.util import dt as dt_util
+from homeassistant.util.json import json_loads
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from . import database, influx_sparse, safety
+from .influx_client import INFLUX_DOMAIN, Connection, InfluxClient, InfluxError, point
+
+if TYPE_CHECKING:
+    from .coordinator import StorageCoordinator
+
+_LOGGER = logging.getLogger(__name__)
+
+DAY = 86400
+# a sign of life has to come within this
+TIMEOUT = 10
+# before the last sign of life: a value waits a moment before it is sent
+EARLY = 60
+# after the return: the recorder has written everything by then
+LATE = 60
+# rows of the recorder sent together
+ROWS = 5000
+SAMPLES = 90
+SAMPLE_EVERY = DAY - 1800
+
+Convert = Callable[[Event[Any]], dict[str, Any] | None]
+
+_ROWS = text(
+    "SELECT s.state_id, s.last_updated_ts, m.entity_id, s.state, a.shared_attrs "
+    "FROM states s JOIN states_meta m ON m.metadata_id = s.metadata_id "
+    "LEFT JOIN state_attributes a ON a.attributes_id = s.attributes_id "
+    "WHERE s.last_updated_ts >= :at AND s.last_updated_ts < :end "
+    "AND (s.last_updated_ts > :at OR s.state_id > :after) AND s.state IS NOT NULL "
+    "ORDER BY s.last_updated_ts, s.state_id LIMIT :rows"
+)
+
+
+@dataclass(frozen=True)
+class _Row:
+    """One value of the recorder."""
+
+    state_id: int
+    at: float
+    entity_id: str
+    state: str
+    attributes: str | None
+
+
+def _read(session: Session, at: float, after: int, end: float) -> list[_Row]:
+    values = {"at": at, "after": after, "end": end, "rows": ROWS}
+    return [
+        _Row(int(i), float(ts), str(entity), str(state), attributes)
+        for i, ts, entity, state, attributes in session.execute(_ROWS, values)
+    ]
+
+
+def _points(rows: list[_Row], convert: Convert, precision: str) -> list[str]:
+    """The rows as Home Assistant would have sent them."""
+    lines = []
+    for row in rows:
+        when = dt_util.utc_from_timestamp(row.at)
+        attributes = json_loads(row.attributes) if row.attributes else {}
+        state = State(
+            row.entity_id,
+            row.state,
+            attributes if isinstance(attributes, dict) else {},
+            last_changed=when,
+            last_updated=when,
+            validate_entity_id=False,
+        )
+        event: Event[Any] = Event(
+            EVENT_STATE_CHANGED,
+            {"entity_id": row.entity_id, "old_state": None, "new_state": state},
+            time_fired_timestamp=row.at,
+        )
+        if made := convert(event):
+            lines.append(point(made, precision))
+    return [line for line in lines if line]
+
+
+class InfluxWatch:
+    """Signs of life, sizes, and what is made up for."""
+
+    def __init__(self, coordinator: StorageCoordinator) -> None:
+        """Keep the coordinator: hass and store come from it."""
+        self._c = coordinator
+        self._seen: float | None = None
+        self._busy = False
+
+    @property
+    def _data(self) -> dict[str, Any]:
+        return self._c.store.data.influx
+
+    def follow(self, connection: Connection) -> None:
+        """Another database: what was seen of the one before says nothing about it."""
+        data = self._data
+        if data["watched"] != connection.target:
+            data.update(watched=connection.target, sizes=[], filled=None, gap=None)
+            data.update(dict.fromkeys(("steady_since", "rate_before", "shard_rate", "away_since")))
+            self._seen = None
+            self._c.store.schedule_save()
+
+    # ---- is it there ---------------------------------------------------
+
+    async def async_look(self, connection: Connection | None, precision: str) -> None:
+        """Ask for a sign of life, and make up for what it missed."""
+        data = self._data
+        if connection is None:
+            if data["away_since"] or data["gap"]:
+                data["away_since"] = data["gap"] = None
+                self._c.store.schedule_save()
+            self._seen = None
+            return
+        if self._busy:
+            return
+        self.follow(connection)
+        self._busy = True
+        try:
+            client = InfluxClient(self._c.hass, connection, TIMEOUT)
+            try:
+                await client.async_version()
+            except InfluxError as err:
+                if err.key == "unreachable":
+                    self._gone()
+                return
+            self._back()
+            await self._async_fill(connection, precision)
+        finally:
+            self._busy = False
+
+    def _gone(self) -> None:
+        data, now = self._data, time.time()
+        if data["away_since"] is None:
+            data["away_since"] = now
+            # what was sent before the last change may carry its time in another
+            # precision: sent again, it would be there twice
+            begin = max((self._seen or self._c.setup_at) - EARLY, data["steady_since"] or 0)
+            # away again before the last time was made up for: one time in all
+            data["gap"] = [min(begin, data["gap"][0]) if data["gap"] else begin, None]
+            self._c.store.schedule_save()
+            self._c.async_update_listeners()
+        elif data["gap"]:
+            data["gap"][1] = None
+
+    def _sender(self) -> tuple[Convert | None, bool]:
+        """Home Assistant's way to make a point; and whether it sends just now."""
+        hass = self._c.hass
+        sender, sends = hass.data.get(INFLUX_DOMAIN), True
+        for entry in hass.config_entries.async_entries(INFLUX_DOMAIN):
+            sends = entry.state is ConfigEntryState.LOADED
+            sender = getattr(entry, "runtime_data", None) if sends else None
+        convert = getattr(sender, "event_to_json", None)
+        return convert if callable(convert) else None, sends
+
+    def _back(self) -> None:
+        data = self._data
+        self._seen = time.time()
+        if data["away_since"] is not None:
+            data["away_since"] = None
+            self._c.store.schedule_save()
+            self._c.async_update_listeners()
+        gap = data["gap"]
+        if gap and gap[1] is None:
+            switched_off = any(
+                entry.disabled_by is not None
+                for entry in self._c.hass.config_entries.async_entries(INFLUX_DOMAIN)
+            )
+            # Home Assistant itself comes back a little later: missed until then
+            if self._sender()[1] or switched_off:
+                gap[1] = time.time() + LATE / 2
+                self._c.store.schedule_save()
+
+    # ---- what it missed ------------------------------------------------
+
+    async def _async_fill(self, connection: Connection, precision: str) -> None:
+        data = self._data
+        gap = data["gap"]
+        if not gap or gap[1] is None or time.time() < gap[1] + LATE / 2:
+            return
+        convert, sends = self._sender()
+        damaged = (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
+        if not sends or not self._c.database_ready or damaged:
+            return
+        begin, end = gap
+        if convert is None:
+            # a version of Home Assistant that works differently: said, not guessed
+            _LOGGER.warning("What InfluxDB missed cannot be made up for in this Home Assistant")
+            data.update(gap=None, filled=None)
+            self._c.store.schedule_save()
+            return
+        client = InfluxClient(self._c.hass, connection)
+        at, after, sent = begin, 0, 0
+        while rows := await database.async_read(
+            self._c.hass, partial(_read, at=at, after=after, end=end)
+        ):
+            lines = await self._c.hass.async_add_executor_job(_points, rows, convert, precision)
+            try:
+                if lines:
+                    await client.async_write(lines, precision)
+                    sent += len(lines)
+            except InfluxError as err:
+                if err.key != "answer":
+                    # away again: this time stays open and the next look tries again
+                    _LOGGER.debug("Not made up for yet: %s (%s)", err.key, err.detail)
+                    return
+                # a single value it does not take; the others are written
+                _LOGGER.debug("InfluxDB did not take every value: %s", err.detail)
+            at, after = rows[-1].at, rows[-1].state_id
+            if len(rows) < ROWS:
+                break
+        if data["gap"] is not gap:
+            return
+        data.update(gap=None, filled={"from": begin + EARLY, "to": end, "points": sent})
+        self._c.store.log("influx_filled", 0, {"points": sent})
+        self._c.store.schedule_save()
+        self._c.async_update_listeners()
+
+    # ---- how it grows --------------------------------------------------
+
+    def steady(self) -> None:
+        """Something changed that shows in the size: measure from here on."""
+        self._data["steady_since"] = time.time()
+        self._c.store.schedule_save()
+
+    async def async_measure(self, connection: Connection, *, now: bool = False) -> None:
+        """Note the size, once a day or ``now``."""
+        self.follow(connection)
+        data, at = self._data, time.time()
+        samples = data["sizes"]
+        if samples and not now and at - samples[-1][0] < SAMPLE_EVERY:
+            return
+        client = InfluxClient(self._c.hass, connection, TIMEOUT)
+        try:
+            shards = await client.async_shards()
+        except InfluxError as err:
+            _LOGGER.debug("Size of InfluxDB not known: %s (%s)", err.key, err.detail)
+            return
+        if shards is None:
+            return
+        if data["steady_since"] is None:
+            data["steady_since"] = at
+        samples.append([at, sum(shards.values())])
+        del samples[:-SAMPLES]
+        if data["shard_rate"] is None and not data["sparse"]:
+            try:
+                data["shard_rate"] = await client.async_full_shard(shards, at)
+            except InfluxError as err:
+                _LOGGER.debug("Shards not known: %s (%s)", err.key, err.detail)
+        self._c.store.schedule_save()
+
+    def rate(self) -> float | None:
+        """Bytes a day, measured; None: not known yet."""
+        data = self._data
+        if data["steady_since"] is None:
+            return None
+        measured = influx_sparse.growth(data["sizes"], data["steady_since"])
+        if measured is None and not data["sparse"] and not data["left_out"]:
+            shard: float | None = data["shard_rate"]
+            return shard
+        return measured

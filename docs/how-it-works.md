@@ -12,6 +12,7 @@ This page explains what Storage Manager does behind the panel. For what each pag
 | File scan | every 6 hours |
 | Database analysis | nightly and on demand |
 | Nightly maintenance | at 04:37, right after Home Assistant's own nightly purge |
+| Sign of life from InfluxDB, when connected | every 15 seconds |
 | Copy to InfluxDB, when switched on | at 7 minutes past each hour; everything is compared at 05:07 |
 
 **The database analysis** runs in the recorder's own database executor, in steps with progress and **Stop**, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`).
@@ -215,6 +216,16 @@ For a new server, version 1 is recommended. Over the same 1.3 million points, th
 - While Home Assistant's database is damaged, nothing is copied, so that the damage does not overwrite good values.
 
 **The choice** of entities is a file of its own beside the recorder's, `packages/storage_manager_influxdb.yaml`. Home Assistant's integration is reloaded when it changes. Areas and labels are looked at every hour, so a new device in a chosen area comes along. With a filter of your own under `influxdb:`, or without a packages folder, the panel shows the lines to enter yourself. Statistics without an entity, such as imported ones, are always copied.
+
+The same file holds what the page sets for sending less and for leaving out, below. It stands beside your own `influxdb:` lines, and Home Assistant adds both up. Your `configuration.yaml` is only read.
+
+**Sending less.** With every value Home Assistant sends all attributes of the entity. *Send less* leaves out those that only describe it: `friendly_name`, `icon`, `device_class`, `state_class`, `entity_picture`, `attribution`, `supported_features`, `options`, `restored` and `editable`. Times are stored to the millisecond instead of the nanosecond. Every measured value and every other attribute stays. With 100 sensors that write a value a minute, four attributes less made InfluxDB 1 grow by 63 % less and InfluxDB 2 by 62 %. What it brings for you is an estimate at first, and measured after a week. A dashboard that looks for the display name no longer finds new values. What is stored already does not change, and the switch works in both directions.
+
+**Need not go to InfluxDB** lists entities that write much and are of little use there: those that mostly repeat the same value, technical values and times without long-term statistics, and entities that are there under ever new names for less than a day. Nothing is ticked, and *Send again* takes it back. An entity named one by one in your own `include:` can only be taken out there.
+
+**Without a connection.** Home Assistant drops values it cannot send. Storage Manager asks InfluxDB for a sign of life every 15 seconds. When it is back, the history recorded in the meantime is sent once more, with the same names, tags and times, so nothing is there twice. This works as far as Home Assistant's history has the values: entities the recorder leaves out stay missing, and so can an interruption shorter than 15 seconds. `max_retries` is not set, because since 2026.12 Home Assistant waits for the retries when it stops: 100 seconds with three of them while InfluxDB was away, 3 seconds without.
+
+**The size** is read once a day. InfluxDB 1 tells it to an administrator, and to others unless its debug pages are closed; InfluxDB 2 tells it under `/metrics`; InfluxDB 3 has no such figure. InfluxDB packs its files by the week, so the growth is taken from a whole week.
 
 ## Imported statistics
 

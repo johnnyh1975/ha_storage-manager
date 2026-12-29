@@ -7,6 +7,7 @@ import logging
 
 import aiohttp
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.storage_manager.influx_client import (
@@ -16,6 +17,7 @@ from custom_components.storage_manager.influx_client import (
     InfluxError,
     from_settings,
     line,
+    point,
     quoted,
     quoted_text,
     seconds,
@@ -175,3 +177,67 @@ async def test_version_2_asks_with_token(hass: HomeAssistant) -> None:
     assert (await client.async_points(["sensor.a"], 0, 1))["sensor.a"][0]["sum"] == 1
     assert fake.calls == ["POST /api/v2/write", "GET /query"]
     await fake.stop()
+
+
+# ---- sizes and points of Home Assistant -------------------------------------
+
+SHARDS = {
+    "7": ("2026-12-14T00:00:00Z", "2026-12-21T00:00:00Z", 700_000),
+    "8": ("2026-12-21T00:00:00Z", "2026-12-28T00:00:00Z", 1_400_000),
+    "9": ("2026-12-28T00:00:00Z", "2027-01-04T00:00:00Z", 90_000),
+}
+# Tuesday, 29 December 2026
+NOW = 1798542000.0
+
+
+async def test_size_with_version_1(hass: HomeAssistant, server: FakeInflux) -> None:
+    """An administrator is told all, everyone else the sizes; and it may say nothing."""
+    server.shards = dict(SHARDS)
+    client = _client(hass, server)
+    sizes = {"7": 700_000, "8": 1_400_000, "9": 90_000}
+    assert await client.async_shards() == sizes
+    # the last week that is complete, not the one being written
+    assert await client.async_full_shard(sizes, NOW) == 200_000
+    # packed only some hours after its end, and one of long ago says nothing about today
+    assert await client.async_full_shard(sizes, NOW - 86400) == 100_000
+    assert await client.async_full_shard(sizes, NOW + 10 * 86400) == 90_000 / 7
+    assert await client.async_full_shard(sizes, NOW + 90 * 86400) is None
+
+    server.broken["SHOW STATS"] = (403, '{"error":"requires admin privilege"}')
+    assert await client.async_shards() == sizes and "GET /debug/vars" in server.calls
+    server.shards = None
+    assert await client.async_shards() is None
+    server.broken["SHOW STATS"] = (503, "")
+    with pytest.raises(InfluxError, match="influx_unreachable"):
+        await client.async_shards()
+
+
+async def test_size_with_version_2(hass: HomeAssistant) -> None:
+    """Only the shards of this bucket count."""
+    fake = FakeInflux(2, tokens={"t"}, data={"ha": {}}, shards=dict(SHARDS))
+    url = await fake.start()
+    try:
+        client = InfluxClient(hass, Connection(api="2", url=url, database="ha", token="t"))
+        assert sum((await client.async_shards() or {}).values()) == 2_190_000
+        assert await client.async_full_shard({"8": 1}, NOW) is None
+        gone = InfluxClient(hass, Connection(api="2", url=url, database="no", token="t"))
+        assert await gone.async_shards() is None
+    finally:
+        await fake.stop()
+
+
+def test_a_point_as_home_assistant_sends_it() -> None:
+    """The same text as the client library of Home Assistant writes."""
+    made = {
+        "measurement": "my unit, x",
+        "tags": {"entity_id": "a b", "domain": "sensor", "end": "c\\", "none": None, "n": 5},
+        "time": dt_util.utc_from_timestamp(1798564732.501999),
+        "fields": {"value": 1.5, "state": 'say "\\"', "a=b": 2.0, "bad": float("inf"), "no": None},
+    }
+    assert point(made, "ms") == (
+        "my\\ unit\\,\\ x,domain=sensor,end=c\\ ,entity_id=a\\ b,n=5 "
+        'value=1.5,state="say \\"\\\\\\"",a\\=b=2.0 1798564732501'
+    )
+    assert point(made, "ns").endswith(" 1798564732501999000")
+    assert point(made, "s").endswith(" 1798564732")
+    assert point({**made, "fields": {"bad": float("nan")}}, "ns") == ""
