@@ -131,6 +131,8 @@ export const InfluxArchive = (Base) =>
       const days = this._archiveDays;
       const waiting = rows.filter((r) => r.on && r.days && r.checked && !r.problem && (!r.short || days !== a.days));
       // more days than so far, and nothing new: that deletes nothing
+      // right after an Undo the sizes are not known until the next analysis
+      const frees = waiting.reduce((sum, r) => sum + r.frees, 0);
       const longer = days > a.days && waiting.every((r) => r.short);
       const busy = !!this._working || !!a.running;
       const locked = list.state !== "ready" ? list.state : null;
@@ -169,7 +171,7 @@ export const InfluxArchive = (Base) =>
                 : nothing}`
           : this._archiveNote("mdi:information-outline", t("arch_standard_short", { n: a.standard }))}
         ${waiting.length && !locked && !a.error && !a.running
-          ? html`<div class="arch-next">${longer ? nothing : html`<p>${t("arch_waiting", { n: count(waiting.length), size: bytes(waiting.reduce((sum, r) => sum + r.frees, 0), this.lang) })}</p>`}
+          ? html`<div class="arch-next">${longer || !frees ? nothing : html`<p>${t("arch_waiting", { n: count(waiting.length), size: bytes(frees, this.lang) })}</p>`}
               <button class="btn primary arch-shorten" ?disabled=${busy} @click=${() => this._archiveLookFirst(days, longer)}>${t(longer ? "settings_save" : "arch_shorten")}</button></div>`
           : nothing}
         ${locked && !a.on ? nothing : this._archiveList(rows, busy || !!locked)}
@@ -303,9 +305,9 @@ export const InfluxArchive = (Base) =>
             ...(p.without ? [this._line("mdi:help-circle-outline", t("arch_goes_without"), n(p.without))] : []),
             this._noCopyLine(p.safety),
           ])}
-          <div class="copy-tiles">${this._tile("undo", "mdi:undo-variant", bytes(p.bytes, this.lang), t("copy_tile_undo"))}
+          <div class="copy-tiles">${p.bytes ? this._tile("undo", "mdi:undo-variant", bytes(p.bytes, this.lang), t("copy_tile_undo")) : nothing}
             ${this._tile("", "mdi:shape-outline", n(p.entities), t("influx_keep_affected"))}</div>
-          ${p.before
+          ${p.before && p.bytes
             ? html`<div class="influx-bars">${this._influxBar(t("influx_today"), 1, bytes(p.before, this.lang), "now")}
                 ${this._influxBar(t("influx_then"), 1 - p.bytes / p.before, t("influx_about", { size: bytes(p.before - p.bytes, this.lang) }), "less")}</div>`
             : nothing}

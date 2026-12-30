@@ -229,12 +229,12 @@ export const InfluxKeep = (Base) =>
         wait: final || only ? t("copy_yes_wait") : undefined,
         confirm: t("influx_keep_do"),
         action: () => this._influxKeepSet(change, final),
-        body: () => html`${name ? html`<p><b>${named(name)}</b></p>` : nothing}${times}
+        body: () => html`${name ? html`<p><b>${named(name)}</b></p>` : nothing}
+          ${only ? this._gonePart(t("arch_only_copy"), [this._warnLine(t("arch_only_line")), ...(final ? [this._warnLine(t(`influx_keep_${p.no_undo}`))] : [])]) : nothing}${times}
           ${!p.points ? html`<p>${t(p.foreign?.length ? "influx_keep_nothing" : "influx_keep_nothing_yet")}</p>` : html`<div class="copy-tiles">
             ${known ? this._tile(kind, icon, size(p.bytes), goes) : this._tile(kind, icon, n(p.points), `${t("influx_keep_values")}, ${goes}`)}
             ${name ? nothing : this._tile("", "mdi:shape-outline", n(p.entities), t("influx_keep_affected"))}</div>`}
-          ${only ? this._gonePart(t("arch_only_copy"), [this._warnLine(t("arch_only_line")), ...(final ? [this._warnLine(t(`influx_keep_${p.no_undo}`))] : [])])
-            : final ? this._gonePart(t("influx_keep_final"), [this._warnLine(t(`influx_keep_${p.no_undo}`))]) : nothing}
+          ${final && !only ? this._gonePart(t("influx_keep_final"), [this._warnLine(t(`influx_keep_${p.no_undo}`))]) : nothing}
           ${known && p.points && p.size
             ? html`<div class="influx-bars">${this._influxBar(t("influx_today"), 1, size(p.size), "now")}
                 ${this._influxBar(t("influx_then"), 1 - p.bytes / p.size, t("influx_about", { size: size(p.size - p.bytes) }), "less")}</div>`

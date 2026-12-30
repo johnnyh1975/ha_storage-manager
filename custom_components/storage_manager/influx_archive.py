@@ -173,13 +173,14 @@ class InfluxArchive:
         if target.connection is None:
             raise InfluxError("not_connected")
         client = InfluxClient(c.hass, target.connection)
-        await client.async_version()
+        version = await client.async_version() or ""
         if await client.async_away() > CLOCK:
             raise InfluxError("clock")
         if await client.async_retention() is not None:
             # the server itself deletes what gets old: no place for an only copy
             raise InfluxError("keeps")
-        await client.async_same_place()
+        if not version.startswith("3"):  # it has no mappings between names
+            await client.async_same_place()
         convert, sends = self._watch.sender()
         if not sends:
             raise InfluxError("not_sending")

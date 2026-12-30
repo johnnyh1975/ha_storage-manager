@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 import time
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.components.recorder.util import session_scope
 from homeassistant.core import HomeAssistant
@@ -22,7 +22,7 @@ from sqlalchemy import text
 
 from custom_components.storage_manager import influx_archive, influx_check
 from custom_components.storage_manager.const import DOMAIN, ISSUE_ARCHIVE
-from custom_components.storage_manager.influx_client import InfluxError
+from custom_components.storage_manager.influx_client import InfluxClient, InfluxError
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 from custom_components.storage_manager.store import ManagerData
 
@@ -546,3 +546,16 @@ async def test_something_unexpected(hass: HomeAssistant, server: FakeInflux, c) 
     # switched off: nothing fails any more
     await c.async_influx_archive_switch([POWER], on=False)
     assert data["error"] is None and archive.deadline() is None
+
+
+async def test_influxdb_3(hass: HomeAssistant, server: FakeInflux, c) -> None:
+    """It speaks like version 2, but has no mapping between databases to look at."""
+    asked = AsyncMock(side_effect=InfluxError("answer"))
+    with (
+        patch.object(InfluxClient, "async_version", return_value="3.12.4"),
+        patch.object(InfluxClient, "async_same_place", asked),
+    ):
+        data = await _on(hass, c)
+        assert data["error"] is None and data["on"][POWER]["values"] == 4
+    with patch.object(InfluxClient, "async_same_place", asked):
+        assert (await c.async_influx_archive(3))["state"] == "answer"

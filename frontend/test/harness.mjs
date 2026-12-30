@@ -683,13 +683,13 @@ window.hass = {
         if (type === "influx_archive_shorten" && msg.dry_run) {
           return {
             days: msg.days, standard: 10, entities: ready.length, entity_ids: ready.map(([id]) => id), longer: Object.fromEntries(ready.filter(([, r]) => r.days > msg.days).map(([id, r]) => [id, r.days])),
-            bytes: 285e6, before: 700e6, values: 1400000, without: 212, stays: Object.fromEntries(on.filter(([, r]) => !r.days).map(([id, r]) => [id, r.why])),
+            bytes: 138e6, before: 200e6, values: 1400000, without: 212, stays: Object.fromEntries(on.filter(([, r]) => !r.days).map(([id, r]) => [id, r.why])),
             no_statistics: ["light.hall"], dashboards: 12, keep: null, safety: window.__safety || { space: { ok: true, free: 50e9, needed: 1e9 }, backup: { action: "undo_only" } },
           };
         }
         if (type === "influx_archive_shorten") {
           for (const id of msg.expect) rows[id].short = true;
-          Object.assign(a, { days: msg.days, freed: 285e6, last: { at: now, entities: msg.expect.length, bytes: 285e6, undo: true, error: null, reason: null, rows_left: null } });
+          Object.assign(a, { days: msg.days, freed: 138e6, last: { at: now, entities: msg.expect.length, bytes: 138e6, undo: true, error: null, reason: null, rows_left: null } });
         }
         a.on = Object.values(rows).filter((r) => r.on).length;
         a.short = Object.values(rows).filter((r) => r.short).length;
