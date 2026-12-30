@@ -357,8 +357,16 @@ async def _influx_sparse(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -
     return await c.async_influx_sparse(msg["on"])
 
 
-async def _influx_leave_out(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_influx_leave_out(msg["names"], out=msg["out"])
+async def _influx_entities(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_entities()
+
+
+async def _influx_switch(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_switch(msg["names"], on=msg["on"])
+
+
+async def _influx_along(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_along(msg["areas"], msg["labels"])
 
 
 async def _influx_keep(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -789,11 +797,21 @@ def async_setup(hass: HomeAssistant) -> None:
     _register(
         hass,
         {
-            "type": f"{DOMAIN}/influx_leave_out",
+            "type": f"{DOMAIN}/influx_switch",
             vol.Required("names"): vol.All([ENTITY_NAME_OR_GLOB], vol.Length(min=1, max=500)),
-            vol.Required("out"): bool,
+            vol.Required("on"): bool,
         },
-        _influx_leave_out,
+        _influx_switch,
+    )
+    _register(hass, {"type": f"{DOMAIN}/influx_entities"}, _influx_entities)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_along",
+            vol.Required("areas"): [str],
+            vol.Required("labels"): [str],
+        },
+        _influx_along,
     )
     _register(
         hass,

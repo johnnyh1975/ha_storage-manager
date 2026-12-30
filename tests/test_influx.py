@@ -435,7 +435,8 @@ async def test_choice_by_hand(hass: HomeAssistant, server: FakeInflux) -> None:
     assert (await choose())["state"] == "active" and file.exists()
     (file.parent / "own.yaml").write_text("influxdb:\n  exclude:\n    domains: [sun]\n")
     status = await choose()
-    assert (status["state"], status["own_filter"], file.exists()) == ("by_hand", True, False)
+    # beside it the choice is for the copy of the statistics; the list has the rest
+    assert (status["state"], status["own_filter"], file.exists()) == ("active", True, False)
 
 
 async def test_home_assistant_takes_the_filter(hass: HomeAssistant, server: FakeInflux) -> None:

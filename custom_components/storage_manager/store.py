@@ -174,7 +174,10 @@ def _influx(value: Any) -> dict[str, Any]:
     }
     for key in ("copy", "by_hand", "sparse"):
         kept[key] = stored.get(key) is True
-    for key in ("entities", "areas", "labels", "left_out"):
+    for key in (
+        *("entities", "areas", "labels", "left_out"),
+        *("added", "added_areas", "added_labels"),
+    ):
         kept[key] = sorted({str(v) for v in _sequence(stored.get(key))})
     for key in (
         *("first", "since", "copied_to", "checked_at", "failed_since"),
@@ -194,6 +197,23 @@ def _influx(value: Any) -> dict[str, Any]:
     gap = _sequence(stored.get("gap"))
     kept["gap"] = (
         [_float(gap[0]), _float(gap[1])] if len(gap) == 2 and _float(gap[0]) is not None else None
+    )
+    # switched off in the list: since when; and what was off for a moment only
+    kept["off_at"] = {
+        str(k): at
+        for k, v in _mapping(stored.get("off_at")).items()
+        if (at := _float(v)) is not None
+    }
+    refill = _mapping(stored.get("refill"))
+    begin, end = _float(refill.get("from")), _float(refill.get("to"))
+    kept["refill"] = (
+        None
+        if begin is None or end is None
+        else {
+            "from": begin,
+            "to": end,
+            "entities": sorted(str(e) for e in _sequence(refill.get("entities"))),
+        }
     )
     filled = {k: _float(v) for k, v in _mapping(stored.get("filled")).items()}
     whole = all(filled.get(k) is not None for k in ("from", "to", "points"))

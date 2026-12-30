@@ -42,9 +42,11 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - **Database health**: write buffer (WAL), growth, whether Home Assistant's nightly cleanup keeps up (and why not), error check, sudden heavy writers and the **long-term statistics**: what Home Assistant reports per statistic in plain words (a changed unit, a sensor that is gone), hours without any statistics, and hours a statistic has twice.
 - **A statistic to its successor**: after a device swap the new sensor starts a statistic of its own and the Energy dashboard loses the years before. Storage Manager moves the old statistic to the new sensor instead of deleting it, with the meter running on without a drop.
 - **When is data written?**: new states per hour over the last week; a field shows who wrote in that hour.
-- **Long-term data in InfluxDB** (beta, 2.2): connect an InfluxDB and keep a copy of the long-term statistics there; choose which entities go to it. The two bars show how far back each side reaches. If you have set up InfluxDB already, in the interface or in `configuration.yaml`, the page shows what Home Assistant sends there and what stands out. See [how it works](how-it-works.md#long-term-data-in-influxdb). On top it says whether InfluxDB answers, how much space it takes and what a year adds. *Send less* and *Need not go to InfluxDB* make it leaner. *Copy long-term statistics* and *Your setup* open with a click.
+- **Long-term data in InfluxDB** (beta, 2.2): connect an InfluxDB and keep a copy of the long-term statistics there; choose which entities go to it, in one list with a switch for each, also beside a filter of your own in YAML. The two bars show how far back each side reaches. If you have set up InfluxDB already, in the interface or in `configuration.yaml`, the page shows what Home Assistant sends there and what stands out. See [how it works](how-it-works.md#long-term-data-in-influxdb). On top it says whether InfluxDB answers, how much space it takes and what a year adds. *Send less* and the *Suggestions* in the list make it leaner. *Copy long-term statistics* and *Your setup* open with a click.
 
-  ![Long-term data in InfluxDB: connected, the space it takes and what a year adds, the switch to send less, and entities that need not go there (example data)](images/influxdb.png)
+  ![Long-term data in InfluxDB: connected, the space it takes and what a year adds, the list of entities with a switch for each, and the switch to send less (example data)](images/influxdb.png)
+
+  ![A switch just set, with Undo, and the same switch in an entity's sheet, light and dark (example data)](images/influxdb-switch.png)
 
 - **Effect**: the database size over time, with your changes marked; drag a range to see who wrote in it.
 - **The entity list** with filters (integration, device, usage, origin, last write, retention, status), and a **detail sheet** per entity. It starts with what to do: a recommendation with the size before and after, a planned change waiting for **Apply**, or that nothing is to do. Below: how long it stays and why, who uses it, and what it writes per day. **Look closer** opens what causes new rows, the biggest attributes, the time of day, the stored rows, and a _lean copy_ that records the value only.
@@ -95,7 +97,7 @@ In beta (2.2).
 
 - **Left out and named:** entities, devices, integrations, folders, backup locations, apps and notification targets that do not exist there, and what `configuration.yaml` sets. A device is recognized by its id, otherwise by its name, manufacturer and model, if only one matches.
 - **Limits for long-term statistics** delete nothing until you apply them under *Keep long-term statistics*.
-- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and everything about InfluxDB: the connection, the choice of entities, *Send less*, what is left out, and how long it keeps values. The file holds names of entities, devices and folders, but no passwords or access tokens.
+- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and everything about InfluxDB: the connection, the choice of entities and their switches, *Send less*, and how long it keeps values. The file holds names of entities, devices and folders, but no passwords or access tokens.
 
 ## Backups: do they protect?
 

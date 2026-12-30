@@ -87,10 +87,10 @@ async def async_get_config_entry_diagnostics(
         "influx": {
             # how many, not which; the address is not known here
             k: len(v)
-            if k in ("keep_own", "keep_tags") or (isinstance(v, list) and k != "gap")
+            if k in ("keep_own", "keep_tags", "off_at") or (isinstance(v, list) and k != "gap")
             else v
             for k, v in coordinator.store.data.influx.items()
-            if k not in ("target", "watched", "keep_target", "keep_open")
+            if k not in ("target", "watched", "keep_target", "keep_open", "refill")
         },
         "db_samples": coordinator.store.data.db_samples[-10:],
         "analysis": {

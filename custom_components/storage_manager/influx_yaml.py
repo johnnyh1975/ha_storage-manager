@@ -50,6 +50,12 @@ def _filter(own: Mapping[str, Any]) -> tuple[EntityFilter, dict[str, dict[str, l
         return None
 
 
+def names(own: Mapping[str, Any]) -> dict[str, dict[str, list[str]]] | None:
+    """What these lines include and exclude, by kind; None: Home Assistant would not take them."""
+    found = _filter(own)
+    return found[1] if found else None
+
+
 def sends(merged: Mapping[str, Any]) -> EntityFilter | None:
     """Whether an entity is sent, by these lines; None: Home Assistant would not take them."""
     found = _filter(merged)
@@ -75,19 +81,16 @@ def meaning(
     our own file; they decide what is sent.
     """
     found = _filter(own)
-    names = found[1] if found else None
-    named = {e for side in names.values() for e in side["entities"]} if names else set()
+    by_kind = found[1] if found else None
+    named = {e for side in by_kind.values() for e in side["entities"]} if by_kind else set()
     one = own.get("override_measurement")
     retries = (merged or own).get("max_retries")
     sends_it = sends(own if merged is None else merged) if found else None
-    sent = sorted(e for e in present if sends_it(e)) if sends_it else None
     return {
         # None: Home Assistant does not take the filter
-        "filter": names,
+        "filter": by_kind,
         "total": len(present),
-        "sent": len(sent) if sent is not None else None,
-        # by name, so that the panel can list them
-        "entities": sent,
+        "sent": sum(map(sends_it, present)) if sends_it else None,
         "gone": sorted(named - set(known)) if known is not None else [],
         "table": "one" if one else NAMED_BY.get(own.get("measurement_attr") or "", "unit"),
         "table_name": str(one) if one else None,

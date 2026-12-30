@@ -78,7 +78,6 @@ def test_a_typical_setup(tmp_path: Path) -> None:
         },
         "total": 5,
         "sent": 2,
-        "entities": ["climate.bath", "sensor.power"],
         "gone": ["sensor.sold_last_year"],
         "table": "entity",
         "table_name": None,
@@ -124,7 +123,7 @@ def test_other_names_and_a_wrong_filter() -> None:
     assert (said["table"], said["table_name"]) == ("one", "ha")
     assert _meaning({"measurement_attr": "domain__device_class"})["table"] == "kind"
     said = _meaning({"include": {"entities": ["not an entity"]}})
-    assert (said["filter"], said["sent"], said["entities"], said["gone"]) == (None, None, None, [])
+    assert (said["filter"], said["sent"], said["gone"]) == (None, None, [])
     # while Home Assistant starts, nothing counts as gone
     own = {"include": {"entities": ["sensor.later"]}}
     assert influx_yaml.meaning(own, PRESENT, None)["gone"] == []
