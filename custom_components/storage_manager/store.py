@@ -172,6 +172,7 @@ def grafana_state(value: Any = None) -> dict[str, Any]:
     }
     kept["verify_ssl"] = found.get("verify_ssl") is not False
     kept["source_made"] = found.get("source_made") is True
+    kept["read_only"] = found.get("read_only") is True
     kept["empty"] = found.get("empty") is True
     for key in ("readers", "influx_readers"):
         # entity -> the dashboards that read it (grafana.py)

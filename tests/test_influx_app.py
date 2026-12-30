@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 import pytest
 
-from custom_components.storage_manager import app_setup, influx_app
+from custom_components.storage_manager import app_setup, influx_app, influx_setup
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.influx_client import Connection, InfluxClient, InfluxError
 
@@ -224,3 +224,25 @@ async def test_an_app_name_as_an_address(hass: HomeAssistant) -> None:
     assert app_setup.app_url("a0d7b954_influxdb", 8086) == "http://a0d7b954-influxdb:8086"
     with patch("homeassistant.components.hassio.get_supervisor_client", return_value="client"):
         assert app_setup.supervisor(hass) == "client"
+
+
+async def test_a_user_for_grafana_can_only_read(
+    hass: HomeAssistant, influx: FakeInflux, apps: Supervisor
+) -> None:
+    """Beside a user of that name who is there; taken back when nothing uses it."""
+    apps.add("started")
+    influx.users["grafana"] = "theirs"
+    target = Connection("1", influx.url, "home_assistant", "homeassistant", "x")
+    with patch.object(
+        influx_app.AppClient,
+        "async_query",
+        autospec=True,
+        side_effect=influx_app.AppClient.async_query,
+    ) as asked:
+        made = await influx_setup.async_reader(hass, target, influx_app.APP)
+    assert (made.username, made.database, made.url) == ("grafana_2", target.database, target.url)
+    assert influx.users["grafana_2"] == made.password
+    assert asked.call_args.args[1] == 'GRANT READ ON "home_assistant" TO "grafana_2"'
+    await influx_setup.async_forget_reader(hass, made, influx_app.APP)
+    assert influx.users["grafana"] == "theirs"
+    assert "grafana_2" not in influx.users

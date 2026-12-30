@@ -68,7 +68,7 @@ A large database is covered by [load tests](load-tests.md) with ten million stat
 
 ## Grafana
 
-- **Grafana can write to InfluxDB.** It gets the same access as Home Assistant, because one that only reads needs an InfluxDB administrator, whose sign-in Storage Manager does not keep.
+- **Outside the InfluxDB app, Grafana can also write to InfluxDB and delete there.** It gets the same access as Home Assistant, which cannot create another one. If you add a data source of your own in Grafana with a user or token that only reads, Storage Manager uses that. With the app, Grafana gets a user that only reads.
 - **The chart on the page** is shown for the Grafana app only. A Grafana elsewhere opens in a tab of its own.
 - **InfluxDB 3 Core** reads only a few days at once, so the dashboard starts with three days there.
 - **Which entities your own dashboards show** is read from their queries. A dashboard that builds the names itself, such as with a variable, is not recognized; neither is a Grafana that is not set up here.

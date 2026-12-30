@@ -34,10 +34,11 @@ from homeassistant.helpers.hassio import is_hassio
 from homeassistant.util.json import json_loads
 from yarl import URL
 
-from . import addons, app_setup
+from . import addons, app_setup, influx_setup
 from .app_setup import INSTALL, START, Work
 from .grafana_dashboard import INFLUX, UID, dashboard, read_by
-from .influx_client import Connection
+from .influx_app import is_app
+from .influx_client import Connection, InfluxError
 from .store import grafana_state
 
 if TYPE_CHECKING:
@@ -58,6 +59,8 @@ LOOK_TIMEOUT = 4
 TIMEOUT = 30
 # what a page shows of a Grafana that is not set up is looked up again after this
 FOUND_AGE = 60
+# of what is stored, what the page shows
+KEPT = ("url", "app", "source", "source_made", "read_only", "entity", "empty")
 # the dashboards are read again after this
 READ_AGE = 600
 MAX_DASHBOARDS = 500
@@ -191,7 +194,7 @@ def _asks(source: Mapping[str, Any], influx: Connection, urls: Iterable[str]) ->
 
 
 def _source(influx: Connection, url: str) -> dict[str, Any]:
-    """A data source for Home Assistant's InfluxDB, with Home Assistant's own sign-in."""
+    """A data source for Home Assistant's InfluxDB, signed in to with this access."""
     settings: dict[str, Any] = {"dbName": influx.database, "httpMode": "POST"}
     secret: dict[str, str] = {}
     found = {"name": SOURCE_NAME, "type": INFLUX, "access": "proxy", "url": url}
@@ -360,6 +363,7 @@ class Grafana:
             "ready": None,
             "found": None,
             "copy": self._c.store.data.influx["copy"],
+            "read_only": influx is not None and await self._async_influx_app(influx) is not None,
         }
         if influx is None or self.setup.running:
             return status
@@ -378,7 +382,7 @@ class Grafana:
         """The Grafana that is set up: does it answer, and is our dashboard still there."""
         data = self._data
         ready: dict[str, Any] = {
-            **{k: data[k] for k in ("url", "app", "source", "source_made", "entity", "empty")},
+            **{k: data[k] for k in KEPT},
             "link": None if data["app"] else await self._async_link(access.url),
             "version": None,
             "dashboards": None,
@@ -493,7 +497,9 @@ class Grafana:
         done: dict[str, Any] = {}
 
         async def source() -> None:
-            done["source"], done["made"] = await self._async_source(access, influx)
+            done["source"], done["made"], done["read_only"] = await self._async_source(
+                access, influx
+            )
 
         async def board() -> None:
             done["entity"] = self._first_entity()
@@ -511,6 +517,7 @@ class Grafana:
                 verify_ssl=access.verify_ssl,
                 source=done["source"]["name"],
                 source_made=done["made"],
+                read_only=done["read_only"],
                 entity=done["entity"],
                 empty=empty,
                 target=influx.target,
@@ -523,15 +530,46 @@ class Grafana:
 
     async def _async_source(
         self, access: Access, influx: Connection
-    ) -> tuple[dict[str, Any], bool]:
-        """The data source to use, and whether it is ours: one that works already comes first."""
+    ) -> tuple[dict[str, Any], bool, bool]:
+        """The data source to use, whether it is ours, and whether ours can only read.
+
+        One that works already comes first, also ours when it has a user of its own.
+        """
+        app = await self._async_influx_app(influx)
         fitting = await self._async_fitting(access, influx)
-        if (
-            fitting is not None
-            and fitting["uid"] != UID
-            and await self._async_works(access, fitting)
-        ):
-            return fitting, False
+        if fitting is not None:
+            ours = fitting["uid"] == UID
+            reads = ours and app is not None and fitting.get("user") != influx.username
+            if (reads or not ours) and await self._async_works(access, fitting):
+                return fitting, ours, reads
+        if app is None:
+            return await self._async_new_source(access, influx), True, False
+        try:
+            reader = await influx_setup.async_reader(self._hass, influx, app)
+        except InfluxError as err:
+            raise GrafanaError("reader", f"{err.key} {err.detail}") from err
+        try:
+            return await self._async_new_source(access, reader), True, True
+        except GrafanaError:
+            await influx_setup.async_forget_reader(self._hass, reader, app)
+            raise
+
+    async def _async_influx_app(self, influx: Connection) -> str | None:
+        """The InfluxDB app Home Assistant sends to and signs in to: users can be made there."""
+        if influx.api != "1" or not influx.username:
+            return None
+        host = _place(influx.url)[0]
+        return next(
+            (
+                a["slug"]
+                for a in await addons.async_installed(self._hass) or []
+                if is_app(a["slug"]) and a["slug"].replace("_", "-") == host
+            ),
+            None,
+        )
+
+    async def _async_new_source(self, access: Access, influx: Connection) -> dict[str, Any]:
+        """Our data source, made or changed, with the address Grafana reaches InfluxDB at."""
         found: list[Any] = await _async_good(self._hass, access, "GET", "/api/datasources")
         there = any(s.get("uid") == UID for s in found)
         for url in dict.fromkeys(await self._async_urls(influx, access.url)):
@@ -548,7 +586,7 @@ class Grafana:
             there = True
             source = {"uid": UID, "name": SOURCE_NAME, **(made.get("datasource") or {})}
             if await self._async_works(access, source):
-                return source, True
+                return source
         raise GrafanaError("source")
 
     async def _async_works(self, access: Access, source: Mapping[str, Any]) -> bool:
@@ -620,13 +658,11 @@ class Grafana:
         return any(any((f.get("data") or {}).get("values") or []) for f in frames)
 
     async def _async_own_access(self, access: Access, *, standard: bool) -> str | None:
-        """A token of our own instead of the sign-in entered, which is not kept.
+        """A token of our own, which may only edit; the sign-in or token entered is not kept.
 
         None for the app's standard sign-in, and where Grafana lets this user
         create none: then only the dashboard itself is there.
         """
-        if access.token:
-            return access.token
         if standard and (access.username, access.password) == (APP_USER, APP_PASSWORD):
             return None
         ask = self._hass, access

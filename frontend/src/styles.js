@@ -162,7 +162,7 @@ export const styles = css`
     align-items: center;
     gap: 8px;
   }
-  .card h2 .spacer { flex: 1; }
+  .card h2 .spacer, .graf-bar .spacer { flex: 1; }
   .muted { color: var(--secondary-text-color); }
   .small { font-size: 12px; }
   .hero {

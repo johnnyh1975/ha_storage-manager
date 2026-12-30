@@ -408,14 +408,53 @@ async def test_a_grafana_elsewhere_keeps_no_password(
 
 
 async def test_a_token_is_enough(coordinator: StorageCoordinator, server: FakeGrafana) -> None:
-    """A token entered is kept; one that may not add a data source is refused at once."""
+    """An access of our own is made with it, and only that is kept; too weak a one is refused."""
     server.tokens = {"adm": "Admin", "view": "Viewer"}
     g = coordinator.grafana
     with pytest.raises(GrafanaError, match="grafana_not_allowed"):
         await g.async_setup(words=SAID, url=server.url, token="view")
     await _set_up(g, url=server.url, token="adm")
-    assert coordinator.store.data.grafana["token"] == "adm"
-    assert server.accounts == []
+    assert server.tokens[coordinator.store.data.grafana["token"]] == "Editor"
+    assert server.accounts == ["Storage Manager"]
+
+
+async def test_the_influxdb_app_gets_a_user_who_only_reads(
+    hass: HomeAssistant, server: FakeGrafana, apps: Apps
+) -> None:
+    """Made once for Grafana; Home Assistant's own access, which can delete, is not handed on."""
+    entry = await setup_entry(hass)
+    _connect(hass, host="a0d7b954-influxdb")
+    apps.add("started")
+    apps.installed.append({"slug": "a0d7b954_influxdb", "name": "InfluxDB", "state": "started"})
+    g = entry.runtime_data.grafana
+    assert (await g.async_status())["read_only"] is True
+
+    async def reader(hass: HomeAssistant, target: Any, slug: str) -> Any:
+        return replace(target, username="grafana", password="reads")
+
+    with (
+        patch.object(grafana.influx_setup, "async_reader", side_effect=reader) as make,
+        patch.object(grafana.influx_setup, "async_forget_reader", AsyncMock()) as forget,
+    ):
+        server.reaches = set()
+        assert (await _set_up(g))["job"]["error"] == "grafana_source"
+        forget.assert_awaited_once()
+        server.reaches = None
+        # the one that failed is there with a user taken back: Grafana says so
+        server.sources.clear()
+        for _ in range(2):
+            ready = (await _set_up(g))["ready"]
+            assert (ready["source_made"], ready["read_only"]) == (True, True)
+        assert make.call_count == 2
+        [source] = server.sources
+        assert (source["user"], source["secureJsonData"]) == ("grafana", {"password": "reads"})
+        # one from before, with Home Assistant's access, is changed
+        source["user"] = "ha"
+        await _set_up(g)
+        assert [s["user"] for s in server.sources] == ["grafana"]
+        server.sources.clear()
+        make.side_effect = grafana.InfluxError("app")
+        assert (await _set_up(g))["job"]["error"] == "grafana_reader"
 
 
 async def test_no_access_of_our_own(coordinator: StorageCoordinator, server: FakeGrafana) -> None:
@@ -643,10 +682,15 @@ async def test_the_store_without_an_answer(coordinator: StorageCoordinator, apps
 def test_the_dashboard_follows_the_time_chosen() -> None:
     """No chart has a time of its own, and each entity can be chosen, whatever its domain."""
     board = dashboard("src", SAID, "hall", "now-1y")
-    assert [p["id"] for p in board["panels"]] == [1, 2, 3]
+    assert [p["id"] for p in board["panels"]] == [1, 2, 3, 4]
     for panel in board["panels"]:
         assert "timeFrom" not in panel
         assert all("$timeFilter" in t["query"] for t in panel["targets"])
+    # sensor.hall and switch.hall share a name in InfluxDB; a text has a state only
+    for number in (0, 1, 3):
+        assert "GROUP BY" in board["panels"][number]["targets"][0]["query"]
+        assert '"domain"' in board["panels"][number]["targets"][0]["query"]
+    assert '"state"::string' in board["panels"][3]["targets"][0]["query"]
     [variable] = board["templating"]["list"]
     assert "statistic_id" in variable["query"]
     assert variable["current"]["value"] == "hall"

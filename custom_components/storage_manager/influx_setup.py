@@ -39,6 +39,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DATABASE = "home_assistant"
 USER = "homeassistant"
+READER = "grafana"
 ORG = "home"
 # InfluxDB 3 has no organisations, but Home Assistant's dialog asks for one
 NO_ORG = "-"
@@ -128,17 +129,37 @@ async def _async_create_v1(client: InfluxClient, database: str) -> tuple[Connect
         await client.async_query(f"CREATE DATABASE {quoted(database)}")
     if not c.username:
         return c, None  # the server asks nobody to sign in
-    user, number = USER, 2
+    made = await _async_user_v1(client, c, users, USER, "ALL")
+    return made, made.username
+
+
+async def _async_user_v1(
+    client: InfluxClient, c: Connection, users: set[str], name: str, right: str
+) -> Connection:
+    """``c`` with a new user, who has this right on this database and no other."""
+    user, number = name, 2
     while user in users:
-        user, number = f"{USER}_{number}", number + 1
+        user, number = f"{name}_{number}", number + 1
     password = secrets.token_urlsafe(24)
     await client.async_query(f"CREATE USER {quoted(user)} WITH PASSWORD {quoted_text(password)}")
     try:
-        await client.async_query(f"GRANT ALL ON {quoted(database)} TO {quoted(user)}")
+        await client.async_query(f"GRANT {right} ON {quoted(c.database)} TO {quoted(user)}")
     except InfluxError:
         await _async_forget_v1(client, user)
         raise
-    return replace(c, username=user, password=password), user
+    return replace(c, username=user, password=password)
+
+
+async def async_reader(hass: HomeAssistant, target: Connection, slug: str) -> Connection:
+    """A user of the InfluxDB app who can only read Home Assistant's database, for Grafana."""
+    client = AppClient(hass, target, slug)
+    users = await _async_names(client, "SHOW USERS")
+    return await _async_user_v1(client, target, users, READER, "READ")
+
+
+async def async_forget_reader(hass: HomeAssistant, reader: Connection, slug: str) -> None:
+    """Take back a user nothing uses."""
+    await _async_forget_v1(AppClient(hass, reader, slug), str(reader.username))
 
 
 async def _async_names(client: InfluxClient, query: str) -> set[str]:

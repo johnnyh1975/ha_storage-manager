@@ -5967,6 +5967,8 @@ describe("2.1: full review", () => {
         await state("grafana", { influx: true });
         await grafana.locator(".graf-install").waitFor();
         assert.match(await grafana.textContent(), /No Grafana found yet.*about 3 GB.*could also write and delete there/s);
+        await state("grafana", { read_only: true });
+        assert.match(await grafana.textContent(), /an access of its own to InfluxDB that can only read/);
         await good("#sec-grafana", "grafana install");
         await grafana.locator(".graf-install").click();
         await grafana.locator(".setup-run").waitFor();
@@ -6000,8 +6002,15 @@ describe("2.1: full review", () => {
         await view.getByRole("button", { name: "Close" }).click();
         await view.waitFor({ state: "detached" });
         await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.power"));
+        // all years is meant: from the first hour InfluxDB has; version 3 cannot read that much
+        await state("influx", { server: { version: "3.12.4" }, copy: { ...(await page.evaluate(() => window.__influx.copy)), since: 1700000000 } });
+        assert.match(await panel.locator(".graf-entity").textContent(), /Open in Grafana/);
+        await state("influx", { server: { version: "1.13.2" } });
+        assert.match(await panel.locator(".graf-entity").textContent(), /See all years/);
         await panel.locator(".graf-entity").click();
-        assert.match(await view.locator("iframe").getAttribute("src"), /var-entity=weather_forecast_blob&/);
+        assert.match(await view.locator("iframe").getAttribute("src"), /var-entity=weather_forecast_blob&.*from=1700000000000&to=now/);
+        const [bar, close] = await Promise.all([view.locator(".graf-bar").boundingBox(), view.getByRole("button", { name: "Close" }).boundingBox()]);
+        assert.ok(bar.x + bar.width - close.x - close.width < 30, "Close is at the right edge");
         await page.keyboard.press("Escape");
         await view.waitFor({ state: "detached" });
         assert.equal(await panel.locator(".sheet").count(), 1, "Escape closes the dashboard, not the sheet under it");

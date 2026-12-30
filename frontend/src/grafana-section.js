@@ -6,7 +6,7 @@ import { bytes, number } from "./format.js";
 // the dashboard Storage Manager creates, and its chart shown on the page (grafana_dashboard.py)
 const BOARD = "storage_manager";
 const CHART = 3;
-const WORDS = ["title", "entity", "last", "values", "long", "mean", "highest", "lowest", "used", "value"];
+const WORDS = ["title", "entity", "last", "values", "long", "mean", "highest", "lowest", "used", "value", "states"];
 // how often a setup at work is asked how far it is
 const LOOK = 2000;
 // Home Assistant's session for an app's page ends after a while without this
@@ -170,7 +170,7 @@ export const GrafanaSection = (Base) =>
 
     /** What the new data source may do, before the button that makes it. */
     _grafanaRights() {
-      return html`<p class="influx-made graf-rights"><ha-icon icon="mdi:shield-key-outline"></ha-icon><span>${this.t("graf_rights")}</span></p>`;
+      return html`<p class="influx-made graf-rights"><ha-icon icon="mdi:shield-key-outline"></ha-icon><span>${this.t(this._grafana.read_only ? "graf_rights_read" : "graf_rights")}</span></p>`;
     }
 
     _grafanaAddress(main) {
@@ -280,7 +280,7 @@ export const GrafanaSection = (Base) =>
             <div><dt>${t("influx_url")}</dt><dd>${r.app ? html`<button class="linklike" @click=${() => this._navigate(`/config/app/${r.app}/info`)}>${t("influx_app_open")}</button>` : r.link}</dd></div>
             ${r.version ? html`<div><dt>${t("graf_version_label")}</dt><dd>${r.version}</dd></div>` : nothing}
           </dl>
-          <p class="muted small">${t(r.app ? "graf_access_app" : "graf_access_own")} ${r.source_made ? t("graf_rights") : ""}</p></details>
+          <p class="muted small">${t(r.app ? "graf_access_app" : "graf_access_own")} ${r.source_made ? t(r.read_only ? "graf_rights_read" : "graf_rights") : ""}</p></details>
         <p><button class="linklike graf-remove" ?disabled=${!!this._working} @click=${() => this._grafanaRemove(r)}>${t("graf_remove")}</button></p>`;
     }
 
@@ -353,10 +353,10 @@ export const GrafanaSection = (Base) =>
     }
 
     /** Our dashboard: of the app inside the panel, of another Grafana in a tab of its own. */
-    async _grafanaOpen(entity) {
+    async _grafanaOpen(entity, more = "") {
       const r = this._grafana.ready;
       if (!r.app) {
-        window.open(this._grafanaUrl(`${r.link}/d`, entity), "_blank", "noopener");
+        window.open(this._grafanaUrl(`${r.link}/d`, entity, more), "_blank", "noopener");
         return;
       }
       if (!this._grafanaPage) await this._grafanaOpenPage(r.app);
@@ -364,7 +364,7 @@ export const GrafanaSection = (Base) =>
         this._navigate(`/app/${r.app}`);
         return;
       }
-      this._grafanaShown = this._grafanaUrl(`${this._grafanaPage}/d`, entity);
+      this._grafanaShown = this._grafanaUrl(`${this._grafanaPage}/d`, entity, more);
       await this.updateComplete;
       this.renderRoot.querySelector("dialog.graf-view")?.showModal();
     }
@@ -386,7 +386,10 @@ export const GrafanaSection = (Base) =>
     _grafanaOf(entityId) {
       const g = this._grafana;
       if (!g?.influx || !g.ready || g.ready.error) return nothing;
-      return html`<p><button class="linklike graf-entity" @click=${() => this._grafanaOpen(entityId)}><ha-icon icon="mdi:chart-line"></ha-icon> ${this.t("graf_entity")} <span aria-hidden="true">›</span></button></p>`;
+      // from the first hour InfluxDB has; version 3 cannot read that much at once
+      const since = String(this._influx?.server?.version || "").startsWith("3") ? null : this._influx?.copy?.since;
+      const more = since ? `&from=${Math.floor(since) * 1000}&to=now` : "";
+      return html`<p><button class="linklike graf-entity" @click=${() => this._grafanaOpen(entityId, more)}><ha-icon icon="mdi:chart-line"></ha-icon> ${this.t(since ? "graf_entity" : "graf_open")} <span aria-hidden="true">›</span></button></p>`;
     }
 
     /** One line in the dialog of a deletion in InfluxDB. */

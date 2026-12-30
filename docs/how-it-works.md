@@ -258,12 +258,12 @@ In beta (2.2). Home Assistant draws charts only from its own database. Grafana d
 
 **What it adds** to Grafana:
 
-- **A data source** for the InfluxDB Home Assistant sends to. One that is there already is used as it is. A new one gets the same access as Home Assistant, so Grafana could also write and delete there.
-- **A dashboard**, *Long-term data*: the latest value, the single values and the copied long-term statistics of one entity, which you choose on top. Your own dashboards stay as they are.
+- **A data source** for the InfluxDB Home Assistant sends to. One that is there already is used as it is. With the InfluxDB app, a new one gets a user of its own that can only read. Elsewhere it gets the same access as Home Assistant, with which Grafana could also write and delete.
+- **A dashboard**, *Long-term data*: the latest value, the single values, the copied long-term statistics and the states as text of one entity, which you choose on top. InfluxDB knows `sensor.plug` and `switch.plug` by the same name; both are then shown, each named by its domain. Your own dashboards stay as they are.
 
 At the end Grafana is asked for values, so that you know they arrive.
 
-**Signing in.** The app takes its documented standard sign-in from inside Home Assistant; no port has to be open. If you replaced that user, or Grafana runs elsewhere, you sign in once. Storage Manager creates a service account named *Storage Manager* with the role Editor and keeps only its token. With a token you enter yourself, that token is kept. Both are stored in Home Assistant's `.storage` folder like other sign-ins, and are left out of the diagnostics and of the saved settings.
+**Signing in.** The app takes its documented standard sign-in from inside Home Assistant; no port has to be open. If you replaced that user, or Grafana runs elsewhere, you sign in once. Storage Manager creates a service account named *Storage Manager* with the role Editor and keeps only its token. A token you enter is used for the same and not kept. The one that is kept is stored in Home Assistant's `.storage` folder like other sign-ins, and is left out of the diagnostics and of the saved settings.
 
 **Looking at it.** With the app, the chart is on the Database page, *Open in Grafana* shows the whole dashboard inside Home Assistant, and an entity's sheet leads to it with that entity chosen. A Grafana elsewhere opens in a new tab.
 

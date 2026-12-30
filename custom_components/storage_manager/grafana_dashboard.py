@@ -22,7 +22,7 @@ DATABASES = ("sql", "postgres", "maria")
 # the words in the dashboard, in the language of the panel that creates it
 WORDS = (
     *("title", "entity", "last", "values", "long"),
-    *("mean", "highest", "lowest", "used", "value"),
+    *("mean", "highest", "lowest", "used", "value", "states"),
 )
 
 ENTITY_RE = re.compile(r"(?<![\w.])([a-z_]+\.[a-z0-9_]+)(?!\w)")
@@ -77,7 +77,7 @@ def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) ->
             },
             "options": {
                 "legend": {
-                    "showLegend": len(asked) > 1,
+                    "showLegend": True,
                     "displayMode": "list",
                     "placement": "bottom",
                 },
@@ -85,6 +85,9 @@ def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) ->
             },
         }
 
+    # by domain: sensor.plug and switch.plug share the name InfluxDB knows them by
+    by, domain = 'GROUP BY "domain"', "$tag_domain"
+    slices = 'GROUP BY time($__interval), "domain" fill(none)'
     values = "/.*/ WHERE \"entity_id\" = '${entity:raw}' AND $timeFilter"
     # the id with its domain or source in front: sensor.power, energy:power
     hours = f'"{MEASUREMENT}" WHERE "{TAG}" =~ /[.:]${{entity:raw}}$/ AND $timeFilter'
@@ -125,7 +128,7 @@ def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) ->
                 "type": "stat",
                 "datasource": where,
                 "gridPos": {"x": 0, "y": 0, "w": 6, "h": 7},
-                "targets": [ask(f'SELECT last("value") FROM {values}', words["value"])],
+                "targets": [ask(f'SELECT last("value") FROM {values} {by}', domain)],
                 "fieldConfig": {"defaults": {"decimals": 1}, "overrides": []},
                 "options": {
                     "reduceOptions": {"calcs": ["lastNotNull"]},
@@ -137,12 +140,7 @@ def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) ->
                 2,
                 words["values"],
                 {"x": 6, "y": 0, "w": 18, "h": 7},
-                [
-                    ask(
-                        f'SELECT mean("value") FROM {values} GROUP BY time($__interval) fill(none)',
-                        words["value"],
-                    )
-                ],
+                [ask(f'SELECT mean("value") FROM {values} {slices}', domain)],
                 [],
             ),
             chart(
@@ -163,6 +161,27 @@ def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) ->
                     line(used, color="green", drawStyle="bars", fillOpacity=70),
                 ],
             ),
+            {
+                # "heating": Home Assistant sends a text as a state, without a value
+                "id": 4,
+                "title": words["states"],
+                "type": "state-timeline",
+                "datasource": where,
+                "gridPos": {"x": 0, "y": 17, "w": 24, "h": 6},
+                "targets": [ask(f'SELECT last("state"::string) FROM {values} {slices}', domain)],
+                "fieldConfig": {
+                    "defaults": {
+                        "custom": {"fillOpacity": 40, "lineWidth": 2},
+                    },
+                    "overrides": [],
+                },
+                "options": {
+                    "mergeValues": True,
+                    "showValue": "auto",
+                    "rowHeight": 0.8,
+                    "legend": {"showLegend": False},
+                },
+            },
         ],
     }
 
