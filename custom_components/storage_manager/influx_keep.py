@@ -240,6 +240,7 @@ class InfluxKeep:
             "own": dict(data["keep_own"]),
             # the time of archived entities, and how many there are
             "archive": data["archive"]["keep"],
+            "archive_options": list(ARCHIVE_OPTIONS),
             "archived": len(self._times.archived),
             # confirmed for other values: nothing is deleted
             "paused": self.active and self._moved(connection, own),

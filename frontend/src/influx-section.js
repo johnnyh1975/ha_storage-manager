@@ -17,6 +17,7 @@ export const InfluxSection = (Base) =>
       try {
         this._influx = await this._ws("influx_status");
         // what is sent, with what the last analysis suggests
+        if (this._influx.connected && this._influx.archive) this._loadArchive();
         if (this._influx.connected && (again || !this._influxList || !this._influxList.analysed)) this._loadInfluxList();
       } catch {
         // the page works without the section; one shown already stays

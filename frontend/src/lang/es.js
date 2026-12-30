@@ -2392,7 +2392,7 @@ export const es = {
   arch_stay: "Queda como está:",
   arch_own_time: "Pasa a ser un tiempo propio de la entidad. Va antes que las reglas de dispositivo, área o integración.",
   arch_it: "Archivar en InfluxDB",
-  arch_it_on: "Cada valor se confirma antes de borrarse aquí. En el archivo: {time}",
+  arch_it_on: "Cada valor se confirma antes de borrarse aquí.",
   arch_it_off: "Al activarlo se copia y se comprueba, no se borra nada",
   arch_send_off_title: "Se está archivando",
   arch_send_off_text: "Sin envío no se puede archivar. Se desactivan ambos. Home Assistant vuelve a conservar lo mismo que antes y el archivo se mantiene.",

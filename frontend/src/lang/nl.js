@@ -2392,7 +2392,7 @@ export const nl = {
   arch_stay: "Blijft zoals het is:",
   arch_own_time: "Dit is dan een eigen tijd van de entiteit. Die gaat vóór regels voor apparaat, ruimte of integratie.",
   arch_it: "Archiveren in InfluxDB",
-  arch_it_on: "Elke waarde wordt bevestigd voordat die hier verdwijnt. In het archief: {time}",
+  arch_it_on: "Elke waarde wordt bevestigd voordat die hier verdwijnt.",
   arch_it_off: "Inschakelen kopieert en controleert, er wordt niets verwijderd",
   arch_send_off_title: "Wordt gearchiveerd",
   arch_send_off_text: "Zonder verzenden werkt archiveren niet. Beide worden uitgeschakeld. Home Assistant bewaart dan weer zoveel als eerst en het archief blijft.",

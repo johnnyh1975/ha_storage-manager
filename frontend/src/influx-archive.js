@@ -98,12 +98,8 @@ export const InfluxArchive = (Base) =>
       if (!a) return nothing;
       const t = this.t;
       const bad = a.on && (a.error || a.problems);
-      if (this._archive === undefined) {
-        this._archive = null;
-        this._loadArchive();
-      }
       return this._section("influx-archive", {
-        title: t("arch_title"), fold: true, icon: "mdi:archive-arrow-down-outline", open: a.on > 0, warn: !!bad, sub: this._archiveSaid(a),
+        title: t("arch_title"), fold: true, open: true, badge: bad ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
       }, () => this._archiveBody(a));
     }
 
@@ -133,7 +129,9 @@ export const InfluxArchive = (Base) =>
       const count = (n) => number(n, this.lang);
       const rows = Object.entries(list.rows).map(([id, r]) => ({ id, ...r }));
       const days = this._archiveDays;
-      const waiting = rows.filter((r) => r.on && r.days && r.checked && !r.problem);
+      const waiting = rows.filter((r) => r.on && r.days && r.checked && !r.problem && (!r.short || days !== a.days));
+      // more days than so far, and nothing new: that deletes nothing
+      const longer = days > a.days && waiting.every((r) => r.short);
       const busy = !!this._working || !!a.running;
       const locked = list.state !== "ready" ? list.state : null;
       return html`
@@ -161,7 +159,7 @@ export const InfluxArchive = (Base) =>
               <div class="track" aria-hidden="true"><i style="width:${(100 * a.running.done) / (a.running.of || 1)}%"></i></div>
               <span class="muted small">${t("arch_run_of", { done: count(a.running.done), of: count(a.running.of) })} ${t("influx_leave")}</span></div>`
           : nothing}
-        ${a.options.length
+        ${locked && !a.on ? nothing : a.options.length
           ? html`${this._archiveSpans(days, a.standard)}
               <label class="field influx-keep-all"><span>${t("arch_in_ha")}</span>
                 <select class="arch-days" .value=${live(String(days))} ?disabled=${busy} @change=${(e) => { this._archiveDraft = Number(e.target.value); this._loadArchive(); }}>
@@ -170,25 +168,30 @@ export const InfluxArchive = (Base) =>
                 ? this._archiveNote("mdi:database-clock-outline", html`<button class="linklike" @click=${() => this._goTo("influx-keep")}>${t("arch_in_influx", { time: this._influxTime(a.keep || 0) })} <span aria-hidden="true">›</span></button>`)
                 : nothing}`
           : this._archiveNote("mdi:information-outline", t("arch_standard_short", { n: a.standard }))}
-        ${waiting.length && !locked && !a.running
-          ? html`<div class="arch-next"><p>${t("arch_waiting", { n: count(waiting.length), size: bytes(waiting.reduce((sum, r) => sum + r.frees, 0), this.lang) })}</p>
-              <button class="btn primary arch-shorten" ?disabled=${busy} @click=${() => this._archiveLookFirst(days)}>${t("arch_shorten")}</button></div>`
+        ${waiting.length && !locked && !a.error && !a.running
+          ? html`<div class="arch-next">${longer ? nothing : html`<p>${t("arch_waiting", { n: count(waiting.length), size: bytes(waiting.reduce((sum, r) => sum + r.frees, 0), this.lang) })}</p>`}
+              <button class="btn primary arch-shorten" ?disabled=${busy} @click=${() => this._archiveLookFirst(days, longer)}>${t(longer ? "settings_save" : "arch_shorten")}</button></div>`
           : nothing}
         ${locked && !a.on ? nothing : this._archiveList(rows, busy || !!locked)}
-        ${this._archiveLast(a)}
-        ${this._influxMore([t("arch_how"), t("arch_limits"), t("arch_back")])}`;
+        ${this._archiveFailed(a)}
+        ${this._influxMore([...this._archiveLastSaid(a), t("arch_how"), t("arch_limits"), t("arch_back")])}`;
     }
 
-    /** How the last change went; only what went wrong stands open. */
-    _archiveLast({ last }) {
+    /** That the last change did not get through, and why. */
+    _archiveFailed({ last }) {
       if (!last) return nothing;
       const t = this.t;
       if (last.error) {
         const why = last.error === "blocked" ? this._errorText({ message: last.reason }) : this._influxError(last.error);
         return this._archiveNote("mdi:alert-outline", `${t("arch_not_done")} ${why}`, "warn-text");
       }
-      return html`<details class="more-hint"><summary class="small">${t("arch_last")}</summary><p class="muted small">
-        ${t("arch_last_text", { date: dateOnly(last.at, this.lang), n: number(last.entities, this.lang), size: bytes(last.bytes, this.lang) })}</p></details>`;
+      return nothing;
+    }
+
+    _archiveLastSaid({ last }) {
+      if (!last || last.error || !last.entities) return [];
+      const said = this.t("arch_last_text", { date: dateOnly(last.at, this.lang), n: number(last.entities, this.lang), size: bytes(last.bytes, this.lang) });
+      return [`${this.t("arch_last")}, ${said}`];
     }
 
     // ----------------------------------------------------------- the list
@@ -204,7 +207,7 @@ export const InfluxArchive = (Base) =>
       const t = this.t;
       const name = this._archiveName(r.id);
       const why = r.problem
-        ? ["mdi:alert-outline", r.problem === "refused" ? t("arch_refused", { n: number(r.missing || 0, this.lang) }) : t(`arch_stays_${r.problem}`)]
+        ? ["mdi:alert-outline", r.problem === "refused" ? t("arch_refused", { n: number(r.missing || 0, this.lang) }) : this._archiveReason(r.problem)]
         : r.locked ? ["mdi:lock-outline", t(`arch_locked_${r.locked}`)]
         : r.on && !r.checked ? ["mdi:sync", t("arch_stays_unchecked")]
         : r.why && !r.short ? ["mdi:information-outline", r.days ? t("arch_longer", { n: r.days, why: t(`arch_stays_${r.why}`) }) : t(`arch_stays_${r.why}`)]
@@ -245,7 +248,7 @@ export const InfluxArchive = (Base) =>
 
     // ------------------------------------------- shorter in Home Assistant
 
-    async _archiveLookFirst(days) {
+    async _archiveLookFirst(days, longer) {
       this._working = "archive";
       let p;
       try {
@@ -256,17 +259,32 @@ export const InfluxArchive = (Base) =>
       } finally {
         this._working = null;
       }
-      if (p.entities) this._archiveAsk(p);
+      if (p.entities && longer) await this._archiveCut(p);
+      else if (p.entities) this._archiveAsk(p);
       else await this._loadArchive();
+    }
+
+    async _archiveCut(p) {
+      this._working = "archive";
+      try {
+        const status = await this._ws("influx_archive_shorten", { days: p.days, expect: p.entity_ids });
+        this._influx = { ...this._influx, archive: status };
+        this._archiveDraft = undefined;
+      } catch (err) {
+        this._showToast(this._errorText(err));
+      } finally {
+        this._working = null;
+      }
+      await this._loadArchive();
+      this._loadOverview();
     }
 
     _archiveAsk(p) {
       const t = this.t;
       const n = (value) => number(value, this.lang);
       const names = (ids) => ids.map((id) => this._archiveName(id));
-      const stays = Object.entries(Object.groupBy ? Object.groupBy(Object.keys(p.stays), (id) => p.stays[id]) : Object.keys(p.stays).reduce((all, id) => ({ ...all, [p.stays[id]]: [...(all[p.stays[id]] || []), id] }), {}));
+      const stays = [...new Set(Object.values(p.stays))].map((why) => [why, Object.keys(p.stays).filter((id) => p.stays[id] === why)]);
       const longer = Object.keys(p.longer);
-      const undo = p.safety?.backup?.undo ?? p.safety?.undo;
       this._yes = false;
       this._dialog = {
         title: t("arch_ask", { days: t("days", { n: p.days }) }),
@@ -275,20 +293,9 @@ export const InfluxArchive = (Base) =>
         wait: t("copy_yes_wait"),
         confirm: t("arch_do"),
         action: async () => {
-          this._working = "archive";
-          try {
-            const status = await this._ws("influx_archive_shorten", { days: p.days, expect: p.entity_ids });
-            this._influx = { ...this._influx, archive: status };
-            this._archiveDraft = undefined;
-          } catch (err) {
-            this._showToast(this._errorText(err));
-          } finally {
-            this._working = null;
-          }
-          await this._loadArchive();
+          await this._archiveCut(p);
           const { last, running } = this._influx.archive;
           if (!running && last && !last.error) this._showToast(t("arch_done", { size: bytes(last.bytes, this.lang) }));
-          this._loadOverview();
         },
         body: () => html`
           ${this._gonePart(t("arch_from_then"), [
@@ -310,7 +317,6 @@ export const InfluxArchive = (Base) =>
             ${stays.map(([why, ids]) => this._line("mdi:shield-check-outline", `${t("arch_stay")} ${this._archiveReason(why)}`, n(ids.length), names(ids)))}</ul></div>
           <p class="muted small">${t("arch_own_time")}</p>
           ${this._checksFold(p.safety)}`,
-        undo,
       };
     }
 
@@ -319,18 +325,14 @@ export const InfluxArchive = (Base) =>
     _archiveOf(entityId) {
       const a = this._influx?.connected && this._influx.archive;
       if (!a) return nothing;
-      if (this._archive === undefined) {
-        this._archive = null;
-        this._loadArchive();
-      }
       const row = this._archive?.rows[entityId];
       if (!row) return nothing;
       const t = this.t;
       const label = t("arch_it");
       const text = row.locked ? t(`arch_locked_${row.locked}`)
         : row.problem === "refused" ? t("arch_refused", { n: number(row.missing || 0, this.lang) })
-        : row.problem ? t(`arch_stays_${row.problem}`)
-        : row.on ? t("arch_it_on", { time: this._influxTime(a.keep || 0) })
+        : row.problem ? this._archiveReason(row.problem)
+        : row.on ? t("arch_it_on")
         : t("arch_it_off");
       const free = this._archive.state === "ready" && !this._working && !row.locked;
       return html`<div class="switch-line influx-one"><span class="what"><span class="name">${label}</span><span class="why small">${text}</span></span>

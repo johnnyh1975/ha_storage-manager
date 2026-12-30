@@ -2394,7 +2394,7 @@ export const pl = {
   arch_stay: "Zostaje bez zmian:",
   arch_own_time: "To wtedy własny czas encji. Ma pierwszeństwo przed regułami urządzenia, obszaru lub integracji.",
   arch_it: "Archiwizuj w InfluxDB",
-  arch_it_on: "Każda wartość jest potwierdzana, zanim tu zniknie. W archiwum: {time}",
+  arch_it_on: "Każda wartość jest potwierdzana, zanim tu zniknie.",
   arch_it_off: "Włączenie kopiuje i sprawdza, nic nie jest usuwane",
   arch_send_off_title: "Jest archiwizowana",
   arch_send_off_text: "Bez wysyłania archiwizacja nie działa. Oba zostaną wyłączone. Home Assistant przechowuje wtedy znów tyle co wcześniej, a archiwum zostaje.",

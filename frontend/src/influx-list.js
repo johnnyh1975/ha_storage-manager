@@ -99,7 +99,27 @@ export const InfluxList = (Base) =>
     _influxToggle(row, label, name) {
       const ready = this._influxList.state === "ready" && !row.locked;
       return html`<input type="checkbox" role="switch" aria-label=${label} .checked=${live(row.sent)} ?disabled=${!ready}
-        @change=${(e) => this._influxSwitch(row.id, e.target.checked, { name })} />`;
+        @change=${(e) => {
+          if (e.target.checked || !this._isArchived(row.id)) this._influxSwitch(row.id, e.target.checked, { name });
+          else {
+            e.target.checked = true;
+            this._influxOffAsk(row, name);
+          }
+        }} />`;
+    }
+
+    /** One that is archived: without sending there is no archive either. */
+    _influxOffAsk(row, name) {
+      const t = this.t;
+      this._dialog = {
+        title: t("arch_send_off_title"),
+        body: html`<p><b>${this._influxName(row)}</b></p><p>${t("arch_send_off_text")}</p>`,
+        confirm: t("arch_send_off"),
+        action: async () => {
+          await this._influxSwitch(row.id, false, { name, undo: false });
+          await this._loadArchive();
+        },
+      };
     }
 
     _influxShare(share) {

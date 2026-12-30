@@ -14,6 +14,7 @@ This page explains what Storage Manager does behind the panel. For what each pag
 | Nightly maintenance | at 04:37, right after Home Assistant's own nightly purge |
 | Sign of life from InfluxDB, when connected | every 15 seconds |
 | Copy to InfluxDB, when switched on | at 7 minutes past each hour; everything is compared at 05:07 |
+| Comparison with InfluxDB and shortening of archived history | with the nightly maintenance; every hour after a failure |
 | Retention in InfluxDB, when set | every night at 05:07 |
 
 **The database analysis** runs in the recorder's own database executor, in steps with progress and **Stop**, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`).
@@ -247,6 +248,28 @@ The same file holds what the page sets for sending less, below.
 - After a restart in between, or when InfluxDB does not answer, a confirmed deletion goes on the next night.
 
 ![The question before InfluxDB is shortened: what goes and can be undone, the size before and after, and what long-term statistics still cover (example data)](images/influxdb-keep.png)
+
+## Archive old history
+
+In beta (2.2).
+
+The database of Home Assistant grows with the single values of a few busy sensors. *Archive history* on the Database page moves the old ones to InfluxDB: Home Assistant keeps the last 1, 3 or 7 days, InfluxDB keeps everything.
+
+![Archiving: choosing entities, the copy confirmed, the question before Home Assistant keeps less, and how it looks afterwards (example data)](images/influxdb-archive.png)
+
+1. **Switch on** the entities. *Worth it* lists the few that free most. What Home Assistant recorded is compared with InfluxDB, and what is missing there is sent. Nothing is deleted by this. An entity that was not sent to InfluxDB is sent from now on.
+2. **Shorten in Home Assistant.** The preview says how much gets free, what goes for good and which entities stay as they are, and why. This first deletion has an Undo for 14 days, as far as the safety steps allow it.
+3. **From then on for good.** What gets older than the days you chose goes in the nightly maintenance. This has no Undo; the values are in the archive.
+
+**How a value is confirmed.** Every value Home Assistant recorded is turned into the point Home Assistant's InfluxDB integration would send, and looked up in InfluxDB: same entity, same time, same value. What is missing is sent and looked up once more. An entity with even one missing value stays as it is in Home Assistant, and the page names it. The comparison is made anew before every deletion, not only once.
+
+**What stays longer.** An entity whose history a helper or a program outside Home Assistant reads is not shortened. One a dashboard shows for more days keeps these days. When the use cannot be determined, nothing is shortened.
+
+**An own time.** The shorter time counts as the entity's own time in Home Assistant, so it goes before rules for its device or integration. Switching archiving off gives the entity back the time it had. What is in the archive stays there.
+
+**When InfluxDB does not answer,** Storage Manager deletes nothing of the archived entities. It tries again every hour and reports a repair after a day. But Home Assistant's own purge does not know the archive: it deletes what is older than the standard, usually 10 days. The page names the day from which values could be lost that way. While single entities are kept longer than the standard, Storage Manager does the purge itself and waits there too.
+
+**In InfluxDB** archived entities have a time of their own under *Rules*, *Forever* at first. The time for all entities does not touch them, also after archiving was switched off, until you give the entity a time in its sheet. If the InfluxDB server deletes by age itself, archiving cannot be switched on, and the page says how to lift that.
 
 ## Imported statistics
 
