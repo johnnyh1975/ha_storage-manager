@@ -928,7 +928,11 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
         if (p.items.length && p.items.every((f) => REGROWN.has(f.name))) lines.push(note(t("del_regrown")));
       } else if (target === "orphans") add("mdi:ghost-outline", `${t("rec_orphans")}: ${n(p.items.length)}`, size(p.bytes), p.items);
       else if (target === "statistics") add("mdi:chart-line", `${t("rec_statistics")}: ${n(p.items.length)}`, p.bytes ? size(p.bytes) : "", p.items);
-      else if (target === "purge") add("mdi:history", t("obsolete_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
+      else if (target === "purge") {
+        add("mdi:history", t("obsolete_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
+        // the nightly purge of Home Assistant does not wait for the archive
+        if (p.archived) add("mdi:alert-outline", t("arch_purge"), n(p.archived.entities), p.archived.names, p.archived.entities);
+      }
       else if (target === "unused_attributes") add("mdi:code-braces", t("left_attrs_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
       else if (target === "repack") add("mdi:arrow-collapse-vertical", `${t("rec_repack")} – ${this._repackPlanText(p.plan)}`, size(p.bytes));
       else if (target === "docker") add("mdi:docker", t("docker_title"));
