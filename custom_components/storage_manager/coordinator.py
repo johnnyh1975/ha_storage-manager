@@ -894,6 +894,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 errors.append(f"retention: {err}")
             else:
                 cut_short = True
+        archived = 0
+        try:
+            archived = await self.influx.archive.async_run()
+        except Exception as err:  # noqa: BLE001 - reported in the event and the log
+            if not stopped_by_unload(err):  # a reload stopped it: no failure
+                _LOGGER.warning("Nightly archive run failed: %s", err)
+                errors.append(f"archive: {err}")
+            else:
+                cut_short = True
         try:
             statistics_rows = await self.async_run_statistics_age()
         except Exception as err:  # noqa: BLE001 - reported in the event and the log
@@ -923,6 +932,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         summary = {
             "trigger": trigger,
             "entities": entities,
+            "archived": archived,
             "statistics_rows": statistics_rows,
             "event_rows": event_rows,
             "backups_bytes": backups,
@@ -1457,7 +1467,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_influx_switch(self, names: list[str], *, on: bool) -> dict[str, Any]:
         """Send entities to InfluxDB, or send them no longer."""
-        return await self.influx.pick.async_switch(names, on=on)
+        return await self.influx.async_switch(names, on=on)
 
     async def async_influx_along(self, areas: list[str], labels: list[str]) -> dict[str, Any]:
         """Areas and labels that go to InfluxDB beside the user's own filter."""
@@ -1468,6 +1478,23 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> dict[str, Any]:
         """Change how long InfluxDB keeps values, or say what that deletes."""
         return await self.influx.async_keep(change, dry_run=dry_run, final=final)
+
+    async def async_influx_archive(self, days: int | None = None) -> dict[str, Any]:
+        """The entities that can be archived in InfluxDB."""
+        return await self.influx.archive.async_list(days)
+
+    async def async_influx_archive_switch(self, names: list[str], *, on: bool) -> dict[str, Any]:
+        """Archive entities, or archive them no longer."""
+        return await self.influx.archive.async_switch(names, on=on)
+
+    async def async_influx_archive_shorten(
+        self, days: int, *, dry_run: bool, expect: list[str]
+    ) -> dict[str, Any]:
+        """Keep fewer days of the archived entities in Home Assistant."""
+        archive = self.influx.archive
+        if dry_run:
+            return await archive.async_preview(days)
+        return await archive.async_shorten(days, expect)
 
     async def async_influx_watch(self) -> None:
         """Several times a minute: does InfluxDB answer, and what did it miss."""

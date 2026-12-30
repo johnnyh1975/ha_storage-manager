@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -39,6 +39,8 @@ DAY = 86400
 # days that can be chosen; None: for ever. An exception says "for ever" with 0
 OPTIONS = (7, 30, 90, 180, 365, 730, 1095, 1825)
 FOREVER = 0
+# for the only copy: no time that is easily missed
+ARCHIVE_OPTIONS = tuple(days for days in OPTIONS if days >= 90)
 # a large database counts and deletes for minutes
 TIMEOUT = 900
 # the night looks back a little further than the night before
@@ -84,21 +86,36 @@ class Times:
 
     default: int | None
     own: dict[str, int]
+    # archived entities (influx_archive.py): nothing but their own time counts
+    archive: int | None = None
+    archived: frozenset[str] = frozenset()
 
     def of(self, entity_id: str) -> int | None:
         """Days this entity is kept; None: for ever."""
+        if entity_id in self.archived:
+            return self.archive
         return self.own.get(entity_id, self.default) or None
+
+    @property
+    def single(self) -> set[str]:
+        """The entities the time for all does not count for."""
+        return {*self.own, *self.archived}
 
     @property
     def any(self) -> bool:
         """Whether anything is not kept for ever."""
-        return bool(self.default or any(self.own.values()))
+        return bool(self.default or any(self.own.values()) or (self.archive and self.archived))
 
     def changed(self, change: dict[str, Any]) -> Times:
-        """With a change: ``default``, and ``own`` with None for an exception that ends."""
+        """With a change: ``default``, ``archive``, and ``own`` with None for one that ends."""
         default = change.get("default", self.default)
         own = {**self.own, **change.get("own", {})}
-        return Times(default, {e: days for e, days in own.items() if days is not None})
+        return replace(
+            self,
+            default=default,
+            own={e: days for e, days in own.items() if days is not None},
+            archive=change.get("archive", self.archive),
+        )
 
 
 def _shorter(new: int | None, old: int | None) -> bool:
@@ -121,7 +138,7 @@ def spans(
     """
     single: dict[tuple[str, int], list[str]] = {}
     named: dict[str, list[str]] = {}
-    for entity_id in sorted(times.own if only is None else only):
+    for entity_id in sorted(times.single if only is None else only):
         domain, _, name = entity_id.partition(".")
         named.setdefault(domain, []).append(name)
         if days := times.of(entity_id):
@@ -177,7 +194,11 @@ class InfluxKeep:
 
     @property
     def _times(self) -> Times:
-        return Times(self._data["keep"], dict(self._data["keep_own"]))
+        data = self._data
+        archive, own = data["archive"], dict(data["keep_own"])
+        # no longer archived, and given another time since: that one counts
+        left = {e for e in archive["held"] if e not in own}
+        return Times(data["keep"], own, archive["keep"], frozenset({*archive["on"], *left}))
 
     @property
     def active(self) -> bool:
@@ -217,6 +238,9 @@ class InfluxKeep:
             "options": list(OPTIONS),
             "default": data["keep"],
             "own": dict(data["keep_own"]),
+            # the time of archived entities, and how many there are
+            "archive": data["archive"]["keep"],
+            "archived": len(self._times.archived),
             # confirmed for other values: nothing is deleted
             "paused": self.active and self._moved(connection, own),
             "running": self._step,
@@ -241,8 +265,11 @@ class InfluxKeep:
     def _check(self, change: dict[str, Any]) -> None:
         wanted = [change["default"]] if change.get("default") is not None else []
         wanted += [d for d in change.get("own", {}).values() if d not in (None, FOREVER)]
-        if any(days not in OPTIONS for days in wanted):
-            raise HomeAssistantError(f"Unsupported number of days: {wanted}")
+        archive = change.get("archive")
+        if any(days not in OPTIONS for days in wanted) or archive not in (None, *ARCHIVE_OPTIONS):
+            raise HomeAssistantError(f"Unsupported number of days: {wanted or archive}")
+        if any(e in self._data["archive"]["on"] for e in change.get("own", {})):
+            raise InfluxError("archived")
 
     def _scope(
         self, change: dict[str, Any], connection: Connection, own: dict[str, str]
@@ -259,7 +286,7 @@ class InfluxKeep:
             return None
         if _shorter(after.default, before.default):
             return None
-        both = {*before.own, *after.own}
+        both = {*before.single, *after.single}
         return sorted(e for e in both if _shorter(after.of(e), before.of(e)))
 
     async def _async_look(self, change: dict[str, Any]) -> _Job:
@@ -358,6 +385,8 @@ class InfluxKeep:
             "shorter": job.only != [] and self._times.changed(change).any,
             # more than what was changed: a time not confirmed yet, or a run cut short
             "all": job.only is None and "default" not in change,
+            # archived ones among them: Home Assistant has their values no more
+            "archived": len(self._times.archived & set(per_entity)),
             # with the tags of Home Assistant, but not named as it does: they stay
             "foreign": job.places.foreign[:NAMES],
             "size": size,
@@ -398,6 +427,8 @@ class InfluxKeep:
             said["days"] = change["default"]
         if own := change.get("own"):
             said["own"] = own
+        if "archive" in change:
+            said["archive"] = change["archive"]
         return said
 
     def _save(self, job: _Job) -> None:
@@ -419,6 +450,7 @@ class InfluxKeep:
             keep_apart=sorted(apart | job.places.mixed),
             keep_last=None,
         )
+        self._data["archive"]["keep"] = after.archive
         self._c.renames.remember()
         # what is there changes with it: measure anew
         self._c.influx.watch.steady()
@@ -601,6 +633,8 @@ class InfluxKeep:
         times, change = self._times, {}
         if (pair := pairs.get("default")) and times.default == pair[1]:
             change["default"] = pair[0]
+        if (pair := pairs.get("archive")) and times.archive == pair[1]:
+            change["archive"] = pair[0]
         own: dict[str, int | None] = {}
         said = dt_util.parse_datetime(str((entry or {}).get("time") or ""))
         since = said.timestamp() if said else 0.0
@@ -650,6 +684,7 @@ class InfluxKeep:
                 raise InfluxError("not_connected")
             after = self._times.changed(self._back(self._c.undo.entry(undo_id)))
             self._data.update(keep=after.default, keep_own=after.own, keep_last=None)
+            self._data["archive"]["keep"] = after.archive
             # not finished deleting: what comes back must not go in the night
             self._data["keep_open"] = None
             self._data["keep_floor"] = time.time()
@@ -681,6 +716,8 @@ def _pairs(before: Times, after: Times) -> dict[str, Any]:
     pairs: dict[str, Any] = {}
     if before.default != after.default:
         pairs["default"] = [before.default, after.default]
+    if before.archive != after.archive:
+        pairs["archive"] = [before.archive, after.archive]
     changed = {e for e in {*before.own, *after.own} if before.own.get(e) != after.own.get(e)}
     if changed:
         pairs["own"] = {e: [before.own.get(e), after.own.get(e)] for e in sorted(changed)}

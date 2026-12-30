@@ -398,7 +398,8 @@ class GroupRules:
                 continue  # kept longer than before
             if new is not None and (old is None or new < old):
                 out.setdefault(new, []).append(entity_id)
-        return out
+        # an archived entity is cut once InfluxDB has every value, not at once
+        return self._c.influx.archive.spared(out)
 
     async def _forecast(self, key: str, after: Settings) -> dict[str, int] | None:
         """State history the rule's members hold for good, without and with the change.

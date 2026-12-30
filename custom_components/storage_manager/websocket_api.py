@@ -370,8 +370,22 @@ async def _influx_along(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) ->
 
 
 async def _influx_keep(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    change: dict[str, Any] = {k: msg[k] for k in ("default", "own") if k in msg}
+    change: dict[str, Any] = {k: msg[k] for k in ("default", "own", "archive") if k in msg}
     return await c.async_influx_keep(change, dry_run=msg["dry_run"], final=msg["final"])
+
+
+async def _influx_archive(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_archive(msg.get("days"))
+
+
+async def _influx_archive_switch(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_archive_switch(msg["names"], on=msg["on"])
+
+
+async def _influx_archive_shorten(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.async_influx_archive_shorten(
+        msg["days"], dry_run=msg["dry_run"], expect=msg["expect"]
+    )
 
 
 async def _influx_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -818,11 +832,40 @@ def async_setup(hass: HomeAssistant) -> None:
         {
             "type": f"{DOMAIN}/influx_keep",
             vol.Optional("default"): vol.Any(None, vol.All(int, vol.Range(min=1))),
+            vol.Optional("archive"): vol.Any(None, vol.All(int, vol.Range(min=1))),
             vol.Optional("own"): {cv.entity_id: vol.Any(None, vol.All(int, vol.Range(min=0)))},
             vol.Optional("dry_run", default=False): bool,
             vol.Optional("final", default=False): bool,
         },
         _influx_keep,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_archive",
+            vol.Optional("days"): vol.All(int, vol.Range(min=1)),
+        },
+        _influx_archive,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_archive_switch",
+            vol.Required("names"): vol.All([ENTITY_ID], vol.Length(min=1, max=500)),
+            vol.Required("on"): bool,
+        },
+        _influx_archive_switch,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_archive_shorten",
+            vol.Required("days"): vol.All(int, vol.Range(min=1)),
+            vol.Optional("dry_run", default=False): bool,
+            # the entities the confirmed preview named
+            vol.Optional("expect", default=[]): [ENTITY_ID],
+        },
+        _influx_archive_shorten,
     )
     _register(
         hass,

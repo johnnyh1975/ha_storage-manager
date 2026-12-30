@@ -280,6 +280,7 @@ class KeepLonger:
             longer = set(self.days())
             recorded = await database.async_recorded_entities(self._c.hass)
             others = [e for e in recorded if e not in longer and valid_entity_id(e)]
+            others = self._c.influx.archive.hold_back({standard: others}).get(standard, [])
             details: dict[str, Any] = {"entities": len(others), "days": standard}
 
             def write(failed: dict[str, Any]) -> None:

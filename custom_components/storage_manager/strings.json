@@ -280,6 +280,14 @@
     "influx_failing": {
       "title": "The copy to InfluxDB has been stopped for over a day",
       "description": "Storage Manager cannot copy the long-term statistics to InfluxDB. Nothing is missing in Home Assistant, and as soon as it works again everything is made up for.\n\n[Storage Manager → Database]({panel}) gives the reason under InfluxDB. If you no longer need the copy, switch it off there."
+    },
+    "influx_archive": {
+      "title": "Archived history has not been confirmed for over a day",
+      "description": "Storage Manager could not fully compare the history with InfluxDB. Until then Storage Manager deletes nothing of the archived entities. But Home Assistant itself deletes everything after its usual time, from {date} on also values the archive may still lack.\n\n[Storage Manager → Database]({panel}) gives the reason under *Archive history*."
+    },
+    "influx_archive_held": {
+      "title": "Archived history has not been confirmed for over a day",
+      "description": "Storage Manager could not fully compare the history with InfluxDB. Until then nothing of the archived entities is deleted, so the database grows a little.\n\n[Storage Manager → Database]({panel}) gives the reason under *Archive history*."
     }
   },
   "exceptions": {

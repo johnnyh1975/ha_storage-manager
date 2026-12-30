@@ -748,6 +748,7 @@ class UndoService:
                 self._apply_settings(back)
                 raise
             finally:
+                self._c.influx.archive.rows_came_back()
                 self._c.set_busy(None)
             # still under the lock: a reload meanwhile would close the store and
             # lose these, and its start would clear the statistics put back

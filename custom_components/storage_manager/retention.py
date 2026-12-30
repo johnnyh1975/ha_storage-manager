@@ -198,6 +198,7 @@ class Retention:
 
     def settled(self) -> None:
         """What follows from the tiers: the number of days, and what a rename has to find."""
+        self._c.influx.archive.settle()
         self._c.keep_longer.note()
         self._c.renames.remember()
 
@@ -394,6 +395,8 @@ class Retention:
                 if tier != TIER_DROP and not include_daily:
                     continue
                 groups.setdefault(keep, []).append(entity_id)
+            # archived ones only once InfluxDB has every value (influx_archive.py)
+            groups = self._c.influx.archive.hold_back(groups)
             count = sum(len(ids) for ids in groups.values())
             if not count:
                 return 0

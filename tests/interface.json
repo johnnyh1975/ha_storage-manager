@@ -217,6 +217,21 @@
       "labels": "required",
       "request_id": "optional"
     },
+    "storage_manager/influx_archive": {
+      "days": "optional",
+      "request_id": "optional"
+    },
+    "storage_manager/influx_archive_shorten": {
+      "days": "required",
+      "dry_run": "optional",
+      "expect": "optional",
+      "request_id": "optional"
+    },
+    "storage_manager/influx_archive_switch": {
+      "names": "required",
+      "on": "required",
+      "request_id": "optional"
+    },
     "storage_manager/influx_check": {
       "request_id": "optional"
     },
@@ -246,6 +261,7 @@
       "request_id": "optional"
     },
     "storage_manager/influx_keep": {
+      "archive": "optional",
       "default": "optional",
       "dry_run": "optional",
       "final": "optional",

@@ -54,6 +54,8 @@ class FakeInflux:
     longest: float | None = None
     # takes the points of these statistics without keeping them
     loses: set[str] = field(default_factory=set)
+    # does not take a line with one of these; the others of the same write are kept
+    refuses: set[str] = field(default_factory=set)
     # shard -> (start, end, bytes), for every database; None: it does not say
     shards: dict[str, tuple[str, str, int]] | None = None
     # says it deleted, and did not
@@ -209,6 +211,9 @@ class FakeInflux:
         lines = [found for text in body.splitlines() if (found := LINE.match(text))]
         self.writes.append(len(lines))
         others = [text for text in body.splitlines() if text and not LINE.match(text)]
+        if refused := [text for text in others if any(part in text for part in self.refuses)]:
+            self.lines += [(precision, text) for text in others if text not in refused]
+            return web.Response(status=400, text='{"error":"partial write: field type conflict"}')
         self.lines += [(precision, text) for text in others]
         for statistic_id, fields, at in (found.groups() for found in lines):
             if statistic_id in self.loses:
@@ -320,6 +325,18 @@ class FakeInflux:
                 if keys:
                     out.append({"name": name, "columns": ["key"], "values": sorted(keys)})
             return out
+        if query.startswith('SELECT "value"::float, "state"::string FROM') and "LIMIT" not in query:
+            asked = re.findall(r'"([^"]+)"', query.partition(" FROM ")[2].partition(" WHERE ")[0])
+            kept: dict[tuple[str, str], dict[str, Any]] = {}
+            for name, tags, fields, when in points:
+                here = (fields.get("value"), fields.get("state"))
+                if name in asked and self._holds(query, tags, when) and here != (None, None):
+                    one = kept.setdefault(
+                        (name, str(tags)),
+                        {"name": name, "tags": {"other": "", **tags}, "values": []},
+                    )
+                    one["values"].append([when, *here])
+            return [{**one, "columns": ["time", "value", "state"]} for one in kept.values()]
         if query.startswith('SELECT "value"::float, "state"::string FROM'):
             asked = re.findall(r'"([^"]+)"', query.partition(" FROM ")[2].partition(" WHERE ")[0])
             first: dict[tuple[str, str], int] = {}

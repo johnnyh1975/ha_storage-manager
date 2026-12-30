@@ -1,0 +1,344 @@
+// Old values in InfluxDB, a few days of them in Home Assistant (influx_archive.py): the section, the question before
+// Home Assistant keeps less, and the line in an entity's sheet.
+import { html, nothing } from "lit";
+import { live } from "lit/directives/live.js";
+import { bytes, dateOnly, number } from "./format.js";
+
+const FIRST = 20;
+const PAGE = 30;
+// while it compares, the page looks again this often
+const LOOK_AGAIN = 2500;
+// reasons with a sentence of their own; all others are those of InfluxError
+const STAYS = ["reader", "outside", "dashboard", "unknown", "unchecked", "refused", "not_sent"];
+
+const FILTERS = {
+  worth: (r) => r.worth && !r.on,
+  on: (r) => r.on,
+  stays: (r) => r.on && (r.problem || (r.why && !r.days && !r.short)),
+  all: () => true,
+};
+
+export const InfluxArchive = (Base) =>
+  class extends Base {
+    // ----------------------------------------------------------- the state
+
+    get _archiveDays() {
+      return this._archiveDraft ?? this._influx?.archive?.days ?? 3;
+    }
+
+    async _loadArchive() {
+      if (!this._influx?.connected || !this._influx.archive || this._archiveLoading) return;
+      this._archiveLoading = true;
+      try {
+        const { options } = this._influx.archive;
+        const days = options.includes(this._archiveDays) ? this._archiveDays : options.at(-1);
+        this._archive = await this._ws("influx_archive", days ? { days } : {});
+        this._influx = { ...this._influx, archive: this._archive.status };
+      } catch {
+        // the page works without it; what is shown stays
+      } finally {
+        this._archiveLoading = false;
+      }
+      this._archiveAgain();
+    }
+
+    /** It works behind the page: follow it while the page is open. */
+    _archiveAgain() {
+      clearTimeout(this._archiveLook);
+      if (this._influx?.archive?.running && this.isConnected) this._archiveLook = setTimeout(() => this._loadArchive(), LOOK_AGAIN);
+    }
+
+    async _archiveSwitch(names, on) {
+      this._working = "archive";
+      try {
+        const status = await this._ws("influx_archive_switch", { names, on });
+        this._influx = { ...this._influx, archive: status };
+        this._archiveStay = new Set([...(this._archiveStay || []), ...names]);
+        this._showToast(this.t(on ? "arch_switched_on" : "arch_switched_off", { n: number(names.length, this.lang) }),
+          { label: this.t("undo_button"), run: () => this._archiveSwitch(names, !on) });
+        this._loadInfluxList();
+      } catch (err) {
+        this._showToast(this._errorText(err));
+      } finally {
+        this._working = null;
+      }
+      await this._loadArchive();
+    }
+
+    /** Off: nothing goes, but Home Assistant keeps more again. Asked only where that is so. */
+    _archiveOff(id) {
+      const t = this.t;
+      const { standard } = this._influx.archive;
+      const go = () => this._archiveSwitch([id], false);
+      if (!this._archive?.rows[id]?.short) return go();
+      this._dialog = {
+        title: t("arch_off_title"),
+        body: html`<p><b>${this._archiveName(id)}</b></p><p>${t("arch_off_text", { days: standard })}</p>`,
+        confirm: t("arch_off"),
+        action: go,
+      };
+      return undefined;
+    }
+
+    // ------------------------------------------------------------ section
+
+    _archiveName(id) {
+      return this.hass?.states?.[id]?.attributes?.friendly_name || this._rowById(id)?.name || id;
+    }
+
+    /** What it is, in one line; also for the closed section. */
+    _archiveSaid(a) {
+      const t = this.t;
+      return a.short ? t("arch_active", { days: t("days", { n: a.days }) }) : a.on ? t("arch_copied", { n: number(a.on, this.lang) }) : t("arch_off_state");
+    }
+
+    _renderArchive() {
+      const s = this._influx;
+      const a = s?.connected && s.archive;
+      if (!a) return nothing;
+      const t = this.t;
+      const bad = a.on && (a.error || a.problems);
+      if (this._archive === undefined) {
+        this._archive = null;
+        this._loadArchive();
+      }
+      return this._section("influx-archive", {
+        title: t("arch_title"), fold: true, icon: "mdi:archive-arrow-down-outline", open: a.on > 0, warn: !!bad, sub: this._archiveSaid(a),
+      }, () => this._archiveBody(a));
+    }
+
+    _archiveNote(icon, text, cls = "") {
+      return html`<p class="influx-made ${cls}"><ha-icon icon=${icon}></ha-icon><span>${text}</span></p>`;
+    }
+
+    /** Two tracks on one time axis: the last days in both, the rest in InfluxDB only. */
+    _archiveSpans(days, standard) {
+      const t = this.t;
+      const { keep } = this._influx.archive;
+      const share = Math.max(6, Math.min(40, (days / standard) * 40));
+      const time = keep ? t("days", { n: keep }) : t("stats_ret_forever");
+      return html`<div class="influx-spans arch-spans">
+        <span class="name">Home Assistant</span><div class="track" aria-hidden="true"><i style="width:${share}%"></i></div><span class="from">${t("days", { n: days })}</span>
+        <span class="name">InfluxDB</span><div class="track" aria-hidden="true"><i class="influx" style="width:100%"></i></div><span class="from">${time}</span></div>`;
+    }
+
+    _archiveReason(key) {
+      return STAYS.includes(key) ? this.t(`arch_stays_${key}`) : this._influxError(key);
+    }
+
+    _archiveBody(a) {
+      const t = this.t;
+      const list = this._archive;
+      if (!list) return html`<p class="muted small"><span class="spinner"></span></p>`;
+      const count = (n) => number(n, this.lang);
+      const rows = Object.entries(list.rows).map(([id, r]) => ({ id, ...r }));
+      const days = this._archiveDays;
+      const waiting = rows.filter((r) => r.on && r.days && r.checked && !r.problem);
+      const busy = !!this._working || !!a.running;
+      const locked = list.state !== "ready" ? list.state : null;
+      return html`
+        ${a.short
+          ? html`<div class="influx-head ${a.error ? "bad" : ""}" role="status"><ha-icon icon=${a.error ? "mdi:pause-circle" : "mdi:check-circle"}></ha-icon>
+              <div><b>${a.error ? t("arch_paused") : this._archiveSaid(a)}</b>${a.error ? html`<span class="muted small">${t("arch_paused_text")}</span>` : nothing}</div></div>`
+          : html`<p>${t("arch_intro")}</p>`}
+        ${locked === "keeps"
+          ? html`<div class="banner"><ha-icon icon="mdi:timer-sand"></ha-icon><div class="txt">${t("arch_server_keeps", { n: count(this._influxServerDays || 0) })}
+              <details class="hand-step"><summary class="small">${t("arch_server_how")}</summary><pre tabindex="0">ALTER RETENTION POLICY "autogen" ON "${this._influx.server.database}" DURATION INF</pre>
+                <p class="small">${t("arch_server_how2")}</p></details></div></div>`
+          : locked || a.error
+          ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt">${this._influxError(locked || a.error)}
+              ${a.deadline ? html`<p class="small">${t("arch_deadline", { date: dateOnly(a.deadline, this.lang) })}</p>` : a.on ? html`<p class="small">${t("arch_nothing_goes")}</p>` : nothing}</div>
+              <button class="btn arch-again" ?disabled=${busy} @click=${() => this._loadArchive()}>${t("influx_look_again")}</button></div>`
+          : nothing}
+        ${a.on
+          ? html`<div class="kpis influx-kpis">
+              <button class="kpi link" @click=${() => this._archiveBegin({ _archiveFilter: "on" })}><div class="v">${count(a.on)}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("arch_kpi_on")}</div></button>
+              ${a.freed ? html`<div class="kpi"><div class="v">${bytes(a.freed, this.lang)}</div><div class="l">${t("arch_kpi_freed")}</div></div>` : nothing}
+              ${a.problems ? html`<button class="kpi link" @click=${() => this._archiveBegin({ _archiveFilter: "stays" })}><div class="v">${count(a.problems)}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("arch_kpi_problems")}</div></button>` : nothing}</div>`
+          : nothing}
+        ${a.running
+          ? html`<div class="arch-running" role="status"><b><span class="spinner"></span> ${t(`arch_run_${a.running.step}`)}</b>
+              <div class="track" aria-hidden="true"><i style="width:${(100 * a.running.done) / (a.running.of || 1)}%"></i></div>
+              <span class="muted small">${t("arch_run_of", { done: count(a.running.done), of: count(a.running.of) })} ${t("influx_leave")}</span></div>`
+          : nothing}
+        ${a.options.length
+          ? html`${this._archiveSpans(days, a.standard)}
+              <label class="field influx-keep-all"><span>${t("arch_in_ha")}</span>
+                <select class="arch-days" .value=${live(String(days))} ?disabled=${busy} @change=${(e) => { this._archiveDraft = Number(e.target.value); this._loadArchive(); }}>
+                  ${a.options.map((n) => html`<option value=${n} ?selected=${n === days}>${t("days", { n })}</option>`)}</select></label>
+              ${this._influxKeeps
+                ? this._archiveNote("mdi:database-clock-outline", html`<button class="linklike" @click=${() => this._goTo("influx-keep")}>${t("arch_in_influx", { time: this._influxTime(a.keep || 0) })} <span aria-hidden="true">›</span></button>`)
+                : nothing}`
+          : this._archiveNote("mdi:information-outline", t("arch_standard_short", { n: a.standard }))}
+        ${waiting.length && !locked && !a.running
+          ? html`<div class="arch-next"><p>${t("arch_waiting", { n: count(waiting.length), size: bytes(waiting.reduce((sum, r) => sum + r.frees, 0), this.lang) })}</p>
+              <button class="btn primary arch-shorten" ?disabled=${busy} @click=${() => this._archiveLookFirst(days)}>${t("arch_shorten")}</button></div>`
+          : nothing}
+        ${locked && !a.on ? nothing : this._archiveList(rows, busy || !!locked)}
+        ${this._archiveLast(a)}
+        ${this._influxMore([t("arch_how"), t("arch_limits"), t("arch_back")])}`;
+    }
+
+    /** How the last change went; only what went wrong stands open. */
+    _archiveLast({ last }) {
+      if (!last) return nothing;
+      const t = this.t;
+      if (last.error) {
+        const why = last.error === "blocked" ? this._errorText({ message: last.reason }) : this._influxError(last.error);
+        return this._archiveNote("mdi:alert-outline", `${t("arch_not_done")} ${why}`, "warn-text");
+      }
+      return html`<details class="more-hint"><summary class="small">${t("arch_last")}</summary><p class="muted small">
+        ${t("arch_last_text", { date: dateOnly(last.at, this.lang), n: number(last.entities, this.lang), size: bytes(last.bytes, this.lang) })}</p></details>`;
+    }
+
+    // ----------------------------------------------------------- the list
+
+    _archiveBegin(change) {
+      Object.assign(this, change);
+      this._archiveStay = undefined;
+      this._archiveLimit = FIRST;
+      this.requestUpdate();
+    }
+
+    _archiveRow(r, busy) {
+      const t = this.t;
+      const name = this._archiveName(r.id);
+      const why = r.problem
+        ? ["mdi:alert-outline", r.problem === "refused" ? t("arch_refused", { n: number(r.missing || 0, this.lang) }) : t(`arch_stays_${r.problem}`)]
+        : r.locked ? ["mdi:lock-outline", t(`arch_locked_${r.locked}`)]
+        : r.on && !r.checked ? ["mdi:sync", t("arch_stays_unchecked")]
+        : r.why && !r.short ? ["mdi:information-outline", r.days ? t("arch_longer", { n: r.days, why: t(`arch_stays_${r.why}`) }) : t(`arch_stays_${r.why}`)]
+        : r.on ? ["mdi:check", t(r.short ? "arch_is_short" : "arch_is_checked", { n: number(r.values || 0, this.lang) })]
+        : null;
+      return html`<li class="switch-line"><span class="what"><span class="name">${name}</span>
+          <span class="why small">${why ? html`<ha-icon icon=${why[0]}></ha-icon>` : nothing}<span>${[bytes(r.bytes, this.lang), why?.[1]].filter(Boolean).join(" · ")}</span></span></span>
+        <input type="checkbox" role="switch" aria-label=${name} .checked=${live(!!r.on)} ?disabled=${(busy && !r.on) || !!r.locked}
+          @change=${(e) => { const on = e.target.checked; if (on) this._archiveSwitch([r.id], true); else { e.target.checked = true; this._archiveOff(r.id); } }} /></li>`;
+    }
+
+    _archiveList(rows, busy) {
+      const t = this.t;
+      const counts = Object.fromEntries(Object.entries(FILTERS).map(([key, fits]) => [key, rows.filter(fits).length]));
+      const now = this._archiveFilter || (counts.worth ? "worth" : counts.on ? "on" : "all");
+      const q = (this._archiveSearch || "").trim().toLowerCase();
+      const found = rows
+        .filter((r) => (FILTERS[now](r) || this._archiveStay?.has(r.id)) && (!q || [r.id, this._archiveName(r.id)].some((v) => v.toLowerCase().includes(q))))
+        .sort((a, b) => b.bytes - a.bytes || a.id.localeCompare(b.id));
+      const limit = this._archiveLimit || FIRST;
+      const worth = rows.filter(FILTERS.worth);
+      return html`<div class="influx-block arch-what"><b class="cap">${t("arch_which")}</b>
+        <p class="muted small">${t("arch_switch_text")}</p>
+        <input type="search" class="influx-search" placeholder=${t("influx_search")} aria-label=${t("influx_search")} .value=${live(this._archiveSearch || "")}
+          @input=${(e) => this._archiveBegin({ _archiveSearch: e.target.value, _archiveFilter: e.target.value ? "all" : undefined })} />
+        <div class="influx-filters" role="group" aria-label=${t("influx_filter")}>${Object.keys(FILTERS)
+          .filter((key) => counts[key] || key === "all" || key === now)
+          .map((key) => html`<button class="chip" aria-pressed=${key === now ? "true" : "false"} @click=${() => this._archiveBegin({ _archiveFilter: key })}>${t(`arch_f_${key}`)}
+            <span class="count">${number(counts[key], this.lang)}</span></button>`)}</div>
+        ${now === "worth" && worth.length > 1
+          ? html`<button class="btn arch-all" ?disabled=${busy} @click=${() => this._archiveSwitch(worth.map((r) => r.id).slice(0, 500), true)}>${t("arch_all_on", { n: number(worth.length, this.lang), size: bytes(worth.reduce((sum, r) => sum + r.frees, 0), this.lang) })}</button>`
+          : nothing}
+        ${found.length ? html`<ul class="influx-pick">${found.slice(0, limit).map((r) => this._archiveRow(r, busy))}</ul>` : html`<p class="muted small">${t("influx_none_found")}</p>`}
+        ${found.length > limit
+          ? html`<button class="btn" @click=${() => { this._archiveLimit = limit + PAGE; this.requestUpdate(); }}>${t("show_more", { n: number(Math.min(PAGE, found.length - limit), this.lang) })}</button>`
+          : nothing}</div>`;
+    }
+
+    // ------------------------------------------- shorter in Home Assistant
+
+    async _archiveLookFirst(days) {
+      this._working = "archive";
+      let p;
+      try {
+        p = await this._ws("influx_archive_shorten", { days, dry_run: true });
+      } catch (err) {
+        this._showToast(this._errorText(err));
+        return;
+      } finally {
+        this._working = null;
+      }
+      if (p.entities) this._archiveAsk(p);
+      else await this._loadArchive();
+    }
+
+    _archiveAsk(p) {
+      const t = this.t;
+      const n = (value) => number(value, this.lang);
+      const names = (ids) => ids.map((id) => this._archiveName(id));
+      const stays = Object.entries(Object.groupBy ? Object.groupBy(Object.keys(p.stays), (id) => p.stays[id]) : Object.keys(p.stays).reduce((all, id) => ({ ...all, [p.stays[id]]: [...(all[p.stays[id]] || []), id] }), {}));
+      const longer = Object.keys(p.longer);
+      const undo = p.safety?.backup?.undo ?? p.safety?.undo;
+      this._yes = false;
+      this._dialog = {
+        title: t("arch_ask", { days: t("days", { n: p.days }) }),
+        danger: true,
+        disabled: true,
+        wait: t("copy_yes_wait"),
+        confirm: t("arch_do"),
+        action: async () => {
+          this._working = "archive";
+          try {
+            const status = await this._ws("influx_archive_shorten", { days: p.days, expect: p.entity_ids });
+            this._influx = { ...this._influx, archive: status };
+            this._archiveDraft = undefined;
+          } catch (err) {
+            this._showToast(this._errorText(err));
+          } finally {
+            this._working = null;
+          }
+          await this._loadArchive();
+          const { last, running } = this._influx.archive;
+          if (!running && last && !last.error) this._showToast(t("arch_done", { size: bytes(last.bytes, this.lang) }));
+          this._loadOverview();
+        },
+        body: () => html`
+          ${this._gonePart(t("arch_from_then"), [
+            this._line("mdi:calendar-clock-outline", t("arch_goes_after", { n: p.days })),
+            ...(p.without ? [this._line("mdi:help-circle-outline", t("arch_goes_without"), n(p.without))] : []),
+            this._noCopyLine(p.safety),
+          ])}
+          <div class="copy-tiles">${this._tile("undo", "mdi:undo-variant", bytes(p.bytes, this.lang), t("copy_tile_undo"))}
+            ${this._tile("", "mdi:shape-outline", n(p.entities), t("influx_keep_affected"))}</div>
+          ${p.before
+            ? html`<div class="influx-bars">${this._influxBar(t("influx_today"), 1, bytes(p.before, this.lang), "now")}
+                ${this._influxBar(t("influx_then"), 1 - p.bytes / p.before, t("influx_about", { size: bytes(p.before - p.bytes, this.lang) }), "less")}</div>`
+            : nothing}
+          <div class="copy-part"><ul>
+            ${this._line("mdi:check-all", t("arch_checked"), n(p.values), names(p.entity_ids), p.entities)}
+            ${p.no_statistics.length ? this._line("mdi:chart-line-variant", t("arch_no_curve", { n: p.days }), n(p.no_statistics.length), names(p.no_statistics)) : nothing}
+            ${p.dashboards ? this._line("mdi:view-dashboard-outline", t("arch_dashboards", { n: p.days }), n(p.dashboards)) : nothing}
+            ${longer.length ? this._line("mdi:clock-plus-outline", t("arch_some_longer"), n(longer.length), longer.map((id) => `${this._archiveName(id)}: ${t("days", { n: p.longer[id] })}`)) : nothing}
+            ${stays.map(([why, ids]) => this._line("mdi:shield-check-outline", `${t("arch_stay")} ${this._archiveReason(why)}`, n(ids.length), names(ids)))}</ul></div>
+          <p class="muted small">${t("arch_own_time")}</p>
+          ${this._checksFold(p.safety)}`,
+        undo,
+      };
+    }
+
+    // ----------------------------------------------- in the entity's sheet
+
+    _archiveOf(entityId) {
+      const a = this._influx?.connected && this._influx.archive;
+      if (!a) return nothing;
+      if (this._archive === undefined) {
+        this._archive = null;
+        this._loadArchive();
+      }
+      const row = this._archive?.rows[entityId];
+      if (!row) return nothing;
+      const t = this.t;
+      const label = t("arch_it");
+      const text = row.locked ? t(`arch_locked_${row.locked}`)
+        : row.problem === "refused" ? t("arch_refused", { n: number(row.missing || 0, this.lang) })
+        : row.problem ? t(`arch_stays_${row.problem}`)
+        : row.on ? t("arch_it_on", { time: this._influxTime(a.keep || 0) })
+        : t("arch_it_off");
+      const free = this._archive.state === "ready" && !this._working && !row.locked;
+      return html`<div class="switch-line influx-one"><span class="what"><span class="name">${label}</span><span class="why small">${text}</span></span>
+        <input type="checkbox" role="switch" aria-label=${label} .checked=${live(!!row.on)} ?disabled=${!row.on && !free}
+          @change=${(e) => { const on = e.target.checked; if (on) this._archiveSwitch([entityId], true); else { e.target.checked = true; this._archiveOff(entityId); } }} /></div>`;
+    }
+
+    _isArchived(entityId) {
+      return !!this._archive?.rows[entityId]?.on;
+    }
+  };
