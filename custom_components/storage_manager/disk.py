@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import shutil
-from typing import Any
+from typing import Any, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
@@ -29,13 +29,46 @@ KNOWN_CATEGORIES = {
 }
 
 
-def local_disk_usage(path: str) -> dict[str, int]:
+class Usage(TypedDict):
+    """The disk that holds the configuration."""
+
+    total: int
+    used: int
+    free: int
+
+
+class Node(TypedDict):
+    """A folder or category in the Supervisor's disk usage tree."""
+
+    id: str
+    label: str
+    used_bytes: int
+    total_bytes: int | None
+    # the largest first
+    children: list[Node]
+
+
+class Forecast(TypedDict):
+    """How the disk fills; None where nobody can say (see forecast)."""
+
+    # bytes a day, with the range of two standard errors
+    growth_per_day: int | None
+    growth_low: int | None
+    growth_high: int | None
+    days_until_full: float | None
+    days_full_min: float | None
+    days_full_max: float | None
+    # the time the samples cover
+    span_days: float | None
+
+
+def local_disk_usage(path: str) -> Usage:
     """Return total/used/free for the filesystem holding path (blocking)."""
     usage = shutil.disk_usage(path)
     return {"total": usage.total, "used": usage.total - usage.free, "free": usage.free}
 
 
-async def async_supervisor_breakdown(hass: HomeAssistant) -> dict[str, Any] | None:
+async def async_supervisor_breakdown(hass: HomeAssistant) -> Node | None:
     """Return the Supervisor's disk usage tree, or None when not available.
 
     Uses max_depth=2 so the add-on data folder lists one child per add-on.
@@ -54,7 +87,7 @@ async def async_supervisor_breakdown(hass: HomeAssistant) -> dict[str, Any] | No
         _LOGGER.debug("Supervisor disk usage not available: %s", err)
         return None
 
-    def _convert(node: Any) -> dict[str, Any]:
+    def _convert(node: Any) -> Node:
         children = [_convert(c) for c in (node.children or [])]
         children.sort(key=lambda c: c["used_bytes"], reverse=True)
         node_id = str(node.id)
@@ -78,7 +111,7 @@ async def async_supervisor_repair(hass: HomeAssistant) -> None:
     await get_supervisor_client(hass).supervisor.repair()
 
 
-def forecast(samples: list[list[float]], now_ts: float) -> dict[str, Any]:
+def forecast(samples: list[list[float]], now_ts: float) -> Forecast:
     """Linear regression over recent samples.
 
     Returns growth per day (bytes) and days until the disk is full,
@@ -89,7 +122,7 @@ def forecast(samples: list[list[float]], now_ts: float) -> dict[str, Any]:
     """
     window_start = now_ts - FORECAST_WINDOW_DAYS * 86400
     points = [(s[0], s[1]) for s in samples if s[0] >= window_start]
-    result: dict[str, Any] = {
+    result: Forecast = {
         "growth_per_day": None,
         "days_until_full": None,
         "growth_low": None,

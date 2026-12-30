@@ -9,7 +9,7 @@ stop recording the original. This module builds that YAML.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, TypedDict
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.util import slugify
@@ -51,6 +51,23 @@ def _quote(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
+class Parsed(TypedDict):
+    """A lean copy: its YAML blocks and the entities it makes."""
+
+    blocks: list[dict[str, Any]]
+    # those kept as entities of their own
+    attributes: list[str]
+    entity_ids: list[str]
+
+
+class Built(TypedDict):
+    """A new lean copy."""
+
+    yaml: str
+    entity_ids: list[str]
+    blocks: list[dict[str, Any]]
+
+
 def build(
     entity_id: str,
     *,
@@ -58,7 +75,7 @@ def build(
     attributes: dict[str, Any],
     extra: list[str],
     language: str,
-) -> dict[str, Any]:
+) -> Built:
     """YAML for a lean copy of ``entity_id`` plus one entity per wanted attribute.
 
     ``attributes`` are the entity's current state attributes, ``extra`` the
@@ -141,14 +158,16 @@ def _unquote(value: str) -> str:
     return value.replace("\\'", "'").replace("\\\\", "\\")
 
 
-def parse(blocks: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def parse(blocks: list[dict[str, Any]]) -> dict[str, Parsed]:
     """Group template blocks written by Storage Manager by their original entity.
 
     The inverse of ``build`` for a package file whose store was lost: the
     original is read from the templates (``has_value('…')``, ``state_attr('…',
     '…')``). Entities that are not Storage Manager's copies are left out.
     """
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[str, Parsed] = {}
+    # by original and kind of entity: the block of each
+    by_kind: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for block in blocks:
         if not isinstance(block, dict):
             continue
@@ -164,16 +183,12 @@ def parse(blocks: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
                 if match is None:
                     continue
                 source = _unquote(match.group(1))
-                entry = out.setdefault(
-                    source, {"blocks": [], "attributes": [], "entity_ids": [], "_by_kind": {}}
-                )
-                if kind not in entry["_by_kind"]:
-                    entry["_by_kind"][kind] = []
-                    entry["blocks"].append({kind: entry["_by_kind"][kind]})
-                entry["_by_kind"][kind].append(entity)
+                entry = out.setdefault(source, {"blocks": [], "attributes": [], "entity_ids": []})
+                if (source, kind) not in by_kind:
+                    by_kind[source, kind] = []
+                    entry["blocks"].append({kind: by_kind[source, kind]})
+                by_kind[source, kind].append(entity)
                 if attribute is not None:
                     entry["attributes"].append(_unquote(attribute.group(2)))
                 entry["entity_ids"].append(f"{kind}.{_slug(str(entity.get('name', '')))}")
-    for entry in out.values():
-        del entry["_by_kind"]
     return out

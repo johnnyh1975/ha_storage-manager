@@ -29,7 +29,7 @@ import logging
 import os
 import re
 import time
-from typing import Any
+from typing import Any, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -107,6 +107,16 @@ KINDS = (
 )
 
 
+class Reader(TypedDict):
+    """A program outside Home Assistant that names an entity."""
+
+    app: str
+    # the file, dashboard or setting
+    where: str
+    # HISTORY, SETTINGS or VALUE
+    reads: str
+
+
 @dataclass
 class Outside:
     """What was found: entity -> uses, and the programs that could not be read completely.
@@ -115,7 +125,7 @@ class Outside:
     Supervisor). What was protected yesterday may be missing: nothing is cut.
     """
 
-    refs: dict[str, list[dict[str, str]]] = field(default_factory=dict)
+    refs: dict[str, list[Reader]] = field(default_factory=dict)
     unseen: list[str] = field(default_factory=list)
     unknown: bool = False
     # the programs' folders that hold files of theirs

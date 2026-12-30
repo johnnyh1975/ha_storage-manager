@@ -66,6 +66,14 @@ KINDS = (DEVICE, AREA, CLASS, INTEGRATION)
 CLASS_DOMAINS = ("sensor", "binary_sensor")
 
 
+class NamedBy(TypedDict):
+    """A rule that names an entity."""
+
+    # "device:<id>", "integration:<domain>", ...
+    rule: str
+    tier: str
+
+
 class OtherRule(TypedDict):
     """Another rule that names the same entities, and how many."""
 
@@ -207,13 +215,13 @@ class GroupRules:
             f"{INTEGRATION}:{entry.platform}",
         ]
 
-    def _ranked(self, rules: dict[str, str]) -> dict[str, list[dict[str, str]]]:
+    def _ranked(self, rules: dict[str, str]) -> dict[str, list[NamedBy]]:
         """Entity -> the rules that name it, the one that applies first."""
         areas = self._areas() if any(k.startswith(f"{AREA}:") for k in rules) else {}
         standard = self._c.standard_days()
-        out: dict[str, list[dict[str, str]]] = {}
+        out: dict[str, list[NamedBy]] = {}
         for entry in er.async_get(self._c.hass).entities.values():
-            found = [
+            found: list[NamedBy] = [
                 {"tier": rules[key], "rule": key}
                 for key in self._keys(entry, areas)
                 if key in rules
@@ -240,7 +248,7 @@ class GroupRules:
 
     def resolve(
         self, *, own_too: bool = False, settings: Settings | None = None
-    ) -> dict[str, dict[str, str]]:
+    ) -> dict[str, NamedBy]:
         """Entity -> {"tier", "rule"} for entities a rule reaches and nothing more exact does.
 
         An entity's own tier, its exclusion, or "standard" set on purpose
@@ -254,7 +262,7 @@ class GroupRules:
         own = set() if own_too else view.own()
         return {e: found[0] for e, found in self._ranked(rules).items() if e not in own}
 
-    def reaching(self) -> dict[str, list[dict[str, str]]]:
+    def reaching(self) -> dict[str, list[NamedBy]]:
         """Entity -> every rule that names it, the one that applies first.
 
         The first one applies unless the entity has a setting of its own;

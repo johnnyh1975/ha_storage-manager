@@ -123,7 +123,14 @@ def _row(entity_id: str, saving: int, **advice: Any) -> dict[str, Any]:
     return {
         "entity_id": entity_id,
         "name": entity_id,
-        "advice": {"action": "3", "reason": "power_statistics", "saving": saving, **advice},
+        "advice": {
+            "action": "3",
+            "reason": "power_statistics",
+            "saving": saving,
+            "notes": [],
+            "facts": {},
+            **advice,
+        },
     }
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from homeassistant.util import dt as dt_util
 
@@ -14,6 +14,7 @@ from . import (
     safety,
     undo,
 )
+from .analysis_types import EventInfo
 from .const import (
     CONF_BACKUP_ROTATION,
     CONF_KEEP_DAILY,
@@ -25,9 +26,78 @@ from .const import (
     SYSTEM_LOG_EVENT,
     SYSTEM_LOG_MIN_ROWS,
 )
+from .repack import Plan as RepackPlan
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+
+
+class Orphans(TypedDict):
+    """Recorded entities and statistics whose entity no longer exists."""
+
+    entities: list[str]
+    entity_bytes: int
+    statistics: list[str]
+    statistic_bytes: int
+
+
+class OrphanSize(TypedDict):
+    """The history of an entity that no longer exists."""
+
+    entity_id: str
+    bytes: int
+
+
+class EventSize(TypedDict):
+    """The rows of an event type."""
+
+    event_type: str
+    rows: int
+    bytes: int
+
+
+class EventType(EventInfo):
+    """A recorded event type, and what deleting it would mean."""
+
+    # not recorded any more
+    excluded: bool
+    # the logbook shows it
+    logbook: bool
+    deletable: bool
+
+
+class SystemLog(TypedDict):
+    """The events system_log fires for each entry in the log."""
+
+    fire_event: bool
+    rows: int
+    bytes: int
+
+
+class Plan(TypedDict):
+    """The emergency path (see Emergency.async_emergency_plan)."""
+
+    active: bool
+    free: int
+    total: int
+    # it starts with less free space than this
+    below: int
+    # and a step needs at least this
+    step_floor: int
+    files: int
+    backups: int
+    # what the rotation would free if it were on (it is off by default)
+    backups_if_on: int
+    rotation: bool
+    docker: bool
+    orphans: list[OrphanSize]
+    orphan_bytes: int
+    events: list[EventSize]
+    event_bytes: int
+    repack: RepackPlan | None
+    repack_possible: bool
+    # the database is on another machine: nothing here gets free
+    server: bool
 
 
 class Emergency:
@@ -37,7 +107,7 @@ class Emergency:
         """Keep the coordinator: hass, store and the shared data come from it."""
         self._c = coordinator
 
-    async def async_emergency_plan(self) -> dict[str, Any]:
+    async def async_emergency_plan(self) -> Plan:
         """The emergency path when the disk is nearly full, step by step.
 
         1. What frees disk space without touching the database: caches and
@@ -55,7 +125,7 @@ class Emergency:
         free = int(data["disk"]["free"])
         analysis = self._c.store.data.analysis or {}
         entities = analysis.get("entities") or {}
-        orphans = [
+        orphans: list[OrphanSize] = [
             {
                 "entity_id": e,
                 "bytes": int(entities[e].get("est_state_bytes", entities[e].get("est_bytes", 0))),
@@ -63,7 +133,7 @@ class Emergency:
             for e in self.orphans()["entities"]
         ]
         orphans.sort(key=lambda i: i["bytes"], reverse=True)
-        events = [
+        events: list[EventSize] = [
             {
                 "event_type": e["event_type"],
                 "rows": e["rows"],
@@ -80,20 +150,19 @@ class Emergency:
             "step_floor": safety.EMERGENCY_MIN_FREE,
             "files": int(data["reclaimable"]["files"]),
             "backups": int(data["reclaimable"]["backups"]),
-            # what the rotation would free if it were on (it is off by default)
-            "backups_if_on": int((data.get("backups") or {}).get("deletable_bytes") or 0),
+            "backups_if_on": data["backups"]["deletable_bytes"],
             "rotation": bool(self._c.options[CONF_BACKUP_ROTATION]),
             "docker": bool(data["is_hassio"]),
             "orphans": orphans,
             "orphan_bytes": sum(i["bytes"] for i in orphans),
             "events": events,
             "event_bytes": sum(i["bytes"] for i in events),
-            "repack": data["database"].get("repack"),
+            "repack": data["database"]["repack"],
             "repack_possible": self._c.repack_possible(),
             "server": not await database.async_frees_here(self._c.hass),
         }
 
-    def orphans(self) -> dict[str, Any]:
+    def orphans(self) -> Orphans:
         """Recorded entities / statistics whose entity no longer exists."""
         analysis = self._c.store.data.analysis or {}
         known = self._c.known_entities()
@@ -181,7 +250,7 @@ class Emergency:
         """The last integrity check found damage: older backups may be the healthy copy."""
         return (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
 
-    def events_overview(self) -> list[dict[str, Any]]:
+    def events_overview(self) -> list[EventType]:
         """Recorded event types with what deleting them would mean."""
         events = (self._c.store.data.analysis or {}).get("events") or []
         excluded = set(self._c.store.data.filters.get("event_types", []))
@@ -196,7 +265,7 @@ class Emergency:
             for event in events
         ]
 
-    def system_log_events(self) -> dict[str, Any] | None:
+    def system_log_events(self) -> SystemLog | None:
         """system_log_event rows pile up when system_log fires an event per log entry."""
         handler = self._c.hass.data.get("system_log")
         fire_event = bool(getattr(handler, "fire_event", False))
@@ -211,7 +280,7 @@ class Emergency:
             "bytes": int(row.get("est_bytes") or 0) if row else 0,
         }
 
-    def events_selection(self, event_types: list[str] | None) -> list[dict[str, Any]]:
+    def events_selection(self, event_types: list[str] | None) -> list[EventType]:
         """Event types to delete: every excluded type for None, the given ones otherwise
         (an empty list names none)."""
         events = [e for e in self.events_overview() if e["deletable"]]

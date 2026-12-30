@@ -173,10 +173,11 @@ class Safety:
         )
         path = database.sqlite_path(hass)
         wal = await hass.async_add_executor_job(_wal_size, path)
-        data = self._c.data or {}
+        data = self._c.data
+        addons = data["addons"] if data else None
         db_checks = health.database_checks(
             dialect=(self._c.store.data.analysis or {}).get("dialect"),
-            file_bytes=(data.get("database") or {}).get("size"),
+            file_bytes=data["database"]["size"] if data else None,
             wal_bytes=wal,
             samples=self._c.store.data.db_samples,
             integrity=self._c.store.data.integrity,
@@ -187,14 +188,14 @@ class Safety:
         )
         backup_checks = health.backup_checks(
             info,
-            disk_free=int((data.get("disk") or {}).get("free") or 0),
+            disk_free=data["disk"]["free"] if data else 0,
             attestations=self._c.store.data.attestations,
             now=dt_util.utcnow(),
             external=self._c.external_backups(),
             auto=external_backups.auto_backup(self._c.hass),
             rotation=bool(self._c.options[CONF_BACKUP_ROTATION]) and not self._c.thinning.paused(),
             small=await self._c.async_small_backups_status() if self._c.small_backups.on else None,
-            installed=[a["slug"] for a in (data.get("addons") or {}).get("items") or []],
+            installed=[a["slug"] for a in (addons["items"] if addons else [])],
         )
         if health.mark_hidden(backup_checks, self._c.store.data.hidden_checks):
             self._c.store.schedule_save()

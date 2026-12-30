@@ -79,6 +79,13 @@ class Step(TypedDict):
     set: int | None
 
 
+class Dropped(TypedDict):
+    """The days that should be in force, and those the recorder runs with."""
+
+    wanted: int
+    running: int
+
+
 class Status(TypedDict):
     """Whether longer is possible, in force, and what is left to do by hand."""
 
@@ -481,7 +488,7 @@ class KeepLonger:
         if data.standard_days is not None:
             data.standard_days = days or HA_DEFAULT_KEEP_DAYS
 
-    def dropped(self) -> dict[str, int] | None:
+    def dropped(self) -> Dropped | None:
         """The recorder ran with a higher number before this start, and entities need it.
 
         The line in the user's own YAML is gone or smaller again (an older

@@ -40,6 +40,7 @@ from .const import (
     PANEL_URL_PATH,
 )
 from .recorder_config import packages_snippet
+from .recorder_settings import NotTakenOver
 
 if TYPE_CHECKING:
     # typing only: Home Assistant 2025.12 does not have it yet
@@ -52,7 +53,7 @@ def _gb(value: float) -> str:
     return f"{value / 1024**3:.1f}"
 
 
-def _missing_settings(gone: dict[str, Any]) -> str:
+def _missing_settings(gone: NotTakenOver) -> str:
     """The recorder settings that are not in force, by their names in the YAML."""
     lines = []
     if days := gone.get("days"):
@@ -236,10 +237,10 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_HEAVY_WRITERS)
 
-    purge = coordinator.purge_watch.status() or {}
-    cause = purge.get("cause")
+    purge = coordinator.purge_watch.status()
+    cause = purge.get("cause") if purge else None
     # a damaged database has an issue of its own, which says what to do
-    if purge.get("state") == purge_watch.STUCK and cause != purge_watch.DAMAGED:
+    if purge and purge["state"] == purge_watch.STUCK and cause != purge_watch.DAMAGED:
         ir.async_create_issue(
             hass,
             DOMAIN,

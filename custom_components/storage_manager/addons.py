@@ -14,6 +14,8 @@ from typing import Any, TypedDict
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
 
+from .disk import Node
+
 _LOGGER = logging.getLogger(__name__)
 
 DATA = "apps_data"
@@ -80,18 +82,44 @@ def names(installed: list[Installed] | None) -> dict[str, str]:
     return {a["slug"]: a["name"] for a in installed or []}
 
 
-def _folders(breakdown: dict[str, Any] | None, category: str) -> dict[str, int]:
-    for child in (breakdown or {}).get("children") or []:
-        if child.get("id") == category:
-            return {
-                str(c["id"]): int(c.get("used_bytes") or 0) for c in child.get("children") or []
-            }
+def _folders(breakdown: Node | None, category: str) -> dict[str, int]:
+    for child in breakdown["children"] if breakdown is not None else []:
+        if child["id"] == category:
+            return {c["id"]: c["used_bytes"] for c in child["children"]}
     return {}
 
 
-def sizes(
-    breakdown: dict[str, Any] | None, installed: list[Installed] | None
-) -> dict[str, Any] | None:
+class Sized(Installed):
+    """An installed add-on and what its folders take."""
+
+    data: int
+    config: int
+    total: int
+
+
+class Leftover(TypedDict):
+    """The folders of an add-on that is not installed."""
+
+    slug: str
+    data: int
+    config: int
+    total: int
+
+
+class Sizes(TypedDict):
+    """The add-ons, the largest first."""
+
+    # the Supervisor gave the folders' sizes
+    measured: bool
+    items: list[Sized]
+    leftovers: list[Leftover]
+    total: int
+    leftover_bytes: int
+    # only add-ons the user stopped: one in "error" or "unknown" is not a candidate to remove
+    stopped_bytes: int
+
+
+def sizes(breakdown: Node | None, installed: list[Installed] | None) -> Sizes | None:
     """Size of each installed add-on and the folders no installed add-on owns.
 
     None when the Supervisor gave neither a disk usage tree with add-on
@@ -102,14 +130,14 @@ def sizes(
     if installed is None and not data and not config:
         return None
     measured = bool(data or config)
-    items: list[dict[str, Any]] = []
+    items: list[Sized] = []
     for addon in installed or []:
         slug = addon["slug"]
         d, c = data.get(slug, 0), config.get(slug, 0)
         items.append({**addon, "data": d, "config": c, "total": d + c})
     items.sort(key=lambda a: (-a["total"], a["name"].lower()))
     known = {a["slug"] for a in installed or []}
-    leftovers: list[dict[str, Any]] = []
+    leftovers: list[Leftover] = []
     if installed is not None:
         for slug in sorted((set(data) | set(config)) - known):
             d, c = data.get(slug, 0), config.get(slug, 0)
@@ -122,6 +150,5 @@ def sizes(
         "leftovers": leftovers,
         "total": sum(a["total"] for a in items),
         "leftover_bytes": sum(a["total"] for a in leftovers),
-        # only add-ons the user stopped: one in "error" or "unknown" is not a candidate to remove
         "stopped_bytes": sum(a["total"] for a in items if a["state"] == "stopped"),
     }
