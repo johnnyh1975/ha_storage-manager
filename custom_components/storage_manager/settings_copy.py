@@ -720,6 +720,14 @@ class SettingsCopy:
     def export(self) -> dict[str, Any]:
         """The settings in force as the content of a file, and a name for it."""
         when = dt_util.now()
+        settings = self.current()
+        # the archive is not in the file: without it, the few days it leaves here
+        # would delete elsewhere what no InfluxDB has
+        for entity_id, tier in self._c.influx.archive.before().items():
+            if tier == TIER_DEFAULT:
+                settings["retention"].pop(entity_id, None)
+            else:
+                settings["retention"][entity_id] = tier
         return {
             "filename": f"storage-manager-settings-{when:%Y-%m-%d}.json",
             "content": {
@@ -727,7 +735,7 @@ class SettingsCopy:
                 "format": FILE_FORMAT,
                 "version": VERSION,
                 "saved_at": when.isoformat(),
-                "settings": self.current(),
+                "settings": settings,
             },
         }
 
@@ -862,7 +870,8 @@ class SettingsCopy:
             *rules.resolve(settings=before),
             *rules.resolve(settings=after),
         }
-        by_tier = await rules.async_shortened(after, scope)
+        by_tier, waits = await rules.async_shortened_split(after, scope)
+        archived = self._c.influx.archive.later(waits)
         size = self._c.estimate_purge(by_tier)
 
         events: dict[str, int] = {}
@@ -914,6 +923,7 @@ class SettingsCopy:
             "nightly_on": bool(
                 target["options"][CONF_NIGHTLY_RUN] and not now["options"][CONF_NIGHTLY_RUN]
             ),
+            "archived": archived,
             # only after a confirmation of their own
             "statistics_wait": any(target["statistics_limits"].values())
             and ("statistics_limits" in changed or bool(forever_ends)),
@@ -923,6 +933,7 @@ class SettingsCopy:
             "target": {k: target[k] for k in SECTIONS},
             "changed": changed,
             "by_tier": by_tier,
+            "archived": waits,
             "events": events,
             "later": [preview[k] and {**preview[k], "bytes": 0} for k in ("standard", "backups")],
         }

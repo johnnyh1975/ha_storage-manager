@@ -299,7 +299,10 @@ class Retention:
     ) -> dict[str, Any]:
         """What applying a draft deletes right away, and the safety chain before it."""
         await self._check_tiers(retention.values())
-        by_tier = await self._shortened(retention, excluded)
+        rules = self._c.group_rules
+        by_tier, archived = await rules.async_shortened_split(
+            rules.settings().with_entities(retention, excluded), {*retention, *excluded}
+        )
         expected = self._estimate_purge(by_tier)
         entities = sorted({e for ids in by_tier.values() for e in ids})
         planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
@@ -317,6 +320,8 @@ class Retention:
             # which ones lose rows at once: named in the confirmation
             "entity_ids": entities,
             "bytes": expected,
+            # archived: deleted at night, once InfluxDB has every value
+            "archived": self._c.influx.archive.later(archived),
             # what entities kept longer than the standard add over time
             "grows": self._estimate_growth(retention),
             "safety": (

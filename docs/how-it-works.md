@@ -265,7 +265,7 @@ The database of Home Assistant grows with the single values of a few busy sensor
 
 **What stays longer.** An entity whose history a helper or a program outside Home Assistant reads is not shortened. One a dashboard shows for more days keeps these days. When the use cannot be determined, nothing is shortened.
 
-**An own time.** The shorter time counts as the entity's own time in Home Assistant, so it goes before rules for its device or integration. Switching archiving off gives the entity back the time it had. What is in the archive stays there.
+**An own time.** The shorter time counts as the entity's own time in Home Assistant, so it goes before rules for its device or integration. An entity that someone keeps longer than the standard is not proposed under *Worth it*, and the preview names it with the time it had so far. Switching archiving off gives the entity back the time it had. When you choose an even shorter time for an archived entity elsewhere, or load settings with one, that preview says how much goes the next night, once InfluxDB has it. What is in the archive stays there.
 
 **When InfluxDB does not answer,** Storage Manager deletes nothing of the archived entities. It tries again every hour and reports a repair after a day. But Home Assistant's own purge does not know the archive: it deletes what is older than the standard, usually 10 days. The page names the day from which values could be lost that way. While single entities are kept longer than the standard, Storage Manager does the purge itself and waits there too.
 

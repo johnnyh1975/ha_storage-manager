@@ -99,7 +99,7 @@ In beta (2.2).
 
 - **Left out and named:** entities, devices, integrations, folders, backup locations, apps and notification targets that do not exist there, and what `configuration.yaml` sets. A device is recognized by its id, otherwise by its name, manufacturer and model, if only one matches.
 - **Limits for long-term statistics** delete nothing until you apply them under *Keep long-term statistics*.
-- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and everything about InfluxDB: the connection, the choice of entities and their switches, *Send less*, how long it keeps values, and what is archived. The time archived entities are kept in Home Assistant is a retention like others and is in the file; loaded where they are not archived, it deletes without an archive, and the preview shows that. The file holds names of entities, devices and folders, but no passwords or access tokens.
+- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and everything about InfluxDB: the connection, the choice of entities and their switches, *Send less*, how long it keeps values, and what is archived. For an entity the archive shortened, the file holds the time it had before, so that loading it elsewhere deletes nothing without an archive. The file holds names of entities, devices and folders, but no passwords or access tokens.
 
 ## Backups: do they protect?
 

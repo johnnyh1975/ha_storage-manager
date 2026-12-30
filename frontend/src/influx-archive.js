@@ -2,10 +2,14 @@
 // Home Assistant keeps less, and the line in an entity's sheet.
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
-import { bytes, dateOnly, number } from "./format.js";
+import { TYPED_FROM, bytes, dateOnly, number } from "./format.js";
 
 const FIRST = 20;
+// so few devices found: they open by themselves
+const FEW = 3;
 const PAGE = 30;
+// so many names one message takes
+const AT_ONCE = 500;
 // while it compares, the page looks again this often
 const LOOK_AGAIN = 2500;
 // reasons with a sentence of their own; all others are those of InfluxError
@@ -51,7 +55,8 @@ export const InfluxArchive = (Base) =>
     async _archiveSwitch(names, on) {
       this._working = "archive";
       try {
-        const status = await this._ws("influx_archive_switch", { names, on });
+        let status;
+        for (let i = 0; i < names.length; i += AT_ONCE) status = await this._ws("influx_archive_switch", { names: names.slice(i, i + AT_ONCE), on });
         this._influx = { ...this._influx, archive: status };
         this._archiveStay = new Set([...(this._archiveStay || []), ...names]);
         this._showToast(this.t(on ? "arch_switched_on" : "arch_switched_off", { n: number(names.length, this.lang) }),
@@ -73,7 +78,7 @@ export const InfluxArchive = (Base) =>
       if (!this._archive?.rows[id]?.short) return go();
       this._dialog = {
         title: t("arch_off_title"),
-        body: html`<p><b>${this._archiveName(id)}</b></p><p>${t("arch_off_text", { days: standard })}</p>`,
+        body: html`<p><b>${this._archiveName(id)}</b></p><p>${t("arch_off_text", { days: this._archive.rows[id].before || standard })}</p>`,
         confirm: t("arch_off"),
         action: go,
       };
@@ -202,23 +207,38 @@ export const InfluxArchive = (Base) =>
       Object.assign(this, change);
       this._archiveStay = undefined;
       this._archiveLimit = FIRST;
+      this._archiveTurned = new Set();
+      this._archiveLimits = {};
       this.requestUpdate();
     }
 
-    _archiveRow(r, busy) {
+    _archiveRow(r, busy, device) {
       const t = this.t;
       const name = this._archiveName(r.id);
+      const short = device && name.startsWith(`${device} `) ? name.slice(device.length + 1) : name;
       const why = r.problem
         ? ["mdi:alert-outline", r.problem === "refused" ? t("arch_refused", { n: number(r.missing || 0, this.lang) }) : this._archiveReason(r.problem)]
         : r.locked ? ["mdi:lock-outline", t(`arch_locked_${r.locked}`)]
         : r.on && !r.checked ? ["mdi:sync", t("arch_stays_unchecked")]
         : r.why && !r.short ? ["mdi:information-outline", r.days ? t("arch_longer", { n: r.days, why: t(`arch_stays_${r.why}`) }) : t(`arch_stays_${r.why}`)]
         : r.on ? ["mdi:check", t(r.short ? "arch_is_short" : "arch_is_checked", { n: number(r.values || 0, this.lang) })]
+        : r.longer && !r.on ? ["mdi:clock-plus-outline", t("arch_so_far", { days: t("days", { n: r.longer }) })]
         : null;
-      return html`<li class="switch-line"><span class="what"><span class="name">${name}</span>
+      return html`<li class="switch-line"><span class="what"><span class="name">${short}</span>
           <span class="why small">${why ? html`<ha-icon icon=${why[0]}></ha-icon>` : nothing}<span>${[bytes(r.bytes, this.lang), why?.[1]].filter(Boolean).join(" · ")}</span></span></span>
         <input type="checkbox" role="switch" aria-label=${name} .checked=${live(!!r.on)} ?disabled=${(busy && !r.on) || !!r.locked}
           @change=${(e) => { const on = e.target.checked; if (on) this._archiveSwitch([r.id], true); else { e.target.checked = true; this._archiveOff(r.id); } }} /></li>`;
+    }
+
+    /** All of them by device, as in the list of what is sent. */
+    _archiveGroups(rows, busy) {
+      const devices = new Map((this._influxList?.rows || []).map((r) => [r.id, r]));
+      const groups = this._influxGroups(rows.map((r) => ({ ...r, device: devices.get(r.id)?.device, device_id: devices.get(r.id)?.device_id })));
+      const n = (value) => number(value, this.lang);
+      return groups.map((g) => this._influxGroup(g, groups.length <= FEW, {
+        turnedIn: "_archiveTurned", limitsIn: "_archiveLimits", row: (r) => this._archiveRow(r, busy, g.device),
+        said: this.t("arch_of", { n: n(g.rows.filter((r) => r.on).length), total: n(g.rows.length) }),
+      }));
     }
 
     _archiveList(rows, busy) {
@@ -231,6 +251,8 @@ export const InfluxArchive = (Base) =>
         .sort((a, b) => b.bytes - a.bytes || a.id.localeCompare(b.id));
       const limit = this._archiveLimit || FIRST;
       const worth = rows.filter(FILTERS.worth);
+      // the others by size: the first ones bring the most
+      const lines = now === "all" ? this._archiveGroups(found, busy) : found.map((r) => this._archiveRow(r, busy));
       return html`<div class="influx-block arch-what"><b class="cap">${t("arch_which")}</b>
         <p class="muted small">${t("arch_switch_text")}</p>
         <input type="search" class="influx-search" placeholder=${t("influx_search")} aria-label=${t("influx_search")} .value=${live(this._archiveSearch || "")}
@@ -240,11 +262,11 @@ export const InfluxArchive = (Base) =>
           .map((key) => html`<button class="chip" aria-pressed=${key === now ? "true" : "false"} @click=${() => this._archiveBegin({ _archiveFilter: key })}>${t(`arch_f_${key}`)}
             <span class="count">${number(counts[key], this.lang)}</span></button>`)}</div>
         ${now === "worth" && worth.length > 1
-          ? html`<button class="btn arch-all" ?disabled=${busy} @click=${() => this._archiveSwitch(worth.map((r) => r.id).slice(0, 500), true)}>${t("arch_all_on", { n: number(worth.length, this.lang), size: bytes(worth.reduce((sum, r) => sum + r.frees, 0), this.lang) })}</button>`
+          ? html`<button class="btn arch-all" ?disabled=${busy} @click=${() => this._archiveSwitch(worth.map((r) => r.id), true)}>${t("arch_all_on", { n: number(worth.length, this.lang), size: bytes(worth.reduce((sum, r) => sum + r.frees, 0), this.lang) })}</button>`
           : nothing}
-        ${found.length ? html`<ul class="influx-pick">${found.slice(0, limit).map((r) => this._archiveRow(r, busy))}</ul>` : html`<p class="muted small">${t("influx_none_found")}</p>`}
-        ${found.length > limit
-          ? html`<button class="btn" @click=${() => { this._archiveLimit = limit + PAGE; this.requestUpdate(); }}>${t("show_more", { n: number(Math.min(PAGE, found.length - limit), this.lang) })}</button>`
+        ${lines.length ? html`<ul class="influx-pick">${lines.slice(0, limit)}</ul>` : html`<p class="muted small">${t("influx_none_found")}</p>`}
+        ${lines.length > limit
+          ? html`<button class="btn" @click=${() => { this._archiveLimit = limit + PAGE; this.requestUpdate(); }}>${t("show_more", { n: number(Math.min(PAGE, lines.length - limit), this.lang) })}</button>`
           : nothing}</div>`;
     }
 
@@ -287,12 +309,16 @@ export const InfluxArchive = (Base) =>
       const names = (ids) => ids.map((id) => this._archiveName(id));
       const stays = [...new Set(Object.values(p.stays))].map((why) => [why, Object.keys(p.stays).filter((id) => p.stays[id] === why)]);
       const longer = Object.keys(p.longer);
+      const were = Object.keys(p.were_longer);
+      const stop = !p.safety.space.ok;
       this._yes = false;
       this._dialog = {
         title: t("arch_ask", { days: t("days", { n: p.days }) }),
         danger: true,
+        typed: p.entities >= TYPED_FROM ? p.entities : 0,
+        stop,
         disabled: true,
-        wait: t("copy_yes_wait"),
+        wait: stop ? undefined : t("copy_yes_wait"),
         confirm: t("arch_do"),
         action: async () => {
           await this._archiveCut(p);
@@ -303,8 +329,9 @@ export const InfluxArchive = (Base) =>
           ${this._gonePart(t("arch_from_then"), [
             this._line("mdi:calendar-clock-outline", t("arch_goes_after", { n: p.days })),
             ...(p.without ? [this._line("mdi:help-circle-outline", t("arch_goes_without"), n(p.without))] : []),
+            ...(were.length ? [this._line("mdi:clock-minus-outline", t("arch_were_longer"), n(were.length), were.map((id) => `${this._archiveName(id)}: ${t("arch_so_far", { days: t("days", { n: p.were_longer[id] }) })}`), were.length, Infinity)] : []),
             this._noCopyLine(p.safety),
-          ])}
+          ], !stop)}
           <div class="copy-tiles">${p.bytes ? this._tile("undo", "mdi:undo-variant", bytes(p.bytes, this.lang), t("copy_tile_undo")) : nothing}
             ${this._tile("", "mdi:shape-outline", n(p.entities), t("influx_keep_affected"))}</div>
           ${p.before && p.bytes
@@ -320,6 +347,12 @@ export const InfluxArchive = (Base) =>
           <p class="muted small">${t("arch_own_time")}</p>
           ${this._checksFold(p.safety)}`,
       };
+    }
+
+    /** In a preview of other settings: what goes at night, once InfluxDB has it. */
+    _archivedLater(p) {
+      const a = p.archived;
+      return a ? this._line("mdi:database-clock-outline", this.t("arch_later"), bytes(a.bytes, this.lang), a.names.map((id) => this._archiveName(id)), a.entities) : nothing;
     }
 
     // ----------------------------------------------- in the entity's sheet

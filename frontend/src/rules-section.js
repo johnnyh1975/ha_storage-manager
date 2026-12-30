@@ -355,9 +355,10 @@ export const RulesSection = (Base) =>
             ? html`<p><b>${tier
                 ? t("rule_deletes_now", { bytes: bytes(p.bytes, this.lang) })
                 : t("rule_fallback_deletes", { bytes: bytes(p.bytes, this.lang), n: n(p.deletes) })}</b></p>${this._safetyItems(p.safety)}`
-            : tier ? html`<p class="small">${t("rule_deletes_nothing_now")}</p>` : nothing}`,
+            : tier ? html`<p class="small">${t("rule_deletes_nothing_now")}</p>` : nothing}
+          ${p.archived ? html`<p><b>${t("arch_later")}</b> (${bytes(p.archived.bytes, this.lang)})</p>` : nothing}`,
         confirm: t(tier ? "group_rule_set" : "group_rule_remove"),
-        danger: deletes,
+        danger: deletes || !!p.archived,
         disabled: deletes && !p.safety.space.ok,
         // only what this preview listed goes right away
         action: () => this._saveRule("group_rule", { key, tier, expect: Object.values(p.by_tier || {}).flat() }, tier),

@@ -346,7 +346,16 @@ class GroupRules:
         standard. Accepted: the rule restored is one the user confirmed with a
         preview, the Undo dialog names what goes again, and the rule notice
         (``rule_watch``) usually holds a first or shorter cut for a day.
+
+        Not among them: archived entities. They are cut once InfluxDB has
+        every value, not at once (``async_shortened_split``).
         """
+        return (await self.async_shortened_split(after, entities, strict=strict))[0]
+
+    async def async_shortened_split(
+        self, after: Settings, entities: set[str] | None = None, *, strict: bool = False
+    ) -> tuple[dict[int, list[str]], dict[int, list[str]]]:
+        """``async_shortened``; and the same for archived entities, which go at night."""
         before = self.settings()
         # both judged the same way: with strict, use that cannot be read now
         # protects nothing on either side
@@ -398,8 +407,7 @@ class GroupRules:
                 continue  # kept longer than before
             if new is not None and (old is None or new < old):
                 out.setdefault(new, []).append(entity_id)
-        # an archived entity is cut once InfluxDB has every value, not at once
-        return self._c.influx.archive.spared(out)
+        return self._c.influx.archive.split(out)
 
     async def _forecast(self, key: str, after: Settings) -> dict[str, int] | None:
         """State history the rule's members hold for good, without and with the change.
@@ -481,7 +489,7 @@ class GroupRules:
             protected, waiting = await self._judge(dict.fromkeys(governed, tier))
             cut = [e for e in governed if e not in protected]
         # what keeps less afterwards: also members that fall back to a shorter rule
-        by_tier = await self.async_shortened(
+        by_tier, archived = await self.async_shortened_split(
             self.settings().with_rule(key, tier), set(self.members(key))
         )
         return {
@@ -495,6 +503,7 @@ class GroupRules:
             "waiting": sorted(waiting),
             "bytes": self._c.estimate_purge(by_tier) if by_tier else 0,
             "by_tier": {str(k): v for k, v in by_tier.items()},
+            "archived": self._c.influx.archive.later(archived),
             "safety": (
                 await self._c.async_safety_plan(
                     delete_bytes=self._c.estimate_purge(by_tier),

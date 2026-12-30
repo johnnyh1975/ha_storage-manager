@@ -13,7 +13,7 @@
 
 ### Changed
 - *Need not go to InfluxDB* is now the filter *Suggestions* in this list. What you left out stays left out.
-- For the WebSocket: `influx_entities`, `influx_switch` and `influx_along` replace `influx_leave_out`, and `influx_status` no longer has `leave`. New are `influx_archive`, `influx_archive_switch` and `influx_archive_shorten`, `archive` in `influx_status` and in `influx_keep`.
+- For the WebSocket: `influx_entities`, `influx_switch` and `influx_along` replace `influx_leave_out`, and `influx_status` no longer has `leave`. New are `influx_archive`, `influx_archive_switch` and `influx_archive_shorten`, `archive` in `influx_status` and in `influx_keep`. `archived` in the previews `apply_preview`, `group_rule` and `settings_preview` says what goes the next night.
 
 ## 2.2.0b2 – 2026-12-29 (public beta)
 

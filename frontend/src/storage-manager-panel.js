@@ -1324,7 +1324,8 @@ class StorageManagerPanel extends InfluxArchive(InfluxKeep(InfluxSection(InfluxL
     const cut = preview.entities || 0;
     // with an undo file the rows come back; anything else is for good here
     const back = preview.safety?.backup?.action === "undo";
-    const tick = cut > 0 && !back;
+    const later = !!preview.archived;
+    const tick = later || (cut > 0 && !back);
     const confirm = t(cut ? "apply_go" : "apply");
     const names = (preview.entity_ids || []).map((id) => this._rowById(id)?.name || id);
     const history = this._line("mdi:history", t("copy_history_of", { n: number(cut, this.lang) }), bytes(preview.bytes || 0, this.lang), names, cut, Infinity);
@@ -1333,11 +1334,12 @@ class StorageManagerPanel extends InfluxArchive(InfluxKeep(InfluxSection(InfluxL
     const more = preview.grows ?? 0;
     this._dialog = {
       title: cut ? t("apply_title", { n: cut }) : t("apply_title_set", { n: count }),
-      body: () => html`<p class="muted copy-intro">${cut ? t("apply_intro", { button: confirm }) : t("apply_no_delete")}</p>
+      body: () => html`<p class="muted copy-intro">${cut ? t("apply_intro", { button: confirm }) : later ? nothing : t("apply_no_delete")}</p>
+        ${later && (back || !cut) ? this._gonePart(t("copy_later_title"), this._archivedLater(preview)) : nothing}
         ${cut ? this._tiles(back ? { undo: preview.bytes } : { gone: preview.bytes }) : nothing}
         ${!cut ? nothing : back
           ? this._part("undo", "mdi:undo-variant", t("copy_now_undo"), html`${history}${this._line("mdi:arrow-u-left-top", t("del_undo_hint", { undo: t("undo_button") }))}`)
-          : this._gonePart(t("copy_later_title"), html`${history}${this._noCopyLine(preview.safety)}`)}
+          : this._gonePart(t("copy_later_title"), html`${history}${this._archivedLater(preview)}${this._noCopyLine(preview.safety)}`)}
         ${this._part("", "mdi:calendar-clock", t("copy_changes_title"), html`
           ${shown.map((c) => this._line(this._keepsMore(c.before, c.after) ? "mdi:arrow-expand-horizontal" : "mdi:arrow-collapse-horizontal", html`${c.name}<br><span class="small muted change">${change(c)}</span>`))}
           ${rest.length ? this._line("mdi:dots-horizontal", t("apply_more", { n: number(rest.length, this.lang) }), "", rest.map((c) => `${c.name}: ${change(c)}`), rest.length, Infinity) : nothing}
@@ -1352,7 +1354,7 @@ class StorageManagerPanel extends InfluxArchive(InfluxKeep(InfluxSection(InfluxL
       typed: count >= TYPED_FROM ? count : undefined,
       typedText: "typed_confirm_entities",
       confirm,
-      danger: cut > 0,
+      danger: cut > 0 || later,
       disabled: tick,
       wait: tick ? t("copy_yes_wait") : undefined,
       // only what this dialog named is purged at once

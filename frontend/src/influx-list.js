@@ -191,29 +191,31 @@ export const InfluxList = (Base) =>
       this.requestUpdate();
     }
 
-    _influxGroup(g, few) {
+    /** `list`: another list by device, with its own fields for what is open, its rows and its count. */
+    _influxGroup(g, few, list = {}) {
       const t = this.t;
-      const turned = this._influxTurned || new Set();
+      const { turnedIn = "_influxTurned", limitsIn = "_influxLimits", row = (r) => this._influxRow(r, { device: g.device }), said } = list;
+      const turned = this[turnedIn] || new Set();
       const open = turned.has(g.key) !== few;
       const count = (n) => number(n, this.lang);
       // by all it has, so that a filter does not change it
-      const icon = deviceIcon(this.hass, this._influxList.rows.filter((r) => r.device_id === g.key).map((r) => r.id).concat(g.device ? [] : g.rows[0].id), g.device);
-      const limit = this._influxLimits?.[g.key] || ROWS;
+      const icon = deviceIcon(this.hass, (this._influxList?.rows || []).filter((r) => r.device_id === g.key).map((r) => r.id).concat(g.device ? [] : g.rows[0].id), g.device);
+      const limit = this[limitsIn]?.[g.key] || ROWS;
       const left = g.rows.length - limit;
       const turn = () => {
         const now = new Set(turned);
         now.has(g.key) ? now.delete(g.key) : now.add(g.key);
-        this._influxTurned = now;
+        this[turnedIn] = now;
         this.requestUpdate();
       };
       return html`<li class="dev"><button class="dev-head" aria-expanded=${open ? "true" : "false"} @click=${turn}>
           <span class="tri" aria-hidden="true">${open ? "▾" : "▸"}</span>
           <ha-icon icon=${icon} aria-hidden="true"></ha-icon><b>${g.name}</b>
-          <span class="muted small">${t("influx_of", { sent: count(g.rows.filter((r) => r.sent).length), total: count(g.rows.length) })}${g.rows.some((r) => r.new) ? ` · ${t("influx_is_new")}` : ""}</span></button>
+          <span class="muted small">${said || t("influx_of", { sent: count(g.rows.filter((r) => r.sent).length), total: count(g.rows.length) })}${g.rows.some((r) => r.new) ? ` · ${t("influx_is_new")}` : ""}</span></button>
         ${open
-          ? html`<ul>${g.rows.slice(0, limit).map((r) => this._influxRow(r, { device: g.device }))}</ul>
+          ? html`<ul>${g.rows.slice(0, limit).map(row)}</ul>
               ${left > 0
-                ? html`<button class="btn" @click=${() => { this._influxLimits = { ...this._influxLimits, [g.key]: limit + ROWS }; this.requestUpdate(); }}>${t("show_more", { n: Math.min(ROWS, left) })}</button>`
+                ? html`<button class="btn" @click=${() => { this[limitsIn] = { ...this[limitsIn], [g.key]: limit + ROWS }; this.requestUpdate(); }}>${t("show_more", { n: Math.min(ROWS, left) })}</button>`
                 : nothing}`
           : nothing}</li>`;
     }

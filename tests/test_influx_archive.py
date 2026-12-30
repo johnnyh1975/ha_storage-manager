@@ -522,6 +522,15 @@ async def test_a_rule_waits_too(hass: HomeAssistant, server: FakeInflux, c) -> N
     c.influx.archive._due[POWER] = 3
     await c.influx.archive.async_run()
     assert await _kept(hass) == [4, 2]
+    # it is still there, but a dashboard needs more days by now, or nobody can tell
+    for due in ({"return_value": {}}, {"side_effect": RuntimeError}):
+        c.influx.archive._due[POWER] = 3
+        with (
+            patch.object(c.group_rules, "async_due", **due),
+            patch.object(c.group_rules, "resolve", return_value=rule),
+        ):
+            await c.influx.archive.async_run()
+        assert await _kept(hass) == [4, 2]
 
 
 async def test_something_unexpected(hass: HomeAssistant, server: FakeInflux, c) -> None:
@@ -559,3 +568,42 @@ async def test_influxdb_3(hass: HomeAssistant, server: FakeInflux, c) -> None:
         assert data["error"] is None and data["on"][POWER]["values"] == 4
     with patch.object(InfluxClient, "async_same_place", asked):
         assert (await c.async_influx_archive(3))["state"] == "answer"
+
+
+async def test_what_was_to_stay_longer_is_named(hass: HomeAssistant, server: FakeInflux, c) -> None:
+    """A longer time is not proposed away, the preview names it, and it comes back."""
+    c.store.data.retention[POWER] = "365"
+    with patch.object(influx_archive, "WORTH_BYTES", 1):
+        rows = (await c.async_influx_archive(3))["rows"]
+    assert rows[POWER]["longer"] == 365 and "worth" not in rows[POWER]
+    assert "longer" not in rows[DOOR] and rows[DOOR]["worth"]
+    await _on(hass, c, POWER, DOOR)
+    looked = await _short(hass, c)
+    assert looked["were_longer"] == {POWER: 365}
+    assert c.store.data.retention == {POWER: "3", DOOR: "3"}
+    rows = (await c.async_influx_archive(3))["rows"]
+    assert (rows[POWER]["before"], rows[DOOR]["before"]) == (365, 10)
+    # a file of the settings holds the times from before: elsewhere there is no archive
+    assert c.settings_export()["content"]["settings"]["retention"] == {POWER: "365"}
+    # and after a restart it is known as well
+    kept = ManagerData.from_dict(c.store.data.as_dict()).influx["archive"]["on"]
+    assert kept[POWER]["before"] == "365"
+    await c.async_influx_archive_switch([POWER, DOOR], on=False)
+    assert c.store.data.retention == {POWER: "365"}
+
+
+async def test_other_previews_say_what_goes_at_night(
+    hass: HomeAssistant, server: FakeInflux, c
+) -> None:
+    """A shorter time for an archived entity deletes nothing at once, but says so."""
+    await _on(hass, c)
+    await _short(hass, c, 7)
+    looked = await c.async_apply_preview(retention={POWER: "1"}, excluded={})
+    assert looked["entities"] == 0 and looked["safety"] is None
+    assert (looked["archived"]["entities"], looked["archived"]["names"]) == (1, [POWER])
+    looked = await c.async_apply_preview(retention={DOOR: "1"}, excluded={})
+    assert looked["entities"] == 1 and looked["archived"] is None
+    content = c.settings_export()["content"]
+    content["settings"]["retention"] = {POWER: "1"}
+    looked = await c.async_settings_preview(content=content)
+    assert looked["entities"] == 0 and looked["archived"]["names"] == [POWER]

@@ -5960,10 +5960,10 @@ describe("2.1: full review", () => {
         await section.getByText("a helper reads its history").waitFor();
         await section.getByText("Is not recorded").waitFor();
       }
-      const mean = section.locator(".influx-pick li").nth(3).getByRole("switch");
+      const mean = section.locator(".influx-pick .switch-line").nth(3).getByRole("switch");
       await mean.click();
       await until(async () => (await calls("influx_archive_switch")).length, 2, "one more");
-      assert.equal(await section.locator(".influx-pick li").nth(4).getByRole("switch").isDisabled(), true);
+      assert.equal(await section.locator(".influx-pick .switch-line").nth(4).getByRole("switch").isDisabled(), true);
       await look("checked");
 
       // while it compares, the page says how far it is
@@ -5973,7 +5973,8 @@ describe("2.1: full review", () => {
       await look("running");
       await load({}, { running: null });
 
-      // shorter in Home Assistant: first what goes for good, with its tick
+      // shorter in Home Assistant: first what goes for good, with its tick; also what someone wanted longer
+      await load({ "sensor.power": { longer: 400 } });
       await section.locator(".arch-shorten").click();
       await dialog.locator(".copy-part.gone").waitFor();
       const go = dialog.locator(".btn.danger");
@@ -5982,6 +5983,7 @@ describe("2.1: full review", () => {
         const said = (await dialog.textContent()).replace(/\s+/g, " ");
         assert.match(said, /Shorten to 3 days in Home Assistant\?.*From then on, for good.*older than 3 days leaves Home Assistant, without Undo/);
         assert.match(said, /Stays as it is: a helper reads its history/);
+        assert.match(said, /Were to be kept longer so far, shorter from then on.*So far 400 days/);
       }
       await look("ask", ".dialog");
       await dialog.locator(".copy-yes input").check();
@@ -6011,7 +6013,7 @@ describe("2.1: full review", () => {
       await load({ "sensor.power": { problem: null, missing: null } }, { error: null, deadline: null });
 
       // off again: asked where Home Assistant keeps less by now
-      const first = section.locator(".influx-pick li").first().getByRole("switch");
+      const first = section.locator(".influx-pick .switch-line").first().getByRole("switch");
       await first.click();
       await dialog.waitFor();
       assert.equal(await first.isChecked(), true);
@@ -6041,6 +6043,18 @@ describe("2.1: full review", () => {
       await dialog.locator(".btn.primary, .btn.danger").first().click();
       await until(async () => (await calls("influx_switch")).at(-1), { names: [id], on: false }, "off");
       await page.evaluate(() => (document.querySelector("storage-manager-panel")._detail = undefined));
+
+      // a shorter time or a loaded setting: what goes at night is said in their previews, and needs the tick
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const archived = { entities: 1, bytes: 5e6, names: ["sensor.power"] };
+        host._showCopy({}, null, { source: {}, changes: [{ key: "retention", n: 1, names: ["sensor.power"] }], left_out: [], entities: 0, entity_ids: [], events: [], safety: null, archived, token: "x" });
+      });
+      await dialog.locator(".copy-part.gone").waitFor();
+      if (words) assert.match(await dialog.textContent(), /at night the values are compared with InfluxDB/);
+      assert.equal(await dialog.locator(".copy-yes input").isChecked(), false);
+      await look("later", ".dialog");
+      await page.keyboard.press("Escape");
 
       // the time of the archive is a rule; less of it takes the only copy
       await page.evaluate(() => document.querySelector("storage-manager-panel")._goTo("influx-keep"));

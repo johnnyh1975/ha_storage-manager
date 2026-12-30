@@ -77,6 +77,8 @@ class Entity(TypedDict, total=False):
     # why it keeps more than asked for: reader, outside, dashboard or unknown
     why: str
     worth: bool
+    # kept longer than the standard so far, in days
+    longer: int
     # cannot be archived: excluded or drop
     locked: str
     # as long as it is on
@@ -85,8 +87,9 @@ class Entity(TypedDict, total=False):
     without: int | None
     missing: int | None
     problem: str | None
-    # shortened in Home Assistant
+    # shortened in Home Assistant, and the days it had before
     short: bool
+    before: int
 
 
 class InfluxArchive:
@@ -127,19 +130,41 @@ class InfluxArchive:
 
     # ---- the gate ------------------------------------------------------
 
-    def spared(self, by_days: dict[int, list[str]]) -> dict[int, list[str]]:
-        """Without the archived entities; 0 days (nothing is kept) goes for them too."""
-        on = self._on
-        kept = {days: [e for e in ids if not days or e not in on] for days, ids in by_days.items()}
-        return {days: ids for days, ids in kept.items() if ids}
+    def split(
+        self, by_days: dict[int, list[str]]
+    ) -> tuple[dict[int, list[str]], dict[int, list[str]]]:
+        """Those not archived, and the archived ones; 0 days (nothing is kept) goes at once."""
+        now: dict[int, list[str]] = {}
+        later: dict[int, list[str]] = {}
+        for days, ids in by_days.items():
+            for entity_id in ids:
+                part = later if days and entity_id in self._on else now
+                part.setdefault(days, []).append(entity_id)
+        return now, later
+
+    def later(self, by_days: dict[int, list[str]]) -> dict[str, Any] | None:
+        """For a preview: what goes at night, once InfluxDB has every value."""
+        ids = sorted(e for found in by_days.values() for e in found)
+        if not ids:
+            return None
+        size = self._c.estimate_purge(by_days)
+        return {"entities": len(ids), "bytes": size, "names": ids[:NAMES]}
+
+    def before(self) -> dict[str, str]:
+        """Entity -> the setting it had, where the one it has is the archive's."""
+        return {
+            e: entry["before"]
+            for e, entry in self._on.items()
+            if entry["set"] and self._c.tier_of(e) == entry["set"]
+        }
 
     def hold_back(self, by_days: dict[int, list[str]]) -> dict[int, list[str]]:
         """The same for a scheduled run: what it leaves is deleted here, once it is compared."""
-        for days, ids in by_days.items():
+        now, later = self.split(by_days)
+        for days, ids in later.items():
             for entity_id in ids:
-                if days and entity_id in self._on:
-                    self._due[entity_id] = min(days, self._due.get(entity_id, days))
-        return self.spared(by_days)
+                self._due[entity_id] = min(days, self._due.get(entity_id, days))
+        return now
 
     def rows_came_back(self) -> None:
         """Undo writes rows into the recorder: a comparison from before does not cover them."""
@@ -230,11 +255,19 @@ class InfluxArchive:
     ) -> dict[str, tuple[int | None, str | None]]:
         """Entity -> the days it gets, and why it is not the number asked for."""
         wanted = set(entities)
-        rules = self._c.group_rules
-        enforced = await rules.async_enforced()
+        own = await self._async_own()
         usage = await self._c.async_usage(wanted)
-        tiers = {**enforced, **self._c.store.data.retention}
-        return {e: self._fits(days, TIER_KEEPS.get(tiers.get(e, "")), usage.get(e)) for e in wanted}
+        return {e: self._fits(days, own.get(e), usage.get(e)) for e in wanted}
+
+    async def _async_own(self) -> dict[str, int]:
+        """Entity -> days, where a setting of its own or a rule says so."""
+        tiers = {**await self._c.group_rules.async_enforced(), **self._c.store.data.retention}
+        return {e: days for e, tier in tiers.items() if (days := TIER_KEEPS.get(tier)) is not None}
+
+    async def _async_longer(self) -> dict[str, int]:
+        """Entity -> days, where someone wanted it kept longer than the standard."""
+        standard = self._c.standard_days()
+        return {e: days for e, days in (await self._async_own()).items() if days > standard}
 
     # ---- what the panel shows ------------------------------------------
 
@@ -299,6 +332,7 @@ class InfluxArchive:
         days = self._check_days(self._data["days"] if days is None else days)
         fits = await self._async_days(known, days)
         excluded, short = set(data.excluded), self._short()
+        longer, before = await self._async_longer(), self.before()
         rows: dict[str, Entity] = {}
         for entity_id in known:
             info = infos.get(entity_id) or {}
@@ -311,6 +345,8 @@ class InfluxArchive:
             }
             if why:
                 row["why"] = why
+            if entity_id in longer:
+                row["longer"] = longer[entity_id]
             if entity_id in excluded:
                 row["locked"] = "excluded"
             elif data.retention.get(entity_id) == TIER_DROP:
@@ -320,6 +356,8 @@ class InfluxArchive:
                 row["values"], row["without"] = entry["values"], entry["without"]
                 row["problem"], row["missing"] = entry["problem"], entry["missing"]
                 row["short"] = entity_id in short
+                if entity_id in before:
+                    row["before"] = TIER_KEEPS.get(before[entity_id]) or self._c.standard_days()
             rows[entity_id] = row
         for entity_id in _worth(rows):
             rows[entity_id]["worth"] = True
@@ -451,6 +489,7 @@ class InfluxArchive:
         infos: dict[str, Any] = (self._c.store.data.analysis or {}).get("entities") or {}
         frees = {e: estimate.freed_bytes(infos.get(e) or {}, kept) for e, kept in plan.items()}
         usage = await self._c.async_usage(set(plan))
+        longer = await self._async_longer()
         lasting = await database.async_first_hours(self._c.hass, sorted(plan))
         planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
         by_size = sorted(plan, key=lambda e: (-frees[e], e))
@@ -461,6 +500,8 @@ class InfluxArchive:
             "entities": len(plan),
             "entity_ids": by_size,
             "longer": {e: kept for e, kept in plan.items() if kept != days},
+            # so far kept longer than the standard, because someone wanted that
+            "were_longer": {e: longer[e] for e in by_size if e in longer},
             "bytes": total,
             "before": sum(estimate.state_bytes(infos.get(e) or {}) for e in plan),
             "values": sum(self._on[e]["values"] or 0 for e in plan),
@@ -599,7 +640,8 @@ class InfluxArchive:
                 self._c.store.schedule_save()
 
     async def _async_night(self, way: Way) -> int:
-        due = {e: days for e, days in self._due.items() if self._still(e, days)}
+        rules = await self._async_rules()
+        due = {e: days for e, days in self._due.items() if self._still(e, days, rules)}
         good, begun = await self._async_compared(way, due)
         standard = self._c.standard_days()
         for entity_id in [e for e in self._on if e not in due]:
@@ -608,7 +650,7 @@ class InfluxArchive:
         async with self._c.lock:
             self._covers(begun)
             # another time chosen meanwhile, or Undo: that counts
-            good = {e: days for e, days in good.items() if self._still(e, days)}
+            good = {e: days for e, days in good.items() if self._still(e, days, rules)}
             by_days: dict[int, list[str]] = {}
             for entity_id, days in good.items():
                 by_days.setdefault(days, []).append(entity_id)
@@ -630,7 +672,15 @@ class InfluxArchive:
         self._good()
         return len(good)
 
-    def _still(self, entity_id: str, days: int) -> bool:
+    async def _async_rules(self) -> set[str]:
+        """Entities a rule may cut now: a use that needs more days protects them."""
+        try:
+            return set(await self._c.group_rules.async_due())
+        except Exception:  # noqa: BLE001 - what a rule would cut stays until the next run
+            _LOGGER.warning("What uses archived entities could not be read", exc_info=True)
+            return set()
+
+    def _still(self, entity_id: str, days: int, rules: set[str]) -> bool:
         """Whether the settings of now still keep an archived entity for ``days`` only."""
         if entity_id not in self._on:
             return False
@@ -638,7 +688,7 @@ class InfluxArchive:
         tier = c.tier_of(entity_id)
         if tier == TIER_DEFAULT:
             rule = c.group_rules.resolve().get(entity_id)
-            tier = rule["tier"] if rule else tier
+            tier = rule["tier"] if rule and entity_id in rules else tier
         own = TIER_KEEPS.get(tier)
         if c.keep_longer.enforced() and days == c.standard_days():
             return own is None or own <= days
@@ -684,9 +734,13 @@ NEW_ENTRY: dict[str, Any] = {
 def _worth(rows: dict[str, Entity]) -> list[str]:
     """The few entities that make up most of what can be freed."""
     free = {
-        e: row["frees"] for e, row in rows.items() if row["frees"] >= WORTH_BYTES and not row["on"]
+        e: row["frees"]
+        for e, row in rows.items()
+        # one that someone keeps longer is not proposed
+        if row["frees"] >= WORTH_BYTES and not row["on"] and "longer" not in row
     }
-    total, seen, found = sum(row["frees"] for row in rows.values() if not row["on"]), 0, []
+    open_ = (row for row in rows.values() if not row["on"] and "longer" not in row)
+    total, seen, found = sum(row["frees"] for row in open_), 0, []
     for entity_id in sorted(free, key=lambda e: (-free[e], e)):
         if seen >= total * WORTH:
             break
