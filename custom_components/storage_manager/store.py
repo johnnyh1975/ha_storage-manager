@@ -197,6 +197,27 @@ class SmallState(TypedDict, total=False):
     failures: int
 
 
+class UsageCheck(TypedDict, total=False):
+    """How many entities are in use, to notice a number that cannot be (usage.check_plausible)."""
+
+    # the last accepted number
+    base: int
+    # a far lower one and when it was first seen
+    low: int
+    low_at: float
+    # the number seen last while the low one is held
+    last: int
+
+
+class RuleWatch(TypedDict):
+    """What the rules per device or integration kept at the last run (group_rules.py)."""
+
+    # entity -> days
+    seen: dict[str, int]
+    # entity -> when a first or shorter cut was noticed
+    pending: dict[str, float]
+
+
 class LeanTemplate(TypedDict):
     """A lean template copy of an entity (lean_templates.py)."""
 
@@ -257,7 +278,7 @@ def _watches(value: Any) -> list[Watch]:
     return watches
 
 
-def _usage_check(value: Any) -> dict[str, Any]:
+def _usage_check(value: Any) -> UsageCheck:
     """The plausibility state as stored, damaged values left out (a damaged base starts afresh)."""
     raw = _mapping(value)
     out: dict[str, Any] = {}
@@ -274,7 +295,9 @@ def _usage_check(value: Any) -> dict[str, Any]:
         out.pop("last", None)
     if "base" not in out:
         return {}
-    return out
+    kept: Any = out
+    check: UsageCheck = kept
+    return check
 
 
 def _outside_folders(value: Any) -> dict[str, float | None]:
@@ -298,21 +321,21 @@ def _notified(value: Any) -> dict[str, float | None]:
     return out
 
 
-def _rule_watch(value: Any) -> dict[str, Any] | None:
+def _rule_watch(value: Any) -> RuleWatch | None:
     """The rules' notice state as stored; damaged entries are left out, damage as a whole starts afresh."""
     if not isinstance(value, dict):
         return None
 
-    def numbers(raw: Any, kind: type[int] | type[float]) -> dict[str, Any]:
+    def numbers(raw: Any) -> dict[str, float]:
         return {
-            str(k): kind(v)
+            str(k): float(v)
             for k, v in _mapping(raw).items()
             if isinstance(v, int | float) and not isinstance(v, bool) and v >= 0
         }
 
     return {
-        "seen": numbers(value.get("seen"), int),
-        "pending": numbers(value.get("pending"), float),
+        "seen": {k: int(v) for k, v in numbers(value.get("seen")).items()},
+        "pending": numbers(value.get("pending")),
     }
 
 
@@ -706,7 +729,7 @@ class KeepWatch(TypedDict):
     """What rules kept longer at the last look (keep_longer.py)."""
 
     # entity -> [days, rule]
-    seen: dict[str, Any]
+    seen: dict[str, list[Any]]
     # those no rule keeps that long any more: since when
     pending: dict[str, float]
     # and those that may go once the notice is over
@@ -846,13 +869,12 @@ class ManagerData:
     heavy_writers: list[Writer] | None = None
     # rows Home Assistant's nightly purge should have deleted (purge_watch.py)
     purge_backlog: Backlog | None = None
-    # plausibility of the usage check {"base", "low", "low_at"} (usage.check_plausible)
-    usage_check: dict[str, Any] = field(default_factory=dict)
+    # plausibility of the usage check
+    usage_check: UsageCheck = field(default_factory=lambda: UsageCheck())
     # folders of programs outside Home Assistant -> when first missing (None: there)
     outside_folders: dict[str, float | None] = field(default_factory=dict)
-    # rules per device/integration: {"seen": {entity: days the last run kept},
-    # "pending": {entity: when a first or shorter cut was noticed}}; None until the first run
-    rule_watch: dict[str, Any] | None = None
+    # rules per device/integration; None until the first run
+    rule_watch: RuleWatch | None = None
     # entities a "don't record" rule per device or integration excludes in the package file
     rule_excluded: list[str] = field(default_factory=list)
     # problems announced to the notify services (notifications.py): problem -> None while

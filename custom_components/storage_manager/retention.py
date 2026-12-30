@@ -66,6 +66,12 @@ class Applied(TypedDict):
     status: NotRequired[RecorderStatus]
 
 
+class Imported(Applied):
+    """How taking over GUI Recorder's exclusions went."""
+
+    imported: int
+
+
 class DraftPreview(TypedDict):
     """What applying a draft deletes right away."""
 

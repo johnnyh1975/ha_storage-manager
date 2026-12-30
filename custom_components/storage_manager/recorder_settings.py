@@ -21,6 +21,7 @@ from .recorder_config import PackagesStatus, YamlFilters
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .retention import Imported
     from .usage import EntityUsage
 
 _LOGGER = logging.getLogger(__name__)
@@ -566,7 +567,7 @@ class RecorderSettings:
             if applies
         ]
 
-    async def async_import_gui_recorder(self, entity_ids: list[str]) -> dict[str, Any]:
+    async def async_import_gui_recorder(self, entity_ids: list[str]) -> Imported:
         """Take the chosen ones of GUI Recorder's exclusions over (none: the notice goes).
 
         Only entities GUI Recorder excludes are taken; nothing is deleted.
@@ -581,7 +582,7 @@ class RecorderSettings:
         if "gui_recorder" not in data.migrated_from:
             data.migrated_from.append("gui_recorder")
             self._c.store.schedule_save()
-        return {"imported": len(chosen), **result}
+        return {**result, "imported": len(chosen)}
 
     def mark_migration_seen(self, source: str) -> None:
         """A switch-over notice was read: it does not show again."""

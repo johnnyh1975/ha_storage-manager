@@ -35,7 +35,7 @@ import logging
 import math
 from pathlib import Path
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.core import CoreState, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -72,6 +72,133 @@ METER_CLASSES = ("total", "total_increasing")
 MEAN_CLASSES = ("measurement", "measurement_angle")
 
 
+class Span(TypedDict):
+    """The rows of a statistic in one table."""
+
+    rows: int
+    first: float | None
+    last: float | None
+
+
+class Kind(TypedDict):
+    """What a successor must have in common with it."""
+
+    unit: str | None
+    has_sum: bool
+
+
+class Side(Kind):
+    """One of the two statistics."""
+
+    mean_type: int | None
+    source: str | None
+    # the hours, and the 5-minute rows
+    rows: int
+    short_rows: int
+    first: float | None
+    last: float | None
+    # when its newest row ends
+    written: float | None
+    spans: dict[str, Span]
+
+
+class Target(TypedDict):
+    """The successor's current state."""
+
+    unit: str | None
+    state_class: str | None
+    reading: float | None
+    last_reset_ts: float | None
+
+
+class Continuity(TypedDict):
+    """The 5-minute row that carries the total on."""
+
+    start: float
+    sum: float
+    state: float | None
+    last_reset_ts: float | None
+
+
+class Plan(TypedDict):
+    """What a move would do; where it stops at a block, the rest is missing."""
+
+    statistic_id: str
+    target: str
+    # why it cannot run
+    blocked: str | None
+    # the successor's total carried on for deleted hours, and its reading
+    carry: tuple[float, float | None] | None
+    old: NotRequired[Side]
+    # None: the successor has no statistic yet
+    new: NotRequired[Side | None]
+    mode: NotRequired[str]
+    # what the successor's sums are raised by
+    adjustment: NotRequired[float]
+    # where each table splits between old and new
+    split: NotRequired[dict[str, float]]
+    continuity: NotRequired[Continuity | None]
+
+
+class Done(Plan):
+    """A move that was written."""
+
+    # the old statistic's row in statistics_meta, without its id
+    meta: dict[str, Any]
+    old_metadata_id: int
+    target_metadata_id: int
+
+
+class Moved(TypedDict):
+    """What Undo needs to move a statistic back."""
+
+    statistic_id: str
+    target: str
+    mode: str
+    split: dict[str, float]
+    adjustment: float
+    # a list, read from the activity; missing in entries of older versions
+    carry: NotRequired[tuple[float, float | None] | None]
+    meta: dict[str, Any]
+    continuity: Continuity | None
+    target_metadata_id: int
+
+
+class Back(TypedDict):
+    """Rows moved back per table, and the statistics concerned."""
+
+    statistics: int
+    statistics_short_term: int
+    metadata_ids: list[int]
+
+
+class Successor(TypedDict):
+    """A sensor that could take a statistic."""
+
+    entity_id: str
+    name: str
+    # how similar the names are, 0 to 1
+    score: float
+
+
+class Successors(TypedDict):
+    """The sensors that could take a statistic, most similar name first."""
+
+    statistic_id: str
+    unit: str | None
+    items: list[Successor]
+
+
+class Preview(Plan):
+    """A move as the panel shows it, and what came of it."""
+
+    # the Energy dashboard uses the old statistic
+    energy: bool
+    detail: NotRequired[str | None]
+    done: NotRequired[bool]
+    undo: NotRequired[undo.Saved | None]
+
+
 def _meta(session: Session, statistic_id: str) -> dict[str, Any] | None:
     row = (
         session.execute(
@@ -83,7 +210,7 @@ def _meta(session: Session, statistic_id: str) -> dict[str, Any] | None:
     return dict(row) if row is not None else None
 
 
-def _span(session: Session, table: str, metadata_id: int) -> dict[str, Any]:
+def _span(session: Session, table: str, metadata_id: int) -> Span:
     """Its rows; a total carried on (database.py) is none."""
     row = session.execute(
         text(
@@ -114,7 +241,7 @@ def _newest_sum(session: Session, metadata_id: int) -> float:
     return best[1] if best is not None else 0.0
 
 
-def _side(session: Session, meta: dict[str, Any]) -> dict[str, Any]:
+def _side(session: Session, meta: dict[str, Any]) -> Side:
     spans = {table: _span(session, table, int(meta["id"])) for table in TABLES}
     lasts = [float(s["last"]) + PERIOD[t] for t, s in spans.items() if s["last"] is not None]
     return {
@@ -131,7 +258,7 @@ def _side(session: Session, meta: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def target_facts(state: State | None) -> dict[str, Any] | None:
+def target_facts(state: State | None) -> Target | None:
     """What the plan needs to know of the successor's current state."""
     if state is None or state.domain != "sensor":
         return None
@@ -151,12 +278,12 @@ def target_facts(state: State | None) -> dict[str, Any] | None:
     }
 
 
-def _target_fits(old: dict[str, Any], target: dict[str, Any] | None) -> bool:
-    if target is None or target.get("unit") != old["unit"]:
+def _target_fits(old: Kind, target: Target | None) -> bool:
+    if target is None or target["unit"] != old["unit"]:
         return False
     if old["has_sum"]:
-        return target.get("state_class") in METER_CLASSES and target.get("reading") is not None
-    return target.get("state_class") in MEAN_CLASSES
+        return target["state_class"] in METER_CLASSES and target["reading"] is not None
+    return target["state_class"] in MEAN_CLASSES
 
 
 def plan(
@@ -164,11 +291,10 @@ def plan(
     old_id: str,
     new_id: str,
     now: float,
-    target: dict[str, Any] | None,
-) -> dict[str, Any]:
+    target: Target | None,
+) -> Plan:
     """What moving old_id to new_id would do, or why it cannot (blocked)."""
-    result: dict[str, Any] = {"statistic_id": old_id, "target": new_id, "blocked": None}
-    result["carry"] = None
+    result: Plan = {"statistic_id": old_id, "target": new_id, "blocked": None, "carry": None}
     if new_id == old_id:
         result["blocked"] = "same"
         return result
@@ -179,13 +305,16 @@ def plan(
     old = _side(session, old_meta)
     result["old"] = old
     new_meta = _meta(session, new_id)
-    now_split = {table: (int(now) // PERIOD[table]) * PERIOD[table] for table in TABLES}
+    now_split: dict[str, float] = {
+        table: (int(now) // PERIOD[table]) * PERIOD[table] for table in TABLES
+    }
+    new: Side | None = None
     if new_meta is None:
-        result.update(mode=RENAME, new=None, adjustment=0.0, split=now_split)
+        result.update({"mode": RENAME, "new": None, "adjustment": 0.0, "split": now_split})
         new_short = 0
     else:
         new = _side(session, new_meta)
-        result.update(mode=MERGE, new=new)
+        result.update({"mode": MERGE, "new": new})
         same_kind = (old["has_sum"], old["mean_type"], old["source"]) == (
             new["has_sum"],
             new["mean_type"],
@@ -197,15 +326,14 @@ def plan(
             result["blocked"] = "kind"
         # each table splits at the successor's first row, or now when it has none
         split = {
-            table: new["spans"][table]["first"]
-            if new["spans"][table]["first"] is not None
+            table: first
+            if (first := new["spans"][table]["first"]) is not None
             else now_split[table]
             for table in TABLES
         }
         result["split"] = split
         if result["blocked"] is None and any(
-            old["spans"][t]["last"] is not None and old["spans"][t]["last"] >= split[t]
-            for t in TABLES
+            (last := old["spans"][t]["last"]) is not None and last >= split[t] for t in TABLES
         ):
             result["blocked"] = "overlap"
         new_short = new["short_rows"]
@@ -224,14 +352,14 @@ def plan(
     # a meter whose successor has no 5-minute row of its own: one carries the total on,
     # the successor's newest (raised) sum when it has hours of its own, else the old one
     carried = _newest_sum(session, int(old_meta["id"]))
-    if new_meta is not None and result["new"]["rows"]:
+    if new_meta is not None and new is not None and new["rows"]:
         carried = _newest_sum(session, int(new_meta["id"])) + float(result["adjustment"])
     result["continuity"] = (
         {
             "start": now_split[SHORT] - CONTINUITY_BACK,
             "sum": carried,
-            "state": (target or {}).get("reading"),
-            "last_reset_ts": (target or {}).get("last_reset_ts"),
+            "state": target["reading"] if target else None,
+            "last_reset_ts": target["last_reset_ts"] if target else None,
         }
         if old["has_sum"] and not new_short
         else None
@@ -239,7 +367,7 @@ def plan(
     return result
 
 
-def _insert_continuity(session: Session, metadata_id: int, row: dict[str, Any], now: float) -> None:
+def _insert_continuity(session: Session, metadata_id: int, row: Continuity, now: float) -> None:
     session.execute(
         text(
             "INSERT INTO statistics_short_term "
@@ -262,9 +390,9 @@ def move(
     old_id: str,
     new_id: str,
     now: float,
-    target: dict[str, Any] | None,
+    target: Target | None,
     expect: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+) -> Done:
     """Do the move (on the recorder thread); the plan it followed.
 
     The plan is made again here, in the same transaction as the writes: when
@@ -277,8 +405,6 @@ def move(
         raise HomeAssistantError("move_changed")
     old_meta = _meta(session, old_id)
     assert old_meta is not None  # noqa: S101 - plan() found it in the same session
-    done["meta"] = {k: v for k, v in old_meta.items() if k != "id"}
-    done["old_metadata_id"] = int(old_meta["id"])
     if done["mode"] == RENAME:
         session.execute(
             text("UPDATE statistics_meta SET statistic_id = :new WHERE id = :old"),
@@ -311,25 +437,25 @@ def move(
         )
     if done["continuity"] is not None:
         _insert_continuity(session, target_id, done["continuity"], now)
-    done["target_metadata_id"] = target_id
-    return done
-
-
-def _moved(result: dict[str, Any]) -> dict[str, Any]:
-    """What Undo needs to move a statistic back."""
     return {
-        k: result[k]
-        for k in (
-            "statistic_id",
-            "target",
-            "mode",
-            "split",
-            "adjustment",
-            "carry",
-            "meta",
-            "continuity",
-            "target_metadata_id",
-        )
+        **done,
+        "meta": {k: v for k, v in old_meta.items() if k != "id"},
+        "old_metadata_id": int(old_meta["id"]),
+        "target_metadata_id": target_id,
+    }
+
+
+def _moved(result: Done) -> Moved:
+    return {
+        "statistic_id": result["statistic_id"],
+        "target": result["target"],
+        "mode": result["mode"],
+        "split": result["split"],
+        "adjustment": result["adjustment"],
+        "carry": result["carry"],
+        "meta": result["meta"],
+        "continuity": result["continuity"],
+        "target_metadata_id": result["target_metadata_id"],
     }
 
 
@@ -347,7 +473,7 @@ def _aged(session: Session, metadata_id: int, split: float) -> bool:
     )
 
 
-def not_revertible(session: Session, moved: dict[str, Any]) -> str | None:
+def not_revertible(session: Session, moved: Moved) -> str | None:
     """Why a move cannot be taken back; None when it can."""
     new_meta = _meta(session, moved["target"])
     if new_meta is None or int(new_meta["id"]) != int(moved["target_metadata_id"]):
@@ -356,7 +482,7 @@ def not_revertible(session: Session, moved: dict[str, Any]) -> str | None:
     return "move_undo_taken" if _meta(session, moved["statistic_id"]) is not None else None
 
 
-def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
+def revert(session: Session, moved: Moved) -> Back:
     """Put the old hours back under the old name; take the raise off the new sums."""
     if reason := not_revertible(session, moved):
         raise HomeAssistantError(reason)
@@ -380,7 +506,7 @@ def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
     )
     old_meta = _meta(session, moved["statistic_id"])
     assert old_meta is not None  # noqa: S101 - inserted just now
-    back: dict[str, Any] = {}
+    back: dict[str, int] = {}
     # what the successor's sums carry of the old meter: the raise of a merge, or else
     # the total the continuity row handed on (rows compiled since continue from it)
     adjustment = float(moved.get("adjustment") or 0.0)
@@ -407,10 +533,13 @@ def revert(session: Session, moved: dict[str, Any]) -> dict[str, Any]:
                 ),
                 {"adj": adjustment, "new": target_id},
             )
-        if table == LONG and not aged and moved.get("carry"):
-            database.carry_total(session, target_id, *moved["carry"])
-    back["metadata_ids"] = [target_id, int(old_meta["id"])]
-    return back
+        if table == LONG and not aged and (carry := moved.get("carry")):
+            database.carry_total(session, target_id, *carry)
+    return {
+        "statistics": back[LONG],
+        "statistics_short_term": back[SHORT],
+        "metadata_ids": [target_id, int(old_meta["id"])],
+    }
 
 
 def cache_api_available() -> bool:
@@ -455,7 +584,7 @@ def _similar(a: str, b: str) -> float:
     return SequenceMatcher(None, a.split(".", 1)[-1], b.split(".", 1)[-1]).ratio()
 
 
-def _as_expected(done: dict[str, Any], expect: dict[str, Any]) -> bool:
+def _as_expected(done: Plan, expect: dict[str, Any]) -> bool:
     """Whether a plan still is the one confirmed: same mode, same raise of the sums."""
     try:
         wanted = float(expect.get("adjustment") or 0)
@@ -494,17 +623,17 @@ class StatisticMove:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         self._c = coordinator
 
-    async def async_successors(self, statistic_id: str) -> dict[str, Any]:
+    async def async_successors(self, statistic_id: str) -> Successors:
         """Sensors that could take the statistic: same unit and kind, most similar name first."""
         hass = self._c.hass
         meta = await database.async_read(hass, lambda s: _meta(s, statistic_id))
         if meta is None:
             raise HomeAssistantError("move_missing")
-        old = {
+        old: Kind = {
             "unit": meta.get("unit_of_measurement"),
             "has_sum": bool(meta.get("has_sum")),
         }
-        found: list[dict[str, Any]] = []
+        found: list[Successor] = []
         for state in hass.states.async_all("sensor"):
             if state.entity_id == statistic_id or not _target_fits(old, target_facts(state)):
                 continue
@@ -529,7 +658,7 @@ class StatisticMove:
         *,
         dry_run: bool = False,
         expect: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> Preview:
         """Preview, or move with the safety chain, an undo file and a history entry.
 
         ``expect`` holds the mode and adjustment the panel showed: if the move
@@ -545,9 +674,12 @@ class StatisticMove:
             raise_if_busy(self._c.lock)
         facts = target_facts(hass.states.get(target))
         now = time.time()
-        preview: dict[str, Any] = await database.async_read(
+        planning: Plan = await database.async_read(
             hass, lambda s: plan(s, statistic_id, target, now, facts)
         )
+        # a plan is a preview with one key more
+        shown: Any = {**planning, "energy": False}
+        preview: Preview = shown
         if not preview["blocked"] and preview.get("mode") != RENAME and not cache_api_available():
             # the hours go to another statistic: without Home Assistant's cache
             # of the newest 5-minute row, its next 5-minute run could fail
@@ -556,7 +688,6 @@ class StatisticMove:
             preview["energy"] = statistic_id in await usage_mod.async_energy_statistics(hass)
         except Exception:  # noqa: BLE001 - only a hint in the preview
             _LOGGER.debug("Energy dashboard statistics not readable", exc_info=True)
-            preview["energy"] = False
         if dry_run or preview["blocked"]:
             return preview
         if expect is not None and not _as_expected(preview, expect):
@@ -582,15 +713,14 @@ class StatisticMove:
                     except safety.SafetyError as err:
                         # like a failed safety step: explained, nothing moved
                         return {**preview, "blocked": err.reason, "detail": err.detail}
-                result: dict[str, Any] = {}
+                results: list[Done] = []
                 # the entry written when the caller is cut short (Home Assistant
                 # stopping): the write may still commit afterwards
                 cut: list[LogEntry] = []
 
                 @callback
-                def written(done: dict[str, Any]) -> None:
+                def written(done: Done) -> None:
                     # what Undo needs to move back, also when the caller is gone
-                    result.update(done)
                     forever = self._c.store.data.stats_forever
                     if statistic_id in forever and target not in forever:
                         # "keep forever" goes along; the old one keeps it for an Undo
@@ -607,7 +737,7 @@ class StatisticMove:
                         )
 
                 def job(instance: Any) -> None:
-                    def write(session: Session) -> dict[str, Any]:
+                    def write(session: Session) -> Done:
                         done = move(session, statistic_id, target, time.time(), facts, expect)
                         forget_latest_rows(
                             instance.hass,
@@ -617,7 +747,7 @@ class StatisticMove:
                         return done
 
                     done = database.run_write(instance, write)
-                    result.update(done)
+                    results.append(done)
                     try:
                         undo.reset_caches(instance)
                     except Exception:
@@ -657,14 +787,15 @@ class StatisticMove:
                         ACTION, 0, {**note, "failed": str(err)[:200] or type(err).__name__}
                     )
                     cut.append(self._c.store.data.history[-1])
-                    if result:
-                        written(dict(result))
+                    if results:
+                        written(results[-1])
                     self._c.store.schedule_save()
                     raise
                 # cleared with the entry logged below: one write, never neither
                 self._c.store.data.running = None
             finally:
                 self._c.set_busy(None)
+        result = results[-1]
         details: dict[str, Any] = {"moved": _moved(result), "rows": int(result["old"]["rows"])}
         if undo_info is not None:
             details["undo"] = undo_info
@@ -680,16 +811,19 @@ class StatisticMove:
         details = (entry.get("details") if entry else None) or {}
         if details.get("undone"):
             raise HomeAssistantError("move_undo_done")
-        moved = dict(details.get("moved") or {})
+        noted: Any = dict(details.get("moved") or {})
+        moved: Moved = noted
         back: undo.Rows = {}
 
         def job(instance: Any) -> None:
-            def write(session: Session) -> Any:
+            def write(session: Session) -> Back:
                 result = revert(session, moved)
-                forget_latest_rows(instance.hass, session, list(result.pop("metadata_ids")))
+                forget_latest_rows(instance.hass, session, result["metadata_ids"])
                 return result
 
-            back.update(database.run_write(instance, write))
+            done = database.run_write(instance, write)
+            back["statistics"] = done["statistics"]
+            back["statistics_short_term"] = done["statistics_short_term"]
             undo.reset_caches(instance)
 
         try:
