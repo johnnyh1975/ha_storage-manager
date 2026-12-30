@@ -283,7 +283,7 @@ In beta (2.2). Home Assistant draws charts only from its own database. Grafana d
 
 **What it adds** to Grafana:
 
-- **A data source** for the InfluxDB Home Assistant sends to. One that is there already is used as it is. A new one gets an access of its own that can only read, where one can be created: with the InfluxDB app at any time, with InfluxDB 1 or 2 elsewhere only when both are set up in the same go, because only then an administrator is signed in. Otherwise it gets the same access as Home Assistant, with which Grafana could also write and delete. The page says which before you begin.
+- **A data source** for the InfluxDB Home Assistant sends to. One that is there already is used as it is, with the rights it has. A new one gets an access of its own that can only read, where one can be created: with the InfluxDB app at any time, with InfluxDB 1 or 2 elsewhere only when both are set up in the same go, because only then an administrator is signed in. Otherwise it gets the same access as Home Assistant, with which Grafana could also write and delete. The page says which before you begin, and under *Access and details* what it came to.
 - **A dashboard**, *Long-term data*: the latest value, the single values, the copied long-term statistics and the states as text of one entity, which you choose on top. InfluxDB knows `sensor.plug` and `switch.plug` by the same name; both are then shown, each named by its domain. Your own dashboards stay as they are.
 
 At the end Grafana is asked for values, so that you know they arrive.
@@ -300,7 +300,7 @@ At the end Grafana is asked for values, so that you know they arrive.
 
 Without a click, only a few known names are asked: the machine of Home Assistant, `influxdb`, `influxdb.local`, `grafana` and `grafana.local`, and for Grafana the machine of InfluxDB.
 
-*Search the network* tries the 254 addresses around Home Assistant (those that share the first three numbers with its own) at the usual ports: 8086 and 8181 for InfluxDB, 3000 for Grafana. Where something listens, one question without a sign-in tells whether it is InfluxDB or Grafana, and which version. This takes about 5 to 10 seconds. It runs only when you press the button, nothing found is stored, and only addresses of a private network are searched.
+*Search the network* tries the 254 addresses around Home Assistant (those that share the first three numbers with its own) at the usual ports: 8086 and 8181 for InfluxDB, 3000 for Grafana. Where something listens, it is asked without a sign-in whether it is InfluxDB or Grafana, which version, and for InfluxDB also whether it needs a sign-in (version 1 by asking for the list of databases, version 2 whether it has a first user). This takes about 5 to 10 seconds. It runs only when you press the button, nothing found is stored, and only addresses of a private network are searched.
 
 The sign-ins you enter go only to the servers you chose. The administrator's sign-in to InfluxDB is kept in memory until Grafana is set up, for an hour at most, and never stored.
 

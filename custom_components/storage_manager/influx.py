@@ -510,6 +510,10 @@ class Influx:
         hass = self._c.hass
         installed = await addons.async_installed(hass)
         found = influx_setup.suggestions(installed)
+        for app in found:
+            # without a sign-in there is no access that only reads for Grafana
+            options = await addons.async_options(hass, app["slug"]) if app["alone"] else None
+            app["auth"] = (options or {}).get("auth") is not False
         offer = installed is not None and not found
         if not found and (self._near is None or time.monotonic() - self._near[0] > NEAR_AGE):
             places = [f"http://{host}:{port}" for host in NEAR for port in PORTS]

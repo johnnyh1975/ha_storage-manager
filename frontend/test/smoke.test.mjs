@@ -5705,7 +5705,7 @@ describe("2.1: full review", () => {
       await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
       const main = section.locator(".setup-main");
       await main.waitFor();
-      assert.match(await section.textContent(), /for years.*Use the one found.*InfluxDB · running · with a sign-in.*optional.*Without Grafana.*not from InfluxDB/s);
+      assert.match(await section.textContent(), /for years.*Use the one found.*InfluxDB app · running · with a sign-in.*optional.*Without Grafana.*not from InfluxDB/s);
       await axe("the offer");
 
       // an address of one's own: whoever does not answer is said at the field
@@ -6090,7 +6090,7 @@ describe("2.1: full review", () => {
         await state("grafana", { influx: false, running: false, job: null });
         await state("influx", { connected: false, server: null, can_install: false, apps: [{ slug: "a0d7b954_influxdb", name: "InfluxDB", version: "6.0.1", started: false, alone: true, url: "http://x:8086" }] });
         await influx.getByRole("button", { name: "Start and set up" }).waitFor();
-        assert.match(await influx.textContent(), /InfluxDB 6.0.1 · stopped · no password/);
+        assert.match(await influx.textContent(), /InfluxDB app 6.0.1 · stopped · no password/);
         await influx.getByRole("switch").uncheck();
         await good("#sec-influx", "influx app");
         await main.click();
@@ -6117,12 +6117,12 @@ describe("2.1: full review", () => {
           running: false, job: null,
           found: { app: { slug: "a0d7b954_grafana", name: "Grafana", version: "13.1.0", started: true }, can_install: false, other: { url: "http://a0d7b954-grafana:3000", version: "13.3.0", signed_in: true, dashboards: 6, source: "My Influx" } },
         });
-        assert.match(await grafana.textContent(), /Grafana 13.1.0 · running · 6 dashboards stay/);
+        assert.match(await grafana.textContent(), /Grafana app 13.1.0 · running · 6 dashboards stay/);
         assert.equal(await grafana.locator(".graf-rights").count(), 0, "no new access is made");
         await good("#sec-grafana", "grafana app");
 
         // ready: the chart on the page, the dashboard over it, and for one entity
-        const ready = { url: "http://a0d7b954-grafana:3000", app: "a0d7b954_grafana", source: "My Influx", source_made: false, entity: "kitchen", empty: false, link: null, version: "13.3.0", dashboards: 6, moved: false, error: null };
+        const ready = { url: "http://a0d7b954-grafana:3000", app: "a0d7b954_grafana", access: "app", source: "My Influx", source_made: false, entity: "kitchen", empty: false, link: null, version: "13.3.0", dashboards: 6, moved: false, error: null };
         await state("grafana", { ready, copy: true });
         await grafana.locator("iframe.graf-chart").waitFor();
         assert.match(await grafana.locator("iframe").getAttribute("src"), new RegExp(`^/api/hassio_ingress/page/d-solo/storage_manager\\?var-entity=kitchen&theme=${theme}&panelId=3$`));
@@ -6238,8 +6238,12 @@ describe("2.1: full review", () => {
       assert.equal(await form.count(), 0);
 
       // ready: opens in a tab of its own
-      await load({ job: null, ready: { url: "https://192.0.2.10:3000", app: null, source: "Home Assistant (InfluxDB)", source_made: true, entity: "kitchen", empty: true, link: "https://192.0.2.10:3000", version: "13.3.0", dashboards: 2, moved: false, error: null } });
+      await load({ job: null, ready: { url: "https://192.0.2.10:3000", app: null, access: "own", source: "Home Assistant (InfluxDB)", source_made: true, entity: "kitchen", empty: true, link: "https://192.0.2.10:3000", version: "13.3.0", dashboards: 2, moved: false, error: null } });
       assert.match(await grafana.textContent(), /held nothing yet at setup.*access of its own in Grafana/s);
+      // what holds for the access is said as it came out
+      await load({ ready: { ...(await page.evaluate(() => window.__grafana.ready)), access: null, source_made: false } });
+      assert.match(await grafana.textContent(), /got no access of its own in Grafana.*was there already, with the rights it had/s);
+      await load({ ready: { ...(await page.evaluate(() => window.__grafana.ready)), access: "own", source_made: true } });
       assert.equal(await grafana.locator("iframe").count(), 0);
       await page.evaluate(() => (window.open = (...args) => (window.__opened = args)));
       await grafana.locator(".graf-open").click();
@@ -6354,12 +6358,16 @@ describe("2.1: full review", () => {
       // where to look at what is in the archive: Grafana, once it is set up, here and in the entity's sheet
       assert.equal(await section.locator(".graf-entity").count(), 0);
       await page.evaluate(async () => {
-        window.__grafana = { influx: true, ready: { url: "http://192.0.2.10:3000", app: null, link: "http://192.0.2.10:3000", source: "InfluxDB", source_made: true, read_only: true, entity: "power", empty: false, version: "13.3.0", dashboards: 0, moved: false, error: null } };
+        window.__grafana = { influx: true, ready: { url: "http://192.0.2.10:3000", app: null, access: "own", link: "http://192.0.2.10:3000", source: "InfluxDB", source_made: true, read_only: true, entity: "power", empty: false, version: "13.3.0", dashboards: 0, moved: false, error: null } };
         window.open = (url) => (window.__opened = url);
         await document.querySelector("storage-manager-panel")._loadGrafana();
       });
       await section.locator(".graf-entity").click();
-      assert.match(await page.evaluate(() => window.__opened), /^http:\/\/192\.0\.2\.10:3000\/d\/storage_manager/);
+      assert.match(await page.evaluate(() => window.__opened), /^http:\/\/192\.0\.2\.10:3000\/d\/storage_manager\?var-entity=(power|hall)&/, "an archived one");
+      // without the copy: as far back as the archive can go
+      await load({}, { from: 1700000000 });
+      await section.locator(".graf-entity", { hasText: words ? "See all years" : "" }).click();
+      assert.match(await page.evaluate(() => window.__opened), /&from=1700000000000&to=now$/);
       await look("with grafana");
 
       // longer deletes nothing: at once

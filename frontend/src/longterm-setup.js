@@ -90,7 +90,7 @@ export const LongtermSetup = (Base) =>
       const t = this.t;
       const boards = kind === "grafana" && this._grafana.found.other?.dashboards;
       return [
-        `${app.name} ${app.version || ""}`.trim(),
+        t("setup_app_name", { name: app.name, version: app.version || "" }).trim(),
         t(app.started ? "graf_runs" : "graf_stopped"),
         boards ? t("setup_boards_stay", { n: number(boards, this.lang) }) : t(sign ? "setup_with_sign_in" : "setup_no_password"),
       ].join(" · ");
@@ -149,8 +149,9 @@ export const LongtermSetup = (Base) =>
     _setupRights(grafana, influx) {
       if (!grafana || grafana.way === "none") return nothing;
       const { major, needs } = (influx?.sign && this._su.influx.probe) || {};
-      const reads = influx ? !influx.sign || (major === 1 && needs === "password") || (major === 2 && needs === "new") : this._grafana.read_only;
-      return html`<p class="influx-made graf-rights"><ha-icon icon="mdi:shield-key-outline"></ha-icon><span>${this.t(reads ? "graf_rights_read" : major === 2 ? "graf_rights_token" : "graf_rights")}</span></p>`;
+      // the app with its sign-in switched off knows no users
+      const reads = influx ? (!influx.sign && influx.app?.auth !== false) || (major === 1 && needs === "password") || (major === 2 && needs === "new") : this._grafana.read_only;
+      return html`<p class="influx-made graf-rights"><ha-icon icon="mdi:shield-key-outline"></ha-icon><span>${this.t(reads ? "graf_rights_read" : major === 2 ? "graf_rights_token" : "graf_rights")}${grafana.way === "app" ? "" : ` ${this.t("graf_rights_there")}`}</span></p>`;
     }
 
     /** A text field; `d` holds what is entered. */
@@ -222,7 +223,7 @@ export const LongtermSetup = (Base) =>
       const d = this._su[kind];
       const needs = this._setupAsks(kind);
       const { version, major, url } = d.probe;
-      const about = [...(version ? [t("graf_version", { version })] : []), way === "found" ? app.name : url.replace(/^http:\/\//, "")].join(" · ");
+      const about = [...(version ? [t("graf_version", { version })] : []), way === "found" ? t("setup_app_name", { name: app.name, version: "" }).trim() : url.replace(/^http:\/\//, "")].join(" · ");
       const said = kind === "grafana" ? (d.by_token ? "graf_token_text" : null) : needs === "password" ? null : `influx_needs_${needs}`;
       const hint = kind === "influx" ? t(major === 3 ? "influx_token_hint_3" : "influx_token_hint") : undefined;
       return html`<div class="setup-way setup-part ${kind}" role="group" aria-labelledby="sign-${kind}">

@@ -14,7 +14,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.loader import async_get_integration
 import pytest
 
-from custom_components.storage_manager import app_setup, influx_app, influx_setup
+from custom_components.storage_manager import addons, app_setup, influx_app, influx_setup
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.influx_client import Connection, InfluxClient, InfluxError
 
@@ -171,7 +171,10 @@ async def test_an_app_that_is_there(
     apps.add("started", "x_influxdbv2")
     assert [a["alone"] for a in (await i.async_status())["apps"]] == [False]
     apps.add("started")
-    assert [a["alone"] for a in (await i.async_status())["apps"]] == [True]
+    assert [(a["alone"], a["auth"]) for a in (await i.async_status())["apps"]] == [(True, True)]
+    # its sign-in switched off: no access that only reads can be made for Grafana
+    with patch.object(addons, "async_options", AsyncMock(return_value={"auth": False})):
+        assert [a["auth"] for a in (await i.async_status())["apps"]] == [False]
     influx.users = {}
     await i.async_setup(install=False, copy=False)
     await i.setup.async_wait()

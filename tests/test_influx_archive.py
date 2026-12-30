@@ -126,6 +126,13 @@ async def _on(hass: HomeAssistant, c, *names: str) -> dict[str, Any]:
     return c.store.data.influx["archive"]
 
 
+async def test_since_when_the_archive_can_have_values(hass: HomeAssistant, c) -> None:
+    """As far back as Home Assistant kept them when it began."""
+    assert c.influx.archive.status()["from"] is None
+    began = (await _on(hass, c))["on"][POWER]["since"]
+    assert c.influx.archive.status()["from"] == began - c.standard_days() * 86400
+
+
 async def _short(hass: HomeAssistant, c, days: int = 3) -> dict[str, Any]:
     looked = await c.async_influx_archive_shorten(days, dry_run=True, expect=[])
     await c.async_influx_archive_shorten(days, dry_run=False, expect=looked["entity_ids"])

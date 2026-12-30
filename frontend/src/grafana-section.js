@@ -101,7 +101,7 @@ export const GrafanaSection = (Base) =>
             <div><dt>${t("influx_url")}</dt><dd>${r.app ? html`<button class="linklike" @click=${() => this._navigate(`/config/app/${r.app}/info`)}>${t("influx_app_open")}</button>` : r.link}</dd></div>
             ${r.version ? html`<div><dt>${t("graf_version_label")}</dt><dd>${r.version}</dd></div>` : nothing}
           </dl>
-          <p class="muted small">${t(r.app ? "graf_access_app" : "graf_access_own")} ${r.source_made ? t(r.read_only ? "graf_rights_read" : "graf_rights") : ""}</p></details>
+          <p class="muted small">${t(`graf_access_${r.access || "none"}`)} ${t(!r.source_made ? "graf_rights_kept" : r.read_only ? "graf_rights_read" : "graf_rights")}</p></details>
         <p><button class="linklike graf-remove" ?disabled=${!!this._working} @click=${() => this._grafanaRemove(r)}>${t("graf_remove")}</button></p>`;
     }
 
@@ -117,7 +117,7 @@ export const GrafanaSection = (Base) =>
 
     _grafanaRemove(r) {
       const t = this.t;
-      const stays = [r.app ? "graf_stays_app" : "graf_stays_own", "graf_stays_source", "graf_stays_boards"];
+      const stays = [...(r.app ? ["graf_stays_app"] : r.access ? ["graf_stays_own"] : []), "graf_stays_source", "graf_stays_boards"];
       this._dialog = {
         title: t("graf_remove_title"),
         body: html`<p>${t("graf_remove_text")}</p><b>${t("graf_stays")}</b><ul>${stays.map((key) => html`<li>${t(key)}</li>`)}</ul>`,
@@ -142,7 +142,7 @@ export const GrafanaSection = (Base) =>
 
     /** An address of our dashboard, in the look of the panel, with the entity chosen. */
     _grafanaUrl(start, entity, more = "") {
-      const name = encodeURIComponent((entity || "").split(".").pop());
+      const name = encodeURIComponent((entity || this._grafana.ready.entity || "").split(".").pop());
       return `${start}/${BOARD}?var-entity=${name}&theme=${this.hass?.themes?.darkMode ? "dark" : "light"}${more}`;
     }
 
@@ -205,12 +205,18 @@ export const GrafanaSection = (Base) =>
         <iframe title=${t("graf_w_title")} src=${this._grafanaShown}></iframe></dialog>`;
     }
 
-    /** In the entity's sheet: all its years, where Grafana shows them. */
+    /** The first hour InfluxDB can have: of the copied statistics or of the archive. */
+    get _influxSince() {
+      const all = [this._influx?.copy?.since, this._influx?.archive?.from].filter(Boolean);
+      return all.length ? Math.min(...all) : null;
+    }
+
+    /** In the entity's sheet and the archive: all years of one, where Grafana shows them. */
     _grafanaOf(entityId) {
       const g = this._grafana;
       if (!g?.influx || !g.ready || g.ready.error) return nothing;
       // from the first hour InfluxDB has; version 3 cannot read that much at once
-      const since = String(this._influx?.server?.version || "").startsWith("3") ? null : this._influx?.copy?.since;
+      const since = String(this._influx?.server?.version || "").startsWith("3") ? null : this._influxSince;
       const more = since ? `&from=${Math.floor(since) * 1000}&to=now` : "";
       return html`<p><button class="linklike graf-entity" @click=${() => this._grafanaOpen(entityId, more)}><ha-icon icon="mdi:chart-line"></ha-icon> ${this.t(since ? "graf_entity" : "graf_open")} <span aria-hidden="true">›</span></button></p>`;
     }

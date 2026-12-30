@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
+import re
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -466,6 +467,7 @@ async def test_no_access_of_our_own(coordinator: StorageCoordinator, server: Fak
     server.broken = {"/api/serviceaccounts": 404}
     status = await _set_up(coordinator.grafana, url=server.url, username="admin", password="hassio")
     assert (status["ready"]["error"], status["ready"]["dashboards"]) == (None, None)
+    assert status["ready"]["access"] is None
     assert UID in server.boards
     assert await coordinator.grafana.async_readers(["sensor.a"]) == ({}, {})
     assert (await coordinator.grafana.async_remove())["left"] is True
@@ -698,6 +700,13 @@ def test_the_dashboard_follows_the_time_chosen() -> None:
     [variable] = board["templating"]["list"]
     assert "statistic_id" in variable["query"]
     assert variable["current"]["value"] == "hall"
+    # texts have a colour each: the usual states by meaning, the others by their first letter
+    known, *letters = board["panels"][3]["fieldConfig"]["defaults"]["mappings"]
+    assert known["options"]["heat"] != known["options"]["off"] != known["options"]["cool"]
+    for number in range(26):
+        word = chr(ord("a") + number)
+        patterns = [m["options"]["pattern"].strip("/i") for m in letters]
+        assert sum(bool(re.match(p, word)) for p in patterns) == 1, word
 
 
 @pytest.mark.parametrize(

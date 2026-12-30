@@ -32,6 +32,41 @@ WHOLE_RE = re.compile(r"[a-z0-9_]+")
 # words of the query languages and of Home Assistant's own columns, never an entity here
 COMMON = frozenset({"entity_id", "domain", "value", "time", "state", "mean", "name", "influxdb"})
 
+# Grafana gives every text the same colour: the usual states of Home Assistant by
+# their meaning, all others by their first letter, so that most differ
+STATES = {
+    "gray": ("off", "unavailable", "unknown", "idle", "standby", "not_home"),
+    "orange": ("heat", "heating", "on", "open", "playing", "charging", "discharging"),
+    "blue": ("cool", "cooling", "closed", "locked", "docked", "paused"),
+    "green": ("auto", "home", "eco", "cleaning", "running"),
+    "purple": ("heat_cool", "dry", "drying"),
+    "yellow": ("fan_only", "fan", "sunny"),
+}
+LETTERS = {
+    "green": "a-c",
+    "orange": "d-f",
+    "blue": "g-l",
+    "purple": "m-p",
+    "yellow": "q-s",
+    "red": "t-z",
+}
+
+
+def _colors() -> list[dict[str, Any]]:
+    """What a text looks like; the words themselves stay."""
+
+    def look(color: str) -> dict[str, str]:
+        return {"color": "#8e8e8e" if color == "gray" else color}
+
+    known = {state: look(color) for color, states in STATES.items() for state in states}
+    return [
+        {"type": "value", "options": known},
+        *(
+            {"type": "regex", "options": {"pattern": f"/^[{letters}]/i", "result": look(color)}}
+            for color, letters in LETTERS.items()
+        ),
+    ]
+
 
 def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) -> dict[str, Any]:
     """The dashboard: one entity to choose, its values and its long-term statistics.
@@ -127,7 +162,7 @@ def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) ->
                 "title": words["last"],
                 "type": "stat",
                 "datasource": where,
-                "gridPos": {"x": 0, "y": 0, "w": 6, "h": 7},
+                "gridPos": {"x": 0, "y": 0, "w": 6, "h": 6},
                 "targets": [ask(f'SELECT last("value") FROM {values} {by}', domain)],
                 "fieldConfig": {"defaults": {"decimals": 1}, "overrides": []},
                 "options": {
@@ -139,14 +174,14 @@ def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) ->
             chart(
                 2,
                 words["values"],
-                {"x": 6, "y": 0, "w": 18, "h": 7},
+                {"x": 6, "y": 0, "w": 18, "h": 6},
                 [ask(f'SELECT mean("value") FROM {values} {slices}', domain)],
                 [],
             ),
             chart(
                 LONG_PANEL,
                 words["long"],
-                {"x": 0, "y": 7, "w": 24, "h": 10},
+                {"x": 0, "y": 6, "w": 24, "h": 7},
                 [
                     ask(of_hours('mean("mean")'), mean),
                     ask(of_hours('max("max")'), high, "B"),
@@ -167,11 +202,13 @@ def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) ->
                 "title": words["states"],
                 "type": "state-timeline",
                 "datasource": where,
-                "gridPos": {"x": 0, "y": 17, "w": 24, "h": 6},
+                "gridPos": {"x": 0, "y": 13, "w": 24, "h": 5},
                 "targets": [ask(f'SELECT last("state"::string) FROM {values} {slices}', domain)],
                 "fieldConfig": {
                     "defaults": {
-                        "custom": {"fillOpacity": 40, "lineWidth": 2},
+                        "custom": {"fillOpacity": 60, "lineWidth": 0},
+                        "color": {"mode": "fixed", "fixedColor": "#8e8e8e"},
+                        "mappings": _colors(),
                     },
                     "overrides": [],
                 },
@@ -179,7 +216,11 @@ def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) ->
                     "mergeValues": True,
                     "showValue": "auto",
                     "rowHeight": 0.8,
-                    "legend": {"showLegend": False},
+                    "legend": {
+                        "showLegend": True,
+                        "displayMode": "list",
+                        "placement": "bottom",
+                    },
                 },
             },
         ],

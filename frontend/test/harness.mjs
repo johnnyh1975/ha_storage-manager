@@ -763,7 +763,7 @@ window.hass = {
           before: (1.9 * 1024 ** 3) / 365, now: null, measured_at: now + 5 * 86400, yaml: "influxdb:\\n  precision: ms\\n",
         };
         s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], away: false, default: null, own: {}, archive: null, archive_options: [90, 180, 365, 730, 1095, 1825], archived: 0, paused: false, running: null, open: false, last: null };
-        s.archive = { on: 0, short: 0, days: 3, options: [1, 3, 7], standard: 10, keep: null, freed: null, problems: 0, unchecked: 0, running: null, error: null, last: null, deadline: null };
+        s.archive = { on: 0, short: 0, days: 3, options: [1, 3, 7], standard: 10, keep: null, from: null, freed: null, problems: 0, unchecked: 0, running: null, error: null, last: null, deadline: null };
         if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
         return structuredClone(s);
       }

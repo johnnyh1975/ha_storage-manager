@@ -426,6 +426,8 @@ class Grafana:
         data = self._data
         ready: dict[str, Any] = {
             **{k: data[k] for k in KEPT},
+            # how it is signed in to: with a token of our own, the app's standard sign-in, or not
+            "access": "own" if data["token"] else "app" if data["app"] else None,
             "link": None if data["app"] else await self._async_link(access.url),
             "version": None,
             "dashboards": None,
