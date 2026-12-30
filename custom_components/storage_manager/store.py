@@ -1100,7 +1100,10 @@ class ManagerData:
         last = self.saved_at or (self.samples[-1][0] if self.samples else None)
         if last is None or now <= last:
             return  # a clock set back: the runs notice that themselves
-        for pending in (self.keep_watch["pending"], (self.rule_watch or {}).get("pending") or {}):
+        waiting = [self.keep_watch["pending"]]
+        if self.rule_watch is not None:
+            waiting.append(self.rule_watch["pending"])
+        for pending in waiting:
             for entity_id in pending:
                 pending[entity_id] += now - last
 
