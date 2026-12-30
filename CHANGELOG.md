@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0b3 – 2026-12-30 (public beta)
 
 ### Added
 - **Charts of all years with Grafana.** The Database page finds your Grafana, as an app or at its address, or installs it. It connects Grafana to InfluxDB and creates one dashboard; your own dashboards stay as they are. With the app, the chart is on the page, and an entity's sheet and the archive lead to it. See [Charts with Grafana](docs/how-it-works.md#charts-with-grafana).
