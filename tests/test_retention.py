@@ -87,6 +87,8 @@ async def test_apply_rejects_unknown_tier(hass: HomeAssistant) -> None:
         await entry.runtime_data.async_apply_recorder_changes(retention={"sensor.a": "forever"})
 
 
+# a fixed time: the hour this test moves on must not take in the daily run at 04:37
+@pytest.mark.freeze_time("2026-12-30 20:00:00")
 async def test_retention_scheduler_and_estimate(hass: HomeAssistant) -> None:
     """Hourly runs purge 'drop', daily runs the day tiers; estimates scale."""
     entry = await setup_entry(hass)
