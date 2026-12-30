@@ -184,3 +184,36 @@ async def test_lines_without_an_address(
         "http://localhost:8086",
         "home_assistant",
     )
+
+
+@pytest.mark.usefixtures("socket_enabled", "prepared_hass")
+@pytest.mark.parametrize(("dialog", "said"), [(False, "no_address"), (True, None)])
+async def test_version_2_without_an_address(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, dialog: bool, said: str | None
+) -> None:
+    """The token goes nowhere; where only the lines count, the panel asks for the address."""
+
+    class Integration:
+        config_flow = dialog
+
+    async def integration(*_: Any) -> Any:
+        return Integration
+
+    c = (await setup_entry(hass)).runtime_data
+    monkeypatch.setattr(
+        "custom_components.storage_manager.influx.async_get_integration", integration
+    )
+    (Path(hass.config.config_dir) / "configuration.yaml").write_text(
+        "influxdb:\n  api_version: 2\n  token: example\n  organization: o\n"
+    )
+    status = await c.async_influx_status()
+    assert (status["connected"], status["server"]) == (False, None)
+    assert status["yaml"]["connection"] == said
+    assert c.influx._connection_now() is None
+    # with an entry of Home Assistant's, which holds the address, nothing is missing
+    MockConfigEntry(
+        domain="influxdb",
+        data={"api_version": "2", "url": "http://127.0.0.1:1", "token": "t", "bucket": "b"},
+    ).add_to_hass(hass)
+    status = await c.async_influx_status()
+    assert (status["connected"], status["yaml"]["connection"]) == (True, None)

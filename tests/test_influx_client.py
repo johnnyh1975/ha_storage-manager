@@ -11,7 +11,6 @@ from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.storage_manager.influx_client import (
-    CLOUD_HOST,
     Connection,
     InfluxClient,
     InfluxError,
@@ -54,7 +53,6 @@ def _client(hass: HomeAssistant, server: FakeInflux, **more) -> InfluxClient:
         # and for version 2, or from configuration.yaml
         ({"api_version": "2", "url": "http://h:8086/", "bucket": "b"}, "http://h:8086", "b"),
         ({"api_version": 2, "host": "h"}, "https://h", "Home Assistant"),
-        ({"api_version": 2, "bucket": "b"}, f"https://{CLOUD_HOST}", "b"),
         ({"api_version": 2, "host": "h", "port": 1, "ssl": False}, "http://h:1", "Home Assistant"),
         # an IPv6 address, and what is no address at all: never an exception
         ({"host": "fd00::5"}, "http://[fd00::5]:8086", "home_assistant"),
@@ -66,6 +64,11 @@ def test_connection_from_home_assistants_settings(settings, url, database) -> No
     """The connection is read as Home Assistant's own integration reads it."""
     found = from_settings(settings)
     assert (found.url, found.database) == (url, database)
+
+
+def test_no_address_is_no_connection() -> None:
+    """Home Assistant has a server on the internet as default; no sign-in of ours goes there."""
+    assert from_settings({"api_version": 2, "token": "example", "bucket": "b"}) is None
 
 
 def test_a_connection_shows_no_secret() -> None:

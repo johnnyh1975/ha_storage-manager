@@ -3,10 +3,47 @@
 # Fields starting with x- are proposals for a later version; Barkley ignores them today.
 version: 1
 
-# Storage Manager opens no network connection of its own. Notifications go
-# through the notify actions you choose (see home_assistant_access); where
-# they travel from there is up to that notify service.
-connections: []
+# One connection of its own: to the InfluxDB you set up, and to nothing without
+# one. No address on the internet is built in. Notifications go through the
+# notify actions you choose (see home_assistant_access); where they travel from
+# there is up to that notify service.
+connections:
+  - destination_set_by: setting
+    setting: The InfluxDB integration of Home Assistant (its dialog or the influxdb lines in YAML)
+    source: home_assistant
+    purpose: >-
+      Copies the long-term statistics to your InfluxDB, adds what it missed,
+      archives history you choose there, deletes values past the times you set
+      there, and asks whether it answers, which version it is and how large.
+    run_by: user
+    network: either
+    encrypted: setting
+    encryption_setting: https in the address, or ssl in YAML
+    when: setting
+    condition: >-
+      Only while InfluxDB is set up in Home Assistant; then a sign of life every
+      15 seconds, also with the copy off. Copying, archiving and deleting are
+      switched on one by one.
+    on_by_default: false
+    sends: [entity_states, physical_location, credentials]
+    note: >-
+      The sign-in is the one of Home Assistant's InfluxDB integration and goes
+      only to the address set there; redirects are not followed, and without an
+      address nothing is sent. Locations only when you send device trackers or
+      persons to InfluxDB. The certificate is checked unless that integration is
+      told not to.
+  - destination_set_by: setup
+    source: home_assistant
+    purpose: >-
+      Setting up InfluxDB from the panel: asks the address you enter which
+      version it is, signs in and creates the database and an access for Home
+      Assistant.
+    run_by: user
+    network: either
+    encrypted: setting
+    encryption_setting: https in the address you enter
+    when: user_action
+    sends: [credentials]
 
 links:
   - url: https://github.com/johnnyh1975/ha_storage-manager
@@ -22,7 +59,16 @@ pages:
       Static files only, the same for every installation. The panel itself
       (/storage-manager) and every websocket command are for administrators only.
 
-credentials: []
+credentials:
+  - what: >-
+      The administrator's name and password, or the token, of your InfluxDB when
+      you set it up from the panel
+    asked_in: config_flow
+    sent_to: [setup_address]
+    note: >-
+      Asked in a dialog of the panel, used for this setup and not stored by
+      Storage Manager. Home Assistant's InfluxDB integration stores the access
+      made with it; with InfluxDB 3 that is the token you entered.
 
 login_tokens:
   - kind: dashboard_session
@@ -57,7 +103,10 @@ home_assistant_access:
     purpose: >-
       configuration.yaml is loaded with Home Assistant's own loader, which
       resolves !secret values, to find recorder settings you set there
-      yourself. Only those recorder keys are used; nothing is stored or sent.
+      yourself, and your influxdb lines. Only these are used; nothing of them
+      is stored or shown. A sign-in for InfluxDB that is written there goes to
+      the InfluxDB named beside it, before Home Assistant 2026.3 or while its
+      integration has not taken the lines over, and nowhere else.
   - uses: supervisor_api
     purpose: >-
       Disk usage, add-on sizes and settings, and the Supervisor's own repair (which removes
@@ -65,14 +114,17 @@ home_assistant_access:
       Supervised.
   - uses: other_apps_credentials
     purpose: >-
+      The address and sign-in of Home Assistant's InfluxDB integration, to reach
+      the same InfluxDB (see connections). They go nowhere else and are not
+      stored, shown or logged; the panel shows the address and the database.
       The encryption key of Home Assistant's backups. A safety backup made
       before a deletion, a small backup in between and one made by the action
       create_backup are handed over with that key, so they are encrypted like
       the automatic ones. Without a key (Home Assistant's backup setup not
       finished) small backups and create_backup store nothing away from this
       device. The panel receives the key along with the backup settings when
-      it offers to set up a missing location or schedule. It is never stored,
-      shown, logged or sent anywhere.
+      it offers to set up a missing location or schedule. The key is never
+      stored, shown, logged or sent anywhere else.
   - uses: location_history
     purpose: >-
       Reads and deletes recorder history and statistics of the entities you
@@ -168,6 +220,16 @@ x-deletes:
     undo: false
     who: admin_only
     note: Only the catalogued paths inside the configuration folder, never through a symbolic link.
+  - what: Values in your InfluxDB older than the time you set there (the first run)
+    undo: true
+    who: admin_only
+    note: >-
+      Only what Home Assistant sent. Too much for an Undo file goes for good,
+      after a tick of its own.
+  - what: The nightly run in your InfluxDB, values beyond the times you confirmed
+    undo: false
+    who: automatic
+    note: Waits while Home Assistant's database is damaged or its configuration cannot be read.
   - what: Dead entities disabled in the entity registry
     undo: false
     who: admin_only
@@ -190,5 +252,7 @@ generated_files:
     note: >-
       The recorder package file (exclusions, recorder settings, lean template
       copies), in the packages folder your configuration names.
+  - path: packages/storage_manager_influxdb.yaml
+    note: What goes to InfluxDB, beside your own influxdb lines; without any sign-in.
   - path: .storage/storage_manager/undo/
     note: Undo files (gzip), deleted after 14 days or when 1 GB is exceeded.

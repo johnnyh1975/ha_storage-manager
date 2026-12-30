@@ -16,11 +16,15 @@ Only the newest release gets fixes. Update before reporting, if you can.
 
 ## What Storage Manager talks to
 
-Nothing outside your Home Assistant installation:
+Your Home Assistant installation, and the InfluxDB you set up there, if any:
 
 - **Home Assistant** itself, through its own interfaces (registries, recorder, backup and repair functions).
 - **The Supervisor**, on Home Assistant OS and Supervised installations, for disk usage, the sizes and settings of installed apps (add-ons) and the Docker clean-up. The settings are read to see which entities an app names. They can hold passwords: only the ids of known entities are kept, in memory; nothing else is stored, shown or logged.
 - **The recorder's database**, through the recorder's own connection: the SQLite file, or your MariaDB, MySQL or PostgreSQL server.
+- **Your InfluxDB**, only when it is set up in Home Assistant or you set it up from the panel (beta, 2.2). It can run in your home or on the internet; the address is the one set in Home Assistant. No address on the internet is built in.
+  - *What goes there*: the copied long-term statistics and the history you archive or that InfluxDB missed. Storage Manager also deletes values there past the times you set.
+  - *Sign-in*: the one of Home Assistant's InfluxDB integration, sent only to the address set there. Redirects are not followed, and the certificate is checked unless that integration is told not to. With `http://` the sign-in travels unencrypted, as it does for Home Assistant itself.
+  - *Not kept*: the administrator's password or token you enter for the setup is used once and not stored by Storage Manager. With InfluxDB 3, Home Assistant's integration stores the token you entered. None of this appears in the log, the diagnostics or a settings file.
 
 It sends no telemetry and loads nothing from the internet; the panel and its language files come from your Home Assistant. When Storage Manager creates a safety backup before deleting, it asks Home Assistant's backup function to do so, and that backup goes to the backup locations you configured, which may be a cloud service.
 
