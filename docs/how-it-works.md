@@ -225,7 +225,7 @@ Storage Manager keeps your switches in a file of its own beside the recorder's, 
 
 Five seconds after the last switch the file is written and Home Assistant's integration reloaded; before 2026.3 it takes a restart of Home Assistant. An entity switched off and on again before that changes nothing. Within an hour, the values in between are added from Home Assistant's history. After a longer time the gap stays: off was meant.
 
-**New devices.** Without a filter everything new is sent by itself; with one, what its domains and patterns let through. You can add areas and labels: everything in them comes along, looked at every hour. Without a filter of your own you can also send only chosen areas, labels and entities. This choice covers the copied long-term statistics too. Beside a filter in YAML it is about the copy alone. Statistics without an entity, such as imported ones, are always copied.
+**New devices.** Without a filter everything new is sent by itself; with one, what its domains and patterns let through. You can add rooms and labels: everything in them comes along, looked at every hour. Without a filter of your own you can also send only chosen rooms, labels and entities. This choice covers the copied long-term statistics too. Beside a filter in YAML it is about the copy alone. Statistics without an entity, such as imported ones, are always copied.
 
 The same file holds what the page sets for sending less, below.
 

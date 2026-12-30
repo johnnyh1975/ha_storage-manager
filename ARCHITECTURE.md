@@ -116,7 +116,7 @@ The SQL for this is in `database.py`, `undo.py` and the modules named. A repack 
 | Docker images nothing uses | `disk.py` | Through the Supervisor's repair |
 | Values in InfluxDB 1 and 2 past their time | `influx_keep.py`, `influx_points.py` | Only what Home Assistant sent; never the copied statistics. Undo when applied, up to a limit; none for the nightly run |
 
-`retention.py`, `keep_longer.py` and `group_rules.py` leave archived entities out of their own runs (`InfluxArchive.hold_back` and `spared`): nothing of ours deletes their history without the comparison.
+`retention.py`, `keep_longer.py` and `group_rules.py` leave archived entities out of their own runs (`InfluxArchive.hold_back` and `split`): nothing of ours deletes their history without the comparison.
 
 InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a lock, but not the safety chain, which is about the recorder database.
 
