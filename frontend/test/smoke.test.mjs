@@ -5603,49 +5603,52 @@ describe("2.1: full review", () => {
       // an offer that takes one line until it is opened; the jump bar opens it
       const section = panel.locator("#sec-influx");
       await section.waitFor();
-      assert.equal(await section.locator(".influx-setup").count(), 0);
+      assert.equal(await section.locator(".setup-main").count(), 0);
       await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
-      await section.locator(".influx-setup").waitFor();
-      assert.match(await section.textContent(), /second database.*Nothing is deleted in Home Assistant.*Not connected.*sign in once.*not from InfluxDB/s);
+      const main = section.locator(".setup-main");
+      await main.waitFor();
+      assert.match(await section.textContent(), /for years.*Use the one found.*InfluxDB · running · with a sign-in.*optional.*Without Grafana.*not from InfluxDB/s);
       await axe("the offer");
 
-      // the address of the app is filled in; an error leads back to it
-      await section.locator(".influx-setup").click();
-      const dialog = panel.locator(".dialog");
-      const field = (name) => dialog.locator(`input[name=${name}]`);
-      assert.equal(await field("url").inputValue(), "http://a0d7b954-influxdb:8086");
-      await field("url").fill("https://");
-      assert.ok(await dialog.getByRole("button", { name: "Next" }).isDisabled());
+      // an address of one's own: whoever does not answer is said at the field
+      const field = (name) => section.locator(`.setup-part.influx input[name=${name}]`);
+      const of = (kind, way) => section.locator(`.setup-part.${kind} input[value=${way}]`);
+      await of("influx", "have").check();
+      assert.ok(await main.isDisabled());
       await field("url").fill("https://192.0.2.10:8086");
-      await dialog.getByLabel("Check the certificate").uncheck();
+      await section.getByLabel("Check the certificate").uncheck();
       await page.evaluate(() => (window.__influxFails = "influx_unreachable"));
-      await dialog.getByRole("button", { name: "Next" }).click();
-      await dialog.getByText("does not answer at this address").waitFor();
+      await main.click();
+      await section.getByText("does not answer at this address").waitFor();
       assert.equal(await field("url").inputValue(), "https://192.0.2.10:8086");
       await axe("the address");
       await page.evaluate(() => (window.__influxFails = null));
-      await dialog.getByRole("button", { name: "Next" }).click();
+      await main.click();
       await field("password").waitFor();
       assert.equal((await calls("influx_probe")).at(-1).verify_ssl, false);
 
       // the sign-in: refused, then right; what was typed stays meanwhile
-      const connect = dialog.getByRole("button", { name: "Connect", exact: true });
+      const connect = section.getByRole("button", { name: "Set up", exact: true });
       assert.ok(await connect.isDisabled());
+      assert.equal(await page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement.name), "username");
       await field("username").fill("admin");
       await field("password").fill("secret");
-      assert.match(await dialog.textContent(), /Step 2 of 2.*not stored/s);
+      assert.match(await section.textContent(), /Sign in once.*not stored.*InfluxDB found.*Version 1.13.2 · https:\/\/192.0.2.10:8086/s);
+      assert.equal(await section.locator(".graf-rights").count(), 0, "without Grafana");
       await axe("the sign-in");
       await shot("signin");
       await page.evaluate(() => (window.__influxFails = "influx_denied"));
       await connect.click();
-      await dialog.getByText("refuses the sign-in").waitFor();
+      await section.getByText("refuses the sign-in").waitFor();
       assert.equal(await field("password").inputValue(), "secret");
       await page.evaluate(() => (window.__influxFails = null));
       await connect.click();
       await section.locator(".influx-flow.running").waitFor();
-      const { type, request_id: _request, ...sent } = (await calls("influx_connect")).at(-1);
-      assert.deepEqual(sent, { url: "https://192.0.2.10:8086", verify_ssl: false, database: "home_assistant", copy: true, username: "admin", password: "secret" });
+      const dialog = panel.locator(".dialog");
+      const { type, request_id: _request, ...sent } = (await calls("influx_setup")).at(-1);
+      assert.deepEqual(sent, { install: false, url: "https://192.0.2.10:8086", verify_ssl: false, database: "home_assistant", copy: true, username: "admin", password: "secret" });
       assert.match(await section.locator(".influx-flow").textContent(), /Copying … 20 %/);
+      assert.equal(await page.evaluate(() => document.querySelector("storage-manager-panel")._su.influx.password), "", "not kept in the page");
       // a first copy grows from today backwards on the time axis
       const width = (cls) => section.locator(`.influx-spans i.${cls}`).evaluate((el) => parseFloat(el.style.width));
       assert.ok(Math.abs((await width("influx")) - 20.5) < 1 && (await width("ha")) === 100);
@@ -5927,65 +5930,96 @@ describe("2.1: full review", () => {
           }, [name, change]);
         await tab(page, panel, "database");
         await influx.waitFor();
-        await grafana.waitFor();
 
-        // nothing is there: Grafana says what comes first
+        // nothing is there: both in one block, InfluxDB as an app and Grafana left out
+        const main = influx.locator(".setup-main");
+        const way = (kind, value) => influx.locator(`.setup-part.${kind} input[value=${value}]`);
         await state("influx", { apps: [], can_install: true, free: 48 * 1024 ** 3 });
-        await panel.locator(".jumpbar button", { hasText: "Grafana" }).click();
-        await grafana.getByRole("button", { name: "Go to InfluxDB" }).click();
-        await influx.locator(".influx-alone").waitFor();
-        assert.match(await influx.textContent(), /No InfluxDB found yet.*about 1 GB, 48 GB are free.*You need no password.*I already have one/s);
-        await good("#sec-influx", "influx install");
-        await influx.locator(".influx-setup").click();
-        assert.match(await panel.locator(".dialog").textContent(), /Step 1 of 2/);
-        await page.keyboard.press("Escape");
+        await state("grafana", {});
+        assert.equal(await grafana.count(), 0, "it needs InfluxDB first");
+        await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
+        await main.waitFor();
+        assert.match(await influx.textContent(), /Recommended · about 1 GB · no password.*optional.*Without Grafana.*about 3 GB.*Needs about 1 GB, 48 GB are free.*Install and set up/s);
+        assert.ok((await way("influx", "app").isChecked()) && (await way("grafana", "none").isChecked()));
+        await good("#sec-influx", "both install");
+        await way("grafana", "app").check();
+        assert.match(await influx.textContent(), /Needs about 4 GB/);
 
-        // one click; the steps stay on the page, a failed one says why
-        await influx.locator(".influx-alone").click();
+        // one click; the steps of both stay on the page, a failed one says why
+        await main.click();
         await influx.locator(".setup-run").waitFor();
-        const { install, copy } = (await calls("influx_setup")).at(-1);
-        assert.deepEqual([install, copy], [true, true]);
+        const asked = (await calls("influx_setup")).at(-1);
+        assert.deepEqual([asked.install, asked.copy, asked.grafana.install, asked.grafana.words.title], [true, true, true, "Long-term data"]);
         assert.equal(await influx.locator("li[aria-current=step]").textContent(), "Install the app");
-        await state("influx", { setup_running: false, setup: { steps: ["install", "start", "connect"], step: "start", error: "app_start" } });
-        assert.match(await influx.textContent(), /setup stopped.*does not start or does not answer/s);
+        assert.deepEqual(await influx.locator(".setup-run h3").allTextContents(), ["InfluxDB", "Grafana"]);
+        assert.equal(await influx.locator("li.open").count(), 7);
+        await good("#sec-influx", "both at work");
+        await state("influx", { setup_running: false, setup: { steps: ["install", "start", "connect"], after: ["source"], step: "start", error: "app_start" } });
+        assert.match(await influx.textContent(), /InfluxDB: setup stopped.*does not start or does not answer/s);
         assert.equal(await influx.locator("li.done").count(), 1);
         await good("#sec-influx", "influx stopped");
-        // the app is there now: without installing
-        await state("influx", { setup: null, can_install: false, apps: [{ slug: "a0d7b954_influxdb", name: "InfluxDB", started: false, alone: true, url: "http://x:8086" }] });
+        await influx.locator(".setup-again").click();
+        await until(async () => (await calls("influx_setup")).length, 2, "tried again");
+        const again = (await calls("influx_setup")).at(-1);
+        assert.deepEqual([again.install, again.grafana.install], [true, true]);
+        // after a reload: the apps need nothing entered, an address does
+        await page.evaluate(() => (document.querySelector("storage-manager-panel")._setupLast = undefined));
+        await state("influx", { setup_running: false, setup: { steps: ["start", "connect"], after: ["source"], step: "start", error: "app_start" } });
+        assert.equal(await influx.locator(".setup-again").count(), 0);
+        await influx.locator(".setup-choose").click();
+        await main.waitFor();
+        await state("influx", { setup: { steps: ["start", "connect"], after: [], step: "start", error: "app_start" } });
+        assert.equal(await influx.locator(".setup-again").count(), 1);
+
+        // InfluxDB is done, Grafana still at work: one list until the last step
+        await state("influx", { setup: null, connected: true, server: { url: "http://x:8086", database: "ha", version: "1.13.2", keeps: null, error: null } });
+        const before = ["install", "start", "connect"];
+        await state("grafana", { influx: true, running: true, job: { before, steps: ["source", "dashboard", "check"], step: "source", error: null } });
+        assert.equal(await influx.locator("li.done").count(), 3);
+        assert.equal(await grafana.count(), 0);
+        // it fails: InfluxDB stays done, the problem stands at Grafana
+        await state("grafana", { running: false, job: { before, steps: ["install", "start", "source"], step: "source", error: "grafana_source" } });
+        await grafana.waitFor();
+        assert.equal(await influx.locator(".setup-run").count(), 0);
+        assert.match(await grafana.textContent(), /does not reach InfluxDB/);
+        assert.equal(await grafana.locator("h3").count(), 0, "its own steps only");
+        await good("#sec-grafana", "grafana stopped");
+        await grafana.locator(".setup-again").click();
+        await until(async () => (await calls("grafana_setup")).length, 1, "tried again");
+        assert.equal((await calls("grafana_setup")).at(-1).install, true);
+
+        // the InfluxDB app is there: preselected, started where it is stopped
+        await state("grafana", { influx: false, running: false, job: null });
+        await state("influx", { connected: false, server: null, can_install: false, apps: [{ slug: "a0d7b954_influxdb", name: "InfluxDB", version: "6.0.1", started: false, alone: true, url: "http://x:8086" }] });
         await influx.getByRole("button", { name: "Start and set up" }).waitFor();
+        assert.match(await influx.textContent(), /InfluxDB 6.0.1 · stopped · no password/);
         await influx.getByRole("switch").uncheck();
         await good("#sec-influx", "influx app");
-        await influx.locator(".influx-alone").click();
+        await main.click();
         await influx.locator(".setup-run").waitFor();
-        assert.equal((await calls("influx_setup")).at(-1).copy, false);
+        const alone = (await calls("influx_setup")).at(-1);
+        assert.deepEqual([alone.copy, alone.install, "grafana" in alone, "url" in alone], [false, false, false, false]);
         // before 2026.3 the connection is written by hand
         await state("influx", { setup_running: false, setup: null, lines: "influxdb:\n  host: x\n" });
         assert.match(await influx.locator("pre").textContent(), /host: x/);
-        await state("influx", { lines: null });
+        await state("influx", { lines: null, connected: true, server: { url: "http://x:8086", database: "ha", version: "1.13.2", keeps: null, error: null } });
 
-        // Grafana: installed, with what it gets said before
+        // Grafana later, on its own: what it may do in InfluxDB is said before
         await state("grafana", { influx: true });
-        await grafana.locator(".graf-install").waitFor();
-        assert.match(await grafana.textContent(), /No Grafana found yet.*about 3 GB.*could also write and delete there/s);
+        await panel.locator(".jumpbar button", { hasText: "Grafana" }).click();
+        await grafana.locator(".setup-main").waitFor();
+        assert.equal(await grafana.locator("input[value=none]").count(), 0);
+        assert.match(await grafana.textContent(), /about 3 GB.*could also write and delete there/s);
         await state("grafana", { read_only: true });
         assert.match(await grafana.textContent(), /an access of its own to InfluxDB that can only read/);
         await good("#sec-grafana", "grafana install");
-        await grafana.locator(".graf-install").click();
-        await grafana.locator(".setup-run").waitFor();
-        const sent = (await calls("grafana_setup")).at(-1);
-        assert.deepEqual([sent.install, sent.copy, sent.words.title, "url" in sent], [true, true, "Long-term data", false]);
-        await good("#sec-grafana", "grafana at work");
-        await state("grafana", { running: false, job: { steps: ["install", "start", "source"], step: "source", error: "grafana_source" } });
-        assert.match(await grafana.textContent(), /does not reach InfluxDB/);
-        await grafana.locator(".graf-again").click();
-        assert.equal((await calls("grafana_setup")).at(-1).install, true);
 
         // the app is there already, with dashboards and a data source
         await state("grafana", {
           running: false, job: null,
           found: { app: { slug: "a0d7b954_grafana", name: "Grafana", version: "13.1.0", started: true }, can_install: false, other: { url: "http://a0d7b954-grafana:3000", version: "13.3.0", signed_in: true, dashboards: 6, source: "My Influx" } },
         });
-        assert.match(await grafana.textContent(), /Grafana 13.1.0 · running · dashboards: 6.*“My Influx” is there already.*Your dashboards \(6\) stay/s);
+        assert.match(await grafana.textContent(), /Grafana 13.1.0 · running · 6 dashboards stay/);
         assert.equal(await grafana.locator(".graf-rights").count(), 0, "no new access is made");
         await good("#sec-grafana", "grafana app");
 
@@ -6043,40 +6077,67 @@ describe("2.1: full review", () => {
           await document.querySelector("storage-manager-panel")._loadGrafana();
         }, change);
       await tab(page, panel, "database");
+      await page.addScriptTag({ content: AXE });
+      await panel.locator("#sec-influx").waitFor();
       const grafana = panel.locator("#sec-grafana");
-      await grafana.waitFor();
+      await page.evaluate(() => (window.__influx.connected = true));
       await load({ influx: true, supervised: false, copy: true, found: { app: null, can_install: false, free: null, other: null } });
       await panel.locator(".jumpbar button", { hasText: "Grafana" }).click();
-      assert.match(await grafana.textContent(), /cannot install it here/);
-      const connect = grafana.locator(".graf-connect");
-      assert.ok(await connect.isDisabled());
+      const main = grafana.locator(".setup-main");
+      await main.waitFor();
+      assert.equal(await grafana.locator("input[type=radio]").count(), 0, "nothing to choose where no app can be installed");
+      assert.equal(await grafana.getByRole("switch").count(), 0, "the copy is on already");
+      assert.ok(await main.isDisabled());
+
+      // looking around, only on a click: at work, nothing, no network, one
+      assert.equal((await calls("network_search")).length, 0);
+      const search = grafana.locator(".setup-search");
+      await page.evaluate(() => { window.__searchWait = new Promise((done) => (window.__searchGo = done)); });
+      await search.click();
+      await grafana.getByText("Searching the network").waitFor();
+      await page.evaluate(() => window.__searchGo());
+      await grafana.getByText("Nothing found. Searched 192.0.2.1 to 192.0.2.254, port 3000.").waitFor();
+      assert.deepEqual(await axe(page, "#sec-grafana"), []);
+      await page.evaluate(() => (window.__searchFails = "search_no_network"));
+      await search.click();
+      await grafana.getByText("knows no home network").waitFor();
+      await page.evaluate(() => { window.__searchFails = null; window.__network = { grafana: [{ url: "http://192.0.2.31:3000", host: "192.0.2.31", name: "nas.local", version: "13.3.0" }] }; });
+      await search.click();
+      await grafana.getByText("nas.local").waitFor();
+      assert.equal(await grafana.locator("input[name=url]").inputValue(), "http://192.0.2.31:3000");
+      assert.match(await grafana.textContent(), /Found: 1.*nas.local.*Grafana 13.3.0 · 192.0.2.31/s);
+      assert.deepEqual(await axe(page, "#sec-grafana"), []);
+      await noOverflow(page, "the search");
+
       await grafana.locator("input[name=url]").fill("https://192.0.2.10:3000");
       await grafana.getByLabel("Check the certificate").uncheck();
       await page.evaluate(() => (window.__grafanaFails = "grafana_not_grafana"));
-      await connect.click();
+      await main.click();
       await grafana.getByText("Something other than Grafana").waitFor();
       await page.evaluate(() => (window.__grafanaFails = null));
-      await connect.click();
-      const form = grafana.locator(".graf-sign-in");
+      await main.click();
+      const form = grafana.locator(".setup-sign");
       await form.waitFor();
-      assert.match(await grafana.textContent(), /Version 13.3.0 · https:\/\/192.0.2.10:3000.*Your password is not stored/s);
-      assert.equal(await form.getByRole("switch").count(), 0, "the copy is on already");
+      assert.match(await grafana.textContent(), /Version 13.3.0 · https:\/\/192.0.2.10:3000/);
+      assert.equal(await page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement.name), "password");
       await form.locator("input[name=password]").fill("wrong");
       await page.evaluate(() => (window.__grafanaFails = "grafana_denied"));
-      await form.getByRole("button", { name: "Sign in and set up" }).click();
+      await main.click();
       await form.getByText("Grafana refuses the sign-in").waitFor();
       await page.evaluate(() => (window.__grafanaFails = null));
       await form.getByRole("button", { name: "Enter a token instead" }).click();
       await form.locator("input[name=token]").fill("glsa_x");
-      await form.getByRole("button", { name: "Sign in and set up" }).click();
+      assert.deepEqual(await axe(page, "#sec-grafana"), []);
+      await main.click();
       await grafana.locator(".setup-run").waitFor();
       const { url, verify_ssl, token, password } = (await calls("grafana_setup")).at(-1);
       assert.deepEqual([url, verify_ssl, token, password], ["https://192.0.2.10:3000", false, "glsa_x", undefined]);
       // failed: a password is asked for again, not repeated from memory
-      await load({ running: false, job: { steps: ["source", "dashboard", "check"], step: "dashboard", error: "grafana_answer" } });
-      await grafana.getByRole("button", { name: "Connect in another way" }).click();
-      await form.waitFor();
-      assert.equal(await form.locator("input[name=password]").inputValue(), "");
+      await load({ running: false, job: { before: [], steps: ["source", "dashboard", "check"], step: "dashboard", error: "grafana_answer" } });
+      assert.equal(await grafana.locator(".setup-again").count(), 0);
+      await grafana.getByRole("button", { name: "Back to the choice" }).click();
+      await main.waitFor();
+      assert.equal(await form.count(), 0);
 
       // ready: opens in a tab of its own
       await load({ job: null, ready: { url: "https://192.0.2.10:3000", app: null, source: "Home Assistant (InfluxDB)", source_made: true, entity: "kitchen", empty: true, link: "https://192.0.2.10:3000", version: "13.3.0", dashboards: 2, moved: false, error: null } });
@@ -6095,6 +6156,9 @@ describe("2.1: full review", () => {
       await load({});
       await grafana.locator(".graf-again").click();
       await form.waitFor();
+      assert.equal(await form.locator("input[name=password]").inputValue(), "");
+      await form.locator(".setup-return").click();
+      assert.equal(await grafana.locator("input[name=url]").inputValue(), "https://192.0.2.10:3000");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -6436,44 +6500,74 @@ describe("2.1: full review", () => {
     }
   });
 
-  test("InfluxDB: what each version asks for, and Home Assistant without a dialog", async () => {
+  test("InfluxDB: what each version asks for, and both at addresses of their own", async () => {
     const { page, panel, errors, close } = await open("de", "desktop", "&theme=dark");
     try {
       await tab(page, panel, "database");
-      await page.evaluate(() => {
-        const host = document.querySelector("storage-manager-panel");
-        window.__influx = { ...window.__influx, apps: [{ slug: "x_influxdb", name: "InfluxDB", started: false, url: "http://x-influxdb:8086" }] };
-        return host._loadInflux();
-      });
+      await page.addScriptTag({ content: AXE });
+      const load = (influx, grafana = {}) =>
+        page.evaluate(async ([i, g]) => {
+          const host = document.querySelector("storage-manager-panel");
+          Object.assign(window.__influx, i);
+          Object.assign(window.__grafana, g);
+          await host._loadInflux();
+          await host._loadGrafana();
+        }, [influx, grafana]);
+      await panel.locator("#sec-influx").waitFor();
+      // an app Storage Manager cannot sign in to by itself, and which does not run
+      await load({ apps: [{ slug: "x_influxdbv2", name: "InfluxDB v2", started: false, alone: false, url: "http://x-influxdbv2:8086" }] });
       await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
       const section = panel.locator("#sec-influx");
-      await section.getByText("läuft aber nicht").waitFor();
-      const dialog = panel.locator(".dialog");
+      await section.getByRole("button", { name: "App öffnen" }).waitFor();
+      const main = section.locator(".setup-main");
       const step = async (found) => {
         await page.evaluate((f) => (window.__influxFound = f), found);
-        await section.locator(".influx-setup").click();
-        await dialog.getByRole("button", { name: "Weiter" }).click();
-        await dialog.getByText("Schritt 2 von 2").waitFor();
-        return dialog.textContent();
+        await main.click();
+        await section.locator(".setup-sign").waitFor();
+        return section.locator(".setup-sign").textContent();
       };
-      assert.match(await step({ version: "2.10.3", major: 2, needs: "new" }), /Noch nicht eingerichtet.*Mindestens 8 Zeichen/s);
-      // back to the address, which is still there
-      await dialog.getByRole("button", { name: "Andere Adresse" }).click();
-      assert.equal(await dialog.locator("input[name=url]").inputValue(), "http://x-influxdb:8086");
-      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      const back = () => section.getByRole("button", { name: "Zurück", exact: true }).click();
+      assert.match(await step({ version: "2.10.3", major: 2, needs: "new" }), /InfluxDB v2.*Noch nicht eingerichtet.*Mindestens 8 Zeichen/s);
+      assert.equal((await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("influx_probe")).at(-1))).url, "http://x-influxdbv2:8086");
+      await back();
       assert.match(await step({ version: "1.8.10", major: 1, needs: "nothing" }), /verlangt keine Anmeldung/);
-      assert.equal(await dialog.locator("input[type=password]").count(), 0);
-      await dialog.getByRole("button", { name: "Abbrechen" }).click();
-      assert.match(await step({ version: "3.12.4", major: 3, needs: "token" }), /deutlich langsamer.*speichert dieses Token/s);
-      await dialog.locator("input[name=token]").fill(" abc ");
-      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/v3-dark.png` });
-      await page.evaluate(() => (window.__influxMade = { yaml: "influxdb:\n  api_version: 2\n" }));
-      await dialog.getByRole("button", { name: "Verbinden" }).click();
-      await dialog.locator("pre", { hasText: "api_version: 2" }).waitFor();
-      assert.equal(await page.evaluate(() => window.__calls.find((c) => c.type.endsWith("influx_connect")).token), "abc");
-      await dialog.getByRole("button", { name: "OK" }).click();
-      await section.locator(".influx-flow").getByText("Kopiert … 20").waitFor();
-      if (process.env.SHOTS) { await section.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/on-dark.png` }); }
+      assert.equal(await section.locator("input[type=password]").count(), 0);
+      await back();
+
+      // no apps at all: InfluxDB is only an address, one beside Home Assistant is filled in
+      await load({ apps: [], near: { url: "http://influxdb.local:8086", version: "3.12.4" } }, { found: { app: null, can_install: false, free: null, other: null } });
+      assert.equal(await section.locator(".setup-part.influx input[name=url]").inputValue(), "http://influxdb.local:8086");
+      assert.match(await section.textContent(), /Gefunden: 1.*influxdb\.local.*InfluxDB 3\.12\.4/s);
+      assert.equal(await section.locator(".setup-part.influx input[name=setup-influx]").count(), 0);
+      assert.deepEqual(await section.locator(".setup-part.grafana input[name=setup-grafana]").evaluateAll((all) => all.map((el) => el.value)), ["none", "have"]);
+      await section.locator(".setup-part.grafana input[value=have]").check();
+      await section.locator(".setup-part.grafana input[name=url]").fill("http://192.0.2.20:3000");
+      assert.deepEqual(await axe(page, "#sec-influx"), []);
+
+      // who may do what is said before: version 3 has no access that only reads
+      assert.match(await step({ version: "3.12.4", major: 3, needs: "token" }), /deutlich langsamer.*speichert dieses Token.*Grafana gefunden.*denselben Zugang/s);
+      await back();
+      assert.match(await step({ version: "2.10.3", major: 2, needs: "token" }), /Mit einem Token für alles/);
+      await back();
+      assert.match(await step({ version: "1.13.2", major: 1, needs: "password" }), /eigenen Zugang zu InfluxDB, der nur lesen darf/);
+      const field = (kind, name) => section.locator(`.setup-part.${kind} input[name=${name}]`);
+      await field("influx", "username").fill(" root ");
+      await field("influx", "password").fill("pw");
+      assert.ok(await main.isDisabled(), "Grafana's password is missing");
+      await field("grafana", "password").fill("theirs");
+      assert.deepEqual(await axe(page, "#sec-influx"), []);
+      if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/sign-in-dark.png` });
+      // refused by Grafana: said there, not at InfluxDB
+      await page.evaluate(() => (window.__influxFails = "grafana_denied"));
+      await main.click();
+      await section.locator(".setup-part.grafana .warn-text").waitFor();
+      assert.equal(await section.locator(".setup-part.influx .warn-text").count(), 0);
+      await page.evaluate(() => { window.__influxFails = null; window.__influxMade = { lines: "influxdb:\n  api_version: 2\n" }; });
+      await main.click();
+      await section.locator("pre", { hasText: "api_version: 2" }).waitFor();
+      const sent = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("influx_setup")).at(-1));
+      assert.deepEqual([sent.url, sent.username, sent.password], ["http://influxdb.local:8086", "root", "pw"]);
+      assert.deepEqual([sent.grafana.url, sent.grafana.username, sent.grafana.password], ["http://192.0.2.20:3000", "admin", "theirs"]);
       assert.deepEqual(errors, []);
     } finally {
       await close();

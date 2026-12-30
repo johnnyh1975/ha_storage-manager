@@ -17,11 +17,11 @@ export const InfluxSection = (Base) =>
       try {
         const was = this._influx;
         this._influx = await this._ws("influx_status");
+        // connected elsewhere meanwhile: Grafana can draw from it
+        if (was && !was.connected && !was.setup_running && this._influx.connected) this._loadGrafana();
         // what is sent, with what the last analysis suggests
         if (this._influx.connected && (again || !this._influxList || !this._influxList.analysed)) this._loadInfluxList();
-        if (this._influx.setup_running) this._lookAgain(() => this._loadInflux());
-        // Grafana draws from it: offered once it is connected
-        if (was && !was.connected && this._influx.connected) this._loadGrafana();
+        if (this._influx.setup_running) this._lookAgain();
       } catch {
         // the page works without the section; one shown already stays
       } finally {
@@ -50,7 +50,9 @@ export const InfluxSection = (Base) =>
       const t = this.t;
       const s = this._influx;
       if (!s) return nothing;
-      const bad = s.connected && (s.server?.error || s.copy.error || s.away_since || s.sending === false);
+      // set up in one go: the steps of both stand here until the last one
+      const both = this._grafanaWithInflux;
+      const bad = !both && s.connected && (s.server?.error || s.copy.error || s.away_since || s.sending === false);
       return this._section(
         "influx",
         {
@@ -60,7 +62,7 @@ export const InfluxSection = (Base) =>
           // set up: how it is doing; not set up: an offer that takes little room
           open: s.connected || !!s.setup || !!s.lines,
         },
-        () => (s.connected ? this._influxOn(s) : s.setup ? this._influxJob(s) : this._influxOff(s))
+        () => (both ? this._setupRun("grafana", this._grafana.job, true) : s.connected ? this._influxOn(s) : s.setup ? this._setupRun("influx", s.setup, s.setup_running) : this._influxOff(s))
       );
     }
 
@@ -76,64 +78,15 @@ export const InfluxSection = (Base) =>
       </div>`;
     }
 
-    _influxJob(s) {
-      const again = html`<button class="btn primary influx-again" ?disabled=${!!this._working} @click=${() => this._influxSetUp(true)}>${this.t("influx_retry")}</button>
-        <button class="linklike" @click=${() => this._influxAddress(s.apps[0])}>${this.t("influx_enter_address")}</button>`;
-      return html`${this._influxFlow({ kind: "off", icon: "mdi:connection", state: this.t("influx_state_open"), to: "InfluxDB" })}
-        ${this._setupSteps("InfluxDB", s.setup, s.setup_running, again)}`;
-    }
-
-    /** The app connects by itself: Storage Manager creates database and access. */
-    async _influxSetUp(install) {
-      if (await this._influxDo("influx_setup", { install, copy: this._influxCopyToo ?? true })) this._lookAgain(() => this._loadInflux());
-    }
-
-    /** Found or to be installed: one click, no sign-in. */
-    _influxAlone(s, app) {
-      const t = this.t;
-      const on = this._influxCopyToo ?? true;
-      const copy = html`<label class="setup-copy switch-line"><ha-icon icon="mdi:chart-bell-curve"></ha-icon>
-        <span class="what">${t("graf_copy")}<span class="muted small">${t(on ? "influx_copy_why" : "influx_copy_without")}</span></span>
-        <input type="checkbox" role="switch" .checked=${live(on)} @change=${(e) => { this._influxCopyToo = e.target.checked; this.requestUpdate(); }} /></label>`;
-      const go = (key) => html`<button class="btn primary influx-alone" ?disabled=${!!this._working} @click=${() => this._influxSetUp(!app)}>${t(key)}</button>`;
-      const other = html`<button class="btn influx-setup" ?disabled=${!!this._working} @click=${() => this._influxAddress()}>${t("influx_enter_address")}</button>`;
-      return html`<p>${t("influx_intro")}</p>
-        ${this._influxFlow({ kind: "off", icon: "mdi:connection", state: t("influx_state_open"), to: "InfluxDB" })}
-        ${app
-          ? html`${this._setupFound(app.started ? "mdi:check-circle" : "mdi:pause-circle", t("influx_app_found"), [app.name, t(app.started ? "graf_runs" : "graf_stopped")].join(" · "), app.started ? "" : "plain")}
-              <b class="influx-cap">${t("graf_comes")}</b>
-              <ul class="setup-list">${this._setupLine("mdi:database-outline", t("influx_new_database"), t("influx_new_database_text"))}
-                ${this._setupLine("mdi:account-key-outline", t("influx_new_access"), t("influx_new_access_text"))}</ul>
-              ${copy}${go(app.started ? "influx_connect" : "setup_start_app")}
-              <p><button class="linklike influx-setup" @click=${() => this._influxAddress(app)}>${t("influx_elsewhere")}</button></p>`
-          : html`${this._setupFound("mdi:magnify", t("influx_none"), t("influx_none_text"), "plain")}
-              ${this._setupWay("mdi:download", t("setup_new"), t("setup_new_text", { size: bytes(1024 ** 3, this.lang), free: s.free == null ? "–" : bytes(s.free, this.lang) }), html`${copy}
-                <p class="muted small">${t("influx_new_access_text")}</p>${go("setup_install")}`)}
-              ${this._setupWay("mdi:lan-connect", t("setup_have"), t("influx_have_text"), other)}`}
-        ${this._influxMore([t("influx_how"), t("influx_limits"), t("influx_no_undo")])}`;
-    }
-
     _influxOff(s) {
       const t = this.t;
-      const app = s.apps.find((a) => a.started) || s.apps[0];
       if (s.lines)
         return html`<p>${t("influx_lines")}</p><div class="hand-step"><pre tabindex="0">${s.lines}</pre>
-          <button class="btn" @click=${() => this._copy(s.lines)}>${t("tpl_copy")}</button></div>`;
-      if (app ? app.alone : s.can_install) return this._influxAlone(s, app);
-      return html`<p>${t("influx_intro")}</p>
-        ${this._influxFlow({ kind: "off", icon: "mdi:connection", state: t("influx_state_open"), to: "InfluxDB" })}
-        <p>${t("influx_steps")}</p>
-        <div class="row influx-row">
-          <span class="small muted">${app
-            ? t(app.started ? "influx_app" : "influx_app_stopped", { name: app.name })
-            : t("influx_app_none")}</span>
-          <span class="spacer"></span>
-          ${app && !app.started
-            ? html`<button class="btn" @click=${() => this._navigate(`/config/app/${app.slug}/info`)}>${t("influx_app_open")}</button>`
-            : nothing}
-          <button class="btn influx-setup" ?disabled=${!!this._working} @click=${() => this._influxAddress(app)}>${t("influx_setup")}</button>
-        </div>
-        ${this._influxMore([t("influx_how"), t("influx_limits"), t("influx_no_undo")])}`;
+          <button class="btn" @click=${() => this._copy(s.lines)}>${t("tpl_copy")}</button></div>
+          <p class="muted small">${t("influx_lines_then")}</p>`;
+      return html`<p>${t("setup_intro")}</p>${this._grafanaFlow(false, false)}
+        ${this._setupChoice(["influx", "grafana"])}
+        ${this._influxMore([t("influx_sends"), t("influx_how"), t("influx_limits"), t("influx_no_undo")])}`;
     }
 
     _influxMore(lines) {
@@ -429,117 +382,6 @@ export const InfluxSection = (Base) =>
         body: html`<p>${t("influx_stop_text")}</p>`,
         confirm: t("influx_stop"),
         action: () => this._influxDo("influx_copy", { on: false }),
-      };
-    }
-
-    // -------------------------------------------------------------- setup
-
-    /** A text field of the setup; `d` holds what is entered. */
-    _influxField(d, key, label, { type = "text", hint, auto = "off" } = {}) {
-      return html`<label class="field influx-field"><span>${label}</span>
-        <input type=${type} name=${key} autocomplete=${auto} autocapitalize="none" spellcheck="false" .value=${live(d[key])}
-          @input=${(e) => { d[key] = e.target.value; this._dialogAgain(); }} />
-        ${hint ? html`<span class="muted small">${hint}</span>` : nothing}</label>`;
-    }
-
-    _influxStep(n) {
-      return html`<div class="influx-step"><i class="on"></i><i class=${n > 1 ? "on" : ""}></i><span class="muted small">${this.t("influx_step", { step: n })}</span></div>`;
-    }
-
-    /** Step 1: where it is. */
-    _influxAddress(app, d) {
-      const t = this.t;
-      d ??= { url: app?.url || "http://", verify_ssl: true, database: "home_assistant", username: "", password: "", token: "", copy: true };
-      this._dialog = {
-        title: t("influx_setup_title"),
-        body: () => html`${this._influxStep(1)}<p>${t("influx_where")}</p>
-          ${this._influxField(d, "url", t("influx_url"), { hint: t("influx_url_hint") })}
-          ${d.url.trim().startsWith("https:")
-            ? html`<label class="setup-daily"><input type="checkbox" .checked=${d.verify_ssl} @change=${(e) => (d.verify_ssl = e.target.checked)} />
-                <span>${t("influx_verify")}</span></label>`
-            : nothing}
-          <div aria-live="assertive">${d.error ? html`<p class="warn-text">${d.error}</p>` : nothing}</div>`,
-        confirm: t("influx_next"),
-        get disabled() {
-          return !d.url.trim() || /^https?:\/*$/.test(d.url.trim());
-        },
-        action: async () => {
-          const found = await this._influxAsk("influx_probe", { url: d.url, verify_ssl: d.verify_ssl }, d, () => this._influxAddress(app, d));
-          if (found) this._influxSignIn(app, { ...d, url: found.url }, found);
-        },
-      };
-    }
-
-    /** Ask with a dialog that says so. It fails: back to the step, with the reason. */
-    async _influxAsk(type, data, d, back) {
-      const t = this.t;
-      const wait = { title: t("influx_setup_title"), body: html`<p role="status"><span class="spinner"></span> ${t(`${type}_wait`)}</p>`, info: true, close: t("window_close") };
-      this._dialog = wait;
-      this._working = "influx";
-      d.error = undefined;
-      try {
-        const answer = await this._ws(type, data);
-        const seen = this._dialog === wait;
-        if (seen) this._dialog = undefined;
-        // the address answered, but nobody waits for the next step any more
-        return seen || type === "influx_connect" ? answer : undefined;
-      } catch (err) {
-        d.error = this._errorText(err);
-        if (this._dialog === wait) back();
-        else this._showToast(d.error);
-        return undefined;
-      } finally {
-        this._working = null;
-      }
-    }
-
-    /** Step 2: sign in, as the version found wants it. */
-    _influxSignIn(app, d, found) {
-      const t = this.t;
-      const { needs, major } = found;
-      const named = needs === "password" || needs === "new";
-      this._dialog = {
-        title: t("influx_setup_title"),
-        body: () => html`${this._influxStep(2)}<p><b>${t("influx_found", { version: found.version })}</b> ${t(`influx_needs_${needs}`)}</p>
-          ${major === 3 ? html`<p class="small">${t("influx_v3")}</p>` : nothing}
-          ${named
-            ? html`${this._influxField(d, "username", t("influx_username"), { auto: "off" })}
-                ${this._influxField(d, "password", t("influx_password"), { type: "password", auto: needs === "new" ? "new-password" : "off", hint: needs === "new" ? t("influx_password_hint") : undefined })}`
-            : needs === "token"
-            ? this._influxField(d, "token", t("influx_token"), { type: "password", hint: t(major === 3 ? "influx_token_hint_3" : "influx_token_hint") })
-            : nothing}
-          <label class="setup-daily"><input type="checkbox" .checked=${d.copy} @change=${(e) => (d.copy = e.target.checked)} />
-            <span>${t("influx_copy_too")}</span></label>
-          <details class="small-apps"><summary>${t("influx_database")}: ${d.database}</summary>
-            ${this._influxField(d, "database", t("influx_database"), { hint: t("influx_database_hint") })}</details>
-          <p class="muted small">${t("influx_sends")}</p>
-          <div aria-live="assertive">${d.error ? html`<p class="warn-text">${d.error}</p>` : nothing}</div>
-          <p><button class="linklike small" @click=${() => { d.error = undefined; this._influxAddress(app, d); }}>${t("influx_back")}</button></p>`,
-        confirm: t("influx_connect"),
-        get disabled() {
-          return !d.database.trim() || (named && (!d.username.trim() || !d.password)) || (needs === "token" && !d.token.trim());
-        },
-        action: async () => {
-          const { url, verify_ssl, database, copy } = d;
-          const signIn = named ? { username: d.username.trim(), password: d.password } : needs === "token" ? { token: d.token.trim() } : {};
-          const made = await this._influxAsk("influx_connect", { url, verify_ssl, database, copy, ...signIn }, d, () => this._influxSignIn(app, d, found));
-          if (!made) return;
-          if (made.yaml) this._influxLines(made.yaml);
-          else this._showToast(t("influx_connected"));
-          this._loadInflux();
-        },
-      };
-    }
-
-    /** Before Home Assistant 2026.3 the connection is written by hand. */
-    _influxLines(yaml) {
-      const t = this.t;
-      this._dialog = {
-        title: t("influx_setup_title"),
-        body: html`<p>${t("influx_lines")}</p>
-          <div class="hand-step"><pre tabindex="0">${yaml}</pre>
-            <button class="btn" @click=${() => this._copy(yaml)}>${t("tpl_copy")}</button></div>`,
-        info: true,
       };
     }
 
