@@ -7,8 +7,17 @@ import { TM_COLORS, changeCount, rate, readableOn, squarify, inactiveName, outsi
 export { rate };
 
 export const TIER_ORDER = ["default", "7", "3", "1", "drop", "excluded"];
-export const TIER_DAYS = { "7": 7, "3": 3, "1": 1, drop: 0, excluded: 0 };
-// longer than the standard, for single entities: "1 year" keeps this one, the rest stays as it is
+// the most days a tier can have (const.py)
+export const KEEP_DAYS_MAX = 3650;
+
+/** The days a tier keeps: any whole number of days is one; undefined for "default" and the like. */
+export function tierDays(tier) {
+  if (tier === "drop" || tier === "excluded") return 0;
+  const days = /^[1-9]\d{0,3}$/.test(tier ?? "") ? Number(tier) : 0;
+  return days && days <= KEEP_DAYS_MAX ? days : undefined;
+}
+
+// the usual ones to choose from, longer than the standard
 export const LONG_DAYS = { "30": 30, "90": 90, "365": 365, "730": 730 };
 const ENGINES = { sqlite: "SQLite", mysql: "MariaDB/MySQL", postgresql: "PostgreSQL" };
 const PAGE = 150;
@@ -46,7 +55,8 @@ export const DatabaseSection = (Base) =>
       if (tier === "standard") return t("tier_standard", { days: keep });
       if (tier === "excluded")
         return this._entities?.packages_available === false ? t("tier_excluded_needs_packages") : t("tier_excluded");
-      return t(`tier_${tier}`);
+      const days = tierDays(tier);
+      return days && !(tier in LONG_DAYS) && !TIER_ORDER.includes(tier) ? t("days", { n: days }) : t(`tier_${tier}`);
     }
 
     _reasonText(advice, row) {
@@ -119,6 +129,7 @@ export const DatabaseSection = (Base) =>
 
     async _openDetail(entityId, { at } = {}) {
       const loading = { entity_id: entityId, loading: true };
+      if (this._keepEdit?.sheet) this._keepEdit = { ...this._keepEdit, sheet: undefined };
       this._detail = loading;
       if (this._statsRet === undefined) this._loadStatsRetention(); // "keep forever" in the sheet
       if (this._influx === undefined) this._loadInflux();
@@ -422,7 +433,7 @@ export const DatabaseSection = (Base) =>
       const d = this._detail;
       const row = d ? this._rowById(d.entity_id) : undefined;
       return html`<sm-detail-sheet .host=${this} .hass=${this.hass} .detail=${d} .row=${row}
-        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl} .limits=${this._statsRet} .influx=${this._influx} .influxList=${this._influxList} .archive=${this._archive}
+        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl} .limits=${this._statsRet} .influx=${this._influx} .influxList=${this._influxList} .archive=${this._archive} .keepEdit=${this._keepEdit?.sheet}
         .setUp=${d ? this._overview?.data?.lean_templates?.[d.entity_id] : undefined}
         @close=${() => (this._detail = undefined)}></sm-detail-sheet>`;
     }
@@ -1528,7 +1539,7 @@ export const DatabaseSection = (Base) =>
         <ul class="fill-ents">${rows.slice(0, 12).map((r) => html`<li class=${this._draft.has(r.entity_id) ? "changed" : ""}>
           <div class="row"><button class="linklike" @click=${() => this._openDetail(r.entity_id)}>${r.name}</button>
             <span class="spacer"></span><span class="num">${bytes(r.est_bytes, this.lang)}</span></div>
-          <div class="row"><label class="muted small">${t("col_retention")}</label>${this._tierSelect(r, (v) => this._setValue([r], v))}</div>
+          <div class="row"><label class="muted small">${t("col_retention")}</label>${this._tierSelect(r, (v) => this._setOwn([r], v))}</div>
           <div class="chips">${this._noteChips(r.advice)}</div>
         </li>`)}</ul>
         ${rows.length > 12 ? html`<button class="linklike" @click=${() => this._drillIntegration(g.integration)}>${t("group_list")}</button>` : nothing}`;
@@ -1696,7 +1707,7 @@ export const DatabaseSection = (Base) =>
         <td class="c-tier">${r.orphan
           ? html`<button class="btn danger" ?disabled=${!!this._working || this._dbDamaged()} aria-label=${t("action_for", { action: t("orphan_delete"), what: r.name || r.entity_id })}
               @click=${() => this._previewAndClean(["orphans"], { entity_ids: [r.entity_id] })}>${t("orphan_delete")}</button>`
-          : this._tierSelect(r, (v) => this._setValue([r], v))}</td>
+          : this._tierSelect(r, (v) => this._setOwn([r], v))}</td>
       </tr>`;
     }
 
@@ -1705,7 +1716,6 @@ export const DatabaseSection = (Base) =>
       const value = row ? this._effective(row) : "";
       // named per row: a screen reader hears whose retention it is
       const name = row ? row.name || row.entity_id : "";
-      const long = Object.keys(LONG_DAYS);
       const why = this._keepLonger().unavailable;
       const option = (tier) => {
         const locked = this._tierLocked(row, tier);
@@ -1718,16 +1728,28 @@ export const DatabaseSection = (Base) =>
         ${placeholder ? html`<option value="" selected disabled>${placeholder}</option>` : nothing}
         ${option("default")}
         ${row && (row.rule || value === "standard") ? option("standard") : nothing}
-        <optgroup label=${t("tier_longer")}>${long.filter((k) => this._isLonger(k)).map(option)}</optgroup>
-        <optgroup label=${t("tier_shorter")}>${[...long.filter((k) => !this._isLonger(k)).reverse(), ...TIER_ORDER.slice(1)].map(option)}</optgroup>
+        <optgroup label=${t("tier_longer")}>${this._longOptions(value).map(option)}</optgroup>
+        <optgroup label=${t("tier_shorter")}>${this._shortOptions(value).map(option)}</optgroup>
       </select>`;
+    }
+
+    /** The usual times longer than the standard, and the one that is set. */
+    _longOptions(current) {
+      const usual = Object.keys(LONG_DAYS);
+      return (tierDays(current) && !usual.includes(current) ? [...usual, current] : usual).filter((k) => this._isLonger(k)).sort((a, b) => a - b);
+    }
+
+    _shortOptions(current) {
+      const usual = [...Object.keys(LONG_DAYS), ...TIER_ORDER.slice(1)];
+      return (tierDays(current) && !usual.includes(current) ? [...usual, current] : usual)
+        .filter((k) => !this._isLonger(k)).sort((a, b) => (tierDays(b) - tierDays(a)) || (a === "excluded") - (b === "excluded"));
     }
 
     /** One tier for everything ticked; what something reads for longer stays, as in its own list. */
     _setSelected(ent, tier) {
       const picked = ent.rows.filter((r) => this._selected.has(r.entity_id));
       const free = picked.filter((r) => !this._tierLocked(r, tier));
-      this._setValue(free, tier);
+      this._setOwn(free, tier);
       const n = picked.length - free.length;
       if (n) this._showToast(this.t("bulk_locked", { n }));
     }
@@ -1760,17 +1782,20 @@ export const DatabaseSection = (Base) =>
       </div>`;
     }
 
-    /** Whether a tier keeps an entity longer than everything else. */
+    /** The days everything keeps that has no time of its own. */
+    _standardDays() {
+      return this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
+    }
+
     /** Whether a change of tier keeps more than before (an hour to a week, a week to the standard). */
     _keepsMore(before, after) {
-      const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
-      const days = (tier) => LONG_DAYS[tier] ?? (tier === "excluded" ? -1 : TIER_DAYS[tier]) ?? keep;
+      const days = (tier) => (tier === "excluded" ? -1 : tierDays(tier) ?? this._standardDays());
       return days(after) > days(before);
     }
 
+    /** Whether a tier keeps an entity longer than everything else. */
     _isLonger(tier) {
-      const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
-      return (LONG_DAYS[tier] || 0) > keep;
+      return (tierDays(tier) || 0) > this._standardDays();
     }
 
     /**
@@ -1782,11 +1807,11 @@ export const DatabaseSection = (Base) =>
     _tierLocked(row, tier) {
       const used = row?.advice?.used;
       if (!used || tier === this._original(row)) return false;
-      const standard = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? HA_DEFAULT_KEEP_DAYS;
-      const min = Math.max(used.min_days || 0, used.history ? standard : 0);
-      if (!min || !(tier in TIER_DAYS) || TIER_DAYS[tier] >= min) return false;
-      const now = this._effective(row);
-      return !(now in TIER_DAYS) || TIER_DAYS[tier] < TIER_DAYS[now];
+      const min = Math.max(used.min_days || 0, used.history ? this._standardDays() : 0);
+      const days = tierDays(tier);
+      if (!min || days === undefined || days >= min) return false;
+      const now = tierDays(this._effective(row));
+      return now === undefined || days < now;
     }
 
     // ----------------------------------------------------------- settings

@@ -11,21 +11,27 @@ import re
 from typing import Any
 
 from . import estimate
-from .const import LONG_TIERS
+from .const import long_days, tier_days
 from .usage import EntityUsage
 
 EXCLUDED = "excluded"
-# strictness: higher keeps less history
-STRICTNESS = {
-    **dict.fromkeys(LONG_TIERS, -1),
-    "default": 0,
-    "7": 1,
-    "3": 2,
-    "1": 3,
-    "drop": 4,
-    EXCLUDED: 5,
-}
-TIER_DAYS = {**LONG_TIERS, "7": 7, "3": 3, "1": 1, "drop": 0, EXCLUDED: 0}
+
+
+def strictness(tier: str) -> int:
+    """How little a tier keeps, in steps; any number of days counts with the step above it."""
+    if tier == EXCLUDED:
+        return 5
+    days = tier_days(tier)
+    if days is None:
+        return 0
+    if long_days(tier):
+        return -1
+    return 4 if not days else 3 if days == 1 else 2 if days <= 3 else 1
+
+
+def _days(tier: str) -> int | None:
+    return 0 if tier == EXCLUDED else tier_days(tier)
+
 
 # object ids that are almost always technical noise
 NOISE_RE = re.compile(
@@ -137,7 +143,7 @@ def saving(facts: EntityFacts, action: str) -> int:
     """Bytes freed when the entity's history is cut to the action's days."""
     if not facts.rows:
         return 0
-    keep = TIER_DAYS.get(action)
+    keep = _days(action)
     if keep is None:
         return 0
     return estimate.freed_bytes(vars(facts), keep)
@@ -284,8 +290,8 @@ def _conflict(facts: EntityFacts, usage: EntityUsage | None) -> tuple[str, str] 
     if facts.current == EXCLUDED and usage.energy:
         return "3", "conflict_energy"
     min_days = usage.min_days
-    if min_days and TIER_DAYS[facts.current] < min_days:
-        fitting = [t for t in ("1", "3", "7") if TIER_DAYS[t] >= min_days]
+    if min_days and (_days(facts.current) or 0) < min_days:
+        fitting = [t for t in ("1", "3", "7") if int(t) >= min_days]
         return (fitting[0] if fitting else "default"), "conflict_dashboard"
     return None
 
@@ -314,7 +320,9 @@ def recommend(
         "protected": None,
         "notes": [],
     }
-    conflict = _conflict(facts, usage)
+    # kept longer than the standard: nothing reads more by going back to it
+    longer = long_days(facts.current) > keep_days
+    conflict = None if longer else _conflict(facts, usage)
     if conflict is not None:
         action, reason = conflict
         if dismissed == action:
@@ -347,9 +355,9 @@ def recommend(
             action, reason = "3", "energy"
             result["notes"].append("energy")
         min_days = usage.min_days
-        if min_days and (action == EXCLUDED or TIER_DAYS[action] < min_days):
+        if min_days and (action == EXCLUDED or (_days(action) or 0) < min_days):
             result["notes"].append("dashboard")
-            fitting = [t for t in ("1", "3", "7") if TIER_DAYS[t] >= min_days]
+            fitting = [t for t in ("1", "3", "7") if int(t) >= min_days]
             if not fitting:
                 result["protected"] = "dashboard"
                 return result
@@ -357,9 +365,9 @@ def recommend(
         if usage.automations or usage.scripts:
             result["notes"].append("automation")
 
-    if TIER_DAYS.get(action, 0) >= keep_days and action != EXCLUDED:
+    if (_days(action) or 0) >= keep_days and action != EXCLUDED:
         return result  # would not shorten anything
-    if facts.current in LONG_TIERS or STRICTNESS[facts.current] >= STRICTNESS[action]:
+    if long_days(facts.current) or strictness(facts.current) >= strictness(action):
         return result  # kept longer on purpose, or already at least as strict
     if dismissed == action:
         result["dismissed"] = True
@@ -414,7 +422,7 @@ def retention_whatif(
         size = estimate.state_bytes(info)
         if not rows or not size:
             continue
-        own = TIER_DAYS.get(tiers.get(entity_id, ""))
+        own = _days(tiers.get(entity_id, ""))
         longer = (
             own is not None and own > keep_days
         )  # kept longer than the standard, whatever it is
@@ -450,7 +458,7 @@ def kind_summary(
         counts[kind] += 1
         sizes[kind] += facts.est_state_bytes
         effective = base_rule(facts, policy)
-        if effective is not None and STRICTNESS[facts.current] < STRICTNESS[effective[0]]:
+        if effective is not None and strictness(facts.current) < strictness(effective[0]):
             savings[kind] += saving(facts, effective[0])
     return [
         {

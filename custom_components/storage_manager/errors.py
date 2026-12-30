@@ -30,6 +30,7 @@ KNOWN = {
     "recorder_stuck": "recorder_stuck",
     "keep_longer_yaml": "keep_longer_yaml",
     "keep_longer_purge_off": "keep_longer_purge_off",
+    "keep_longer_only": "keep_longer_only",
     "Analysis stopped": "analysis_stopped",
     "Recorder tasks are not available": "recorder_tasks_missing",
 }

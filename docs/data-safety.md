@@ -88,7 +88,7 @@ These can be undone from the activity:
 
 - deleted history of orphaned entities, dead entities, statistics, and events,
 - long-term statistics by age (the first run),
-- retention changes applied at once, also rules per device, integration, and event type, and **Don't record** rules,
+- retention changes applied at once, also rules per device, room, kind of sensor, integration, and event type, and **Don't record** rules,
 - the first shortening of archived history in Home Assistant,
 - moved statistics,
 - history deleted by [bringing back or loading settings](panel.md#save-and-transfer-settings); the rules of those entities go back too, all other settings you get back from the earlier state,
@@ -113,7 +113,7 @@ There is no Undo for:
 - changing the global retention or switching the nightly cleanup on, also by loading settings: Home Assistant deletes that history itself (the panel asks first),
 - the nightly runs (retention, statistics limits and event retention after the first time, old values in InfluxDB, and archived history that InfluxDB has confirmed) and the hourly run for _last hour only_,
 - what a switched-off statistic compiled until the restart; it is cleared once after it,
-- the daily deletion by the standard while single entities are kept longer,
+- the daily deletion by the standard while something is kept longer,
 - the emergency path,
 - deleted backups and files.
 

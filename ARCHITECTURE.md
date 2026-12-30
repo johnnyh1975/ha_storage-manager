@@ -98,7 +98,7 @@ Only the modules in these tables delete. **A new place that deletes is a change 
 | History past a shorter tier or rule | `retention.py` (also for `group_rules.py` and `settings_copy.py`) | Panel, action `set_retention`; then every hour or night | when applied |
 | Events past the rule for their type | `event_retention.py` | Panel; then every night | when applied |
 | Long-term statistics past their age | `statistics_age.py` | Panel (through `cleanup.py`); then every night | when applied |
-| Everything past the standard, while single entities are kept longer | `keep_longer.py` | Every day, in place of Home Assistant's own purge | no |
+| Everything past the standard or its own longer time, while something is kept longer (single entities, or a rule for a device, room, kind of sensor or integration) | `keep_longer.py` | Every day, in place of Home Assistant's own purge | no |
 | History of archived entities past their time | `influx_archive.py`, with `influx_check.py` | Panel (through `retention.py`); then every night, only what InfluxDB has confirmed value by value | when applied |
 | Hours compiled after a statistic was switched off | `unused_statistics.py` | Start and every day | no |
 | The old name of a statistic moved to its successor | `statistic_move.py` | Panel | yes |

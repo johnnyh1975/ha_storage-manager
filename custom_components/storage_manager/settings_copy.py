@@ -36,6 +36,7 @@ import uuid
 
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance
@@ -64,21 +65,21 @@ from .const import (
     CONF_UPDATE_INTERVAL,
     DEFAULT_OPTIONS,
     HA_DEFAULT_KEEP_DAYS,
-    LONG_TIERS,
-    RULE_TIERS,
     SMALL_EVERY,
     SMALL_KEEP_MAX,
     SMALL_KEEP_MIN,
     STORAGE_KEY,
     TIER_DEFAULT,
     TIER_EXCLUDED,
-    TIER_KEEPS,
     TIER_STANDARD,
     VERSION,
+    is_rule_tier,
+    long_days,
+    tier_days,
 )
 from .errors import raise_if_busy
 from .event_retention import EVENT_RETENTION_DAYS
-from .group_rules import DEVICE, INTEGRATION, Settings
+from .group_rules import AREA, CLASS, DEVICE, KINDS, Settings
 from .recorder_config import FILTER_KEYS, SETTING_KEYS
 from .statistics_age import STATS_KEEP_MONTHS
 
@@ -149,7 +150,7 @@ NOT_COPIED = frozenset(
         *("external_backups", "change_backups", "post_disable", "renamed", "auto_applied"),
         *("stats_off_sweep", "stats_waiting", "entity_refs", "short_refs", "unreadable"),
         # follow from the settings
-        *("excluded_written", "package_written", "rule_excluded", "ran_with"),
+        *("excluded_written", "package_written", "rule_excluded", "ran_with", "keep_watch"),
         *("standard_days", "standard_asked"),
         # a yes that holds for this database only
         "stats_limits_applied",
@@ -267,12 +268,12 @@ class _Fit:
         out: dict[str, str] = {}
         # what was set for the id an entity has now wins over one it had before
         for entity_id, tier in sorted(value.items(), key=lambda i: self._follow(i[0]) == i[0]):
-            if not isinstance(tier, str) or tier not in TIER_KEEPS:
+            if tier_days(tier) is None:
                 self._leave("not_understood", entity_id[:255])
                 continue
             if (found := self._entity(entity_id, have)) is None:
                 continue
-            if LONG_TIERS.get(tier, 0) > standard and unavailable and have.get(found) != tier:
+            if long_days(tier) > standard and unavailable and have.get(found) != tier:
                 self._leave(unavailable, found)
                 continue
             out[found] = tier
@@ -353,40 +354,64 @@ class _Fit:
         ]
         return found[0] if len(found) == 1 else None
 
+    def _area(self, ref: str) -> str | None:
+        """The area here: the same id, else the one of that name."""
+        registry = ar.async_get(self._c.hass)
+        if registry.async_get_area(ref) is not None:
+            return ref
+        areas = self._raw.get("areas")
+        was = areas.get(ref) if isinstance(areas, dict) else None
+        area = registry.async_get_area_by_name(was) if isinstance(was, str) and was else None
+        return area.id if area else None
+
+    def _rule_here(self, key: str) -> tuple[str | None, str, str]:
+        """The rule's key here (None: nothing here it names), its name, why it is left out."""
+        kind, _, ref = key.partition(":")
+        if kind == DEVICE:
+            devices = self._raw.get("devices")
+            name = _name(devices.get(ref) if isinstance(devices, dict) else None) or ref
+            device = self._device(ref)
+            return device and f"{DEVICE}:{device}", name, "devices"
+        if kind == AREA:
+            areas = self._raw.get("areas")
+            was = areas.get(ref) if isinstance(areas, dict) else None
+            area = self._area(ref)
+            return area and f"{AREA}:{area}", was if isinstance(was, str) else ref, "areas"
+        if kind == CLASS:  # a kind of sensor is the same everywhere, also before the first one
+            return key, ref, "not_understood"
+        there = any(e.platform == ref for e in er.async_get(self._c.hass).entities.values())
+        return key if there or key in self._now["group_rules"] else None, ref, "integrations"
+
     def _group_rules(self) -> None:
         value = self._take("group_rules", dict)
         if value is None:
             return
-        platforms = {e.platform for e in er.async_get(self._c.hass).entities.values()}
-        devices = self._raw.get("devices")
+        standard, unavailable = self._c.standard_days(), self._c.keep_longer.unavailable()
         found: dict[str, list[tuple[str, str]]] = {}
         for key, tier in value.items():
             kind, _, ref = key.partition(":")
-            if kind not in (DEVICE, INTEGRATION) or not ref or tier not in RULE_TIERS:
+            if (
+                kind not in KINDS
+                or not ref
+                or not is_rule_tier(tier)
+                or (kind in (AREA, CLASS) and not long_days(tier))
+            ):
                 self._leave("not_understood", key[:255])
                 continue
-            here: str | None = key
-            name = ref
-            if kind == DEVICE:
-                name = _name(devices.get(ref) if isinstance(devices, dict) else None) or ref
-                device = self._device(ref)
-                here = None if device is None else f"{DEVICE}:{device}"
-            elif ref not in platforms and key not in self._now["group_rules"]:
-                here = None
+            here, name, reason = self._rule_here(key)
+            changes = here is not None and self._now["group_rules"].get(here) != tier
             if here is None:
-                self._leave("devices" if kind == DEVICE else "integrations", name)
-            elif (
-                tier == TIER_EXCLUDED
-                and not self._c.packages.available
-                and self._now["group_rules"].get(here) != tier
-            ):
+                self._leave(reason, name)
+            elif tier == TIER_EXCLUDED and not self._c.packages.available and changes:
                 self._leave("packages", name)
+            elif long_days(tier) > standard and unavailable and changes:
+                self._leave(unavailable, name)
             else:
                 found.setdefault(here, []).append((name, tier))
         out: dict[str, str] = {}
         for here, rules in found.items():
             if len(rules) > 1:  # two devices there, one of that name here
-                self._leave("devices", rules[0][0])
+                self._leave("areas" if here.startswith(f"{AREA}:") else "devices", rules[0][0])
             else:
                 out[here] = rules[0][1]
         self.target["group_rules"] = out
@@ -638,6 +663,13 @@ class SettingsCopy:
             if (ref := key.removeprefix(f"{DEVICE}:")) != key
             and (device := registry.async_get(ref)) is not None
         }
+        areas = ar.async_get(c.hass)
+        state["areas"] = {
+            ref: area.name
+            for key in data.group_rules
+            if (ref := key.removeprefix(f"{AREA}:")) != key
+            and (area := areas.async_get_area(ref)) is not None
+        }
         # a copy of its own: what is stored must not change with the settings
         copied: State = json.loads(json.dumps(state))
         return copied
@@ -834,11 +866,18 @@ class SettingsCopy:
             return names[:NAMES_MAX]
         registry = dr.async_get(self._c.hass)
         out = []
+        was: Any
         for key in names[:NAMES_MAX]:
             ref = key.partition(":")[2]
+            if key.startswith(f"{AREA}:"):
+                area = ar.async_get(self._c.hass).async_get_area(ref)
+                names_then = [s.get("areas") for s in states]
+                was = next((d[ref] for d in names_then if isinstance(d, dict) and ref in d), None)
+                out.append(area.name if area else was if isinstance(was, str) else ref)
+                continue
             device = registry.async_get(ref) if key.startswith(f"{DEVICE}:") else None
             known = [s.get("devices") for s in states]
-            was: Any = next((d[ref] for d in known if isinstance(d, dict) and ref in d), None)
+            was = next((d[ref] for d in known if isinstance(d, dict) and ref in d), None)
             out.append((device and (device.name_by_user or device.name)) or _name(was) or ref)
         return out
 
@@ -995,6 +1034,8 @@ class SettingsCopy:
         # in place: other parts hold on to these
         data.group_rules.clear()
         data.group_rules.update(target["group_rules"])
+        for key in changed.get("group_rules", []):
+            self._c.keep_longer.confirm(self._c.group_rules.members(key))
         for event_type in changed.get("event_retention", []):
             if event_type in waiting:
                 continue  # its rows go first, with a chain of their own

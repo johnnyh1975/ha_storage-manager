@@ -271,7 +271,11 @@
     },
     "rule_notice": {
       "title": "A rule will shorten history it has not reached before",
-      "description": "Rules for a device or an integration now reach entities whose older history they have not shortened before (entities: {count}): {entities}\n\nThis happens when an entity moves to a device with a rule, or when a dashboard or helper no longer reads it for longer. So that nothing goes without notice, these rules wait at least a day before they shorten it. To keep an entity's history, open Storage Manager → Rules, look it up under *Set one entity*, choose *Standard (…), even against rules* below it and press *Apply*. Otherwise there is nothing to do: the notice goes away once the rules have run."
+      "description": "Rules for a device or an integration now reach entities whose older history they have not shortened before (entities: {count}): {entities}\n\nThis happens when an entity moves to a device with a rule, or when a dashboard or helper no longer reads it for longer. So that nothing goes without notice, these rules wait at least a day before they shorten it. To keep an entity's history, open Storage Manager → Rules, look it up among the entities under *Keep longer or shorter* and choose *Standard*. Otherwise there is nothing to do: the notice goes away once the rules have run."
+    },
+    "keep_lapsed": {
+      "title": "The longer history of some entities will be deleted soon",
+      "description": "A longer time applied to {names} (entities: {count}) so far, such as that of a room. Now the rule no longer fits, for example because the device moved.\n\nSo that nothing goes without notice, nothing is deleted for at least a day. Under [Storage Manager → Rules]({panel}) you choose whether the history stays or may be deleted."
     },
     "statistics_wait": {
       "title": "Old long-term statistics wait for your yes",
@@ -449,6 +453,9 @@
     },
     "keep_longer_purge_off": {
       "message": "Home Assistant's nightly purge is off (auto_purge), so the history stays anyway."
+    },
+    "keep_longer_only": {
+      "message": "Rooms and kinds of sensor can only be kept longer than the standard."
     },
     "analysis_stopped": {
       "message": "The analysis was stopped."

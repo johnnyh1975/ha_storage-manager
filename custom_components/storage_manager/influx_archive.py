@@ -31,7 +31,7 @@ from .const import (
     RETENTION_TIERS,
     TIER_DEFAULT,
     TIER_DROP,
-    TIER_KEEPS,
+    tier_days,
 )
 from .errors import raise_if_busy
 from .influx_check import Checked, Way
@@ -241,8 +241,9 @@ class InfluxArchive:
             return None, None
         if used is None or used.unknown:
             return None, "unknown"
+        standard = self._c.standard_days()
         for more in self._options:
-            if more >= days and not group_rules.protects(used, str(more)):
+            if more >= days and not group_rules.protects(used, str(more), standard):
                 if current is not None and current <= more:
                     return None, None
                 return more, "dashboard" if more > days else None
@@ -262,7 +263,12 @@ class InfluxArchive:
     async def _async_own(self) -> dict[str, int]:
         """Entity -> days, where a setting of its own or a rule says so."""
         tiers = {**await self._c.group_rules.async_enforced(), **self._c.store.data.retention}
-        return {e: days for e, tier in tiers.items() if (days := TIER_KEEPS.get(tier)) is not None}
+        own = {e: days for e, tier in tiers.items() if (days := tier_days(tier)) is not None}
+        for entity_id, days in self._c.keep_longer.held().items():
+            # no rule keeps it that long any more, and nobody was asked yet
+            if entity_id not in self._c.store.data.retention:
+                own[entity_id] = max(days, own.get(entity_id, 0))
+        return own
 
     async def _async_longer(self) -> dict[str, int]:
         """Entity -> days, where someone wanted it kept longer than the standard."""
@@ -292,7 +298,7 @@ class InfluxArchive:
         return {
             e: days
             for e in self._on
-            if (days := TIER_KEEPS.get(tiers.get(e, ""), 0)) > 0 and days < standard
+            if (days := tier_days(tiers.get(e)) or 0) > 0 and days < standard
         }
 
     def failing_long(self) -> bool:
@@ -357,7 +363,7 @@ class InfluxArchive:
                 row["problem"], row["missing"] = entry["problem"], entry["missing"]
                 row["short"] = entity_id in short
                 if entity_id in before:
-                    row["before"] = TIER_KEEPS.get(before[entity_id]) or self._c.standard_days()
+                    row["before"] = tier_days(before[entity_id]) or self._c.standard_days()
             rows[entity_id] = row
         for entity_id in _worth(rows):
             rows[entity_id]["worth"] = True
@@ -689,7 +695,7 @@ class InfluxArchive:
         if tier == TIER_DEFAULT:
             rule = c.group_rules.resolve().get(entity_id)
             tier = rule["tier"] if rule and entity_id in rules else tier
-        own = TIER_KEEPS.get(tier)
+        own = tier_days(tier)
         if c.keep_longer.enforced() and days == c.standard_days():
             return own is None or own <= days
         return own == days

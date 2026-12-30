@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -133,6 +134,10 @@ class Advice:
         keep_days = self._c.standard_days()
         advice: dict[str, dict[str, Any]] = {}
         all_facts = {e: self.facts(e, entities[e]) for e in candidates}
+        # kept longer by a rule on purpose: nothing recommends less for them
+        for entity_id, days in self._c.keep_longer.rule_days().items():
+            if entity_id in all_facts:
+                all_facts[entity_id] = replace(all_facts[entity_id], current=str(days))
         policy = self._c.store.data.kind_rules
         groups = advisor.group_savings(list(all_facts.values()), policy)
         self.kinds = advisor.kind_summary(list(all_facts.values()), policy)
@@ -416,7 +421,10 @@ class Advice:
                 entities,
                 keep_days=keep_days,
                 days=d,
-                tiers=data.retention,
+                tiers={
+                    **{e: str(d) for e, d in self._c.keep_longer.rule_days().items()},
+                    **data.retention,
+                },
                 excluded=set(data.excluded),
             )
             for d in days

@@ -233,7 +233,7 @@ describe("the draft bar on a phone", () => {
     try {
       await tab(page, panel, "database");
       await panel.locator("#sec-entities .segmented button").nth(2).click();
-      await panel.locator("table select, .table select, .list-row select").first().selectOption("drop");
+      await page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); p._setValue([p._entities.rows[0]], "drop"); });
       const bar = panel.locator(".draftbar");
       await bar.waitFor();
       await page.waitForTimeout(100);
@@ -420,7 +420,7 @@ describe("2.0: the new lines in the Apply and Undo dialogs", () => {
         });
         const apply = panel.locator(".dialog");
         await apply.waitFor();
-        assert.match(await apply.textContent(), /Of these, 2 set aside a rule per device or integration/);
+        assert.match(await apply.textContent(), /Of these, 2 set aside a rule for several entities/);
         assert.deepEqual(await axe(), [], "axe on the Apply dialog");
         assert.deepEqual(errors, []);
       } finally {
@@ -913,8 +913,9 @@ for (const lang of ["en", "de"]) {
           await tab(page, panel, "database");
           await panel.locator("#sec-entities .segmented button").nth(2).click();
           await panel.locator("table select, .table select").first().selectOption("drop");
-          await panel.locator(".draftbar button.primary").click();
+          // less than before: the preview comes at once, nothing is planned
           await panel.locator(".dialog").waitFor();
+          assert.equal(await panel.locator(".draftbar").count(), 0);
           const said = await panel.locator(".dialog").textContent();
           assert.match(said, lang === "de" ? /Verlauf von 1 Entität kürzen\?/ : /Shorten the history of 1 entity\?/);
           assert.match(await panel.locator(".dialog .copy-tile.undo").textContent(), /18[.,]5 MB/, "what goes, as a large number");
@@ -939,11 +940,12 @@ for (const lang of ["en", "de"]) {
           await page.keyboard.press("Escape");
           await page.waitForTimeout(100);
           assert.equal(await panel.locator(".dialog").count(), 0, "Escape closes the dialog");
+          assert.equal(await panel.locator("table select, .table select").first().inputValue(), "default", "the choice shows what is in force");
           assert.equal(await panel.locator('.live[role="status"]').count(), 1, "the live region is always there");
           const sent = await page.evaluate(() => window.__calls.map((c) => c.type));
           assert.ok(!sent.includes("storage_manager/apply"), "nothing applied without confirmation");
           // confirmed: only what the dialog named may be purged at once
-          await panel.locator(".draftbar button.primary").click();
+          await panel.locator("table select, .table select").first().selectOption("drop");
           await panel.locator(".dialog").waitFor();
           await panel.locator(".dialog .actions .btn.danger, .dialog .actions .btn.primary").last().click();
           await page.waitForTimeout(300);
@@ -2237,7 +2239,7 @@ describe("2.0: the database map, from integration to device", () => {
     }
   });
 
-  test("a retention chosen in the device sheet goes into the draft", async () => {
+  test("a shorter retention chosen in the device sheet asks first", async () => {
     const { page, panel, errors, close } = await open("de", "desktop");
     try {
       await tab(page, panel, "database");
@@ -2245,8 +2247,8 @@ describe("2.0: the database map, from integration to device", () => {
       await fill.locator("g.tm").first().click();
       const select = fill.locator(".fill-ents select").first();
       await select.selectOption("1");
-      await panel.locator(".draftbar").waitFor();
-      assert.match(await fill.locator(".fill-ents li").first().getAttribute("class"), /changed/);
+      await panel.locator(".dialog", { hasText: "Verlauf von 1 Entität kürzen?" }).waitFor();
+      assert.equal(await panel.locator(".draftbar").count(), 0);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2590,24 +2592,27 @@ describe("2.0: Cleanup", () => {
 });
 
 describe("2.0: Rules", () => {
-  test("every exception that acts is listed, also from the recorder configuration", async () => {
+  test("everything set is listed, also from the recorder configuration", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "rules");
-      await panel.locator("#sec-exceptions .fold-toggle").click();
-      const list = panel.locator("#sec-exceptions-body");
-      await list.waitFor();
-      const txt = await list.textContent();
-      assert.match(txt, /Set here: 2.*From the recorder settings: 4/s);
-      assert.match(txt, /Noisy Power/);
-      assert.match(txt, /Wifi RSSI Kitchen/);
-      assert.match(txt, /media_player\s*Domain\s*matches nothing any more/);
-      assert.match(txt, /sensor\.\*_rssi\*/);
-      assert.match(txt, /call_service\s*Event/);
-      // an entity's own exception is changed right there, into the draft
-      const row = list.locator("li", { hasText: "Noisy Power" });
-      await row.locator("select").selectOption("default");
-      await panel.locator(".draftbar").waitFor();
+      const card = panel.locator("#sec-keep");
+      await card.locator(".keep-kinds .chip", { hasText: "Set 6" }).click();
+      const rows = (await card.locator("ul.keep-list > li").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
+      assert.equal(rows.length, 6);
+      const has = (re) => assert.ok(rows.some((x) => re.test(x)), `${re} in ${rows.join(" | ")}`);
+      has(/^Noisy Power ?Entity ?Last hour only/);
+      has(/^Wifi RSSI Kitchen/);
+      has(/^media_player ?Domain · Recorder settings ?matches nothing any more/);
+      has(/^sensor\.\*_rssi\* ?Pattern · Recorder settings/);
+      has(/^call_service ?Event · Recorder settings/);
+      // what the recorder settings exclude leads there
+      await card.locator("button.keep-row", { hasText: "call_service" }).click();
+      await panel.locator("#sec-settings-body").waitFor();
+      // the ladder leads back to the list
+      await card.locator(".keep-kinds .chip", { hasText: "Rooms" }).click();
+      await panel.locator(".ladder button.name", { hasText: "Entities: 1" }).first().click();
+      await until(() => card.locator('.chip[aria-pressed="true"]').textContent().then((x) => x.trim()), "Set 6", "the list of what is set");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2657,46 +2662,58 @@ describe("2.0: Rules", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "rules");
-      const input = panel.locator("#sec-why input[type=search]");
-      await input.fill("sensor.noisy_power");
-      const lines = panel.locator("#sec-why ol.why-lines");
-      await lines.waitFor();
-      const txt = await lines.textContent();
-      assert.match(txt, /Applies: /);
-      assert.match(txt, /Own exception for this entity/);
-      assert.match(txt, /first set automatically by the rule for its kind of sensor/);
+      const card = panel.locator("#sec-keep");
+      await card.locator("input[type=search]").fill("sensor.noisy_power");
+      // found in another group: its number says so
+      assert.match(await card.textContent(), /Nothing found here\. The numbers above show where there are matches/);
+      await card.locator(".chip", { hasText: "Entities 1" }).click();
+      await card.locator("button.keep-row", { hasText: "Noisy Power" }).click();
+      const field = card.locator(".keep-edit");
+      const txt = await field.textContent();
+      assert.match(txt, /This entity's own time/);
+      assert.match(txt, /first set automatically, to suit its kind of sensor/);
       assert.match(txt, /Overridden: rule of the integration \(3 days\)/);
-      // what the repair issue asks for can be done right here: keep it at the standard
-      const change = panel.locator("#sec-why .why-change select");
-      assert.equal(await change.locator("option[value=standard]").count(), 1);
-      await change.selectOption("standard");
-      await panel.locator(".draftbar").waitFor();
       assert.match(txt, /Lower limit: 7 days, because the history is read \(dashboards: 1\)/);
-      await input.fill("nothing.like_this");
-      assert.match(await panel.locator("#sec-why").textContent(), /No entity found/);
+      // what the repair issue asks for: the standard, also against the rule that reaches it
+      await field.locator(".chip", { hasText: "Standard: 10 days" }).click();
+      await field.locator(".keep-go:not([disabled])").click();
+      const kept = () => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/apply_preview")).map((c) => c.retention));
+      assert.deepEqual((await kept())[0], { "sensor.noisy_power": "standard" });
+      await panel.locator(".dialog .actions .btn").first().click();
+      await field.locator(".linklike", { hasText: "All about this entity" }).click();
+      await panel.locator("sm-detail-sheet .keep-edit").waitFor();
       assert.deepEqual(errors, []);
     } finally {
       await close();
     }
   });
 
-  test("a change in the Why box names what the rule kept so far", async () => {
+  test("the preview of an own time names what the rule kept so far", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "rules");
-      const id = await page.evaluate(() => {
+      await page.evaluate(() => {
         const el = document.querySelector("storage-manager-panel");
-        const r = el._entities.rows.find((x) => !x.orphan && x.tier === "default" && !x.excluded && !x.excluded_by_yaml);
-        r.group = { tier: "3", rule: "integration:template", protected: false, unknown: false };
-        r.rule = "integration:template";
-        el.requestUpdate();
-        return r.entity_id;
+        const rows = el._entities.rows.map((r) => (r.entity_id === "sensor.hallway_lux"
+          ? { ...r, group: { tier: "400", rule: "area:hallway", protected: false, unknown: false }, rule: "area:hallway" } : r));
+        el._entities = { ...el._entities, rows, group_rules: { "area:hallway": "400" } };
       });
-      await panel.locator("#sec-why input[type=search]").fill(id);
-      await panel.locator("#sec-why .why-change select").selectOption("standard");
-      assert.match(await panel.locator("#sec-why ol.why-lines").textContent(), /Planned; before: As the integration: 3 days/);
-      await panel.locator(".draftbar button.primary").click();
-      assert.match(await panel.locator(".dialog").textContent(), /As the integration: 3 days → Standard/);
+      const card = panel.locator("#sec-keep");
+      await card.locator(".chip", { hasText: "Entities" }).click();
+      await card.locator("input[type=search]").fill("hallway");
+      const row = card.locator("button.keep-row", { hasText: "Hallway Lux" });
+      assert.match(await row.textContent(), /400 days/);
+      await row.click();
+      const field = card.locator(".keep-edit");
+      assert.equal(await field.locator("input[type=number]").inputValue(), "400");
+      assert.match(await field.textContent(), /From the room Hallway/);
+      // 90 is longer than the standard, but less than now: the preview comes first
+      await field.locator("input[type=number]").fill("90");
+      await field.locator(".keep-go", { hasText: "Continue to the preview" }).click();
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      assert.match(await dialog.textContent(), /As the room: 400 days → 90 days/);
+      assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/apply")).length), 0);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -2712,11 +2729,10 @@ describe("2.0: Rules", () => {
       const list = panel.locator(".all-settings");
       assert.equal(await list.locator("section.setting > div").count(), 0, "nothing open at first");
       const lines = (await list.locator(".fold-toggle .txt").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
-      assert.equal(lines.length, 7);
-      assert.equal(lines[0], "Exceptions: 6 What stays differently from the standard");
-      assert.equal(lines[1], "Recorder settings 2 exclusions match nothing any more");
-      assert.match(lines[2], /Types: 15, all by the standard/);
-      await list.locator(".fold-toggle", { hasText: "Rules by kind" }).click();
+      assert.equal(lines.length, 6);
+      assert.equal(lines[0], "Recorder settings 2 exclusions match nothing any more");
+      assert.match(lines[1], /Types: 15, all by the standard/);
+      await list.locator(".fold-toggle", { hasText: "Recommendations by kind" }).click();
       const kinds = panel.locator("#sec-kinds-body");
       await kinds.waitFor();
       // a kind nobody has waits folded; those with something to save come first
@@ -3619,7 +3635,7 @@ describe("2.0: rules per device and integration", () => {
       await dialog.waitFor();
       assert.match(await dialog.textContent(), /Entities affected: \d+\. Their history is cut to “3 days”/);
       // it deletes right away: the amount and the safety steps are shown first
-      assert.match(await dialog.textContent(), /deleted right away: about 2\.38 MB/);
+      assert.match(await dialog.locator(".copy-tile.undo").textContent(), /2\.38 MB/);
       // what these entities hold for good, before and after: two bars with a label
       const fc = dialog.locator(".rule-fc-bars");
       assert.match(await fc.getAttribute("aria-label"), /In the long run: so far 5\.72 MB, after 1\.72 MB/);
@@ -3636,11 +3652,20 @@ describe("2.0: rules per device and integration", () => {
       assert.match(option, /As the integration: 3 days/);
       // the rules page lists it, and removing it asks too
       await tab(page, panel, "rules");
-      await panel.locator("#sec-exceptions .fold-toggle").click();
-      const row = panel.locator("#sec-exceptions li", { hasText: "Integration · entities:" });
-      await row.waitFor();
-      await row.locator("select").selectOption("");
-      assert.match(await panel.locator(".dialog").textContent(), /Remove the rule/);
+      await panel.locator("#sec-keep .chip", { hasText: "Set" }).click();
+      const row = panel.locator("#sec-keep li", { hasText: /Integration · \d+ entities/ });
+      await row.locator("button.keep-row").click();
+      await row.locator(".chip", { hasText: "Standard: 10 days" }).click();
+      const go = row.locator(".keep-go:not([disabled])");
+      // more than before: at once, and the message has the way back
+      assert.match(await go.textContent(), /Remove the rule/);
+      await go.click();
+      const toast = panel.locator(".toast", { hasText: "Rule removed" });
+      await toast.waitFor();
+      await until(() => page.evaluate(() => window.__fixtures.entities.group_rules), {}, "the rule is gone");
+      await toast.locator("button", { hasText: "Undo" }).click();
+      await panel.locator(".dialog").waitFor();
+      assert.match(await panel.locator(".dialog").textContent(), /cut to “3 days”/, "back to less: with the preview");
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -3687,25 +3712,155 @@ describe("2.0: rules per device and integration", () => {
     }
   });
 
-  test("the rules page sets up a new rule by name", async () => {
-    const { page, panel, errors, close } = await open("en", "desktop");
+  test("a room is kept 400 days: what it does, at once, and the way back", async () => {
+    for (const [lang, viewport, theme] of [["de", "phone", "dark"], ["en", "desktop", "light"]]) {
+      const { page, panel, errors, close } = await open(lang, viewport, `&theme=${theme}`);
+      try {
+        await tab(page, panel, "rules");
+        const card = panel.locator("#sec-keep");
+        const row = card.locator("li", { hasText: "Kitchen" });
+        await row.locator("button.keep-row").click();
+        const field = row.locator("input[type=number]");
+        await until(() => field.evaluate((e) => e.getRootNode().activeElement === e), true, "ready to type");
+        // no longer than the standard: said, and not to be saved
+        await field.fill("5");
+        await row.locator(".keep-problem").waitFor();
+        assert.match(await row.locator(".keep-problem").textContent(), lang === "de" ? /nur länger behalten als den Standard/ : /only be kept longer than the standard/);
+        assert.equal(await row.locator(".keep-go").isDisabled(), true);
+        assert.equal(await row.locator(".keep-short").count(), 0, "shorter is not offered for a room");
+        await field.fill("0");
+        assert.match(await row.locator(".keep-problem").textContent(), /1 (bis|to) 3[.,]650/);
+        await field.fill("400");
+        const go = row.locator(".keep-go:not([disabled])");
+        await go.waitFor();
+        const text = (await row.locator(".keep-edit").textContent()).replace(/\s+/g, " ");
+        assert.match(text, lang === "de" ? /2 Entitäten bleiben 400 Tage/ : /2 entities stay 400 days/);
+        assert.match(text, lang === "de" ? /2 Entitäten haben schon eine eigene Zeit.*Noisy Power: Nur letzte Stunde/ : /2 entities already have a time of their own.*Noisy Power: Last hour only/);
+        assert.match(text, lang === "de" ? /Datenbank heute 700 MB.*auf Dauer etwa 986 MB/ : /Database today 700 MB.*in the long run about 986 MB/);
+        assert.match(text, lang === "de" ? /Gelöscht wird dabei nichts/ : /Nothing is deleted by this/);
+        await noOverflow(page, `room ${lang}`);
+        assert.deepEqual(await axe(page, "#sec-keep"), [], `axe on the list ${theme}`);
+        await go.click();
+        const toast = panel.locator(".toast", { hasText: "Kitchen, 400" });
+        await toast.waitFor();
+        assert.equal(await panel.locator(".dialog").count(), 0, "nothing to confirm");
+        const sent = () => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/group_rule") && !c.dry_run).map((c) => [c.key, c.tier ?? null, c.expect]));
+        assert.deepEqual(await sent(), [["area:kitchen", "400", []]]);
+        assert.match(await row.textContent(), lang === "de" ? /ab Neustart.*400 Tage/s : /after the restart.*400 days/s);
+        // Undo: the harness says that something would go, so it asks
+        await page.evaluate(() => { window.__rulePreview = { deletes: 0, by_tier: {}, safety: null }; });
+        await toast.locator("button").click();
+        await until(async () => (await sent()).length, 2, "taken back");
+        assert.deepEqual((await sent())[1], ["area:kitchen", null, []]);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+
+  test("several entities back to no time of their own: the message names no single number", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
     try {
       await tab(page, panel, "rules");
-      await panel.locator("#sec-exceptions .fold-toggle").click();
-      await panel.locator("#sec-exceptions .exc-add button", { hasText: "Rule for a device" }).click();
-      const form = panel.locator("#sec-exceptions .new-rule");
-      const go = form.locator("button");
-      assert.equal(await go.isDisabled(), true, "nothing chosen yet");
-      await form.locator("select").nth(0).selectOption("device");
-      await form.locator("select").nth(1).selectOption({ label: "Storage Manager" });
-      await form.locator("select").nth(2).selectOption("1");
-      await go.click();
-      await panel.locator(".dialog").waitFor();
-      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/group_rule")).pop());
-      assert.deepEqual([call.key, call.tier, call.dry_run], ["device:dev_storage_manager", "1", true]);
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const rows = host._entities.rows.filter((r) => !r.excluded && !r.excluded_by_yaml).slice(0, 2);
+        for (const r of rows) r.tier = "1";
+        window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0 }; // it only gets longer
+        return host._setOwn(rows, "default");
+      });
+      const toast = panel.locator(".toast");
+      await toast.waitFor();
+      assert.match(await toast.textContent(), /^Saved: 2 entities\. The rule or the standard applies again\./);
       assert.deepEqual(errors, []);
     } finally {
       await close();
+    }
+  });
+
+  test("a device can be kept shorter: with the preview; removing a longer rule asks too", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "rules");
+      const card = panel.locator("#sec-keep");
+      await card.locator(".chip", { hasText: "Devices" }).click();
+      const row = card.locator("li", { hasText: "Storage Manager" });
+      await row.locator("button.keep-row").click();
+      await row.locator(".keep-short summary").click();
+      await row.locator(".chip", { hasText: "1 day" }).click();
+      await row.locator(".keep-go", { hasText: "Continue to the preview" }).click();
+      const dialog = panel.locator(".dialog");
+      await dialog.waitFor();
+      const call = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/group_rule")).pop());
+      assert.deepEqual([call.key, call.tier, call.dry_run], ["device:dev_storage_manager", "1", true]);
+      assert.deepEqual(await axe(page, ".dialog"), []);
+      await dialog.locator(".actions .btn").first().click();
+      assert.equal(await row.locator("input[type=number]").inputValue(), "1", "cancelled: the field is still there");
+      // a rule that keeps longer goes
+      await page.evaluate(() => { window.__fixtures.entities.group_rules = { "device:dev_storage_manager": "400" }; return document.querySelector("storage-manager-panel")._loadEntities(); });
+      await row.locator(".btn", { hasText: "Cancel" }).click();
+      await row.locator("button.keep-row").click();
+      await row.locator(".chip", { hasText: "Standard: 10 days" }).click();
+      await row.locator(".keep-go", { hasText: "Continue to the preview" }).click();
+      await dialog.waitFor();
+      assert.match(await dialog.locator(".copy-tile.undo").textContent(), /2\.38 MB/);
+      assert.equal(await dialog.locator(".actions .danger", { hasText: "Remove the rule" }).count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("kinds of sensor and on/off ones have names; a restart that is needed is said once", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await page.evaluate(() => {
+        const f = window.__fixtures.entities;
+        f.rows.find((r) => r.entity_id === "sensor.plug_uptime").sensor_class = "binary_sensor.power";
+        f.group_rules = { "class:sensor.power": "365" };
+        f.keep_longer = { ...f.keep_longer, by_hand: false, line: null, longest: 365 };
+        return document.querySelector("storage-manager-panel")._loadEntities();
+      });
+      await tab(page, panel, "rules");
+      const card = panel.locator("#sec-keep");
+      await card.locator(".chip", { hasText: "Kinds of sensor" }).click();
+      const rows = (await card.locator("ul.keep-list > li").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
+      assert.ok(rows.some((x) => /^Power ?on\/off · 1 entity/.test(x)), rows.join(" | "));
+      assert.ok(rows.some((x) => /^Power ?2 entities · after the restart ?1 year/.test(x)), rows.join(" | "));
+      assert.match(await card.locator(".restart").textContent(), /One restart to go/);
+      // the step in the user's own file stands at the top of the page instead
+      await page.evaluate(() => { const k = window.__fixtures.entities.keep_longer; k.by_hand = true; k.step = { do: "add", now: null, set: 365, standard: 10 }; return document.querySelector("storage-manager-panel")._loadEntities(); });
+      await panel.locator("main .banner .hand-step").waitFor();
+      assert.equal(await card.locator(".restart").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a device that left its room: its history is kept or let go by a tap", async () => {
+    for (const keep of [true, false]) {
+      const { page, panel, errors, close } = await open("en", "phone", keep ? "&theme=dark" : "");
+      try {
+        await page.evaluate(() => {
+          const lapsed = [{ name: "Coffee machine", rule: "area:kitchen", days: 400, now: 10, until: 1.8e9, entity_ids: ["sensor.coffee"], bytes: 12582912, let: false }];
+          window.__fixtures.entities.keep_longer.lapsed = lapsed;
+          return document.querySelector("storage-manager-panel")._loadEntities();
+        });
+        await tab(page, panel, "rules");
+        const note = panel.locator("#sec-keep .lapsed");
+        assert.match((await note.textContent()).replace(/\s+/g, " "), /Coffee machine is no longer in “Kitchen”.*stayed 400 days, now it is 10 days.*entities: 1, 12 MB/);
+        assert.deepEqual(await axe(page, "#sec-keep"), []);
+        await noOverflow(page, "a device that moved");
+        await note.locator("button", { hasText: keep ? "Keep 400 days" : "Let it be deleted" }).click();
+        await note.waitFor({ state: "detached" });
+        const calls = await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/keep_lapsed")).map((c) => [c.entity_ids, c.keep]));
+        assert.deepEqual(calls, [[["sensor.coffee"], keep]]);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
     }
   });
 
@@ -4049,9 +4204,9 @@ describe("2.0: rules only where Home Assistant knows the integration", () => {
       await fill.locator("g.tm[aria-label^='Sensor']").click();
       assert.equal(await fill.locator(".crumbs + label.group-rule, .crumbs ~ label.group-rule").count(), 0);
       await tab(page, panel, "rules");
-      await panel.locator("#sec-exceptions .fold-toggle").click();
-      await panel.locator("#sec-exceptions .exc-add button", { hasText: "Rule for a device" }).click();
-      const options = await panel.locator("#sec-exceptions .new-rule select").nth(1).locator("option").allTextContents();
+      await panel.locator("#sec-keep .chip", { hasText: "Integrations" }).click();
+      const options = (await panel.locator("#sec-keep .keep-row .name").allTextContents()).map((x) => x.trim());
+      assert.ok(options.length > 1);
       assert.ok(!options.includes("Sensor"), options.join(", "));
       assert.deepEqual(errors, []);
     } finally {
@@ -4395,7 +4550,7 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       // the tier is not set by the import: the usual preview of what goes, with backup and Undo
       const apply = panel.locator(".dialog", { hasText: "Shorten the history of 1 entity?" });
       await apply.waitFor();
-      assert.match(await apply.textContent(), /Of these, 1 sets aside a rule per device or integration/);
+      assert.match(await apply.textContent(), /Of these, 1 sets aside a rule for several entities/);
       const calls = (what) => page.evaluate((w) => window.__calls.filter((c) => c.type === `storage_manager/${w}`), what);
       const sent = await calls("import_db_storage");
       assert.deepEqual(sent.map((c) => [c.entity_ids, c.statistics]), [[["sensor.weather_forecast_blob"], false]]);
@@ -4463,7 +4618,7 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
         await p._sendApply({ retention: { "sensor.plug_uptime": "7" }, excluded: {}, purge_now: true, expect: [] });
       });
       assert.deepEqual(await calls("migration_seen"), []);
-      assert.deepEqual(await state(), { draft: [], pending: false });
+      assert.deepEqual(await state(), { draft: ["sensor.not_listed", "sensor.weather_forecast_blob"], pending: true }, "what else is planned goes on waiting");
       assert.equal(await panel.locator(".dialog", { hasText: "DB Storage Manager imported" }).count(), 0);
       assert.deepEqual(errors, []);
     } finally {
@@ -4631,7 +4786,8 @@ describe("2.1: the new parts on a phone", () => {
     try {
       for (const name of TABS) {
         await tab(page, panel, name);
-        for (const fold of await panel.locator('.fold-toggle[aria-expanded="false"]').all()) await fold.click().catch(() => {});
+        // handles, not locators: a locator counts anew after each fold that opened, and waits 30 s for the last ones
+        for (const fold of await panel.locator('.fold-toggle[aria-expanded="false"]').elementHandles()) await fold.click({ timeout: 3000 });
         assert.deepEqual(await tooSmall(page), [], name);
       }
       const dialog = panel.locator(".dialog");
@@ -4740,28 +4896,29 @@ describe("2.1: keep what matters longer", () => {
       const { page, panel, errors, close } = await open(lang, viewport);
       try {
         await tab(page, panel, "rules");
-        await panel.locator("#sec-exceptions .fold-toggle").waitFor();
+        await panel.locator("#sec-keep").waitFor();
         await page.evaluate((id) => {
           window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, grows: 250 * 1048576, safety: null, overrides: [] };
           return document.querySelector("storage-manager-panel")._openDetail(id);
         }, ID);
         const sheet = panel.locator("sm-detail-sheet");
-        const select = sheet.locator("select").last();
-        await select.waitFor();
-        const groups = await select.locator("optgroup").evaluateAll((els) => els.map((g) => [g.label, [...g.children].map((o) => o.value)]));
-        assert.deepEqual(groups.map((g) => g[1]), [["30", "90", "365", "730"], ["7", "3", "1", "drop", "excluded"]]);
-        assert.equal(groups[0][0], lang === "de" ? "Länger behalten" : "Keep longer");
-        await select.selectOption("365");
-        assert.match(await sheet.textContent(), lang === "de" ? /bleibt 1 Jahr\. Alles andere bleibt beim Standard \(10 Tage\)/ : /stays for 1 year\. Everything else keeps the standard \(10 days\)/);
+        const field = sheet.locator(".keep-edit");
+        await field.waitFor();
+        const chips = (await field.locator(".chip").allTextContents()).map((x) => x.trim());
+        assert.deepEqual(chips, lang === "de"
+          ? ["30 Tage", "90 Tage", "1 Jahr", "2 Jahre", "Standard: 10 Tage", "7 Tage", "3 Tage", "1 Tag", "Nur letzte Stunde", "Nicht aufzeichnen"]
+          : ["30 days", "90 days", "1 year", "2 years", "Standard: 10 days", "7 days", "3 days", "1 day", "Last hour only", "Don't record"]);
+        assert.equal(await field.locator(".keep-go").count(), 0, "nothing changed yet: no button");
+        await field.locator(".chip", { hasText: lang === "de" ? "1 Jahr" : "1 year" }).click();
+        const go = field.locator(".keep-go:not([disabled])");
+        await go.waitFor();
+        assert.equal(await field.locator("input").inputValue(), "365");
+        assert.match(await field.textContent(), lang === "de" ? /Datenbank heute 700 MB[\s\S]*auf Dauer etwa 950 MB/ : /Database today 700 MB[\s\S]*in the long run about 950 MB/);
         await noOverflow(page, `detail ${lang}`);
-        await page.evaluate(() => document.querySelector("storage-manager-panel")._applyDraft());
-        const dialog = panel.locator(".dialog");
-        await dialog.waitFor();
-        const text = await dialog.textContent();
-        assert.match(text, lang === "de" ? /Länger behalten: 1 Entität\. Alles andere löscht Storage Manager weiter nach 10 Tagen/ : /Kept longer: 1 entity\. Storage Manager still deletes everything else after 10 days/);
-        assert.match(text, lang === "de" ? /nach und nach etwa 250(,0)? MB dazu/ : /adds about 250(\.0)? MB/);
-        assert.equal(await dialog.locator(".btn.danger").count(), 0, "nothing is deleted: no red button");
-        await dialog.locator(".actions .btn.primary").click();
+        assert.deepEqual(await axe(page, "sm-detail-sheet .keep-edit"), []);
+        // longer: in force at once
+        await go.click();
+        assert.equal(await panel.locator(".draftbar").count(), 0);
         await until(() => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("/apply")).map((c) => c.retention)), [{ [ID]: "365" }], "apply");
         assert.deepEqual(errors, []);
       } finally {
@@ -4781,10 +4938,12 @@ describe("2.1: keep what matters longer", () => {
         await p._openDetail(id);
       }, ID);
       const sheet = panel.locator("sm-detail-sheet");
-      const select = sheet.locator("select").last();
-      await select.waitFor();
-      assert.equal(await select.locator('option[value="365"]').isDisabled(), true);
-      assert.equal(await select.locator('option[value="7"]').isDisabled(), false);
+      const field = sheet.locator(".keep-edit");
+      await field.waitFor();
+      assert.equal(await field.locator(".chip", { hasText: "1 year" }).isDisabled(), true);
+      assert.equal(await field.locator(".chip", { hasText: "7 days" }).isDisabled(), false);
+      await field.locator("input").fill("400");
+      assert.match(await field.locator(".keep-problem").textContent(), /nightly purge is off/);
       assert.match(await sheet.textContent(), /nightly purge is off/);
       assert.deepEqual(errors, []);
     } finally {
@@ -4802,30 +4961,23 @@ describe("2.1: keep what matters longer", () => {
           window.__fixtures.entities.keep_longer = { unavailable: null, raised: false, recorder: 60, by_hand: true, line: 60, longest: 0, step: null, ...state };
           await document.querySelector("storage-manager-panel")._loadEntities();
         }, state);
-        const openAt = async (tier) => {
-          await page.evaluate((id) => document.querySelector("storage-manager-panel")._openDetail(id), ID);
-          const select = panel.locator("sm-detail-sheet select").last();
-          await select.waitFor();
-          await select.selectOption(tier);
-          return panel.locator("sm-detail-sheet .hand-step");
-        };
         await set({});
         const change = lang === "de" ? /„purge_keep_days“ von 60 auf 365/ : /“purge_keep_days” from 60 to 365/;
-        // still a draft: first apply, or the number in the file would count for everything
-        await openAt("365");
+        await page.evaluate((id) => document.querySelector("storage-manager-panel")._openDetail(id), ID);
         const sheet = panel.locator("sm-detail-sheet");
+        await page.evaluate(() => { window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, safety: null, overrides: [] }; });
+        await sheet.locator(".keep-edit input").fill("365");
+        // not saved yet: the number in the file would count for everything
+        const go = sheet.locator(".keep-go:not([disabled])");
+        await go.waitFor();
         assert.equal(await sheet.locator(".hand-step").count(), 0);
-        assert.match(await sheet.locator(".hand-next").textContent(), lang === "de" ? /Tippe zuerst auf „Anwenden“/ : /Tap “Apply” first/);
+        assert.match(await sheet.locator(".hand-next").textContent(), lang === "de" ? /Danach zeigt dir Storage Manager noch einen Schritt/ : /After this, Storage Manager shows one more step/);
         await noOverflow(page, `hand next ${lang}`);
-        await page.evaluate(() => { window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0, entity_ids: [], bytes: 0, safety: null, overrides: [] }; return document.querySelector("storage-manager-panel")._applyDraft(); });
-        const dialog = panel.locator(".dialog");
-        await dialog.waitFor();
-        assert.match(await dialog.textContent(), lang === "de" ? /Danach zeigt dir Storage Manager noch einen Schritt/ : /After this, Storage Manager shows one more step/);
-        assert.equal(await dialog.locator(".hand-step").count(), 0);
         // applied: now the step itself, in a message that stays
         const wait = { do: "change", now: 60, set: 365, standard: 60 };
         await page.evaluate((step) => { window.__fixtures.entities.keep_longer = { ...window.__fixtures.entities.keep_longer, longest: 365, asked: [365], step }; }, wait);
-        await dialog.locator(".actions .btn.primary").click();
+        await go.click();
+        const dialog = panel.locator(".dialog");
         const step = dialog.locator(".hand-step");
         await step.waitFor();
         assert.match(await step.textContent(), change);
@@ -4915,12 +5067,15 @@ describe("2.1: keep what matters longer", () => {
         await p._loadEntities();
         await p._openDetail(id);
       }, ID);
-      const select = panel.locator("sm-detail-sheet select").last();
-      await select.waitFor();
-      const groups = await select.locator("optgroup").evaluateAll((els) => els.map((g) => [...g.children].map((o) => o.value)));
+      const field = panel.locator("sm-detail-sheet .keep-edit");
+      await field.waitFor();
+      assert.deepEqual((await field.locator(".chip").allTextContents()).slice(0, 3).map((x) => x.trim()), ["1 year", "2 years", "Standard: 90 days"]);
+      await field.locator("input").fill("30");
+      await field.locator(".keep-go", { hasText: "Continue to the preview" }).waitFor();
+      // the select of the full list: 30 days stands among the shorter ones
+      const groups = await panel.evaluate((p) => [p._longOptions("default"), p._shortOptions("default")]);
       assert.deepEqual(groups, [["365", "730"], ["90", "30", "7", "3", "1", "drop", "excluded"]]);
-      await select.selectOption("30");
-      assert.match(await panel.locator("sm-detail-sheet").textContent(), /show only 30 days/);
+      assert.deepEqual(await panel.evaluate((p) => [p._longOptions("400"), p._shortOptions("45").slice(0, 3)]), [["365", "400", "730"], ["90", "45", "30"]]);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -4997,10 +5152,11 @@ describe("2.0: the detail sheet on every page", () => {
   test("an entity's name opens its sheet, also from Rules and Cleanup", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
-      const sheet = panel.locator("sm-detail-sheet select").first();
+      const sheet = panel.locator("sm-detail-sheet .keep-edit");
       await tab(page, panel, "rules");
-      await panel.locator("#sec-exceptions .fold-toggle").click();
-      await panel.locator("#sec-exceptions .exc-list button.linklike").first().click();
+      await panel.locator("#sec-keep .chip", { hasText: "Entities" }).click();
+      await panel.locator("#sec-keep button.keep-row").first().click();
+      await panel.locator("#sec-keep .linklike", { hasText: "All about this entity" }).click();
       await sheet.waitFor();
       await page.keyboard.press("Escape");
       await sheet.waitFor({ state: "detached" });
@@ -5122,64 +5278,6 @@ describe("2.1: the backup plan says what is true", () => {
 });
 
 describe("2.1: longer retention, found and brought back", () => {
-  test("typing a name opens nothing by itself; what does not match is said", async () => {
-    const { page, panel, errors, close } = await open("en", "phone");
-    try {
-      await tab(page, panel, "rules");
-      await panel.locator("#sec-exceptions .fold-toggle").click();
-      await panel.locator("#sec-exceptions .exc-add button", { hasText: "Exception for an entity" }).click();
-      const box = panel.locator("#sec-exceptions input[type=search]");
-      const note = panel.locator("#sec-exceptions .pick-note");
-      const sheet = panel.locator("sm-detail-sheet");
-      const type = (value, inputType) => box.evaluate((el, [value, inputType]) => {
-        el.value = value;
-        el.dispatchEvent(new InputEvent("input", { inputType, bubbles: true }));
-      }, [value, inputType]);
-      // a phone composes the word: the full id is there for a moment
-      for (const kind of ["insertCompositionText", "insertText", "insertFromPaste"]) await type("sensor.weather_forecast_blob", kind);
-      await page.waitForTimeout(200);
-      assert.equal(await page.evaluate(() => document.querySelector("storage-manager-panel")._detail), undefined);
-      await box.fill("no such thing");
-      await box.press("Enter");
-      await until(async () => (await note.textContent()).trim(), "No entity found with this name.", "nothing found");
-      await box.fill("sensor.");
-      assert.equal((await note.textContent()).trim(), "", "typing on clears the note");
-      await box.press("Enter");
-      await until(async () => /^\d+ entities match\. Type more/.test((await note.textContent()).trim()), true, "several");
-      await box.fill("WEATHER_forecast_bl");
-      await box.press("Enter");
-      await sheet.locator("select").last().waitFor();
-      assert.match(await sheet.locator(".sheet-head h2").textContent(), /Weather Forecast Blob/, "whose retention it is");
-      await page.evaluate(() => { document.querySelector("storage-manager-panel")._detail = undefined; });
-      await type("sensor.weather_forecast_blob", "insertReplacementText");
-      await sheet.locator("select").last().waitFor();
-      assert.deepEqual(errors, []);
-    } finally {
-      await close();
-    }
-  });
-
-  test("one entity by name from the exceptions opens at its retention", async () => {
-    const { page, panel, errors, close } = await open("de", "phone");
-    try {
-      await tab(page, panel, "rules");
-      await panel.locator("#sec-exceptions .fold-toggle").click();
-      await panel.locator("#sec-exceptions .exc-add button", { hasText: "Ausnahme für Entität" }).click();
-      const box = panel.locator("#sec-exceptions input[type=search]");
-      await panel.locator("#sec-exceptions label", { hasText: "Eine einzelne Entität länger oder kürzer behalten" }).waitFor();
-      await box.fill("sensor.weather_forecast_blob");
-      await box.press("Enter");
-      const select = panel.locator("sm-detail-sheet select").last();
-      await select.waitFor();
-      await until(() => select.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }), true, "the retention is in view");
-      assert.equal(await box.inputValue(), "");
-      await noOverflow(page, "rules with the entity picker");
-      assert.deepEqual(errors, []);
-    } finally {
-      await close();
-    }
-  });
-
   test("an Undo that needs a restart before the night says so, before and after", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
@@ -5460,11 +5558,11 @@ describe("2.1: full review", () => {
       await tab(page, panel, "backups");
       await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
       const sheet = panel.locator("sm-detail-sheet");
-      const select = sheet.locator("select").last();
-      await select.waitFor();
+      await sheet.locator(".keep-edit").waitFor();
       assert.equal(await sheet.locator(".draft-note").count(), 0);
-      const value = await select.evaluate((e) => [...e.options].map((o) => o.value).find((v) => v !== e.value && v === "7") || [...e.options].map((o) => o.value).find((v) => v !== e.value));
-      await select.selectOption(value);
+      // a recommendation is planned first; a time of one's own applies at once
+      const plan = () => page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); p._setValue([p._rowById("sensor.weather_forecast_blob")], "7"); });
+      await plan();
       const note = sheet.locator(".draft-note");
       await note.waitFor();
       assert.match(await note.textContent(), /Planned: 7 days instead of 10 days[\s\S]*Nothing has changed yet[\s\S]*Apply/);
@@ -5480,7 +5578,7 @@ describe("2.1: full review", () => {
       // from a page without the bar for changes
       await note.locator("button", { hasText: "Take back" }).click();
       await note.waitFor({ state: "detached" });
-      await select.selectOption(value);
+      await plan();
       await note.locator("button.primary").click();
       await panel.locator(".dialog").waitFor();
       assert.deepEqual(errors, []);
@@ -6024,7 +6122,9 @@ describe("2.1: full review", () => {
         const host = document.querySelector("storage-manager-panel");
         const one = host._entities.rows[0].entity_id;
         window.__influxList.rows.push({ id: one, sent: true, why: "rest" });
-        window.__archive[one] = { ...window.__archive["sensor.power"], on: true, short: true };
+        window.__archive[one] = { ...window.__archive["sensor.power"], on: true, short: true, before: 10 };
+        host._entities.rows[0].tier = "3";
+        host._entities = { ...host._entities, rows: [...host._entities.rows] };
         return one;
       });
       await load();
@@ -6032,6 +6132,7 @@ describe("2.1: full review", () => {
         const host = document.querySelector("storage-manager-panel");
         return host._loadInfluxList().then(() => host._openDetail(one));
       }, id);
+      if (words) await panel.locator(".keep-edit.in-sheet").getByText("Set by the archive.").waitFor();
       const box = panel.locator(".ds-box", { hasText: "InfluxDB" }).last();
       await box.locator(".influx-one").nth(1).waitFor();
       assert.equal(await box.locator("select").count(), 0, "its time is the archive's");
@@ -6055,6 +6156,14 @@ describe("2.1: full review", () => {
       assert.equal(await dialog.locator(".copy-yes input").isChecked(), false);
       await look("later", ".dialog");
       await page.keyboard.press("Escape");
+
+      // among what is set, the archive is one line that leads there
+      await tab(page, panel, "rules");
+      await panel.locator("#sec-keep .keep-kinds .chip").first().click();
+      const line = panel.locator("#sec-keep .keep-row", { hasText: words ? "Archive history" : "" }).first();
+      await line.waitFor();
+      if (words) assert.match(await line.textContent(), /1 entit.*3 days/s);
+      await look("set", "#sec-keep");
 
       // the time of the archive is a rule; less of it takes the only copy
       await page.evaluate(() => document.querySelector("storage-manager-panel")._goTo("influx-keep"));
@@ -7117,12 +7226,11 @@ describe("found in the review before 2.1.0", () => {
         const rows = [row("sensor.read", { min_days: 0, history: true }), row("sensor.free", { min_days: 0 })];
         p._selected = new Set(rows.map((r) => r.entity_id));
         p._setSelected({ rows }, "1");
-        const drafted = [...p._draft.keys()];
-        p._draft = new Map();
+        const asked = Object.keys(window.__calls.filter((c) => c.type.endsWith("/apply_preview")).pop().retention);
         p._selected = new Set();
-        return { drafted, toast: p._toast?.text || p._toast, why: p._whyLines(rows[0]).map((l) => l.text).join(" ") };
+        return { asked, toast: p._toast?.text || p._toast, why: p._whyLines(rows[0]).map((l) => l.text).join(" ") };
       });
-      assert.deepEqual(many.drafted, ["sensor.free"]);
+      assert.deepEqual(many.asked, ["sensor.free"]);
       assert.match(JSON.stringify(many.toast), /1 entity stays as it is/);
       assert.match(many.why, /[Aa] helper or a program outside Home Assistant reads the history/);
       assert.deepEqual(errors, []);
@@ -7732,9 +7840,9 @@ describe("found in the independent review of the short pages", () => {
         const o = p._overview;
         p._overview = { ...o, data: { ...o.data, recorder: { ...o.data.recorder, filters: { entities: [], domains: ["sun"], entity_globs: ["sensor.lamp_*"] } } } };
         const row = (id) => ({ entity_id: id, name: id, excluded_by_yaml: true, tier: "default" });
-        return p._exceptions({ rows: [row("sun.sun"), row("sensor.lamp_1"), row("sensor.other")], kinds: [], group_rules: {} }).filter((x) => x.row).map((x) => x.locked);
+        return p._keepTargets({ rows: [row("sensor.lamp_1"), row("sensor.other"), row("sun.sun")], group_rules: {} }).set.filter((x) => x.row).map((x) => x.locked);
       });
-      assert.deepEqual(where, ["settings", "settings", "yaml"]);
+      assert.deepEqual(where, ["settings", "yaml", "settings"]);
       assert.deepEqual(errors, []);
     } finally {
       await close();

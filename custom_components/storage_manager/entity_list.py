@@ -36,7 +36,7 @@ from .const import (
     TIER_EXCLUDED,
     USAGE_MAX_AGE,
 )
-from .group_rules import protects
+from .group_rules import protects, rule_days, sensor_class
 from .outside_usage import VALUE
 from .targets import changes_database
 
@@ -59,14 +59,16 @@ def _integration_names(hass: HomeAssistant, domains: set[str]) -> dict[str, str]
 
 
 def _group(
-    group: dict[str, str] | None, usage: usage_mod.EntityUsage | None
+    group: dict[str, str] | None, usage: usage_mod.EntityUsage | None, standard: int
 ) -> dict[str, Any] | None:
     """The rule an entity follows; protected as the retention runs judge it."""
     if group is None:
         return None
+    if (rule_days(group["tier"]) or 0) >= standard:
+        return {**group, "protected": False, "unknown": False}  # cuts nothing to protect from
     if usage is None or usage.unknown:
         return {**group, "protected": True, "unknown": True}
-    protected = protects(usage, group["tier"])
+    protected = protects(usage, group["tier"], standard)
     return {**group, "protected": protected, "unknown": False}
 
 
@@ -273,6 +275,9 @@ class EntityList:
                     "domain": entity_id.split(".", 1)[0],
                     "integration": entry.platform if entry else None,
                     "area": area.name if area else None,
+                    # what a rule for an area or a kind of sensor goes by: the registry only
+                    "area_id": area.id if area and entry else None,
+                    "sensor_class": sensor_class(entry) if entry else None,
                     "device": (device.name_by_user or device.name) if device else None,
                     "rows": info.get("rows", 0),
                     "rows_24h": info.get("rows_24h", 0),
@@ -291,7 +296,9 @@ class EntityList:
                     "oldest": info.get("oldest"),
                     "tier": self._c.tier_of(entity_id),
                     # the rule of its device or integration, when it has none of its own
-                    "group": _group(groups.get(entity_id), usage.get(entity_id)),
+                    "group": _group(
+                        groups.get(entity_id), usage.get(entity_id), self._c.standard_days()
+                    ),
                     "rule": (reaching.get(entity_id) or {}).get("rule"),
                     # rules that name it but lose: to its own setting, or to the device's rule
                     "overridden": [

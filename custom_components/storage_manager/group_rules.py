@@ -1,10 +1,19 @@
-"""Retention rules for a whole device or a whole integration.
+"""Retention rules for a whole device, area, kind of sensor or integration.
 
-A rule gives every entity of a device (or an integration) a retention tier,
-also entities that are added later. The most exact rule wins: an entity's own
-tier or exclusion first, then its device, then its integration, then the
-standard; "standard" set for one entity on purpose keeps it out of every
-rule. Usage protection: an entity a dashboard, an automation or a history
+A rule gives every entity of its group a retention tier, also entities that are
+added later. An entity's own tier or exclusion comes first, then its device's
+rule. Area, kind of sensor and integration name an entity equally exactly: of
+these the one that keeps longest applies. Then the standard; "standard" set for
+one entity on purpose keeps it out of every rule. Rules for an area or a kind of
+sensor only ever keep longer than the standard, so they never cut anything: with
+a higher standard they simply do not count.
+
+A group is what the registries say (``sensor_class``, the area of the entity or
+of its device), never the state: that is missing at a start, and a rule that
+does not reach an entity for a moment would cost its history. What a rule stops
+keeping longer waits for its notice (keep_longer.py).
+
+Usage protection: an entity a dashboard, an automation or a history
 helper (statistics, history_stats, filter) reads for longer than the rule
 keeps stays at the standard; when its use cannot be read, it stays too.
 
@@ -19,24 +28,27 @@ hour"), like the tiers per entity. A removed device takes its rule along.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import estimate, undo
 from .const import (
     CONF_TARGETED_BACKUP,
-    LONG_TIERS,
-    RETENTION_TIERS,
-    RULE_TIERS,
+    NOTICE_SECONDS,
     TIER_EXCLUDED,
-    TIER_KEEPS,
     TIER_STANDARD,
+    is_rule_tier,
+    long_days,
+    tier_days,
 )
 
 if TYPE_CHECKING:
@@ -46,10 +58,12 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 DEVICE = "device"
+AREA = "area"
+CLASS = "class"
 INTEGRATION = "integration"
-# a rule that reaches an entity with older history for the first time (or
-# keeps it shorter than before) waits this long, with a repair issue, first
-NOTICE_SECONDS = 24 * 3600
+KINDS = (DEVICE, AREA, CLASS, INTEGRATION)
+# whose device class tells the kind of sensor
+CLASS_DOMAINS = ("sensor", "binary_sensor")
 
 
 @dataclass(frozen=True)
@@ -82,7 +96,7 @@ class Settings:
             optout.discard(entity_id)
             if tier == TIER_STANDARD:
                 optout.add(entity_id)
-            elif tier in TIER_KEEPS:
+            elif tier_days(tier) is not None:
                 retention[entity_id] = tier
         out = set(self.excluded)
         for entity_id, flag in excluded.items():
@@ -90,20 +104,45 @@ class Settings:
         return replace(self, retention=retention, excluded=frozenset(out), optout=frozenset(optout))
 
 
+@dataclass(frozen=True)
+class _Reached:
+    """The members of a rule's group, by what decides how long they stay."""
+
+    governed: list[str]
+    own: list[str]
+    # by the other rule: one that keeps longer, and one that gives way
+    longer: dict[str, list[str]]
+    shorter: dict[str, list[str]]
+
+
 def _split(key: str) -> tuple[str, str]:
     kind, _, ref = key.partition(":")
-    if kind not in (DEVICE, INTEGRATION) or not ref:
+    if kind not in KINDS or not ref:
         raise HomeAssistantError(f"Unknown rule key {key}")
     return kind, ref
 
 
 def rule_days(tier: str) -> int | None:
     """Days of history a tier keeps ("don't record" keeps none); None for no tier at all."""
-    return 0 if tier == TIER_EXCLUDED else TIER_KEEPS.get(tier)
+    return 0 if tier == TIER_EXCLUDED else tier_days(tier)
 
 
-def protects(used: EntityUsage, tier: str) -> bool:
+def sensor_class(entry: er.RegistryEntry) -> str | None:
+    """The kind of sensor a rule can name: "sensor.temperature", from the registry only."""
+    found = entry.device_class or entry.original_device_class
+    return f"{entry.domain}.{found}" if found and entry.domain in CLASS_DOMAINS else None
+
+
+def _less(tier: str) -> tuple[bool, int]:
+    """Sort key: the tier that keeps longest first."""
+    return tier == TIER_EXCLUDED, -(rule_days(tier) or 0)
+
+
+def protects(used: EntityUsage, tier: str, standard: int) -> bool:
     """Whether this use keeps a rule of ``tier`` away from the entity (use known).
+
+    Never away from a rule that keeps at least the standard: without it the
+    entity would keep less.
 
     History read for longer than the rule keeps, by a history helper or by a
     program outside Home Assistant;
@@ -111,6 +150,8 @@ def protects(used: EntityUsage, tier: str) -> bool:
     statistics the Energy dashboard or a statistics card needs, and an
     entity a custom card of an unknown kind names (it may draw history).
     """
+    if (rule_days(tier) or 0) >= standard:
+        return False
     if used.history_readers or used.outside_history or used.min_days > (rule_days(tier) or 0):
         return True
     return tier == TIER_EXCLUDED and (
@@ -119,14 +160,15 @@ def protects(used: EntityUsage, tier: str) -> bool:
 
 
 class GroupRules:
-    """Rules per device and per integration, and the entities they reach."""
+    """Rules per device, area, kind of sensor and integration, and the entities they reach."""
 
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass and the store come from it."""
         self._c = coordinator
 
     def rules(self) -> dict[str, str]:
-        """The rules as stored: ``device:<id>`` or ``integration:<domain>`` -> tier."""
+        """The rules as stored: ``device:<id>``, ``area:<id>``, ``class:<domain>.<class>`` or
+        ``integration:<domain>`` -> tier."""
         return dict(self._c.store.data.group_rules)
 
     def members(self, key: str) -> list[str]:
@@ -135,7 +177,48 @@ class GroupRules:
         reg = er.async_get(self._c.hass)
         if kind == DEVICE:
             return sorted(e.entity_id for e in er.async_entries_for_device(reg, ref, True))
-        return sorted(e.entity_id for e in reg.entities.values() if e.platform == ref)
+        areas = self._areas()
+        return sorted(e.entity_id for e in reg.entities.values() if key in self._keys(e, areas))
+
+    def _areas(self) -> dict[str, str]:
+        """Device -> its area."""
+        # typed as a collection of devices, a mapping by id at run time
+        items: Any = dr.async_get(self._c.hass).devices
+        devices = items.values() if isinstance(items, Mapping) else items
+        return {d.id: d.area_id for d in devices if d.area_id}
+
+    @staticmethod
+    def _keys(entry: er.RegistryEntry, areas: dict[str, str]) -> list[str]:
+        """Every rule key that names an entity, its device's first."""
+        area = entry.area_id or areas.get(entry.device_id or "")
+        kind = sensor_class(entry)
+        return [
+            *([f"{DEVICE}:{entry.device_id}"] if entry.device_id else []),
+            *([f"{AREA}:{area}"] if area else []),
+            *([f"{CLASS}:{kind}"] if kind else []),
+            f"{INTEGRATION}:{entry.platform}",
+        ]
+
+    def _ranked(self, rules: dict[str, str]) -> dict[str, list[dict[str, str]]]:
+        """Entity -> the rules that name it, the one that applies first."""
+        areas = self._areas() if any(k.startswith(f"{AREA}:") for k in rules) else {}
+        standard = self._c.standard_days()
+        out: dict[str, list[dict[str, str]]] = {}
+        for entry in er.async_get(self._c.hass).entities.values():
+            found = [
+                {"tier": rules[key], "rule": key}
+                for key in self._keys(entry, areas)
+                if key in rules
+                and (
+                    not key.startswith((f"{AREA}:", f"{CLASS}:"))
+                    or long_days(rules[key]) > standard
+                )
+            ]
+            if found:
+                # stable: with the same time the area comes before the kind, then the integration
+                found.sort(key=lambda r: (not r["rule"].startswith(f"{DEVICE}:"), _less(r["tier"])))
+                out[entry.entity_id] = found
+        return out
 
     def settings(self) -> Settings:
         """The settings as stored now."""
@@ -161,35 +244,16 @@ class GroupRules:
         if not rules:
             return {}
         own = set() if own_too else view.own()
-        out: dict[str, dict[str, str]] = {}
-        for entry in er.async_get(self._c.hass).entities.values():
-            if entry.entity_id in own:
-                continue
-            for key in (f"{DEVICE}:{entry.device_id}", f"{INTEGRATION}:{entry.platform}"):
-                if key in rules:
-                    out[entry.entity_id] = {"tier": rules[key], "rule": key}
-                    break
-        return out
+        return {e: found[0] for e, found in self._ranked(rules).items() if e not in own}
 
     def reaching(self) -> dict[str, list[dict[str, str]]]:
-        """Entity -> every rule that names it, most exact first (device, then integration).
+        """Entity -> every rule that names it, the one that applies first.
 
         The first one applies unless the entity has a setting of its own;
         the others are overridden. Explains "why" in the panel.
         """
         rules = self.settings().rules
-        if not rules:
-            return {}
-        out: dict[str, list[dict[str, str]]] = {}
-        for entry in er.async_get(self._c.hass).entities.values():
-            found = [
-                {"tier": rules[key], "rule": key}
-                for key in (f"{DEVICE}:{entry.device_id}", f"{INTEGRATION}:{entry.platform}")
-                if key in rules
-            ]
-            if found:
-                out[entry.entity_id] = found
-        return out
+        return self._ranked(rules) if rules else {}
 
     async def _protected(self, tiers: dict[str, str], *, strict: bool = False) -> set[str]:
         """Entities a rule must not cut: read for longer, or read by a history helper.
@@ -205,6 +269,9 @@ class GroupRules:
         self, tiers: dict[str, str], *, strict: bool = False
     ) -> tuple[set[str], set[str]]:
         """The protected entities, and those of them protected only because their use is unknown."""
+        standard = self._c.standard_days()
+        # one that keeps the standard or longer cuts nothing: nothing to protect from
+        tiers = {e: t for e, t in tiers.items() if (rule_days(t) or 0) < standard}
         if not tiers:
             return set(), set()
         try:
@@ -227,7 +294,7 @@ class GroupRules:
                     protected.add(entity_id)
                     waiting.add(entity_id)
                 continue
-            if protects(used, tier):
+            if protects(used, tier, standard):
                 protected.add(entity_id)
         return protected, waiting
 
@@ -261,11 +328,19 @@ class GroupRules:
         watch = self._c.store.data.rule_watch
         now = dt_util.utcnow().timestamp()
         # "don't record" is no cut by the runs: the package file excludes it
-        days = {e: RETENTION_TIERS[t] for e, t in enforced.items() if t in RETENTION_TIERS}
+        # and one that keeps the standard or longer cuts nothing Home Assistant has not
+        standard = self._c.standard_days()
+        days = {
+            e: keep
+            for e, t in enforced.items()
+            if (keep := tier_days(t)) is not None and keep < standard
+        }
+        # what a rule no longer keeps longer waits for a notice of its own
+        waits = self._c.keep_longer.held()
         if watch is None:
             self._c.store.data.rule_watch = {"seen": days, "pending": {}}
             self._c.store.schedule_save()
-            return enforced
+            return {e: t for e, t in enforced.items() if e not in waits}
         seen: dict[str, int] = watch["seen"]
         pending: dict[str, float] = watch["pending"]
         before = (dict(seen), dict(pending))
@@ -275,7 +350,7 @@ class GroupRules:
             del seen[entity_id]
         for entity_id in [e for e in pending if e not in days]:
             del pending[entity_id]
-        held: set[str] = set()
+        held = set(waits)
         for entity_id, keep in days.items():
             if entity_id in seen and seen[entity_id] <= keep:
                 seen[entity_id] = keep
@@ -403,7 +478,7 @@ class GroupRules:
                 and self._c.keep_longer.enforced()
             ):
                 new = standard  # back from a longer tier: the rest goes now
-            if new is not None and new > standard and old is None:
+            if new is not None and new >= standard and old is None:
                 continue  # kept longer than before
             if new is not None and (old is None or new < old):
                 out.setdefault(new, []).append(entity_id)
@@ -435,9 +510,9 @@ class GroupRules:
             # "last hour only" keeps one hour; no tier keeps more than the standard
             if tier == TIER_EXCLUDED:
                 return 0.0
-            if tier in LONG_TIERS:
-                return float(LONG_TIERS[tier])
-            days = RETENTION_TIERS.get(tier)
+            if long_days(tier):
+                return float(long_days(tier))
+            days = tier_days(tier)
             if days is None:  # "standard" against rules, or a hand-edited value
                 return standard
             return min(days or 1 / 24, standard)
@@ -455,33 +530,37 @@ class GroupRules:
             total_after += per_day_bytes * window(after, rules_after, entity_id)
         return {"now": int(now), "before": int(total_before), "after": int(total_after)}
 
-    def _reached(self, key: str, tier: str | None) -> tuple[list[str], list[str]]:
-        """Members a rule would govern, and those with something more exact."""
-        data = self._c.store.data
-        rules = data.group_rules
-        reg = er.async_get(self._c.hass)
-        kind, _ = _split(key)
-        governed: list[str] = []
-        own: list[str] = []
+    def _reached(self, key: str, tier: str | None) -> _Reached:
+        """Members a rule would govern, those with something more exact, and what else names them."""
+        view = self.settings()
+        rules = view.with_rule(key, tier or view.rules.get(key) or "1").rules
+        ranked, exact = self._ranked(rules), view.own()
+        found = _Reached([], [], {}, {})
         for entity_id in self.members(key):
-            entry = reg.async_get(entity_id)
-            more_exact = (
-                entity_id in data.retention
-                or entity_id in data.excluded
-                or entity_id in data.group_optout
-                or (
-                    kind == INTEGRATION
-                    and entry is not None
-                    and f"{DEVICE}:{entry.device_id}" in rules
-                )
-            )
-            (own if more_exact else governed).append(entity_id)
-        return governed, own
+            order = ranked.get(entity_id, [])
+            first = order[0]["rule"] if order else key
+            if entity_id in exact or (first != key and first.startswith(f"{DEVICE}:")):
+                found.own.append(entity_id)
+            elif first != key:
+                found.longer.setdefault(first, []).append(entity_id)
+            else:
+                found.governed.append(entity_id)
+                for other in order[1:2]:
+                    found.shorter.setdefault(other["rule"], []).append(entity_id)
+        return found
+
+    def _others(self, found: dict[str, list[str]]) -> list[dict[str, Any]]:
+        """Other rules that name the same entities, for the preview."""
+        rules = self._c.store.data.group_rules
+        return [{"rule": k, "tier": rules[k], "entities": len(v)} for k, v in found.items()]
 
     async def async_preview(self, key: str, tier: str | None) -> dict[str, Any]:
         """What a rule would reach and delete now: members, the more exact, the protected."""
+        if long_days(tier) or self._c.keep_longer.by_hand:
+            await self._c.async_refresh_locked()
         self._check(key, tier)
-        governed, own = self._reached(key, tier)
+        reached = self._reached(key, tier)
+        governed, own = reached.governed, reached.own
         protected: set[str] = set()
         waiting: set[str] = set()
         cut: list[str] = []
@@ -499,6 +578,12 @@ class GroupRules:
             "entities": len(cut),
             "deletes": sum(len(v) for v in by_tier.values()),
             "own": own,
+            # named by another rule too: one that keeps longer applies, one that keeps less gives way
+            "longer": self._others(reached.longer),
+            "shorter": self._others(reached.shorter),
+            # the recorder takes the higher number in at its next start
+            "restart": bool(governed)
+            and long_days(tier) > int(get_instance(self._c.hass).keep_days),
             "protected": sorted(protected - waiting),
             "waiting": sorted(waiting),
             "bytes": self._c.estimate_purge(by_tier) if by_tier else 0,
@@ -541,7 +626,7 @@ class GroupRules:
                 used = usage.get(entity_id)
                 if used is None or used.unknown or used.energy_unknown:
                     continue  # stays as it is: the package file does not flip
-                if protects(used, TIER_EXCLUDED):
+                if protects(used, TIER_EXCLUDED, self._c.standard_days()):
                     keep.discard(entity_id)
                 elif ready or entity_id in (previewed or set()):
                     # a cut the user previewed: excluded also right after a start
@@ -571,8 +656,10 @@ class GroupRules:
         rules = self._c.store.data.group_rules
         previous = rules.get(key)
         by_tier = {int(k): v for k, v in preview.pop("by_tier").items()}
+        joined: set[str] = set()
         if expect is not None:
             shown = set(expect)
+            joined = {e for v in by_tier.values() for e in v} - shown
             by_tier = {
                 k: kept for k, v in by_tier.items() if (kept := [e for e in v if e in shown])
             }
@@ -582,6 +669,9 @@ class GroupRules:
                 rules.pop(key, None)
             else:
                 rules[key] = tier
+            # previewed, except what joined since
+            self._c.keep_longer.confirm(set(self.members(key)) - joined)
+            self._c.keep_longer.note()
 
         details: dict[str, Any] = {
             "key": key,
@@ -604,6 +694,9 @@ class GroupRules:
             # the package file follows; the recorder takes it in at the next restart
             await self.async_refresh_excluded(set(by_tier.get(0, [])) if tier else None)
             await self._c.async_sync_package()
+        elif long_days(previous) or long_days(tier):
+            # the recorder's own purge has to leave the longest time alone
+            await self._c.async_sync_package()
         self._c.store.schedule_save()
         self._c.invalidate_usage()
         await self._c.async_refresh()
@@ -616,6 +709,7 @@ class GroupRules:
         if key not in rules:
             return False
         tier = rules.pop(key)
+        self._c.keep_longer.check()  # what it kept longer waits for an answer
         self._c.store.log(
             "group_rule", 0, {"key": key, "tier": None, "previous": tier, "gone": True}
         )
@@ -627,8 +721,15 @@ class GroupRules:
         if tier is None:
             # removing works also when the device or integration is gone
             return
-        if tier not in RULE_TIERS:
+        if not is_rule_tier(tier):
             raise HomeAssistantError(f"Unknown tier {tier}")
+        standard = self._c.standard_days()
+        if long_days(tier) > standard and (reason := self._c.keep_longer.unavailable()):
+            raise HomeAssistantError(f"keep_longer_{reason}")
+        if kind in (AREA, CLASS) and long_days(tier) <= standard:
+            raise HomeAssistantError("keep_longer_only")
+        if kind == AREA and ar.async_get(self._c.hass).async_get_area(ref) is None:
+            raise HomeAssistantError(f"Unknown area {ref}")
         if tier == TIER_EXCLUDED and not self._c.packages.available:
             raise HomeAssistantError("Not recording needs the packages folder")
         if kind == DEVICE and dr.async_get(self._c.hass).async_get(ref) is None:

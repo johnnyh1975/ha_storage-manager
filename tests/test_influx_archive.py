@@ -572,24 +572,28 @@ async def test_influxdb_3(hass: HomeAssistant, server: FakeInflux, c) -> None:
 
 async def test_what_was_to_stay_longer_is_named(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """A longer time is not proposed away, the preview names it, and it comes back."""
-    c.store.data.retention[POWER] = "365"
+    c.store.data.retention[POWER] = "400"
     with patch.object(influx_archive, "WORTH_BYTES", 1):
         rows = (await c.async_influx_archive(3))["rows"]
-    assert rows[POWER]["longer"] == 365 and "worth" not in rows[POWER]
+    assert rows[POWER]["longer"] == 400 and "worth" not in rows[POWER]
     assert "longer" not in rows[DOOR] and rows[DOOR]["worth"]
+    # held for a day because a rule stopped, and nobody was asked yet
+    with patch.object(c.keep_longer, "held", return_value={DOOR: 90}):
+        rows = (await c.async_influx_archive(3))["rows"]
+    assert (rows[POWER]["longer"], rows[DOOR]["longer"]) == (400, 90)
     await _on(hass, c, POWER, DOOR)
     looked = await _short(hass, c)
-    assert looked["were_longer"] == {POWER: 365}
+    assert looked["were_longer"] == {POWER: 400}
     assert c.store.data.retention == {POWER: "3", DOOR: "3"}
     rows = (await c.async_influx_archive(3))["rows"]
-    assert (rows[POWER]["before"], rows[DOOR]["before"]) == (365, 10)
+    assert (rows[POWER]["before"], rows[DOOR]["before"]) == (400, 10)
     # a file of the settings holds the times from before: elsewhere there is no archive
-    assert c.settings_export()["content"]["settings"]["retention"] == {POWER: "365"}
+    assert c.settings_export()["content"]["settings"]["retention"] == {POWER: "400"}
     # and after a restart it is known as well
     kept = ManagerData.from_dict(c.store.data.as_dict()).influx["archive"]["on"]
-    assert kept[POWER]["before"] == "365"
+    assert kept[POWER]["before"] == "400"
     await c.async_influx_archive_switch([POWER, DOOR], on=False)
-    assert c.store.data.retention == {POWER: "365"}
+    assert c.store.data.retention == {POWER: "400"}
 
 
 async def test_other_previews_say_what_goes_at_night(

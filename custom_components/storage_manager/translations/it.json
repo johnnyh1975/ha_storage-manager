@@ -271,7 +271,11 @@
     },
     "rule_notice": {
       "title": "Una regola accorcerà una cronologia che finora non raggiungeva",
-      "description": "Le regole di un dispositivo o di un'integrazione raggiungono ora entità di cui finora non avevano accorciato la cronologia più vecchia (entità: {count}): {entities}\n\nSuccede quando un'entità passa a un dispositivo con una regola, o quando una dashboard o un aiutante non la legge più così a lungo. Perché nulla sparisca senza preavviso, queste regole attendono almeno un giorno prima di accorciare. Per conservare la cronologia di un'entità, apri Storage Manager → Regole, cercala in *Imposta un'entità*, scegli sotto *Predefinita (…), anche contro le regole* e premi *Applica*. Altrimenti non c'è nulla da fare: l'avviso scompare quando le regole sono state eseguite."
+      "description": "Le regole di un dispositivo o di un'integrazione raggiungono ora entità di cui finora non avevano accorciato la cronologia più vecchia (entità: {count}): {entities}\n\nSuccede quando un'entità passa a un dispositivo con una regola, o quando una dashboard o un aiutante non la legge più così a lungo. Perché nulla sparisca senza preavviso, queste regole attendono almeno un giorno prima di accorciare. Per conservare la cronologia di un'entità, apri Storage Manager → Regole, cercala tra le entità in *Conservare più o meno a lungo* e scegli *Standard*. Altrimenti non c'è nulla da fare: l'avviso scompare quando le regole sono state eseguite."
+    },
+    "keep_lapsed": {
+      "title": "La cronologia più lunga di alcune entità verrà presto eliminata",
+      "description": "Per {names} (entità: {count}) valeva finora un tempo più lungo, per esempio quello di una stanza. Ora la regola non vale più, per esempio perché il dispositivo è stato spostato.\n\nPerché nulla sparisca senza preavviso, per almeno un giorno non si elimina nulla. In [Storage Manager → Regole]({panel}) scegli se la cronologia resta o può essere eliminata."
     },
     "statistics_wait": {
       "title": "Vecchie statistiche attendono la tua conferma",
@@ -449,6 +453,9 @@
     },
     "keep_longer_purge_off": {
       "message": "L'eliminazione notturna di Home Assistant è disattivata (auto_purge); la cronologia resta comunque."
+    },
+    "keep_longer_only": {
+      "message": "Stanze e tipi di sensore si possono conservare solo più a lungo dello standard."
     },
     "analysis_stopped": {
       "message": "L’analisi è stata interrotta."

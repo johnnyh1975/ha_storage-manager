@@ -1,7 +1,7 @@
-"""Keep single entities longer than the standard.
+"""Keep entities longer than the standard, one by one or by a rule (group_rules.py).
 
 Home Assistant knows one retention for everything (``purge_keep_days``). An
-entity with a longer tier (``LONG_TIERS``) needs that number at least as high
+entity with a longer tier (``long_days``) needs that number at least as high
 as the longest one chosen. Everything else keeps the standard: the daily run
 deletes what Home Assistant's purge would have deleted, states, events and
 5-minute statistics older than the standard.
@@ -19,20 +19,28 @@ restart. When Storage Manager stops running, the database grows at most up to
 the longest tier, because Home Assistant's own purge stays on. The standard is
 only enforced here while the recorder runs with a number Storage Manager wrote
 or asked for. Any other number is the user's own, and then the standard itself.
+
+A rule can stop keeping an entity without anybody changing a setting: its device
+moves to another area, or is removed. Its longer history would go with the next
+run, without a preview. ``check`` notices that, and what it kept stays at least
+NOTICE_SECONDS more, with a repair issue and an answer in the panel (``held``).
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import logging
 import time
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance
 
-from . import database, recorder_config, safety
-from .const import HA_DEFAULT_KEEP_DAYS, LONG_TIERS
+from . import database, estimate, recorder_config, safety
+from .const import HA_DEFAULT_KEEP_DAYS, NOTICE_SECONDS, long_days
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -64,8 +72,10 @@ class KeepLonger:
             return None
 
     def _longest(self) -> int:
-        """The longest tier chosen (0: none)."""
-        return max((LONG_TIERS.get(t, 0) for t in self._c.store.data.retention.values()), default=0)
+        """The longest tier chosen (0: none), also what an answer is still open for."""
+        data = self._c.store.data
+        tiers = (*data.retention.values(), *data.group_rules.values())
+        return max((*map(long_days, tiers), *self.held().values()), default=0)
 
     @property
     def by_hand(self) -> bool:
@@ -102,13 +112,140 @@ class KeepLonger:
         return int(standard) if standard is not None and self.raised() else self._recorder_days()
 
     def days(self) -> dict[str, int]:
-        """Entity -> days, for the entities with a tier longer than the standard."""
+        """Entity -> days, for the entities kept longer than the standard."""
+        standard = self.standard()
+        days = self.rule_days()
+        for entity_id, kept in self.held().items():
+            days[entity_id] = max(kept, days.get(entity_id, 0))
+        for entity_id, tier in self._c.store.data.retention.items():
+            if long_days(tier) > standard:
+                days[entity_id] = long_days(tier)
+        return days
+
+    def _by_rule(self) -> dict[str, tuple[int, str]]:
+        """Entity -> days and the rule, for those a rule keeps longer than the standard."""
+        rules = self._c.group_rules
+        if not any(map(long_days, self._c.store.data.group_rules.values())):
+            return {}
         standard = self.standard()
         return {
-            entity_id: LONG_TIERS[tier]
-            for entity_id, tier in self._c.store.data.retention.items()
-            if LONG_TIERS.get(tier, 0) > standard
+            entity_id: (days, found["rule"])
+            for entity_id, found in rules.resolve().items()
+            if (days := long_days(found["tier"])) > standard
         }
+
+    def rule_days(self) -> dict[str, int]:
+        """Entity -> days, for those a rule keeps longer than the standard."""
+        return {entity_id: days for entity_id, (days, _rule) in self._by_rule().items()}
+
+    def held(self) -> dict[str, int]:
+        """Entity -> days, for those no rule keeps that long any more and nobody was asked."""
+        watch = self._c.store.data.keep_watch
+        return {e: watch["seen"][e][0] for e in watch["pending"]}
+
+    def check(self) -> None:
+        """Notice what a rule no longer keeps as long as at the last look.
+
+        An entity with a setting of its own is the user's choice, previewed when
+        it was made. What waited its time is let go: the next run cuts it.
+        """
+        data = self._c.store.data
+        watch = data.keep_watch
+        by_rule = self._by_rule()
+        if not (by_rule or watch["seen"]):
+            return
+        seen, pending, let = watch["seen"], watch["pending"], set(watch["let"])
+        before = (dict(seen), dict(pending), set(let))
+        own = self._c.group_rules.settings().own()
+        standard, now = self.standard(), time.time()
+        for entity_id, (days, _rule) in list(seen.items()):
+            if entity_id not in own and by_rule.get(entity_id, (standard, ""))[0] < days:
+                since = pending.get(entity_id)
+                if since is None or since > now:  # a clock set back counts afresh
+                    pending[entity_id] = now
+                    continue
+                if now - since < NOTICE_SECONDS:
+                    continue
+            del seen[entity_id]
+            pending.pop(entity_id, None)
+            let.discard(entity_id)
+        for entity_id, (days, rule) in by_rule.items():
+            if entity_id not in pending:
+                seen[entity_id] = [days, rule]
+        watch["let"] = sorted(let)
+        if before != (seen, pending, let):
+            self._c.store.schedule_save()
+
+    def confirm(self, entity_ids: Iterable[str]) -> None:
+        """The user changed what keeps these entities, after a preview: no notice for them."""
+        watch = self._c.store.data.keep_watch
+        by_rule = self._by_rule()
+        let = set(watch["let"])
+        for entity_id in entity_ids:
+            watch["pending"].pop(entity_id, None)
+            watch["seen"].pop(entity_id, None)
+            let.discard(entity_id)
+            if entity_id in by_rule:
+                watch["seen"][entity_id] = list(by_rule[entity_id])
+        watch["let"] = sorted(let)
+        self._c.store.schedule_save()
+
+    def lapsed(self) -> list[dict[str, Any]]:
+        """What a rule no longer keeps longer, per device: for the panel and the repair issue."""
+        watch = self._c.store.data.keep_watch
+        if not watch["pending"]:
+            return []
+        registry, devices = er.async_get(self._c.hass), dr.async_get(self._c.hass)
+        entities = (self._c.store.data.analysis or {}).get("entities") or {}
+        by_rule, standard = self.rule_days(), self.standard()
+        found: dict[tuple[str, int, str], dict[str, Any]] = {}
+        for entity_id, since in sorted(watch["pending"].items()):
+            days, rule = watch["seen"][entity_id]
+            entry = registry.async_get(entity_id)
+            device = devices.async_get(entry.device_id) if entry and entry.device_id else None
+            now = by_rule.get(entity_id, standard)
+            item = found.setdefault(
+                (device.id if device else entity_id, days, f"{rule} {now}"),
+                {
+                    "name": (device.name_by_user or device.name) if device else entity_id,
+                    "rule": rule,
+                    "days": days,
+                    "now": now,
+                    "until": since + NOTICE_SECONDS,
+                    "entity_ids": [],
+                    "bytes": 0,
+                    "let": True,
+                },
+            )
+            item["entity_ids"].append(entity_id)
+            item["until"] = max(item["until"], since + NOTICE_SECONDS)
+            item["bytes"] += estimate.freed_bytes(entities.get(entity_id) or {}, now)
+            item["let"] = item["let"] and entity_id in watch["let"]
+        return list(found.values())
+
+    async def async_answer(self, entity_ids: list[str], *, keep: bool) -> None:
+        """Keep the history of these entities as long as before, or let it go when its time is up."""
+        watch = self._c.store.data.keep_watch
+        waiting = {e: str(watch["seen"][e][0]) for e in entity_ids if e in watch["pending"]}
+        if not waiting:
+            return  # answered already, or back under its rule
+        if not keep:
+            watch["let"] = sorted({*watch["let"], *waiting})
+            self._c.store.schedule_save()
+            await self._c.async_refresh()
+            return
+        entry = er.async_get(self._c.hass).async_get(next(iter(waiting)))
+        rules, tier = self._c.group_rules, next(iter(waiting.values()))
+        if entry and entry.device_id:
+            key = f"device:{entry.device_id}"
+            there = set(rules.members(key))
+            # one rule for the device, when it is all about this device and shortens nothing
+            if set(waiting) <= there and len(set(waiting.values())) == 1:
+                shown = await rules.async_preview(key, tier)
+                if key not in rules.rules() and not shown["by_tier"]:
+                    await rules.async_set(key, tier, expect=[])
+                    return
+        await self._c.async_apply_recorder_changes(retention=waiting)
 
     def recorder_setting(self) -> int | None:
         """The ``purge_keep_days`` the package needs; None: nothing to raise there."""
@@ -147,6 +284,7 @@ class KeepLonger:
             "longest": self._longest(),
             "asked": self._c.store.data.standard_asked,
             "step": self._step(),
+            "lapsed": self.lapsed(),
         }
 
     def note(self) -> None:
@@ -261,6 +399,7 @@ class KeepLonger:
 
     async def async_run(self) -> int:
         """Delete what the standard no longer keeps; the entities it went through."""
+        self.check()
         if not self.enforced():
             return 0
         if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
@@ -273,6 +412,7 @@ class KeepLonger:
             return 0
         async with self._c.lock:
             # as it is once it is this run's turn: a tier set meanwhile holds
+            self.check()
             if not self.enforced():
                 return 0
             standard = self.standard()
@@ -306,7 +446,7 @@ class KeepLonger:
     def _forget_gone(self, there: set[str]) -> None:
         """Longer tiers of ids without rows and without an entity (left by a rename)."""
         retention = self._c.store.data.retention
-        gone = [e for e, tier in retention.items() if tier in LONG_TIERS and e not in there]
+        gone = [e for e, tier in retention.items() if long_days(tier) and e not in there]
         for entity_id in gone:
             del retention[entity_id]
         if gone:

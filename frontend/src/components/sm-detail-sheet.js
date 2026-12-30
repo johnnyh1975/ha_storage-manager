@@ -13,7 +13,7 @@ import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
 import { bytes, number, percent, relativeTime, dateTime, hourClock } from "../format.js";
 import { rate, inactiveName, outsideText } from "../util.js";
-import { LONG_DAYS, TIER_DAYS } from "../database-section.js";
+import { tierDays } from "../database-section.js";
 import { LightElement } from "./light-element.js";
 
 export class SmDetailSheet extends LightElement {
@@ -30,6 +30,7 @@ export class SmDetailSheet extends LightElement {
     influxList: { attribute: false },
     archive: { attribute: false },
     tpl: { attribute: false },
+    keepEdit: { attribute: false },
   };
 
   render() {
@@ -150,16 +151,16 @@ export class SmDetailSheet extends LightElement {
     const why = !row ? [] : planned ? host._whyLines(row).filter((l) => l.kind === "draft") : host._whyLines(row).filter((l) => !l.strong && l.kind !== "suggestion" && (l.kind !== "floor" || recommends || !d.analysis_at));
     return html`<section class="ds-box">
       <h3 id="detail-retention" tabindex="-1">${t("ds_keep")}</h3>
-      ${row ? host._tierSelect(row, (v) => host._setValue([row], v)) : nothing}
+      ${row && !row.excluded_by_yaml ? host._keepEditor("sheet", host._entityTarget(row)) : nothing}
       <p class="small">${host._isLonger(value)
         ? `${t("impact_longer", { tier: host._tierLabel(value), days: d.keep_days })}${(row?.stat_rows || 0) > 0 && this.limits && !this.limits.active ? ` ${t("impact_longer_stats")}` : ""}`
-        : t(`impact_${value in LONG_DAYS ? "30" : value}`, { days: LONG_DAYS[value] ?? TIER_DAYS[value] ?? d.keep_days })}</p>
+        : t(`impact_${tierDays(value) ? (value === "1" ? "1" : "30") : value}`, { days: tierDays(value) ?? d.keep_days })}</p>
       ${why.map((l) => html`<p class="muted small">${l.text}</p>`)}
       ${host._keepLonger().unavailable
         ? html`<p class="muted small">${t(`err_keep_longer_${host._keepLonger().unavailable}`)}</p>`
-        : !host._handStepFor(LONG_DAYS[value] || 0) ? nothing
+        : !host._handStepFor(tierDays(value) || 0) ? nothing
         : planned ? html`<p class="small hand-next">${t("hand_first")}</p>`
-        : host._renderHandStep(host._handStepFor(LONG_DAYS[value]))}
+        : host._renderHandStep(host._handStepFor(tierDays(value)))}
       ${this.limits && ((row?.stat_rows || 0) > 0 || (this.limits.forever || []).includes(d.entity_id))
         ? html`<label class="small stats-forever"><input type="checkbox" .checked=${live((this.limits.forever || []).includes(d.entity_id))}
               ?disabled=${!!host._working} @change=${(e) => host._setStatisticForever(d.entity_id, e.target.checked)} />

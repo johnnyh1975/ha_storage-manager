@@ -613,19 +613,24 @@ window.hass = {
       else delete ent.event_retention[msg.event_type];
       return { ...preview, blocked: null, undo: shorter ? { id: "u-ev" } : null, event_retention: ent.event_retention };
     }
-    // rules per device and integration: what they reach, and set
+    // rules for a room, a device, a kind of sensor or an integration: what they reach, and set
     if (type === "group_rule") {
       const ent = fixtures.entities;
       const [kind, ref] = msg.key.split(":");
-      const members = ent.rows.filter((r) => (kind === "device" ? r.device_id === ref : r.integration === ref));
+      const field = { device: "device_id", area: "area_id", class: "sensor_class", integration: "integration" }[kind];
+      const members = ent.rows.filter((r) => !r.orphan && r[field] === ref);
+      const days = (tier) => ({ drop: 0, excluded: 0 }[tier] ?? (tier ? Number(tier) : ent.keep_days));
       const own = members.filter((r) => r.tier !== "default" || r.excluded).map((r) => r.entity_id);
-      const prot = members.filter((r) => !own.includes(r.entity_id) && (r.advice?.used?.min_days || 0) > ({ 7: 7, 3: 3, 1: 1, drop: 0, excluded: 0 }[msg.tier] ?? 0)).map((r) => r.entity_id);
-      const days = { 7: 7, 3: 3, 1: 1, drop: 0, excluded: 0 };
+      const prot = members.filter((r) => msg.tier && !own.includes(r.entity_id) && days(msg.tier) < ent.keep_days && (r.advice?.used?.min_days || 0) > days(msg.tier)).map((r) => r.entity_id);
       const before = ent.group_rules?.[msg.key];
-      const cut = members.length - own.length - prot.length;
-      const shorter = !!msg.tier && cut > 0 && (before === undefined || days[msg.tier] < days[before]);
-      const forecast = msg.tier ? { now: 9000000, before: 6000000, after: days[msg.tier] === undefined ? 6000000 : 1800000 } : { now: 2000000, before: 1800000, after: 6000000 };
-      const preview = { key: msg.key, tier: msg.tier ?? null, forecast, entities: cut, deletes: shorter ? cut : 0, own, protected: prot, bytes: shorter ? 2500000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
+      const reached = members.filter((r) => !own.includes(r.entity_id) && !prot.includes(r.entity_id)).map((r) => r.entity_id);
+      const shorter = reached.length > 0 && days(msg.tier) < days(before);
+      const longer = days(msg.tier) > days(before);
+      const forecast = { now: 9000000, before: 6000000, after: longer ? 306000000 : shorter ? 1800000 : 6000000 };
+      const preview = {
+        key: msg.key, tier: msg.tier ?? null, forecast, entities: msg.tier ? reached.length : 0, deletes: shorter ? reached.length : 0, own, longer: [], shorter: [], restart: false,
+        protected: prot, waiting: [], bytes: shorter ? 2500000 : 0, by_tier: shorter ? { [days(msg.tier)]: reached } : {}, safety: shorter ? fixtures.apply_preview.safety : null, ...(window.__rulePreview || {}),
+      };
       if (msg.dry_run) return preview;
       if (window.__blockRules) return { ...preview, blocked: { reason: "corrupt", detail: "" }, rules: ent.group_rules };
       ent.group_rules = { ...(ent.group_rules || {}) };
@@ -634,9 +639,13 @@ window.hass = {
       for (const r of members) {
         r.rule = msg.tier ? msg.key : null;
         if (own.includes(r.entity_id)) continue;
-        r.group = msg.tier ? { tier: msg.tier, rule: msg.key, protected: prot.includes(r.entity_id) } : null;
+        r.group = msg.tier ? { tier: msg.tier, rule: msg.key, protected: prot.includes(r.entity_id), unknown: false } : null;
       }
       return { ...preview, blocked: null, undo: shorter ? { id: "u-gr" } : null, rules: ent.group_rules };
+    }
+    if (type === "keep_lapsed") {
+      for (const at of [fixtures.entities, fixtures.overview.data.recorder]) at.keep_longer.lapsed = [];
+      return { ok: true };
     }
     // a statistic to a successor: candidates, then a preview, then the move
     if (type === "statistic_successors") {

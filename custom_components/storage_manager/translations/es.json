@@ -271,7 +271,11 @@
     },
     "rule_notice": {
       "title": "Una regla acortará historial que antes no alcanzaba",
-      "description": "Las reglas de un dispositivo o una integración alcanzan ahora entidades cuyo historial más antiguo no habían acortado antes (entidades: {count}): {entities}\n\nOcurre cuando una entidad pasa a un dispositivo con regla, o cuando un panel o un ayudante ya no la lee durante más tiempo. Para que nada se vaya sin aviso, estas reglas esperan al menos un día antes de acortar. Para conservar el historial de una entidad, abre Storage Manager → Reglas, búscala en *Ajustar una entidad*, elige debajo *Predeterminada (…), también frente a reglas* y pulsa *Aplicar*. Si no, no hay nada que hacer: el aviso desaparece cuando las reglas se hayan ejecutado."
+      "description": "Las reglas de un dispositivo o una integración alcanzan ahora entidades cuyo historial más antiguo no habían acortado antes (entidades: {count}): {entities}\n\nOcurre cuando una entidad pasa a un dispositivo con regla, o cuando un panel o un ayudante ya no la lee durante más tiempo. Para que nada se vaya sin aviso, estas reglas esperan al menos un día antes de acortar. Para conservar el historial de una entidad, abre Storage Manager → Reglas, búscala entre las entidades en *Conservar más o menos tiempo* y elige *Estándar*. Si no, no hay nada que hacer: el aviso desaparece cuando las reglas se hayan ejecutado."
+    },
+    "keep_lapsed": {
+      "title": "El historial más largo de algunas entidades se borrará pronto",
+      "description": "Para {names} (entidades: {count}) valía hasta ahora un tiempo más largo, por ejemplo el de una habitación. Ahora la regla ya no encaja, por ejemplo porque el dispositivo se ha movido.\n\nPara que nada se vaya sin aviso, no se borra nada durante al menos un día. En [Storage Manager → Reglas]({panel}) eliges si el historial se queda o se puede borrar."
     },
     "statistics_wait": {
       "title": "Estadísticas antiguas esperan su confirmación",
@@ -449,6 +453,9 @@
     },
     "keep_longer_purge_off": {
       "message": "El borrado nocturno de Home Assistant está desactivado (auto_purge); el historial se conserva de todos modos."
+    },
+    "keep_longer_only": {
+      "message": "Las habitaciones y los tipos de sensor solo se pueden conservar más tiempo que el estándar."
     },
     "analysis_stopped": {
       "message": "El análisis se detuvo."

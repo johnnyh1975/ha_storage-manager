@@ -143,6 +143,7 @@ async def test_raises_the_recorder_and_deletes_nothing(hass: HomeAssistant, hass
         "longest": 365,
         "asked": [],
         "step": None,
+        "lapsed": [],
     }
     assert await coordinator.async_keep_standard() == 0
     with _restarted(coordinator, 365):

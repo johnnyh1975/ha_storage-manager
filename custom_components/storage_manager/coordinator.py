@@ -459,6 +459,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             unused = await self.unused.async_summary()
             dead = await self.dead.async_summary()
             switched_off = await self.switched_off.async_summary()
+        self.keep_longer.check()
         # neighbours of entities disabled lately: did one fail since?
         self.watch.check(now)
         backup_info = await self.cached(
@@ -1526,6 +1527,10 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if dry_run:
             return await self.group_rules.async_preview(key, tier)
         return await self.group_rules.async_set(key, tier, expect=expect)
+
+    async def async_keep_lapsed(self, entity_ids: list[str], *, keep: bool) -> None:
+        """Answer for entities a rule no longer keeps longer: keep their history, or let it go."""
+        await self.keep_longer.async_answer(entity_ids, keep=keep)
 
     async def async_follow_rename(self, old: str, new: str) -> list[str]:
         """Move the rules of a renamed entity to its new id (renames.py)."""
