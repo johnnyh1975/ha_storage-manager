@@ -24,6 +24,8 @@
 - For the WebSocket: `influx_entities`, `influx_switch` and `influx_along` replace `influx_leave_out`, and `influx_status` no longer has `leave`. New are `influx_archive`, `influx_archive_switch` and `influx_archive_shorten`, `archive` in `influx_status` and in `influx_keep`. `archived` in the previews `apply_preview`, `group_rule` and `settings_preview` says what goes the next night.
 
 ### Fixed
+- **No built-in address for InfluxDB any more.** With `api_version: 2` and no `host:` in `configuration.yaml`, Storage Manager used Home Assistant's default, a server of InfluxDB Cloud. Now it connects only to an address that is entered; the Database page asks for the missing line. This concerns Home Assistant before 2026.3.
+- `disclosure.yaml` and `SECURITY.md` now name the connection to InfluxDB. They still said that there is none.
 - An entity kept longer that a history helper reads is no longer recommended to go back to the standard.
 
 ## 2.2.0b2 – 2026-12-29 (public beta)

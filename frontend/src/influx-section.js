@@ -55,7 +55,7 @@ export const InfluxSection = (Base) =>
           badge: bad ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
           fold: true,
           // set up: how it is doing; not set up: an offer that takes little room
-          open: s.connected,
+          open: s.connected || s.yaml?.connection === "no_address",
         },
         () => (s.connected ? this._influxOn(s) : this._influxOff(s))
       );
@@ -75,6 +75,12 @@ export const InfluxSection = (Base) =>
 
     _influxOff(s) {
       const t = this.t;
+      if (s.yaml?.connection === "no_address") {
+        // set up already, only not to be reached: not an offer to set it up again
+        return html`${this._influxFlow({ kind: "bad", icon: "mdi:alert-circle-outline", state: t("influx_state_open"), to: "InfluxDB" })}
+          <p class="influx-no-address"><ha-icon icon="mdi:alert-outline"></ha-icon> ${t("influx_no_address")}</p>
+          <pre tabindex="0">influxdb:\n  host: …</pre>`;
+      }
       const app = s.apps.find((a) => a.started) || s.apps[0];
       return html`<p>${t("influx_intro")}</p>
         ${this._influxFlow({ kind: "off", icon: "mdi:connection", state: t("influx_state_open"), to: "InfluxDB" })}
