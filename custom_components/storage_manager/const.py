@@ -92,8 +92,6 @@ RETENTION_TIERS: Final[dict[str, int]] = {
 }
 # a rule per device or integration that records nothing (the package file excludes its entities)
 TIER_EXCLUDED: Final = "excluded"
-# what a rule per device or integration may set
-SHORT_RULE_TIERS: Final = (*RETENTION_TIERS, TIER_EXCLUDED)
 # the standard although a rule per device or integration reaches the entity
 TIER_STANDARD: Final = "standard"
 # a tier can also be any whole number of days, up to this many

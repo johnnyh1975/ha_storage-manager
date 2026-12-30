@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Keep whole rooms, devices, kinds of sensor and integrations longer, for as many days as you like.** Under *Rules → Keep longer or shorter*, tap one and enter the days, from 1 to 3650. Entities added later follow the rule. The list shows beforehand how many entities it concerns, which of them have a time of their own, and how large the database becomes.
+  - When several rules fit, the entity's own time counts, then its device's rule, then the longest of room, kind of sensor and integration. Rooms and kinds of sensor can only keep longer than the standard.
+  - When an entity leaves its room or changes its kind, its older history is not cut at once: Storage Manager waits at least a day, and a repair issue and the Rules page name the entity. You choose whether it keeps its time.
+- Before you go back from this version, read [Going back to 2.2.0b2 or older](docs/upgrading.md#going-back-to-220b2-or-older).
+- For the WebSocket: `keep_lapsed`; `group_rule` also takes `area:` and `class:` keys and any number of days from 1 to 3650, as `apply` and `apply_preview` do, and answers with `longer`, `shorter` and `restart`; `entities` has `area_id` and `sensor_class` per entity and `keep_longer.lapsed`.
+
+### Changed
+- **One list instead of two boxes.** *Keep longer or shorter* takes the place of *Set one entity* and *Exceptions*. The time is changed right there.
+- **An entity's own time applies at once**, in the list and in its sheet: longer without a question and with Undo, shorter after the preview of what goes. Only recommendations are still planned first.
+- *Rules by kind of sensor* is now called *Recommendations by kind of sensor*, because it only steers the recommendations.
+
+### Fixed
+- An entity kept longer that a history helper reads is no longer recommended to go back to the standard.
+
 ## 2.2.0b2 – 2026-12-29 (public beta)
 
 ### Added

@@ -6,6 +6,13 @@ See the [changelog](../CHANGELOG.md) for every change.
 
 There is nothing to set up again. An InfluxDB you use already stays as it is: *Send less*, leaving entities out and a time for old values do nothing until you choose them.
 
+### Going back to 2.2.0b2 or older
+
+Older versions know longer times only for single entities, and only 30, 90, 365 and 730 days. **They would delete the older history of everything else you keep longer the next night.** Before you go back:
+
+1. Under **Rules > Keep longer or shorter > Set**, give every entity with another longer time one of these four, or the standard.
+2. Remove the longer rules for rooms, devices, kinds of sensor and integrations. When their older history should stay, first set the retention under **Rules > Recorder settings** to your longest time and restart: then everything stays that long.
+
 ### Going back from 2.2.0b2
 
 2.2.0b1 and 2.1 do not know *Send less*, the list of entities left out, or how long InfluxDB keeps values, and forget these settings. Before you go back:
@@ -27,7 +34,7 @@ There is nothing to set up again, and Home Assistant 2025.12 is enough (2.0 need
 
 ### Going back to 2.0
 
-Going back needs Home Assistant 2026.10 or newer. When you keep entities longer, first set the retention under **Rules > Recorder settings** to your longest time and restart. Otherwise Home Assistant deletes their older history. The details, also for small backups, are under [Keeping single entities longer](how-it-works.md#keeping-single-entities-longer).
+Going back needs Home Assistant 2026.10 or newer. When you keep entities longer, first set the retention under **Rules > Recorder settings** to your longest time and restart. Otherwise Home Assistant deletes their older history. The details, also for small backups, are under [Keeping history longer](how-it-works.md#keeping-history-longer).
 
 2.0, 2.1.0b1 and 2.1.0b2 do not know [backups you keep](panel.md#keep-a-single-backup) and can delete them. Before you go back, switch off **Thin out local copies** and the small backups, or store a copy of these backups elsewhere.
 

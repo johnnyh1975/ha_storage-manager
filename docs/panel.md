@@ -64,21 +64,23 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 ![Rules: how long things stay, as a ladder with one entity kept for a year, and the recommendations with their reason and saving (example data)](images/rules.png)
 
 - **How long things stay**: the standard and everything that differs from it, as a ladder from _last hour only_ to **forever**; each row leads to where it is changed. Three bars below say how large the database will be in a year, and with the recommendations.
-- **Keep longer**: 30 days, 90 days, 1 or 2 years for single entities; pick one by name under **Set one entity** or **Exceptions**, or change it in its detail sheet. Everything else keeps the standard.
+- **Keep longer or shorter**: one list of rooms, devices, kinds of sensor, integrations and entities. Search or pick a group, tap a row and enter the days, from 1 to 3650. Rules also reach entities added later. Everything else keeps the standard.
+  - Longer applies at once, with Undo in the message. Shorter first shows what goes. The same holds for an entity's own time in its detail sheet.
+  - Rooms and kinds of sensor can only be kept longer. A device or an integration can also **stop recording** altogether; the device's sheet says when it is recorded only partly.
+  - *What if two rules fit?* shows which one counts ([the order](how-it-works.md#retention)).
+  - Under **Set** is everything that differs from the standard, also what your recorder configuration excludes.
+  - When an entity leaves its room, a note says until when its older history stays, with **Keep** and **Let it be deleted**.
 - **Recommendations** with the reason ("91 % of it is attributes, hardly any states", "a technical value, its history is hardly ever needed") and the saving. **Plan** one or all of them, or dismiss them. Nothing is deleted until **Apply**, which first shows what goes and what can be brought back.
-- **Set one entity** explains line by line why an entity stays as long as it does, with the rules its setting overrides, and changes it.
 - **All settings**, one line each that says how it is set, and opens with a click:
-  - **Exceptions** in one list: per entity, **per device and per integration** (also for entities added later), and what your recorder configuration excludes.
-    - A rule for a device or an integration can also **stop recording** it altogether; the device's sheet says when it is recorded only partly.
   - **Events**: an event type can be kept 7, 3 or 1 day instead of the standard. Setting it deletes the older events right away, after a preview and the safety steps, with Undo.
   - the **recorder settings** without YAML: retention, commit interval, nightly cleanup, exclusions, with a _what if_ for other values,
   - **how long InfluxDB keeps values** (beta, 2.2): one time for all entities, shown as a row of its own in the ladder; an entity can have its own in its sheet. Only with InfluxDB 1 or 2 connected. See [how it works](how-it-works.md#long-term-data-in-influxdb),
   - **long-term statistics by age**: Home Assistant keeps them forever; the Energy dashboard gets its own limit,
-  - **rules by kind of sensor** ([the rules and their sources](sensor-rules.md)),
+  - **recommendations by kind of sensor** ([the rules and their sources](sensor-rules.md)),
   - the **include assistant**: what recording only the entities you use would mean,
   - **[Save and transfer settings](#save-and-transfer-settings)** (beta, 2.2): bring earlier settings back, or take them to another Home Assistant.
 
-![Keeping one entity for a year in its detail sheet, with the choice to keep its long-term statistics forever (example data)](images/keep-longer.png)
+![Keep longer or shorter: the room Kitchen set to 400 days, with the number of entities it concerns and the size of the database in the long run (example data)](images/keep-longer.png)
 
 ### Save and transfer settings
 
@@ -86,7 +88,7 @@ In beta (2.2).
 
 ![Save and transfer settings: save or load a file, and the earlier states with what differs from now (example data)](images/settings-copy.png)
 
-**What belongs to it:** the retention of entities, rules per device, integration, event type and kind of sensor, exclusions, recorder settings, limits for long-term statistics, statistics kept forever or switched off, files that stay, the small backups, and the options of the integration.
+**What belongs to it:** the retention of entities, rules per device, room, kind of sensor, integration and event type, recommendations by kind of sensor, exclusions, recorder settings, limits for long-term statistics, statistics kept forever or switched off, files that stay, the small backups, and the options of the integration.
 
 - **Earlier states.** Storage Manager keeps the state before each change, the last 10; of many changes in a row, those in between go first. The list says until when each was in force and how it differs from now. **Bring back** replaces the present settings, which then become an earlier state themselves.
 - **As a file.** **Save as a file** writes the settings in force. **Load a file** replaces the settings here, or in another Home Assistant with the same or a newer version of Storage Manager. Parts the file does not have stay as they are.

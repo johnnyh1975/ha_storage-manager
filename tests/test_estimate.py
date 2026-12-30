@@ -143,3 +143,7 @@ async def test_the_list_and_the_preview_carry_the_figures_the_panel_shows(
     assert preview["grows"] == pytest.approx(200_000, abs=100)
     shorter = await coordinator.async_apply_preview(retention={DOOR: "7"}, excluded={})
     assert shorter["grows"] == 0
+    # only what comes on top of how long it stays now: 365 days to 100 add nothing
+    coordinator.store.data.retention[DOOR] = "365"
+    fewer = await coordinator.async_apply_preview(retention={DOOR: "100"}, excluded={})
+    assert fewer["grows"] == 0

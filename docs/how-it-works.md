@@ -26,37 +26,37 @@ This page explains what Storage Manager does behind the panel. For what each pag
 
 ## Retention
 
-Retention is enforced with `recorder.purge_entities`: hourly for _last hour only_, nightly for the other tiers, right after Home Assistant's own nightly purge. These tiers shorten the global retention; for longer ones see [Keeping single entities longer](#keeping-single-entities-longer).
+Retention is enforced with `recorder.purge_entities`: hourly for _last hour only_, nightly for the other tiers, right after Home Assistant's own nightly purge. These tiers shorten the global retention; for longer ones see [Keeping history longer](#keeping-history-longer).
 
 **The most exact rule wins**, in this order:
 
 1. the entity's own tier or exclusion, or **Standard, even against rules**,
 2. the rule of its device,
-3. the rule of its integration,
+3. the longest of the rules of its room, its kind of sensor and its integration,
 4. the standard.
 
-The **Set one entity** box on the Rules page also names the rules an entity's own setting or its device's rule overrides. A removed device takes its rule along.
+Under **Rules > Keep longer or shorter**, *What if two rules fit?* shows this order. A rule reaches entities added later too. Rooms and kinds of sensor can only be kept longer than the standard; devices, integrations and entities also shorter. Rooms are the areas of Home Assistant: an entity's own area counts, otherwise that of its device. A removed device or area takes its rule along.
 
 **What stays at the standard**: an entity a dashboard card or a history helper (statistics, history stats, filter) reads for longer, and every entity whose use cannot be read.
 
 **A new or shorter rule** for a device or an integration deletes what it no longer keeps right away, after a preview and the safety steps, with Undo. When a safety step stops, the rule is not set. The dialog shows how much history its entities hold in the long run, so far and after the change.
 
-**A rule that reaches older history without such a preview** waits at least a day first, and a repair issue names those entities. This happens when an entity moves to a device with a rule, or when a dashboard card no longer reads it for longer. New entities with young history are not held.
+**A rule that reaches older history without such a preview** waits at least a day first, and a repair issue names those entities. This happens when an entity moves to a device with a rule, when a dashboard card no longer reads it for longer, or when an entity leaves the room or loses the device or kind of sensor that kept it longer. For the last case the Rules page also offers to keep its time as its own. New entities with young history are not held.
 
 **Long-term statistics** (hourly mean, min, max, and sum) are kept by Home Assistant regardless; Storage Manager can limit them by age.
 
-## Keeping single entities longer
+## Keeping history longer
 
-Home Assistant has one number of days for everything (`purge_keep_days`). When you keep an entity for 30 days, 90 days, 1 or 2 years, Storage Manager does two things:
+Home Assistant has one number of days for everything (`purge_keep_days`). When you keep an entity, a device, a room, a kind of sensor or an integration longer than that (up to 3650 days), Storage Manager does two things:
 
 - It raises that number in its package file to the longest choice.
 - Every day at 04:37 it deletes what the standard no longer keeps: the states of everything else, and all events and 5-minute statistics. It does so also with the nightly maintenance switched off, because Home Assistant would have done it.
 
-An entity kept longer keeps its states. Logbook entries that come from events, such as a triggered automation, go with the standard.
+What is kept longer keeps its states. Logbook entries that come from events, such as a triggered automation, go with the standard.
 
 Good to know:
 
-- Choosing it deletes nothing. It takes effect with the next restart; history already deleted does not come back.
+- Choosing it deletes nothing. It takes effect with the next restart, or at once when Home Assistant already runs with a number that is large enough; history already deleted does not come back.
 - Home Assistant's own nightly purge stays on. If Storage Manager stops running or is removed, nothing is lost: the database grows until everything has the age of the longest choice. To go back, set the number in the package file.
 - Going back to the standard or to a shorter time shows what goes, with a backup of these rows and Undo.
 - With Home Assistant's nightly purge switched off (`auto_purge: false`) nothing is deleted here either: everything stays.
@@ -66,7 +66,7 @@ Good to know:
 
 With `purge_keep_days` in your own `configuration.yaml` (or without the packages line) that number is yours to change:
 
-1. Choose the longer time and select **Apply**.
+1. Choose the longer time and save it.
 2. The panel then shows what to write: the longest time you chose, for example `purge_keep_days: 365` under `recorder:`.
 3. Write it and restart. Until the restart nothing changes.
 

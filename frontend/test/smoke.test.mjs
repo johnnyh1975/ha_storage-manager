@@ -2671,7 +2671,7 @@ describe("2.0: Rules", () => {
       const field = card.locator(".keep-edit");
       const txt = await field.textContent();
       assert.match(txt, /This entity's own time/);
-      assert.match(txt, /first set automatically by the rule for its kind of sensor/);
+      assert.match(txt, /first set automatically, to suit its kind of sensor/);
       assert.match(txt, /Overridden: rule of the integration \(3 days\)/);
       assert.match(txt, /Lower limit: 7 days, because the history is read \(dashboards: 1\)/);
       // what the repair issue asks for: the standard, also against the rule that reaches it
@@ -4766,7 +4766,8 @@ describe("2.1: the new parts on a phone", () => {
     try {
       for (const name of TABS) {
         await tab(page, panel, name);
-        for (const fold of await panel.locator('.fold-toggle[aria-expanded="false"]').all()) await fold.click().catch(() => {});
+        // handles, not locators: a locator counts anew after each fold that opened, and waits 30 s for the last ones
+        for (const fold of await panel.locator('.fold-toggle[aria-expanded="false"]').elementHandles()) await fold.click({ timeout: 3000 });
         assert.deepEqual(await tooSmall(page), [], name);
       }
       const dialog = panel.locator(".dialog");

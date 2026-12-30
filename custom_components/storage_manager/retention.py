@@ -339,11 +339,15 @@ class Retention:
     def _estimate_growth(self, retention: dict[str, str]) -> int:
         """Rough bytes that come on top once the longer times have passed."""
         entities = (self._c.store.data.analysis or {}).get("entities") or {}
-        standard = self._c.standard_days()
-        return sum(
-            estimate.grown_bytes(entities.get(entity_id) or {}, long_days(tier) - standard)
+        standard, now = self._c.standard_days(), self._c.keep_longer.days()
+        added = {
+            entity_id: long_days(tier) - max(standard, now.get(entity_id, 0))
             for entity_id, tier in retention.items()
-            if long_days(tier) > standard
+        }
+        return sum(
+            estimate.grown_bytes(entities.get(entity_id) or {}, days)
+            for entity_id, days in added.items()
+            if days > 0
         )
 
     async def async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
