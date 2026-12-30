@@ -74,6 +74,8 @@ class FakeInflux:
     queries: list[str] = field(default_factory=list)
     calls: list[str] = field(default_factory=list)
     server: TestServer | None = None
+    # version 2: token made -> what it may
+    rights: dict[str, set[str]] = field(default_factory=dict)
 
     async def start(self) -> str:
         """Listen on a free port of this machine; returns the address."""
@@ -140,6 +142,8 @@ class FakeInflux:
         if self.major == 2:
             return await self._v2(request, who)
         if path == "/api/v3/configure/database" and self.major == 3:
+            if request.method == "GET":
+                return web.json_response([{"iox::database": name} for name in self.data])
             name = (await request.json())["db"]
             status = 409 if name in self.data else 200
             self.data.setdefault(name, {})
@@ -197,6 +201,8 @@ class FakeInflux:
                 self.tokens.discard(path.rpartition("/")[2])
                 return web.Response(status=204)
             new = f"made{len(self.tokens)}"
+            asked = (await request.json())["permissions"]
+            self.rights[new] = {p["action"] for p in asked}
             self.tokens.add(new)
             return web.json_response({"id": new, "token": new}, status=201)
         name = (await request.json())["name"]

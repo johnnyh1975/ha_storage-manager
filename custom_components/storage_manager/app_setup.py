@@ -131,15 +131,23 @@ class Setup:
         return self._task is not None and not self._task.done()
 
     def start(
-        self, hass: HomeAssistant, entry: ConfigEntry[Any], steps: Sequence[tuple[str, Work]]
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry[Any],
+        steps: Sequence[tuple[str, Work]],
+        **about: Any,
     ) -> None:
-        """Begin. What the last step leaves is the caller's to store, in that step."""
+        """Begin. What the last step leaves is the caller's to store, in that step.
+
+        ``about``: said along with the steps, such as those of another setup
+        this one belongs to.
+        """
         self._task = entry.async_create_background_task(
-            hass, self._async_run(steps), f"storage_manager_setup_{self._name}"
+            hass, self._async_run(steps, about), f"storage_manager_setup_{self._name}"
         )
 
-    async def _async_run(self, steps: Sequence[tuple[str, Work]]) -> None:
-        state: dict[str, Any] = {"steps": [step for step, _work in steps], "error": None}
+    async def _async_run(self, steps: Sequence[tuple[str, Work]], about: dict[str, Any]) -> None:
+        state: dict[str, Any] = {**about, "steps": [step for step, _work in steps], "error": None}
         self.state = state
         for step, work in steps:
             state["step"] = step

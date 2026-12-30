@@ -250,16 +250,6 @@
       "mode": "required",
       "request_id": "optional"
     },
-    "storage_manager/influx_connect": {
-      "copy": "optional",
-      "database": "optional",
-      "password": "optional",
-      "request_id": "optional",
-      "token": "optional",
-      "url": "required",
-      "username": "optional",
-      "verify_ssl": "optional"
-    },
     "storage_manager/influx_copy": {
       "on": "required",
       "request_id": "optional"
@@ -281,8 +271,15 @@
     },
     "storage_manager/influx_setup": {
       "copy": "optional",
+      "database": "optional",
+      "grafana": "optional",
       "install": "optional",
-      "request_id": "optional"
+      "password": "optional",
+      "request_id": "optional",
+      "token": "optional",
+      "url": "optional",
+      "username": "optional",
+      "verify_ssl": "optional"
     },
     "storage_manager/influx_sparse": {
       "on": "required",
@@ -331,6 +328,10 @@
       "request_id": "optional",
       "statistic_id": "required",
       "target": "required"
+    },
+    "storage_manager/network_search": {
+      "request_id": "optional",
+      "what": "required"
     },
     "storage_manager/orphans": {
       "request_id": "optional"

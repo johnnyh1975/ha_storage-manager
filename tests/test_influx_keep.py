@@ -70,7 +70,7 @@ async def c(hass: HomeAssistant, server: FakeInflux):
     )
     coordinator = (await setup_entry(hass)).runtime_data
     signed = {"token": "tok"} if server.major == 2 else {}
-    await coordinator.async_influx_connect(
+    await coordinator.influx.async_connect(
         copy=False, url=server.url, verify_ssl=True, database="ha", **signed
     )
     await hass.async_block_till_done(wait_background_tasks=True)

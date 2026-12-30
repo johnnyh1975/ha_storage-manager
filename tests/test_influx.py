@@ -446,7 +446,7 @@ async def test_home_assistant_takes_the_filter(hass: HomeAssistant, server: Fake
     file = _packages(hass)
     entry = await setup_entry(hass)
     c = entry.runtime_data
-    await c.async_influx_connect(copy=False, url=server.url, verify_ssl=True, database="ha")
+    await c.influx.async_connect(copy=False, url=server.url, verify_ssl=True, database="ha")
     theirs = hass.config_entries.async_entries("influxdb")[0]
     assert theirs.state is ConfigEntryState.LOADED
     await c.async_influx_choose("chosen", ["sensor.a"], [], [], dry_run=False)
@@ -511,8 +511,11 @@ async def test_connect_from_the_panel(
     assert probe["result"]["needs"] == "nothing"
     wrong = await _ws(client, {"type": f"{DOMAIN}/influx_probe", "url": "http://"})
     assert wrong["error"]["message"] == "influx_address"
-    said = await _ws(client, {"type": f"{DOMAIN}/influx_connect", "url": server.url})
-    assert said["result"]["database"] == "home_assistant"
+    said = await _ws(client, {"type": f"{DOMAIN}/influx_setup", "url": server.url})
+    assert (said["success"], said["result"]["setup"]) == (True, None) or said["result"][
+        "setup_running"
+    ]
+    await c.influx.setup.async_wait()
     await c.influx._task
     assert len(server.data["home_assistant"]["sensor.power"]) == 30
     status = await c.async_influx_status()

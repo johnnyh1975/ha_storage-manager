@@ -85,6 +85,13 @@ def _no_run_by_the_real_clock():
 
 
 @pytest.fixture(autouse=True)
+def _nothing_beside_home_assistant():
+    """No InfluxDB is looked for by its usual names, which only a real network knows."""
+    with patch("custom_components.storage_manager.influx.NEAR", ()):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _a_roomy_disk():
     """The machine's own disk does not decide a test: plenty of free space.
 

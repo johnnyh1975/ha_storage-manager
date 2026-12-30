@@ -240,16 +240,18 @@ async def test_a_user_for_grafana_can_only_read(
     apps.add("started")
     influx.users["grafana"] = "theirs"
     target = Connection("1", influx.url, "home_assistant", "homeassistant", "x")
+    readers = influx_setup.Readers(influx_app.AppClient(hass, target, influx_app.APP), target)
     with patch.object(
         influx_app.AppClient,
         "async_query",
         autospec=True,
         side_effect=influx_app.AppClient.async_query,
     ) as asked:
-        made = await influx_setup.async_reader(hass, target, influx_app.APP)
+        made = await readers.async_make()
     assert (made.username, made.database, made.url) == ("grafana_2", target.database, target.url)
     assert influx.users["grafana_2"] == made.password
     assert asked.call_args.args[1] == 'GRANT READ ON "home_assistant" TO "grafana_2"'
-    await influx_setup.async_forget_reader(hass, made, influx_app.APP)
+    for _ in range(2):
+        await readers.async_forget()
     assert influx.users["grafana"] == "theirs"
     assert "grafana_2" not in influx.users

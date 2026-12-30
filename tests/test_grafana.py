@@ -49,7 +49,7 @@ def around(server: FakeGrafana) -> Iterator[dict[str, Any]]:
     ask = grafana._async_version
 
     async def version(hass: HomeAssistant, access: grafana.Access) -> str:
-        if "192.0.2." in access.url or "grafana:" in access.url:
+        if "192.0.2." in access.url or "//grafana" in access.url:
             raise GrafanaError("unreachable")
         # without a name to look up
         here = access.url.replace("localhost", "127.0.0.1")
@@ -154,11 +154,12 @@ async def _set_up(g: Grafana, **entered: Any) -> dict[str, Any]:
 
 
 async def test_nothing_without_influxdb(hass: HomeAssistant) -> None:
-    """Without InfluxDB there is nothing to draw: nobody is asked."""
+    """Without InfluxDB there is nothing to draw; what is there is found all the same."""
     entry = await setup_entry(hass)
     g = entry.runtime_data.grafana
     status = await g.async_status()
-    assert (status["influx"], status["found"], status["ready"]) == (False, None, None)
+    assert (status["influx"], status["ready"]) == (False, None)
+    assert (status["found"]["app"], status["found"]["other"]) == (None, None)
     with pytest.raises(GrafanaError, match="grafana_no_influx"):
         await g.async_setup(words=SAID)
 
@@ -429,12 +430,14 @@ async def test_the_influxdb_app_gets_a_user_who_only_reads(
     g = entry.runtime_data.grafana
     assert (await g.async_status())["read_only"] is True
 
-    async def reader(hass: HomeAssistant, target: Any, slug: str) -> Any:
-        return replace(target, username="grafana", password="reads")
+    async def reader(readers: Any) -> Any:
+        return replace(readers.target, username="grafana", password="reads")
 
     with (
-        patch.object(grafana.influx_setup, "async_reader", side_effect=reader) as make,
-        patch.object(grafana.influx_setup, "async_forget_reader", AsyncMock()) as forget,
+        patch.object(
+            grafana.influx_setup.Readers, "async_make", autospec=True, side_effect=reader
+        ) as make,
+        patch.object(grafana.influx_setup.Readers, "async_forget", AsyncMock()) as forget,
     ):
         server.reaches = set()
         assert (await _set_up(g))["job"]["error"] == "grafana_source"
@@ -450,6 +453,7 @@ async def test_the_influxdb_app_gets_a_user_who_only_reads(
         assert (source["user"], source["secureJsonData"]) == ("grafana", {"password": "reads"})
         # one from before, with Home Assistant's access, is changed
         source["user"] = "ha"
+        source["jsonData"][grafana.READS] = False
         await _set_up(g)
         assert [s["user"] for s in server.sources] == ["grafana"]
         server.sources.clear()
