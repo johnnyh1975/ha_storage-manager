@@ -90,28 +90,35 @@ def _read(
     ]
 
 
+def made(
+    entity_id: str, state: str, attributes: str | None, at: float, convert: Convert
+) -> dict[str, Any] | None:
+    """The point Home Assistant would have sent for a row of the recorder; None: none."""
+    when = dt_util.utc_from_timestamp(at)
+    known = json_loads(attributes) if attributes else {}
+    event: Event[Any] = Event(
+        EVENT_STATE_CHANGED,
+        {
+            "entity_id": entity_id,
+            "old_state": None,
+            "new_state": State(
+                entity_id,
+                state,
+                known if isinstance(known, dict) else {},
+                last_changed=when,
+                last_updated=when,
+                validate_entity_id=False,
+            ),
+        },
+        time_fired_timestamp=at,
+    )
+    return convert(event)
+
+
 def _points(rows: list[_Row], convert: Convert, precision: str, api: str) -> list[str]:
     """The rows as Home Assistant would have sent them."""
-    lines = []
-    for row in rows:
-        when = dt_util.utc_from_timestamp(row.at)
-        attributes = json_loads(row.attributes) if row.attributes else {}
-        state = State(
-            row.entity_id,
-            row.state,
-            attributes if isinstance(attributes, dict) else {},
-            last_changed=when,
-            last_updated=when,
-            validate_entity_id=False,
-        )
-        event: Event[Any] = Event(
-            EVENT_STATE_CHANGED,
-            {"entity_id": row.entity_id, "old_state": None, "new_state": state},
-            time_fired_timestamp=row.at,
-        )
-        if made := convert(event):
-            lines.append(point(made, precision, api))
-    return [line for line in lines if line]
+    found = (made(row.entity_id, row.state, row.attributes, row.at, convert) for row in rows)
+    return [line for one in found if one and (line := point(one, precision, api))]
 
 
 class InfluxWatch:
@@ -179,7 +186,7 @@ class InfluxWatch:
         elif data["gap"]:
             data["gap"][1] = None
 
-    def _sender(self) -> tuple[Convert | None, bool]:
+    def sender(self) -> tuple[Convert | None, bool]:
         """Home Assistant's way to make a point; and whether it sends just now."""
         hass = self._c.hass
         sender, sends = hass.data.get(INFLUX_DOMAIN), True
@@ -206,7 +213,7 @@ class InfluxWatch:
                 for entry in self._c.hass.config_entries.async_entries(INFLUX_DOMAIN)
             )
             # Home Assistant itself comes back a little later: missed until then
-            if self._sender()[1] or switched_off:
+            if self.sender()[1] or switched_off:
                 gap[1] = time.time() + LATE / 2
                 self._c.store.schedule_save()
 
@@ -217,7 +224,7 @@ class InfluxWatch:
         gap = data["gap"]
         if not gap or gap[1] is None or time.time() < gap[1] + LATE / 2:
             return
-        convert, sends = self._sender()
+        convert, sends = self.sender()
         damaged = (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
         if not sends or not self._c.database_ready or damaged:
             return
@@ -242,7 +249,7 @@ class InfluxWatch:
         refill = data["refill"]
         if refill is None or data["gap"] is not None or time.time() < refill["to"] + LATE:
             return
-        convert, sends = self._sender()
+        convert, sends = self.sender()
         damaged = (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
         if not sends or not self._c.database_ready or damaged:
             return

@@ -20,6 +20,7 @@ export const InfluxSection = (Base) =>
         // connected elsewhere meanwhile: Grafana can draw from it
         if (was && !was.connected && !was.setup_running && this._influx.connected) this._loadGrafana();
         // what is sent, with what the last analysis suggests
+        if (this._influx.connected && this._influx.archive) this._loadArchive();
         if (this._influx.connected && (again || !this._influxList || !this._influxList.analysed)) this._loadInfluxList();
         if (this._influx.setup_running) this._lookAgain();
       } catch {

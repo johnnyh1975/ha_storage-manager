@@ -271,7 +271,11 @@
     },
     "rule_notice": {
       "title": "Eine Regel kürzt bald Verlauf, den sie bisher nicht erreicht hat",
-      "description": "Regeln für ein Gerät oder eine Integration erreichen jetzt Entitäten, deren älteren Verlauf sie bisher nicht gekürzt haben (Entitäten: {count}): {entities}\n\nDas passiert, wenn eine Entität zu einem Gerät mit Regel umzieht oder ein Dashboard oder Helfer sie nicht mehr länger liest. Damit nichts unbemerkt verschwindet, warten diese Regeln mindestens einen Tag, bevor sie kürzen. Soll der Verlauf einer Entität bleiben, öffne Storage Manager → Regeln, such sie unter *Eine Entität einstellen*, wähl darunter *Standard (…), auch gegen Regeln* und tippe auf *Anwenden*. Sonst ist nichts zu tun: Der Hinweis verschwindet, sobald die Regeln gelaufen sind."
+      "description": "Regeln für ein Gerät oder eine Integration erreichen jetzt Entitäten, deren älteren Verlauf sie bisher nicht gekürzt haben (Entitäten: {count}): {entities}\n\nDas passiert, wenn eine Entität zu einem Gerät mit Regel umzieht oder ein Dashboard oder Helfer sie nicht mehr länger liest. Damit nichts unbemerkt verschwindet, warten diese Regeln mindestens einen Tag, bevor sie kürzen. Soll der Verlauf einer Entität bleiben, öffne Storage Manager → Regeln, such sie unter *Länger oder kürzer behalten* bei den Entitäten und wähl *Standard*. Sonst ist nichts zu tun: Der Hinweis verschwindet, sobald die Regeln gelaufen sind."
+    },
+    "keep_lapsed": {
+      "title": "Der längere Verlauf einiger Entitäten wird bald gelöscht",
+      "description": "Für {names} (Entitäten: {count}) galt bisher eine längere Zeit, etwa die eines Raums. Jetzt passt die Regel nicht mehr, zum Beispiel weil das Gerät umgezogen ist.\n\nDamit nichts unbemerkt verschwindet, wird mindestens einen Tag lang nichts gelöscht. Unter [Storage Manager → Regeln]({panel}) wählst du, ob der Verlauf bleibt oder gelöscht werden darf."
     },
     "statistics_wait": {
       "title": "Alte Langzeitstatistik wartet auf dein Ja",
@@ -280,6 +284,14 @@
     "influx_failing": {
       "title": "Die Kopie nach InfluxDB steht seit über einem Tag",
       "description": "Storage Manager kann die Langzeitstatistik nicht nach InfluxDB kopieren. In Home Assistant fehlt nichts, und sobald es wieder geht, wird alles nachgeholt.\n\nDen Grund findest du unter [Storage Manager → Datenbank]({panel}) bei InfluxDB. Brauchst du die Kopie nicht mehr, schalte sie dort aus."
+    },
+    "influx_archive": {
+      "title": "Archivierter Verlauf ist seit über einem Tag nicht bestätigt",
+      "description": "Storage Manager konnte den Verlauf nicht vollständig mit InfluxDB vergleichen. Solange löscht Storage Manager nichts von den archivierten Entitäten. Home Assistant selbst löscht aber alles nach seiner üblichen Frist, ab dem {date} auch Werte, die im Archiv noch fehlen können.\n\nUnter [Storage Manager → Datenbank]({panel}) steht bei „Verlauf archivieren“ der Grund."
+    },
+    "influx_archive_held": {
+      "title": "Archivierter Verlauf ist seit über einem Tag nicht bestätigt",
+      "description": "Storage Manager konnte den Verlauf nicht vollständig mit InfluxDB vergleichen. Solange wird von den archivierten Entitäten nichts gelöscht, die Datenbank wächst also etwas.\n\nUnter [Storage Manager → Datenbank]({panel}) steht bei „Verlauf archivieren“ der Grund."
     }
   },
   "exceptions": {
@@ -441,6 +453,9 @@
     },
     "keep_longer_purge_off": {
       "message": "Das nächtliche Löschen von Home Assistant ist aus (auto_purge). Der Verlauf bleibt damit ohnehin."
+    },
+    "keep_longer_only": {
+      "message": "Räume und Sensorarten lassen sich nur länger behalten als der Standard."
     },
     "analysis_stopped": {
       "message": "Die Analyse wurde angehalten."

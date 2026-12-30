@@ -271,7 +271,11 @@
     },
     "rule_notice": {
       "title": "Uma regra vai encurtar histórico que antes não alcançava",
-      "description": "As regras de um dispositivo ou de uma integração alcançam agora entidades cujo histórico mais antigo ainda não tinham encurtado (entidades: {count}): {entities}\n\nIsto acontece quando uma entidade passa para um dispositivo com uma regra, ou quando um painel ou auxiliar deixa de a ler durante mais tempo. Para que nada desapareça sem aviso, estas regras esperam pelo menos um dia antes de encurtar. Para manter o histórico de uma entidade, abra Storage Manager → Regras, procure-a em *Definir uma entidade*, escolha por baixo *Predefinida (…), mesmo contra regras* e toque em *Aplicar*. Caso contrário, não há nada a fazer: o aviso desaparece depois de as regras terem sido executadas."
+      "description": "As regras de um dispositivo ou de uma integração alcançam agora entidades cujo histórico mais antigo ainda não tinham encurtado (entidades: {count}): {entities}\n\nIsto acontece quando uma entidade passa para um dispositivo com uma regra, ou quando um painel ou auxiliar deixa de a ler durante mais tempo. Para que nada desapareça sem aviso, estas regras esperam pelo menos um dia antes de encurtar. Para manter o histórico de uma entidade, abra Storage Manager → Regras, procure-a entre as entidades em *Conservar mais ou menos tempo* e escolha *Padrão*. Caso contrário, não há nada a fazer: o aviso desaparece depois de as regras terem sido executadas."
+    },
+    "keep_lapsed": {
+      "title": "O histórico mais longo de algumas entidades será eliminado em breve",
+      "description": "Até agora valia um tempo mais longo para {names} (entidades: {count}), por exemplo o de uma divisão. Agora a regra já não serve, por exemplo porque o dispositivo mudou de sítio.\n\nPara que nada desapareça sem aviso, nada é eliminado durante pelo menos um dia. Em [Storage Manager → Regras]({panel}) escolhe se o histórico fica ou pode ser eliminado."
     },
     "statistics_wait": {
       "title": "Estatísticas antigas aguardam a sua confirmação",
@@ -280,6 +284,14 @@
     "influx_failing": {
       "title": "A cópia para o InfluxDB está parada há mais de um dia",
       "description": "O Storage Manager não consegue copiar as estatísticas de longo prazo para o InfluxDB. No Home Assistant não falta nada e, assim que voltar a funcionar, tudo é recuperado.\n\nO motivo está em [Storage Manager → Base de dados]({panel}), em InfluxDB. Se já não precisa da cópia, desative-a lá."
+    },
+    "influx_archive": {
+      "title": "O histórico arquivado não é confirmado há mais de um dia",
+      "description": "O Storage Manager não conseguiu comparar todo o histórico com o InfluxDB. Até lá não elimina nada das entidades arquivadas. Mas o próprio Home Assistant elimina tudo após o prazo habitual, a partir de {date} também valores que podem faltar no arquivo.\n\n[Storage Manager → Base de dados]({panel}) indica o motivo em *Arquivar o histórico*."
+    },
+    "influx_archive_held": {
+      "title": "O histórico arquivado não é confirmado há mais de um dia",
+      "description": "O Storage Manager não conseguiu comparar todo o histórico com o InfluxDB. Até lá nada das entidades arquivadas é eliminado, por isso a base de dados cresce um pouco.\n\n[Storage Manager → Base de dados]({panel}) indica o motivo em *Arquivar o histórico*."
     }
   },
   "exceptions": {
@@ -441,6 +453,9 @@
     },
     "keep_longer_purge_off": {
       "message": "A limpeza noturna do Home Assistant está desligada (auto_purge); o histórico mantém-se de qualquer forma."
+    },
+    "keep_longer_only": {
+      "message": "As divisões e os tipos de sensor só podem ser conservados mais tempo do que o padrão."
     },
     "analysis_stopped": {
       "message": "A análise foi interrompida."

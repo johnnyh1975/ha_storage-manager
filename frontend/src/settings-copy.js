@@ -124,6 +124,7 @@ export const SettingsCopy = (Base) =>
       if (key === "options") return this._optionNames?.(`component.storage_manager.options.step.init.data.${name}`) || "";
       if (key === "filters") return name.replace(/^\w+: /, "");
       // a device comes with its name; an integration by its key
+      if (key === "group_rules" && /^(binary_)?sensor\.\w+$/.test(name)) return this._ruleName(`class:${name}`);
       if (key === "group_rules") return this._entities?.rows.some((r) => r.integration === name) ? this._integrationName(name) : name;
       return this.hass.states?.[name]?.attributes?.friendly_name || name;
     }
@@ -151,7 +152,7 @@ export const SettingsCopy = (Base) =>
     /** What later runs delete because of the settings: no Undo, so it needs a tick. */
     _copyLater(p) {
       const { standard: s, backups: b, small } = p;
-      if (!s && !b && !small) return nothing;
+      if (!s && !b && !small && !p.archived) return nothing;
       const t = this.t;
       const n = (v) => number(v, this.lang);
       return this._gonePart(t("copy_later_title"), html`
@@ -159,6 +160,7 @@ export const SettingsCopy = (Base) =>
         ${s && s.to < s.from ? this._daysBar(s) : nothing}
         ${b ? this._line("mdi:backup-restore", b.count === null ? t("copy_backups_unknown") : t("copy_backups_go", { n: n(b.count) }), b.count === null ? "" : bytes(b.bytes, this.lang), b.names, b.count || 0) : nothing}
         ${b?.only_here ? this._warnLine(t("copy_only_here", { n: n(b.only_here) })) : nothing}
+        ${this._archivedLater(p)}
         ${small ? this._line("mdi:backup-restore", t("copy_small", { keep: small.keep }), "") : nothing}`,
         !this._dbDamaged());
     }
@@ -183,7 +185,7 @@ export const SettingsCopy = (Base) =>
       const left = (open) => (count ? html`<details class="copy-more copy-left" ?open=${open}><summary>${t("copy_left_title", { n: number(count, this.lang) })}</summary>
         <ul class="small muted">${p.left_out.map((l) => html`<li>${t(`copy_left_${l.reason}`)}: ${l.names.join(", ")}${l.n > l.names.length ? ` ${t("plan_thin_more", { n: l.n - l.names.length })}` : ""}</li>`)}</ul></details>` : nothing);
       const deletes = !!p.safety;
-      const later = !!(p.standard || p.backups || p.small);
+      const later = !!(p.standard || p.backups || p.small || p.archived);
       const title = until
         ? t("copy_back_title", { date: until })
         : p.source.at ? t("copy_load_title", { date: dateTime(p.source.at, this.lang) }) : t("copy_load_title_plain");

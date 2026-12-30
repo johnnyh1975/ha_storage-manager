@@ -13,6 +13,8 @@
 | Long-term statistics copied to InfluxDB 1, 2 or 3, with setup and a choice of entities | 🧪 In beta (2.2) |
 | InfluxDB and Grafana installed as apps and set up, or an existing Grafana connected | 🧪 In beta (2.2) |
 | How long InfluxDB 1 or 2 keeps values, for all and per entity | 🧪 In beta (2.2) |
+| Old history archived in InfluxDB, checked value by value, and only a few days kept in Home Assistant | 🧪 In beta (2.2) |
+| Rooms, devices, kinds of sensor and integrations kept longer, with any number of days | 🧪 In beta (2.2) |
 | Rules and settings: bring back the last states, save as a file and load in another Home Assistant | 🧪 In beta (2.2) |
 | Shorter pages with more pictures: overview, cleanup, database health, rules, detail sheet and activity, and the dialogs that delete | 🧪 In beta (2.2) |
 | Home Assistant's native per-entity recording option instead of the package file | ⏳ Once Home Assistant can write it ([architecture#1276](https://github.com/home-assistant/architecture/discussions/1276)) |

@@ -1,17 +1,19 @@
 // Storage Manager sidebar panel.
 import { LitElement, html, nothing } from "lit";
-import { DatabaseSection, FIRST, LONG_DAYS } from "./database-section.js";
+import { DatabaseSection, FIRST, tierDays } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
 import { DbHealth } from "./db-health.js";
 import { OverviewSection } from "./overview-section.js";
 import { ActivitySection, latest } from "./activity-section.js";
 import { CleanupSection } from "./cleanup-section.js";
+import { KeepList } from "./keep-list.js";
 import { RulesSection } from "./rules-section.js";
 import { BackupsSection } from "./backups-section.js";
 import { BackupSetup } from "./backup-setup.js";
 import { BackupPlan } from "./backup-plan.js";
 import { GrafanaSection } from "./grafana-section.js";
 import { LongtermSetup } from "./longterm-setup.js";
+import { InfluxArchive } from "./influx-archive.js";
 import { InfluxKeep } from "./influx-keep.js";
 import { InfluxList } from "./influx-list.js";
 import { InfluxSection } from "./influx-section.js";
@@ -57,7 +59,7 @@ const READS = new Set([
   "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
   "switched_off", "undo_preview", "unused_statistics", "writers", "write_heatmap",
-  "influx_status", "influx_probe", "grafana_status", "grafana_probe", "statistic_successors", "rescue_copies", "rescue_preview", "history", "gui_recorder_preview", "db_storage_preview",
+  "influx_status", "influx_probe", "influx_archive", "grafana_status", "grafana_probe", "statistic_successors", "rescue_copies", "rescue_preview", "history", "gui_recorder_preview", "db_storage_preview",
   "settings_states", "settings_export", "settings_preview",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
@@ -93,7 +95,7 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(InfluxSection(InfluxList(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(RulesSection(CleanupSection(ActivitySection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))))))))) {
+class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -122,6 +124,9 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
     _grafanaPage: { state: true },
     _grafanaShown: { state: true },
     _influxKeepDraft: { state: true },
+    _influxArchiveDraft: { state: true },
+    _archive: { state: true },
+    _archiveDraft: { state: true },
     _influxCounting: { state: true },
     _retention: { state: true },
     _retentionPick: { state: true },
@@ -167,10 +172,11 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
     _cleanOff: { state: true },
     _undoneOpen: { state: true },
     _cleanOn: { state: true },
-    _whyQuery: { state: true },
+    _keepKind: { state: true },
+    _keepQuery: { state: true },
+    _keepShown: { state: true },
+    _keepEdit: { state: true },
     _run: { state: true },
-    _newRule: { state: true },
-    _excNew: { state: true },
     _filterNew: { state: true },
     _bkPick: { state: true },
     _movePick: { state: true },
@@ -181,7 +187,6 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
     _measure: { state: true },
     _onlyAdvice: { state: true },
     _settingsDraft: { state: true },
-    _pickNote: { state: true },
     _toast: { state: true },
     _working: { state: true },
     _error: { state: true },
@@ -573,7 +578,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
     // rows come back with their old times: what the recorder keeps no longer goes again tonight
     const purge = this._overview?.data?.recorder?.effective_settings;
     // kept longer again: the recorder only knows after a restart
-    const longer = this._restartAfterUndo(p.retention, true);
+    const longer = this._restartAfterUndo({ ...p.retention, ...p.group_rules }, true);
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
     this._dialog = {
       title: t("undo_title"),
@@ -616,7 +621,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
    * runs with now; retention: {entity: tier} or {entity: [old, new]}.
    */
   _restartAfterUndo(retention, before = false) {
-    const days = Math.max(0, ...Object.values(retention || {}).map((v) => LONG_DAYS[[v].flat()[0]] || 0));
+    const days = Math.max(0, ...Object.values(retention || {}).map((v) => tierDays([v].flat()[0]) || 0));
     const { recorder = 0 } = this._keepLonger();
     if (days <= recorder || !this._isLonger(String(days))) return nothing;
     const step = this._handStepFor(days);
@@ -631,7 +636,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
       const added = Object.values(res.added || {}).reduce((a, b) => a + b, 0);
       const skipped = Object.values(res.skipped || {}).reduce((a, b) => a + b, 0);
       const recreated = res.recreated || [];
-      const restart = this._restartAfterUndo(res.retention);
+      const restart = this._restartAfterUndo({ ...res.retention, ...res.group_rules });
       if (skipped || recreated.length || restart !== nothing) {
         // not everything came back: say what and why, in a message that stays
         this._dialog = {
@@ -1284,12 +1289,20 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
     return total;
   }
 
-  async _applyDraft() {
+  _applyDraft() {
+    return this._applyChanges(this._draft);
+  }
+
+  /**
+   * Preview changes ({entity: {value, row}}), ask, then apply. ask: false applies at once
+   * when nothing is deleted; `said` is the message then (text, and undo for its button).
+   */
+  async _applyChanges(chosen, { ask = true, text, undo } = {}) {
     const t = this.t;
     const retention = {};
     const excluded = {};
     const changes = [];
-    for (const [entityId, { value, row }] of this._draft) {
+    for (const [entityId, { value, row }] of chosen) {
       const wasExcluded = row.excluded;
       const before = wasExcluded ? "excluded" : row.tier;
       if (value === "excluded") {
@@ -1326,13 +1339,18 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
       this._dialog = { title: t("confirm_title"), body: html`<p>${refusedText}</p>`, info: true };
       return;
     }
+    if (!ask && !preview.entities && !preview.archived && !refused.length) {
+      await this._sendApply({ retention, excluded, purge_now: true, expect: [] }, { text, undo });
+      return;
+    }
     const change = (c) => `${this._beforeLabel(c.row, c.before)} → ${this._tierLabel(c.after)}`;
     const shown = changes.slice(0, 8);
     const rest = changes.slice(shown.length);
     const cut = preview.entities || 0;
     // with an undo file the rows come back; anything else is for good here
     const back = preview.safety?.backup?.action === "undo";
-    const tick = cut > 0 && !back;
+    const later = !!preview.archived;
+    const tick = later || (cut > 0 && !back);
     const confirm = t(cut ? "apply_go" : "apply");
     const names = (preview.entity_ids || []).map((id) => this._rowById(id)?.name || id);
     const history = this._line("mdi:history", t("copy_history_of", { n: number(cut, this.lang) }), bytes(preview.bytes || 0, this.lang), names, cut, Infinity);
@@ -1341,11 +1359,12 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
     const more = preview.grows ?? 0;
     this._dialog = {
       title: cut ? t("apply_title", { n: cut }) : t("apply_title_set", { n: count }),
-      body: () => html`<p class="muted copy-intro">${cut ? t("apply_intro", { button: confirm }) : t("apply_no_delete")}</p>
+      body: () => html`<p class="muted copy-intro">${cut ? t("apply_intro", { button: confirm }) : later ? nothing : t("apply_no_delete")}</p>
+        ${later && (back || !cut) ? this._gonePart(t("copy_later_title"), this._archivedLater(preview)) : nothing}
         ${cut ? this._tiles(back ? { undo: preview.bytes } : { gone: preview.bytes }) : nothing}
         ${!cut ? nothing : back
           ? this._part("undo", "mdi:undo-variant", t("copy_now_undo"), html`${history}${this._line("mdi:arrow-u-left-top", t("del_undo_hint", { undo: t("undo_button") }))}`)
-          : this._gonePart(t("copy_later_title"), html`${history}${this._noCopyLine(preview.safety)}`)}
+          : this._gonePart(t("copy_later_title"), html`${history}${this._archivedLater(preview)}${this._noCopyLine(preview.safety)}`)}
         ${this._part("", "mdi:calendar-clock", t("copy_changes_title"), html`
           ${shown.map((c) => this._line(this._keepsMore(c.before, c.after) ? "mdi:arrow-expand-horizontal" : "mdi:arrow-collapse-horizontal", html`${c.name}<br><span class="small muted change">${change(c)}</span>`))}
           ${rest.length ? this._line("mdi:dots-horizontal", t("apply_more", { n: number(rest.length, this.lang) }), "", rest.map((c) => `${c.name}: ${change(c)}`), rest.length, Infinity) : nothing}
@@ -1354,20 +1373,21 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
         ${longer.length
           ? html`<p class="small">${t("apply_longer", { n: number(longer.length, this.lang), days: this._entities?.keep_days })}
               ${more >= 1024 * 1024 ? t("apply_longer_size", { bytes: bytes(more, this.lang) }) : nothing}</p>
-              ${this._handStepFor(Math.max(...longer.map((c) => LONG_DAYS[c.after]))) ? html`<p class="small">${t("hand_next")}</p>` : nothing}`
+              ${this._handStepFor(Math.max(...longer.map((c) => tierDays(c.after)))) ? html`<p class="small">${t("hand_next")}</p>` : nothing}`
           : nothing}
         ${cut ? this._checksFold(preview.safety) : nothing}`,
       typed: count >= TYPED_FROM ? count : undefined,
       typedText: "typed_confirm_entities",
       confirm,
-      danger: cut > 0,
+      danger: cut > 0 || later,
       disabled: tick,
       wait: tick ? t("copy_yes_wait") : undefined,
       // only what this dialog named is purged at once
       action: () => this._sendApply({ retention, excluded, purge_now: true, expect: preview.entity_ids || [] }),
     };
   }
-  async _sendApply(payload) {
+
+  async _sendApply(payload, said = {}) {
     this._working = "apply";
     try {
       const res = await this._ws("apply", payload);
@@ -1378,35 +1398,40 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
         this._showToast(this.t("applied_purge_waits"));
         this._handleBlocked(res.blocked, () => this._sendApply({ ...payload, skip_backup: true }));
       } else {
-        this._draft = new Map();
+        // what else is planned stays planned
+        this._draft = new Map([...this._draft].filter(([id]) => !(id in (payload.retention || {})) && !(id in (payload.excluded || {}))));
         this._selected = new Set();
         // a switch-over waiting for this apply (DB Storage Manager's rules):
         // done only when the applied changes hold all of its tiers
         const pending = this._afterApply;
-        this._afterApply = undefined;
         const applied = payload.retention || {};
+        // still planned as a whole: it goes on waiting while single times are set
+        if (!pending || !Object.keys(pending.tiers).every((id) => this._draft.has(id))) this._afterApply = undefined;
         if (pending && Object.entries(pending.tiers).every(([id, tier]) => applied[id] === tier)) after = pending.run;
-        const parts = [this.t("applied")];
+        const parts = [said.text || this.t("applied")];
         if (res.backup) parts.push(this.t("backup_used", { name: res.backup.name }));
         // the recorder's purge outlasted the wait: it goes on by itself, the sizes follow later
         if (res.rows_left) parts.push(this.t("clean_err_purge_running", { n: number(res.rows_left, this.lang), detail: "" }));
         if (res.undo) parts.push(this.t("undo_saved"));
-        this._showToast(parts.join(" "));
+        this._showToast(parts.join(" "), res.undo ? null : said.undo);
       }
       if (after) await after();
       await Promise.all([this._loadOverview(), this._loadEntities()]);
       if (this._tab === "rules") this._loadOutlook();
       if (res.packages_missing) this._showToast(this.t("packages_banner"));
-      const { step } = this._keepLonger();
-      if (!res.blocked && !this._dialog && step && step.do !== "lower" && Object.values(payload.retention || {}).some((v) => this._isLonger(v))) {
-        // the file comes after the apply: only then the number counts as asked for
-        this._dialog = { title: this.t("status_hand"), body: this._renderHandStep(step), info: true };
-      }
+      if (!res.blocked) this._sayHandStep(Object.values(payload.retention || {}));
     } catch (err) {
       this._showToast(this._errorText(err));
     } finally {
       this._working = null;
     }
+  }
+
+  /** What is left to write into configuration.yaml after a longer time was set: only then the number counts. */
+  _sayHandStep(tiers) {
+    const { step } = this._keepLonger();
+    if (this._dialog || !step || step.do === "lower" || !tiers.some((v) => this._isLonger(v))) return;
+    this._dialog = { title: this.t("status_hand"), body: this._renderHandStep(step), info: true };
   }
 
   // ---------------------------------------------------------------- render
@@ -1451,7 +1476,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxKeep(Influx
       </main>
       ${this._renderDraftBar()}
       <div class="live" role="status" aria-live="polite">${this._toast ? html`<div class="toast ${this._draft?.size ? "over-draft" : ""}"><span>${this._toast}</span>${this._toastAction
-        ? html`<button @click=${() => { const { run } = this._toastAction; this._toast = undefined; run(); }}>${this._toastAction.label}</button>`
+        ? html`<button ?disabled=${!!this._working} @click=${() => { const { run } = this._toastAction; this._toast = undefined; run(); }}>${this._toastAction.label}</button>`
         : nothing}</div>` : nothing}</div>
       ${this._renderDetailSheet()}
       ${this._renderGrafanaView()}

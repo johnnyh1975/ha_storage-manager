@@ -19,6 +19,10 @@ const HISTORY_ICONS = {
   statistics_retention: "mdi:calendar-clock",
   influx_keep: "mdi:database-clock-outline",
   influx_keep_run: "mdi:database-clock-outline",
+  influx_archive: "mdi:archive-arrow-down-outline",
+  influx_archive_on: "mdi:archive-arrow-down-outline",
+  influx_archive_off: "mdi:archive-arrow-down-outline",
+  influx_archive_run: "mdi:archive-arrow-down-outline",
   group_rule: "mdi:shape-outline",
   auto_rules: "mdi:shape-outline",
   recorder_changes: "mdi:database-cog-outline",
@@ -70,7 +74,7 @@ export function foldUndone(history) {
 
 // runs that start by the clock
 const RUNS = new Set(["retention_hourly", "retention_run", "event_retention_run", "standard_run",
-  "statistics_age_run", "statistics_off_run", "influx_keep_run"]);
+  "statistics_age_run", "statistics_off_run", "influx_keep_run", "influx_archive_run"]);
 
 /** What the overview and the status line call the latest: what a person did, and a run
  * that broke off. The others would stand there every morning, one of them all day; they
@@ -147,8 +151,12 @@ export const ActivitySection = (Base) =>
         if ((h.details?.targets || []).length) return t("act_nothing");
       }
       if (h.action === "influx_keep_run" && h.details?.failed) return t("action_influx_keep_failed");
+      if (h.action === "influx_archive_run") {
+        const { entities = 0, kept = 0 } = h.details || {};
+        return t(!entities && kept ? "action_influx_archive_kept" : "action_influx_archive_run", { n: number(entities || kept, this.lang) });
+      }
       if (h.action === "influx_keep") return this._influxKeepSaid(h.details || {});
-      if (["influx_keep_run", "influx_filled", "influx_left_out", "influx_sent_again"].includes(h.action))
+      if (["influx_keep_run", "influx_filled", "influx_left_out", "influx_sent_again", "influx_archive_on", "influx_archive_off"].includes(h.action))
         return t(`action_${h.action}`, { n: number(h.details?.count || 0, this.lang) });
       return t(`action_${h.action}`);
     }

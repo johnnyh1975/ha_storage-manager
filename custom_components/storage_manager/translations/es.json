@@ -271,7 +271,11 @@
     },
     "rule_notice": {
       "title": "Una regla acortará historial que antes no alcanzaba",
-      "description": "Las reglas de un dispositivo o una integración alcanzan ahora entidades cuyo historial más antiguo no habían acortado antes (entidades: {count}): {entities}\n\nOcurre cuando una entidad pasa a un dispositivo con regla, o cuando un panel o un ayudante ya no la lee durante más tiempo. Para que nada se vaya sin aviso, estas reglas esperan al menos un día antes de acortar. Para conservar el historial de una entidad, abre Storage Manager → Reglas, búscala en *Ajustar una entidad*, elige debajo *Predeterminada (…), también frente a reglas* y pulsa *Aplicar*. Si no, no hay nada que hacer: el aviso desaparece cuando las reglas se hayan ejecutado."
+      "description": "Las reglas de un dispositivo o una integración alcanzan ahora entidades cuyo historial más antiguo no habían acortado antes (entidades: {count}): {entities}\n\nOcurre cuando una entidad pasa a un dispositivo con regla, o cuando un panel o un ayudante ya no la lee durante más tiempo. Para que nada se vaya sin aviso, estas reglas esperan al menos un día antes de acortar. Para conservar el historial de una entidad, abre Storage Manager → Reglas, búscala entre las entidades en *Conservar más o menos tiempo* y elige *Estándar*. Si no, no hay nada que hacer: el aviso desaparece cuando las reglas se hayan ejecutado."
+    },
+    "keep_lapsed": {
+      "title": "El historial más largo de algunas entidades se borrará pronto",
+      "description": "Para {names} (entidades: {count}) valía hasta ahora un tiempo más largo, por ejemplo el de una habitación. Ahora la regla ya no encaja, por ejemplo porque el dispositivo se ha movido.\n\nPara que nada se vaya sin aviso, no se borra nada durante al menos un día. En [Storage Manager → Reglas]({panel}) eliges si el historial se queda o se puede borrar."
     },
     "statistics_wait": {
       "title": "Estadísticas antiguas esperan su confirmación",
@@ -280,6 +284,14 @@
     "influx_failing": {
       "title": "La copia a InfluxDB lleva más de un día parada",
       "description": "Storage Manager no puede copiar las estadísticas a largo plazo a InfluxDB. En Home Assistant no falta nada y, en cuanto vuelva a funcionar, se recupera todo.\n\nEn [Storage Manager → Base de datos]({panel}), apartado InfluxDB, está el motivo. Si ya no necesita la copia, desactívela allí."
+    },
+    "influx_archive": {
+      "title": "El historial archivado lleva más de un día sin confirmar",
+      "description": "Storage Manager no pudo comparar todo el historial con InfluxDB. Mientras tanto no borra nada de las entidades archivadas. Pero Home Assistant borra todo tras su plazo habitual, a partir del {date} también valores que quizá falten en el archivo.\n\n[Storage Manager → Base de datos]({panel}) indica el motivo en *Archivar el historial*."
+    },
+    "influx_archive_held": {
+      "title": "El historial archivado lleva más de un día sin confirmar",
+      "description": "Storage Manager no pudo comparar todo el historial con InfluxDB. Mientras tanto no se borra nada de las entidades archivadas, así que la base de datos crece un poco.\n\n[Storage Manager → Base de datos]({panel}) indica el motivo en *Archivar el historial*."
     }
   },
   "exceptions": {
@@ -441,6 +453,9 @@
     },
     "keep_longer_purge_off": {
       "message": "El borrado nocturno de Home Assistant está desactivado (auto_purge); el historial se conserva de todos modos."
+    },
+    "keep_longer_only": {
+      "message": "Las habitaciones y los tipos de sensor solo se pueden conservar más tiempo que el estándar."
     },
     "analysis_stopped": {
       "message": "El análisis se detuvo."

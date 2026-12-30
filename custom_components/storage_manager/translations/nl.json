@@ -271,7 +271,11 @@
     },
     "rule_notice": {
       "title": "Een regel gaat geschiedenis inkorten die hij eerder niet bereikte",
-      "description": "Regels voor een apparaat of een integratie bereiken nu entiteiten waarvan ze de oudere geschiedenis nog niet hebben ingekort (entiteiten: {count}): {entities}\n\nDit gebeurt wanneer een entiteit naar een apparaat met een regel verhuist, of wanneer een dashboard of helper haar niet meer langer leest. Zodat niets ongemerkt verdwijnt, wachten deze regels minstens een dag voordat ze inkorten. Wil je de geschiedenis van een entiteit houden, open dan Storage Manager → Regels, zoek haar op onder *Eén entiteit instellen*, kies eronder *Standaard (…), ook tegen regels in* en tik op *Toepassen*. Anders hoef je niets te doen: de melding verdwijnt zodra de regels hebben gedraaid."
+      "description": "Regels voor een apparaat of een integratie bereiken nu entiteiten waarvan ze de oudere geschiedenis nog niet hebben ingekort (entiteiten: {count}): {entities}\n\nDit gebeurt wanneer een entiteit naar een apparaat met een regel verhuist, of wanneer een dashboard of helper haar niet meer langer leest. Zodat niets ongemerkt verdwijnt, wachten deze regels minstens een dag voordat ze inkorten. Wil je de geschiedenis van een entiteit houden, open dan Storage Manager → Regels, zoek haar op bij de entiteiten onder *Langer of korter bewaren* en kies *Standaard*. Anders hoef je niets te doen: de melding verdwijnt zodra de regels hebben gedraaid."
+    },
+    "keep_lapsed": {
+      "title": "De langere geschiedenis van sommige entiteiten wordt binnenkort verwijderd",
+      "description": "Voor {names} (entiteiten: {count}) gold tot nu toe een langere termijn, bijvoorbeeld die van een ruimte. Nu past de regel niet meer, bijvoorbeeld omdat het apparaat is verplaatst.\n\nZodat niets ongemerkt verdwijnt, wordt er minstens een dag niets verwijderd. Onder [Storage Manager → Regels]({panel}) kies je of de geschiedenis blijft of verwijderd mag worden."
     },
     "statistics_wait": {
       "title": "Oude langetermijnstatistieken wachten op je akkoord",
@@ -280,6 +284,14 @@
     "influx_failing": {
       "title": "De kopie naar InfluxDB staat al meer dan een dag stil",
       "description": "Storage Manager kan de langetermijnstatistieken niet naar InfluxDB kopiëren. In Home Assistant ontbreekt niets, en zodra het weer werkt wordt alles ingehaald.\n\nDe reden staat bij [Storage Manager → Database]({panel}) onder InfluxDB. Heb je de kopie niet meer nodig, schakel die daar dan uit."
+    },
+    "influx_archive": {
+      "title": "Gearchiveerde geschiedenis is al meer dan een dag niet bevestigd",
+      "description": "Storage Manager kon de geschiedenis niet volledig met InfluxDB vergelijken. Tot dan verwijdert het niets van de gearchiveerde entiteiten. Maar Home Assistant zelf verwijdert alles na de gebruikelijke tijd, vanaf {date} ook waarden die mogelijk nog in het archief ontbreken.\n\n[Storage Manager → Database]({panel}) geeft de reden bij *Geschiedenis archiveren*."
+    },
+    "influx_archive_held": {
+      "title": "Gearchiveerde geschiedenis is al meer dan een dag niet bevestigd",
+      "description": "Storage Manager kon de geschiedenis niet volledig met InfluxDB vergelijken. Tot dan wordt niets van de gearchiveerde entiteiten verwijderd, dus de database groeit een beetje.\n\n[Storage Manager → Database]({panel}) geeft de reden bij *Geschiedenis archiveren*."
     }
   },
   "exceptions": {
@@ -441,6 +453,9 @@
     },
     "keep_longer_purge_off": {
       "message": "Het nachtelijke opschonen van Home Assistant staat uit (auto_purge); de geschiedenis blijft dus toch bewaard."
+    },
+    "keep_longer_only": {
+      "message": "Ruimtes en soorten sensoren kunnen alleen langer dan de standaard worden bewaard."
     },
     "analysis_stopped": {
       "message": "De analyse is gestopt."

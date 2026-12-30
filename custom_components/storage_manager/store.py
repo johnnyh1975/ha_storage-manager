@@ -15,9 +15,8 @@ from homeassistant.util import dt as dt_util
 
 from . import advisor
 from .const import (
-    ALL_TIERS,
     HISTORY_MAX,
-    RULE_TIERS,
+    RETENTION_TIERS,
     SAMPLE_MAX_AGE_DAYS,
     SMALL_EVERY,
     SMALL_KEEP_MAX,
@@ -25,6 +24,9 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
     TIER_DEFAULT,
+    is_rule_tier,
+    is_tier,
+    long_days,
 )
 
 # The panel's id for the WebSocket command now running (set in
@@ -136,6 +138,29 @@ def _rule_watch(value: Any) -> dict[str, Any] | None:
         "seen": numbers(value.get("seen"), int),
         "pending": numbers(value.get("pending"), float),
     }
+
+
+def _keep_watch(value: Any) -> dict[str, Any]:
+    """What rules kept longer at the last look (keep_longer.py); damaged entries are left out."""
+    stored = _mapping(value)
+    seen = {
+        str(k): [int(v[0]), str(v[1])]
+        for k, v in _mapping(stored.get("seen")).items()
+        if isinstance(v, list) and len(v) == 2 and _positive(v[0])
+    }
+    return {
+        "seen": seen,
+        "pending": {
+            str(k): float(v)
+            for k, v in _mapping(stored.get("pending")).items()
+            if k in seen and _positive(v)
+        },
+        "let": sorted({str(e) for e in _sequence(stored.get("let")) if e in seen}),
+    }
+
+
+def _positive(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and value > 0
 
 
 def _small_backups(value: Any) -> dict[str, Any]:
@@ -261,6 +286,7 @@ def _influx(value: Any) -> dict[str, Any]:
         if isinstance(begun, dict)
         else None
     )
+    kept["archive"] = _archive(stored.get("archive"))
     last = _mapping(stored.get("keep_last"))
     kept["keep_last"] = (
         {k: last.get(k) for k in ("at", "points", "error", "undo", "too_large")} if last else None
@@ -274,6 +300,44 @@ def _influx(value: Any) -> dict[str, Any]:
     for key in ("target", "watched", "error", "keep_target"):
         kept[key] = stored[key] if isinstance(stored.get(key), str) else None
     return kept
+
+
+def _archive(value: Any) -> dict[str, Any]:
+    """What is kept in InfluxDB only (influx_archive.py), as stored."""
+    stored = _mapping(value)
+
+    def entry(found: dict[str, Any]) -> dict[str, Any]:
+        def said(key: str) -> str | None:
+            return found[key] if isinstance(found.get(key), str) else None
+
+        return {
+            "since": _float(found.get("since")) or 0.0,
+            "checked": _float(found.get("checked")),
+            **{
+                key: None if (n := _float(found.get(key))) is None else int(n)
+                for key in ("values", "without", "missing", "freed")
+            },
+            "problem": said("problem"),
+            "set": said("set"),
+            "before": before if is_tier(before := said("before")) else TIER_DEFAULT,
+        }
+
+    days = stored.get("days")
+    return {
+        # days in Home Assistant, and in InfluxDB (None: for ever)
+        "days": days if days in RETENTION_TIERS.values() and days else 3,
+        "keep": _months(stored.get("keep")),
+        "on": {
+            str(e): entry(found)
+            for e, found in _mapping(stored.get("on")).items()
+            if isinstance(found, dict)
+        },
+        # shortened once: InfluxDB may have the only copy, also once it is off
+        "held": sorted({str(e) for e in _sequence(stored.get("held"))}),
+        **{key: _float(stored.get(key)) for key in ("failed_since", "good_at")},
+        "error": stored["error"] if isinstance(stored.get("error"), str) else None,
+        **{key: _mapping(stored.get(key)) or None for key in ("last", "run")},
+    }
 
 
 def _float(value: Any) -> float | None:
@@ -381,6 +445,10 @@ class ManagerData:
     disabled_dead: dict[str, str] = field(default_factory=dict)
     # the global retention before entities kept longer raised it (keep_longer.py); None: not raised
     standard_days: int | None = None
+    # entities a rule kept longer at the last look, and since when one of them no longer is
+    keep_watch: dict[str, Any] = field(
+        default_factory=lambda: {"seen": {}, "pending": {}, "let": []}
+    )
     # the number the recorder ran with at the last start
     ran_with: int | None = None
     # numbers of days the user was asked to write into configuration.yaml for it
@@ -424,7 +492,7 @@ class ManagerData:
         retention = {
             str(k): str(v)
             for k, v in _mapping(data.get("retention")).items()
-            if str(v) in ALL_TIERS and str(v) != TIER_DEFAULT
+            if is_tier(str(v)) and str(v) != TIER_DEFAULT
         }
         loaded = cls(
             retention=retention,
@@ -489,7 +557,7 @@ class ManagerData:
             group_rules={
                 str(k): str(v)
                 for k, v in _mapping(data.get("group_rules")).items()
-                if str(v) in RULE_TIERS
+                if is_rule_tier(str(v))
             },
             kind_rules={
                 str(k): str(v)
@@ -524,8 +592,9 @@ class ManagerData:
                 if isinstance(v, int | float) and not isinstance(v, bool)
             },
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
-            standard_days=_months(data.get("standard_days")),
+            standard_days=_months(data.get("standard_days_known", data.get("standard_days"))),
             ran_with=_months(data.get("ran_with")),
+            keep_watch=_keep_watch(data.get("keep_watch")),
             standard_asked=[n for v in _sequence(data.get("standard_asked")) if (n := _months(v))],
             stats_forever=sorted({str(e) for e in _sequence(data.get("stats_forever"))}),
             stats_waiting=sorted({str(e) for e in _sequence(data.get("stats_waiting"))}),
@@ -571,7 +640,7 @@ class ManagerData:
         unknown_tiers = False
         stored = data.get("retention")
         if stored is not None and (
-            not isinstance(stored, dict) or any(str(v) not in ALL_TIERS for v in stored.values())
+            not isinstance(stored, dict) or any(not is_tier(str(v)) for v in stored.values())
         ):
             # which entities are kept longer is not certain any more: nothing is
             # cut to the standard then (keep_longer.py), everything stays longer
@@ -643,7 +712,13 @@ class ManagerData:
             "stats_off": self.stats_off,
             "stats_off_sweep": self.stats_off_sweep,
             "disabled_dead": self.disabled_dead,
-            "standard_days": self.standard_days,
+            # 2.1 and 2.2.0b2 know no rule that keeps longer: they would cut its
+            # entities to the standard the first night after going back
+            "standard_days": (
+                None if any(map(long_days, self.group_rules.values())) else self.standard_days
+            ),
+            "standard_days_known": self.standard_days,
+            "keep_watch": self.keep_watch,
             "standard_asked": self.standard_asked,
             "ran_with": self.ran_with,
             "stats_forever": self.stats_forever,

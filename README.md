@@ -107,7 +107,7 @@ After that it runs by itself and tells you before the disk is full.
 | build an automation or a dashboard card | [Examples](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/examples.md), [Actions](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/actions.md), [Entities and events](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/entities.md) |
 | solve a problem | [Troubleshooting](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/troubleshooting.md), [Known limitations](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/limitations.md) |
 | switch from another tool | [Coming from another tool](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/coming-from-other-tools.md) |
-| understand how it works | [How it works](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md), [Rules by kind of sensor](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/sensor-rules.md) |
+| understand how it works | [How it works](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md), [Recommendations by kind of sensor](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/sensor-rules.md) |
 
 ## Upgrading and removing
 

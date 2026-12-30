@@ -271,7 +271,11 @@
     },
     "rule_notice": {
       "title": "Une règle va raccourcir un historique qu'elle n'atteignait pas",
-      "description": "Des règles d'appareil ou d'intégration atteignent maintenant des entités dont elles n'avaient pas encore raccourci l'historique ancien (entités : {count}) : {entities}\n\nCela arrive quand une entité passe à un appareil doté d'une règle, ou quand un tableau de bord ou un assistant ne la lit plus aussi longtemps. Pour que rien ne disparaisse sans avertissement, ces règles attendent au moins un jour avant de raccourcir. Pour garder l'historique d'une entité, ouvrez Storage Manager → Règles, cherchez-la sous *Régler une entité*, choisissez en dessous *Par défaut (…), même face aux règles* et appuyez sur *Appliquer*. Sinon, il n'y a rien à faire : l'avis disparaît une fois les règles exécutées."
+      "description": "Des règles d'appareil ou d'intégration atteignent maintenant des entités dont elles n'avaient pas encore raccourci l'historique ancien (entités : {count}) : {entities}\n\nCela arrive quand une entité passe à un appareil doté d'une règle, ou quand un tableau de bord ou un assistant ne la lit plus aussi longtemps. Pour que rien ne disparaisse sans avertissement, ces règles attendent au moins un jour avant de raccourcir. Pour garder l'historique d'une entité, ouvrez Storage Manager → Règles, cherchez-la parmi les entités sous *Conserver plus ou moins longtemps* et choisissez *Standard*. Sinon, il n'y a rien à faire : l'avis disparaît une fois les règles exécutées."
+    },
+    "keep_lapsed": {
+      "title": "L'historique plus long de certaines entités sera bientôt supprimé",
+      "description": "Une durée plus longue s'appliquait jusqu'ici à {names} (entités : {count}), par exemple celle d'une pièce. La règle ne convient plus, par exemple parce que l'appareil a été déplacé.\n\nPour que rien ne disparaisse sans avertissement, rien n'est supprimé pendant au moins un jour. Sous [Storage Manager → Règles]({panel}), vous choisissez si l'historique reste ou peut être supprimé."
     },
     "statistics_wait": {
       "title": "D'anciennes statistiques attendent votre accord",
@@ -280,6 +284,14 @@
     "influx_failing": {
       "title": "La copie vers InfluxDB est arrêtée depuis plus d'un jour",
       "description": "Storage Manager ne peut pas copier les statistiques à long terme vers InfluxDB. Rien ne manque dans Home Assistant, et dès que cela refonctionne, tout est rattrapé.\n\n[Storage Manager → Base de données]({panel}) en donne la raison sous InfluxDB. Si vous n'avez plus besoin de la copie, désactivez-la à cet endroit."
+    },
+    "influx_archive": {
+      "title": "L'historique archivé n'est pas confirmé depuis plus d'un jour",
+      "description": "Storage Manager n'a pas pu comparer tout l'historique avec InfluxDB. D'ici là, il ne supprime rien des entités archivées. Mais Home Assistant supprime tout après son délai habituel, à partir du {date} aussi des valeurs qui manquent peut-être dans l'archive.\n\n[Storage Manager → Base de données]({panel}) indique la raison sous *Archiver l'historique*."
+    },
+    "influx_archive_held": {
+      "title": "L'historique archivé n'est pas confirmé depuis plus d'un jour",
+      "description": "Storage Manager n'a pas pu comparer tout l'historique avec InfluxDB. D'ici là, rien n'est supprimé des entités archivées, la base de données grossit donc un peu.\n\n[Storage Manager → Base de données]({panel}) indique la raison sous *Archiver l'historique*."
     }
   },
   "exceptions": {
@@ -441,6 +453,9 @@
     },
     "keep_longer_purge_off": {
       "message": "La purge nocturne de Home Assistant est désactivée (auto_purge) ; l'historique est donc conservé de toute façon."
+    },
+    "keep_longer_only": {
+      "message": "Les pièces et les types de capteur ne peuvent être conservés que plus longtemps que le standard."
     },
     "analysis_stopped": {
       "message": "L’analyse a été arrêtée."

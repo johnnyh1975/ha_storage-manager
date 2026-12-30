@@ -699,12 +699,12 @@ def test_unknown_use_keeps_statistics_and_shows_in_the_entity_list() -> None:
     assert EntityUsage(implausible=True).needs_statistics
     assert not EntityUsage().needs_statistics
     rule = {"tier": "1", "rule": "device:x"}
-    assert _group(rule, EntityUsage(implausible=True)) == {
+    assert _group(rule, EntityUsage(implausible=True), 10) == {
         **rule,
         "protected": True,
         "unknown": True,
     }
-    assert _group(rule, EntityUsage()) == {**rule, "protected": False, "unknown": False}
+    assert _group(rule, EntityUsage(), 10) == {**rule, "protected": False, "unknown": False}
     assert EntityUsage(implausible=True).as_dict()["unknown"] is True
 
 
@@ -951,9 +951,9 @@ def test_dont_record_leaves_what_a_custom_card_names() -> None:
     from custom_components.storage_manager.group_rules import protects  # noqa: PLC0415
 
     used = EntityUsage(custom_cards=["Home"])
-    assert protects(used, TIER_EXCLUDED)
-    assert not protects(used, "1")
-    assert not protects(EntityUsage(), TIER_EXCLUDED)
+    assert protects(used, TIER_EXCLUDED, 10)
+    assert not protects(used, "1", 10)
+    assert not protects(EntityUsage(), TIER_EXCLUDED, 10)
 
 
 def test_custom_history_cards_name_their_entities_where_they_keep_them() -> None:
@@ -1046,7 +1046,7 @@ def test_offsets_and_long_spans_protect_from_rules() -> None:
     assert needs["sensor.odd"]["days"] == 3650
     for entity_id in ("sensor.year", "sensor.week", "sensor.half", "sensor.odd"):
         used = EntityUsage(dashboards=[needs[entity_id]])
-        assert protects(used, "7"), entity_id
+        assert protects(used, "7", 10), entity_id
 
 
 def test_history_explorer_offsets_widened_starts_and_zero_spans() -> None:
@@ -1063,7 +1063,7 @@ def test_history_explorer_offsets_widened_starts_and_zero_spans() -> None:
     assert days(card(**hexp, defaultTimeOffset="-1d"), "sensor.h") == 2
     assert days(card(**hexp, defaultTimeRange="1d", defaultTimeOffset="-3d"), "sensor.h") == 4
     assert days(card(**hexp, defaultTimeRange="1d", defaultTimeOffset="0D"), "sensor.h") == 2
-    assert protects(EntityUsage(dashboards=[{"days": 2}]), "1")
+    assert protects(EntityUsage(dashboards=[{"days": 2}]), "1", 10)
     apex = {"type": "custom:apexcharts-card", "graph_span": "2d", "span": {"start": "week"}}
     assert days(card(**apex, series=[{"entity": "sensor.a"}]), "sensor.a") == 7
     iso = {**apex, "span": {"start": "isoWeek"}, "series": [{"entity": "sensor.i"}]}

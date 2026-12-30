@@ -16,14 +16,14 @@ from . import (
     undo,
 )
 from .const import (
-    ALL_TIERS,
     CONF_TARGETED_BACKUP,
-    LONG_TIERS,
     TIER_DEFAULT,
     TIER_DROP,
     TIER_EXCLUDED,
-    TIER_KEEPS,
     TIER_STANDARD,
+    is_tier,
+    long_days,
+    tier_days,
 )
 from .errors import raise_if_busy
 from .targets import (
@@ -46,15 +46,15 @@ class Retention:
 
     async def _check_tiers(self, tiers: Iterable[str]) -> None:
         tiers = set(tiers)
-        if tiers & set(LONG_TIERS) or self._c.keep_longer.by_hand:
+        if any(long_days(t) for t in tiers) or self._c.keep_longer.by_hand:
             await self._c.async_refresh_locked()
         for tier in tiers:
             self._check_tier(tier)
 
     def _check_tier(self, tier: str) -> None:
-        if tier not in ALL_TIERS:
+        if not is_tier(tier):
             raise HomeAssistantError(f"Unknown tier {tier}")
-        if LONG_TIERS.get(tier, 0) > self._c.standard_days() and (
+        if long_days(tier) > self._c.standard_days() and (
             reason := self._c.keep_longer.unavailable()
         ):
             raise HomeAssistantError(f"keep_longer_{reason}")
@@ -198,6 +198,7 @@ class Retention:
 
     def settled(self) -> None:
         """What follows from the tiers: the number of days, and what a rename has to find."""
+        self._c.influx.archive.settle()
         self._c.keep_longer.note()
         self._c.renames.remember()
 
@@ -298,7 +299,10 @@ class Retention:
     ) -> dict[str, Any]:
         """What applying a draft deletes right away, and the safety chain before it."""
         await self._check_tiers(retention.values())
-        by_tier = await self._shortened(retention, excluded)
+        rules = self._c.group_rules
+        by_tier, archived = await rules.async_shortened_split(
+            rules.settings().with_entities(retention, excluded), {*retention, *excluded}
+        )
         expected = self._estimate_purge(by_tier)
         entities = sorted({e for ids in by_tier.values() for e in ids})
         planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
@@ -316,6 +320,8 @@ class Retention:
             # which ones lose rows at once: named in the confirmation
             "entity_ids": entities,
             "bytes": expected,
+            # archived: deleted at night, once InfluxDB has every value
+            "archived": self._c.influx.archive.later(archived),
             # what entities kept longer than the standard add over time
             "grows": self._estimate_growth(retention),
             "safety": (
@@ -339,11 +345,15 @@ class Retention:
     def _estimate_growth(self, retention: dict[str, str]) -> int:
         """Rough bytes that come on top once the longer times have passed."""
         entities = (self._c.store.data.analysis or {}).get("entities") or {}
-        standard = self._c.standard_days()
-        return sum(
-            estimate.grown_bytes(entities.get(entity_id) or {}, LONG_TIERS[tier] - standard)
+        standard, now = self._c.standard_days(), self._c.keep_longer.days()
+        added = {
+            entity_id: long_days(tier) - max(standard, now.get(entity_id, 0))
             for entity_id, tier in retention.items()
-            if LONG_TIERS.get(tier, 0) > standard
+        }
+        return sum(
+            estimate.grown_bytes(entities.get(entity_id) or {}, days)
+            for entity_id, days in added.items()
+            if days > 0
         )
 
     async def async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
@@ -386,7 +396,7 @@ class Retention:
                 enforced = {}
             groups: dict[int, list[str]] = {}
             for entity_id, tier in {**enforced, **self._c.store.data.retention}.items():
-                keep = TIER_KEEPS.get(tier)
+                keep = tier_days(tier)
                 if keep is None:
                     continue
                 if tier == TIER_DROP and not include_drop:
@@ -394,6 +404,8 @@ class Retention:
                 if tier != TIER_DROP and not include_daily:
                     continue
                 groups.setdefault(keep, []).append(entity_id)
+            # archived ones only once InfluxDB has every value (influx_archive.py)
+            groups = self._c.influx.archive.hold_back(groups)
             count = sum(len(ids) for ids in groups.values())
             if not count:
                 return 0

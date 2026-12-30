@@ -72,6 +72,7 @@ When Home Assistant has put the damaged file aside and started a new one, the ba
 - **Your configuration stays yours.** Storage Manager never changes `configuration.yaml`; recorder settings go into a package file of its own. It deletes no automations, helpers, or devices: for those it links to where Home Assistant deletes them.
 - **Only catalogued paths** are deleted from the disk, inside the config folder, never through symbolic links. A file to review (an old log, a damaged database copy) written after the scan you confirmed stays. Unknown large files are listed, never deleted.
 - **In InfluxDB** (2.2 beta) nothing is deleted until you set a time and confirm it. Only values Home Assistant itself wrote there go, and when Storage Manager cannot be sure of that, it stops. See [How long InfluxDB keeps values](how-it-works.md#long-term-data-in-influxdb).
+- **Archived history** (2.2 beta) goes from Home Assistant only after InfluxDB has confirmed every single value, each time anew. See [Archive old history](how-it-works.md#archive-old-history).
 - **Through Home Assistant**: backups are deleted through its backup manager, unused Docker images through the Supervisor.
 - **Nothing leaves your installation** except your backups, which go to the locations you chose, the notifications you set up, and, when you connect them, the InfluxDB and the Grafana at the address you entered. *Search the network* asks the addresses in your home network, only when you press it. No cloud, no telemetry.
 
@@ -87,7 +88,8 @@ These can be undone from the activity:
 
 - deleted history of orphaned entities, dead entities, statistics, and events,
 - long-term statistics by age (the first run),
-- retention changes applied at once, also rules per device, integration, and event type, and **Don't record** rules,
+- retention changes applied at once, also rules per device, room, kind of sensor, integration, and event type, and **Don't record** rules,
+- the first shortening of archived history in Home Assistant,
 - moved statistics,
 - history deleted by [bringing back or loading settings](panel.md#save-and-transfer-settings); the rules of those entities go back too, all other settings you get back from the earlier state,
 - statistics brought back from a damaged database,
@@ -109,9 +111,9 @@ There is no Undo for:
 - any deletion with the targeted backup switched off in the options, also with a full backup,
 - a statistic move cut short by a restart before it was written,
 - changing the global retention or switching the nightly cleanup on, also by loading settings: Home Assistant deletes that history itself (the panel asks first),
-- the nightly runs (retention, statistics limits and event retention after the first time, and old values in InfluxDB) and the hourly run for _last hour only_,
+- the nightly runs (retention, statistics limits and event retention after the first time, old values in InfluxDB, and archived history that InfluxDB has confirmed) and the hourly run for _last hour only_,
 - what a switched-off statistic compiled until the restart; it is cleared once after it,
-- the daily deletion by the standard while single entities are kept longer,
+- the daily deletion by the standard while something is kept longer,
 - the emergency path,
 - deleted backups and files.
 

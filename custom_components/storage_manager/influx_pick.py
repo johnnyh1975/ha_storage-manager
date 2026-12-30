@@ -486,6 +486,15 @@ class InfluxPick:
         self._about = about
         return about
 
+    async def async_unsent(self, entities: Iterable[str]) -> list[str]:
+        """Those of the entities Home Assistant does not send."""
+        connected, about = await self._read()
+        plan = self.plan(about)
+        if await self._async_state(connected, about) != "ready":
+            # as in async_list: the user's lines alone count
+            plan = replace(plan, chosen=None, along={}, added=frozenset(), out=frozenset())
+        return [e for e in entities if not plan.sends(e)]
+
     async def async_switch(self, names: Iterable[str], *, on: bool) -> dict[str, Any]:
         """Send these entities or patterns, or send them no longer. What is there stays."""
         about = await self._async_ready()

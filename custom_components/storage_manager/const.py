@@ -92,19 +92,51 @@ RETENTION_TIERS: Final[dict[str, int]] = {
 }
 # a rule per device or integration that records nothing (the package file excludes its entities)
 TIER_EXCLUDED: Final = "excluded"
-# what a rule per device or integration may set
-RULE_TIERS: Final = (*RETENTION_TIERS, TIER_EXCLUDED)
 # the standard although a rule per device or integration reaches the entity
 TIER_STANDARD: Final = "standard"
-# longer than the standard, for single entities (keep_longer.py)
-LONG_TIERS: Final[dict[str, int]] = {"30": 30, "90": 90, "365": 365, "730": 730}
-# days of every tier an entity can have
-TIER_KEEPS: Final[dict[str, int]] = {**RETENTION_TIERS, **LONG_TIERS}
+# a tier can also be any whole number of days, up to this many
+KEEP_DAYS_MAX: Final = 3650
+# what a rule cuts for the first time, or no longer keeps longer, waits this long
+NOTICE_SECONDS: Final = 24 * 3600
+# more days than this can be longer than the standard (keep_longer.py)
+SHORT_DAYS_MAX: Final = 7
 # the recorder's own default when purge_keep_days is not set
 HA_DEFAULT_KEEP_DAYS: Final = 10
-ALL_TIERS: Final = (TIER_DEFAULT, TIER_STANDARD, *TIER_KEEPS)
 # what the action set_retention offers (a rule opt-out is set in the panel)
 ACTION_TIERS: Final = (TIER_DEFAULT, *RETENTION_TIERS)
+
+
+def tier_days(tier: Any) -> int | None:
+    """Days of history a tier keeps ("drop": 0); None when it names no time of its own."""
+    if tier == TIER_DROP:
+        return 0
+    # only the one way to write a number: "030" or "٣" would be a second key for the same time
+    if not isinstance(tier, str) or not (tier.isascii() and tier.isdigit()) or tier[0] == "0":
+        return None
+    return int(tier) if len(tier) <= 4 and int(tier) <= KEEP_DAYS_MAX else None
+
+
+def long_days(tier: Any) -> int:
+    """Days of a tier that can be longer than the standard (0: a short one, or none)."""
+    days = tier_days(tier) or 0
+    return days if days > SHORT_DAYS_MAX else 0
+
+
+def is_short(tier: Any) -> bool:
+    """Whether a tier keeps a week or less."""
+    days = tier_days(tier)
+    return days is not None and days <= SHORT_DAYS_MAX
+
+
+def is_tier(tier: Any) -> bool:
+    """Whether an entity can have this tier."""
+    return tier in (TIER_DEFAULT, TIER_STANDARD) or tier_days(tier) is not None
+
+
+def is_rule_tier(tier: Any) -> bool:
+    """Whether a rule for a group of entities can have this tier."""
+    return tier == TIER_EXCLUDED or tier_days(tier) is not None
+
 
 # Samples for the growth forecast
 SAMPLE_INTERVAL_MIN: Final = 60
@@ -135,8 +167,10 @@ ISSUE_NOT_TAKEN_OVER: Final = "settings_not_taken_over"
 ISSUE_THINNING: Final = "nightly_thinning"
 ISSUE_USAGE_DROPPED: Final = "usage_dropped"
 ISSUE_RULE_NOTICE: Final = "rule_notice"
+ISSUE_KEEP_LAPSED: Final = "keep_lapsed"
 ISSUE_STATISTICS_WAIT = "statistics_wait"
 ISSUE_INFLUX: Final = "influx_failing"
+ISSUE_ARCHIVE: Final = "influx_archive"
 # one issue per watch: f"{ISSUE_POST_DISABLE}_{watch id}"
 ISSUE_POST_DISABLE: Final = "post_disable"
 

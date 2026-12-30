@@ -616,19 +616,24 @@ window.hass = {
       else delete ent.event_retention[msg.event_type];
       return { ...preview, blocked: null, undo: shorter ? { id: "u-ev" } : null, event_retention: ent.event_retention };
     }
-    // rules per device and integration: what they reach, and set
+    // rules for a room, a device, a kind of sensor or an integration: what they reach, and set
     if (type === "group_rule") {
       const ent = fixtures.entities;
       const [kind, ref] = msg.key.split(":");
-      const members = ent.rows.filter((r) => (kind === "device" ? r.device_id === ref : r.integration === ref));
+      const field = { device: "device_id", area: "area_id", class: "sensor_class", integration: "integration" }[kind];
+      const members = ent.rows.filter((r) => !r.orphan && r[field] === ref);
+      const days = (tier) => ({ drop: 0, excluded: 0 }[tier] ?? (tier ? Number(tier) : ent.keep_days));
       const own = members.filter((r) => r.tier !== "default" || r.excluded).map((r) => r.entity_id);
-      const prot = members.filter((r) => !own.includes(r.entity_id) && (r.advice?.used?.min_days || 0) > ({ 7: 7, 3: 3, 1: 1, drop: 0, excluded: 0 }[msg.tier] ?? 0)).map((r) => r.entity_id);
-      const days = { 7: 7, 3: 3, 1: 1, drop: 0, excluded: 0 };
+      const prot = members.filter((r) => msg.tier && !own.includes(r.entity_id) && days(msg.tier) < ent.keep_days && (r.advice?.used?.min_days || 0) > days(msg.tier)).map((r) => r.entity_id);
       const before = ent.group_rules?.[msg.key];
-      const cut = members.length - own.length - prot.length;
-      const shorter = !!msg.tier && cut > 0 && (before === undefined || days[msg.tier] < days[before]);
-      const forecast = msg.tier ? { now: 9000000, before: 6000000, after: days[msg.tier] === undefined ? 6000000 : 1800000 } : { now: 2000000, before: 1800000, after: 6000000 };
-      const preview = { key: msg.key, tier: msg.tier ?? null, forecast, entities: cut, deletes: shorter ? cut : 0, own, protected: prot, bytes: shorter ? 2500000 : 0, safety: shorter ? fixtures.apply_preview.safety : null };
+      const reached = members.filter((r) => !own.includes(r.entity_id) && !prot.includes(r.entity_id)).map((r) => r.entity_id);
+      const shorter = reached.length > 0 && days(msg.tier) < days(before);
+      const longer = days(msg.tier) > days(before);
+      const forecast = { now: 9000000, before: 6000000, after: longer ? 306000000 : shorter ? 1800000 : 6000000 };
+      const preview = {
+        key: msg.key, tier: msg.tier ?? null, forecast, entities: msg.tier ? reached.length : 0, deletes: shorter ? reached.length : 0, own, longer: [], shorter: [], restart: false,
+        protected: prot, waiting: [], bytes: shorter ? 2500000 : 0, by_tier: shorter ? { [days(msg.tier)]: reached } : {}, safety: shorter ? fixtures.apply_preview.safety : null, ...(window.__rulePreview || {}),
+      };
       if (msg.dry_run) return preview;
       if (window.__blockRules) return { ...preview, blocked: { reason: "corrupt", detail: "" }, rules: ent.group_rules };
       ent.group_rules = { ...(ent.group_rules || {}) };
@@ -637,9 +642,13 @@ window.hass = {
       for (const r of members) {
         r.rule = msg.tier ? msg.key : null;
         if (own.includes(r.entity_id)) continue;
-        r.group = msg.tier ? { tier: msg.tier, rule: msg.key, protected: prot.includes(r.entity_id) } : null;
+        r.group = msg.tier ? { tier: msg.tier, rule: msg.key, protected: prot.includes(r.entity_id), unknown: false } : null;
       }
       return { ...preview, blocked: null, undo: shorter ? { id: "u-gr" } : null, rules: ent.group_rules };
+    }
+    if (type === "keep_lapsed") {
+      for (const at of [fixtures.entities, fixtures.overview.data.recorder]) at.keep_longer.lapsed = [];
+      return { ok: true };
     }
     // a statistic to a successor: candidates, then a preview, then the move
     if (type === "statistic_successors") {
@@ -671,6 +680,35 @@ window.hass = {
           all_areas: [{ id: "kitchen", name: "Kitchen" }, { id: "cellar", name: "Cellar" }], all_labels: [{ id: "keep", name: "Keep for long" }],
         },
       });
+      if (type.startsWith("influx_archive")) {
+        const a = s.archive;
+        const rows = (window.__archive ??= {
+          "sensor.power": { on: false, bytes: 140e6, frees: 98e6, days: 3, why: null, worth: true, locked: null, checked: false, values: null, without: null, missing: null, problem: null, short: false },
+          "light.hall": { on: false, bytes: 60e6, frees: 40e6, days: 3, why: null, worth: true, locked: null, checked: false, values: null, without: null, missing: null, problem: null, short: false },
+          "sensor.dryer_left": { on: false, bytes: 20e6, frees: 5e6, days: 7, why: "dashboard", worth: false, locked: null, checked: false, values: null, without: null, missing: null, problem: null, short: false },
+          "sensor.mean": { on: false, bytes: 9e6, frees: 0, days: null, why: "reader", worth: false, locked: null, checked: false, values: null, without: null, missing: null, problem: null, short: false },
+          "sensor.off": { on: false, bytes: 1e6, frees: 0, days: null, why: null, worth: false, locked: "excluded", checked: false, values: null, without: null, missing: null, problem: null, short: false },
+        });
+        const on = Object.entries(rows).filter(([, r]) => r.on);
+        const ready = on.filter(([, r]) => r.days && !r.problem);
+        if (type === "influx_archive_switch") for (const id of msg.names) Object.assign(rows[id], { on: msg.on, checked: msg.on, values: msg.on ? 700000 : null, short: false });
+        if (type === "influx_archive_shorten" && msg.dry_run) {
+          return {
+            days: msg.days, standard: 10, entities: ready.length, entity_ids: ready.map(([id]) => id), longer: Object.fromEntries(ready.filter(([, r]) => r.days > msg.days).map(([id, r]) => [id, r.days])),
+            bytes: 138e6, before: 200e6, values: 1400000, were_longer: Object.fromEntries(ready.filter(([, r]) => r.longer).map(([id, r]) => [id, r.longer])), without: 212, stays: Object.fromEntries(on.filter(([, r]) => !r.days).map(([id, r]) => [id, r.why])),
+            no_statistics: ["light.hall"], dashboards: 12, keep: null, safety: window.__safety || { space: { ok: true, free: 50e9, needed: 1e9 }, backup: { action: "undo_only" } },
+          };
+        }
+        if (type === "influx_archive_shorten") {
+          for (const id of msg.expect) rows[id].short = true;
+          Object.assign(a, { days: msg.days, freed: 138e6, last: { at: now, entities: msg.expect.length, bytes: 138e6, undo: true, error: null, reason: null, rows_left: null } });
+        }
+        a.on = Object.values(rows).filter((r) => r.on).length;
+        a.short = Object.values(rows).filter((r) => r.short).length;
+        a.problems = Object.values(rows).filter((r) => r.on && r.problem).length;
+        s.keep.archived = a.on;
+        return structuredClone(type === "influx_archive" ? { state: window.__archiveState || "ready", rows, status: a } : a);
+      }
       // the list of what is sent: a filter in YAML with a domain and one entity named singly
       if (["influx_entities", "influx_switch", "influx_along"].includes(type)) {
         const row = (id, sent, why, more = {}) => ({ id, sent, why, ...more });
@@ -724,7 +762,8 @@ window.hass = {
           on: false, state: "ready", attributes: ["friendly_name", "icon", "device_class", "state_class"], expected: 0.63,
           before: (1.9 * 1024 ** 3) / 365, now: null, measured_at: now + 5 * 86400, yaml: "influxdb:\\n  precision: ms\\n",
         };
-        s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], away: false, default: null, own: {}, paused: false, running: null, open: false, last: null };
+        s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], away: false, default: null, own: {}, archive: null, archive_options: [90, 180, 365, 730, 1095, 1825], archived: 0, paused: false, running: null, open: false, last: null };
+        s.archive = { on: 0, short: 0, days: 3, options: [1, 3, 7], standard: 10, keep: null, freed: null, problems: 0, unchecked: 0, running: null, error: null, last: null, deadline: null };
         if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
         return structuredClone(s);
       }
@@ -740,6 +779,7 @@ window.hass = {
       }
       if (type === "influx_keep") {
         if ("default" in msg) s.keep.default = msg.default;
+        if ("archive" in msg) s.keep.archive = s.archive.keep = msg.archive;
         for (const [id, days] of Object.entries(msg.own || {})) {
           if (days === null) delete s.keep.own[id];
           else s.keep.own[id] = days;

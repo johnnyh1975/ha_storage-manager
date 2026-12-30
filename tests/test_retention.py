@@ -84,7 +84,7 @@ async def test_apply_rejects_unknown_tier(hass: HomeAssistant) -> None:
     """Invalid tiers raise."""
     entry = await setup_entry(hass)
     with pytest.raises(HomeAssistantError):
-        await entry.runtime_data.async_apply_recorder_changes(retention={"sensor.a": "99"})
+        await entry.runtime_data.async_apply_recorder_changes(retention={"sensor.a": "forever"})
 
 
 async def test_retention_scheduler_and_estimate(hass: HomeAssistant) -> None:
@@ -305,6 +305,7 @@ async def test_apply_preview(hass: HomeAssistant, hass_ws_client) -> None:
         "entity_ids": [],
         "bytes": 0,
         "grows": 0,
+        "archived": None,
         "safety": None,
     }
     with pytest.raises(HomeAssistantError):

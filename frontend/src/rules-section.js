@@ -1,10 +1,9 @@
-// The Rules page: what applies for good. Suggestions, the standard, every
-// exception that acts (also from YAML), why an entity keeps what it keeps,
-// and the kinds of sensor and the include list folded below.
+// The Rules page: what applies for good. Suggestions, the list of what is kept
+// longer or shorter (keep-list.js), the standard, and the kinds of sensor and
+// the include list folded below.
 import { html, nothing } from "lit";
 import { TYPED_FROM, bytes, number } from "./format.js";
-
-const SHOWN = 12; // exceptions shown before "show all"
+import { tierDays } from "./database-section.js";
 
 export const RulesSection = (Base) =>
   class extends Base {
@@ -29,10 +28,9 @@ export const RulesSection = (Base) =>
           : !ent.analysis_at
           ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
           : this._renderInbox(ent)}
-        ${ent?.analysis_at ? this._renderWhy(ent) : nothing}
+        ${ent ? this._renderKeepList(ent) : nothing}
         <section class="card all-settings" aria-labelledby="all-settings-title">
           <h2 id="all-settings-title">${t("set_all")}</h2>
-          ${ent ? this._renderExceptions(ent) : nothing}
           ${this._renderSettings(ent)}
           ${ent ? this._renderEventRetention(ent) : nothing}
           ${this._renderStatsRetention()}
@@ -62,20 +60,21 @@ export const RulesSection = (Base) =>
     _ladderRows(ent) {
       const t = this.t;
       const keep = this._entities?.keep_days ?? this._overview?.data?.database?.keep_days ?? 10;
-      const count = { "730": 0, "365": 0, "90": 0, "30": 0, "7": 0, "3": 0, "1": 0, drop: 0, excluded: 0 };
+      const count = {};
       for (const r of ent?.rows || []) {
         if (r.orphan) continue;
         let tier = this._effective(r);
         if (tier === "default" && r.group && !r.group.protected) tier = r.group.tier;
         if (r.excluded_by_yaml) tier = "excluded";
-        if (tier in count) count[tier] += 1;
+        if (tier !== "default" && tier !== "standard") count[tier] = (count[tier] || 0) + 1;
       }
       const n = (v) => number(v, this.lang);
       const rows = [{ key: "standard", label: t("ladder_standard"), hours: keep * 24, value: this._tierLabel("default"), go: "settings" }];
-      for (const [tier, hours] of [["730", 17520], ["365", 8760], ["90", 2160], ["30", 720], ["7", 168], ["3", 72], ["1", 24], ["drop", 1]]) {
-        if (count[tier]) rows.push({ key: tier, label: t("ladder_entities", { n: n(count[tier]) }), hours, value: this._tierLabel(tier), go: "exceptions", short: true });
+      const longest = Object.keys(count).filter((tier) => tier !== "excluded").sort((a, b) => tierDays(b) - tierDays(a));
+      for (const tier of longest) {
+        rows.push({ key: tier, label: t("ladder_entities", { n: n(count[tier]) }), hours: tierDays(tier) * 24 || 1, value: this._tierLabel(tier), go: "keep", short: true });
       }
-      if (count.excluded) rows.push({ key: "excluded", label: t("ladder_entities", { n: n(count.excluded) }), hours: 0, value: t("tier_excluded"), go: "exceptions", short: true });
+      if (count.excluded) rows.push({ key: "excluded", label: t("ladder_entities", { n: n(count.excluded) }), hours: 0, value: t("tier_excluded"), go: "keep", short: true });
       const ev = Object.values(ent?.event_retention || {});
       if (ev.length) rows.push({ key: "events", label: t("ladder_events", { n: n(ev.length) }), hours: Math.max(...ev) * 24, value: t("ladder_upto", { tier: this._tierLabel(String(Math.max(...ev))) }), go: "evret", short: true });
       rows.push(...this._influxKeepLadder());
@@ -100,6 +99,7 @@ export const RulesSection = (Base) =>
       const pos = (h) => (h == null ? 1 : h <= 0 ? 0 : Math.log1p(h) / Math.log1p(MAX));
       const ticks = [[1, t("ladder_hour")], [24, t("ladder_day")], [168, t("bk_tl_week")], [720, t("bk_tl_month")], [8760, t("bk_tl_year")]];
       const open = async (key) => {
+        if (key === "keep") Object.assign(this, { _keepKind: "set", _keepQuery: "", _keepShown: 0 });
         this._setFold(key, true);
         await this.updateComplete;
         this.renderRoot.getElementById?.(`sec-${key}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -142,165 +142,6 @@ export const RulesSection = (Base) =>
       return changed ? this.t("kinds_changed", { n: changed }) : this.t("set_kinds");
     }
 
-    // ------------------------------------------------------------ exceptions
-
-    /** Every rule that makes an entity keep something else than the standard. */
-    _exceptions(ent) {
-      const t = this.t;
-      const out = [];
-      for (const [key, tier] of Object.entries(ent.group_rules || {})) {
-        const [kind, ref] = key.split(":");
-        const members = ent.rows.filter((r) => r.group?.rule === key).length;
-        const name = kind === "device"
-          ? ent.rows.find((r) => r.device_id === ref)?.device || ref
-          : this._integrationName(ref);
-        out.push({ key, name, scope: t(`exc_${kind}_rule`, { n: number(members, this.lang) }), group: { key, name, tier } });
-      }
-      // an exclusion of the recorder settings reaches it: changed there, not in the file
-      const own = this._overview?.data?.recorder?.filters || {};
-      const globs = (own.entity_globs || []).map((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`));
-      const set = (id) => (own.entities || []).includes(id) || (own.domains || []).includes(id.split(".")[0]) || globs.some((g) => g.test(id));
-      for (const r of ent.rows) {
-        if (r.orphan) continue;
-        if (r.excluded_by_yaml) out.push({ key: r.entity_id, name: r.name, row: r, locked: set(r.entity_id) ? "settings" : "yaml" });
-        else if (r.excluded || r.tier !== "default") out.push({ key: r.entity_id, name: r.name, row: r });
-      }
-      for (const k of ent.kinds || []) {
-        if (k.value && k.value !== "off") out.push({ key: `kind:${k.kind}`, name: t(`kind_${k.kind}`), scope: t("exc_kind", { n: number(k.entities, this.lang) }), value: this._tierLabel(k.value), kind: k.kind });
-      }
-      const rec = this._overview?.data?.recorder || {};
-      const ex = rec.yaml_filters?.exclude || {};
-      const orphans = rec.exclusion_orphans || {};
-      // those set under Recorder settings are changed there, the others only in the file
-      const add = (key, kind) =>
-        (ex[key] || []).forEach((v) => out.push({
-          key: `${kind}:${v}`, name: v, scope: t(`exc_kind_${kind}`), locked: (rec.filters?.[key] || []).includes(v) ? "settings" : "yaml", gone: (orphans[key] || []).includes(v),
-        }));
-      add("domains", "domain");
-      add("entity_globs", "glob");
-      add("event_types", "event");
-      return out;
-    }
-
-    _renderExceptions(ent) {
-      const t = this.t;
-      const all = this._exceptions(ent);
-      const showAll = this._foldOpen("exceptions:all", false);
-      const where = [
-        ["", "mdi:shape-outline", "exc_here"],
-        ["settings", "mdi:database-cog-outline", "exc_rec"],
-        ["yaml", "mdi:lock-outline", "exc_yaml"],
-      ].map(([key, icon, label]) => ({ key, icon, label, items: all.filter((x) => (x.locked || "") === key) }));
-      let room = showAll ? all.length : SHOWN;
-      const group = ({ key, icon, label, items }) => {
-        const shown = items.slice(0, room);
-        room -= shown.length;
-        if (!shown.length) return nothing;
-        return html`<h4 class="set-group"><ha-icon icon=${icon}></ha-icon>${t(label, { n: number(items.length, this.lang) })}</h4>
-          ${key ? html`<p class="muted small set-note">${t(`${label}_hint`, { tier: t("tier_excluded"), settings: t("settings_title") })}</p>` : nothing}
-          <ul class="exc-list">${shown.map((x) => this._exceptionRow(x))}</ul>`;
-      };
-      const open = this._excNew;
-      const adder = (key, label) => html`<button class="btn" aria-expanded=${open === key ? "true" : "false"}
-        @click=${() => (this._excNew = open === key ? null : key)}>+ ${t(label)}</button>`;
-      return this._section(
-        "exceptions",
-        { title: `${t("exc_title")}: ${number(all.length, this.lang)}`, fold: true, icon: "mdi:playlist-edit", sub: t("set_exc") },
-        () => html`<p class="muted small" style="margin-top:0">${t("exc_hint", { days: t("days", { n: this._entities?.keep_days ?? 10 }) })}</p>
-          ${all.length === 0 ? html`<p class="muted">${t("exc_none")}</p>` : where.map(group)}
-          ${all.length > SHOWN
-            ? html`<button class="linklike" @click=${() => this._setFold("exceptions:all", !showAll)}>${showAll ? t("exc_fewer") : t("exc_all", { n: all.length })}</button>`
-            : nothing}
-          <div class="exc-add">${adder("entity", "exc_add_entity")}${adder("rule", "exc_add_rule")}</div>
-          ${open === "entity" ? this._renderPickEntity(ent) : open === "rule" ? this._renderNewGroupRule(ent) : nothing}`
-      );
-    }
-
-    _exceptionRow(x) {
-      const t = this.t;
-      return html`<li>
-        <div class="exc-name">
-          ${x.row ? html`<button class="linklike" title=${x.row.entity_id} @click=${() => this._openDetail(x.row.entity_id)}>${x.name}</button>` : html`<span>${x.name}</span>`}
-          ${x.scope ? html` <span class="muted small">${x.scope}</span>` : nothing}
-        </div>
-        ${x.gone ? html`<span class="small warn-text"><ha-icon icon="mdi:alert"></ha-icon>${t("exc_gone")}</span>` : nothing}
-        ${x.group
-          ? this._groupRuleControl(x.group.key, x.group.name)
-          : x.row && !x.locked
-          ? this._tierSelect(x.row, (v) => this._setValue([x.row], v))
-          : x.value ? html`<span class="exc-value">${x.value}</span>` : nothing}
-        ${x.kind ? html`<button class="btn" @click=${() => this._openKinds()}>${t("exc_change")}</button>` : nothing}
-      </li>`;
-    }
-
-    /** One entity by name: its sheet opens at the retention, with the longer choices. */
-    _renderPickEntity(ent) {
-      const t = this.t;
-      const rows = ent.rows.filter((r) => !r.orphan);
-      const open = (input, row) => {
-        input.value = "";
-        this._pickNote = undefined;
-        this._openDetail(row.entity_id, { at: "retention" });
-      };
-      const exact = (q) => rows.find((r) => r.entity_id === q || r.name === q);
-      // Enter, or the field is left: a part of the name is enough when only one entity has it
-      const change = (e) => {
-        const q = e.target.value.trim();
-        if (!q) return;
-        const lower = q.toLowerCase();
-        const found = rows.filter((r) => r.entity_id.toLowerCase().includes(lower) || (r.name || "").toLowerCase().includes(lower));
-        const row = exact(q) || (found.length === 1 ? found[0] : null);
-        if (row) open(e.target, row);
-        else this._pickNote = found.length ? t("exc_pick_many", { n: number(found.length, this.lang) }) : t("why_unknown");
-      };
-      // typing never opens anything: only a name picked from the list does
-      const input = (e) => {
-        this._pickNote = undefined;
-        if (e.inputType && e.inputType !== "insertReplacementText") return;
-        const row = exact(e.target.value.trim());
-        if (row) open(e.target, row);
-      };
-      return html`<div class="new-rule"><label class="why-pick"><span class="muted small">${t("exc_pick")}</span>
-        <input type="search" list="pick-names" placeholder=${t("why_placeholder")} @change=${change} @input=${input} /></label>
-        <datalist id="pick-names">${rows.map((r) => html`<option value=${r.entity_id}>${r.name}</option>`)}</datalist>
-        <span class="small warn-text pick-note" aria-live="polite">${this._pickNote || nothing}</span></div>`;
-    }
-
-    /** A new rule for a device or an integration, picked by name. */
-    _renderNewGroupRule(ent) {
-      const t = this.t;
-      const f = this._newRule || { kind: "integration", ref: "", tier: "3" };
-      const devices = new Map();
-      const integrations = new Map();
-      for (const r of ent.rows) {
-        if (r.orphan) continue;
-        if (r.device_id && !devices.has(r.device_id)) devices.set(r.device_id, r.device || r.device_id);
-        // only what Home Assistant registered: YAML entities without a unique_id belong to no integration
-        const i = r.integration;
-        if (i && !integrations.has(i)) integrations.set(i, this._integrationName(i));
-      }
-      const choices = [...(f.kind === "device" ? devices : integrations).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-      const set = (patch) => (this._newRule = { ...f, ...patch });
-      const name = choices.find(([k]) => k === f.ref)?.[1];
-      return html`<div class="new-rule">
-        <span class="small muted">${t("new_rule_title")}</span>
-        <select aria-label=${t("new_rule_kind")} @change=${(e) => set({ kind: e.target.value, ref: "" })}>
-          <option value="integration" ?selected=${f.kind === "integration"}>${t("new_rule_integration")}</option>
-          <option value="device" ?selected=${f.kind === "device"}>${t("new_rule_device")}</option>
-        </select>
-        <select aria-label=${t("new_rule_which")} @change=${(e) => set({ ref: e.target.value })}>
-          <option value="" ?selected=${!f.ref}>${t("new_rule_pick")}</option>
-          ${choices.map(([k, v]) => html`<option value=${k} ?selected=${f.ref === k}>${v}</option>`)}
-        </select>
-        <select aria-label=${t("col_retention")} @change=${(e) => set({ tier: e.target.value })}>
-          ${["7", "3", "1", "drop", ...(this._entities?.packages_available === false ? [] : ["excluded"])]
-            .map((tier) => html`<option value=${tier} ?selected=${f.tier === tier}>${this._tierLabel(tier)}</option>`)}
-        </select>
-        <button class="btn" ?disabled=${!f.ref || !!this._working}
-          @click=${() => this._askGroupRule(`${f.kind}:${f.ref}`, name, f.tier)}>${t("new_rule_go")}</button>
-      </div>`;
-    }
-
     // ------------------------------------------------------------ device and integration rules
 
     /** "As the device: 1 day" for an entity that follows a rule of its device or integration. */
@@ -315,52 +156,78 @@ export const RulesSection = (Base) =>
       const t = this.t;
       const kind = key.split(":")[0];
       const current = this._entities?.group_rules?.[key] || "";
+      const why = this._keepLonger().unavailable;
+      const option = (tier) => html`<option value=${tier} ?selected=${current === tier}
+        ?disabled=${!!why && this._isLonger(tier) && current !== tier}>${this._tierLabel(tier)}</option>`;
       return html`<label class="group-rule small">
         <span>${t(`group_rule_${kind}`)}</span>
         <select aria-label=${t(`group_rule_${kind}_for`, { name })} .value=${current} ?disabled=${!!this._working}
-          @change=${(e) => { const v = e.target.value; e.target.value = current; this._askGroupRule(key, name, v || null); }}>
+          @change=${(e) => { const v = e.target.value; e.target.value = current; this._setGroupRule(key, name, v || null); }}>
           <option value="" ?selected=${!current}>${t("group_rule_none")}</option>
-          ${["7", "3", "1", "drop", ...(this._entities?.packages_available === false && current !== "excluded" ? [] : ["excluded"])]
-            .map((tier) => html`<option value=${tier} ?selected=${current === tier}>${this._tierLabel(tier)}</option>`)}
+          <optgroup label=${t("tier_longer")}>${this._longOptions(current).map(option)}</optgroup>
+          <optgroup label=${t("tier_shorter")}>${this._shortOptions(current)
+            .filter((tier) => tier !== "excluded" || current === tier || this._entities?.packages_available !== false).map(option)}</optgroup>
         </select>
       </label>`;
     }
 
-    /** What a rule would reach and delete now, the safety chain, then a confirmation. */
-    async _askGroupRule(key, name, tier) {
-      const t = this.t;
+    /** From a select: what keeps more applies at once, what keeps less asks first (keep-list.js). */
+    async _setGroupRule(key, name, tier) {
+      const target = Object.values(this._keepTargets(this._entities)).flat().find((x) => x.key === key);
+      if (!target || tier === "excluded") return this._askGroupRule(key, name, tier);
       let p;
       try {
         p = await this._ws("group_rule", { key, tier, dry_run: true });
+      } catch (err) {
+        return this._showToast(this._errorText(err));
+      }
+      return this._keepsLess(target, tier, p) ? this._askGroupRule(key, name, tier, p) : this._saveGroupRule(target, tier);
+    }
+
+    /** What a rule would reach and delete now, the safety chain, then a confirmation. */
+    async _askGroupRule(key, name, tier, seen = null) {
+      const t = this.t;
+      let p = seen;
+      try {
+        p ||= await this._ws("group_rule", { key, tier, dry_run: true });
       } catch (err) {
         this._showToast(this._errorText(err));
         return;
       }
       const n = (v) => number(v, this.lang);
       const deletes = !!p.safety;
+      const longer = !!tier && this._isLonger(tier);
+      // with an undo file the rows come back; anything else is for good here
+      const back = p.safety?.backup?.action === "undo";
+      const ids = Object.values(p.by_tier || {}).flat();
+      const names = ids.map((id) => this._rowById(id)?.name || id);
+      const history = this._line("mdi:history", t("copy_history_of", { n: n(p.deletes) }), bytes(p.bytes || 0, this.lang), names, p.deletes, Infinity);
+      const reaches = tier === "excluded" ? "group_rule_reaches_excluded" : longer ? "hold_stay" : "group_rule_reaches";
+      const later = !!p.archived;
+      const tick = later || (deletes && !back);
+      this._yes = false;
       this._dialog = {
         title: t(tier ? "group_rule_confirm_title" : "group_rule_remove_title", { name }),
         typed: deletes && p.deletes >= TYPED_FROM ? p.deletes : 0,
-        body: html`${tier
-            ? html`<p>${tier === "excluded"
-                ? t("group_rule_reaches_excluded", { n: n(p.entities) })
-                : t("group_rule_reaches", { n: n(p.entities), tier: this._tierLabel(tier) })}</p>`
-            : html`<p>${t("group_rule_remove_body")}</p>`}
-          ${this._ruleForecast(p.forecast)}
+        body: () => html`<p>${tier ? t(reaches, { n: n(p.entities), tier: this._keepLabel(tier) }) : t("group_rule_remove_body")}</p>
+          ${later && (back || !deletes) ? this._gonePart(t("copy_later_title"), this._archivedLater(p)) : nothing}
+          ${deletes ? this._tiles(back ? { undo: p.bytes } : { gone: p.bytes }) : nothing}
+          ${!deletes ? later ? nothing : html`<p class="small">${t("rule_deletes_nothing_now")}</p>` : back
+            ? this._part("undo", "mdi:undo-variant", t("copy_now_undo"), html`${history}${this._line("mdi:arrow-u-left-top", t("del_undo_hint", { undo: t("undo_button") }))}`)
+            : this._gonePart(t("copy_later_title"), html`${history}${this._archivedLater(p)}${this._noCopyLine(p.safety)}`)}
           ${p.own.length ? html`<p class="small">${t("group_rule_own", { n: n(p.own.length) })}</p>` : nothing}
           ${p.protected.length ? html`<p class="small">${t("group_rule_protected", { n: n(p.protected.length) })}</p>` : nothing}
           ${p.waiting?.length ? html`<p class="small">${t("group_rule_waiting", { n: n(p.waiting.length) })}</p>` : nothing}
-          ${tier ? html`<p class="small muted">${t(tier === "excluded" ? "group_rule_later_excluded" : "group_rule_later")}</p>` : nothing}
-          ${deletes
-            ? html`<p><b>${tier
-                ? t("rule_deletes_now", { bytes: bytes(p.bytes, this.lang) })
-                : t("rule_fallback_deletes", { bytes: bytes(p.bytes, this.lang), n: n(p.deletes) })}</b></p>${this._safetyItems(p.safety)}`
-            : tier ? html`<p class="small">${t("rule_deletes_nothing_now")}</p>` : nothing}`,
+          ${this._ruleForecast(p.forecast)}
+          ${tier && !longer ? html`<p class="small muted">${t(tier === "excluded" ? "group_rule_later_excluded" : "group_rule_later")}</p>` : nothing}
+          ${deletes ? this._checksFold(p.safety) : nothing}`,
         confirm: t(tier ? "group_rule_set" : "group_rule_remove"),
-        danger: deletes,
-        disabled: deletes && !p.safety.space.ok,
+        danger: deletes || later,
+        stop: () => deletes && !p.safety.space.ok,
+        disabled: tick || (deletes && !p.safety.space.ok),
+        wait: tick ? t("copy_yes_wait") : undefined,
         // only what this preview listed goes right away
-        action: () => this._saveRule("group_rule", { key, tier, expect: Object.values(p.by_tier || {}).flat() }, tier),
+        action: () => this._saveRule("group_rule", { key, tier, expect: ids }, tier),
       };
     }
 
@@ -383,7 +250,7 @@ export const RulesSection = (Base) =>
     }
 
     /** Save a rule; a stopped safety chain leaves it unset and says why. */
-    async _saveRule(command, payload, setting) {
+    async _saveRule(command, payload, setting, said = null) {
       const t = this.t;
       this._working = command;
       try {
@@ -393,7 +260,10 @@ export const RulesSection = (Base) =>
           return;
         }
         await Promise.all([this._loadEntities(), this._loadOverview()]);
-        this._showToast(t(setting ? (res?.undo ? "rule_saved_undo" : "group_rule_saved") : "group_rule_removed"));
+        if (this._tab === "rules") this._loadOutlook();
+        if (said && !res?.undo) this._showToast(said.text, said.undo);
+        else this._showToast(t(setting ? (res?.undo ? "rule_saved_undo" : "group_rule_saved") : "group_rule_removed"));
+        if (command === "group_rule") this._sayHandStep([setting]);
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
@@ -501,27 +371,4 @@ export const RulesSection = (Base) =>
       return lines;
     }
 
-    _renderWhy(ent) {
-      const t = this.t;
-      const q = (this._whyQuery || "").trim();
-      const rows = ent.rows.filter((r) => !r.orphan);
-      const row = q ? rows.find((r) => r.entity_id === q || r.name === q) : null;
-      // while a name is still being typed it is no mistake: only a query nothing starts with is
-      const lower = q.toLowerCase();
-      const typing = !!q && rows.some((r) => r.entity_id.toLowerCase().includes(lower) || (r.name || "").toLowerCase().includes(lower));
-      return this._section("why", { title: t("why_title") }, () => html`
-        <label class="why-pick"><span class="muted small">${t("why_label")}</span>
-          <input type="search" aria-label=${t("why_title")} list="why-names" .value=${q} placeholder=${t("why_placeholder")}
-            @change=${(e) => (this._whyQuery = e.target.value)} @input=${(e) => (this._whyQuery = e.target.value)} />
-        </label>
-        <datalist id="why-names">${rows.map((r) => html`<option value=${r.entity_id}>${r.name}</option>`)}</datalist>
-        ${row
-          ? html`<ol class="why-lines">${this._whyLines(row).map((l) => html`<li>${l.strong ? html`<b>${l.text}</b>` : l.text}</li>`)}</ol>
-            ${row.excluded_by_yaml
-              ? nothing
-              : html`<div class="row why-change"><span class="muted small">${t("why_change")}</span>${this._tierSelect(row, (v) => this._setValue([row], v))}</div>`}`
-          : q && !typing
-          ? html`<p class="muted small">${t("why_unknown")}</p>`
-          : nothing}`);
-    }
   };

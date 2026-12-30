@@ -14,6 +14,7 @@ This page explains what Storage Manager does behind the panel. For what each pag
 | Nightly maintenance | at 04:37, right after Home Assistant's own nightly purge |
 | Sign of life from InfluxDB, when connected | every 15 seconds |
 | Copy to InfluxDB, when switched on | at 7 minutes past each hour; everything is compared at 05:07 |
+| Comparison with InfluxDB and shortening of archived history | with the nightly maintenance; every hour after a failure |
 | Retention in InfluxDB, when set | every night at 05:07 |
 
 **The database analysis** runs in the recorder's own database executor, in steps with progress and **Stop**, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`).
@@ -26,37 +27,37 @@ This page explains what Storage Manager does behind the panel. For what each pag
 
 ## Retention
 
-Retention is enforced with `recorder.purge_entities`: hourly for _last hour only_, nightly for the other tiers, right after Home Assistant's own nightly purge. These tiers shorten the global retention; for longer ones see [Keeping single entities longer](#keeping-single-entities-longer).
+Retention is enforced with `recorder.purge_entities`: hourly for _last hour only_, nightly for the other tiers, right after Home Assistant's own nightly purge. These tiers shorten the global retention; for longer ones see [Keeping history longer](#keeping-history-longer).
 
 **The most exact rule wins**, in this order:
 
 1. the entity's own tier or exclusion, or **Standard, even against rules**,
 2. the rule of its device,
-3. the rule of its integration,
+3. the longest of the rules of its room, its kind of sensor and its integration,
 4. the standard.
 
-The **Set one entity** box on the Rules page also names the rules an entity's own setting or its device's rule overrides. A removed device takes its rule along.
+Under **Rules > Keep longer or shorter**, *What if two rules fit?* shows this order. A rule reaches entities added later too. Rooms and kinds of sensor can only be kept longer than the standard; devices, integrations and entities also shorter. Rooms are the areas of Home Assistant: an entity's own area counts, otherwise that of its device. A removed device or area takes its rule along.
 
 **What stays at the standard**: an entity a dashboard card or a history helper (statistics, history stats, filter) reads for longer, and every entity whose use cannot be read.
 
 **A new or shorter rule** for a device or an integration deletes what it no longer keeps right away, after a preview and the safety steps, with Undo. When a safety step stops, the rule is not set. The dialog shows how much history its entities hold in the long run, so far and after the change.
 
-**A rule that reaches older history without such a preview** waits at least a day first, and a repair issue names those entities. This happens when an entity moves to a device with a rule, or when a dashboard card no longer reads it for longer. New entities with young history are not held.
+**A rule that reaches older history without such a preview** waits at least a day first, and a repair issue names those entities. This happens when an entity moves to a device with a rule, when a dashboard card no longer reads it for longer, or when an entity leaves the room or loses the device or kind of sensor that kept it longer. For the last case the Rules page also offers to keep its time as its own. New entities with young history are not held.
 
 **Long-term statistics** (hourly mean, min, max, and sum) are kept by Home Assistant regardless; Storage Manager can limit them by age.
 
-## Keeping single entities longer
+## Keeping history longer
 
-Home Assistant has one number of days for everything (`purge_keep_days`). When you keep an entity for 30 days, 90 days, 1 or 2 years, Storage Manager does two things:
+Home Assistant has one number of days for everything (`purge_keep_days`). When you keep an entity, a device, a room, a kind of sensor or an integration longer than that (up to 3650 days), Storage Manager does two things:
 
 - It raises that number in its package file to the longest choice.
 - Every day at 04:37 it deletes what the standard no longer keeps: the states of everything else, and all events and 5-minute statistics. It does so also with the nightly maintenance switched off, because Home Assistant would have done it.
 
-An entity kept longer keeps its states. Logbook entries that come from events, such as a triggered automation, go with the standard.
+What is kept longer keeps its states. Logbook entries that come from events, such as a triggered automation, go with the standard.
 
 Good to know:
 
-- Choosing it deletes nothing. It takes effect with the next restart; history already deleted does not come back.
+- Choosing it deletes nothing. It takes effect with the next restart, or at once when Home Assistant already runs with a number that is large enough; history already deleted does not come back.
 - Home Assistant's own nightly purge stays on. If Storage Manager stops running or is removed, nothing is lost: the database grows until everything has the age of the longest choice. To go back, set the number in the package file.
 - Going back to the standard or to a shorter time shows what goes, with a backup of these rows and Undo.
 - With Home Assistant's nightly purge switched off (`auto_purge: false`) nothing is deleted here either: everything stays.
@@ -66,7 +67,7 @@ Good to know:
 
 With `purge_keep_days` in your own `configuration.yaml` (or without the packages line) that number is yours to change:
 
-1. Choose the longer time and select **Apply**.
+1. Choose the longer time and save it.
 2. The panel then shows what to write: the longest time you chose, for example `purge_keep_days: 365` under `recorder:`.
 3. Write it and restart. Until the restart nothing changes.
 
@@ -250,6 +251,30 @@ The same file holds what the page sets for sending less, below.
 
 ![The question before InfluxDB is shortened: what goes and can be undone, the size before and after, and what long-term statistics still cover (example data)](images/influxdb-keep.png)
 
+## Archive old history
+
+In beta (2.2).
+
+The database of Home Assistant grows with the single values of a few busy sensors. *Archive history* on the Database page moves the old ones to InfluxDB: Home Assistant keeps the last 1, 3 or 7 days, InfluxDB keeps everything.
+
+![Archiving: choosing entities, the copy confirmed, the question before Home Assistant keeps less, and how it looks afterwards (example data)](images/influxdb-archive.png)
+
+1. **Switch on** the entities. *Worth it* lists the few that free most. What Home Assistant recorded is compared with InfluxDB, and what is missing there is sent. Nothing is deleted by this. An entity that was not sent to InfluxDB is sent from now on.
+2. **Shorten in Home Assistant.** The preview says how much gets free, what goes for good and which entities stay as they are, and why. This first deletion has an Undo for 14 days, as far as the safety steps allow it.
+3. **From then on for good.** What gets older than the days you chose goes in the nightly maintenance. This has no Undo; the values are in the archive.
+
+**How a value is confirmed.** Every value Home Assistant recorded is turned into the point Home Assistant's InfluxDB integration would send, and looked up in InfluxDB: same entity, same time, same value. What is missing is sent and looked up once more. An entity with even one missing value stays as it is in Home Assistant, and the page names it. The comparison is made anew before every deletion, not only once.
+
+**What stays longer.** An entity whose history a helper or a program outside Home Assistant reads is not shortened. One a dashboard shows for more days keeps these days. When the use cannot be determined, nothing is shortened.
+
+**An own time.** The shorter time counts as the entity's own time in Home Assistant, so it goes before rules for its device or integration. An entity that someone keeps longer than the standard is not proposed under *Worth it*, and the preview names it with the time it had so far. Switching archiving off gives the entity back the time it had. When you choose an even shorter time for an archived entity elsewhere, or load settings with one, that preview says how much goes the next night, once InfluxDB has it. What is in the archive stays there.
+
+**When InfluxDB does not answer,** Storage Manager deletes nothing of the archived entities. It tries again every hour and reports a repair after a day. But Home Assistant's own purge does not know the archive: it deletes what is older than the standard, usually 10 days. The page names the day from which values could be lost that way. While single entities are kept longer than the standard, Storage Manager does the purge itself and waits there too.
+
+![InfluxDB does not answer: what waits and until when that is safe; the InfluxDB part of an entity's sheet; and the question before the archive is kept shorter (example data)](images/influxdb-archive-more.png)
+
+**In InfluxDB** archived entities have a time of their own under *Rules*, *Forever* at first. The time for all entities does not touch them, also after archiving was switched off, until you give the entity a time in its sheet. If the InfluxDB server deletes by age itself, archiving cannot be switched on, and the page says how to lift that.
+
 ## Charts with Grafana
 
 In beta (2.2). Home Assistant draws charts only from its own database. Grafana draws them from InfluxDB, also for years Home Assistant no longer holds.
@@ -265,7 +290,7 @@ At the end Grafana is asked for values, so that you know they arrive.
 
 **Signing in.** The app takes its documented standard sign-in from inside Home Assistant; no port has to be open. If you replaced that user, or Grafana runs elsewhere, you sign in once. Storage Manager creates a service account named *Storage Manager* with the role Editor and keeps only its token. A token you enter is used for the same and not kept. The one that is kept is stored in Home Assistant's `.storage` folder like other sign-ins, and is left out of the diagnostics and of the saved settings.
 
-**Looking at it.** With the app, the chart is on the Database page, *Open in Grafana* shows the whole dashboard inside Home Assistant, and an entity's sheet leads to it with that entity chosen. A Grafana elsewhere opens in a new tab.
+**Looking at it.** With the app, the chart is on the Database page, *Open in Grafana* shows the whole dashboard inside Home Assistant, an entity's sheet leads to it with that entity chosen, and *Archive history* links to it as well. A Grafana elsewhere opens in a new tab.
 
 **What your dashboards show.** Storage Manager reads the queries of your other dashboards every ten minutes at most. An entity they show from Home Assistant's own database counts as in use, like one in a history card. When you shorten the time in InfluxDB, the preview says how many of the entities your dashboards show from there.
 

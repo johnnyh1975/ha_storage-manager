@@ -17,11 +17,11 @@ from sqlalchemy import text
 
 from . import database, safety, statistic_move, undo
 from .const import (
-    ALL_TIERS,
     CONF_BACKUP_BEFORE_DELETE,
     CONF_TARGETED_BACKUP,
-    RULE_TIERS,
-    TIER_KEEPS,
+    is_rule_tier,
+    is_tier,
+    tier_days,
 )
 from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
@@ -518,7 +518,7 @@ class UndoService:
         kept = 0
         retention: dict[str, list[Any]] = {}
         for entity_id, (old, new) in _pairs(back.get("retention")).items():
-            if not isinstance(old, str) or old not in ALL_TIERS:
+            if not is_tier(old):
                 continue  # damaged: _apply_settings leaves it out too
             candidate = view.with_entities({entity_id: old}, {})
             if await rules.async_shortened(candidate, {entity_id}, strict=True):
@@ -528,7 +528,7 @@ class UndoService:
             retention[entity_id] = [old, new]
         group_rules: dict[str, list[Any]] = {}
         for key, (old, new) in _pairs(back.get("group_rules")).items():
-            if old is not None and not (isinstance(old, str) and old in RULE_TIERS):
+            if old is not None and not is_rule_tier(old):
                 continue  # damaged: _apply_settings leaves it out too
             candidate = view.with_rule(key, old)
             if await rules.async_shortened(candidate, self._members(key), strict=True):
@@ -553,7 +553,7 @@ class UndoService:
             tier = view.retention.get(entity_id)
             if tier is None and entity_id not in view.optout:
                 tier = tiers.get(entity_id)
-            days = TIER_KEEPS.get(tier) if tier else None
+            days = tier_days(tier)
             if days is not None and days < standard:
                 again += 1
         return {**back, "retention": retention, "group_rules": group_rules}, kept, again
@@ -587,7 +587,7 @@ class UndoService:
         data.stats_off = sorted(set(data.stats_off) - statistics_on)
         self._c.unused.forget_sweeps(statistics_on)
         for entity_id, (old, new) in _pairs(back.get("retention")).items():
-            if isinstance(old, str) and old in ALL_TIERS and self._c.tier_of(entity_id) == new:
+            if is_tier(old) and self._c.tier_of(entity_id) == new:
                 self._c.retention.set_tier(entity_id, old, settle=False)
                 done["retention"][entity_id] = old
         self._c.retention.settled()
@@ -596,13 +596,16 @@ class UndoService:
             done["include"] = [e for e in data.excluded if excluded.get(e)]
             data.excluded = sorted(e for e in data.excluded if not excluded.get(e))
         for key, (old, new) in _pairs(back.get("group_rules")).items():
-            valid = old is None or (isinstance(old, str) and old in RULE_TIERS)
+            valid = old is None or is_rule_tier(old)
             if valid and data.group_rules.get(key) == new:
                 if old is None:
                     data.group_rules.pop(key, None)
                 else:
                     data.group_rules[key] = old
                 done["group_rules"][key] = old
+                self._c.keep_longer.confirm(self._members(key))
+        if done["group_rules"]:
+            self._c.keep_longer.note()
         for event_type, (old, new) in _pairs(back.get("event_retention")).items():
             valid = old is None or (isinstance(old, int) and not isinstance(old, bool))
             if valid and data.event_retention.get(event_type) == new:
@@ -748,6 +751,7 @@ class UndoService:
                 self._apply_settings(back)
                 raise
             finally:
+                self._c.influx.archive.rows_came_back()
                 self._c.set_busy(None)
             # still under the lock: a reload meanwhile would close the store and
             # lose these, and its start would clear the statistics put back
