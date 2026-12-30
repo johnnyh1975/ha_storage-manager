@@ -6,20 +6,18 @@ import { bytes, clock, dateOnly, dateTime, dayKey, number, percent, relativeTime
 const DAY = 86400;
 // how long the page says what was made up for
 const FILLED_SHOWN = 7 * DAY;
-// from here on a share shows as more than nothing
-const LEAST_SHARE = 0.005;
-// a longer list of what is left out is folded
-const OUT_SHOWN = 5;
 // counted again this long after the last tick or name
 const COUNT_AFTER = 400;
 
 export const InfluxSection = (Base) =>
   class extends Base {
-    async _loadInflux() {
+    async _loadInflux(again = false) {
       if (this._influxLoading) return;
       this._influxLoading = true;
       try {
         this._influx = await this._ws("influx_status");
+        // what is sent, with what the last analysis suggests
+        if (this._influx.connected && (again || !this._influxList || !this._influxList.analysed)) this._loadInfluxList();
       } catch {
         // the page works without the section; one shown already stays
       } finally {
@@ -128,33 +126,19 @@ export const InfluxSection = (Base) =>
       return html`<div class="influx-spans">${bar("Home Assistant", copy.first, "ha")}${bar("InfluxDB", since, "influx")}</div>`;
     }
 
-    /** What Home Assistant sends and where to; the filter in the user's own words. */
+    /** Where it goes; the filter in the user's own words. */
     _influxFacts({ server, yaml, choice }) {
       const t = this.t;
       const own = choice.own_filter && yaml?.filter ? yaml : null;
       const named = ({ domains, entity_globs, entities }) =>
         [...domains, ...entity_globs, ...(entities.length ? [t("influx_singles", { n: number(entities.length, this.lang) })] : [])].join(", ");
       const left = own && named(own.filter.exclude);
-      return html`${own
-          ? html`<div class="influx-sent"><b>${t("influx_sent", { sent: number(own.sent, this.lang), total: number(own.total, this.lang) })}</b>
-              <span class="muted small">${t("influx_sent_to")}</span>
-              <div class="track" aria-hidden="true"><i style="width:${(100 * own.sent) / (own.total || 1)}%"></i></div></div>
-              ${own.entities?.length ? this._influxNames(own.entities) : nothing}`
-          : nothing}
-        <dl class="influx-facts">
+      return html`<dl class="influx-facts">
           ${own ? html`<div><dt>${t("influx_in")}</dt><dd>${named(own.filter.include) || t("influx_rest")}</dd></div>` : nothing}
           ${left ? html`<div><dt>${t("influx_out")}</dt><dd>${left}</dd></div>` : nothing}
           <div><dt>${t("influx_database")}</dt><dd>${server.database}${server.keeps || server.error ? nothing : `, ${this._influxKeeps?.default ? this._influxTime(this._influxKeeps.default) : t("influx_forever")}`}</dd></div>
           <div><dt>${t("influx_url")}</dt><dd>${server.url}</dd></div>
         </dl>`;
-    }
-
-    /** The entities the filter lets through, by name. */
-    _influxNames(ids) {
-      const t = this.t;
-      const states = this.hass?.states || {};
-      return html`<details class="more-hint influx-names"><summary class="small">${t("influx_which")}</summary>
-        <ul tabindex="0" aria-label=${t("influx_which")}>${ids.map((id) => html`<li>${states[id]?.attributes?.friendly_name || id} <span class="muted small">${id}</span></li>`)}</ul></details>`;
     }
 
     /** What stands out in the user's own lines. */
@@ -200,7 +184,7 @@ export const InfluxSection = (Base) =>
     /** Connected or not, and what was made up for. */
     _influxHead(s) {
       const t = this.t;
-      const { server, sent } = s;
+      const { server } = s;
       const away = s.away_since;
       const bad = away || server.error || s.sending === false;
       const title = away
@@ -209,10 +193,7 @@ export const InfluxSection = (Base) =>
       const count = (n) => number(n, this.lang);
       const about = away
         ? t("influx_away_text")
-        : [
-            `InfluxDB ${server.version || ""}`.trim(),
-            ...(sent ? [t("influx_sent", { sent: count(sent.count), total: count(sent.total) })] : []),
-          ].join(" · ");
+        : `InfluxDB ${server.version || ""}`.trim();
       const filled = !bad && !s.filling && s.filled && s.filled.to > Date.now() / 1000 - FILLED_SHOWN ? s.filled : null;
       return html`<div class="influx-head ${bad ? "bad" : ""}" role="status"><ha-icon icon=${bad ? "mdi:alert-circle" : "mdi:check-circle"}></ha-icon>
           <div><b>${title}</b><span class="muted small">${about}</span></div></div>
@@ -302,50 +283,6 @@ export const InfluxSection = (Base) =>
       </div>`;
     }
 
-    /** What takes room there and is of little use: chosen one by one, nothing ticked. */
-    _influxLeave(s) {
-      const t = this.t;
-      const { out = [], offered = [], analysed } = s.leave || {};
-      if (!s.leave || (!out.length && !offered.length && analysed)) return nothing;
-      const states = this.hass?.states || {};
-      const name = (id) => states[id]?.attributes?.friendly_name || id.replaceAll("[0-9]*", "*");
-      const picked = (this._influxPicked || []).filter((id) => offered.some((o) => o.id === id && !o.by_hand));
-      const pick = (id, on) => {
-        this._influxPicked = on ? [...picked, id] : picked.filter((x) => x !== id);
-        this.requestUpdate();
-      };
-      const leave = async (names, away) => {
-        if (await this._influxDo("influx_leave_out", { names, out: away })) {
-          this._influxPicked = [];
-          this._showToast(this._influxSaid(away ? "influx_left_done" : "influx_again_done"));
-          // the button is gone with its line
-          await this.updateComplete;
-          this.renderRoot.querySelector(".influx-leave .cap")?.focus();
-        }
-      };
-      const share = (o) => (o.share == null ? "" : o.share < LEAST_SHARE ? `< ${percent(0.01, this.lang)}` : percent(o.share, this.lang));
-      const about = (o) => html`<span class="what">${o.count > 1 ? t("influx_and_more", { name: name(o.example), n: number(o.count - 1, this.lang) }) : name(o.id)}
-          <span class="muted small">${t(`influx_why_${o.reason}`)}${o.by_hand ? html`<br />${t("influx_why_by_hand")}` : nothing}</span></span><b>${share(o)}</b>`;
-      return html`<div class="influx-block influx-leave"><b class="cap" tabindex="-1">${t("influx_leave_title")}</b>
-        <p class="muted small">${t(!analysed ? "influx_leave_later" : offered.length ? "influx_leave_text" : "influx_leave_none")}</p>
-        ${offered.length
-          ? html`<ul>${offered.map((o) => html`<li>${o.by_hand
-                ? html`<div class="line"><ha-icon icon="mdi:file-lock-outline"></ha-icon>${about(o)}</div>`
-                : html`<label class="line"><input type="checkbox" .checked=${live(picked.includes(o.id))} @change=${(e) => pick(o.id, e.target.checked)} />${about(o)}</label>`}</li>`)}</ul>
-              ${offered.some((o) => !o.by_hand)
-                ? html`<button class="btn influx-leave-out" ?disabled=${!!this._working || !picked.length} @click=${() => leave(picked, true)}>${t("influx_leave_do")}</button>`
-                : nothing}`
-          : nothing}
-        ${out.length
-          ? html`<details class="more-hint influx-out" ?open=${out.length <= OUT_SHOWN}><summary class="small">${t("influx_left_out", { n: number(out.length, this.lang) })}</summary>
-              <ul>${out.map((id) => html`<li><div class="line"><span class="what">${name(id)}</span>
-                <button class="linklike" aria-label=${t("action_for", { action: t("influx_send_again"), what: name(id) })} ?disabled=${!!this._working}
-                  @click=${() => leave([id], false)}>${t("influx_send_again")}</button></div></li>`)}</ul></details>`
-          : nothing}
-        ${s.restart && out.length ? html`<p class="small">${t("influx_restart")}</p>` : nothing}
-      </div>`;
-    }
-
     /** The copy of the long-term statistics; open by itself while it runs or stands still. */
     _influxCopy(s) {
       const t = this.t;
@@ -392,22 +329,15 @@ export const InfluxSection = (Base) =>
       const t = this.t;
       const { choice, yaml } = s;
       const own = choice.state === "by_hand" || choice.state === "packages";
-      // with a filter of their own, "all" would be wrong for the live values
-      const chooser = !(choice.own_filter && choice.mode === "all");
       const look = own || (yaml && (!yaml.readable || !yaml.filter || yaml.gone.length || yaml.connection === "other"));
       if (look) this._influxSetupOpen = true;
       return html`<details class="more-hint influx-setup-facts" ?open=${!!this._influxSetupOpen}><summary>${t("influx_your_setup")}</summary>
-        ${chooser
-          ? html`<div class="kpis influx-kpis"><button class="kpi link influx-choose" title=${t("influx_choose")} ?disabled=${!!this._working} @click=${() => this._influxChoose()}>
-              <div class="v">${choice.mode === "all" ? t("influx_everything") : number(choice.count, this.lang)}<span class="go" aria-hidden="true">›</span></div>
-              <div class="l">${t("influx_entities")}</div></button></div>`
-          : nothing}
         ${own
           ? html`<div class="banner"><ha-icon icon="mdi:filter-outline"></ha-icon><div class="txt">${t(`influx_${choice.state}`)}
               <details class="hand-step"><summary class="small">${t("influx_show_lines")}</summary>
                 <pre tabindex="0">${choice.yaml}</pre>
                 <button class="btn" @click=${() => this._copy(choice.yaml)}>${t("tpl_copy")}</button></details></div></div>`
-          : s.restart && choice.mode !== "all" ? html`<p class="small">${t("influx_restart")}</p>` : nothing}
+          : nothing}
         ${this._influxFacts(s)}
         ${this._influxNoticed(yaml)}
         ${this._influxYaml(yaml)}
@@ -429,7 +359,7 @@ export const InfluxSection = (Base) =>
           ? html`<div class="banner"><ha-icon icon="mdi:timer-sand"></ha-icon>
               <div class="txt">${t(s.copy.on ? "influx_keeps" : "influx_keep_server", { n: number(this._influxServerDays, this.lang) })}</div></div>`
           : nothing}
-        ${this._influxSize(s)}${this._influxKeepLine(s)}${this._influxSparse(s)}${this._influxLeave(s)}
+        ${this._influxSize(s)}${this._influxKeepLine(s)}${this._renderInfluxList(s)}${this._influxSparse(s)}
         <div class="influx-block">${this._influxCopy(s)}${this._influxSetup(s)}</div>`;
     }
 
@@ -572,7 +502,7 @@ export const InfluxSection = (Base) =>
 
     _influxChoose() {
       const t = this.t;
-      const { mode, entities, areas, labels, all_areas, all_labels } = this._influx.choice;
+      const { mode, entities, areas, labels, all_areas, all_labels, own_filter } = this._influx.choice;
       const d = { mode, entities: [...entities], areas: [...areas], labels: [...labels], count: null, note: "" };
       const states = this.hass?.states || {};
       const name = (id) => states[id]?.attributes?.friendly_name || id;
@@ -597,16 +527,6 @@ export const InfluxSection = (Base) =>
         timer = setTimeout(count, COUNT_AFTER);
         this._dialogAgain();
       };
-      const chips = (key, all, legend) => all.length
-        ? html`<div class="influx-chips" role="group" aria-label=${legend}><div class="small muted">${legend}</div>
-            ${all.map((i) => {
-              const on = d[key].includes(i.id);
-              return html`<button class="chip pick" aria-pressed=${on ? "true" : "false"} @click=${() => {
-                d[key] = on ? d[key].filter((x) => x !== i.id) : [...d[key], i.id];
-                change();
-              }}>${i.name}</button>`;
-            })}</div>`
-        : nothing;
       const add = (e) => {
         const q = e.target.value.trim();
         if (!q) return;
@@ -631,12 +551,12 @@ export const InfluxSection = (Base) =>
             : nothing}</div></div>`;
       };
       this._dialog = {
-        title: t("influx_choose_title"),
-        body: () => html`<p>${t("influx_choose_text")}</p>
+        title: t(own_filter ? "influx_copy_choose" : "influx_choose_title"),
+        body: () => html`<p>${t(own_filter ? "influx_copy_choose_text" : "influx_choose_text")}</p>
           <div class="segmented" role="group" aria-label=${t("influx_choose_title")}>${how("all", t("influx_all"))}${how("chosen", t("influx_only"))}</div>
           ${share()}
           ${d.mode === "chosen"
-            ? html`${chips("areas", all_areas, t("influx_areas"))}${chips("labels", all_labels, t("influx_labels"))}
+            ? html`${this._influxChips(d, "areas", all_areas, t("influx_areas"), change)}${this._influxChips(d, "labels", all_labels, t("influx_labels"), change)}
                 <label class="field influx-field"><span>${t("influx_single")}</span>
                   <input type="text" list="influx-names" autocomplete="off" placeholder=${t("why_placeholder")} @change=${add}
                     @input=${(e) => { if (!e.inputType || e.inputType === "insertReplacementText") add(e); }} /></label>
@@ -656,7 +576,9 @@ export const InfluxSection = (Base) =>
         action: async () => {
           clearTimeout(timer);
           asked++;
-          if (await this._influxDo("influx_choose", data())) this._showToast(t("influx_choose_saved"));
+          if (!(await this._influxDo("influx_choose", data()))) return;
+          this._showToast(t("influx_choose_saved"));
+          this._loadInfluxList();
         },
       };
       count();

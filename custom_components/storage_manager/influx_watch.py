@@ -6,6 +6,8 @@ is sent once more, made into points by Home Assistant's own code: same name,
 same tags, same time. A value InfluxDB has already is replaced by itself, so it
 does no harm to begin a little early and to end a little late.
 
+An entity that was switched off for a moment only is made up for in the same way.
+
 Once a day the size is noted. Only a whole week with nothing changed says how
 much InfluxDB grows.
 """
@@ -24,7 +26,7 @@ from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, State
 from homeassistant.util import dt as dt_util
 from homeassistant.util.json import json_loads
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from . import database, influx_sparse, safety
@@ -49,13 +51,17 @@ SAMPLE_EVERY = DAY - 1800
 
 Convert = Callable[[Event[Any]], dict[str, Any] | None]
 
-_ROWS = text(
+_ROWS = (
     "SELECT s.state_id, s.last_updated_ts, m.entity_id, s.state, a.shared_attrs "
     "FROM states s JOIN states_meta m ON m.metadata_id = s.metadata_id "
     "LEFT JOIN state_attributes a ON a.attributes_id = s.attributes_id "
     "WHERE s.last_updated_ts >= :at AND s.last_updated_ts < :end "
     "AND (s.last_updated_ts > :at OR s.state_id > :after) AND s.state IS NOT NULL "
-    "ORDER BY s.last_updated_ts, s.state_id LIMIT :rows"
+)
+_ORDER = "ORDER BY s.last_updated_ts, s.state_id LIMIT :rows"
+_ALL_ROWS = text(_ROWS + _ORDER)
+_SOME_ROWS = text(f"{_ROWS}AND m.entity_id IN :only {_ORDER}").bindparams(
+    bindparam("only", expanding=True)
 )
 
 
@@ -70,11 +76,17 @@ class _Row:
     attributes: str | None
 
 
-def _read(session: Session, at: float, after: int, end: float) -> list[_Row]:
-    values = {"at": at, "after": after, "end": end, "rows": ROWS}
+def _read(
+    session: Session, at: float, after: int, end: float, only: list[str] | None = None
+) -> list[_Row]:
+    values: dict[str, Any] = {"at": at, "after": after, "end": end, "rows": ROWS}
+    if only is not None:
+        values["only"] = only
     return [
         _Row(int(i), float(ts), str(entity), str(state), attributes)
-        for i, ts, entity, state, attributes in session.execute(_ROWS, values)
+        for i, ts, entity, state, attributes in session.execute(
+            _ALL_ROWS if only is None else _SOME_ROWS, values
+        )
     ]
 
 
@@ -119,7 +131,7 @@ class InfluxWatch:
         """Another database: what was seen of the one before says nothing about it."""
         data = self._data
         if data["watched"] != connection.target:
-            data.update(watched=connection.target, sizes=[], filled=None, gap=None)
+            data.update(watched=connection.target, sizes=[], filled=None, gap=None, refill=None)
             data.update(dict.fromkeys(("steady_since", "rate_before", "shard_rate", "away_since")))
             self._seen = None
             self._c.store.schedule_save()
@@ -149,6 +161,7 @@ class InfluxWatch:
                 return
             self._back()
             await self._async_fill(connection, precision)
+            await self._async_refill(connection, precision)
         finally:
             self._busy = False
 
@@ -215,10 +228,59 @@ class InfluxWatch:
             data.update(gap=None, filled=None)
             self._c.store.schedule_save()
             return
+        sent = await self._async_send(connection, precision, convert, begin, end)
+        if sent is None:
+            return  # this time stays open and the next look tries again
+        if data["gap"] is not gap:
+            return
+        data.update(gap=None, filled={"from": begin + EARLY, "to": end, "points": sent})
+        self._filled(sent)
+
+    async def _async_refill(self, connection: Connection, precision: str) -> None:
+        """What entities missed that were switched off for a moment only (influx_pick.py)."""
+        data = self._data
+        refill = data["refill"]
+        if refill is None or data["gap"] is not None or time.time() < refill["to"] + LATE:
+            return
+        convert, sends = self._sender()
+        damaged = (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
+        if not sends or not self._c.database_ready or damaged:
+            return
+        begin, end, only = refill["from"], refill["to"] + LATE / 2, refill["entities"]
+        sent = 0
+        if convert is not None:
+            made = await self._async_send(connection, precision, convert, begin, end, only)
+            if made is None:
+                return
+            sent = made
+        if data["refill"] is not refill:
+            return
+        data["refill"] = None
+        self._c.store.schedule_save()
+        if sent:
+            data["filled"] = {"from": begin, "to": refill["to"], "points": sent}
+            self._filled(sent)
+
+    def _filled(self, sent: int) -> None:
+        # a line that comes and goes must not push the rest out of the activity
+        self._c.store.log_daily("influx_filled", 0, sent)
+        self._c.store.schedule_save()
+        self._c.async_update_listeners()
+
+    async def _async_send(
+        self,
+        connection: Connection,
+        precision: str,
+        convert: Convert,
+        begin: float,
+        end: float,
+        only: list[str] | None = None,
+    ) -> int | None:
+        """Send what the recorder has of this time; None: InfluxDB is away again."""
         client = InfluxClient(self._c.hass, connection)
         at, after, sent = begin, 0, 0
         while rows := await database.async_read(
-            self._c.hass, partial(_read, at=at, after=after, end=end)
+            self._c.hass, partial(_read, at=at, after=after, end=end, only=only)
         ):
             lines = await self._c.hass.async_add_executor_job(
                 _points, rows, convert, precision, client.connection.api
@@ -229,21 +291,14 @@ class InfluxWatch:
                     sent += len(lines)
             except InfluxError as err:
                 if err.key != "answer" or not err.detail.startswith(("400", "422")):
-                    # away again: this time stays open and the next look tries again
                     _LOGGER.debug("Not made up for yet: %s (%s)", err.key, err.detail)
-                    return
+                    return None
                 # a single value it does not take; the others are written
                 _LOGGER.debug("InfluxDB did not take every value: %s", err.detail)
             at, after = rows[-1].at, rows[-1].state_id
             if len(rows) < ROWS:
                 break
-        if data["gap"] is not gap:
-            return
-        data.update(gap=None, filled={"from": begin + EARLY, "to": end, "points": sent})
-        # a line that comes and goes must not push the rest out of the activity
-        self._c.store.log_daily("influx_filled", 0, sent)
-        self._c.store.schedule_save()
-        self._c.async_update_listeners()
+        return sent
 
     # ---- how it grows --------------------------------------------------
 

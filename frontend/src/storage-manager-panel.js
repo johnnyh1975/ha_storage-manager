@@ -12,6 +12,7 @@ import { BackupsSection } from "./backups-section.js";
 import { BackupSetup } from "./backup-setup.js";
 import { BackupPlan } from "./backup-plan.js";
 import { InfluxKeep } from "./influx-keep.js";
+import { InfluxList } from "./influx-list.js";
 import { InfluxSection } from "./influx-section.js";
 import { DeletePreview } from "./delete-preview.js";
 import { SettingsCopy } from "./settings-copy.js";
@@ -91,7 +92,7 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends InfluxKeep(InfluxSection(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))))))) {
+class StorageManagerPanel extends InfluxKeep(InfluxSection(InfluxList(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement)))))))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -112,6 +113,7 @@ class StorageManagerPanel extends InfluxKeep(InfluxSection(RescueSection(BackupP
     _setupDaily: { state: true },
     _small: { state: true },
     _influx: { state: true },
+    _influxList: { state: true },
     _influxKeepDraft: { state: true },
     _influxCounting: { state: true },
     _retention: { state: true },
@@ -687,7 +689,7 @@ class StorageManagerPanel extends InfluxKeep(InfluxSection(RescueSection(BackupP
     if (tab === "database" || tab === "backups" || !this._health) this._loadHealth();
     if (tab === "database") {
       this._loadHeat();
-      this._loadInflux();
+      this._loadInflux(true);
     }
     if (tab === "cleanup") {
       this._loadUnused();
@@ -847,13 +849,13 @@ class StorageManagerPanel extends InfluxKeep(InfluxSection(RescueSection(BackupP
     return text !== key ? text : this.t("error", { msg: err?.message });
   }
 
-  /** action: { label, run } for a button in the message, such as Undo. */
-  _showToast(text, action = null) {
+  /** `action`: a button in it, { label, run }. */
+  _showToast(text, action) {
     this._toast = text;
     this._toastAction = action;
     clearTimeout(this._toastTimer);
     // time to read it: five seconds for a short line, more for a longer one
-    const ms = action ? 15000 : Math.min(20000, 5000 + Math.max(0, String(text).length - 80) * 60);
+    const ms = Math.min(20000, (action ? 10000 : 5000) + Math.max(0, String(text).length - 80) * 60);
     this._toastTimer = setTimeout(() => (this._toast = undefined), ms);
   }
 
@@ -1455,8 +1457,9 @@ class StorageManagerPanel extends InfluxKeep(InfluxSection(RescueSection(BackupP
             : this._renderTab()}
       </main>
       ${this._renderDraftBar()}
-      <div class="live" role="status" aria-live="polite">${this._toast ? html`<div class="toast ${this._draft?.size ? "over-draft" : ""}">${this._toast}${this._toastAction
-        ? html`<button class="linklike" ?disabled=${!!this._working} @click=${() => { const { run } = this._toastAction; this._toast = undefined; run(); }}>${this._toastAction.label}</button>` : nothing}</div>` : nothing}</div>
+      <div class="live" role="status" aria-live="polite">${this._toast ? html`<div class="toast ${this._draft?.size ? "over-draft" : ""}"><span>${this._toast}</span>${this._toastAction
+        ? html`<button ?disabled=${!!this._working} @click=${() => { const { run } = this._toastAction; this._toast = undefined; run(); }}>${this._toastAction.label}</button>`
+        : nothing}</div>` : nothing}</div>
       ${this._renderDetailSheet()}
       <sm-dialog .host=${this} .dialog=${this._dialog} @close=${() => (this._dialog = undefined)}></sm-dialog>
     `;

@@ -281,43 +281,6 @@ async def test_send_less_and_back(
     assert actions[-2:] == ["influx_sparse_on", "influx_sparse_off"]
 
 
-async def test_leave_out_and_send_again(
-    hass: HomeAssistant, server: FakeInflux, c, hass_ws_client
-) -> None:
-    """Beside a filter of their own; what their lines name stays theirs to take out."""
-    client = await hass_ws_client(hass)
-    own = Path(hass.config.config_dir) / "configuration.yaml"
-    own.write_text(
-        "homeassistant:\n  packages: !include_dir_named packages\n"
-        "influxdb:\n  include:\n    domains: [sensor]\n    entities: [light.b_uptime]\n"
-    )
-    names = ("sensor.a_uptime", "light.b_uptime", "switch.c_uptime")
-    for name in names:
-        hass.states.async_set(name, "5")
-    c.store.data.analysis = {"entities": {n: {"rows": 900, "rows_24h": 100} for n in names}}
-    status = (await _ws(client, {"type": f"{DOMAIN}/influx_status"}))["result"]
-    before = status["sent"]["count"]
-    offered = {o["id"]: o["by_hand"] for o in status["leave"]["offered"]}
-    assert offered == {"sensor.a_uptime": False, "light.b_uptime": True}
-
-    glob = "sensor.strike_[0-9]*"
-    say = {"type": f"{DOMAIN}/influx_leave_out", "names": ["sensor.a_uptime", glob]}
-    status = (await _ws(client, {**say, "out": True}))["result"]
-    lines = yaml.safe_load(_file(hass).read_text())["influxdb"]
-    assert lines == {"exclude": {"entities": ["sensor.a_uptime"], "entity_globs": [glob]}}
-    assert status["leave"]["out"] == ["sensor.a_uptime", glob]
-    assert status["sent"]["count"] == before - 1 == status["yaml"]["sent"]
-    assert "sensor.a_uptime" not in {o["id"] for o in status["leave"]["offered"]}
-    # renamed: still left out
-    assert c.influx.follow_rename("sensor.a_uptime", "sensor.z_uptime")
-    assert c.store.data.influx["left_out"] == [glob, "sensor.z_uptime"]
-    c.influx._following.cancel()
-    say["names"] = ["sensor.z_uptime", glob]
-    status = (await _ws(client, {**say, "out": False}))["result"]
-    assert status["leave"]["out"] == [] and not _file(hass).exists()
-    assert (await _ws(client, {**say, "names": ["*"], "out": True}))["success"] is False
-
-
 async def test_where_nothing_can_be_written(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """No folder, a file of someone else, lines that cannot be read, no connection."""
 
@@ -325,7 +288,7 @@ async def test_where_nothing_can_be_written(hass: HomeAssistant, server: FakeInf
         with pytest.raises(InfluxError, match=key):
             await c.async_influx_sparse(True)
         with pytest.raises(InfluxError, match=key):
-            await c.async_influx_leave_out(["sensor.a"], out=True)
+            await c.async_influx_switch(["sensor.a"], on=False)
         data = c.store.data.influx
         assert not data["sparse"] and data["left_out"] == []
 
@@ -409,7 +372,8 @@ async def test_a_proxy_in_front(server: FakeInflux, c) -> None:
 
 async def test_a_pattern_beside_single_entities(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """Named one by one since: a pattern of ours would turn that into "all except"."""
-    await c.async_influx_leave_out(["sensor.job_[0-9]*"], out=True)
+    await c.async_influx_switch(["sensor.job_[0-9]*"], on=False)
+    await c.influx.pick.async_apply()
     assert "exclude" in yaml.safe_load(_file(hass).read_text())["influxdb"]
     hass.states.async_set("sensor.one", "1")
     hass.states.async_set("sensor.two", "2")

@@ -8,11 +8,16 @@
   - When an entity leaves its room or changes its kind, its older history is not cut at once: Storage Manager waits at least a day, and a repair issue and the Rules page name the entity. You choose whether it keeps its time.
 - Before you go back from this version, read [Going back to 2.2.0b2 or older](docs/upgrading.md#going-back-to-220b2-or-older).
 - For the WebSocket: `keep_lapsed`; `group_rule` also takes `area:` and `class:` keys and any number of days from 1 to 3650, as `apply` and `apply_preview` do, and answers with `longer`, `shorter` and `restart`; `entities` has `area_id` and `sensor_class` per entity and `keep_longer.lapsed`.
+- **Choose what goes to InfluxDB, also with a filter in YAML.** The Database page has one list with a switch for each entity, sorted by device, with a search and filters for what is sent, not sent, changed and new. Each entity says why it is sent or not. The same switch is in the entity's sheet. Your YAML stays as it is; an entity it names one by one has to be taken out there, and the page shows the line.
+- Beside a filter in YAML you can add areas and labels, so that new devices in them come along.
+- An entity switched off and on again within an hour has no gap in InfluxDB: the values in between are added from Home Assistant's history.
 
 ### Changed
 - **One list instead of two boxes.** *Keep longer or shorter* takes the place of *Set one entity* and *Exceptions*. The time is changed right there.
 - **An entity's own time applies at once**, in the list and in its sheet: longer without a question and with Undo, shorter after the preview of what goes. Only recommendations are still planned first.
 - *Rules by kind of sensor* is now called *Recommendations by kind of sensor*, because it only steers the recommendations.
+- *Need not go to InfluxDB* is now the filter *Suggestions* in this list. What you left out stays left out.
+- For the WebSocket: `influx_entities`, `influx_switch` and `influx_along` replace `influx_leave_out`, and `influx_status` no longer has `leave`.
 
 ### Fixed
 - An entity kept longer that a history helper reads is no longer recommended to go back to the standard.

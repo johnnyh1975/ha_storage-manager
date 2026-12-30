@@ -669,7 +669,7 @@ window.hass = {
       const now = Date.now() / 1000;
       const s = (window.__influx ??= {
         connected: false, sending: null, yaml: null, server: null, restart: false,
-        sent: null, size: null, sparse: null, leave: null, away_since: null, filling: false, filled: null,
+        sent: null, size: null, sparse: null, away_since: null, filling: false, filled: null,
         apps: [{ slug: "a0d7b954_influxdb", name: "InfluxDB", started: true, url: "http://a0d7b954-influxdb:8086" }],
         copy: { on: false, running: false, progress: null, copied_to: null, checked_at: null, hours: 0, statistics: 0, error: null, failed_since: null, first: now - 730 * 86400, since: null },
         choice: {
@@ -677,6 +677,41 @@ window.hass = {
           all_areas: [{ id: "kitchen", name: "Kitchen" }, { id: "cellar", name: "Cellar" }], all_labels: [{ id: "keep", name: "Keep for long" }],
         },
       });
+      // the list of what is sent: a filter in YAML with a domain and one entity named singly
+      if (["influx_entities", "influx_switch", "influx_along"].includes(type)) {
+        const row = (id, sent, why, more = {}) => ({ id, sent, why, ...more });
+        const of = (device, rows) => rows.map((r) => ({ ...r, device, device_id: device.toLowerCase() }));
+        const l = (window.__influxList ??= {
+          state: s.connected ? "ready" : "not_connected", pending: false, error: null, analysed: true, own_filter: true, total: 0, sent: 0,
+          auto: { kind: "some", yaml: ["sensor"], area_ids: [], label_ids: [], areas: [], labels: [] },
+          patterns: [{ id: "sensor.strike_[0-9]*", example: "sensor.strike_48291", count: 127, share: 0.003, sent: true }],
+          rows: [
+            ...of("Meter", [row("climate.meter", true, "named", { locked: true }), row("switch.meter", false, "absent")]),
+            ...of("Washer", [row("sensor.washer_power", true, "domain", { by: "sensor" }), row("binary_sensor.washer_door", false, "absent")]),
+            ...of("Lamp", [row("light.lamp", false, "absent", { new: now - 3 * 86400 })]),
+            ...of("Router", [row("sensor.router_uptime", true, "domain", { by: "sensor", hint: "noise", share: 0.18 })]),
+            ...of("Phone", [row("sensor.phone_ssid", true, "named", { locked: true, hint: "repeats", share: 0.14 })]),
+            ...of("Heating", Array.from({ length: 35 }, (_, i) => row("sensor.heating_" + (i + 10), true, "domain", { by: "sensor" }))),
+            row("sun.sun", false, "absent"),
+          ],
+        });
+        if (type === "influx_switch") {
+          l.error = null;
+          const was = (r) => r.first ?? (r.first = [r.sent, r.why]);
+          const set = (r) => {
+            if (!msg.names.includes(r.id)) return r;
+            const [sent, why] = was(r);
+            return { ...r, hint: msg.on ? r.hint : undefined, sent: msg.on, why: msg.on === sent ? why : msg.on ? "on" : "off", changed: msg.on !== sent, pending: "example" in r ? undefined : msg.on !== sent };
+          };
+          l.rows = l.rows.map(set);
+          l.patterns = l.patterns.map(set);
+        }
+        if (type === "influx_along")
+          Object.assign(l.auto, { area_ids: msg.areas, label_ids: msg.labels, areas: s.choice.all_areas.filter((a) => msg.areas.includes(a.id)).map((a) => a.name), labels: s.choice.all_labels.filter((a) => msg.labels.includes(a.id)).map((a) => a.name) });
+        l.total = l.rows.length;
+        l.sent = l.rows.filter((r) => r.sent).length;
+        return structuredClone(l);
+      }
       if (type === "influx_probe") return { url: msg.url, version: "1.13.2", major: 1, needs: "password", ...window.__influxFound };
       if (type === "influx_connect") {
         s.connected = true;
@@ -688,14 +723,6 @@ window.hass = {
           on: false, state: "ready", attributes: ["friendly_name", "icon", "device_class", "state_class"], expected: 0.63,
           before: (1.9 * 1024 ** 3) / 365, now: null, measured_at: now + 5 * 86400, yaml: "influxdb:\\n  precision: ms\\n",
         };
-        s.leave = {
-          out: [], analysed: true,
-          offered: [
-            { id: "sensor.router_uptime", example: "sensor.router_uptime", count: 1, reason: "noise", share: 0.18, by_hand: false },
-            { id: "sensor.strike_[0-9]*", example: "sensor.strike_48291", count: 127, reason: "short_lived", share: 0.003, by_hand: false },
-            { id: "sensor.phone_ssid", example: "sensor.phone_ssid", count: 1, reason: "repeats", share: 0.14, by_hand: true },
-          ],
-        };
         s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], away: false, default: null, own: {}, paused: false, running: null, open: false, last: null };
         if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
         return { version: "1.13.2", database: msg.database, yaml: null, ...window.__influxMade };
@@ -704,10 +731,6 @@ window.hass = {
       if (type === "influx_choose") s.choice = { ...s.choice, mode: msg.mode, entities: msg.entities, areas: msg.areas, labels: msg.labels, state: "active", count: 14 };
       if (type === "influx_copy") s.copy = { ...s.copy, on: msg.on, running: msg.on };
       if (type === "influx_sparse") s.sparse = { ...s.sparse, on: msg.on };
-      if (type === "influx_leave_out") {
-        s.leave.out = msg.out ? [...s.leave.out, ...msg.names] : s.leave.out.filter((n) => !msg.names.includes(n));
-        s.leave.offered = s.leave.offered.filter((o) => !msg.names.includes(o.id));
-      }
       if (type === "influx_keep" && msg.dry_run) {
         return {
           points: 5120000, entities: 408, names: ["sensor.power", "light.hall"], size: 5.4 * 1024 ** 3, bytes: 3.5 * 1024 ** 3,

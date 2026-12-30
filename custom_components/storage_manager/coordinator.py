@@ -1452,9 +1452,17 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Send less with every value, or everything again."""
         return await self.influx.async_sparse(on)
 
-    async def async_influx_leave_out(self, names: list[str], *, out: bool) -> dict[str, Any]:
-        """Leave entities out of what goes to InfluxDB, or send them again."""
-        return await self.influx.async_leave_out(names, out=out)
+    async def async_influx_entities(self) -> dict[str, Any]:
+        """Every entity, and whether it goes to InfluxDB."""
+        return await self.influx.pick.async_list()
+
+    async def async_influx_switch(self, names: list[str], *, on: bool) -> dict[str, Any]:
+        """Send entities to InfluxDB, or send them no longer."""
+        return await self.influx.pick.async_switch(names, on=on)
+
+    async def async_influx_along(self, areas: list[str], labels: list[str]) -> dict[str, Any]:
+        """Areas and labels that go to InfluxDB beside the user's own filter."""
+        return await self.influx.pick.async_along(areas, labels)
 
     async def async_influx_keep(
         self, change: dict[str, Any], *, dry_run: bool, final: bool

@@ -212,6 +212,11 @@
       "keep_statistics": "optional",
       "request_id": "optional"
     },
+    "storage_manager/influx_along": {
+      "areas": "required",
+      "labels": "required",
+      "request_id": "optional"
+    },
     "storage_manager/influx_check": {
       "request_id": "optional"
     },
@@ -237,16 +242,14 @@
       "on": "required",
       "request_id": "optional"
     },
+    "storage_manager/influx_entities": {
+      "request_id": "optional"
+    },
     "storage_manager/influx_keep": {
       "default": "optional",
       "dry_run": "optional",
       "final": "optional",
       "own": "optional",
-      "request_id": "optional"
-    },
-    "storage_manager/influx_leave_out": {
-      "names": "required",
-      "out": "required",
       "request_id": "optional"
     },
     "storage_manager/influx_probe": {
@@ -259,6 +262,11 @@
       "request_id": "optional"
     },
     "storage_manager/influx_status": {
+      "request_id": "optional"
+    },
+    "storage_manager/influx_switch": {
+      "names": "required",
+      "on": "required",
       "request_id": "optional"
     },
     "storage_manager/keep_backup": {

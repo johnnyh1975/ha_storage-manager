@@ -3,9 +3,8 @@
 Home Assistant reads this from YAML only. A package file works for that too,
 and takes effect when the integration is reloaded, without a restart. It is a
 file beside the recorder's, so that neither can break the other. Someone with a
-filter of their own keeps it: a choice of entities on top would add up to more
-than was chosen, so the panel then shows the text to copy. Leaving out single
-entities, and sending less with each value, goes together with it.
+filter of their own keeps it: what is switched on or off in the panel
+(influx_pick.py) stands beside it, and Home Assistant adds both up.
 """
 
 from __future__ import annotations
@@ -40,11 +39,15 @@ def lines(
     entities: Collection[str] | None,
     left_out: Collection[str] = (),
     more: Mapping[str, Any] | None = None,
+    *,
+    added: Collection[str] = (),
+    rest: bool = False,
 ) -> dict[str, Any] | None:
     """What goes below ``influxdb:``; None: nothing is wanted.
 
     ``entities``: only these (None: no choice). ``left_out``: names and globs
-    not to send. ``more``: lines that are no filter.
+    not to send. ``more``: lines that are no filter. ``added``: sent whatever
+    else is said. ``rest``: everything not left out goes on being sent beside them.
     """
     found: dict[str, Any] = dict(more or {})
     globs = sorted(name for name in left_out if is_glob(name))
@@ -52,18 +55,22 @@ def lines(
     if entities is not None:
         named = sorted(
             e
-            for e in entities
+            for e in {*entities, *added}
             if valid_entity_id(e)
-            and e not in single
-            and not any(fnmatchcase(e, glob) for glob in globs)
+            and (
+                e in added or (e not in single and not any(fnmatchcase(e, glob) for glob in globs))
+            )
         )
         # Home Assistant takes an empty list for "no filter" and would send everything
         found |= {"include": {"entities": named}} if named else {"exclude": {"entity_globs": ["*"]}}
-    elif single or globs:
+        return found
+    if single or globs:
         found["exclude"] = {
             **({"entities": single} if single else {}),
             **({"entity_globs": globs} if globs else {}),
         }
+    if more_of := sorted(e for e in added if valid_entity_id(e)):
+        found["include"] = {"entities": more_of, **({"entity_globs": ["*"]} if rest else {})}
     return found or None
 
 
@@ -78,6 +85,12 @@ def _file(info: PackagesInfo) -> Path | None:
 
 def _ours(file: Path) -> bool:
     return file.read_text(encoding="utf-8").startswith(FIRST_LINE)
+
+
+def free(info: PackagesInfo) -> bool:
+    """Whether our file can be written: there is none of this name by someone else (blocking)."""
+    file = _file(info)
+    return file is not None and (not file.exists() or _ours(file))
 
 
 def read_yaml(config_dir: str) -> tuple[dict[str, Any] | None, bool]:

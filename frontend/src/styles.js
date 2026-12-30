@@ -398,7 +398,6 @@ export const styles = css`
     .btn, .chip, select, input[type="search"] { min-height: 44px; }
     .chip { border-radius: 22px; }
     .keep-short > summary, .keep-two > summary { padding: 12px 0; }
-    .toast .linklike { min-height: 44px; }
     .fold-toggle, .group-toggle, .dead-actions .linklike, ul.group-members .linklike, nav.tabs button,
     .segmented button, .window-form input, .statusline .status { min-height: 44px; }
     /* links inside text and tables keep their line; their hit area grows invisibly */
@@ -639,7 +638,6 @@ export const styles = css`
     .keep-edit.in-list { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; column-gap: 32px; }
     .keep-edit.in-list .keep-right { grid-area: 1 / 2 / 3 / 3; margin-top: 0; }
   }
-  .toast .linklike { color: inherit; font-weight: 500; text-decoration: underline; margin-left: 16px; min-height: 24px; }
   /* 2.0 cleanup: groups on the left, the sum beside them */
   .cl-layout { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
   .cl-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
@@ -867,6 +865,8 @@ export const styles = css`
     max-width: calc(100vw - 48px);
     box-sizing: border-box;
   }
+  .toast:has(button) { display: flex; align-items: center; gap: 8px; }
+  .toast button { flex: none; min-height: 44px; margin: -10px -12px -10px auto; padding: 0 12px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
   .scrim {
     position: fixed;
     inset: 0;
@@ -1383,26 +1383,35 @@ export const styles = css`
   .influx-bars i { display: block; height: 100%; }
   .influx-bars i.now { background: var(--sm-c1); }
   .influx-bars i.less { background: var(--success-color, #43a047); }
-  .influx-leave ul { list-style: none; margin: 8px 0 12px; padding: 0; }
-  .influx-leave li { border-top: 1px solid var(--divider-color); }
-  .influx-out { margin-top: 16px; }
-  .influx-leave .cap:focus, #detail-influx:focus, #detail-retention:focus { outline: none; }
+  #detail-influx:focus, #detail-retention:focus { outline: none; }
   /* below the title of the sheet, which stays in place */
   #detail-influx, #detail-retention { scroll-margin-top: 90px; }
-  .influx-leave .line { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; font-size: 14px; }
-  .influx-leave .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .influx-leave .what .small { display: block; }
-  .influx-leave input[type="checkbox"] { flex: none; width: 24px; height: 24px; margin: 0; }
-  .influx-leave .line ha-icon { --mdc-icon-size: 24px; flex: none; color: var(--secondary-text-color); }
+  .influx-search { display: block; width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; margin: 12px 0; }
+  .influx-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .influx-pick, .influx-pick ul { list-style: none; margin: 0; padding: 0; }
+  .influx-pick { margin: 8px 0 12px; border-bottom: 1px solid var(--divider-color); }
+  .influx-pick li { border-top: 1px solid var(--divider-color); margin: 0; }
+  .influx-pick .dev > .btn { margin: 4px 0 12px 24px; }
+  .dev-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+  .dev-head b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+  .dev-head .tri { flex: none; width: 12px; color: var(--sm-accent-text); }
+  .dev-head ha-icon { --mdc-icon-size: 24px; flex: none; color: var(--secondary-text-color); }
+  .influx-pick ul .switch-line { padding-inline-start: 24px; }
+  .influx-pick .switch-line, .influx-one.switch-line { min-height: 56px; padding-block: 6px; font-weight: 400; cursor: default; }
+  .influx-pick .what, .influx-one .what { min-width: 0; overflow-wrap: anywhere; }
+  .switch-line .what .name, .switch-line .what .why { display: block; }
+  .switch-line .what .why { color: var(--secondary-text-color); }
+  .switch-line .what .why.mine { color: var(--sm-accent-text); }
+  .switch-line .why ha-icon { --mdc-icon-size: 16px; vertical-align: text-bottom; margin-inline-end: 4px; }
+  .switch-line input[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
   .influx-head { display: flex; gap: 12px; align-items: center; margin: 4px 0 16px; }
   .influx-head ha-icon { --mdc-icon-size: 28px; flex: none; color: var(--success-color, #43a047); }
   .influx-head.bad ha-icon { color: var(--warning-color, #ffa600); }
   .influx-head b { display: block; font-size: 16px; }
   .influx-sent { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; margin: 16px 0; }
+  .influx-sent .big { font-size: 28px; font-weight: 400; }
   .influx-sent .track { flex: 1 0 100%; height: 14px; border-radius: 4px; background: var(--sm-free); overflow: hidden; margin-top: 4px; }
   .influx-sent i { display: block; height: 100%; background: var(--sm-c1); }
-  .influx-names ul { list-style: none; margin: 8px 0; padding: 0; max-height: 260px; overflow-y: auto; font-size: 14px; }
-  .influx-names li { padding: 6px 0; border-top: 1px solid var(--divider-color); overflow-wrap: anywhere; }
   .influx-facts { margin: 8px 0 16px; font-size: 14px; }
   .influx-facts > div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--divider-color); }
   .influx-facts dt { color: var(--secondary-text-color); flex: none; }

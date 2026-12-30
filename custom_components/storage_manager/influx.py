@@ -20,10 +20,9 @@ is copied while the database failed its check.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from functools import cache, partial
+from functools import partial
 import logging
 import math
 import time
@@ -32,7 +31,6 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
 from homeassistant.loader import async_get_integration
@@ -41,8 +39,8 @@ from sqlalchemy.orm import Session
 
 from . import (
     database,
-    influx_advice,
     influx_filter,
+    influx_pick,
     influx_setup,
     influx_sparse,
     influx_yaml,
@@ -59,6 +57,7 @@ from .influx_client import (
     line,
 )
 from .influx_keep import InfluxKeep, Target
+from .influx_pick import InfluxPick
 from .influx_points import naming
 from .influx_watch import InfluxWatch
 
@@ -195,6 +194,9 @@ class Influx:
         self._told = 0.0
         self.watch = InfluxWatch(coordinator)
         self.keep = InfluxKeep(coordinator, self._async_target)
+        self.pick = InfluxPick(
+            coordinator, self._async_lines, self._async_switched, self._choice_changed
+        )
         # as the last look at configuration.yaml found them
         self._yaml_connection: Connection | None = None
         self._merged: dict[str, Any] = {}
@@ -345,34 +347,6 @@ class Influx:
             "yaml": influx_filter.snippet(influx_sparse.lines(own)),
         }
 
-    def _leave_out(self, about: dict[str, Any], facts: list[EntityFacts]) -> dict[str, Any]:
-        """What need not go to InfluxDB, and what is left out already."""
-        data, own = self._data, about["own"] or {}
-        present = set(self._c.hass.states.async_entity_ids())
-        sent = influx_yaml.sends(self._merged)
-        chosen = self._choice_lines(about)
-        away = [e for e in present if sent and not sent(e)]
-
-        @cache
-        def without(name: str) -> Callable[[str], bool] | None:
-            """What is sent when this is left out too; None: it cannot be."""
-            trial: dict[str, Any] = {}
-            influx_filter.merge(trial, own)
-            influx_filter.merge(trial, influx_filter.lines(chosen, [*data["left_out"], name]) or {})
-            keeps = influx_yaml.sends(trial)
-            # a pattern beside single entities would turn them into "all except"
-            return keeps if keeps and not any(map(keeps, away)) else None
-
-        def can_leave(name: str, entity_id: str) -> bool:
-            keeps = without(name)
-            return keeps is not None and not keeps(entity_id)
-
-        return {
-            "out": data["left_out"],
-            "offered": influx_advice.candidates(facts, present, sent, can_leave) if sent else [],
-            "analysed": bool(facts),
-        }
-
     async def async_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
         """Which InfluxDB answers at this address."""
         return await influx_setup.async_probe(self._c.hass, url, verify_ssl)
@@ -401,7 +375,6 @@ class Influx:
             "sent": None,
             "size": None,
             "sparse": None,
-            "leave": None,
             "keep": None,
             "away_since": data["away_since"],
             "filling": data["gap"] is not None and data["away_since"] is None,
@@ -417,7 +390,7 @@ class Influx:
                 "since": data["since"],
                 "failed_since": data["failed_since"],
             },
-            "choice": await self._async_choice_status(about["filtered"]),
+            "choice": self._choice_status(about),
             # without the dialog the integration reads the filter only at a start
             "restart": connection is not None and about["sending"] is None,
         }
@@ -426,9 +399,7 @@ class Influx:
             present = self._c.hass.states.async_entity_ids()
             if sent is not None:
                 found["sent"] = {"count": sum(map(sent, present)), "total": len(present)}
-            facts = self._facts()
-            found["sparse"] = self._saving(about, facts)
-            found["leave"] = self._leave_out(about, facts)
+            found["sparse"] = self._saving(about, self._facts())
             server: dict[str, Any] = {
                 "url": connection.shown,
                 "database": connection.database,
@@ -467,40 +438,29 @@ class Influx:
     # ---- which entities ------------------------------------------------
 
     def _resolve(self, choice: dict[str, Any]) -> list[str]:
-        """The entities a choice means now: named, in an area or with a label.
-
-        An area or a label of the device counts for its entities, a label of
-        the area too, as on the pages of Home Assistant.
-        """
-        hass = self._c.hass
-        areas, labels = set(choice["areas"]), set(choice["labels"])
-        devices, rooms = dr.async_get(hass), ar.async_get(hass)
-        found = set(choice["entities"])
-        for entity in er.async_get(hass).entities.values():
-            device = devices.async_get(entity.device_id) if entity.device_id else None
-            area_id = entity.area_id or (device.area_id if device else None)
-            area = rooms.async_get_area(area_id) if area_id else None
-            own = {
-                *entity.labels,
-                *(device.labels if device else ()),
-                *(area.labels if area else ()),
+        """The entities a choice means now: named, in an area or with a label."""
+        return sorted(
+            {
+                *choice["entities"],
+                *influx_pick.members(self._c.hass, choice["areas"], choice["labels"]),
             }
-            if area_id in areas or own & labels:
-                found.add(entity.entity_id)
-        return sorted(found)
+        )
 
-    async def _async_choice_status(self, filtered: bool) -> dict[str, Any]:
+    def _choice_status(self, about: dict[str, Any]) -> dict[str, Any]:
         """The choice, what it means now, and whether Home Assistant follows it.
 
-        ``state``: ``all``, ``active``, ``by_hand`` (a filter of the user's
-        own, or a file someone else wrote) or ``packages`` (no folder for it).
+        ``state``: ``all``, ``active``, ``by_hand`` (a file someone else wrote)
+        or ``packages`` (no folder for it). Beside a filter of the user's own
+        the choice is for the copy of the statistics only.
         """
         hass, data = self._c.hass, self._data
         entities = self._resolve(data) if data["mode"] == CHOSEN else None
         state = "all"
         if entities is not None:
             state = "active"
-            if filtered or data["by_hand"]:
+            if about["filtered"]:
+                pass
+            elif data["by_hand"]:
                 state = "by_hand"
             elif not self._c.packages.available:
                 state = "packages"
@@ -511,7 +471,7 @@ class Influx:
             "labels": data["labels"],
             "state": state,
             # a filter of the user's own decides what is sent, also with "all"
-            "own_filter": filtered,
+            "own_filter": bool(about["filtered"]),
             "count": None if entities is None else len(entities),
             "yaml": influx_filter.snippet(influx_filter.lines(entities or []) or {})
             if state in ("by_hand", "packages")
@@ -524,6 +484,25 @@ class Influx:
                 for label in lr.async_get(hass).async_list_labels()
             ],
         }
+
+    async def _async_lines(self) -> tuple[bool, dict[str, Any]]:
+        """Whether InfluxDB is connected, and the user's own lines."""
+        connection, about = await self._async_connection()
+        return connection is not None, about
+
+    async def _async_switched(self) -> bool:
+        """The switches of the list, applied; True when Home Assistant reads them now."""
+        changed = await self.async_follow_choice()
+        if changed:
+            self.watch.steady()
+            self._data["shard_rate"] = 0.0  # what came before says nothing any more
+        return changed and bool(self._c.hass.config_entries.async_entries(INFLUX_DOMAIN))
+
+    def _choice_changed(self) -> None:
+        """What is chosen now may have hours that were never copied."""
+        self._data["checked_at"] = None
+        self._stop()  # it copies what was chosen before
+        self.start()
 
     async def async_choose(
         self,
@@ -544,19 +523,16 @@ class Influx:
             chosen = self._resolve(choice) if mode == CHOSEN else self._c.known_entities()
             with_statistics = {s.statistic_id for s in await self._async_wanted(mode, set(chosen))}
             return {"entities": len(chosen), "statistics": len(with_statistics)}
-        data = self._data
         await self._async_take({**choice, "mode": mode})
-        # what is chosen now may have hours that were never copied
-        data["checked_at"] = None
         self._c.renames.remember()
         self._c.store.schedule_save()
         self._c.store.log("influx_choice", 0, {"mode": mode})
-        self._stop()  # it copies what was chosen before
-        self.start()
+        self._choice_changed()
         return await self.async_status()
 
     async def _async_take(self, change: dict[str, Any]) -> None:
         """Take a setting over, or leave everything as it was when it does not work."""
+        await self.pick.async_apply()  # what was switched just before stands by itself
         data = self._data
         before = {k: data[k] for k in (*change, "by_hand")}
         data.update(change)
@@ -590,50 +566,10 @@ class Influx:
             await self.watch.async_measure(connection, now=True)
         return await self.async_status()
 
-    async def async_leave_out(self, names: list[str], *, out: bool) -> dict[str, Any]:
-        """Leave entities out of what is sent, or send them again. What is there stays."""
-        data = self._data
-        now = set(data["left_out"])
-        wanted = sorted(now | set(names) if out else now - set(names))
-        if wanted != data["left_out"]:
-            if out and not self._c.packages.available:
-                raise InfluxError("lines")
-            await self._async_take({"left_out": wanted})
-            if out and data["by_hand"]:
-                data["left_out"] = sorted(now)
-                await self.async_follow_choice()
-                raise InfluxError("lines")
-            self._c.store.log(
-                "influx_left_out" if out else "influx_sent_again", 0, {"count": len(names)}
-            )
-        return await self.async_status()
-
-    def _choice_lines(self, about: dict[str, Any]) -> list[str] | None:
-        """The entities the file names; None: it names none."""
-        # two filters would add up to more than was chosen
-        return self._resolve(self._data) if self._chosen(about) else None
-
-    def _chosen(self, about: dict[str, Any]) -> bool:
-        return self._data["mode"] == CHOSEN and not about["filtered"]
-
     def _wanted(self, about: dict[str, Any]) -> dict[str, Any] | None:
         """All lines of our own file."""
-        data, own = self._data, about["own"] or {}
-        more = influx_sparse.lines(own) if data["sparse"] else None
-        chosen = self._choice_lines(about)
-        wanted = influx_filter.lines(chosen, data["left_out"], more)
-        if data["left_out"] and chosen is None and about["filtered"]:
-            both: dict[str, Any] = {}
-            influx_filter.merge(both, own)
-            influx_filter.merge(both, wanted or {})
-            theirs, ours = influx_yaml.sends(own), influx_yaml.sends(both)
-            if theirs and ours:
-                present = self._c.hass.states.async_entity_ids()
-                if any(ours(e) and not theirs(e) for e in present):
-                    # single entities in the user's lines since: a pattern of ours
-                    # beside them would send everything else
-                    return influx_filter.lines(None, (), more)
-        return wanted
+        more = influx_sparse.lines(about["own"] or {}) if self._data["sparse"] else None
+        return self.pick.lines(about, more)
 
     def _merge(self, about: dict[str, Any]) -> None:
         """The user's lines and ours, as Home Assistant adds them up."""
@@ -713,19 +649,14 @@ class Influx:
     def follow_rename(self, old: str, new: str) -> bool:
         """An entity got another id: the choice and the copy follow."""
         data = self._data
-        out = old in data["left_out"]
-        if out:
-            data["left_out"] = sorted({new if e == old else e for e in data["left_out"]})
-        chosen = old in data["entities"]
-        if chosen:
-            data["entities"] = sorted({new if e == old else e for e in data["entities"]})
+        switched = self.pick.follow_rename(old, new)
         if data["copy"]:
             # renamed twice before the next run: the first hours go to the last name
             pairs = [[a, new if b == old else b] for a, b in data["renamed"]]
             data["renamed"] = [p for p in [*pairs, [old, new]] if p[0] != p[1]][-500:]
-        if chosen or out:
+        if switched:
             self.follow_soon(RENAMES_PAUSE)
-        return self.keep.follow_rename(old, new) or chosen or out
+        return self.keep.follow_rename(old, new) or switched
 
     # ---- the copy ------------------------------------------------------
 
@@ -765,7 +696,8 @@ class Influx:
         # also without a choice: what is left out and how much is sent, beside
         # lines the user may have changed since
         try:
-            await self.async_follow_choice()
+            if not self.pick.pending:  # else it follows in a moment
+                await self.async_follow_choice()
         except (HomeAssistantError, OSError):
             _LOGGER.warning("The filter for InfluxDB was not brought up to date", exc_info=True)
         connection = self._connection_now()
