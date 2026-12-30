@@ -331,3 +331,68 @@ test("no text is written down twice, where the second would silently win", async
     assert.deepEqual(twice, [], file);
   }
 });
+
+// every language's own texts, by key
+const languages = async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/i18n.js", import.meta.url), "utf8");
+  // German and English live in the module itself and are not exported whole
+  const own = (name) => new Function(`${source.slice(source.indexOf(`const ${name} = {`), source.indexOf("\n};", source.indexOf(`const ${name} = {`)) + 3)}; return ${name};`)();
+  const out = { de: own("de"), en: own("en") };
+  for (const lang of ["es", "fr", "it", "nl", "pl", "pt"]) out[lang] = (await import(`../src/lang/${lang}.js`))[lang];
+  return out;
+};
+const found = (texts, re, but = []) => Object.entries(texts).filter(([k, v]) => typeof v === "string" && !but.includes(k) && re.test(v)).map(([k, v]) => `${k}: ${v}`);
+
+test("a room is called a room everywhere, in every language", async () => {
+  const all = await languages();
+  const ROOM = { de: /Raum|Räume/, en: /[Rr]oom/, es: /habitaci/i, fr: /pièce/i, it: /stanz/i, nl: /ruimte/i, pl: /pomieszcze/i, pt: /divis/i };
+  const AREA = { de: /\bBereiche?n?\b/, en: /\b[Aa]reas?\b/, es: /\b[áÁ]reas?\b/, fr: /\bzones?\b/i, it: /\baree?\b/i, nl: /\bgebied/i, pl: /\bobszar/i, pt: /(^|\s)[áÁ]reas?\b/ };
+  for (const [lang, texts] of Object.entries(all)) {
+    for (const key of ["influx_areas", "influx_choose_note", "influx_by_area", "influx_auto_areas", "influx_auto_along", "arch_own_time"]) {
+      assert.match(texts[key], ROOM[lang], `${lang} ${key}`);
+      assert.doesNotMatch(texts[key], AREA[lang], `${lang} ${key}`);
+    }
+  }
+  assert.match(all.en.arch_own_time, /device, room, kind of sensor or integration/);
+});
+
+test("one day is not one days, in every language", async () => {
+  const all = await languages();
+  const keys = ["arch_goes_after", "arch_no_curve", "arch_dashboards", "arch_server_keeps", "arch_off_text", "arch_longer", "arch_standard_short"];
+  const many = { de: /\b1 Tagen?\b/, en: /\b1 days\b/, es: /\b1 días\b/, fr: /\b1 jours\b/, it: /\b1 giorni\b/, nl: /\b1 dagen\b/, pl: /\b1 dni\b/, pt: /\b1 dias\b/ };
+  for (const [lang, texts] of Object.entries(all)) {
+    for (const key of keys) {
+      assert.ok(texts[`${key}_one`], `${lang} ${key}_one`);
+      const said = texts[`${key}_one`].replace(/\{(days|n|count|rows)\}/g, "1");
+      if (lang !== "de") assert.doesNotMatch(said, many[lang], `${lang} ${key}`);
+      else assert.doesNotMatch(said, /\b1 Tage\b/, `${lang} ${key}`);
+    }
+  }
+});
+
+test("Spanish and Portuguese address people formally", async () => {
+  const { es, pt } = await languages();
+  // the second person, and orders at the start of a sentence (elsewhere the same form is "it adds")
+  assert.deepEqual(found(es, /(^|[^\p{L}])(tu|tus|tú|ti|contigo|puedes|quieres|tienes|eliges|decides)(?!\p{L})/iu), []);
+  assert.deepEqual(found(es, /(^|[.:;] )(Elige|Pulsa|Añade|Comprueba|Quita|Introduce|Abre|Toca|Pon|Reinicia|Busca) /u), []);
+  assert.deepEqual(found(pt, /(^|[^\p{L}])(tu|teu|tua|teus|tuas|podes|queres|tens|escolhes|decides)(?!\p{L})/iu), []);
+  assert.deepEqual(found(pt, /(^|[.:;] )(Escolhe|Toca|Adiciona|Verifica|Retira|Introduz|Abre|Põe|Reinicia|Procura) /u), []);
+});
+
+test("one word for what is recorded, for the history, for Undo and for the search", async () => {
+  const all = await languages();
+  assert.deepEqual(found(all.it, /\bstoric[oi]\b/i), []);
+  assert.deepEqual(found(all.nl, /\b(opnemen|opgenomen)\b/i), []);
+  assert.deepEqual(found(all.es, /\bgrab(ar|a|an|ado|ada|ados|adas|ando)\b/i), []);
+  assert.deepEqual(found(all.pt, /\bgrav(ar|a|am|ado|ada|ados|adas|ando)\b/i), []);
+  for (const [lang, texts] of Object.entries(all)) {
+    assert.equal(texts.influx_search, texts.hold_search, lang);
+    assert.ok(texts.arch_later.toLowerCase().includes(texts.undo_button.toLowerCase()), `${lang}: ${texts.arch_later} / ${texts.undo_button}`);
+  }
+});
+
+test("a room that can only stay longer says so, in every language", async () => {
+  const only = { de: /nur länger/, en: /only be kept longer/, es: /solo se pueden? conservar más/, fr: /que plus longtemps/, it: /solo più a lungo/, nl: /alleen langer/, pl: /tylko dłużej/, pt: /só pode(m)? ser (mantid|guardad|conservad)\S+ (durante )?mais/ };
+  for (const [lang, texts] of Object.entries(await languages())) assert.match(texts.hold_only_longer, only[lang], lang);
+});
