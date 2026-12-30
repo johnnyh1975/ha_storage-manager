@@ -1327,7 +1327,7 @@ class StorageManagerPanel extends InfluxArchive(InfluxKeep(InfluxSection(InfluxL
       this._dialog = { title: t("confirm_title"), body: html`<p>${refusedText}</p>`, info: true };
       return;
     }
-    if (!ask && !preview.entities && !refused.length) {
+    if (!ask && !preview.entities && !preview.archived && !refused.length) {
       await this._sendApply({ retention, excluded, purge_now: true, expect: [] }, { text, undo });
       return;
     }

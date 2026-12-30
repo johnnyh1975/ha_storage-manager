@@ -589,6 +589,14 @@ async def test_what_was_to_stay_longer_is_named(hass: HomeAssistant, server: Fak
     assert (rows[POWER]["before"], rows[DOOR]["before"]) == (400, 10)
     # a file of the settings holds the times from before: elsewhere there is no archive
     assert c.settings_export()["content"]["settings"]["retention"] == {POWER: "400"}
+    # loaded here again, it changes nothing: the archive stays
+    looked = await c.async_settings_preview(content=c.settings_export()["content"])
+    assert looked["changes"] == []
+    # one without a time of its own goes back to its rule
+    rule = {DOOR: {"tier": "90", "rule": "area:hall"}}
+    with patch.object(c.group_rules, "resolve", return_value=rule):
+        rows = (await c.async_influx_archive(3))["rows"]
+    assert (rows[POWER]["before"], rows[DOOR]["before"]) == (400, 90)
     # and after a restart it is known as well
     kept = ManagerData.from_dict(c.store.data.as_dict()).influx["archive"]["on"]
     assert kept[POWER]["before"] == "400"

@@ -158,6 +158,17 @@ class InfluxArchive:
             if entry["set"] and self._c.tier_of(e) == entry["set"]
         }
 
+    def _days_before(self) -> dict[str, int]:
+        """The same in days: without a setting of its own, those of the rule that reaches it."""
+        standard = self._c.standard_days()
+        rules = self._c.group_rules.resolve(own_too=True)
+        out: dict[str, int] = {}
+        for entity_id, tier in self.before().items():
+            if tier == TIER_DEFAULT and (rule := rules.get(entity_id)):
+                tier = rule["tier"]
+            out[entity_id] = tier_days(tier) or standard
+        return out
+
     def hold_back(self, by_days: dict[int, list[str]]) -> dict[int, list[str]]:
         """The same for a scheduled run: what it leaves is deleted here, once it is compared."""
         now, later = self.split(by_days)
@@ -338,7 +349,7 @@ class InfluxArchive:
         days = self._check_days(self._data["days"] if days is None else days)
         fits = await self._async_days(known, days)
         excluded, short = set(data.excluded), self._short()
-        longer, before = await self._async_longer(), self.before()
+        longer, before = await self._async_longer(), self._days_before()
         rows: dict[str, Entity] = {}
         for entity_id in known:
             info = infos.get(entity_id) or {}
@@ -363,7 +374,7 @@ class InfluxArchive:
                 row["problem"], row["missing"] = entry["problem"], entry["missing"]
                 row["short"] = entity_id in short
                 if entity_id in before:
-                    row["before"] = tier_days(before[entity_id]) or self._c.standard_days()
+                    row["before"] = before[entity_id]
             rows[entity_id] = row
         for entity_id in _worth(rows):
             rows[entity_id]["worth"] = True

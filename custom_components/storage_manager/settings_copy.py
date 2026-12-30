@@ -899,6 +899,12 @@ class SettingsCopy:
         now = self.current()
         fit = _Fit(self._c, raw, now, follow)
         target = await fit.async_run()
+        if state_id is None and "retention" in raw:
+            # a file has the time from before the archive (export): where it is
+            # that one, the archive's own stays
+            for entity_id, tier in self._c.influx.archive.before().items():
+                if target["retention"].get(entity_id, TIER_DEFAULT) == tier:
+                    target["retention"][entity_id] = now["retention"][entity_id]
         changed = differences(now, target)
 
         rules = self._c.group_rules
