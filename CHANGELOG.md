@@ -33,6 +33,8 @@
 ### Fixed
 - **No built-in address for InfluxDB any more.** With `api_version: 2` and no `host:` in `configuration.yaml`, Storage Manager used Home Assistant's default, a server of InfluxDB Cloud. Now it connects only to an address that is entered; the Database page asks for the missing line. This concerns Home Assistant before 2026.3.
 - `disclosure.yaml` and `SECURITY.md` now name the connections to InfluxDB and Grafana and the search in the network. They still said that there is none.
+- With InfluxDB 2, a database that has no bucket behind it no longer stops the InfluxDB part of the Database page from loading.
+- The Italian, Dutch, Spanish and Portuguese texts of the repairs and dialogs use the same words as the panel for recording and for the history.
 - An entity kept longer that a history helper reads is no longer recommended to go back to the standard.
 - With a damaged database, the questions before a shorter time for a device, an integration, an entity or a kind of event no longer offer an active button. They name the damage and lead to the repair, as the other dialogs do.
 - The InfluxDB pages say *room* like the rest of the panel, no longer *area*.

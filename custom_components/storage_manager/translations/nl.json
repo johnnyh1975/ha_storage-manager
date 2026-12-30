@@ -175,7 +175,7 @@
         "step": {
           "init": {
             "title": "Het bestand opnieuw schrijven?",
-            "description": "{file} is niet zoals Storage Manager het schreef: met de hand gewijzigd, of er kwam een crash tussen. De recorder volgt het bestand, niet het paneel.\n\n**Dagen geschiedenis: nu {now}, na het schrijven en een herstart {then}** (∞: er wordt niets verwijderd). Entiteiten die je langer bewaart, hebben een eigen aantal. Bij minder dagen verwijdert Home Assistant de oudere geschiedenis definitief in de nacht na de herstart. Wil je meer houden, vul het aantal dan in het paneel in onder Regels → Recorderinstellingen en sla op: ook dat schrijft het bestand.\n\nOpnieuw schrijven verandert dit (+ komt erin, - gaat eruit). De genoemde entiteiten zijn die welke *niet* worden opgenomen; statistics_off betekent geen langetermijnstatistieken:\n\n```\n{changes}\n```\n\nWat je verder aan het bestand hebt toegevoegd, verdwijnt ook. Het huidige bestand blijft ernaast staan als kopie ({file}.bak). Herstart daarna Home Assistant.\n\nWil je het bestand zo laten, negeer dan deze melding. Zolang het niet opnieuw is geschreven, bereiken wijzigingen zoals een hernoemde entiteit de recorder niet. De volgende wijziging van recorderinstellingen of uitsluitingen in het paneel schrijft het bestand toch; zet eigen regels daarom in een eigen package-bestand. Een hoger aantal dagen in het bestand, of verwijderen dat daar is uitgeschakeld, blijft ook dan staan, tot je hier bevestigt of die instelling in het paneel wijzigt."
+            "description": "{file} is niet zoals Storage Manager het schreef: met de hand gewijzigd, of er kwam een crash tussen. De recorder volgt het bestand, niet het paneel.\n\n**Dagen geschiedenis: nu {now}, na het schrijven en een herstart {then}** (∞: er wordt niets verwijderd). Entiteiten die je langer bewaart, hebben een eigen aantal. Bij minder dagen verwijdert Home Assistant de oudere geschiedenis definitief in de nacht na de herstart. Wil je meer houden, vul het aantal dan in het paneel in onder Regels → Recorderinstellingen en sla op: ook dat schrijft het bestand.\n\nOpnieuw schrijven verandert dit (+ komt erin, - gaat eruit). De genoemde entiteiten zijn die welke *niet* worden vastgelegd; statistics_off betekent geen langetermijnstatistieken:\n\n```\n{changes}\n```\n\nWat je verder aan het bestand hebt toegevoegd, verdwijnt ook. Het huidige bestand blijft ernaast staan als kopie ({file}.bak). Herstart daarna Home Assistant.\n\nWil je het bestand zo laten, negeer dan deze melding. Zolang het niet opnieuw is geschreven, bereiken wijzigingen zoals een hernoemde entiteit de recorder niet. De volgende wijziging van recorderinstellingen of uitsluitingen in het paneel schrijft het bestand toch; zet eigen regels daarom in een eigen package-bestand. Een hoger aantal dagen in het bestand, of verwijderen dat daar is uitgeschakeld, blijft ook dan staan, tot je hier bevestigt of die instelling in het paneel wijzigt."
           }
         },
         "abort": {
@@ -208,7 +208,7 @@
     },
     "settings_not_taken_over": {
       "title": "Home Assistant gebruikt de recorder-instellingen van Storage Manager niet",
-      "description": "Het pakketbestand van Storage Manager bevatte bij de laatste start instellingen waar de recorder zonder draait (*purge_keep_days*: aantal in het bestand → aantal dat geldt; *exclude*: uitgesloten entiteiten die nog worden opgenomen):\n\n{settings}\n\nEntiteiten die je langer wilt bewaren kunnen 's nachts geschiedenis verliezen, en uitgesloten entiteiten worden mogelijk nog opgenomen.\n\nDe gebruikelijke redenen:\n- je eigen YAML stelt dezelfde recorder-instelling in, dus slaat Home Assistant het bestand over (het logboek noemt `storage_manager`)\n- het pakketbestand of de packages-regel ontbrak (Storage Manager schrijft het bestand opnieuw)\n- deze versie van Home Assistant bewaart recorder-instellingen ergens anders\n\nStaat er nog een herstart open, herstart dan eerst. Blijft de melding, open dan Storage Manager → Regels: daar staat wat er ontbreekt."
+      "description": "Het pakketbestand van Storage Manager bevatte bij de laatste start instellingen waar de recorder zonder draait (*purge_keep_days*: aantal in het bestand → aantal dat geldt; *exclude*: uitgesloten entiteiten die nog worden vastgelegd):\n\n{settings}\n\nEntiteiten die je langer wilt bewaren kunnen 's nachts geschiedenis verliezen, en uitgesloten entiteiten worden mogelijk nog vastgelegd.\n\nDe gebruikelijke redenen:\n- je eigen YAML stelt dezelfde recorder-instelling in, dus slaat Home Assistant het bestand over (het logboek noemt `storage_manager`)\n- het pakketbestand of de packages-regel ontbrak (Storage Manager schrijft het bestand opnieuw)\n- deze versie van Home Assistant bewaart recorder-instellingen ergens anders\n\nStaat er nog een herstart open, herstart dan eerst. Blijft de melding, open dan Storage Manager → Regels: daar staat wat er ontbreekt."
     },
     "heavy_writers": {
       "title": "Entiteiten schrijven plots veel meer geschiedenis",
@@ -517,7 +517,7 @@
     },
     "analyze_database": {
       "name": "Database analyseren",
-      "description": "Schat de grootte van elke opgenomen entiteit."
+      "description": "Schat de grootte van elke vastgelegde entiteit."
     },
     "set_retention": {
       "name": "Bewaartermijn instellen",
