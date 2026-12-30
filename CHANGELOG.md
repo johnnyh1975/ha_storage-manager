@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- **InfluxDB: your setup at a glance.** *Your setup* is now one line above the list, with your filter in short and the number of notes. A click shows the rest; it opens by itself only when something is wrong, and stays closed when you close it. When all entities your filter names one by one still exist, it says so. Prompted by feedback from nareso.
+- *Archive history* stays folded until you archive something. A choice you made yourself is kept.
+
 ### Fixed
 - When a device without a name leaves its room or changes its kind, the repair issue about its longer history appears again; it is named by its first entity. Before, the repair issues were no longer updated.
 
