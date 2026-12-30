@@ -85,9 +85,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 preview = await coordinator.async_preview(targets)
                 # the action selects when it runs: a plan id would be of no use here
                 preview.pop("plan_id", None)
-                return {"dry_run": True, **preview}
-            result: dict[str, Any] = await coordinator.async_clean(targets)
-        if blocked := result.get("blocked"):
+                shown: Any = {"dry_run": True, **preview}
+                return dict(shown)
+            result: Any = await coordinator.async_clean(targets)
+        if blocked := result["blocked"]:
             # nothing was deleted: an automation must not take this for done
             raise await errors.async_blocked(hass, blocked, what="cleanup_blocked")
         return {"dry_run": False, **result}

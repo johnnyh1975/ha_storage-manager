@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.exceptions import HomeAssistantError
 
@@ -25,6 +25,59 @@ DAYS_PER_MONTH = 30.4375
 NIGHTLY_DAYS = 45
 
 
+class Status(TypedDict):
+    """The limits, and whether the nightly run follows them."""
+
+    stats_months: int | None
+    energy_months: int | None
+    # the months there are to choose from
+    options: list[int]
+    # the nightly run follows limits that keep at least what was applied
+    active: bool
+    applied: list[int | None] | None
+    # statistics no limit reaches
+    forever: list[str]
+    # past the limit by more than a night can explain: kept until confirmed
+    waiting: list[str]
+
+
+class Group(TypedDict):
+    """What a limit deletes of its statistics."""
+
+    # None: no limit
+    months: int | None
+    statistics: int
+    rows: int
+    bytes: int
+    cutoff: NotRequired[float]
+    oldest: NotRequired[float | None]
+
+
+class Item(TypedDict):
+    """A statistic with rows past its limit."""
+
+    statistic_id: str
+    metadata_id: int
+    rows: int
+    cutoff: float
+    group: str
+    oldest: float
+
+
+class Summary(TypedDict):
+    """What the limits delete: the energy dashboard's ("energy") and the others ("other")."""
+
+    groups: dict[str, Group]
+    rows: int
+    bytes: int
+
+
+class Plan(Summary):
+    """The same with each statistic."""
+
+    items: list[Item]
+
+
 def _limits_cover(applied: list[int | None], new: list[int | None]) -> bool:
     """Whether the new limits keep at least as much as the applied ones."""
     return all(n is None or (a is not None and n >= a) for a, n in zip(applied, new, strict=True))
@@ -37,7 +90,7 @@ class StatisticsAge:
         """Keep the coordinator: data, store and hass come from it."""
         self._c = coordinator
 
-    def status(self) -> dict[str, Any]:
+    def status(self) -> Status:
         """Limits for long-term statistics and whether the nightly run follows them."""
         data = self._c.store.data
         current = [data.stats_keep_months, data.energy_stats_keep_months]
@@ -45,18 +98,15 @@ class StatisticsAge:
             "stats_months": data.stats_keep_months,
             "energy_months": data.energy_stats_keep_months,
             "options": list(STATS_KEEP_MONTHS),
-            # the nightly run follows limits that keep at least what was applied
             "active": any(current)
             and data.stats_limits_applied is not None
             and _limits_cover(data.stats_limits_applied, current),
             "applied": data.stats_limits_applied,
-            # statistics no limit reaches
             "forever": list(data.stats_forever),
-            # past the limit by more than a night can explain: kept until confirmed
             "waiting": list(data.stats_waiting),
         }
 
-    def set_limits(self, stats_months: int | None, energy_months: int | None) -> dict[str, Any]:
+    def set_limits(self, stats_months: int | None, energy_months: int | None) -> Status:
         """Save the limits; nothing is deleted until they are applied once."""
         for months in (stats_months, energy_months):
             if months is not None and months not in STATS_KEEP_MONTHS:
@@ -77,7 +127,7 @@ class StatisticsAge:
         )
         return self.status()
 
-    def set_forever(self, statistic_id: str, on: bool) -> dict[str, Any]:
+    def set_forever(self, statistic_id: str, on: bool) -> Status:
         """Keep one statistic forever, whatever the limits say, or treat it like the others again."""
         data = self._c.store.data
         if on == (statistic_id in data.stats_forever):
@@ -113,18 +163,16 @@ class StatisticsAge:
         size = sum(int(v.get("est_bytes") or 0) for v in stats.values())
         return size / rows if rows and size else float(STATS_ROW_BYTES)
 
-    async def async_plan(
-        self, stats_months: int | None, energy_months: int | None
-    ) -> dict[str, Any]:
+    async def async_plan(self, stats_months: int | None, energy_months: int | None) -> Plan:
         """Long-term rows the limits would delete, split into energy dashboard and other."""
         now = time.time()
         energy = await usage_mod.async_energy_statistics(self._c.hass)
         forever = set(self._c.store.data.stats_forever)
         per_row = self.row_bytes()
-        groups: dict[str, dict[str, Any]] = {}
-        items: list[dict[str, Any]] = []
+        groups: dict[str, Group] = {}
+        items: list[Item] = []
         for group, months in (("other", stats_months), ("energy", energy_months)):
-            info: dict[str, Any] = {"months": months, "statistics": 0, "rows": 0, "bytes": 0}
+            info: Group = {"months": months, "statistics": 0, "rows": 0, "bytes": 0}
             groups[group] = info
             if months is None:
                 continue
@@ -158,11 +206,11 @@ class StatisticsAge:
             "items": items,
         }
 
-    async def async_current(self) -> dict[str, Any]:
+    async def async_current(self) -> Plan:
         data = self._c.store.data
         return await self.async_plan(data.stats_keep_months, data.energy_stats_keep_months)
 
-    async def async_delete(self, plan: dict[str, Any]) -> int:
+    async def async_delete(self, plan: Plan) -> int:
         by_cutoff: dict[float, list[int]] = {}
         for item in plan["items"]:
             by_cutoff.setdefault(item["cutoff"], []).append(item["metadata_id"])
@@ -205,8 +253,8 @@ class StatisticsAge:
             if not self.status()["active"]:
                 return 0
             plan = await self.async_current()
-            due: list[dict[str, Any]] = []
-            waiting: list[dict[str, Any]] = []
+            due: list[Item] = []
+            waiting: list[Item] = []
             for item in plan["items"]:
                 late = item["oldest"] < item["cutoff"] - NIGHTLY_DAYS * 86400
                 (waiting if late else due).append(item)

@@ -1067,7 +1067,7 @@ class SettingsCopy:
         self._c.retention.settled()
         self._c.store.schedule_save()
 
-    def _revert(self, now: State, target: State, purged: set[str]) -> dict[str, Any]:
+    def _revert(self, now: State, target: State, purged: set[str]) -> undo.Revert:
         """What an Undo has to put back, or the next run deletes the rows again."""
         rules = self._c.group_rules
         tiers = {e: [self._tier(now, e), self._tier(target, e)] for e in purged}

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.exceptions import HomeAssistantError
 
@@ -34,8 +34,53 @@ from .targets import (
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .influx_archive import Later
+    from .recorder_settings import RecorderStatus
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class Purged(TypedDict):
+    """How a purge at once went. ``blocked``: nothing was changed, and why."""
+
+    blocked: safety.Blocked | None
+    backup: safety.Copy | None
+    undo: undo.Saved | None
+    # rough bytes it frees
+    estimate: int
+    # Home Assistant goes on with these by itself
+    rows_left: NotRequired[int]
+
+
+class Applied(TypedDict):
+    """How applying a draft went."""
+
+    restart_required: bool
+    # the packages line is not in configuration.yaml
+    packages_missing: bool
+    blocked: safety.Blocked | None
+    backup: safety.Copy | None
+    undo: undo.Saved | None
+    rows_left: NotRequired[int]
+    # left out when it was blocked
+    status: NotRequired[RecorderStatus]
+
+
+class DraftPreview(TypedDict):
+    """What applying a draft deletes right away."""
+
+    # entities whose own setting comes before a rule
+    overrides: list[str]
+    # how many lose rows at once, and which: named in the confirmation
+    entities: int
+    entity_ids: list[str]
+    bytes: int
+    # archived: deleted at night, once InfluxDB has every value
+    archived: Later | None
+    # what entities kept longer than the standard add over time
+    grows: int
+    # None: nothing to delete
+    safety: safety.ChainPlan | None
 
 
 class Retention:
@@ -70,7 +115,7 @@ class Retention:
         log_action: str = "recorder_changes",
         log_details: dict[str, Any] | None = None,
         expect: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> Applied:
         """Apply a draft from the panel or an action call.
 
         ``expect``: the entities the confirmed preview named. Only those are
@@ -104,7 +149,7 @@ class Retention:
             data.excluded = sorted(new_excluded)
             self._c.store.schedule_save()
 
-        result: dict[str, Any] = {
+        result: Applied = {
             "restart_required": False,
             "packages_missing": False,
             "blocked": None,
@@ -141,7 +186,9 @@ class Retention:
             },
             skip_backup=skip_backup,
         )
-        result.update({k: purge[k] for k in ("blocked", "backup", "undo")})
+        result["blocked"] = purge["blocked"]
+        result["backup"] = purge["backup"]
+        result["undo"] = purge["undo"]
         if purge.get("rows_left"):
             result["rows_left"] = purge["rows_left"]
         changed = len(retention) + len(excluded)
@@ -214,9 +261,9 @@ class Retention:
         apply: Callable[[], None],
         action: str,
         details: dict[str, Any],
-        revert: dict[str, Any] | None = None,
+        revert: undo.Revert | None = None,
         skip_backup: bool = False,
-    ) -> dict[str, Any]:
+    ) -> Purged:
         """Change settings and purge what they no longer keep, after the safety chain.
 
         One lock from the safety chain to the end of the purge: no other run
@@ -226,7 +273,7 @@ class Retention:
         (it is in the running note).
         """
         by_tier = {k: sorted(set(v)) for k, v in by_tier.items() if v}
-        result: dict[str, Any] = {"blocked": None, "backup": None, "undo": None, "estimate": 0}
+        result: Purged = {"blocked": None, "backup": None, "undo": None, "estimate": 0}
         if not by_tier:
             apply()
             return result
@@ -249,7 +296,7 @@ class Retention:
                     result["undo"] = await self._c.undo.async_protect(
                         spec, expected, skip_backup, chain
                     )
-                result["backup"] = chain.get("backup")
+                result["backup"] = chain["backup"]
             except safety.SafetyError as err:
                 result["blocked"] = {"reason": err.reason, "detail": err.detail}
                 return result
@@ -300,7 +347,7 @@ class Retention:
 
     async def async_apply_preview(
         self, *, retention: dict[str, str], excluded: dict[str, bool]
-    ) -> dict[str, Any]:
+    ) -> DraftPreview:
         """What applying a draft deletes right away, and the safety chain before it."""
         await self._check_tiers(retention.values())
         rules = self._c.group_rules
@@ -321,12 +368,9 @@ class Retention:
         return {
             "overrides": overrides,
             "entities": len(entities),
-            # which ones lose rows at once: named in the confirmation
             "entity_ids": entities,
             "bytes": expected,
-            # archived: deleted at night, once InfluxDB has every value
             "archived": self._c.influx.archive.later(archived),
-            # what entities kept longer than the standard add over time
             "grows": self._estimate_growth(retention),
             "safety": (
                 await self._c.async_safety_plan(delete_bytes=expected, undo=planned)

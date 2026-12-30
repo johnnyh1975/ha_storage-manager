@@ -48,6 +48,7 @@ from . import usage as usage_mod
 from .const import CARRY_TS
 from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
+from .store import LogEntry
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -584,7 +585,7 @@ class StatisticMove:
                 result: dict[str, Any] = {}
                 # the entry written when the caller is cut short (Home Assistant
                 # stopping): the write may still commit afterwards
-                cut: list[dict[str, Any]] = []
+                cut: list[LogEntry] = []
 
                 @callback
                 def written(done: dict[str, Any]) -> None:
@@ -674,16 +675,16 @@ class StatisticMove:
         await self._c.async_refresh()
         return {**preview, "done": True, "undo": undo_info}
 
-    async def async_revert(self, entry: dict[str, Any]) -> dict[str, Any]:
+    async def async_revert(self, entry: LogEntry | None) -> undo.Rows:
         """Undo a move logged in the history, once."""
-        details = entry.get("details") or {}
+        details = (entry.get("details") if entry else None) or {}
         if details.get("undone"):
             raise HomeAssistantError("move_undo_done")
         moved = dict(details.get("moved") or {})
-        back: dict[str, Any] = {}
+        back: undo.Rows = {}
 
         def job(instance: Any) -> None:
-            def write(session: Session) -> dict[str, Any]:
+            def write(session: Session) -> Any:
                 result = revert(session, moved)
                 forget_latest_rows(instance.hass, session, list(result.pop("metadata_ids")))
                 return result

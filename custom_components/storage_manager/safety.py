@@ -138,6 +138,14 @@ class BackupStep(Copy):
     result: str
 
 
+class Blocked(TypedDict):
+    """Why a deletion did not run."""
+
+    # the reason of a SafetyError: a translation key
+    reason: str
+    detail: str
+
+
 class Chain(TypedDict):
     """The steps the chain went through."""
 

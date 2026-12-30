@@ -28,7 +28,7 @@ import json
 from pathlib import Path
 import re
 import time
-from typing import IO, Any
+from typing import IO, Any, Final
 
 from homeassistant.components.sensor.const import DEVICE_CLASS_UNITS
 from homeassistant.core import HomeAssistant
@@ -47,7 +47,7 @@ from .influx_client import (
 
 # the format of the Undo file: one a version without InfluxDB refuses
 FORMAT = 3
-KIND = "influx"
+KIND: Final = "influx"
 # read with one question, and written with one
 PAGE = 10_000
 _PLAIN = re.compile(r"[a-z0-9_]+")
