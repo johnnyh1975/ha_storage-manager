@@ -17,6 +17,7 @@
   "dependencies": [
     "frontend",
     "http",
+    "network",
     "panel_custom",
     "recorder",
     "websocket_api"
