@@ -5674,7 +5674,9 @@ describe("2.1: full review", () => {
 
       // the choice: areas, labels, single entities, counted while choosing
       await set({ copy: { running: false } });
-      await section.locator(".influx-choose").click();
+      await page.evaluate(() => Object.assign(window.__influxList, { own_filter: false, auto: { kind: "all", yaml: [], area_ids: [], label_ids: [], areas: [], labels: [] } }));
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._loadInfluxList());
+      await section.getByRole("button", { name: "Choose what is sent" }).click();
       await dialog.getByText("812 of 812 entities, 233 with").waitFor();
       await dialog.getByRole("button", { name: "Only chosen ones" }).click();
       const save = dialog.getByRole("button", { name: "Save" });
@@ -5694,7 +5696,7 @@ describe("2.1: full review", () => {
       await axe("the choice");
       await shot("choice");
       await save.click();
-      await section.locator(".influx-choose", { hasText: "14" }).waitFor();
+      await until(async () => (await calls("influx_entities")).length > 2, true, "the list again");
       const chose = (await calls("influx_choose")).at(-1);
       assert.deepEqual([chose.mode, chose.entities, chose.areas, chose.labels, chose.dry_run], ["chosen", [id], ["kitchen"], ["keep"], undefined]);
 
@@ -5731,6 +5733,178 @@ describe("2.1: full review", () => {
     }
   });
 
+  test("InfluxDB: one list, a switch for each entity", async () => {
+    const { page, panel, errors, close } = await open("en", "phone", "&theme=light");
+    try {
+      await tab(page, panel, "database");
+      await page.addScriptTag({ content: AXE });
+      const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)).map(({ type: _type, request_id: _id, ...c }) => c), type);
+      const section = panel.locator("#sec-influx");
+      const dialog = panel.locator(".dialog");
+      const load = (change = {}) => page.evaluate(async (c) => {
+        const host = document.querySelector("storage-manager-panel");
+        Object.assign(window.__influxList || {}, c);
+        await host._loadInfluxList();
+        await host.updateComplete;
+      }, change);
+      const look = async (what, box = "#sec-influx") => {
+        const found = await page.evaluate(async (at) => {
+          const root = document.querySelector("storage-manager-panel").renderRoot;
+          const node = root.querySelector(at) || root.querySelector("sm-detail-sheet").renderRoot.querySelector(at);
+          const result = await window.axe.run(node, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+          return result.violations.map((v) => `${v.id}: ${v.nodes[0].html.slice(0, 160)}`);
+        }, box);
+        assert.deepEqual(found, [], `axe on ${what}`);
+        await noOverflow(page, what);
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/list-${what.replaceAll(" ", "-")}.png`, fullPage: true });
+      };
+      await page.evaluate(async () => {
+        const host = document.querySelector("storage-manager-panel");
+        await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
+        host._setFold("influx", true);
+        await host._loadInflux(true);
+      });
+      const chip = (name) => section.locator(".influx-filters .chip", { hasText: new RegExp(`^${name}\\s`) });
+      const text = async () => (await section.locator(".influx-what").textContent()).replace(/\s+/g, " ");
+      const devices = () => section.locator(".dev-head b").allTextContents();
+      const row = (name) => section.getByRole("switch", { name, exact: true });
+
+      // folded devices, five at first; what cannot be found is not offered
+      await chip("Sent").waitFor();
+      assert.match(await text(), /39 of 43 entities.*All 43 ?Sent 39 ?Not sent 4 ?New 1 ?Suggestions 3/);
+      assert.deepEqual(await devices(), ["Heating", "Lamp", "Meter", "Phone", "Router"]);
+      assert.match(await text(), /Lamp ?0 of 1 · new/);
+      assert.equal(await section.locator(".influx-pick input").count(), 0);
+      await section.locator(".influx-more").click();
+      assert.deepEqual((await devices()).slice(5), ["Sun", "Washer"]);
+      await look("folded");
+
+      // a device with many entities shows them bit by bit
+      await section.locator(".dev-head", { hasText: "Heating" }).click();
+      assert.equal(await section.locator(".influx-pick input").count(), 30);
+      await section.getByRole("button", { name: "Show 5 more" }).click();
+      assert.equal(await section.locator(".influx-pick input").count(), 35);
+      await section.locator(".dev-head", { hasText: "Heating" }).click();
+      assert.equal(await section.locator(".influx-pick input").count(), 0);
+
+      // named singly in the YAML: locked, and which line it is
+      await section.locator(".dev-head", { hasText: "Meter" }).click();
+      assert.ok(await row("climate.meter").isDisabled());
+      assert.ok(await row("climate.meter").isChecked());
+      await section.getByRole("button", { name: "Why?" }).click();
+      assert.match(await dialog.textContent(), /Delete this line there:.*- climate\.meter.*restart Home Assistant/s);
+      assert.doesNotMatch(await dialog.textContent(), /sends everything/);
+      await page.keyboard.press("Escape");
+
+      // a search opens what it finds; one switched on goes at once, and back
+      const search = section.getByRole("searchbox", { name: "Search by name" });
+      await search.fill("washer");
+      assert.deepEqual(await devices(), ["Washer"]);
+      assert.match(await text(), /sensor\.washer_power ?YAML: domain sensor/);
+      await row("binary_sensor.washer_door").click();
+      await panel.locator(".toast").getByText("binary_sensor.washer_door is sent now.").waitFor();
+      await section.getByText("Being applied").waitFor();
+      await until(async () => /40 of 43/.test(await text()), true, "counted");
+      await look("switched on");
+      await panel.locator(".toast").getByRole("button", { name: "Undo" }).click();
+      await panel.locator(".toast").getByText("binary_sensor.washer_door is no longer sent.").waitFor();
+      assert.equal(await panel.locator(".toast button").count(), 0);
+      assert.equal(await row("binary_sensor.washer_door").isChecked(), false);
+      assert.deepEqual((await calls("influx_switch")).map((c) => [c.names[0], c.on]), [["binary_sensor.washer_door", true], ["binary_sensor.washer_door", false]]);
+
+      // off and on again quickly: one after the other, the last one stays
+      await search.fill("");
+      await chip("Sent").click();
+      await search.fill("router");
+      await row("sensor.router_uptime").click();
+      assert.ok(await row("sensor.router_uptime").isVisible(), "it stays in view in the filter it no longer fits");
+      await row("sensor.router_uptime").click();
+      await row("sensor.router_uptime").click();
+      await until(async () => (await calls("influx_switch")).length, 5, "all three asked");
+      assert.deepEqual((await calls("influx_switch")).slice(2).map((c) => c.on), [false, true, false]);
+      await page.evaluate(() => {
+        const l = window.__influxList;
+        l.rows = l.rows.map((r) => ({ ...r, pending: undefined }));
+      });
+      await load();
+      await section.getByText("Switched off by you").waitFor();
+      await search.fill("");
+      await chip("Changed").click();
+      assert.deepEqual(await devices(), ["Router"]);
+
+      // new ones, and what brings little there: the largest first
+      await chip("New").click();
+      assert.match(await text(), /light\.lamp ?New since .* · Not in the YAML/);
+      await chip("Suggestions").click();
+      assert.match(await text(), /You decide\. ?sensor\.phone_ssid ?Mostly sends the same value again · 14% of all values ?Named singly.*sensor\.strike_48291 and similar \(\+126\) ?Each was there for less than a day · < 1% of all values/);
+      assert.equal(await section.locator(".influx-pick input:not(:disabled)").count(), 1);
+      await look("suggestions");
+      await section.locator(".influx-pick li", { hasText: "strike" }).getByRole("switch").click();
+      await until(async () => (await calls("influx_switch")).at(-1).names[0], "sensor.strike_[0-9]*", "the pattern");
+      await chip("Changed").click();
+      await section.locator(".influx-pick li", { hasText: "strike" }).getByText("Switched off by you").waitFor();
+      await search.fill("nothing like that");
+      await section.getByText("Nothing found.").waitFor();
+      await search.fill("");
+
+      // new devices: what comes along, and an area to that
+      const auto = section.locator(".influx-auto");
+      assert.match(await auto.textContent(), /Comes along by itself: sensor \(YAML\)\./);
+      await auto.getByRole("button", { name: "Choose an area or label" }).click();
+      await dialog.getByRole("button", { name: "Kitchen" }).click();
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await auto.getByText("sensor (YAML), area Kitchen").waitFor();
+      assert.deepEqual((await calls("influx_along"))[0], { areas: ["kitchen"], labels: [] });
+
+      // the same switch in the sheet of an entity
+      const id = await page.evaluate(() => document.querySelector("storage-manager-panel")._entities.rows[0].entity_id);
+      await page.evaluate((one) => window.__influxList.rows.push({ id: one, sent: true, why: "rest" }), id);
+      await load();
+      await page.evaluate((one) => document.querySelector("storage-manager-panel")._openDetail(one), id);
+      const own = panel.locator(".influx-one");
+      await own.getByRole("switch", { name: "Send to InfluxDB" }).click();
+      await own.getByText("Being applied").waitFor();
+      assert.deepEqual((await calls("influx_switch")).at(-1), { names: [id], on: false });
+      await look("sheet", ".influx-one");
+      await page.evaluate(() => (document.querySelector("storage-manager-panel")._detail = undefined));
+
+      // refused: taken back, and why; the last line of the YAML; nothing to write to; lines nobody can read
+      await page.evaluate(() => (window.__influxFails = "influx_named"));
+      await chip("All").click();
+      await search.fill("lamp");
+      await row("light.lamp").click();
+      await panel.locator(".toast").getByText("Take it out there first").waitFor();
+      await page.evaluate(() => (window.__influxFails = null));
+      await load({ error: "filter" });
+      await until(() => row("light.lamp").isChecked(), false, "as it is");
+      await section.getByText("What was set before applies again.").first().waitFor();
+      await load({ error: null, auto: { kind: "some", yaml: [], area_ids: [], label_ids: [], areas: [], labels: [] }, analysed: false });
+      assert.match(await auto.textContent(), /Nothing new comes along by itself/);
+      await section.getByText("after the next analysis").waitFor();
+      await search.fill("meter");
+      await section.getByRole("button", { name: "Why?" }).click();
+      await dialog.getByText("Home Assistant sends everything").waitFor();
+      await page.keyboard.press("Escape");
+      await page.evaluate(async () => {
+        window.__influx.restart = true;
+        await document.querySelector("storage-manager-panel")._loadInflux();
+      });
+      await section.getByText("only at the next restart").waitFor();
+      await load({ state: "packages", auto: { kind: "rest", yaml: ["sun"], area_ids: [], label_ids: [], areas: [], labels: [] } });
+      await section.locator(".influx-what").getByText("there is no packages folder").waitFor();
+      assert.equal(await section.locator(".influx-pick input:not(:disabled)").count(), 0);
+      assert.match(await auto.textContent(), /except what your YAML leaves out: sun/);
+      assert.equal(await auto.locator("button").count(), 0);
+      await load({ state: "unreadable", rows: [], patterns: [], auto: null });
+      assert.equal(await section.locator(".influx-pick").count(), 0);
+      await load({ state: "not_connected" });
+      assert.equal(await section.locator(".influx-what").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("InfluxDB: a setup from configuration.yaml is read and explained", async () => {
     const { page, panel, errors, close } = await open("en", "phone", "&theme=light");
     try {
@@ -5749,7 +5923,7 @@ describe("2.1: full review", () => {
         return host._loadInflux();
       }, { yaml, more });
       const yaml = {
-        readable: true, connection: "taken_over", total: 812, sent: 412, entities: ["climate.bath", "sensor.power"], gone: ["sensor.sold_last_year"],
+        readable: true, connection: "taken_over", total: 812, sent: 412, gone: ["sensor.sold_last_year"],
         filter: {
           include: { domains: ["sensor", "climate"], entity_globs: [], entities: ["sensor.sold_last_year"] },
           exclude: { domains: [], entity_globs: ["sensor.*_max"], entities: ["sensor.a", "sensor.b"] },
@@ -5757,7 +5931,7 @@ describe("2.1: full review", () => {
         table: "one", table_name: "ha", table_else: null, precision: "ms", exceptions: 1, tags: 2, ignored_attributes: 0, retries: 3,
       };
       await show(yaml);
-      await section.getByText("412 of 812 entities").waitFor();
+      await section.getByText("What goes to InfluxDB").waitFor();
       const text = (await section.textContent()).replace(/\s+/g, " ");
       assert.match(text, /Connected ?InfluxDB 1\.13\.2/);
       assert.match(text, /Included ?sensor, climate, 1 single one.*Left out ?sensor\.\*_max, 2 single ones.*homeassistant, kept for good/);
@@ -5765,11 +5939,6 @@ describe("2.1: full review", () => {
       assert.match(text, /in one table: ha\..*Precision of the time: ms.*Exceptions.*: 1.*Extra tags.*: 2.*tries again 3 times/);
       assert.doesNotMatch(text, /not sent along/);
       await section.locator(".influx-setup-facts > summary").scrollIntoViewIfNeeded();
-      await section.locator(".influx-names summary").click();
-      assert.deepEqual(await section.locator(".influx-names li .muted").allTextContents(), ["climate.bath", "sensor.power"]);
-      assert.equal(await section.locator(".influx-choose").count(), 0, "no \"All\" beside a filter of their own");
-      const width = await section.locator(".influx-sent i").evaluate((el) => parseFloat(el.style.width));
-      assert.ok(Math.abs(width - 50.7) < 0.2);
       const found = await page.evaluate(async () => {
         const root = document.querySelector("storage-manager-panel").renderRoot;
         const result = await window.axe.run(root.querySelector("#sec-influx"), { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
@@ -5784,9 +5953,8 @@ describe("2.1: full review", () => {
       await show({ ...yaml, connection: "other", gone: [], filter: { ...yaml.filter, include: { domains: [], entity_globs: [], entities: [] } }, table: "unit", table_else: "rest", retries: 0 }, { sending: false });
       await section.getByText("names another address or database").waitFor();
       assert.match(await section.textContent(), /sends nothing to InfluxDB at the moment.*everything else.*no unit is under rest.*adds the values of that time afterwards/s);
-      await show({ ...yaml, connection: null, gone: [], filter: null, sent: null, entities: null });
+      await show({ ...yaml, connection: null, gone: [], filter: null, sent: null });
       await section.getByText("The filter in the YAML has a mistake").waitFor();
-      assert.equal(await section.locator(".influx-sent").count(), 0);
       await show({ readable: false });
       await section.getByText("could not be read").waitFor();
       assert.doesNotMatch(await section.textContent(), /Read from your configuration/);
@@ -5990,7 +6158,7 @@ describe("2.1: full review", () => {
     }
   });
 
-  test("InfluxDB: how it is doing, send less, leave out", async () => {
+  test("InfluxDB: how it is doing, send less", async () => {
     const { page, panel, errors, close } = await open("en", "phone", "&theme=light");
     try {
       const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)), type);
@@ -6019,33 +6187,14 @@ describe("2.1: full review", () => {
       const width = (cls) => section.locator(`.influx-bars i.${cls}`).evaluate((el) => parseFloat(el.style.width));
 
       // the state, the size, and what sending less would bring
-      await show({ sent: { count: 412, total: 812 } });
-      await section.getByText("InfluxDB 1.13.2 · 412 of 812 entities").waitFor();
+      await show();
+      await section.getByText("InfluxDB 1.13.2").waitFor();
       assert.match(await text(), /Connected.*5\.4 GB ?used in InfluxDB ?\+1\.9 GB ?added per year/);
       assert.match(await text(), /Today ?1\.9 GB a year ?After ?about 720 MB/);
       assert.equal(await width("less"), 37);
       assert.match(await text(), /no longer finds new values/);
 
-      // nothing is ticked; what stands in the user's lines cannot be
-      const leave = section.locator(".influx-leave");
-      assert.match(await text(), /sensor\.router_uptime ?Technical value without long-term statistics ?18%/);
-      assert.match(await text(), /sensor\.strike_48291 and similar \(\+126\) ?Each was there for less than a day ?< 1%/);
-      assert.match(await text(), /sensor\.phone_ssid.*take it out there\. ?14%/);
-      assert.equal(await leave.locator("input:checked").count(), 0);
-      assert.equal(await leave.locator("input").count(), 2);
-      const button = leave.locator(".influx-leave-out");
-      assert.ok(await button.isDisabled());
       await look("how it starts");
-      await leave.locator("input").first().check();
-      await leave.locator("input").nth(1).check();
-      await button.click();
-      await leave.getByText("Left out: 2. What is there already stays.").waitFor();
-      assert.deepEqual((await calls("influx_leave_out"))[0].names, ["sensor.router_uptime", "sensor.strike_[0-9]*"]);
-      assert.match(await text(), /sensor\.strike_\*/);
-      assert.match(await page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.className), /cap/, "the keyboard stays there");
-      await leave.getByRole("button", { name: "Send again: sensor.router_uptime" }).click();
-      await leave.getByText("Left out: 1.").waitFor();
-      assert.deepEqual((await calls("influx_leave_out"))[1].names, ["sensor.router_uptime"]);
 
       // on: first being measured, then measured
       await section.getByRole("switch", { name: "Send less" }).click();
@@ -6074,12 +6223,6 @@ describe("2.1: full review", () => {
       await show({ filling: false, filled: { from: now - 3000, to: now - 600, points: 1234 } });
       await section.getByText(/Gap filled: .* to .*Values added: 1,234/).waitFor();
       await look("a week later");
-      // a long list of what is left out is folded
-      const some = Array.from({ length: 8 }, (_, i) => `sensor.many_${i}`);
-      await show({ leave: { out: some.slice(0, 5), offered: [], analysed: true } });
-      assert.ok(await leave.getByText("sensor.many_4").isVisible());
-      await show({ leave: { out: some, offered: [], analysed: true } });
-      await until(() => leave.getByText("sensor.many_4").isVisible(), false, "folded");
       await show({ filled: { from: now - 30 * 86400, to: now - 29 * 86400, points: 5 }, size: { bytes: 5e9, at: now - 5 * 86400, per_day: null } });
       assert.doesNotMatch(await text(), /Gap filled/);
       assert.match(await text(), /used, as of .*growth per year, known from/);
@@ -6089,10 +6232,7 @@ describe("2.1: full review", () => {
       assert.match(await text(), /Today ?100% ?After ?about 37%/);
       assert.match(await text(), /there is no packages folder.*precision: ms/);
       assert.ok(await section.getByRole("switch", { name: "Send less" }).isDisabled());
-      await show({ leave: { out: [], offered: [], analysed: false }, sparse: { expected: null } });
-      await section.getByText("after the next analysis").waitFor();
-      await show({ leave: { out: [], offered: [], analysed: true } });
-      assert.equal(await leave.count(), 0);
+      await show({ sparse: { expected: null } });
       assert.equal(await section.locator(".influx-bars").count(), 0);
       assert.deepEqual(errors, []);
     } finally {
