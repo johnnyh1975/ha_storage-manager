@@ -23,12 +23,12 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import database, influx_points, safety, undo
+from . import database, influx_points, undo
 from .const import CONF_TARGETED_BACKUP
 from .errors import raise_if_busy
 from .influx_client import Connection, InfluxClient, InfluxError
 from .influx_points import Places, Series, Span
-from .store import InfluxState, KeepLast
+from .store import InfluxState, KeepLast, is_damaged
 from .targets import UNDO_SPACE_MARGIN
 
 if TYPE_CHECKING:
@@ -607,7 +607,7 @@ class InfluxKeep:
             return
         if last is not None and hour != RUN_HOUR and now - last < RUN_MAX_AGE:
             return
-        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+        if is_damaged(self._c.store.data.integrity):
             _LOGGER.warning("Old values stay in InfluxDB: the database failed its integrity check")
             return  # what is there may be the only good copy
         if last is not None and now - last > LONG_AGO:

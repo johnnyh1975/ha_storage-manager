@@ -110,7 +110,7 @@ def test_health_rows() -> None:
             wal_bytes=0,
             samples=[],
             integrity=None,
-            statistics_issues={},
+            statistics_issues=None,
             now=NOW,
             purge=purge,
         )
@@ -134,7 +134,7 @@ def test_health_rows() -> None:
             wal_bytes=0,
             samples=samples,
             integrity=None,
-            statistics_issues={},
+            statistics_issues=None,
             now=NOW,
             purge={"state": state},
         )

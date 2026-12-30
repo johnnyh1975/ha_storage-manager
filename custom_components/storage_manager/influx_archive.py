@@ -40,7 +40,7 @@ from .influx_client import InfluxClient, InfluxError
 from .influx_keep import CLOCK, Target
 from .influx_pick import InfluxPick
 from .influx_watch import InfluxWatch
-from .store import Archive, ArchiveEntry, ArchiveLast, ArchiveRun
+from .store import Archive, ArchiveEntry, ArchiveLast, ArchiveRun, is_damaged
 from .usage import EntityUsage
 
 if TYPE_CHECKING:
@@ -149,7 +149,7 @@ class Preview(TypedDict):
     no_statistics: list[str]
     dashboards: int
     keep: int | None
-    safety: dict[str, Any] | None
+    safety: safety.ChainPlan | None
 
 
 class Entity(TypedDict, total=False):
@@ -323,7 +323,7 @@ class InfluxArchive:
         c = self._c
         if not c.database_ready:
             raise InfluxError("database")
-        if (c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+        if is_damaged(c.store.data.integrity):
             raise InfluxError("damaged")
         target = await self._target()
         if target.connection is None:

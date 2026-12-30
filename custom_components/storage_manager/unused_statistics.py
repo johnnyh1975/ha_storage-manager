@@ -15,12 +15,12 @@ from homeassistant.helpers.recorder import get_instance
 from . import (
     advisor,
     database,
-    safety,
 )
 from .analysis_types import Amount, StatisticInfo
 from .const import (
     USAGE_MAX_AGE,
 )
+from .store import is_damaged
 from .targets import LOG_IDS_MAX
 
 if TYPE_CHECKING:
@@ -172,7 +172,7 @@ class UnusedStatistics:
             self.forget_sweeps(gone)
         if not data.stats_off_sweep:
             return []
-        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+        if is_damaged(self._c.store.data.integrity):
             _LOGGER.warning(
                 "Clearing switched-off statistics waits: the database failed its integrity check"
             )

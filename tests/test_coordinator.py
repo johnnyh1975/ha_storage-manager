@@ -501,7 +501,17 @@ async def test_unknown_is_not_zero(hass: HomeAssistant) -> None:
             files_mod, "scan", return_value={"hogs": [], "large_files": [], "reclaimable_safe": 0}
         ),
         patch.object(
-            backup_mod, "async_list", AsyncMock(return_value={"backups": [], "local_total": 0})
+            backup_mod,
+            "async_list",
+            AsyncMock(
+                return_value={
+                    "backups": [],
+                    "local_total": 0,
+                    "agent_errors": [],
+                    "small": {},
+                    "damaged": [],
+                }
+            ),
         ),
         patch.object(coordinator, "async_schedule_analysis"),
     ):

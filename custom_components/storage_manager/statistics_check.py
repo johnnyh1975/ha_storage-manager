@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.recorder import get_instance
@@ -31,17 +31,57 @@ ITEMS_SHOWN = 20
 SPANS_SHOWN = 30
 
 
+class Issue(TypedDict):
+    """A problem Home Assistant's own check reports."""
+
+    statistic_id: str
+    type: str
+    # what Home Assistant says about it, by type
+    data: dict[str, Any]
+    # it belongs to no entity Home Assistant knows (safety_service.py)
+    orphan: NotRequired[bool]
+
+
+class Span(TypedDict):
+    """Hours in a row without statistics."""
+
+    start: int
+    end: int
+    hours: int
+
+
+class Gaps(TypedDict):
+    """The hours without statistics in the last ``days``."""
+
+    hours: int
+    spans: list[Span]
+    days: int
+
+
+class Report(TypedDict):
+    """The state of the long-term statistics."""
+
+    # problems by type
+    types: dict[str, int]
+    # the first ones, and how many there are beyond
+    items: list[Issue]
+    more: int
+    # None: could not be read
+    gaps: Gaps | None
+    duplicates: int | None
+
+
 def _plain(value: Any) -> Any:
     """A value the panel can show: text, number, bool or None."""
     return value if value is None or isinstance(value, (str, int, float, bool)) else str(value)
 
 
-def _validate(hass: HomeAssistant) -> list[dict[str, Any]]:
+def _validate(hass: HomeAssistant) -> list[Issue]:
     from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
         validate_statistics,
     )
 
-    items: list[dict[str, Any]] = []
+    items: list[Issue] = []
     for statistic_id, issues in validate_statistics(hass).items():
         for issue in issues:
             data = {k: _plain(v) for k, v in (issue.data or {}).items()}
@@ -50,14 +90,14 @@ def _validate(hass: HomeAssistant) -> list[dict[str, Any]]:
     return items
 
 
-def hour_gaps(starts: list[float], since: float) -> dict[str, Any]:
+def hour_gaps(starts: list[float], since: float) -> Gaps:
     """Hours without statistics between the first and the last compiled hour.
 
     The hours after the last compiled one are not counted: the next is
     compiled at the turn of the hour. Spans newest first.
     """
     hours = sorted({int(round(s)) // HOUR for s in starts if s >= since})
-    spans: list[dict[str, Any]] = []
+    spans: list[Span] = []
     missing = 0
     for before, after in zip(hours, hours[1:], strict=False):
         gap = after - before - 1
@@ -98,7 +138,7 @@ def _read(session: Session, since: float) -> tuple[list[float], int | None]:
     return starts, int(duplicates or 0)
 
 
-async def async_report(hass: HomeAssistant) -> dict[str, Any] | None:
+async def async_report(hass: HomeAssistant) -> Report | None:
     """Issues per statistic, missing hours and duplicate hours; None when unreadable."""
     try:
         items = await get_instance(hass).async_add_executor_job(_validate, hass)
@@ -111,7 +151,7 @@ async def async_report(hass: HomeAssistant) -> dict[str, Any] | None:
     since = (int(time.time()) // HOUR - GAP_DAYS * 24) * HOUR
     try:
         starts, duplicates = await database.async_read(hass, lambda s: _read(s, since))
-        gaps: dict[str, Any] | None = hour_gaps(starts, since)
+        gaps: Gaps | None = hour_gaps(starts, since)
     except Exception as err:  # noqa: BLE001 - the check from Home Assistant still counts
         _LOGGER.debug("Reading the statistics hours failed: %s", err)
         gaps, duplicates = None, None

@@ -669,10 +669,8 @@ async def _small_backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -
 
 
 async def _small_backups_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    await c.async_configure_small_backups(
-        {k: msg[k] for k in SMALL_DEFAULTS if k in msg},
-        accept_counted=msg.get("accept_counted", False),
-    )
+    changes: Any = {k: msg[k] for k in SMALL_DEFAULTS if k in msg}
+    await c.async_configure_small_backups(changes, accept_counted=msg.get("accept_counted", False))
     return await c.async_small_backups_status()
 
 

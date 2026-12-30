@@ -135,7 +135,7 @@ class UndoService:
         spec: undo.Spec,
         delete_bytes: int,
         skip_backup: bool,
-        safety_result: dict[str, Any],
+        safety_result: safety.Chain,
     ) -> dict[str, Any] | None:
         """Write the targeted backup; fall back to the full backup if it fails.
 

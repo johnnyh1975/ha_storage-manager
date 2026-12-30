@@ -51,7 +51,7 @@ class Safety:
 
     async def async_safety_plan(
         self, *, delete_bytes: int = 0, backup_needed: bool = True, undo: bool = False
-    ) -> dict[str, Any]:
+    ) -> safety.ChainPlan:
         """Preview of the safety chain for the current state.
 
         With a targeted backup the full backup is only the fallback: the plan
@@ -84,7 +84,7 @@ class Safety:
 
     async def _safety_plan(
         self, *, delete_bytes: int = 0, backup_needed: bool = True
-    ) -> dict[str, Any]:
+    ) -> safety.ChainPlan:
         return await safety.async_plan(
             self._c.hass,
             path=database.sqlite_path(self._c.hass),
@@ -106,7 +106,7 @@ class Safety:
         delete_bytes: int = 0,
         backup_needed: bool = True,
         emergency: bool = False,
-    ) -> dict[str, Any]:
+    ) -> safety.Chain:
         """Run the safety chain on fresh numbers; raises safety.SafetyError."""
         await self._c.async_refresh()
         try:
@@ -130,7 +130,7 @@ class Safety:
         finally:
             self._c.set_busy(None)
 
-    async def async_check_integrity(self) -> dict[str, Any]:
+    async def async_check_integrity(self) -> safety.Checked:
         """Run the integrity check now (from the panel)."""
         raise_if_busy(self._c.lock)
         async with self._c.lock:
@@ -145,20 +145,22 @@ class Safety:
         await self._c.async_refresh()
         return result
 
-    async def async_health(self, *, force: bool = False) -> dict[str, Any]:
+    async def async_health(self, *, force: bool = False) -> health.Health:
         """Health checks for the database and the backups (cached)."""
         if force:
             self._c.invalidate("health", "statistics_issues", "backup_info", "counted_by")
-        health = await self._c.cached("health", HEALTH_MAX_AGE, self._async_build_health)
-        if health is None:
+        found: health.Health | None = await self._c.cached(
+            "health", HEALTH_MAX_AGE, self._async_build_health
+        )
+        if found is None:
             # failed (logged): tried again with the next look, not in ten minutes
             self._c.invalidate("health")
             raise HomeAssistantError("health_unavailable")
-        return dict(health)
+        return found.copy()
 
-    async def _async_build_health(self) -> dict[str, Any]:
+    async def _async_build_health(self) -> health.Health:
         hass = self._c.hass
-        stat_issues = await self._c.cached(
+        stat_issues: statistics_check.Report | None = await self._c.cached(
             "statistics_issues",
             STATISTICS_CHECK_MAX_AGE,
             lambda: statistics_check.async_report(hass),
@@ -166,9 +168,9 @@ class Safety:
         if stat_issues:
             # which statistics belong to no entity Home Assistant knows: those can move
             known = self._c.known_entities()
-            for item in stat_issues.get("items") or []:
-                item["orphan"] = item.get("statistic_id") not in known
-        info = await self._c.cached(
+            for item in stat_issues["items"]:
+                item["orphan"] = item["statistic_id"] not in known
+        info: health.BackupInfo | None = await self._c.cached(
             "backup_info", BACKUPS_MAX_AGE, lambda: health.async_backup_info(hass)
         )
         path = database.sqlite_path(hass)
@@ -216,7 +218,7 @@ class Safety:
         self._c.store.schedule_save()
         self._c.invalidate("health")
 
-    async def async_hide_check(self, key: str, hidden: bool) -> dict[str, Any]:
+    async def async_hide_check(self, key: str, hidden: bool) -> health.Health:
         """Hide a backup warning until its situation changes, or show it again."""
         data = self._c.store.data
         if hidden:

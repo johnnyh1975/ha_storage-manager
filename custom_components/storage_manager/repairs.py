@@ -41,6 +41,7 @@ from .const import (
 )
 from .recorder_config import packages_snippet
 from .recorder_settings import NotTakenOver
+from .store import is_damaged
 
 if TYPE_CHECKING:
     # typing only: Home Assistant 2025.12 does not have it yet
@@ -168,8 +169,8 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_PACKAGES)
 
-    integrity = coordinator.store.data.integrity or {}
-    if integrity.get("result") == "corrupt":
+    integrity = coordinator.store.data.integrity
+    if integrity and is_damaged(integrity):
         details = list(integrity.get("details") or [])
         ir.async_create_issue(
             hass,

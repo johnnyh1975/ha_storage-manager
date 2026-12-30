@@ -25,7 +25,7 @@ from homeassistant.util import dt as dt_util
 
 from . import database, safety
 from .analysis_types import Analysis
-from .store import Backlog
+from .store import Backlog, is_damaged
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -161,7 +161,7 @@ class PurgeWatch:
 
     async def _async_cause(self) -> str | None:
         """Why the purge does not get through; None when it cannot be told from here."""
-        if (self._c.store.data.integrity or {}).get("result") == "corrupt":
+        if is_damaged(self._c.store.data.integrity):
             return DAMAGED
         if self._c.data and self._c.data["disk"]["free"] < safety.EMERGENCY_BELOW:
             return SPACE

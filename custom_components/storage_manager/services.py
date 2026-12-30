@@ -150,7 +150,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
 
     async def _create_backup(call: ServiceCall) -> ServiceResponse:
-        return await async_create_from_action(_coordinator(hass), dict(call.data))
+        answer: Any = await async_create_from_action(_coordinator(hass), dict(call.data))
+        response: ServiceResponse = answer
+        return response
 
     async_register_admin_service(
         hass,

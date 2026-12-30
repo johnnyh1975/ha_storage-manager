@@ -178,7 +178,15 @@ async def test_preview_and_clean_all_targets(hass: HomeAssistant) -> None:
         patch.object(
             backup_mod,
             "async_list",
-            AsyncMock(return_value={"backups": plan, "local_total": GB, "agent_errors": []}),
+            AsyncMock(
+                return_value={
+                    "backups": plan,
+                    "local_total": GB,
+                    "agent_errors": [],
+                    "small": {},
+                    "damaged": [],
+                }
+            ),
         ),
         patch.object(backup_mod, "plan_rotation", return_value=plan),
         patch.object(
@@ -972,7 +980,17 @@ async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
     with (
         patch.object(coordinator.emergency, "backup_plan", side_effect=[shown, later]),
         patch.object(
-            cleanup.backup_mod, "async_list", AsyncMock(return_value={"agent_errors": []})
+            cleanup.backup_mod,
+            "async_list",
+            AsyncMock(
+                return_value={
+                    "backups": [],
+                    "local_total": 0,
+                    "agent_errors": [],
+                    "small": {},
+                    "damaged": [],
+                }
+            ),
         ),
         patch.object(cleanup.backup_mod, "async_apply_rotation", rotation),
         patch.object(cleanup.files, "async_clean_hog", hog),
