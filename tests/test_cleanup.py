@@ -178,7 +178,15 @@ async def test_preview_and_clean_all_targets(hass: HomeAssistant) -> None:
         patch.object(
             backup_mod,
             "async_list",
-            AsyncMock(return_value={"backups": plan, "local_total": GB, "agent_errors": []}),
+            AsyncMock(
+                return_value={
+                    "backups": plan,
+                    "local_total": GB,
+                    "agent_errors": [],
+                    "small": {},
+                    "damaged": [],
+                }
+            ),
         ),
         patch.object(backup_mod, "plan_rotation", return_value=plan),
         patch.object(
@@ -926,7 +934,9 @@ async def test_a_cleanup_cut_short_after_disabling_logs_what_it_disabled(
     flush = AsyncMock()
     with (
         patch.object(coordinator.cleanup, "async_select", AsyncMock(return_value=sel)),
-        patch.object(coordinator, "async_safety", AsyncMock(return_value={})),
+        patch.object(
+            coordinator, "async_safety", AsyncMock(return_value={"steps": [], "backup": None})
+        ),
         patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=None)),
         patch.object(coordinator, "disable_entities"),
         patch.object(coordinator.store, "async_flush", flush),
@@ -964,14 +974,25 @@ async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
     shown = [{**copy, "backup_id": "a"}]
     later = [*shown, {**copy, "name": "b", "backup_id": "b"}]
     coordinator.data["files"] = {
-        "hogs": [{"key": "tts_cache", "safety": "safe", "size_bytes": 3, "paths": []}]
+        "scanned_at": 1.0,
+        "hogs": [{"key": "tts_cache", "safety": "safe", "size_bytes": 3, "paths": []}],
     }
     rotation = AsyncMock(return_value=(5, []))
     hog = AsyncMock(return_value=3)
     with (
         patch.object(coordinator.emergency, "backup_plan", side_effect=[shown, later]),
         patch.object(
-            cleanup.backup_mod, "async_list", AsyncMock(return_value={"agent_errors": []})
+            cleanup.backup_mod,
+            "async_list",
+            AsyncMock(
+                return_value={
+                    "backups": [],
+                    "local_total": 0,
+                    "agent_errors": [],
+                    "small": {},
+                    "damaged": [],
+                }
+            ),
         ),
         patch.object(cleanup.backup_mod, "async_apply_rotation", rotation),
         patch.object(cleanup.files, "async_clean_hog", hog),

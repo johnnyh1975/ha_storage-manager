@@ -10,13 +10,16 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.translation import async_get_translations
 
 from .const import DOMAIN
+
+if TYPE_CHECKING:
+    from .safety import Blocked
 
 # the message the services raise -> the translation key under "exceptions"
 KNOWN = {
@@ -67,9 +70,7 @@ def human_size(value: float | None, language: str = "en") -> str:
     return text if language.split("-")[0] == "en" else text.replace(".", ",")
 
 
-async def async_blocked(
-    hass: HomeAssistant, stopped: dict[str, Any], *, what: str
-) -> HomeAssistantError:
+async def async_blocked(hass: HomeAssistant, stopped: Blocked, *, what: str) -> HomeAssistantError:
     """A safety step stopped the action: nothing was changed or deleted.
 
     The reason is a sentence in Home Assistant's language; one that has none

@@ -38,7 +38,7 @@ from pathlib import Path
 import secrets
 import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.core import CALLBACK_TYPE, CoreState, HassJob, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -52,7 +52,7 @@ from . import usage as usage_mod
 from .const import CARRY_TS
 from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
-from .statistics_age import DAYS_PER_MONTH
+from .statistics_age import DAYS_PER_MONTH, Status
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -79,6 +79,144 @@ _COLUMNS = ("metadata_id", "start_ts", *salvage.KEPT)
 _STATISTICS = table("statistics", *(column(name) for name in _COLUMNS))
 
 
+class Copy(TypedDict):
+    """A damaged copy next to the database."""
+
+    name: str
+    size: int
+    damaged_at: float
+
+
+class Copies(TypedDict):
+    """The damaged copies there are."""
+
+    copies: list[Copy]
+
+
+class Here(TypedDict):
+    """A statistic as it is now."""
+
+    id: int
+    unit: str | None
+    has_sum: bool
+    mean_type: int
+    # its first hour; None: it has none yet
+    first: float | None
+    # the total carried on for hours deleted by age, and its reading
+    carry: tuple[float, float | None] | None
+
+
+class First(TypedDict):
+    """The first hour of a meter that has a sum."""
+
+    start_ts: float
+    state: float | None
+    sum: float
+    last_reset_ts: float | None
+    # the largest use of an hour of those after it
+    most: NotRequired[float]
+
+
+class Match(TypedDict):
+    """A statistic of the copy and the one of now it belongs to."""
+
+    statistic_id: str
+    metadata_id: int
+    # its id in the copy
+    old_id: int
+    unit: str | None
+    sum: bool
+    before: float
+    carry: tuple[float, float | None] | None
+
+
+class Item(Match):
+    """What a statistic gets."""
+
+    # taken off the hours of the copy, added to all sums of now (join)
+    base: float
+    shift: float
+    # the first sum of now; None: nothing to fit the hours to
+    start_sum: float | None
+    # hours left out: their sum is a broken number
+    bad: int
+    rows: int
+    first: float
+    last: float
+
+
+class ShownItem(TypedDict):
+    """A statistic in the preview."""
+
+    statistic_id: str
+    rows: int
+    first: float
+    last: float
+
+
+class Left(TypedDict):
+    """Statistics of the copy that stay there, for one reason."""
+
+    count: int
+    names: list[str]
+
+
+class Preview(Copy):
+    """What a copy would bring back."""
+
+    id: str
+    statistics: int
+    hours: int
+    meters: int
+    energy: int
+    first: float | None
+    last: float | None
+    items: list[ShownItem]
+    # what the copy knows and stays there: how many, and which
+    left: dict[str, Left]
+    lost: int
+    open_end: bool
+    bad: int
+    whole: bool
+    need: int
+    free: int
+
+
+class Scan(TypedDict):
+    """A copy that was read and waits for the yes."""
+
+    id: str
+    copy: Copy
+    work: Path
+    items: list[Item]
+    hours: int
+    # what the answer hangs on
+    basis: Any
+    answer: Preview
+
+
+class Brought(TypedDict, total=False):
+    """What writing the hours did, or why it did not run."""
+
+    blocked: str
+    detail: str | None
+    # False: it was stopped, reading the copy again brings the rest
+    done: bool
+    statistics: int
+    hours: int
+    # no longer what was shown: left as they are
+    changed: int
+    undo: undo.Saved
+
+
+class Taken(TypedDict):
+    """What Undo took back."""
+
+    removed: int
+    # no longer the statistic that got the hours
+    changed: int
+
+
 def work_dir(config_dir: str) -> Path:
     """Where the hours read from a copy wait for the yes."""
     return Path(config_dir) / WORK_DIR
@@ -92,9 +230,9 @@ def clear_work(config_dir: str) -> None:
             path.unlink(missing_ok=True)
 
 
-def copies(config_dir: str) -> list[dict[str, Any]]:
+def copies(config_dir: str) -> list[Copy]:
     """The damaged copies next to the database, newest damage first (blocking)."""
-    found = []
+    found: list[Copy] = []
     for path in files.matches(config_dir, HOG):
         try:
             info = path.stat()
@@ -111,9 +249,9 @@ def copies(config_dir: str) -> list[dict[str, Any]]:
     return sorted(found, key=lambda c: -c["damaged_at"])
 
 
-def _now(session: Session) -> dict[str, dict[str, Any]]:
+def _now(session: Session) -> dict[str, Here]:
     """The statistics of entities as they are now, each with its first hour."""
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[str, Here] = {}
     for row in session.execute(
         text(
             "SELECT id, statistic_id, unit_of_measurement, has_sum, mean_type "
@@ -143,11 +281,11 @@ def _now(session: Session) -> dict[str, dict[str, Any]]:
         {"carry": CARRY_TS},
     ):
         if metadata_id in by_id and total is not None:
-            by_id[metadata_id]["carry"] = [float(total), state]
+            by_id[metadata_id]["carry"] = (float(total), state)
     return out
 
 
-def _first_sum(session: Session, metadata_id: int) -> dict[str, Any] | None:
+def _first_sum(session: Session, metadata_id: int) -> First | None:
     """The first hour of a meter that has a sum, and the largest use of those after it."""
     rows = (
         session.execute(
@@ -163,7 +301,13 @@ def _first_sum(session: Session, metadata_id: int) -> dict[str, Any] | None:
     )
     if not rows:
         return None
-    return {**rows[0], "most": _most([(float(r["start_ts"]), float(r["sum"])) for r in rows])}
+    return {
+        "start_ts": rows[0]["start_ts"],
+        "state": rows[0]["state"],
+        "sum": rows[0]["sum"],
+        "last_reset_ts": rows[0]["last_reset_ts"],
+        "most": _most([(float(r["start_ts"]), float(r["sum"])) for r in rows]),
+    }
 
 
 def _most(sums: list[tuple[float, float]]) -> float:
@@ -174,7 +318,7 @@ def _most(sums: list[tuple[float, float]]) -> float:
 
 
 def join(
-    rows: list[dict[str, Any]], first: dict[str, Any], falls: bool, carried: float = 0.0
+    rows: list[salvage.Hour], first: First, falls: bool, carried: float = 0.0
 ) -> tuple[float, float]:
     """How the sums of the copy and of now fit together: ``(base, shift)``.
 
@@ -214,18 +358,18 @@ class Rescue:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         self._c = coordinator
         self._stop = threading.Event()
-        self._reading: tuple[str, asyncio.Task[dict[str, Any]]] | None = None
-        self._scan: dict[str, Any] | None = None
+        self._reading: tuple[str, asyncio.Task[Preview]] | None = None
+        self._scan: Scan | None = None
         self._forget: CALLBACK_TYPE | None = None
 
     # ---- reading ---------------------------------------------------------
 
-    async def async_copies(self) -> dict[str, Any]:
+    async def async_copies(self) -> Copies:
         """The damaged copies there are."""
         found = await self._c.hass.async_add_executor_job(copies, self._c.hass.config.config_dir)
         return {"copies": found}
 
-    def _now_reading(self) -> tuple[str, asyncio.Task[dict[str, Any]]] | None:
+    def _now_reading(self) -> tuple[str, asyncio.Task[Preview]] | None:
         """The copy being read; one whose answer is there no longer counts."""
         return None if self._reading is None or self._reading[1].done() else self._reading
 
@@ -237,7 +381,7 @@ class Rescue:
             "read": self._scan["copy"]["name"] if self._scan is not None else None,
         }
 
-    async def async_preview(self, name: str) -> dict[str, Any]:
+    async def async_preview(self, name: str) -> Preview:
         """Read a copy and say what it would bring back. Changes nothing.
 
         Reading a large file takes minutes. Who asks again meanwhile (the panel
@@ -258,7 +402,7 @@ class Rescue:
         self._reading = (name, task)
 
         @callback
-        def ended(done: asyncio.Task[dict[str, Any]]) -> None:
+        def ended(done: asyncio.Task[Preview]) -> None:
             if self._reading is not None and self._reading[1] is done:
                 self._reading = None
             if not done.cancelled():
@@ -269,7 +413,7 @@ class Rescue:
         self._c.notify()  # the panel shows it, also after the page was left
         return await asyncio.shield(task)
 
-    async def _async_read(self, name: str) -> dict[str, Any]:
+    async def _async_read(self, name: str) -> Preview:
         hass = self._c.hass
         config_dir = hass.config.config_dir
         copy = next((c for c in (await self.async_copies())["copies"] if c["name"] == name), None)
@@ -289,8 +433,8 @@ class Rescue:
         path = Path(config_dir) / name
         try:
             known = await hass.async_add_executor_job(salvage.read_meta, path)
-            wanted, items, left = self._match(known, now, since, copy["damaged_at"])
-            found: dict[str, Any] = await hass.async_add_executor_job(
+            wanted, matches, left = self._match(known, now, since, copy["damaged_at"])
+            found = await hass.async_add_executor_job(
                 salvage.collect, path, work, wanted, self._stop, safety.MIN_FREE
             )
         except salvage.SalvageError as err:
@@ -299,7 +443,7 @@ class Rescue:
         firsts = await database.async_read(
             hass,
             lambda s: {
-                i["metadata_id"]: _first_sum(s, i["metadata_id"]) for i in items if i["sum"]
+                i["metadata_id"]: _first_sum(s, i["metadata_id"]) for i in matches if i["sum"]
             },
         )
         falls = {
@@ -308,17 +452,14 @@ class Rescue:
             if s.attributes.get("state_class") == "total"
         }
         try:
-            items = await hass.async_add_executor_job(self._measure, work, items, firsts, falls)
+            items = await hass.async_add_executor_job(self._measure, work, matches, firsts, falls)
         except salvage.SalvageError as err:
             raise HomeAssistantError(f"rescue_{err.reason}") from err
         items.sort(key=lambda i: (i["statistic_id"] not in energy, -i["rows"], i["statistic_id"]))
         hours = sum(i["rows"] for i in items)
         scan_id = work.stem
-        self._scan = {"id": scan_id, "copy": copy, "work": work, "items": items, "hours": hours}
-        self._scan["basis"] = basis
-        self._keep()
         need = self._space(hours)
-        answer = {
+        answer: Preview = {
             "id": scan_id,
             **copy,
             "statistics": len(items),
@@ -327,8 +468,15 @@ class Rescue:
             "energy": sum(i["statistic_id"] in energy for i in items),
             "first": min((i["first"] for i in items), default=None),
             "last": max((i["last"] for i in items), default=None),
-            "items": [{k: i[k] for k in ("statistic_id", "rows", "first", "last")} for i in items],
-            # what the copy knows and stays there: how many, and which
+            "items": [
+                {
+                    "statistic_id": i["statistic_id"],
+                    "rows": i["rows"],
+                    "first": i["first"],
+                    "last": i["last"],
+                }
+                for i in items
+            ],
             "left": {k: {"count": len(v), "names": sorted(v)} for k, v in left.items() if v},
             "lost": found["lost"],
             "open_end": found["open_end"],
@@ -337,7 +485,16 @@ class Rescue:
             "need": need,
             "free": int(self._c.data["disk"]["free"]),
         }
-        self._scan["answer"] = answer
+        self._scan = {
+            "id": scan_id,
+            "copy": copy,
+            "work": work,
+            "items": items,
+            "hours": hours,
+            "basis": basis,
+            "answer": answer,
+        }
+        self._keep()
         return answer
 
     def _keep(self) -> None:
@@ -354,7 +511,7 @@ class Rescue:
             return 0
         return int(hours * ROW_BYTES + safety.MIN_FREE)
 
-    async def _async_since(self) -> tuple[Any, set[str], dict[str, Any] | None]:
+    async def _async_since(self) -> tuple[Any, set[str], Status | None]:
         """From when on each statistic is kept: older hours would only go again.
 
         Also the Energy dashboard's statistics and the limits this follows.
@@ -377,11 +534,11 @@ class Rescue:
         return since, energy, status
 
     def _match(
-        self, known: dict[int, dict[str, Any]], now: dict[str, Any], since: Any, damaged_at: float
-    ) -> tuple[dict[int, tuple[float, float, bool]], list[dict[str, Any]], dict[str, list[str]]]:
+        self, known: dict[int, salvage.Meta], now: dict[str, Here], since: Any, damaged_at: float
+    ) -> tuple[dict[int, tuple[float, float, bool]], list[Match], dict[str, list[str]]]:
         """Which statistic of the copy belongs to which one of now."""
         wanted: dict[int, tuple[float, float, bool]] = {}
-        items: list[dict[str, Any]] = []
+        items: list[Match] = []
         left: dict[str, list[str]] = {"missing": [], "unit": [], "new": [], "external": []}
         taken: set[str] = set()
         for old_id, meta in known.items():
@@ -421,37 +578,47 @@ class Rescue:
     def _measure(
         self,
         work: Path,
-        items: list[dict[str, Any]],
-        firsts: dict[int, dict[str, Any] | None],
+        matches: list[Match],
+        firsts: dict[int, First | None],
         falls: set[str],
-    ) -> list[dict[str, Any]]:
+    ) -> list[Item]:
         """What each statistic gets, and how its sums fit together (blocking)."""
-        out = []
-        for item in items:
+        out: list[Item] = []
+        for match in matches:
             if self._stop.is_set():
                 raise salvage.SalvageError("stopped")
-            item.update(base=0.0, shift=0.0, start_sum=None, bad=0)
-            if item["sum"]:
-                raw = salvage.hours(work, item["old_id"])
+            item: Item = {
+                **match,
+                "base": 0.0,
+                "shift": 0.0,
+                "start_sum": None,
+                "bad": 0,
+                "rows": 0,
+                "first": 0.0,
+                "last": 0.0,
+            }
+            if match["sum"]:
+                raw = salvage.hours(work, match["old_id"])
                 rows = salvage.without_spikes(raw)
-                item["bad"] = len(raw) - len(rows)
-                first = firsts.get(item["metadata_id"])
                 if not rows:
                     continue
+                first = firsts.get(match["metadata_id"])
                 if first is not None:
                     item["base"], item["shift"] = join(
                         rows,
                         first,
-                        item["statistic_id"] in falls,
-                        item["carry"][0] if item["carry"] else 0.0,
+                        match["statistic_id"] in falls,
+                        match["carry"][0] if match["carry"] else 0.0,
                     )
                     item["start_sum"] = float(first["sum"])
-                item.update(rows=len(rows), first=rows[0]["start"], last=rows[-1]["start"])
+                item["bad"] = len(raw) - len(rows)
+                item["rows"] = len(rows)
+                item["first"], item["last"] = rows[0]["start"], rows[-1]["start"]
             else:
-                count, first_at, last_at = salvage.span(work, item["old_id"])
-                if not count:
+                count, first_at, last_at = salvage.span(work, match["old_id"])
+                if first_at is None or last_at is None:
                     continue
-                item.update(rows=count, first=first_at, last=last_at)
+                item["rows"], item["first"], item["last"] = count, first_at, last_at
             out.append(item)
         return out
 
@@ -485,7 +652,7 @@ class Rescue:
 
     # ---- writing ---------------------------------------------------------
 
-    async def async_bring(self, scan_id: str) -> dict[str, Any]:
+    async def async_bring(self, scan_id: str) -> Brought:
         """Write the hours the preview ``scan_id`` showed."""
         scan = self._scan
         if scan is None or scan["id"] != scan_id or self._now_reading() is not None:
@@ -511,23 +678,26 @@ class Rescue:
         await self._c.async_refresh()
         return result
 
-    async def _async_write(self, scan: dict[str, Any]) -> dict[str, Any]:
+    async def _async_write(self, scan: Scan) -> Brought:
         hass = self._c.hass
         self._c.set_busy("rescue")
         undo_id = undo.new_id()
         path = undo.path_for(hass.config.config_dir, undo_id)
-        keys = (
-            "statistic_id",
-            "metadata_id",
-            "unit",
-            "rows",
-            "first",
-            "last",
-            "before",
-            "shift",
-            "carry",
-        )
-        spec = undo.Spec(rescued=[{k: i[k] for k in keys} for i in scan["items"]])
+        rescued: list[undo.RescuedHours] = [
+            {
+                "statistic_id": i["statistic_id"],
+                "metadata_id": i["metadata_id"],
+                "unit": i["unit"],
+                "rows": i["rows"],
+                "first": i["first"],
+                "last": i["last"],
+                "before": i["before"],
+                "shift": i["shift"],
+                "carry": i["carry"],
+            }
+            for i in scan["items"]
+        ]
+        spec = undo.Spec(rescued=rescued)
         info = await database.async_read(hass, lambda s: undo.export(s, path, spec))
         done = {"statistics": 0, "hours": 0, "changed": 0}
         written: dict[str, list[int]] = {}
@@ -567,24 +737,34 @@ class Rescue:
             # and reading the copy again brings the rest
             self._c.store.data.running = None
             self._c.store.log(ACTION, 0, {**note, **({"failed": failed} if failed else {})})
-        return {"done": failed is None, **done, "undo": note["undo"]}
+        return {
+            "done": failed is None,
+            "statistics": done["statistics"],
+            "hours": done["hours"],
+            "changed": done["changed"],
+            "undo": note["undo"],
+        }
 
     @staticmethod
-    def _rows(work: Path, item: dict[str, Any]) -> list[dict[str, Any]]:
+    def _rows(work: Path, item: Item) -> list[dict[str, Any]]:
         """The rows of one statistic as they go into the database (blocking)."""
-        rows = salvage.hours(work, item["old_id"])
+        hours = salvage.hours(work, item["old_id"])
         if item["sum"]:
-            rows = salvage.without_spikes(rows)
-        for row in rows:
-            row["metadata_id"] = item["metadata_id"]
-            row["start_ts"] = row.pop("start")
+            hours = salvage.without_spikes(hours)
+        rows = []
+        for hour in hours:
+            row: dict[str, Any] = {
+                **hour,
+                "metadata_id": item["metadata_id"],
+                "start_ts": hour["start"],
+            }
+            del row["start"]
             if item["base"]:
                 row["sum"] -= item["base"]
+            rows.append(row)
         return rows
 
-    async def _async_one(
-        self, item: dict[str, Any], rows: list[dict[str, Any]]
-    ) -> list[int] | None:
+    async def _async_one(self, item: Item, rows: list[dict[str, Any]]) -> list[int] | None:
         """Write one statistic, all of it or nothing: the first and last id of its new rows.
 
         None when it is no longer what was shown.
@@ -633,15 +813,15 @@ class Rescue:
     # ---- undo ------------------------------------------------------------
 
     async def async_revert(
-        self, items: list[dict[str, Any]], since: float, details: dict[str, Any]
-    ) -> dict[str, int]:
+        self, items: list[undo.RescuedHours], since: float, details: dict[str, Any]
+    ) -> Taken:
         """Delete the rows a rescue wrote and lower the sums again.
 
         ``details`` is its entry in the activity. What was taken back is taken
         off it at once: doing this twice changes nothing, also when the hours
         were brought back once more in between.
         """
-        result = {"removed": 0, "changed": 0}
+        result: Taken = {"removed": 0, "changed": 0}
         written = details.get("written") or {}
         for item in items:
             key = str(item["metadata_id"])
@@ -655,7 +835,7 @@ class Rescue:
 
             def job(
                 instance: Any,
-                item: dict[str, Any] = item,
+                item: undo.RescuedHours = item,
                 name: str = name,
                 ids: list[int] | None = ids,
                 out: list[int | None] = out,
@@ -698,7 +878,7 @@ def _raise_sums(session: Session, metadata_id: int, start: float, by: float) -> 
         )
 
 
-def _carry_as_before(session: Session, item: dict[str, Any]) -> None:
+def _carry_as_before(session: Session, item: undo.RescuedHours) -> None:
     """The total carried on before the rescue; one that is there now is of hours taken back."""
     left = session.execute(
         text(
@@ -710,8 +890,8 @@ def _carry_as_before(session: Session, item: dict[str, Any]) -> None:
     if left is not None:
         return  # hours imported meanwhile are in front
     database.drop_carried_total(session, item["metadata_id"])
-    if item.get("carry"):
-        database.carry_total(session, item["metadata_id"], *item["carry"])
+    if carry := item.get("carry"):
+        database.carry_total(session, item["metadata_id"], *carry)
 
 
 def _hours(session: Session, where: str, span: dict[str, Any]) -> tuple[Any, ...]:
@@ -725,7 +905,7 @@ def _hours(session: Session, where: str, span: dict[str, Any]) -> tuple[Any, ...
 
 
 def _take_back(
-    session: Session, item: dict[str, Any], name: str, ids: list[int] | None
+    session: Session, item: undo.RescuedHours, name: str, ids: list[int] | None
 ) -> int | None:
     """Rows deleted; 0 when they are gone or the statistic is no longer the one that got them.
 

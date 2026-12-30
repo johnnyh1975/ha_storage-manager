@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from . import StorageConfigEntry
-from .store import InfluxState
+from .overview_types import Overview
+from .store import InfluxState, LogEntry
 
 # names people give their backups, file paths and own folders can be private:
 # a diagnostics file is meant to be posted in an issue
@@ -25,18 +27,23 @@ TO_REDACT = {
 }
 
 
-def _numbers(data: dict[str, Any] | None) -> dict[str, Any]:
+def _numbers(data: Overview | None) -> dict[str, Any]:
     """The coordinator's data; how many small backups, not where."""
-    backups = (data or {}).get("backups") or {}
-    small = sorted((backups.get("small") or {}).values())
-    base = dict((data or {}).get("database") or {})
-    if (base.get("schema") or {}).get("error"):
+    if not data:
+        return {"backups": {"small": []}, "database": {}}
+    backups, base = data["backups"], data["database"]
+    schema: Mapping[str, Any] | None = base["schema"]
+    if schema and schema.get("error"):
         # what the driver said may name the server, its address and the user
-        base["schema"] = {**base["schema"], "error": True}
-    return {**(data or {}), "backups": {**backups, "small": small}, "database": base}
+        schema = {**schema, "error": True}
+    return {
+        **data,
+        "backups": {**backups, "small": sorted(backups["small"].values())},
+        "database": {**base, "schema": schema},
+    }
 
 
-def _entry(item: dict[str, Any]) -> dict[str, Any]:
+def _entry(item: LogEntry) -> dict[str, Any]:
     """One entry of the activity without the names of backups and their places."""
     details = dict(item.get("details") or {})
     if "backups" in (details.get("targets") or []):
@@ -98,7 +105,7 @@ async def async_get_config_entry_diagnostics(
         "external_backups": sorted(coordinator.store.data.external_backups),
         "small_backups": {
             # places carry the names people gave their storage: only how many
-            k: len(v) if k == "agents" else v
+            k: len(v) if k == "agents" and isinstance(v, list) else v
             for k, v in coordinator.store.data.small_backups.items()
             if k != "detail"
         },

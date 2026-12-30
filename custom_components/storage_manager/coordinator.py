@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from functools import partial
 import logging
 import time
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CoreState, HomeAssistant, callback
@@ -24,12 +24,21 @@ from homeassistant.util import dt as dt_util
 
 from . import (
     addons,
+    cleanup,
     database,
+    db_storage_import,
+    dead,
     disk,
+    emergency,
+    entity_list,
     estimate,
+    event_retention,
+    explorer,
     external_backups,
     files,
+    folder_explorer,
     grafana,
+    group_rules,
     health,
     influx_archive,
     influx_keep,
@@ -41,13 +50,25 @@ from . import (
     recorder_config,
     recorder_usage,
     repack,
+    rescue,
+    retention,
     safety,
+    settings_copy,
+    small_backups,
+    statistic_move,
+    statistics_age,
+    switched_off,
+    thinning,
+    undo,
+    undo_service,
+    unused_statistics,
     write_heatmap,
 )
 from . import backups as backup_mod
 from . import usage as usage_mod
-from .advice import Advice
-from .advisor import EntityFacts
+from .advice import Advice, EntityAdvice, Recommendation
+from .advisor import EntityFacts, WhatIf
+from .analysis_types import Analysis, EntityInfo, Progress
 from .cleanup import CleanupService
 from .const import (
     ADDONS_MAX_AGE,
@@ -73,34 +94,37 @@ from .const import (
     SCHEMA_MAX_AGE,
     SIGNAL_UPDATED,
 )
-from .db_storage_import import DbStorageImport
 from .dead import DeadEntities
-from .emergency import Emergency
+from .emergency import Emergency, EventType
 from .entity_list import EntityList
 from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
-from .folder_explorer import FolderExplorer
 from .group_rules import GroupRules
 from .influx import Influx
 from .keep_longer import KeepLonger
-from .lean_templates import LeanTemplates
+from .lean_templates import LeanTemplates, Removed, SetUp
 from .notifications import Notifier
-from .outlook import Outlook
+from .outlook import InAYear, Outlook
+from .overview_types import Overview
 from .purge_watch import PurgeWatch
-from .recorder_settings import RecorderSettings
+from .recorder_settings import (
+    ExclusionOrphans,
+    GuiRecorder,
+    OrphansRemoved,
+    RecorderSettings,
+    RecorderStatus,
+    SettingsApplied,
+)
 from .renames import Renames
-from .rescue import Rescue
 from .retention import Retention
 from .safety_service import Safety
-from .settings_copy import SettingsCopy
 from .small_backups import SmallBackups
-from .statistic_move import StatisticMove
 from .statistics_age import StatisticsAge
-from .store import ManagerStore
+from .store import ManagerStore, SmallState, is_damaged
 from .switched_off import SwitchedOff
 from .thinning import BackupThinning
 from .undo_service import UndoService
-from .unused_statistics import UnusedStatistics
+from .unused_statistics import SwitchedOn, Unused, UnusedStatistics
 from .watch import PostDisableWatch
 
 _LOGGER = logging.getLogger(__name__)
@@ -109,7 +133,23 @@ _LOGGER = logging.getLogger(__name__)
 REPAIR_OPEN = 600
 
 
-class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class NightlyRun(TypedDict):
+    """What a nightly run did, also the data of its event."""
+
+    trigger: str
+    # entities purged by their retention, and those archived
+    entities: int
+    archived: int
+    statistics_rows: int
+    event_rows: int
+    backups_bytes: int
+    seconds: float
+    errors: list[str]
+    # cut short by a reload
+    interrupted: NotRequired[bool]
+
+
+class StorageCoordinator(DataUpdateCoordinator[Overview]):
     """Collects disk/database/backup data and executes cleanups."""
 
     config_entry: ConfigEntry
@@ -122,7 +162,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.dead = DeadEntities(self)
         self.statistics_age = StatisticsAge(self)
         self.recorder_settings = RecorderSettings(self)
-        self.db_storage_import = DbStorageImport(self)
+        self.db_storage_import = db_storage_import.DbStorageImport(self)
         self.renames = Renames(self)
         self.thinning = BackupThinning(self)
         self.small_backups = SmallBackups(self)
@@ -132,12 +172,12 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.keep_longer = KeepLonger(self)
         self.purge_watch = PurgeWatch(self)
         self.outlook = Outlook(self)
-        self.statistic_move = StatisticMove(self)
-        self.rescue = Rescue(self)
+        self.statistic_move = statistic_move.StatisticMove(self)
+        self.rescue = rescue.Rescue(self)
         self.influx = Influx(self)
         self.grafana = grafana.Grafana(self)
         self.lean_templates = LeanTemplates(self)
-        self.folders = FolderExplorer(self)
+        self.folders = folder_explorer.FolderExplorer(self)
         self.emergency = Emergency(self)
         self.retention = Retention(self)
         self.safety = Safety(self)
@@ -147,7 +187,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.cleanup = CleanupService(self)
         self.watch = PostDisableWatch(self)
         self.switched_off = SwitchedOff(self)
-        self.settings_copy = SettingsCopy(self)
+        self.settings_copy = settings_copy.SettingsCopy(self)
         super().__init__(
             hass,
             _LOGGER,
@@ -174,9 +214,9 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.package_days_ours = True
         self.locked_settings: dict[str, Any] = {}
         self.core_entity_options = recorder_config.core_entity_options()
-        self.yaml_filters: dict[str, Any] = {}
+        self.yaml_filters: recorder_config.YamlFilters = {}
         # the recorder schema check (async_schema); None until it ran
-        self.schema: dict[str, Any] | None = None
+        self.schema: database.Schema | None = None
         # The database is read only once Home Assistant has started and the
         # recorder is connected (async_start_database): at startup the
         # recorder can be busy for minutes (a migration, a slow or remote
@@ -187,7 +227,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._analysis_warned = False
         self.analysis_running = False
         # the analysis runs as a task of its own; who asks meanwhile joins it
-        self._analysis_task: asyncio.Task[dict[str, Any]] | None = None
+        self._analysis_task: asyncio.Task[Analysis] | None = None
         self._analysis_forced = False
         # no scheduled analysis before this time (after a stop or a failure)
         self._auto_analysis_after = 0.0
@@ -198,7 +238,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.busy: str | None = None
         self._analysis_control: database.AnalysisControl | None = None
         self._failing: set[str] = set()  # cached parts that could not be read last time
-        self.analysis_progress: dict[str, Any] | None = None
+        self.analysis_progress: Progress | None = None
         self._progress_sent = 0.0
 
     # ------------------------------------------------------------------
@@ -380,7 +420,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for key in keys or tuple(self._cache_at):
             self._cache_at.pop(key, None)
 
-    async def _async_update_data(self) -> dict[str, Any]:
+    async def _async_update_data(self) -> Overview:
         hass = self.hass
         try:
             usage = await hass.async_add_executor_job(disk.local_disk_usage, hass.config.config_dir)
@@ -403,18 +443,18 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.store.add_sample(usage["used"], usage["total"])
             self._last_sample = now
 
-        breakdown = await self.cached(
+        breakdown: disk.Node | None = await self.cached(
             "breakdown",
             BREAKDOWN_MAX_AGE,
             lambda: disk.async_supervisor_breakdown(hass),
         )
-        installed = await self.cached(
+        installed: list[addons.Installed] | None = await self.cached(
             "addons", ADDONS_MAX_AGE, lambda: addons.async_installed(hass)
         )
         if self._running_since is None and "files" not in self._cache:
             # the walk through the config folder waits until Home Assistant has
             # started: it does not slow the start (the panel says "not known yet")
-            files_scan = None
+            files_scan: files.Scan | None = None
         else:
             files_scan = await self.cached(
                 "files",
@@ -423,7 +463,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         if files_scan is not None:
             files_scan = files.with_kept(files_scan, self.store.data.kept_files)
-        backup_list = await self.cached(
+        backup_list: backup_mod.Listing | None = await self.cached(
             "backups", BACKUPS_MAX_AGE, lambda: backup_mod.async_list(hass)
         )
 
@@ -434,10 +474,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ):
             self.async_schedule_analysis()
 
+        listed = backup_list["backups"] if backup_list else []
         plan = self.backup_plan(backup_list)
         plan_deletable = sum(p["local_size"] for p in plan if p["action"] == "delete_local")
         backup_deletable = plan_deletable if self.options[CONF_BACKUP_ROTATION] else 0
-        file_safe = int((files_scan or {}).get("reclaimable_safe", 0))
+        file_safe = files_scan["reclaimable_safe"] if files_scan is not None else 0
         orphans = self.orphans()
         # attribute rows no state uses: nothing of Home Assistant removes them
         totals = (analysis or {}).get("totals") or {}
@@ -445,7 +486,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         freelist = int((analysis or {}).get("freelist_bytes") or 0)
         repack_plan = await repack.async_plan(hass, database.sqlite_path(hass), usage["free"])
         if repack_plan is not None:
-            freelist = int(repack_plan["free_pages_bytes"])
+            freelist = repack_plan["free_pages_bytes"]
         # parts of the reclaimable space not known yet: they count as 0 in the
         # total, and the panel, the sensor and the repair issue say so
         unknown = [
@@ -470,7 +511,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.keep_longer.check()
         # neighbours of entities disabled lately: did one fail since?
         self.watch.check(now)
-        backup_info = await self.cached(
+        backup_info: health.BackupInfo | None = await self.cached(
             "backup_info", BACKUPS_MAX_AGE, lambda: health.async_backup_info(hass)
         )
 
@@ -478,7 +519,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         percent_used = round(usage["used"] / usage["total"] * 100, 1) if usage["total"] else 0
         problems = self.problems(percent_used, usage["free"], backup_info)
 
-        result = {
+        result: Overview = {
             "updated_at": dt_util.utcnow().isoformat(),
             "is_hassio": is_hassio(hass),
             "disk": {**usage, "percent_used": percent_used},
@@ -497,7 +538,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "analysis_running": self.analysis_running,
                 "analysis_progress": self.analysis_progress,
                 "freelist_bytes": freelist,
-                # without an analysis nobody knows: None, not 0
                 "orphan_entities": len(orphans["entities"]) if analysis else None,
                 "orphan_entity_bytes": orphans["entity_bytes"] if analysis else None,
                 "orphan_statistics": len(orphans["statistics"]) if analysis else None,
@@ -511,17 +551,14 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             },
             "backups": {
                 "available": backup_list is not None,
-                "count": len((backup_list or {}).get("backups", [])),
-                "local_count": sum(
-                    1 for b in (backup_list or {}).get("backups", []) if b["local_agents"]
-                ),
-                "local_total": (backup_list or {}).get("local_total", 0),
-                "small": (backup_list or {}).get("small", {}),
+                "count": len(listed),
+                "local_count": sum(1 for b in listed if b["local_agents"]),
+                "local_total": backup_list["local_total"] if backup_list else 0,
+                "small": backup_list["small"] if backup_list else {},
                 "rotation_enabled": bool(self.options[CONF_BACKUP_ROTATION]),
                 "thinning_paused": self.thinning.paused(),
                 "deletable_bytes": plan_deletable,
                 "deletable_count": sum(1 for p in plan if p["action"] == "delete_local"),
-                # every copy with no other location, whatever keeps it (or not)
                 "only_local_count": sum(1 for p in plan if not p.get("remote_agents")),
             },
             "files": files_scan,
@@ -541,7 +578,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "unknown": unknown,
             },
             "recorder": self.recorder_status(),
-            # the disk is nearly full: the panel offers the emergency path
             "emergency": usage["free"] < safety.EMERGENCY_BELOW,
             "retention_potential": potential,
             "logging": {
@@ -556,24 +592,20 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "dead_entities": dead,
             "switched_off": switched_off,
             "post_disable": self.watch.summary(),
-            # for the problem sensor: what needs a look now (see problems())
             "problems": problems,
-            # problems that could not be judged this time (notifications keep their state)
             "problems_unknown": [] if backup_info is not None else ["backups"],
-            # where entities are used cannot all be read now: lists offer less (panel note)
             "usage_unknown": self.entity_list.usage_unknown(),
-            # apps that may read history, but cannot be looked into (panel note)
             "usage_unseen": self.entity_list.usage_unseen(),
             "system_log": self.system_log_events(),
             "freed_total": self.store.data.freed_total,
             "busy": self.busy,
+            "open_recommendations": [],
         }
-        # what the overview suggests, counted for automations
         result["open_recommendations"] = [r["id"] for r in self.advice.recommendations(result)]
         return result
 
     def problems(
-        self, percent_used: float, free: int, backup_info: dict[str, Any] | None
+        self, percent_used: float, free: int, backup_info: health.BackupInfo | None
     ) -> list[str]:
         """What needs a look now, for automations (the problem sensor).
 
@@ -596,7 +628,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             if health.summary(checks) == health.ERROR:
                 found.append("backups")
-        if (self.store.data.integrity or {}).get("result") == "corrupt":
+        if is_damaged(self.store.data.integrity):
             found.append("database_damaged")
         if self.small_backups.failing:
             found.append("small_backups")
@@ -683,7 +715,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._progress_sent = now
             self.notify()
 
-    async def async_schema(self, *, force: bool = False) -> dict[str, Any]:
+    async def async_schema(self, *, force: bool = False) -> database.Schema:
         """Whether the recorder schema has what Storage Manager's SQL needs.
 
         A recorder update can rename or drop a column. Then the functions with
@@ -722,7 +754,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not schema["ok"]:
             raise HomeAssistantError("schema_unknown")
 
-    async def async_run_analysis(self, *, force_sizes: bool = False) -> dict[str, Any]:
+    async def async_run_analysis(self, *, force_sizes: bool = False) -> Analysis:
         """Analyze the recorder database now (stoppable, in chunks).
 
         Asked while an analysis runs, it waits for that one and returns its
@@ -746,7 +778,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._analysis_forced = force_sizes
         return await asyncio.shield(task)
 
-    async def _async_analyze(self, force_sizes: bool) -> dict[str, Any]:
+    async def _async_analyze(self, force_sizes: bool) -> Analysis:
         """One analysis run (async_run_analysis starts it and lets others join)."""
         if self.hass.is_stopping:
             raise database.AnalysisCancelled("Analysis stopped")
@@ -888,7 +920,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not self.analysis_paused():
             self.async_schedule_analysis()
 
-    async def async_nightly(self, trigger: str) -> dict[str, Any]:
+    async def async_nightly(self, trigger: str) -> NightlyRun:
         """Retention tiers, statistics limits and backup thinning, then the event for own automations."""
         started = time.time()
         errors: list[str] = []
@@ -939,7 +971,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 errors.append(f"backups: {err}")
             else:
                 cut_short = True
-        summary = {
+        summary: NightlyRun = {
             "trigger": trigger,
             "entities": entities,
             "archived": archived,
@@ -967,15 +999,15 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # folder explorer
     # ------------------------------------------------------------------
 
-    async def async_folder_roots(self) -> dict[str, Any]:
+    async def async_folder_roots(self) -> folder_explorer.Roots:
         """Folders that may be scanned, with their last scan."""
         return await self.folders.async_roots()
 
-    async def async_folder_scan(self, root: str) -> dict[str, Any]:
+    async def async_folder_scan(self, root: str) -> explorer.Folder:
         """Scan one of the allowed roots (read-only) and show its top level."""
         return await self.folders.async_scan(root)
 
-    async def async_outlook(self) -> dict[str, Any] | None:
+    async def async_outlook(self) -> InAYear | None:
         """The size of the database in a year, as things are and with the recommendations."""
         return await self.outlook.async_get()
 
@@ -1038,29 +1070,31 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Delete what the standard no longer keeps while single entities are kept longer."""
         return await self.keep_longer.async_run()
 
-    def thinning_preview(self, options: dict[str, Any]) -> dict[str, Any]:
+    def thinning_preview(self, options: dict[str, Any]) -> thinning.Preview:
         """What the thinning would delete with these settings."""
         return self.thinning.preview(options)
 
-    async def async_configure_thinning(self, on: bool, options: dict[str, Any]) -> dict[str, Any]:
+    async def async_configure_thinning(self, on: bool, options: dict[str, Any]) -> thinning.Preview:
         """Switch the thinning of local backups on, change it or switch it off."""
         return await self.thinning.async_configure(on, options)
 
-    async def async_small_backups_status(self, *, fresh: bool = False) -> dict[str, Any]:
+    async def async_small_backups_status(
+        self, *, fresh: bool = False
+    ) -> small_backups.CountedStatus:
         """Settings and last result of the small backups in between."""
         return await self.small_backups.async_status(fresh=fresh)
 
-    def configure_small_backups(self, changes: dict[str, Any]) -> dict[str, Any]:
+    def configure_small_backups(self, changes: SmallState) -> small_backups.Status:
         """Change the settings of the small backups."""
         return self.small_backups.configure(changes)
 
     async def async_configure_small_backups(
-        self, changes: dict[str, Any], *, accept_counted: bool = False
-    ) -> dict[str, Any]:
+        self, changes: SmallState, *, accept_counted: bool = False
+    ) -> small_backups.Status:
         """The same for a person: asks first when another app counts them."""
         return await self.small_backups.async_configure(changes, accept_counted=accept_counted)
 
-    async def async_run_small_backup(self) -> dict[str, Any]:
+    async def async_run_small_backup(self) -> small_backups.SmallMade:
         """Make a small backup now."""
         return await self.small_backups.async_run()
 
@@ -1080,21 +1114,21 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Nightly thinning waits for a yes (rotation on since 1.x)."""
         return self.thinning.paused()
 
-    def cancel_folder_scan(self) -> dict[str, Any]:
+    def cancel_folder_scan(self) -> folder_explorer.Cancelled:
         """Stop the running folder scan; it returns what it has seen so far."""
         return self.folders.cancel()
 
     async def async_lean_template_setup(
         self, entity_id: str, attributes: list[str], language: str | None = None
-    ) -> dict[str, Any]:
+    ) -> SetUp:
         """Set up a lean copy of an entity without its costly attributes."""
         return await self.lean_templates.async_setup(entity_id, attributes, language)
 
-    async def async_lean_template_remove(self, entity_id: str) -> dict[str, Any]:
+    async def async_lean_template_remove(self, entity_id: str) -> Removed:
         """Take a lean copy out and record the original again."""
         return await self.lean_templates.async_remove(entity_id)
 
-    async def async_folder_browse(self, root: str, path: str) -> dict[str, Any]:
+    async def async_folder_browse(self, root: str, path: str) -> explorer.Folder:
         """A folder of the last scan of ``root``; only folders the scan saw."""
         return await self.folders.async_browse(root, path)
 
@@ -1161,27 +1195,27 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # cleanup and undo: the services do the work, the API stays here
     # ------------------------------------------------------------------
 
-    async def async_preview(self, targets: list[str], **kwargs: Any) -> dict[str, Any]:
+    async def async_preview(self, targets: list[str], **kwargs: Any) -> cleanup.Preview:
         """What a cleanup would delete, and the safety chain before it."""
         return await self.cleanup.async_preview(targets, **kwargs)
 
-    async def async_clean(self, targets: list[str], **kwargs: Any) -> dict[str, Any]:
+    async def async_clean(self, targets: list[str], **kwargs: Any) -> cleanup.Cleaned:
         """Run cleanup targets."""
         return await self.cleanup.async_clean(targets, **kwargs)
 
-    def cleanup_running(self) -> dict[str, Any] | None:
+    def cleanup_running(self) -> cleanup.Shown | None:
         """The cleanup that runs now: its targets and since when."""
         return self.cleanup.running
 
-    async def async_keep_files(self, key: str, keep: bool) -> dict[str, Any]:
+    async def async_keep_files(self, key: str, keep: bool) -> cleanup.KeptFiles:
         """Keep a file category out of every cleanup, or let it go again."""
         return await self.cleanup.async_keep_files(key, keep)
 
-    async def async_undo_preview(self, undo_id: str) -> dict[str, Any]:
+    async def async_undo_preview(self, undo_id: str) -> undo_service.Preview:
         """What Undo would bring back and set back."""
         return await self.undo.async_preview(undo_id)
 
-    async def async_undo(self, undo_id: str) -> dict[str, Any]:
+    async def async_undo(self, undo_id: str) -> undo_service.Undone:
         """Bring the rows of a cleanup back."""
         return await self.undo.async_undo(undo_id)
 
@@ -1195,11 +1229,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ---- dead entities (dead.py) -----------------------------------------
 
-    async def async_dead_entities(self) -> dict[str, Any]:
+    async def async_dead_entities(self) -> dead.Listed:
         """Entities that have shown no real value for DEAD_DAYS."""
         return await self.dead.async_list()
 
-    async def async_dead_selection(self, entity_ids: list[str] | None) -> list[dict[str, Any]]:
+    async def async_dead_selection(self, entity_ids: list[str] | None) -> list[dead.Dead]:
         """The given entities, as far as the check still lists them as selectable."""
         return await self.dead.async_selection(entity_ids)
 
@@ -1207,11 +1241,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Disable entities in the registry and remember that we did."""
         return self.dead.disable(entity_ids)
 
-    async def async_disable_dead(self, entity_ids: list[str]) -> dict[str, Any]:
+    async def async_disable_dead(self, entity_ids: list[str]) -> dead.DisableResult:
         """Disable dead entities (only those the check still lists as selectable)."""
         return await self.dead.async_disable(entity_ids)
 
-    async def async_enable_dead(self, entity_ids: list[str]) -> dict[str, Any]:
+    async def async_enable_dead(self, entity_ids: list[str]) -> dead.EnableResult:
         """Enable entities again that Storage Manager disabled."""
         return await self.dead.async_enable(entity_ids)
 
@@ -1225,7 +1259,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Entities enabled again leave their watch."""
         self.watch.forget(entity_ids)
 
-    async def async_watch_enable(self, watch_id: str) -> dict[str, Any]:
+    async def async_watch_enable(self, watch_id: str) -> dead.EnableResult:
         """A neighbour failed: enable the watch's entities again."""
         return await self.watch.async_enable(watch_id)
 
@@ -1242,37 +1276,37 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """A sensor the Energy dashboard no longer makes (Switched off lists it)."""
         return self.switched_off.left_over(entity_id)
 
-    async def async_switched_off(self) -> dict[str, Any]:
+    async def async_switched_off(self) -> switched_off.Listed:
         """Switched-off helpers, automations, scripts and scenes nothing uses."""
         return await self.switched_off.async_list()
 
     # ---- long-term statistics by age (statistics_age.py) ------------------
 
-    def statistics_retention(self) -> dict[str, Any]:
+    def statistics_retention(self) -> statistics_age.Status:
         """Limits for long-term statistics and whether the nightly run follows them."""
         return self.statistics_age.status()
 
     def set_statistics_retention(
         self, stats_months: int | None, energy_months: int | None
-    ) -> dict[str, Any]:
+    ) -> statistics_age.Status:
         """Save the limits; nothing is deleted until they are applied once."""
         return self.statistics_age.set_limits(stats_months, energy_months)
 
-    def set_statistic_forever(self, statistic_id: str, on: bool) -> dict[str, Any]:
+    def set_statistic_forever(self, statistic_id: str, on: bool) -> statistics_age.Status:
         """Keep one statistic forever, whatever the limits say."""
         return self.statistics_age.set_forever(statistic_id, on)
 
     async def async_statistics_age_plan(
         self, stats_months: int | None, energy_months: int | None
-    ) -> dict[str, Any]:
+    ) -> statistics_age.Plan:
         """Long-term rows the limits would delete, split into energy dashboard and other."""
         return await self.statistics_age.async_plan(stats_months, energy_months)
 
-    async def async_statistics_age_current(self) -> dict[str, Any]:
+    async def async_statistics_age_current(self) -> statistics_age.Plan:
         """async_statistics_age_current"""
         return await self.statistics_age.async_current()
 
-    async def async_delete_old_statistics(self, plan: dict[str, Any]) -> int:
+    async def async_delete_old_statistics(self, plan: statistics_age.Plan) -> int:
         """async_delete_old_statistics"""
         return await self.statistics_age.async_delete(plan)
 
@@ -1286,7 +1320,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """The recorder block the package file should contain."""
         return self.recorder_settings.desired_block()
 
-    def recorder_status(self) -> dict[str, Any]:
+    def recorder_status(self) -> RecorderStatus:
         """Status of tiers/exclusions/settings incl. pending restart."""
         return self.recorder_settings.status()
 
@@ -1312,55 +1346,55 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         *,
         filters: dict[str, list[str]] | None = None,
         settings: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> SettingsApplied:
         """Change exclusion filters and/or global recorder settings."""
         return await self.recorder_settings.async_apply(filters=filters, settings=settings)
 
     # ---- states of the settings (settings_copy.py) ---------------------------
 
-    def settings_states(self) -> dict[str, Any]:
+    def settings_states(self) -> settings_copy.States:
         """The earlier states of the settings, with what differs from now."""
         return self.settings_copy.states()
 
-    def settings_export(self) -> dict[str, Any]:
+    def settings_export(self) -> settings_copy.Export:
         """The settings in force as a file."""
         return self.settings_copy.export()
 
     async def async_settings_preview(
         self, *, state_id: str | None = None, content: Any = None
-    ) -> dict[str, Any]:
+    ) -> settings_copy.Preview:
         """What loading a state or a file changes, deletes and leaves out."""
         return await self.settings_copy.async_preview(state_id=state_id, content=content)
 
     async def async_settings_load(
         self, token: str, *, state_id: str | None = None, content: Any = None
-    ) -> dict[str, Any]:
+    ) -> settings_copy.Loaded:
         """Load a state or a file, as its preview said."""
         return await self.settings_copy.async_load(token, state_id=state_id, content=content)
 
-    def exclusion_orphans(self) -> dict[str, list[str]]:
+    def exclusion_orphans(self) -> ExclusionOrphans:
         """Our exclusions that match nothing that exists any more."""
         return self.recorder_settings.exclusion_orphans()
 
-    async def async_remove_exclusion_orphans(self) -> dict[str, Any]:
+    async def async_remove_exclusion_orphans(self) -> OrphansRemoved:
         """Drop exclusions that match nothing."""
         return await self.recorder_settings.async_remove_exclusion_orphans()
 
-    async def async_gui_recorder_preview(self) -> dict[str, Any]:
+    async def async_gui_recorder_preview(self) -> GuiRecorder:
         """GUI Recorder's exclusions, each judged before the import."""
         return await self.recorder_settings.async_gui_recorder_preview()
 
-    async def async_import_gui_recorder(self, entity_ids: list[str]) -> dict[str, Any]:
+    async def async_import_gui_recorder(self, entity_ids: list[str]) -> retention.Imported:
         """Take the chosen ones of GUI Recorder's exclusions over."""
         return await self.recorder_settings.async_import_gui_recorder(entity_ids)
 
-    async def async_db_storage_preview(self) -> dict[str, Any]:
+    async def async_db_storage_preview(self) -> db_storage_import.Preview:
         """DB Storage Manager's rules, each judged before the import."""
         return await self.db_storage_import.async_preview()
 
     async def async_import_db_storage(
         self, entity_ids: list[str], statistics: bool
-    ) -> dict[str, Any]:
+    ) -> db_storage_import.Imported:
         """Take the chosen ones of DB Storage Manager's rules over."""
         return await self.db_storage_import.async_import(entity_ids, statistics)
 
@@ -1392,17 +1426,17 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_set_event_retention(
         self, event_type: str, days: int | None, *, dry_run: bool = False
-    ) -> dict[str, Any]:
+    ) -> event_retention.EventRule:
         """Keep one event type shorter than the standard, or back to it (or preview it)."""
         return await self.event_retention.async_set(event_type, days, dry_run=dry_run)
 
-    async def async_write_heatmap(self) -> dict[str, Any]:
+    async def async_write_heatmap(self) -> write_heatmap.Heatmap:
         """New states per local hour over the last seven days (write_heatmap.py)."""
         return await write_heatmap.async_heatmap(self.hass)
 
     # ---- statistic to a successor (statistic_move.py) ------------------
 
-    async def async_statistic_successors(self, statistic_id: str) -> dict[str, Any]:
+    async def async_statistic_successors(self, statistic_id: str) -> statistic_move.Successors:
         """Sensors that could take over the statistic of a sensor that is gone."""
         return await self.statistic_move.async_successors(statistic_id)
 
@@ -1413,7 +1447,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         *,
         dry_run: bool = False,
         expect: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> statistic_move.Preview:
         """Move a statistic to its successor, or preview it."""
         return await self.statistic_move.async_move(
             statistic_id, target, dry_run=dry_run, expect=expect
@@ -1421,7 +1455,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ---- statistics out of a damaged copy (rescue.py) ------------------
 
-    async def async_rescue_copies(self) -> dict[str, Any]:
+    async def async_rescue_copies(self) -> rescue.Copies:
         """The damaged database copies there are."""
         return await self.rescue.async_copies()
 
@@ -1429,11 +1463,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Which damaged copy is being read or was read."""
         return self.rescue.status()
 
-    async def async_rescue_preview(self, name: str) -> dict[str, Any]:
+    async def async_rescue_preview(self, name: str) -> rescue.Preview:
         """Read a damaged copy and say what it would bring back."""
         return await self.rescue.async_preview(name)
 
-    async def async_rescue(self, scan_id: str) -> dict[str, Any]:
+    async def async_rescue(self, scan_id: str) -> rescue.Brought:
         """Bring back the hours a preview showed."""
         return await self.rescue.async_bring(scan_id)
 
@@ -1555,7 +1589,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         *,
         dry_run: bool = False,
         expect: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> group_rules.RulePreview:
         """Preview or set the retention rule of a device or an integration.
 
         ``expect``: the entities the preview showed as deleted now; no other
@@ -1579,19 +1613,19 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ---- Advice (advice.py)
 
-    def entity_facts(self, entity_id: str, info: dict[str, Any]) -> EntityFacts:
+    def entity_facts(self, entity_id: str, info: EntityInfo) -> EntityFacts:
         """What is known of an entity; ``info`` is its entry in the analysis."""
         return self.advice.facts(entity_id, info)
 
-    async def async_advice(self) -> dict[str, dict[str, Any]]:
+    async def async_advice(self) -> dict[str, EntityAdvice]:
         """Recommendation per analysed entity."""
         return await self.advice.async_advice()
 
-    def recommendations(self) -> list[dict[str, Any]]:
+    def recommendations(self) -> list[Recommendation]:
         """Ranked list of cleanup suggestions with a single action each."""
         return self.advice.recommendations()
 
-    def retention_whatif(self, days: list[int]) -> list[dict[str, int]]:
+    def retention_whatif(self, days: list[int]) -> list[WhatIf]:
         """Estimated change in state history for other global retention values."""
         return self.advice.retention_whatif(days)
 
@@ -1617,7 +1651,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ---- UnusedStatistics (unused_statistics.py)
 
-    async def async_unused_statistics(self) -> dict[str, Any]:
+    async def async_unused_statistics(self) -> unused_statistics.Listed:
         """Long-term statistics that only cost space."""
         return await self.unused.async_unused_statistics()
 
@@ -1625,11 +1659,11 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Clear what was compiled before the state_class removal took effect."""
         return await self.unused.async_sweep_statistics_off()
 
-    async def async_statistics_on(self, entity_ids: list[str]) -> dict[str, Any]:
+    async def async_statistics_on(self, entity_ids: list[str]) -> SwitchedOn:
         """Undo switching statistics off (takes effect after a restart)."""
         return await self.unused.async_statistics_on(entity_ids)
 
-    async def async_unused_selection(self, statistic_ids: list[str] | None) -> list[dict[str, Any]]:
+    async def async_unused_selection(self, statistic_ids: list[str] | None) -> list[Unused]:
         """Unused statistics, limited to the given ids when there are any."""
         return await self.unused.async_unused_selection(statistic_ids)
 
@@ -1637,29 +1671,29 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_raw_rows(
         self, entity_id: str, kind: str, before: float | None, limit: int
-    ) -> dict[str, Any]:
+    ) -> entity_list.Page:
         """A page of stored rows, newest first, with the cursor for the next page."""
         return await self.entity_list.async_raw_rows(entity_id, kind, before, limit)
 
-    async def async_writers(self, start: float, end: float) -> dict[str, Any]:
+    async def async_writers(self, start: float, end: float) -> entity_list.Period:
         """Who wrote in a period, with the bytes estimated from the analysis."""
         return await self.entity_list.async_writers(start, end)
 
-    async def async_entity_detail(self, entity_id: str) -> dict[str, Any]:
+    async def async_entity_detail(self, entity_id: str) -> entity_list.Detail:
         """Detail sheet data for one entity."""
         return await self.entity_list.async_entity_detail(entity_id)
 
     async def async_attribute_template(
         self, entity_id: str, attributes: list[str], language: str | None = None
-    ) -> dict[str, Any]:
+    ) -> entity_list.Template:
         """YAML for a template entity that records only what is needed."""
         return await self.entity_list.async_attribute_template(entity_id, attributes, language)
 
-    async def async_entity_rows(self) -> dict[str, Any]:
+    async def async_entity_rows(self) -> entity_list.Listing:
         """All entities with recording info and advice, sorted by size."""
         return await self.entity_list.async_entity_rows()
 
-    async def async_hide_unseen(self, names: list[str]) -> dict[str, Any]:
+    async def async_hide_unseen(self, names: list[str]) -> entity_list.Hidden:
         """Hide the notice about apps that cannot be looked into."""
         return await self.entity_list.async_hide_unseen(names)
 
@@ -1671,7 +1705,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_safety_plan(
         self, *, delete_bytes: int = 0, backup_needed: bool = True, undo: bool = False
-    ) -> dict[str, Any]:
+    ) -> safety.ChainPlan:
         """Preview of the safety chain for the current state."""
         return await self.safety.async_safety_plan(
             delete_bytes=delete_bytes, backup_needed=backup_needed, undo=undo
@@ -1684,7 +1718,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         delete_bytes: int = 0,
         backup_needed: bool = True,
         emergency: bool = False,
-    ) -> dict[str, Any]:
+    ) -> safety.Chain:
         """Run the safety chain on fresh numbers; raises safety.SafetyError."""
         return await self.safety.async_safety(
             skip_backup=skip_backup,
@@ -1693,22 +1727,22 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             emergency=emergency,
         )
 
-    async def async_check_integrity(self) -> dict[str, Any]:
+    async def async_check_integrity(self) -> safety.Checked:
         """Run the integrity check now (from the panel)."""
         return await self.safety.async_check_integrity()
 
-    async def async_health(self, *, force: bool = False) -> dict[str, Any]:
+    async def async_health(self, *, force: bool = False) -> health.Health:
         """Health checks for the database and the backups (cached)."""
         return await self.safety.async_health(force=force)
 
-    def external_backups(self) -> list[dict[str, Any]]:
+    def external_backups(self) -> list[external_backups.Tool]:
         """Tools that make backups past Home Assistant's schedule, newest first."""
         tools, changed = external_backups.current(self.hass, self.store.data)
         if changed:
             self.store.schedule_save()
         return tools
 
-    async def async_hide_check(self, key: str, hidden: bool) -> dict[str, Any]:
+    async def async_hide_check(self, key: str, hidden: bool) -> health.Health:
         """Hide a backup warning, or show it again."""
         return await self.safety.async_hide_check(key, hidden)
 
@@ -1749,8 +1783,8 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         apply: Callable[[], None],
         action: str,
         details: dict[str, Any],
-        revert: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+        revert: undo.Revert | None = None,
+    ) -> retention.Purged:
         """Change settings and purge what they no longer keep, after the safety chain."""
         return await self.retention.async_purge_now(
             by_tier, apply=apply, action=action, details=details, revert=revert
@@ -1766,7 +1800,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         log_action: str = "recorder_changes",
         log_details: dict[str, Any] | None = None,
         expect: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> retention.Applied:
         """Apply a draft from the panel or an action call."""
         return await self.retention.async_apply_recorder_changes(
             retention=retention,
@@ -1780,7 +1814,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_apply_preview(
         self, *, retention: dict[str, str], excluded: dict[str, bool]
-    ) -> dict[str, Any]:
+    ) -> retention.DraftPreview:
         """What applying a draft deletes right away, and the safety chain before it."""
         return await self.retention.async_apply_preview(retention=retention, excluded=excluded)
 
@@ -1792,26 +1826,28 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ---- Emergency (emergency.py)
 
-    async def async_emergency_plan(self) -> dict[str, Any]:
+    async def async_emergency_plan(self) -> emergency.Plan:
         """The emergency path when the disk is nearly full, step by step."""
         return await self.emergency.async_emergency_plan()
 
-    def orphans(self) -> dict[str, Any]:
+    def orphans(self) -> emergency.Orphans:
         """Recorded entities / statistics whose entity no longer exists."""
         return self.emergency.orphans()
 
-    def backup_plan(self, backup_list: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def backup_plan(
+        self, backup_list: backup_mod.Listing | None = None
+    ) -> list[backup_mod.Planned]:
         """Rotation plan for local backup copies."""
         return self.emergency.backup_plan(backup_list)
 
-    def events_overview(self) -> list[dict[str, Any]]:
+    def events_overview(self) -> list[EventType]:
         """Recorded event types with what deleting them would mean."""
         return self.emergency.events_overview()
 
-    def system_log_events(self) -> dict[str, Any] | None:
+    def system_log_events(self) -> emergency.SystemLog | None:
         """system_log_event rows pile up when system_log fires an event per log entry."""
         return self.emergency.system_log_events()
 
-    def events_selection(self, event_types: list[str] | None) -> list[dict[str, Any]]:
+    def events_selection(self, event_types: list[str] | None) -> list[EventType]:
         """Event types to delete: the given ones, else every excluded type."""
         return self.emergency.events_selection(event_types)

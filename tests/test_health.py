@@ -29,6 +29,14 @@ DAY = 86400
 
 
 NOW = 1_800_000_000.0
+# what statistics_check.async_report says about healthy statistics
+NO_ISSUES: statistics_check.Report = {
+    "types": {},
+    "items": [],
+    "more": 0,
+    "gaps": None,
+    "duplicates": 0,
+}
 
 
 def _by_key(checks: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -109,7 +117,7 @@ def test_database_checks() -> None:
             wal_bytes=1200 * MB,
             samples=samples,
             integrity={"result": "corrupt", "details": ["page 4"], "at": NOW},
-            statistics_issues={"types": {"units_changed": 2}, "items": [], "gaps": None},
+            statistics_issues={**NO_ISSUES, "types": {"units_changed": 2}},
             now=NOW,
         )
     )
@@ -127,7 +135,7 @@ def test_database_checks() -> None:
             wal_bytes=10 * MB,
             samples=[[NOW - d * DAY, 0, 100 * MB] for d in range(40, -1, -1)],
             integrity={"result": "ok", "at": NOW - DAY},
-            statistics_issues={},
+            statistics_issues=NO_ISSUES,
             now=NOW,
             writers=[],
             purge={"state": "ok"},
@@ -172,7 +180,7 @@ def test_database_checks() -> None:
             wal_bytes=0,
             samples=[],
             integrity={"result": "ok", "at": NOW - 40 * DAY},
-            statistics_issues={},
+            statistics_issues=NO_ISSUES,
             now=NOW,
         )
     )
@@ -185,7 +193,7 @@ def test_database_checks() -> None:
             wal_bytes=None,
             samples=[],
             integrity=None,
-            statistics_issues={},
+            statistics_issues=NO_ISSUES,
             now=NOW,
         )
     )
@@ -195,17 +203,19 @@ def test_database_checks() -> None:
 def test_statistics_check_row() -> None:
     """Reported problems or duplicate hours need a look; hours without statistics inform."""
     gaps = {"hours": 5, "spans": [{"start": 0, "end": 18000, "hours": 5}], "days": 30}
-    row = health.statistics_check_row({"types": {}, "items": [], "gaps": gaps, "duplicates": 0})
+    row = health.statistics_check_row({**NO_ISSUES, "gaps": gaps})
     assert row["status"] == health.INFO
     assert row["values"]["gaps"] == gaps
-    twice = health.statistics_check_row({"types": {}, "gaps": None, "duplicates": 3})
+    twice = health.statistics_check_row({**NO_ISSUES, "duplicates": 3})
     assert twice["status"] == health.WARNING
     assert twice["values"]["duplicates"] == 3
     item = {"statistic_id": "sensor.a", "type": "units_changed", "data": {}}
-    found = health.statistics_check_row({"types": {"units_changed": 1}, "items": [item], "more": 2})
+    found = health.statistics_check_row(
+        {**NO_ISSUES, "types": {"units_changed": 1}, "items": [item], "more": 2}
+    )
     assert found["status"] == health.WARNING
     assert found["values"]["items"] == [item] and found["values"]["more"] == 2
-    assert health.statistics_check_row({"types": {}})["status"] == health.OK
+    assert health.statistics_check_row(NO_ISSUES)["status"] == health.OK
 
 
 def test_backup_checks_healthy() -> None:
@@ -415,7 +425,7 @@ async def test_health_ws_and_attestations(
     (tmp_path / "home-assistant_v2.db-wal").write_bytes(b"y" * 5)
     with (
         patch.object(database_mod, "sqlite_path", return_value=db),
-        patch.object(statistics_check, "async_report", AsyncMock(return_value={})),
+        patch.object(statistics_check, "async_report", AsyncMock(return_value=NO_ISSUES)),
     ):
         await client.send_json({"id": 1, "type": f"{DOMAIN}/health", "force": True})
         msg = await client.receive_json()

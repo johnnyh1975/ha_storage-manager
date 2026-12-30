@@ -29,9 +29,9 @@ from homeassistant.util.json import json_loads
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
-from . import database, influx_sparse, safety
+from . import database, influx_sparse
 from .influx_client import INFLUX_DOMAIN, Connection, InfluxClient, InfluxError, point
-from .store import InfluxState
+from .store import InfluxState, is_damaged
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -230,7 +230,7 @@ class InfluxWatch:
         if begin is None or end is None or time.time() < end + LATE / 2:
             return
         convert, sends = self.sender()
-        damaged = (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
+        damaged = is_damaged(self._c.store.data.integrity)
         if not sends or not self._c.database_ready or damaged:
             return
         if convert is None:
@@ -255,7 +255,7 @@ class InfluxWatch:
         if refill is None or data["gap"] is not None or time.time() < refill["to"] + LATE:
             return
         convert, sends = self.sender()
-        damaged = (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
+        damaged = is_damaged(self._c.store.data.integrity)
         if not sends or not self._c.database_ready or damaged:
             return
         begin, end, only = refill["from"], refill["to"] + LATE / 2, refill["entities"]

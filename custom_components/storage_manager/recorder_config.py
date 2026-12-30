@@ -14,7 +14,7 @@ import logging
 from pathlib import Path
 import secrets
 import shutil
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import config_validation as cv
@@ -37,6 +37,15 @@ HEADER = (
 )
 
 
+class PackagesStatus(TypedDict):
+    """Whether Storage Manager can write a package file, and where."""
+
+    available: bool
+    mode: str | None
+    directory: str | None
+    file: str | None
+
+
 @dataclass(frozen=True, kw_only=True)
 class PackagesInfo:
     """Where (and how) the user's packages are included."""
@@ -49,7 +58,7 @@ class PackagesInfo:
     def available(self) -> bool:
         return self.directory is not None
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> PackagesStatus:
         return {
             "available": self.available,
             "mode": self.mode,
@@ -548,10 +557,22 @@ async def async_yaml_recorder_config(hass: HomeAssistant) -> dict[str, Any]:
     return recorder if isinstance(recorder, dict) else {}
 
 
-def summarize_filters(recorder_conf: dict[str, Any]) -> dict[str, Any]:
+class YamlFilters(TypedDict, total=False):
+    """What the user's own ``recorder:`` lines filter; empty before they are read."""
+
+    # domains, entity_globs, entities, event_types -> values
+    include: dict[str, list[str]]
+    exclude: dict[str, list[str]]
+    purge_keep_days: int | None
+    # only what is named is recorded: excluding more has no effect
+    uses_include: bool
+
+
+def summarize_filters(recorder_conf: dict[str, Any]) -> YamlFilters:
     """Short description of include/exclude filters for the UI."""
-    out: dict[str, Any] = {}
-    for section in ("include", "exclude"):
+    out: YamlFilters = {}
+    sections: tuple[Literal["include", "exclude"], ...] = ("include", "exclude")
+    for section in sections:
         block = recorder_conf.get(section) or {}
         if not isinstance(block, dict):
             continue

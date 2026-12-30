@@ -25,7 +25,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from statistics import median_low
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
@@ -34,6 +34,7 @@ from homeassistant.helpers.hassio import is_hassio
 from homeassistant.util import dt as dt_util
 
 from . import addons
+from .store import KnownTool, ToolReport
 
 if TYPE_CHECKING:
     from .store import ManagerData
@@ -56,6 +57,32 @@ AUTO_BACKUP = "auto_backup"
 # the Supervisor puts the id of the app's repository in front
 GOOGLE_DRIVE_SLUG = "_hassio_google_drive_backup"
 ERROR_LENGTH = 200
+
+
+class Tool(KnownTool):
+    """A tool with a known backup."""
+
+    tool: str
+
+
+class AutoBackup(TypedDict):
+    """What Auto Backup reports."""
+
+    last: str | None
+    # its last failure and why, when no backup worked since
+    failed: str | None
+    error: str | None
+    # backups it will delete on their date
+    expiring: int
+
+
+class CountedBy(TypedDict):
+    """The app that counts backups it did not make among its own."""
+
+    # None: the Supervisor did not say which apps are there
+    slug: str | None
+    # its settings could be read
+    read: bool
 
 
 def _date(value: Any) -> str | None:
@@ -81,7 +108,7 @@ def _count(value: Any) -> int:
         return 0
 
 
-def _google_drive(state: str, attrs: Mapping[str, Any]) -> dict[str, Any] | None:
+def _google_drive(state: str, attrs: Mapping[str, Any]) -> ToolReport | None:
     """Google Drive Backup (sabeechen/hassio-google-drive-backup)."""
     if "backups_in_google_drive" in attrs:
         copies, last = attrs["backups_in_google_drive"], attrs.get("last_backup")
@@ -99,7 +126,7 @@ def _google_drive(state: str, attrs: Mapping[str, Any]) -> dict[str, Any] | None
     }
 
 
-def _samba(state: str, attrs: Mapping[str, Any]) -> dict[str, Any] | None:
+def _samba(state: str, attrs: Mapping[str, Any]) -> ToolReport | None:
     """Samba Backup (thomasmauerer/hassio-addons)."""
     if "backups_remote" not in attrs:
         return None
@@ -112,7 +139,7 @@ def _samba(state: str, attrs: Mapping[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _onedrive(state: str, attrs: Mapping[str, Any]) -> dict[str, Any] | None:
+def _onedrive(state: str, attrs: Mapping[str, Any]) -> ToolReport | None:
     """OneDrive Backup (lavinir/hassio-onedrive-backup)."""
     if "Last OneDrive backup date" not in attrs and "Backups in OneDrive" not in attrs:
         return None
@@ -125,7 +152,7 @@ def _onedrive(state: str, attrs: Mapping[str, Any]) -> dict[str, Any] | None:
     }
 
 
-Reader = Callable[[str, Mapping[str, Any]], dict[str, Any] | None]
+Reader = Callable[[str, Mapping[str, Any]], ToolReport | None]
 
 # tool -> (its sensors, how to read them)
 READERS: dict[str, tuple[tuple[str, ...], Reader]] = {
@@ -139,9 +166,9 @@ def _when(value: str) -> datetime:
     return dt_util.parse_datetime(value, raise_on_error=True)
 
 
-def read(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+def read(hass: HomeAssistant) -> dict[str, ToolReport]:
     """What the tools' sensors say now: tool -> last backup, copy elsewhere, problem."""
-    found: dict[str, dict[str, Any]] = {}
+    found: dict[str, ToolReport] = {}
     for tool, (entity_ids, reader) in READERS.items():
         for entity_id in entity_ids:
             state = hass.states.get(entity_id)
@@ -153,7 +180,7 @@ def read(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
     return found
 
 
-def current(hass: HomeAssistant, data: ManagerData) -> tuple[list[dict[str, Any]], bool]:
+def current(hass: HomeAssistant, data: ManagerData) -> tuple[list[Tool], bool]:
     """The tools with a known backup, newest first, and whether the store changed."""
     now = time.time()
     known = data.external_backups
@@ -161,18 +188,22 @@ def current(hass: HomeAssistant, data: ManagerData) -> tuple[list[dict[str, Any]
     for tool, report in read(hass).items():
         before = known.get(tool)
         same = before is not None and {k: before.get(k) for k in report} == report
-        if not same or now - float((before or {}).get("seen") or 0) > SEEN_EVERY:
+        if not same or now - float(before.get("seen") or 0 if before else 0) > SEEN_EVERY:
             known[tool] = {**report, "seen": now}
             changed = True
     for tool in [t for t, r in known.items() if now - float(r.get("seen") or 0) > FORGET_AFTER]:
         del known[tool]
         changed = True
-    tools = [{"tool": t, **r} for t, r in known.items() if t in READERS and _date(r.get("last"))]
-    tools.sort(key=lambda r: _when(r["last"]), reverse=True)
-    return tools, changed
+    dated: list[tuple[str, Tool]] = [
+        (last, {"tool": t, **r})
+        for t, r in known.items()
+        if t in READERS and (last := _date(r.get("last")))
+    ]
+    dated.sort(key=lambda item: _when(item[0]), reverse=True)
+    return [tool for _last, tool in dated], changed
 
 
-def auto_backup(hass: HomeAssistant) -> dict[str, Any] | None:
+def auto_backup(hass: HomeAssistant) -> AutoBackup | None:
     """What Auto Backup (jcwillox/hass-auto-backup) reports; None without it.
 
     ``last`` is its last backup, ``failed`` and ``error`` its last failure when
@@ -205,7 +236,7 @@ def auto_backup(hass: HomeAssistant) -> dict[str, Any] | None:
     }
 
 
-async def async_counts_ours(hass: HomeAssistant) -> dict[str, Any] | None:
+async def async_counts_ours(hass: HomeAssistant) -> CountedBy | None:
     """Google Drive Backup when it counts backups it did not make; None when not.
 
     Read in its code (0.112.1): unless ``ignore_other_backups`` is on, every

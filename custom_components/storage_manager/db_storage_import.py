@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from .const import RETENTION_TIERS, TIER_DEFAULT
 from .statistics_age import STATS_KEEP_MONTHS
@@ -38,6 +38,44 @@ DAY_TIERS = sorted((days, tier) for tier, days in RETENTION_TIERS.items() if day
 MAX_DAYS = 3650
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class Rule(TypedDict):
+    """A rule of DB Storage Manager and the tier it would get (see async_preview)."""
+
+    entity_id: str
+    days: int
+    tier: str | None
+    # take, keep, unknown, longer, own or gone
+    group: str
+    reasons: list[str]
+
+
+class Limits(TypedDict):
+    """Its limits for long-term statistics."""
+
+    stats_months: int | None
+    energy_months: int | None
+    # Storage Manager's own limits are not overwritten
+    own: bool
+
+
+class Preview(TypedDict):
+    """The rules and limits found."""
+
+    items: list[Rule]
+    statistics: Limits
+    keep_days: int
+
+
+class Imported(TypedDict):
+    """The tiers for the panel's draft."""
+
+    # entity -> tier
+    retention: dict[str, str]
+    imported: int
+    # the limits were stored
+    statistics: bool
 
 
 def _whole(value: Any) -> int | None:
@@ -116,7 +154,7 @@ class DbStorageImport:
             if applies
         ]
 
-    async def async_preview(self) -> dict[str, Any]:
+    async def async_preview(self) -> Preview:
         """DB Storage Manager's rules, each with the tier it would get and a group.
 
         ``take``: nothing speaks against it (ticked). ``keep``: something reads
@@ -136,7 +174,7 @@ class DbStorageImport:
             if e in known and self._c.tier_of(e) == TIER_DEFAULT and e not in data.excluded
         }
         usage = await self._c.async_usage(candidates) if candidates else {}
-        items: list[dict[str, Any]] = []
+        items: list[Rule] = []
         for entity_id, days in sorted(rules.items()):
             tier = tier_for(days)
             reasons: list[str] = []
@@ -163,15 +201,14 @@ class DbStorageImport:
                     "reasons": reasons,
                 }
             )
-        stats = {
+        stats: Limits = {
             "stats_months": months_for(settings.get("stats_keep_months")),
             "energy_months": months_for(settings.get("energy_stats_keep_months")),
-            # Storage Manager's own limits are not overwritten
             "own": data.stats_keep_months is not None or data.energy_stats_keep_months is not None,
         }
         return {"items": items, "statistics": stats, "keep_days": keep_days}
 
-    async def async_import(self, entity_ids: list[str], statistics: bool) -> dict[str, Any]:
+    async def async_import(self, entity_ids: list[str], statistics: bool) -> Imported:
         """The chosen rules as tiers for the panel's draft, and the statistics limits stored.
 
         No tier is set here and nothing is deleted: the panel applies the tiers
@@ -189,7 +226,7 @@ class DbStorageImport:
         limits = (
             statistics
             and not stats["own"]
-            and any(stats[k] is not None for k in ("stats_months", "energy_months"))
+            and (stats["stats_months"] is not None or stats["energy_months"] is not None)
         )
         data = self._c.store.data
         if limits:

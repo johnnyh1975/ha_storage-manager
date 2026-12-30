@@ -23,17 +23,19 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import database, influx_points, safety, undo
+from . import database, influx_points, undo
 from .const import CONF_TARGETED_BACKUP
 from .errors import raise_if_busy
 from .influx_client import Connection, InfluxClient, InfluxError
 from .influx_points import Places, Series, Span
-from .store import InfluxState, KeepLast
+from .store import InfluxState, KeepLast, LogEntry, is_damaged
 from .targets import UNDO_SPACE_MARGIN
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
     from .grafana import Loses
+    from .undo_service import Preview as UndoPreview
+    from .undo_service import Undone
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -607,7 +609,7 @@ class InfluxKeep:
             return
         if last is not None and hour != RUN_HOUR and now - last < RUN_MAX_AGE:
             return
-        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+        if is_damaged(self._c.store.data.integrity):
             _LOGGER.warning("Old values stay in InfluxDB: the database failed its integrity check")
             return  # what is there may be the only good copy
         if last is not None and now - last > LONG_AGO:
@@ -688,9 +690,9 @@ class InfluxKeep:
 
     # ---- Undo ----------------------------------------------------------
 
-    def _back(self, entry: dict[str, Any] | None) -> KeepChange:
+    def _back(self, entry: LogEntry | None) -> KeepChange:
         """The change that puts the times back, as far as nobody changed them since."""
-        revert = ((entry or {}).get("details") or {}).get("revert") or {}
+        revert = ((entry.get("details") if entry else None) or {}).get("revert") or {}
         pairs = revert.get("influx_keep") or {}
         times = self._times
         change: KeepChange = {}
@@ -699,7 +701,7 @@ class InfluxKeep:
         if (pair := pairs.get("archive")) and times.archive == pair[1]:
             change["archive"] = pair[0]
         own: dict[str, int | None] = {}
-        said = dt_util.parse_datetime(str((entry or {}).get("time") or ""))
+        said = dt_util.parse_datetime(str((entry.get("time") if entry else None) or ""))
         since = said.timestamp() if said else 0.0
         for entity_id, (old, new) in (pairs.get("own") or {}).items():
             # renamed since: the time is there under both names
@@ -709,7 +711,7 @@ class InfluxKeep:
             change["own"] = own
         return change
 
-    async def async_undo_preview(self, undo_id: str) -> dict[str, Any]:
+    async def async_undo_preview(self, undo_id: str) -> UndoPreview:
         """What Undo writes back, in the shape of undo_service.async_preview."""
         path = undo.path_for(self._c.hass.config.config_dir, undo_id)
         try:
@@ -726,7 +728,7 @@ class InfluxKeep:
             "bytes": info["bytes"],
             "spec": {"influx": info["entities"]},
             "influx": {"entities": len(info["entities"]), "times": bool(self._back(entry))},
-            "undone": ((entry or {}).get("details") or {}).get("undone"),
+            "undone": (entry["details"] or {}).get("undone") if entry else None,
             "schema_ok": True,
             "schema_changed": False,
             "missing": [],
@@ -738,7 +740,7 @@ class InfluxKeep:
             "free": int(self._c.data["disk"]["free"]),
         }
 
-    async def async_undo(self, undo_id: str) -> dict[str, Any]:
+    async def async_undo(self, undo_id: str) -> Undone:
         """Write the values back; the times first, or the night could delete them again."""
         await self.async_undo_preview(undo_id)
         if self._busy:
@@ -771,7 +773,7 @@ class InfluxKeep:
                 self._tell(None)
             self._c.undo.mark_undone(undo_id)
             self._c.influx.watch.steady()
-            result = {"added": {"influx": sent}}
+            result: Undone = {"added": {"influx": sent}}
             self._c.store.log("undo", 0, {"undo_id": undo_id, **result})
             await self._c.store.async_save()
         return result

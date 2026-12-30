@@ -50,7 +50,6 @@ from . import (
     influx_sparse,
     influx_yaml,
     network_search,
-    safety,
 )
 from .const import CARRY_TS
 from .influx_archive import InfluxArchive
@@ -80,7 +79,7 @@ from .influx_types import (
 from .influx_watch import InfluxWatch
 from .influx_yaml import Own
 from .network_search import Answer, Near, Search
-from .store import InfluxState
+from .store import InfluxState, is_damaged
 
 if TYPE_CHECKING:
     from .advisor import EntityFacts
@@ -981,7 +980,7 @@ class Influx:
         hass, data = self._c.hass, self._data
         if not self._c.database_ready:
             raise InfluxError("database")
-        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+        if is_damaged(self._c.store.data.integrity):
             raise InfluxError("damaged")
         connection, _about = await self._async_connection()
         if connection is None:

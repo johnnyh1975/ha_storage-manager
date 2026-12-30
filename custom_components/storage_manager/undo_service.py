@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Collection
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from .cleanup import Selection
     from .coordinator import StorageCoordinator
     from .group_rules import Settings
+    from .store import LogEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,12 +46,129 @@ _LOGGER = logging.getLogger(__name__)
 REVERTS_KEY = "reverts"
 
 
+class SettingsBack(TypedDict, total=False):
+    """The settings an Undo puts back, ``[old, new]`` where nobody changed them since.
+
+    A stop during the Undo leaves them to the next start, which reads them from the note.
+    """
+
+    statistics_on: list[str]
+    retention: dict[str, list[Any]]
+    # a rule per device or integration, or per event type, set by the change
+    group_rules: dict[str, list[Any]]
+    event_retention: dict[str, list[Any]]
+    # entity -> the change took it out of the recording
+    excluded: dict[str, bool]
+    # every entity whose setting the change made, also one changed since
+    entities: list[str]
+    # every rule the change set, also one changed again since
+    rule_keys: list[str]
+    statistics_limits: bool
+    # these waited for a notice until the change: [days, rule]
+    held: dict[str, list[Any]]
+
+
+class PutBack(TypedDict):
+    """The settings an Undo put back: to what each."""
+
+    statistics_on: list[str]
+    retention: dict[str, str]
+    # recorded again
+    include: list[str]
+    group_rules: dict[str, str | None]
+    event_retention: dict[str, int | None]
+    statistics_limits: bool
+
+
+class Moved(TypedDict):
+    """A move of statistics that Undo takes back."""
+
+    statistic_id: str | None
+    target: str | None
+    mode: str | None
+
+
+class Rescued(TypedDict):
+    """A rescue whose hours go again."""
+
+    statistics: int
+    # the damaged copy they came from
+    copy: str | None
+    hours: int | None
+
+
+class OfInflux(TypedDict):
+    """Values that go back to InfluxDB."""
+
+    entities: int
+    # the times kept there go back too
+    times: bool
+
+
+class Preview(TypedDict):
+    """What an Undo would bring back and set back."""
+
+    created: float
+    bytes: int
+    rows: undo.Rows
+    spec: undo.SpecNote
+    # when it was undone already
+    undone: str | None
+    schema: NotRequired[int]
+    schema_ok: bool
+    schema_changed: bool
+    missing: list[str]
+    # dead entities to enable again
+    enable: list[str]
+    statistics_on: list[str]
+    retention: dict[str, str]
+    # room it needs here, and what there is
+    need: int
+    free: int
+    # settings that stay: the entity would keep less than it does now
+    kept_shorter: NotRequired[int]
+    # entities whose restored history goes again with the nightly run
+    go_again: NotRequired[int]
+    group_rules: NotRequired[dict[str, str | None]]
+    event_retention: NotRequired[dict[str, int | None]]
+    # recorded again
+    include: NotRequired[list[str]]
+    statistics_limits: NotRequired[bool]
+    # event types a rule keeps shorter
+    events_go_again: NotRequired[list[str]]
+    # one of these when it is no cleanup
+    moved: NotRequired[Moved]
+    rescued: NotRequired[Rescued]
+    influx: NotRequired[OfInflux]
+
+
+class Undone(TypedDict, total=False):
+    """What an Undo did."""
+
+    # rows brought back, and those that were there already
+    added: undo.Rows
+    skipped: undo.Rows
+    recreated: list[str]
+    # of a rescue: hours taken out again, and statistics changed since, which stay
+    removed: int
+    changed: int
+    # dead entities enabled again
+    enabled: list[str]
+    # as in PutBack
+    statistics_on: list[str]
+    retention: dict[str, str]
+    include: list[str]
+    group_rules: dict[str, str | None]
+    event_retention: dict[str, int | None]
+    statistics_limits: bool
+
+
 def _names(value: Any) -> set[str]:
     """Entity ids from a stored note (anything else is left out)."""
     return {e for e in value if isinstance(e, str)} if isinstance(value, (list, tuple)) else set()
 
 
-def _waited(back: dict[str, Any]) -> dict[str, list[Any]]:
+def _waited(back: SettingsBack | undo.Revert) -> dict[str, list[Any]]:
     """Entity -> [days, rule], for those that waited for their notice before the change."""
     return {
         e: [days, rule]
@@ -68,6 +186,11 @@ def _pairs(value: Any) -> dict[str, list[Any]]:
         for k, v in value.items()
         if isinstance(k, str) and isinstance(v, (list, tuple)) and len(v) == 2
     }
+
+
+def _details_of(entry: LogEntry | None) -> dict[str, Any]:
+    """The details of an entry (none when it is unknown or damaged)."""
+    return (entry.get("details") if entry else None) or {}
 
 
 class UndoService:
@@ -112,7 +235,7 @@ class UndoService:
         statistics.update(dead)
         spec.event_types = [e["event_type"] for e in sel.events]
         spec.events_max_id = sel.events_max_id
-        for item in (sel.age or {}).get("items") or []:
+        for item in sel.age["items"] if sel.age else []:
             spec.old_statistics[item["statistic_id"]] = item["cutoff"]
         spec.statistics = sorted(statistics)
         return spec
@@ -135,8 +258,8 @@ class UndoService:
         spec: undo.Spec,
         delete_bytes: int,
         skip_backup: bool,
-        safety_result: dict[str, Any],
-    ) -> dict[str, Any] | None:
+        safety_result: safety.Chain,
+    ) -> undo.Saved | None:
         """Write the targeted backup; fall back to the full backup if it fails.
 
         Raises safety.SafetyError when neither is possible but a backup is
@@ -186,7 +309,7 @@ class UndoService:
         safety_result["backup"] = backup
         return None
 
-    async def _async_export(self, spec: undo.Spec, delete_bytes: int) -> dict[str, Any]:
+    async def _async_export(self, spec: undo.Spec, delete_bytes: int) -> undo.Saved:
         hass = self._c.hass
         config_dir = hass.config.config_dir
         # the safety chain has just refreshed the numbers
@@ -205,7 +328,7 @@ class UndoService:
             raise undo.UndoError("too_many", str(rows))
         undo_id = undo.new_id()
         path = undo.path_for(config_dir, undo_id)
-        info: dict[str, Any] = await database.async_read_short(
+        info: undo.Exported = await database.async_read_short(
             hass, lambda s: undo.export(s, path, spec)
         )
         if info["bytes"] > undo.MAX_TOTAL_BYTES:
@@ -257,22 +380,33 @@ class UndoService:
             await self._c.hass.async_add_executor_job(undo.existing, self._c.hass.config.config_dir)
         )
 
-    def entry(self, undo_id: str) -> dict[str, Any] | None:
+    def entry(self, undo_id: str) -> LogEntry | None:
         """The cleanup an undo file belongs to: kept with the file, else in the history."""
         meta = self._c.store.data.undo_meta.get(undo_id)
         if meta is not None:
             return meta
         for entry in reversed(self._c.store.data.history):
-            info = (entry.get("details") or {}).get("undo")
+            info = _details_of(entry).get("undo")
             if isinstance(info, dict) and info.get("id") == undo_id:
-                found: dict[str, Any] = entry
+                found: LogEntry = entry
                 return found
         return None
 
-    def _statistics_of(self, undo_id: str, header: dict[str, Any]) -> tuple[set[str], bool]:
+    def _details(self, undo_id: str) -> dict[str, Any]:
+        """What the activity says about it."""
+        return _details_of(self.entry(undo_id))
+
+    def _is_move(self, undo_id: str) -> bool:
+        """Whether it moved statistics, also when a restart cut that short."""
+        entry = self.entry(undo_id)
+        return entry is not None and ACTION_MOVED in (
+            entry.get("action"),
+            _details_of(entry).get("interrupted_action"),
+        )
+
+    def _statistics_of(self, undo_id: str, header: undo.Header) -> tuple[set[str], bool]:
         """Which statistics a change touched, by their id now, and whether it shifted sums."""
-        entry = self.entry(undo_id) or {}
-        details = entry.get("details") or {}
+        details = self._details(undo_id)
         spec = header.get("spec") or {}
         rescued = spec.get("rescued")
         if rescued is not None:
@@ -288,12 +422,11 @@ class UndoService:
             names |= _names([moved_by.get("target")])
         since, renamed = float(header.get("created") or 0), self._c.store.data.renamed
         shifts = rescued is not None or bool(details.get("shifted"))
-        moved = ACTION_MOVED in (entry.get("action"), details.get("interrupted_action"))
-        return {undo.follow(renamed, n, since) for n in names}, moved or shifts
+        return {undo.follow(renamed, n, since) for n in names}, self._is_move(undo_id) or shifts
 
-    def _shifted(self, undo_id: str, header: dict[str, Any], names: set[str]) -> bool:
+    def _shifted(self, undo_id: str, header: undo.Header, names: set[str]) -> bool:
         """Whether a change raised the sums of one of these statistics."""
-        details = (self.entry(undo_id) or {}).get("details") or {}
+        details = self._details(undo_id)
         if (shifted := details.get("shifted")) is not None:
             since, renamed = float(header["created"]), self._c.store.data.renamed
             return any(undo.follow(renamed, str(name), since) in names for name in shifted)
@@ -320,20 +453,21 @@ class UndoService:
             await self._c.hass.async_add_executor_job(undo.read_header, path)
         except undo.UndoError:
             return True
-        entry = self.entry(undo_id) or {}
-        details = entry.get("details") or {}
+        details = self._details(undo_id)
         if details.get("undone") and details.get("written"):
             return True  # a rescue whose hours had changed: they stay
         if (await self.async_later(undo_id) or "").startswith("undo_never"):
             return True
-        if ACTION_MOVED not in (entry.get("action"), details.get("interrupted_action")):
+        if not self._is_move(undo_id):
             return False
-        moved = details.get("moved")
+        moved: Any = details.get("moved")
         if not isinstance(moved, dict):
             return True
+        noted: Any = moved
+        statistic: statistic_move.Moved = noted
         # "taken" ends as soon as the statistic under the old name is deleted
         why = await database.async_read(
-            self._c.hass, lambda s: statistic_move.not_revertible(s, moved)
+            self._c.hass, lambda s: statistic_move.not_revertible(s, statistic)
         )
         return bool(why == "move_undo_changed")
 
@@ -349,7 +483,7 @@ class UndoService:
         """
         config_dir = self._c.hass.config.config_dir
 
-        def heads() -> dict[str, dict[str, Any]]:
+        def heads() -> dict[str, undo.Header]:
             return {
                 # the id starts with the second, for a file whose start is damaged too
                 i: undo.head(undo.path_for(config_dir, i))
@@ -366,7 +500,7 @@ class UndoService:
         for other, header in newest_first:
             if float(header.get("created") or 0) <= float(own.get("created") or 0):
                 continue
-            details = (self.entry(other) or {}).get("details") or {}
+            details = self._details(other)
             # a rescue that left hours behind is still in the way, while they are there
             if details.get("undone") and not await self._async_left(details):
                 continue
@@ -387,34 +521,25 @@ class UndoService:
         """Whether a file holds values of InfluxDB, which go back there."""
         return "influx" in await self._c.hass.async_add_executor_job(undo.head, path)
 
-    async def async_preview(self, undo_id: str) -> dict[str, Any]:
+    async def async_preview(self, undo_id: str) -> Preview:
         """What restoring would bring back and undo."""
         path = undo.path_for(self._c.hass.config.config_dir, undo_id)
         if await self._async_of_influx(path):
             return await self._c.influx.keep.async_undo_preview(undo_id)
         try:
-            info: dict[str, Any] = await self._c.hass.async_add_executor_job(undo.describe, path)
+            found = await self._c.hass.async_add_executor_job(undo.describe, path)
         except undo.UndoError as err:
             raise HomeAssistantError(f"undo_{err.reason}") from err
         entry = self.entry(undo_id)
-        deleted = ((entry or {}).get("details") or {}).get("deleted") or {}
-        info["enable"] = [
-            e for e in deleted.get("dead") or [] if e in self._c.store.data.disabled_dead
-        ]
-        info["undone"] = ((entry or {}).get("details") or {}).get("undone")
-        back, info["kept_shorter"], info["go_again"] = await self.async_without_shortening(
-            self.settings_back(entry, float(info.get("created") or 0))
+        details = _details_of(entry)
+        deleted = details.get("deleted") or {}
+        back, kept_shorter, go_again = await self.async_without_shortening(
+            self.settings_back(entry, float(found.get("created") or 0))
         )
-        info["statistics_on"] = back["statistics_on"]
-        info["retention"] = {e: old for e, (old, _new) in back["retention"].items()}
-        info["group_rules"] = {k: old for k, (old, _new) in back["group_rules"].items()}
-        info["event_retention"] = {k: old for k, (old, _new) in back["event_retention"].items()}
         # only what Undo records again (an entity the change recorded again stays
         # recorded, and one a "Don't record" rule kept since stays out)
         reverted = {e for key in back["group_rules"] for e in self._members(key)}
         held = set(self._c.store.data.rule_excluded) - reverted
-        info["include"] = [e for e, flag in back["excluded"].items() if flag and e not in held]
-        info["statistics_limits"] = back["statistics_limits"]
         # restored events of a type a rule keeps shorter (a rule set or changed
         # since, which the Undo leaves): the nightly run deletes the older ones again
         rules = dict(self._c.store.data.event_retention)
@@ -423,23 +548,53 @@ class UndoService:
                 rules.pop(event_type, None)
             else:
                 rules[event_type] = old
-        restored = (info.get("spec") or {}).get("event_types") or []
-        info["events_go_again"] = sorted({t for t in restored if isinstance(t, str) and t in rules})
-        details = (entry or {}).get("details") or {}
+        spec = found["spec"] or {}
+        restored = spec.get("event_types") or []
+        info: Preview = {
+            "created": found["created"],
+            "schema": found["schema"],
+            "schema_changed": found["schema_changed"],
+            "schema_ok": found["schema_ok"],
+            "missing": found["missing"],
+            "spec": spec,
+            "rows": found["rows"],
+            "bytes": found["bytes"],
+            "enable": [
+                e for e in deleted.get("dead") or [] if e in self._c.store.data.disabled_dead
+            ],
+            "undone": details.get("undone"),
+            "kept_shorter": kept_shorter,
+            "go_again": go_again,
+            "statistics_on": back["statistics_on"],
+            "retention": {e: old for e, (old, _new) in back["retention"].items()},
+            "group_rules": {k: old for k, (old, _new) in back["group_rules"].items()},
+            "event_retention": {k: old for k, (old, _new) in back["event_retention"].items()},
+            "include": [e for e, flag in back["excluded"].items() if flag and e not in held],
+            "statistics_limits": back["statistics_limits"],
+            "events_go_again": sorted({t for t in restored if isinstance(t, str) and t in rules}),
+            # the rows grow back in the database: on a server that is its disk,
+            # not this one (here only the file is read)
+            "need": (
+                UNDO_SPACE_MARGIN
+                if database.on_server(self._c.hass)
+                else found["bytes"] * 10 + UNDO_SPACE_MARGIN
+            ),
+            "free": int(self._c.data["disk"]["free"]),
+        }
         moved = details.get("moved")
-        if not isinstance(moved, dict) and ACTION_MOVED in (
-            (entry or {}).get("action"),
-            details.get("interrupted_action"),
-        ):
+        if not isinstance(moved, dict) and self._is_move(undo_id):
             # cut short before the write was known to be done: restoring the
             # file would put the old hours back next to the moved ones
             raise HomeAssistantError("move_interrupted")
         if later := await self.async_later(undo_id):
             raise HomeAssistantError(later)
-        if (entry or {}).get("action") == ACTION_MOVED and isinstance(moved, dict):
+        if entry is not None and entry.get("action") == ACTION_MOVED and isinstance(moved, dict):
             # a move is undone by moving back, not by restoring the file
-            info["moved"] = {k: moved.get(k) for k in ("statistic_id", "target", "mode")}
-        spec = info.get("spec") or {}
+            info["moved"] = {
+                "statistic_id": moved.get("statistic_id"),
+                "target": moved.get("target"),
+                "mode": moved.get("mode"),
+            }
         if spec.pop("rescued", None) is not None:
             # hours that were added go again; the list itself is long
             info["rescued"] = {
@@ -447,24 +602,17 @@ class UndoService:
                 "copy": details.get("copy"),
                 "hours": details.get("hours"),
             }
-        # the rows grow back in the database: on a server that is its disk,
-        # not this one (here only the file is read)
-        info["need"] = (
-            UNDO_SPACE_MARGIN
-            if database.on_server(self._c.hass)
-            else info["bytes"] * 10 + UNDO_SPACE_MARGIN
-        )
-        info["free"] = int(self._c.data["disk"]["free"])
         return info
 
-    def settings_back(self, entry: dict[str, Any] | None, since: float) -> dict[str, Any]:
+    def settings_back(self, entry: LogEntry | None, since: float) -> SettingsBack:
         """The settings an Undo puts back: ``[old, new]`` where nobody changed them since.
 
         A later choice of the user stays. Entities renamed since the change
         have their settings under the new id.
         """
-        details = (entry or {}).get("details") or {}
-        revert = details.get("revert") or {}
+        details = _details_of(entry)
+        noted: Any = details.get("revert") or {}
+        revert: undo.Revert = noted
         deleted = details.get("deleted") or {}
         data = self._c.store.data
 
@@ -480,7 +628,6 @@ class UndoService:
                 for e, (old, new) in (revert.get("retention") or {}).items()
                 if self._c.tier_of(now_id(e)) == new
             },
-            # a rule per device or integration, or per event type, set by the change
             "group_rules": {
                 k: [old, new]
                 for k, (old, new) in (revert.get("group_rules") or {}).items()
@@ -496,23 +643,18 @@ class UndoService:
                 for e, (old, new) in (revert.get("excluded") or {}).items()
                 if (now_id(e) in data.excluded) == bool(new)
             },
-            # every entity whose setting the change made, also one changed since
             "entities": sorted(
                 {now_id(e) for e in revert.get("retention") or {}}
                 | {now_id(e) for e in revert.get("excluded") or {}}
             ),
-            # every rule the change set, also one changed again since (counted below)
             "rule_keys": sorted(k for k in revert.get("group_rules") or {} if isinstance(k, str)),
             "statistics_limits": bool(
                 "statistics_age" in deleted and data.stats_limits_applied is not None
             ),
-            # these waited for a notice until the change
             "held": {now_id(e): seen for e, seen in _waited(revert).items()},
         }
 
-    async def async_without_shortening(
-        self, back: dict[str, Any]
-    ) -> tuple[dict[str, Any], int, int]:
+    async def async_without_shortening(self, back: SettingsBack) -> tuple[SettingsBack, int, int]:
         """Leave out what would make an entity keep less than it does now, and count.
 
         Putting back an entity's old tier, or removing a rule, can hand the
@@ -594,7 +736,7 @@ class UndoService:
         except HomeAssistantError:
             return set()
 
-    def _apply_settings(self, back: dict[str, Any]) -> dict[str, Any]:
+    def _apply_settings(self, back: SettingsBack) -> PutBack:
         """Put the settings back in memory, each only while it is still as the change left it.
 
         First in the Undo's tail and at a start after a cut: no step that may
@@ -603,7 +745,7 @@ class UndoService:
         settings. A choice made meanwhile (a second browser, an action) stays.
         """
         data = self._c.store.data
-        done: dict[str, Any] = {
+        done: PutBack = {
             "statistics_on": [],
             "retention": {},
             "include": [],
@@ -657,11 +799,11 @@ class UndoService:
 
     async def _async_revert_rest(
         self,
-        preview: dict[str, Any],
-        back: dict[str, Any],
+        preview: Preview,
+        back: SettingsBack,
         undo_id: str,
-        result: dict[str, Any],
-    ) -> dict[str, Any]:
+        result: Undone,
+    ) -> PutBack:
         """What the change switched off or set, and the undone mark (under the lock).
 
         Returns the settings put back.
@@ -702,7 +844,7 @@ class UndoService:
             data = self._c.store.data
             data.freed_total = max(data.freed_total - int(entry.get("freed_bytes") or 0), 0)
 
-    async def async_undo(self, undo_id: str) -> dict[str, Any]:
+    async def async_undo(self, undo_id: str) -> Undone:
         """Bring the rows of a cleanup back and revert what it switched off."""
         preview = await self.async_preview(undo_id)
         if "influx" in preview:
@@ -713,11 +855,16 @@ class UndoService:
             raise HomeAssistantError("undo_no_space")
         raise_if_busy(self._c.lock)
         path = undo.path_for(self._c.hass.config.config_dir, undo_id)
-        result: dict[str, Any] = {}
+        result: Undone = {}
 
         def job(instance: Any) -> None:
             renames = [list(r) for r in self._c.store.data.renamed]
-            result.update(database.run_write(instance, lambda s: undo.restore(s, path, renames)))
+            found: undo.Restored = database.run_write(
+                instance, lambda s: undo.restore(s, path, renames)
+            )
+            result["added"] = found["added"]
+            result["skipped"] = found["skipped"]
+            result["recreated"] = found["recreated"]
             undo.reset_caches(instance)
 
         async with self._c.lock:
@@ -737,17 +884,16 @@ class UndoService:
             await self._c.store.async_mark_running("undo", {"undo_id": undo_id, REVERTS_KEY: back})
             try:
                 if preview.get("moved"):
-                    entry_moved = self.entry(undo_id) or {}
-                    result["added"] = await self._c.statistic_move.async_revert(entry_moved)
+                    entry = self.entry(undo_id)
+                    result["added"] = await self._c.statistic_move.async_revert(entry)
                 elif preview.get("rescued"):
                     header = await self._c.hass.async_add_executor_job(undo.describe, path)
-                    result.update(
-                        await self._c.rescue.async_revert(
-                            header["spec"]["rescued"],
-                            float(header["created"]),
-                            (self.entry(undo_id) or {}).get("details") or {},
-                        )
+                    taken = await self._c.rescue.async_revert(
+                        header["spec"]["rescued"],
+                        float(header["created"]),
+                        self._details(undo_id),
                     )
+                    result["removed"], result["changed"] = taken["removed"], taken["changed"]
                 elif not await async_run_on_recorder(self._c.hass, job):  # pragma: no cover
                     raise HomeAssistantError("undo_unavailable")
             except Exception as err:
@@ -815,7 +961,7 @@ class UndoService:
         # meanwhile stayed
         return {**result, "enabled": preview["enable"], **done}
 
-    async def async_settings_after_cut(self, back: dict[str, Any]) -> int:
+    async def async_settings_after_cut(self, back: SettingsBack) -> int:
         """At the start after an Undo a stop cut short: the change's settings back.
 
         The restore may have committed: with the change's settings still on,
@@ -834,7 +980,10 @@ class UndoService:
             # the settings are back; the panel shows the file as not written
             _LOGGER.warning("Writing the recorder package file failed", exc_info=True)
         return (
-            sum(len(done[key]) for key in ("statistics_on", "retention", "include"))
-            + sum(len(done[key]) for key in ("group_rules", "event_retention"))
+            len(done["statistics_on"])
+            + len(done["retention"])
+            + len(done["include"])
+            + len(done["group_rules"])
+            + len(done["event_retention"])
             + int(bool(done["statistics_limits"]))
         )

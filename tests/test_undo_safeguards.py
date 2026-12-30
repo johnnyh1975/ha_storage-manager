@@ -22,7 +22,16 @@ pytestmark = pytest.mark.usefixtures("prepared_hass")
 
 
 def _describe(_path):
-    return {"created": 0, "schema_ok": True, "rows": {"states": 3}, "bytes": 1}
+    return {
+        "created": 0,
+        "schema_ok": True,
+        "rows": {"states": 3},
+        "bytes": 1,
+        "schema": 53,
+        "schema_changed": False,
+        "missing": [],
+        "spec": {},
+    }
 
 
 async def _device_rule_then_shorter(hass: HomeAssistant):

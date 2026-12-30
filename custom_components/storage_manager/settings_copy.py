@@ -31,7 +31,7 @@ import hashlib
 import json
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 import uuid
 
 from homeassistant.core import HomeAssistant, valid_entity_id
@@ -43,7 +43,19 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import advisor, backups, config_flow, database, explorer, files, notifications, undo
+from . import (
+    advisor,
+    backups,
+    config_flow,
+    database,
+    explorer,
+    files,
+    influx_archive,
+    notifications,
+    safety,
+    small_backups,
+    undo,
+)
 from .const import (
     CONF_ANALYSIS_HOUR,
     CONF_BACKUP_BEFORE_DELETE,
@@ -165,7 +177,193 @@ NOT_COPIED = frozenset(
     }
 )
 
-type State = dict[str, Any]
+
+class Device(TypedDict):
+    """What a device is recognized by in another Home Assistant (no serial number, no address)."""
+
+    name: str | None
+    manufacturer: str | None
+    model: str | None
+
+
+class State(TypedDict):
+    """A state of the settings: SECTIONS, and the names its rules need elsewhere."""
+
+    retention: dict[str, str]
+    standard_kept: list[str]
+    excluded: list[str]
+    filters: dict[str, list[str]]
+    recorder: dict[str, Any]
+    group_rules: dict[str, str]
+    event_retention: dict[str, int]
+    kind_rules: dict[str, str]
+    kind_auto: list[str]
+    # "other" and "energy" -> months; None: for ever
+    statistics_limits: dict[str, int | None]
+    statistics_forever: list[str]
+    statistics_off: list[str]
+    kept_files: list[str]
+    options: dict[str, Any]
+    small_backups: small_backups.Settings
+    devices: dict[str, Device]
+    areas: dict[str, str]
+
+
+class StoredState(TypedDict):
+    """A state as it is kept."""
+
+    id: str
+    # when it came into force, was seen last, and ended (missing: in force)
+    at: float
+    seen: float
+    until: NotRequired[float]
+    settings: State
+
+
+class StoredStates(TypedDict):
+    """What is in the file of the states."""
+
+    states: list[StoredState]
+
+
+class Changed(TypedDict):
+    """How many settings of a section differ."""
+
+    key: str
+    n: int
+
+
+class NamedChange(Changed):
+    """And which."""
+
+    names: list[str]
+
+
+class Earlier(TypedDict):
+    """An earlier state, with what differs from now."""
+
+    id: str
+    at: float
+    until: float
+    changes: list[Changed]
+
+
+class States(TypedDict):
+    """The earlier states, newest first."""
+
+    states: list[Earlier]
+    # a load runs
+    loading: bool
+
+
+class Content(TypedDict):
+    """What is in a file."""
+
+    type: str
+    format: int
+    version: str
+    saved_at: str
+    settings: State
+
+
+class Export(TypedDict):
+    """A file and a name for it."""
+
+    filename: str
+    content: Content
+
+
+class Source(TypedDict):
+    """Where the settings to load come from."""
+
+    # state or file
+    kind: str
+    at: float | None
+
+
+class LeftOut(TypedDict):
+    """What a load leaves out, for one reason."""
+
+    reason: str
+    n: int
+    names: list[str]
+
+
+class EventsGone(TypedDict):
+    """Rows of an event type that go right away."""
+
+    event_type: str
+    days: int | None
+    rows: int
+    bytes: int
+
+
+# a shorter standard, or the nightly purge switched on
+Standard = TypedDict("Standard", {"from": int, "to": int, "purge_on": bool, "bytes": int})
+
+
+class Thinned(TypedDict):
+    """Local backups the nightly thinning deletes then."""
+
+    # None: nobody knows yet which
+    count: int | None
+    bytes: int
+    # those with no copy elsewhere
+    only_here: int
+    names: list[str]
+
+
+class KeepFewer(TypedDict):
+    """The small backups kept then."""
+
+    keep: int
+
+
+class Preview(TypedDict):
+    """What a load changes, deletes and leaves out."""
+
+    source: Source
+    changes: list[NamedChange]
+    left_out: list[LeftOut]
+    # right away, after the safety chain
+    entities: int
+    entity_ids: list[str]
+    events: list[EventsGone]
+    bytes: int
+    safety: safety.ChainPlan | None
+    # later, by the runs that follow the settings: for good
+    standard: Standard | None
+    backups: Thinned | None
+    small: KeepFewer | None
+    nightly_on: bool
+    archived: influx_archive.Later | None
+    # only after a confirmation of their own
+    statistics_wait: bool
+    # what the yes is for
+    token: str
+
+
+class EventsBlocked(TypedDict):
+    """An event type whose rows stayed, and why."""
+
+    event_type: str
+    reason: str
+
+
+class Loaded(TypedDict, total=False):
+    """How a load went."""
+
+    # True: it is no longer what was shown; "preview" is the new one
+    changed: bool
+    preview: Preview
+    blocked: safety.Blocked | None
+    undo: undo.Saved | None
+    # Home Assistant goes on with these by itself
+    rows_left: int
+    events_blocked: list[EventsBlocked]
+    # the packages line is not in configuration.yaml
+    packages_missing: bool
+    restart_required: bool
 
 
 def _flat(section: str, value: Any) -> dict[str, Any]:
@@ -177,7 +375,7 @@ def _flat(section: str, value: Any) -> dict[str, Any]:
     return dict(value)
 
 
-def differences(old: State, new: State) -> dict[str, list[str]]:
+def differences(old: Mapping[str, Any], new: Mapping[str, Any]) -> dict[str, list[str]]:
     """Section -> the names whose setting differs (a section only one of them has: unknown)."""
     out: dict[str, list[str]] = {}
     for section in SECTIONS:
@@ -202,7 +400,7 @@ class _Plan:
     """What a load would set and delete."""
 
     target: State
-    preview: dict[str, Any]
+    preview: Preview
     by_tier: dict[int, list[str]]
     # event types whose rows go right away
     events: dict[str, int]
@@ -229,7 +427,10 @@ class _Fit:
         self._known = c.known_entities()
         self.left: dict[str, set[str]] = {}
         # a section that is not there or not readable stays as it is now
-        self.target: State = dict(now)
+        self.target: State = now.copy()
+        # the same two, for a section by its name
+        self._have: Mapping[str, Any] = now
+        self._sections: Any = self.target
 
     def _leave(self, reason: str, name: str) -> None:
         self.left.setdefault(reason, set()).add(name)
@@ -259,8 +460,8 @@ class _Fit:
         value = self._take(section, list)
         if value is None:
             return
-        have = self._now[section]
-        self.target[section] = sorted({e for v in value if (e := self._entity(v, have))})
+        have = self._have[section]
+        self._sections[section] = sorted({e for v in value if (e := self._entity(v, have))})
 
     def _retention(self) -> None:
         value = self._take("retention", dict)
@@ -457,7 +658,7 @@ class _Fit:
             for name in names:
                 if name not in allowed:
                     self._leave("not_understood", str(name)[:255])
-            self.target[section] = sorted({n for n in names if n in allowed})
+            self._sections[section] = sorted({n for n in names if n in allowed})
 
     async def _options(self) -> None:
         value = self._take("options", dict)
@@ -498,7 +699,8 @@ class _Fit:
         if value is None:
             return
         now = self._now["small_backups"]
-        out = dict(now)
+        have: Mapping[str, Any] = now
+        out: Any = dict(now)
         checks: dict[str, Callable[[Any], bool]] = {
             "on": lambda v: isinstance(v, bool),
             "database": lambda v: isinstance(v, bool),
@@ -516,9 +718,9 @@ class _Fit:
         agents = set(getattr(manager, "backup_agents", None) or {})
         apps = set((self._c.data or {}).get("addon_names") or {})
         for key, there, reason in (("agents", agents, "places"), ("addons", apps, "apps")):
-            for name in set(out[key]) - there - set(now[key]):
+            for name in set(out[key]) - there - set(have[key]):
                 self._leave(reason, name)
-            out[key] = sorted(n for n in set(out[key]) if n in there or n in now[key])
+            out[key] = sorted(n for n in set(out[key]) if n in there or n in have[key])
         wanted = value.get("agents")
         if wanted and not out["agents"]:
             return  # none of the places is here: they stay as they are
@@ -550,12 +752,11 @@ class _Fit:
             for section in IN_PACKAGE:
                 for name in changed.get(section, []):
                     self._leave("packages", name)
-                self.target[section] = self._now[section]
+                self._sections[section] = self._have[section]
         return self.target
 
 
-def _describe(device: Any) -> dict[str, str | None]:
-    """What a device is recognized by in another Home Assistant (no serial number, no address)."""
+def _describe(device: Any) -> Device:
     return {
         "name": device.name_by_user or device.name,
         "manufacturer": device.manufacturer,
@@ -569,7 +770,7 @@ def _name(described: Any) -> str:
     return name[:255] if isinstance(name, str) else ""
 
 
-def _stored_states(value: Any) -> list[dict[str, Any]]:
+def _stored_states(value: Any) -> list[StoredState]:
     """The states as stored; one that is damaged is left out."""
     found = value.get("states") if isinstance(value, dict) else None
     states = [
@@ -582,10 +783,12 @@ def _stored_states(value: Any) -> list[dict[str, Any]]:
         and all(isinstance(v, list if k in LISTS else dict) for k, v in s["settings"].items())
     ]
     # the last one is in force; one before it without its end is damaged too
-    return [s for s in states[:-1] if isinstance(s.get("until"), int | float)] + states[-1:]
+    kept: Any = [s for s in states[:-1] if isinstance(s.get("until"), int | float)] + states[-1:]
+    whole: list[StoredState] = kept
+    return whole
 
 
-def _store(hass: HomeAssistant) -> Store[dict[str, Any]]:
+def _store(hass: HomeAssistant) -> Store[StoredStates]:
     return Store(hass, STATES_VERSION, STATES_KEY, private=True)
 
 
@@ -601,9 +804,9 @@ class SettingsCopy:
         """Keep the coordinator: store, options and the services come from it."""
         self._c = coordinator
         # the coordinator has its hass only after its services are made
-        self._file: Store[dict[str, Any]] | None = None
+        self._file: Store[StoredStates] | None = None
         # oldest first; the last one is in force
-        self._states: list[dict[str, Any]] = []
+        self._states: list[StoredState] = []
         self._closed = False
         self._loading = False
 
@@ -638,7 +841,7 @@ class SettingsCopy:
             recorder[key] = c.standard_days() if key == KEEP_DAYS else value
         options = {**DEFAULT_OPTIONS, CONF_NIGHTLY_THINNING: False, **c.config_entry.options}
         small = c.small_backups.settings
-        state = {
+        state: dict[str, Any] = {
             "retention": dict(data.retention),
             "standard_kept": list(data.group_optout),
             # the original of a lean copy is out only because its copy is here
@@ -657,7 +860,7 @@ class SettingsCopy:
             "statistics_off": sorted(data.stats_off),
             "kept_files": sorted(data.kept_files),
             "options": {k: options[k] for k in COPIED_OPTIONS},
-            "small_backups": {k: small[k] for k in SMALL_KEYS},
+            "small_backups": {k: v for k, v in small.items() if k in SMALL_KEYS},
         }
         registry = dr.async_get(c.hass)
         state["devices"] = {
@@ -682,7 +885,7 @@ class SettingsCopy:
         lean = self._c.store.data.lean_templates
         return {e for e, copy in lean.items() if copy.get("excluded_by_us")}
 
-    def _by_itself(self, old: dict[str, Any], new: State) -> bool:
+    def _by_itself(self, old: StoredState, new: State) -> bool:
         """Only a followed rename or a new sensor's automatic rule lies between."""
         data = self._c.store.data
         auto = set(data.auto_applied)
@@ -690,13 +893,13 @@ class SettingsCopy:
         def follow(entity_id: str) -> str:
             return undo.follow(data.renamed, entity_id, old["seen"])
 
-        def comparable(state: State, fresh: set[str]) -> State:
-            out = dict(state)
+        def comparable(state: State, fresh: set[str]) -> dict[str, Any]:
+            out: dict[str, Any] = {**state}
             out["retention"] = {
                 follow(e): t for e, t in state["retention"].items() if e not in fresh
             }
             for section in ("standard_kept", "excluded", "statistics_forever", "statistics_off"):
-                out[section] = {follow(e) for e in state[section] if e not in fresh}
+                out[section] = {follow(e) for e in out[section] if e not in fresh}
             return out
 
         was = old["settings"]
@@ -719,7 +922,7 @@ class SettingsCopy:
             if not differences(last["settings"], now):
                 return
             if self._by_itself(last, now):
-                last.update(settings=now, seen=at)
+                last["settings"], last["seen"] = now, at
                 self._save_soon(file)
                 return
             last["until"] = at
@@ -731,14 +934,14 @@ class SettingsCopy:
             del self._states[next(short, 0)]
         self._save_soon(file)
 
-    def _save_soon(self, file: Store[dict[str, Any]]) -> None:
+    def _save_soon(self, file: Store[StoredStates]) -> None:
         file.async_delay_save(lambda: {"states": self._states}, SAVE_DELAY)
 
-    def states(self) -> dict[str, Any]:
+    def states(self) -> States:
         """The earlier states, newest first, with what differs from now."""
         self.note()
         now = self.current()
-        out = [
+        out: list[Earlier] = [
             {
                 "id": state["id"],
                 "at": state["at"],
@@ -752,7 +955,7 @@ class SettingsCopy:
         # a page opened meanwhile shows that a load runs
         return {"states": out[::-1], "loading": self._loading}
 
-    def export(self) -> dict[str, Any]:
+    def export(self) -> Export:
         """The settings in force as the content of a file, and a name for it."""
         when = dt_util.now()
         settings = self.current()
@@ -779,7 +982,7 @@ class SettingsCopy:
 
     def _source(
         self, state_id: str | None, content: Any
-    ) -> tuple[Mapping[str, Any], dict[str, Any], Callable[[str], str]]:
+    ) -> tuple[Mapping[str, Any], Source, Callable[[str], str]]:
         """The settings to load, where they come from, and how their entities are called now."""
         renamed = self._c.store.data.renamed
         if state_id is not None:
@@ -812,7 +1015,7 @@ class SettingsCopy:
         at = saved.timestamp() if saved is not None else None
         return settings, {"kind": "file", "at": at}, follow
 
-    def _standard(self, now: State, target: State) -> dict[str, Any] | None:
+    def _standard(self, now: State, target: State) -> Standard | None:
         """A shorter standard, or the nightly purge switched on: later, and without Undo."""
         before, after = now["recorder"], target["recorder"]
         if all(before.get(k) == after.get(k) for k in (KEEP_DAYS, AUTO_PURGE)):
@@ -829,14 +1032,14 @@ class SettingsCopy:
             size = max(0, -int(self._c.retention_whatif([new])[0].get("bytes") or 0))
         return {"from": days, "to": new, "purge_on": purge_on, "bytes": size}
 
-    def _thinned(self, now: State, target: State) -> dict[str, Any] | None:
+    def _thinned(self, now: State, target: State) -> Thinned | None:
         """Local backups the nightly thinning deletes then and does not delete now."""
 
         def on(options: dict[str, Any]) -> bool:
             keys = (CONF_BACKUP_ROTATION, CONF_NIGHTLY_THINNING, CONF_NIGHTLY_RUN)
             return all(options[k] for k in keys)
 
-        def goes(state: State) -> list[dict[str, Any]]:
+        def goes(state: State) -> list[backups.Planned]:
             if not on(state["options"]):
                 return []
             numbers = (CONF_KEEP_DAILY, CONF_KEEP_WEEKLY, CONF_KEEP_MONTHLY, CONF_REQUIRE_OFFSITE)
@@ -864,7 +1067,7 @@ class SettingsCopy:
             "names": [p["name"] for p in gone][:NAMES_MAX],
         }
 
-    def _names(self, section: str, names: list[str], *states: State) -> list[str]:
+    def _names(self, section: str, names: list[str], *states: Mapping[str, Any]) -> list[str]:
         """Names as people know them: a device by its name instead of its id."""
         if section != "group_rules":
             return names[:NAMES_MAX]
@@ -931,7 +1134,7 @@ class SettingsCopy:
         size = self._c.estimate_purge(by_tier)
 
         events: dict[str, int] = {}
-        event_items: list[dict[str, Any]] = []
+        event_items: list[EventsGone] = []
         for event_type in changed.get("event_retention", []):
             days = target["event_retention"].get(event_type)
             if days is None:
@@ -939,7 +1142,14 @@ class SettingsCopy:
             shown = await self._c.async_set_event_retention(event_type, days, dry_run=True)
             if shown["rows"]:
                 events[event_type] = days
-                event_items.append({k: shown[k] for k in ("event_type", "days", "rows", "bytes")})
+                event_items.append(
+                    {
+                        "event_type": shown["event_type"],
+                        "days": shown["days"],
+                        "rows": shown["rows"],
+                        "bytes": shown["bytes"],
+                    }
+                )
                 size += shown["bytes"]
 
         entities = sorted({e for ids in by_tier.values() for e in ids})
@@ -947,17 +1157,16 @@ class SettingsCopy:
         deletes = bool(entities or events)
         forever_ends = set(now["statistics_forever"]) - set(target["statistics_forever"])
         small_now, small = now["small_backups"], target["small_backups"]
-        preview: dict[str, Any] = {
+        preview: Preview = {
             "source": source,
             "changes": [
-                {"key": k, "n": len(v), "names": self._names(k, v, now, dict(raw))}
+                {"key": k, "n": len(v), "names": self._names(k, v, now, raw)}
                 for k, v in changed.items()
             ],
             "left_out": [
                 {"reason": r, "n": len(v), "names": sorted(v)[:NAMES_MAX]}
                 for r, v in sorted(fit.left.items())
             ],
-            # right away, after the safety chain
             "entities": len(entities),
             "entity_ids": entities[:NAMES_MAX],
             "events": event_items,
@@ -967,7 +1176,6 @@ class SettingsCopy:
                 if deletes
                 else None
             ),
-            # later, by the runs that follow the settings: for good
             "standard": self._standard(now, target),
             "backups": self._thinned(now, target),
             "small": (
@@ -980,32 +1188,32 @@ class SettingsCopy:
                 target["options"][CONF_NIGHTLY_RUN] and not now["options"][CONF_NIGHTLY_RUN]
             ),
             "archived": archived,
-            # only after a confirmation of their own
             "statistics_wait": any(target["statistics_limits"].values())
             and ("statistics_limits" in changed or bool(forever_ends)),
+            "token": "",
         }
         # what the yes is for: the settings, and what goes (not how many rows by now)
+        wanted: Mapping[str, Any] = target
+        later = (preview["standard"], preview["backups"])
         meant = {
-            "target": {k: target[k] for k in SECTIONS},
+            "target": {k: wanted[k] for k in SECTIONS},
             "changed": changed,
             "by_tier": by_tier,
             "archived": waits,
             "events": events,
-            "later": [preview[k] and {**preview[k], "bytes": 0} for k in ("standard", "backups")],
+            "later": [part and {**part, "bytes": 0} for part in later],
         }
         text = json.dumps(meant, sort_keys=True, default=str)
         preview["token"] = hashlib.sha256(text.encode()).hexdigest()[:32]
         return _Plan(target=target, preview=preview, by_tier=by_tier, events=events)
 
-    async def async_preview(
-        self, *, state_id: str | None = None, content: Any = None
-    ) -> dict[str, Any]:
+    async def async_preview(self, *, state_id: str | None = None, content: Any = None) -> Preview:
         """What loading a state or a file changes, deletes and leaves out."""
         return (await self._async_plan(state_id, content)).preview
 
     async def async_load(
         self, token: str, *, state_id: str | None = None, content: Any = None
-    ) -> dict[str, Any]:
+    ) -> Loaded:
         """Load a state or a file, as its preview said."""
         raise_if_busy(self._c.lock)
         if self._loading:
@@ -1068,7 +1276,7 @@ class SettingsCopy:
         self._c.retention.settled()
         self._c.store.schedule_save()
 
-    def _revert(self, now: State, target: State, purged: set[str]) -> dict[str, Any]:
+    def _revert(self, now: State, target: State, purged: set[str]) -> undo.Revert:
         """What an Undo has to put back, or the next run deletes the rows again."""
         rules = self._c.group_rules
         tiers = {e: [self._tier(now, e), self._tier(target, e)] for e in purged}
@@ -1083,15 +1291,16 @@ class SettingsCopy:
             },
         }
 
-    async def _async_apply(self, plan: _Plan) -> dict[str, Any]:
+    async def _async_apply(self, plan: _Plan) -> Loaded:
         c, target = self._c, plan.target
         now = self.current()
         changed = differences(now, target)
-        result: dict[str, Any] = {
+        events_blocked: list[EventsBlocked] = []
+        result: Loaded = {
             "changed": False,
             "blocked": None,
             "undo": None,
-            "events_blocked": [],
+            "events_blocked": events_blocked,
             "packages_missing": False,
         }
         purged = {e for ids in plan.by_tier.values() for e in ids}
@@ -1132,11 +1341,11 @@ class SettingsCopy:
         for event_type, days in plan.events.items():
             done = await c.async_set_event_retention(event_type, days)
             if done["blocked"]:
-                result["events_blocked"].append(
+                events_blocked.append(
                     {"event_type": event_type, "reason": done["blocked"]["reason"]}
                 )
         if "small_backups" in changed:
-            small = dict(target["small_backups"])
+            small: Any = dict(target["small_backups"])
             if not small["agents"]:
                 del small["agents"]  # none chosen: this device
             c.configure_small_backups(small)

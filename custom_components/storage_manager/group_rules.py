@@ -31,7 +31,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 import logging
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
@@ -40,7 +40,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
-from . import estimate, undo
+from . import estimate, safety, undo
 from .const import (
     CONF_TARGETED_BACKUP,
     NOTICE_SECONDS,
@@ -53,6 +53,7 @@ from .const import (
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .influx_archive import Later
     from .usage import EntityUsage
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,12 +67,54 @@ KINDS = (DEVICE, AREA, CLASS, INTEGRATION)
 CLASS_DOMAINS = ("sensor", "binary_sensor")
 
 
+class NamedBy(TypedDict):
+    """A rule that names an entity."""
+
+    # "device:<id>", "integration:<domain>", ...
+    rule: str
+    tier: str
+
+
 class OtherRule(TypedDict):
     """Another rule that names the same entities, and how many."""
 
     rule: str
     tier: str
     entities: int
+
+
+class RulePreview(TypedDict):
+    """What a rule would reach and delete now, and how setting it went."""
+
+    key: str
+    tier: str | None
+    forecast: dict[str, int] | None
+    # members that keep less under it
+    entities: int
+    # members that lose rows now, also those that fall back to a shorter rule
+    deletes: int
+    # members with a setting or a rule of their own
+    own: list[str]
+    # named by another rule too: one that keeps longer applies, one that keeps less gives way
+    longer: list[OtherRule]
+    shorter: list[OtherRule]
+    # the recorder takes the higher number in at its next start
+    restart: bool
+    protected: list[str]
+    # their use is not known yet
+    waiting: list[str]
+    bytes: int
+    # days kept -> entities; gone once the rule is set
+    by_tier: NotRequired[dict[str, list[str]]]
+    # deleted at night, once InfluxDB has every value
+    archived: Later | None
+    # None: nothing to delete
+    safety: safety.ChainPlan | None
+    # once it is set (or not: then "blocked" says why)
+    blocked: NotRequired[safety.Blocked | None]
+    undo: NotRequired[undo.Saved | None]
+    # all the rules there are now
+    rules: NotRequired[dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -207,13 +250,13 @@ class GroupRules:
             f"{INTEGRATION}:{entry.platform}",
         ]
 
-    def _ranked(self, rules: dict[str, str]) -> dict[str, list[dict[str, str]]]:
+    def _ranked(self, rules: dict[str, str]) -> dict[str, list[NamedBy]]:
         """Entity -> the rules that name it, the one that applies first."""
         areas = self._areas() if any(k.startswith(f"{AREA}:") for k in rules) else {}
         standard = self._c.standard_days()
-        out: dict[str, list[dict[str, str]]] = {}
+        out: dict[str, list[NamedBy]] = {}
         for entry in er.async_get(self._c.hass).entities.values():
-            found = [
+            found: list[NamedBy] = [
                 {"tier": rules[key], "rule": key}
                 for key in self._keys(entry, areas)
                 if key in rules
@@ -240,7 +283,7 @@ class GroupRules:
 
     def resolve(
         self, *, own_too: bool = False, settings: Settings | None = None
-    ) -> dict[str, dict[str, str]]:
+    ) -> dict[str, NamedBy]:
         """Entity -> {"tier", "rule"} for entities a rule reaches and nothing more exact does.
 
         An entity's own tier, its exclusion, or "standard" set on purpose
@@ -254,7 +297,7 @@ class GroupRules:
         own = set() if own_too else view.own()
         return {e: found[0] for e, found in self._ranked(rules).items() if e not in own}
 
-    def reaching(self) -> dict[str, list[dict[str, str]]]:
+    def reaching(self) -> dict[str, list[NamedBy]]:
         """Entity -> every rule that names it, the one that applies first.
 
         The first one applies unless the entity has a setting of its own;
@@ -349,8 +392,8 @@ class GroupRules:
             self._c.store.data.rule_watch = {"seen": days, "pending": {}}
             self._c.store.schedule_save()
             return {e: t for e, t in enforced.items() if e not in waits}
-        seen: dict[str, int] = watch["seen"]
-        pending: dict[str, float] = watch["pending"]
+        seen = watch["seen"]
+        pending = watch["pending"]
         before = (dict(seen), dict(pending))
         for entity_id in [e for e in seen if e not in days and e not in in_doubt]:
             # no longer reached, or protected by a known use: a later return is new
@@ -405,7 +448,7 @@ class GroupRules:
         notice advises) or whose rule went no longer counts, before the next run.
         """
         watch = self._c.store.data.rule_watch
-        pending = (watch or {}).get("pending", {})
+        pending = watch["pending"] if watch else {}
         if not pending:
             return []
         reached = self.resolve()
@@ -456,11 +499,9 @@ class GroupRules:
         # the rule). An own setting the change gives it cuts at once, so that
         # one is compared with what it keeps; a rule's tier still waits for
         # the notice and is compared with the rule in force
-        watch = self._c.store.data.rule_watch or {}
-        held = set(watch.get("pending") or {})
-        kept_before: dict[str, int] = {
-            e: int(d) for e, d in (watch.get("seen") or {}).items() if e in held
-        }
+        watch = self._c.store.data.rule_watch
+        held = watch["pending"] if watch else {}
+        kept_before = {e: d for e, d in watch["seen"].items() if e in held} if watch else {}
         # strict: use that cannot be read now protects nothing (it would let
         # a shortening through that applies once it can be read again); a
         # dashboard or history helper reading for longer still protects
@@ -582,7 +623,7 @@ class GroupRules:
         rules = self._c.store.data.group_rules
         return [{"rule": k, "tier": rules[k], "entities": len(v)} for k, v in found.items()]
 
-    async def async_preview(self, key: str, tier: str | None) -> dict[str, Any]:
+    async def async_preview(self, key: str, tier: str | None) -> RulePreview:
         """What a rule would reach and delete now: members, the more exact, the protected."""
         if long_days(tier) or self._c.keep_longer.by_hand:
             await self._c.async_refresh_locked()
@@ -607,10 +648,8 @@ class GroupRules:
             "entities": len(cut),
             "deletes": sum(len(v) for v in by_tier.values()),
             "own": own,
-            # named by another rule too: one that keeps longer applies, one that keeps less gives way
             "longer": self._others(reached.longer),
             "shorter": self._others(reached.shorter),
-            # the recorder takes the higher number in at its next start
             "restart": bool(governed)
             and long_days(tier) > int(get_instance(self._c.hass).keep_days),
             "protected": sorted(protected - waiting),
@@ -672,7 +711,7 @@ class GroupRules:
 
     async def async_set(
         self, key: str, tier: str | None, *, expect: list[str] | None = None
-    ) -> dict[str, Any]:
+    ) -> RulePreview:
         """Set or remove a rule. What keeps less afterwards is deleted right away, after
         the safety chain (saved first, Undo in the activity); when the chain stops, the
         rule stays as it was.
@@ -729,7 +768,7 @@ class GroupRules:
         self._c.store.schedule_save()
         self._c.invalidate_usage()
         await self._c.async_refresh()
-        return {**preview, "blocked": None, "undo": purge.get("undo"), "rules": self.rules()}
+        return {**preview, "blocked": None, "undo": purge["undo"], "rules": self.rules()}
 
     def forget_device(self, device_id: str) -> bool:
         """A removed device takes its rule with it (a re-paired one is a new device)."""

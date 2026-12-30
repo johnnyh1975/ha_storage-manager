@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.helpers import (
     entity_registry as er,
@@ -15,11 +15,12 @@ from homeassistant.helpers.recorder import get_instance
 from . import (
     advisor,
     database,
-    safety,
 )
+from .analysis_types import Amount, StatisticInfo
 from .const import (
     USAGE_MAX_AGE,
 )
+from .store import is_damaged
 from .targets import LOG_IDS_MAX
 
 if TYPE_CHECKING:
@@ -29,16 +30,60 @@ _LOGGER = logging.getLogger(__name__)
 STALE_IMPORT_DAYS = 90  # imported statistics without a new row for this long
 
 
+class Unused(TypedDict):
+    """A statistic that only costs space."""
+
+    statistic_id: str
+    bytes: int
+    rows: int
+    last: float | None
+    # noise, time, disabled, excluded or stale_import
+    kind: str
+    name: NotRequired[str]
+    # of an import: what filled it
+    source: NotRequired[str | None]
+
+
+def _unused(statistic_id: str, info: StatisticInfo, kind: str) -> Unused:
+    """A statistic of the analysis that only costs space."""
+    return {
+        "statistic_id": statistic_id,
+        "bytes": int(info.get("est_bytes") or 0),
+        "rows": int(info.get("rows") or 0),
+        "last": info.get("last"),
+        "kind": kind,
+    }
+
+
+class Listed(TypedDict):
+    """Every statistic that only costs space, the largest first."""
+
+    items: list[Unused]
+    bytes: int
+    # switched off already
+    off: list[str]
+    # the package file can be used: without it none can be switched off
+    packages: bool
+
+
+class SwitchedOn(TypedDict):
+    """After switching statistics on again."""
+
+    stats_off: list[str]
+    packages_missing: bool
+    restart_required: bool
+
+
 class UnusedStatistics:
     """Long-term statistics nothing shows: finding them, switching them off or deleting them."""
 
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass, store and the shared data come from it."""
         self._c = coordinator
-        self._unused: dict[str, int] | None = None
+        self._unused: Amount | None = None
         self._unused_key: tuple[Any, ...] | None = None
 
-    async def async_unused_statistics(self) -> dict[str, Any]:
+    async def async_unused_statistics(self) -> Listed:
         """Long-term statistics that only cost space.
 
         - diagnostic and time sensors that still compile statistics, unless an
@@ -52,29 +97,24 @@ class UnusedStatistics:
         """
         data = self._c.store.data
         analysis = data.analysis or {}
-        stats: dict[str, dict[str, Any]] = analysis.get("statistics") or {}
-        entities: dict[str, dict[str, Any]] = analysis.get("entities") or {}
+        stats = analysis.get("statistics") or {}
+        entities = analysis.get("entities") or {}
         ent_reg = er.async_get(self._c.hass)
         now = time.time()
         # switched off already, or kept forever on purpose
         off = set(data.stats_off)
         skip = {*off, *data.stats_forever}
-        found: list[dict[str, Any]] = []
-        candidates: dict[str, dict[str, Any]] = {}
+        found: list[Unused] = []
+        candidates: dict[str, Unused] = {}
         recorded = getattr(get_instance(self._c.hass), "entity_filter", None)
         for sid, info in stats.items():
             if sid in skip:
                 continue
-            item = {
-                "statistic_id": sid,
-                "bytes": int(info.get("est_bytes") or 0),
-                "rows": int(info.get("rows") or 0),
-                "last": info.get("last"),
-            }
             if info.get("source") != "recorder":
                 last = info.get("last")
                 if last is not None and now - float(last) > STALE_IMPORT_DAYS * 86400:
-                    candidates[sid] = {**item, "kind": "stale_import", "source": info.get("source")}
+                    candidates[sid] = _unused(sid, info, "stale_import")
+                    candidates[sid]["source"] = info.get("source")
                 continue
             if info.get("imported"):
                 # filled by an import, not by the entity: that one being
@@ -82,17 +122,17 @@ class UnusedStatistics:
                 continue
             entry = ent_reg.async_get(sid)
             if entry is not None and entry.disabled_by is not None:
-                candidates[sid] = {**item, "kind": "disabled"}
+                candidates[sid] = _unused(sid, info, "disabled")
                 continue
             exists = entry is not None or self._c.hass.states.get(sid) is not None
             if exists and recorded is not None and not recorded(sid):
-                candidates[sid] = {**item, "kind": "excluded"}
+                candidates[sid] = _unused(sid, info, "excluded")
                 continue
             if self._c.hass.states.get(sid) is None or sid not in entities:
                 continue
             kind = advisor.statistics_noise(self._c.advice.facts(sid, entities[sid]))
             if kind is not None:
-                candidates[sid] = {**item, "kind": kind}
+                candidates[sid] = _unused(sid, info, kind)
         if candidates:
             # an Energy dashboard or a statistics card still shows old hours,
             # also of a disabled meter or a former provider's import
@@ -132,7 +172,7 @@ class UnusedStatistics:
             self.forget_sweeps(gone)
         if not data.stats_off_sweep:
             return []
-        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+        if is_damaged(self._c.store.data.integrity):
             _LOGGER.warning(
                 "Clearing switched-off statistics waits: the database failed its integrity check"
             )
@@ -169,7 +209,7 @@ class UnusedStatistics:
             data.stats_off_sweep.pop(entity_id, None)
         self._c.store.schedule_save()
 
-    async def async_statistics_on(self, entity_ids: list[str]) -> dict[str, Any]:
+    async def async_statistics_on(self, entity_ids: list[str]) -> SwitchedOn:
         """Undo switching statistics off (takes effect after a restart)."""
         data = self._c.store.data
         data.stats_off = sorted(set(data.stats_off) - set(entity_ids))
@@ -183,7 +223,7 @@ class UnusedStatistics:
             "restart_required": self._c.recorder_status()["restart_required"],
         }
 
-    async def async_summary(self) -> dict[str, int] | None:
+    async def async_summary(self) -> Amount | None:
         """Count and size of unused statistics for the overview (cached)."""
         analysis = self._c.store.data.analysis
         if not analysis or not analysis.get("statistics"):
@@ -209,13 +249,13 @@ class UnusedStatistics:
             self._unused_key = key
         return self._unused
 
-    async def async_unused_selection(self, statistic_ids: list[str] | None) -> list[dict[str, Any]]:
+    async def async_unused_selection(self, statistic_ids: list[str] | None) -> list[Unused]:
         """Unused statistics: all for None, the given ids otherwise (an empty list names none).
 
         For None (the action, without a preview) imported ones without new rows
         stay: the old years of a meter look the same, and nothing brings them back.
         """
-        items: list[dict[str, Any]] = (await self.async_unused_statistics())["items"]
+        items = (await self.async_unused_statistics())["items"]
         if statistic_ids is not None:
             wanted = set(statistic_ids)
             items = [i for i in items if i["statistic_id"] in wanted]

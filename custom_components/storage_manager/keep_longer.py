@@ -40,8 +40,9 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance
 
-from . import database, estimate, recorder_config, safety
+from . import database, estimate, recorder_config
 from .const import HA_DEFAULT_KEEP_DAYS, NOTICE_SECONDS, long_days
+from .store import is_damaged
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -78,6 +79,13 @@ class Step(TypedDict):
     standard: int
     do: str
     set: int | None
+
+
+class Dropped(TypedDict):
+    """The days that should be in force, and those the recorder runs with."""
+
+    wanted: int
+    running: int
 
 
 class Status(TypedDict):
@@ -482,7 +490,7 @@ class KeepLonger:
         if data.standard_days is not None:
             data.standard_days = days or HA_DEFAULT_KEEP_DAYS
 
-    def dropped(self) -> dict[str, int] | None:
+    def dropped(self) -> Dropped | None:
         """The recorder ran with a higher number before this start, and entities need it.
 
         The line in the user's own YAML is gone or smaller again (an older
@@ -520,7 +528,7 @@ class KeepLonger:
         self.check()
         if not self.enforced():
             return 0
-        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+        if is_damaged(self._c.store.data.integrity):
             _LOGGER.warning("The standard retention waits: the database failed its integrity check")
             return 0
         if not (await self._c.async_schema())["ok"]:

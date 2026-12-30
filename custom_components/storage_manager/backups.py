@@ -12,7 +12,7 @@ import contextlib
 from datetime import datetime, timedelta
 import glob
 import logging
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import instance_id
@@ -33,6 +33,51 @@ BEFORE_CLEANUP = "before_cleanup"
 CHOSEN = "action"
 # the reason of a copy a person keeps
 KEPT = "kept"
+
+
+class Backup(TypedDict):
+    """A backup, and where its copies are."""
+
+    backup_id: str
+    name: str
+    date: str
+    automatic: bool
+    # made before an app update: Home Assistant keeps only its own number of these per app
+    app_update: bool
+    small: bool
+    # made by the action create_backup: the kind, by what the caller chose
+    chosen: str | None
+    before_cleanup: bool
+    # it holds an app; it holds the history
+    apps: bool
+    history: bool
+    local_agents: list[str]
+    remote_agents: list[str]
+    local_size: int
+    size: int
+    # Home Assistant with its database (not an add-on update backup)
+    full: bool
+
+
+class Listing(TypedDict):
+    """All backups, newest first."""
+
+    backups: list[Backup]
+    local_total: int
+    agent_errors: list[str]
+    # small ones of this installation at each location, whatever is on
+    small: dict[str, int]
+    damaged: list[datetime]
+
+
+class Planned(Backup):
+    """What the rotation does with a local copy, and why."""
+
+    # "keep" or "delete_local"
+    action: str
+    reason: str
+    # a person keeps it: whether it would go without that
+    goes_unkept: NotRequired[bool]
 
 
 def backup_manager(hass: HomeAssistant) -> Any | None:
@@ -79,7 +124,7 @@ def local_agent_ids(manager: Any) -> set[str]:
     return ids
 
 
-async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
+async def async_list(hass: HomeAssistant) -> Listing | None:
     """All backups with location info, newest first. None without backup integration."""
     manager = backup_manager(hass)
     if manager is None:
@@ -89,7 +134,7 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
     own = await instance_id.async_get(hass)
     damaged = await async_damage_times(hass)
     small: dict[str, int] = {}
-    items: list[dict[str, Any]] = []
+    items: list[Backup] = []
     for backup in backups.values():
         agents = dict(backup.agents)
         local = [a for a in agents if a in local_ids]
@@ -105,10 +150,8 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
                 "name": backup.name,
                 "date": backup.date,
                 "automatic": bool(backup.with_automatic_settings),
-                # Home Assistant keeps only its own number of these per app
                 "app_update": TAG_APP_UPDATE in meta,
                 "small": meta.get(DOMAIN) == SMALL,
-                # made by the action create_backup: the kind, by what the caller chose
                 "chosen": (
                     f"{meta.get(META_SERIES) or ''}|{meta.get(META_ASKED) or ''}"
                     if meta.get(DOMAIN) == CHOSEN
@@ -121,7 +164,6 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
                 "remote_agents": remote,
                 "local_size": int(local_size),
                 "size": int(max((s.size for s in agents.values()), default=0)),
-                # Home Assistant with its database (not an add-on update backup)
                 "full": bool(
                     getattr(backup, "homeassistant_included", True)
                     and getattr(backup, "database_included", True)
@@ -133,7 +175,6 @@ async def async_list(hass: HomeAssistant) -> dict[str, Any] | None:
         "backups": items,
         "local_total": sum(b["local_size"] for b in items),
         "agent_errors": sorted(errors),
-        # small ones of this installation at each location, whatever is on
         "small": small,
         "damaged": damaged,
     }
@@ -183,7 +224,7 @@ def before_damage(
 
 
 def plan_rotation(
-    backups: list[dict[str, Any]],
+    backups: list[Backup],
     *,
     keep_daily: int,
     keep_weekly: int,
@@ -195,7 +236,7 @@ def plan_rotation(
     damaged: Iterable[datetime] = (),
     kept: Container[str] = (),
     small_keep: int = 0,
-) -> list[dict[str, Any]]:
+) -> list[Planned]:
     """Decide for each local copy whether it stays and why (pure function).
 
     ``hold`` keeps every copy the schedule would delete, with that reason
@@ -215,7 +256,7 @@ def plan_rotation(
     # full backups, partial ones (an add-on update), every kind the action makes
     # (by series and by what its call asked for) and small ones each keep
     # their own schedule: none of the lesser ones takes the day of a full one
-    kinds: dict[Hashable, list[dict[str, Any]]] = {}
+    kinds: dict[Hashable, list[Backup]] = {}
     for item in planned:
         if item.get("before_cleanup"):
             key: Hashable = BEFORE_CLEANUP
@@ -239,8 +280,8 @@ def plan_rotation(
             _bucket(group, shared, key_fn, limit, label)
 
     def _bucket(
-        group: list[dict[str, Any]],
-        shared: list[dict[str, Any]],
+        group: list[Backup],
+        shared: list[Backup],
         key_fn: Callable[[datetime], Hashable],
         limit: int,
         label: str,
@@ -274,7 +315,7 @@ def plan_rotation(
 
     small_beyond = {b["backup_id"] for b in [b for b in local if b.get("small")][small_keep:]}
 
-    plan: list[dict[str, Any]] = []
+    plan: list[Planned] = []
     for item in local:
         reason = keep_reason.get(item["backup_id"])
         action = "keep"
@@ -292,15 +333,16 @@ def plan_rotation(
             else:
                 action = "delete_local"
                 reason = "rotated"
-        entry = {**item, "action": action, "reason": reason}
+        # Any: mypy wants the optional key of Planned in a spread
+        entry: Any = {**item, "action": action, "reason": reason}
         if item["backup_id"] in kept:
             goes = item["backup_id"] in small_beyond if reason == SMALL else action != "keep"
-            entry.update(action="keep", reason=KEPT, goes_unkept=goes)
+            entry.update({"action": "keep", "reason": KEPT, "goes_unkept": goes})
         plan.append(entry)
     return plan
 
 
-def _newest_first(item: dict[str, Any]) -> tuple[float, str]:
+def _newest_first(item: Backup) -> tuple[float, str]:
     """Sort key: by the moment, not the text (dates carry different UTC offsets
     across a daylight saving change); an unreadable date last."""
     when = _parse(item["date"])
@@ -314,7 +356,7 @@ def _parse(value: str) -> datetime | None:
 
 async def async_apply_rotation(
     hass: HomeAssistant,
-    plan: list[dict[str, Any]],
+    plan: list[Planned],
     gone: list[str] | None = None,
     *,
     is_kept: Callable[[str], bool] = lambda _backup_id: False,

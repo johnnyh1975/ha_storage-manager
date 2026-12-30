@@ -11,7 +11,7 @@ showed.
 from __future__ import annotations
 
 from datetime import UTC, datetime, tzinfo
-from typing import Any
+from typing import TypedDict
 
 # The busiest hour is only named when it stands out: at least twice the
 # share an even spread would give (1/24), and with enough rows to mean it.
@@ -20,7 +20,19 @@ MIN_ROWS = 48
 BUCKET = 900  # seconds per bucket of the query
 
 
-def hours_of_day(buckets: dict[int, int], start: float, tz: tzinfo) -> dict[str, Any]:
+class Hours(TypedDict):
+    """Rows per local hour of the day."""
+
+    hourly: list[int]
+    # None: no hour stands out
+    busiest_hour: int | None
+    # its share of all rows, 0 to 1
+    busiest_share: float | None
+    # why no hour is named: too few rows to say, or spread over the day
+    busiest_none: str | None
+
+
+def hours_of_day(buckets: dict[int, int], start: float, tz: tzinfo) -> Hours:
     """Rows per local hour of the day and the busiest hour (pure function).
 
     ``buckets`` maps the quarter-hour index since ``start`` (0, 1, …) to a row
@@ -40,6 +52,5 @@ def hours_of_day(buckets: dict[int, int], start: float, tz: tzinfo) -> dict[str,
         "hourly": hourly,
         "busiest_hour": busiest if stands_out else None,
         "busiest_share": round(share, 3) if stands_out else None,
-        # why no hour is named: too few rows to say, or spread over the day
         "busiest_none": None if stands_out else ("few_rows" if total < MIN_ROWS else "even"),
     }

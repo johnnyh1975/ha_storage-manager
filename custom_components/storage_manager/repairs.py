@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from . import errors as errors_mod
 from . import purge_watch, recorder_config
+from .cleanup import Preview
 from .const import (
     CONF_FORECAST_DAYS,
     CONF_LOW_SPACE_PERCENT,
@@ -40,6 +41,8 @@ from .const import (
     PANEL_URL_PATH,
 )
 from .recorder_config import packages_snippet
+from .recorder_settings import NotTakenOver
+from .store import is_damaged
 
 if TYPE_CHECKING:
     # typing only: Home Assistant 2025.12 does not have it yet
@@ -52,7 +55,7 @@ def _gb(value: float) -> str:
     return f"{value / 1024**3:.1f}"
 
 
-def _missing_settings(gone: dict[str, Any]) -> str:
+def _missing_settings(gone: NotTakenOver) -> str:
     """The recorder settings that are not in force, by their names in the YAML."""
     lines = []
     if days := gone.get("days"):
@@ -167,8 +170,8 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_PACKAGES)
 
-    integrity = coordinator.store.data.integrity or {}
-    if integrity.get("result") == "corrupt":
+    integrity = coordinator.store.data.integrity
+    if integrity and is_damaged(integrity):
         details = list(integrity.get("details") or [])
         ir.async_create_issue(
             hass,
@@ -236,10 +239,10 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_HEAVY_WRITERS)
 
-    purge = coordinator.purge_watch.status() or {}
-    cause = purge.get("cause")
+    purge = coordinator.purge_watch.status()
+    cause = purge.get("cause") if purge else None
     # a damaged database has an issue of its own, which says what to do
-    if purge.get("state") == purge_watch.STUCK and cause != purge_watch.DAMAGED:
+    if purge and purge["state"] == purge_watch.STUCK and cause != purge_watch.DAMAGED:
         ir.async_create_issue(
             hass,
             DOMAIN,
@@ -459,7 +462,7 @@ class CleanupRepairFlow(RepairsFlow):
 
     def __init__(self) -> None:
         """Initialize."""
-        self._preview: dict[str, Any] = {}
+        self._preview: Preview = {}
         self._targets: list[str] = []
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:

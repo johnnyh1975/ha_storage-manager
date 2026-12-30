@@ -85,9 +85,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 preview = await coordinator.async_preview(targets)
                 # the action selects when it runs: a plan id would be of no use here
                 preview.pop("plan_id", None)
-                return {"dry_run": True, **preview}
-            result: dict[str, Any] = await coordinator.async_clean(targets)
-        if blocked := result.get("blocked"):
+                shown: Any = {"dry_run": True, **preview}
+                return dict(shown)
+            result: Any = await coordinator.async_clean(targets)
+        if blocked := result["blocked"]:
             # nothing was deleted: an automation must not take this for done
             raise await errors.async_blocked(hass, blocked, what="cleanup_blocked")
         return {"dry_run": False, **result}
@@ -99,10 +100,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
         top = sorted(result["entities"].items(), key=lambda kv: kv[1]["est_bytes"], reverse=True)[
             :20
         ]
+        totals: dict[str, Any] = {**result["totals"]}
         return {
             "generated_at": result["generated_at"],
             "duration_s": result["duration_s"],
-            "totals": result["totals"],
+            "totals": totals,
             "top_entities": [
                 {
                     "entity_id": eid,
@@ -142,14 +144,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
 
     async def _run_nightly(call: ServiceCall) -> ServiceResponse:
-        return await _coordinator(hass).async_nightly("action")
+        answer: Any = await _coordinator(hass).async_nightly("action")
+        summary: ServiceResponse = answer
+        return summary
 
     async_register_admin_service(
         hass, DOMAIN, SERVICE_RUN_NIGHTLY, _run_nightly, supports_response=SupportsResponse.OPTIONAL
     )
 
     async def _create_backup(call: ServiceCall) -> ServiceResponse:
-        return await async_create_from_action(_coordinator(hass), dict(call.data))
+        answer: Any = await async_create_from_action(_coordinator(hass), dict(call.data))
+        response: ServiceResponse = answer
+        return response
 
     async_register_admin_service(
         hass,

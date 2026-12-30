@@ -8,10 +8,11 @@ a limit stops it. An estimate for a sentence in the panel, nothing acts on it.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from . import database, estimate
 from . import usage as usage_mod
+from .analysis_types import EntityInfo, StatisticInfo
 from .const import TIER_DROP, tier_days
 
 if TYPE_CHECKING:
@@ -33,6 +34,17 @@ def _window(tier: str | None, excluded: bool, standard: int) -> float:
     return float(min(days if days is not None else standard, YEAR_DAYS))
 
 
+class InAYear(TypedDict):
+    """The size of the database: bytes."""
+
+    now: int
+    year: int
+    # with every recommendation accepted
+    year_advised: int
+    # of it, what the long-term statistics grow by
+    statistics: int
+
+
 class Outlook:
     """The size of the database in a year."""
 
@@ -40,9 +52,7 @@ class Outlook:
         """Keep the coordinator: the analysis, the settings and the advice come from it."""
         self._c = coordinator
 
-    def _states(
-        self, entities: Mapping[str, Mapping[str, Any]], windows: Mapping[str, float]
-    ) -> float:
+    def _states(self, entities: Mapping[str, EntityInfo], windows: Mapping[str, float]) -> float:
         """Bytes gained (+) or freed (-) once every entity holds its window."""
         delta = 0.0
         for entity_id, days in windows.items():
@@ -53,7 +63,7 @@ class Outlook:
                 delta += size / rows * estimate.rate(info) * days - size
         return delta
 
-    def _statistics(self, statistics: Mapping[str, Mapping[str, Any]], energy: set[str]) -> float:
+    def _statistics(self, statistics: Mapping[str, StatisticInfo], energy: set[str]) -> float:
         """Bytes the long-term statistics grow by."""
         data = self._c.store.data
         known = self._c.known_entities()
@@ -76,11 +86,11 @@ class Outlook:
             grown += int(info.get("est_bytes") or 0) / rows * more
         return grown
 
-    async def async_get(self) -> dict[str, Any] | None:
+    async def async_get(self) -> InAYear | None:
         """Bytes now, in a year, and in a year with every recommendation accepted."""
         c = self._c
         analysis = c.store.data.analysis or {}
-        entities: dict[str, Any] = analysis.get("entities") or {}
+        entities = analysis.get("entities") or {}
         size = await database.async_database_size(c.hass, analysis)
         if not entities or not size:
             return None

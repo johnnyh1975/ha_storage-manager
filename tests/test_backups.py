@@ -281,7 +281,13 @@ async def test_rotation_uses_a_fresh_list(hass: HomeAssistant) -> None:
         "local_size": 100,
         "size": 100,
     }
-    failing = {"backups": [item], "local_total": 100, "agent_errors": ["cloud"]}
+    failing = {
+        "backups": [item],
+        "local_total": 100,
+        "agent_errors": ["cloud"],
+        "small": {},
+        "damaged": [],
+    }
     with (
         patch.object(backup_mod, "async_list", AsyncMock(return_value=failing)) as listing,
         patch.object(backup_mod, "async_apply_rotation", AsyncMock()) as apply,
@@ -317,7 +323,13 @@ async def test_damaged_database_keeps_every_backup(hass: HomeAssistant) -> None:
     """With a failed integrity check the plan, the preview and the cleanup keep all copies."""
     entry = await setup_entry(hass, {"backup_rotation": True})
     coordinator = entry.runtime_data
-    listing = {"backups": [_backup(d) for d in range(0, 30)], "local_total": 0, "agent_errors": []}
+    listing = {
+        "backups": [_backup(d) for d in range(0, 30)],
+        "local_total": 0,
+        "agent_errors": [],
+        "small": {},
+        "damaged": [],
+    }
     assert any(p["action"] == "delete_local" for p in coordinator.backup_plan(listing))
     coordinator.store.data.integrity = {"at": 0.0, "result": "corrupt", "details": ["page 3"]}
     assert not any(p["action"] == "delete_local" for p in coordinator.backup_plan(listing))
@@ -340,7 +352,13 @@ async def test_damage_found_in_the_same_cleanup_keeps_every_backup(
     """
     entry = await setup_entry(hass, {"backup_rotation": True})
     coordinator = entry.runtime_data
-    listing = {"backups": [_backup(d) for d in range(0, 30)], "local_total": 0, "agent_errors": []}
+    listing = {
+        "backups": [_backup(d) for d in range(0, 30)],
+        "local_total": 0,
+        "agent_errors": [],
+        "small": {},
+        "damaged": [],
+    }
     coordinator.store.data.integrity = None  # never checked
     damaged = {"result": "corrupt", "details": ["page 3"]}
     with (
@@ -376,7 +394,7 @@ async def test_plan_holds_backups_the_recent_activity_names(hass: HomeAssistant)
     entry = await setup_entry(hass, {"backup_rotation": True})
     coordinator = entry.runtime_data
     items = [_backup(d) for d in range(0, 30)]
-    listing = {"backups": items, "local_total": 0, "agent_errors": []}
+    listing = {"backups": items, "local_total": 0, "agent_errors": [], "small": {}, "damaged": []}
     coordinator.store.log("cleanup", 1, {"backup": items[25]["name"]})
     coordinator.store.data.change_backups[items[26]["name"]] = 1_000_000.0  # long ago
     # the history rolls over (nightly runs log several entries a night): the hold stays

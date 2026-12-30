@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Collection
 from fnmatch import fnmatch
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 from homeassistant.core import valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
@@ -15,15 +15,100 @@ from homeassistant.helpers.storage import Store
 
 from . import recorder_config
 from .const import HA_DEFAULT_KEEP_DAYS, RETENTION_TIERS
+from .keep_longer import Dropped
+from .keep_longer import Status as KeepLongerStatus
+from .recorder_config import PackagesStatus, YamlFilters
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .retention import Imported
     from .usage import EntityUsage
 
 _LOGGER = logging.getLogger(__name__)
 
 # where GUI Recorder keeps its exclusions
 GUI_RECORDER_STORE = "gui_recorder.data"
+
+
+class NotTakenOver(TypedDict):
+    """What should be in force since the start and is not."""
+
+    days: NotRequired[Dropped]
+    # how many excluded entities are recorded all the same
+    entities: NotRequired[int]
+
+
+class ExclusionOrphans(TypedDict):
+    """Our exclusions that match nothing that exists any more."""
+
+    entities: list[str]
+    domains: list[str]
+    entity_globs: list[str]
+
+
+class InForce(TypedDict):
+    """The settings the recorder runs with."""
+
+    purge_keep_days: int
+    commit_interval: int
+    auto_purge: bool
+    auto_repack: bool
+
+
+class RecorderStatus(TypedDict):
+    """Retention, exclusions and settings, and whether a restart is due."""
+
+    packages: PackagesStatus
+    excluded_count: int
+    rule_excluded_count: int
+    core_entity_options: str | None
+    retention_count: int
+    restart_required: bool
+    not_taken_over: NotTakenOver | None
+    # the lines that differ: from the start, and from what should be there
+    pending_restart: list[str]
+    unwritten: list[str]
+    file_edited: bool
+    yaml_filters: YamlFilters
+    keep_days: int
+    tiers: dict[str, int]
+    filters: dict[str, list[str]]
+    exclusion_orphans: ExclusionOrphans
+    settings: dict[str, Any]
+    # those the user's own YAML sets
+    locked_settings: dict[str, Any]
+    keep_longer: KeepLongerStatus
+    effective_settings: InForce
+
+
+class SettingsApplied(TypedDict):
+    """After changing filters or settings."""
+
+    packages_missing: bool
+    restart_required: bool
+    status: RecorderStatus
+
+
+class OrphansRemoved(TypedDict):
+    """After dropping the exclusions that match nothing."""
+
+    removed: int
+    packages_missing: bool
+
+
+class Judged(TypedDict):
+    """An exclusion of GUI Recorder (see async_gui_recorder_preview)."""
+
+    entity_id: str
+    # take, record, unknown, gone or already
+    group: str
+    reasons: list[str]
+
+
+class GuiRecorder(TypedDict):
+    """GUI Recorder's exclusions."""
+
+    items: list[Judged]
 
 
 class RecorderSettings:
@@ -55,7 +140,7 @@ class RecorderSettings:
             excluded, data.filters, settings, data.stats_off, templates
         )
 
-    def not_taken_over(self) -> dict[str, Any] | None:
+    def not_taken_over(self) -> NotTakenOver | None:
         """What should be in force since the start and is not; None: all is well.
 
         Home Assistant drops the recorder part of the package file when the
@@ -65,7 +150,7 @@ class RecorderSettings:
         and excluded ones would be recorded.
         """
         block, instance = self._c.package_expected, get_instance(self._c.hass)
-        out: dict[str, Any] = {}
+        out: NotTakenOver = {}
         wanted = recorder_config.block_settings(block).get("purge_keep_days")
         if wanted is not None and int(wanted) != int(instance.keep_days):
             out["days"] = {"wanted": int(wanted), "running": int(instance.keep_days)}
@@ -128,7 +213,7 @@ class RecorderSettings:
             if data.stats_off_sweep.pop(entity_id, None) is not None:
                 self._c.store.schedule_save()
 
-    def status(self) -> dict[str, Any]:
+    def status(self) -> RecorderStatus:
         """Status of tiers/exclusions/settings incl. pending restart."""
         data = self._c.store.data
         # what a restart changes: the file as it is now against the one at the start,
@@ -336,7 +421,7 @@ class RecorderSettings:
         filters: dict[str, list[str]] | None = None,
         settings: dict[str, Any] | None = None,
         log: bool = True,
-    ) -> dict[str, Any]:
+    ) -> SettingsApplied:
         """Change exclusion filters and/or global recorder settings.
 
         ``log`` off: the caller writes the activity itself (settings_copy.py).
@@ -389,7 +474,7 @@ class RecorderSettings:
             "status": status,
         }
 
-    def exclusion_orphans(self) -> dict[str, list[str]]:
+    def exclusion_orphans(self) -> ExclusionOrphans:
         """Our exclusions that match nothing that exists any more."""
         known = self._c.known_entities()
         data = self._c.store.data
@@ -403,17 +488,23 @@ class RecorderSettings:
             "entity_globs": sorted(globs),
         }
 
-    async def async_remove_exclusion_orphans(self) -> dict[str, Any]:
+    async def async_remove_exclusion_orphans(self) -> OrphansRemoved:
         """Drop exclusions that match nothing."""
         orphans = self.exclusion_orphans()
         data = self._c.store.data
         data.excluded = [e for e in data.excluded if e not in orphans["entities"]]
-        for key in ("domains", "entity_globs"):
+        keys: tuple[Literal["domains", "entity_globs"], ...] = ("domains", "entity_globs")
+        for key in keys:
             data.filters[key] = [v for v in data.filters.get(key, []) if v not in orphans[key]]
         self._c.store.schedule_save()
         written = await self.async_sync_package()
         await self._c.async_refresh()
-        return {"removed": sum(map(len, orphans.values())), "packages_missing": not written}
+        return {
+            "removed": sum(
+                map(len, (orphans["entities"], orphans["domains"], orphans["entity_globs"]))
+            ),
+            "packages_missing": not written,
+        }
 
     # ---- GUI Recorder's exclusions -------------------------------------------
 
@@ -426,7 +517,7 @@ class RecorderSettings:
             return []
         return sorted({e for e in found if isinstance(e, str) and valid_entity_id(e)})
 
-    async def async_gui_recorder_preview(self) -> dict[str, Any]:
+    async def async_gui_recorder_preview(self) -> GuiRecorder:
         """GUI Recorder's exclusions, each judged before the import.
 
         ``take``: nothing speaks against it. ``record``: Storage Manager
@@ -441,7 +532,7 @@ class RecorderSettings:
         data = self._c.store.data
         alive = {e for e in excluded if e in known and e not in data.excluded}
         usage = await self._c.async_usage(alive) if alive else {}
-        items: list[dict[str, Any]] = []
+        items: list[Judged] = []
         for entity_id in excluded:
             used = usage.get(entity_id)
             reasons = self._record_reasons(used) if used is not None else []
@@ -476,7 +567,7 @@ class RecorderSettings:
             if applies
         ]
 
-    async def async_import_gui_recorder(self, entity_ids: list[str]) -> dict[str, Any]:
+    async def async_import_gui_recorder(self, entity_ids: list[str]) -> Imported:
         """Take the chosen ones of GUI Recorder's exclusions over (none: the notice goes).
 
         Only entities GUI Recorder excludes are taken; nothing is deleted.
@@ -491,7 +582,7 @@ class RecorderSettings:
         if "gui_recorder" not in data.migrated_from:
             data.migrated_from.append("gui_recorder")
             self._c.store.schedule_save()
-        return {"imported": len(chosen), **result}
+        return {**result, "imported": len(chosen)}
 
     def mark_migration_seen(self, source: str) -> None:
         """A switch-over notice was read: it does not show again."""

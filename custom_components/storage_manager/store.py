@@ -14,6 +14,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import advisor
+from .analysis_types import Analysis
 from .const import (
     HISTORY_MAX,
     RETENTION_TIERS,
@@ -38,6 +39,22 @@ USER_ID: ContextVar[str | None] = ContextVar("storage_manager_user_id", default=
 
 SAVE_DELAY = 10
 DB_SAMPLE_MAX_AGE_DAYS = 90
+
+
+def _entries(value: Any) -> list[LogEntry]:
+    """The activity as stored; what is not an entry is left out."""
+    kept: Any = [entry for entry in value if isinstance(entry, dict)]
+    entries: list[LogEntry] = kept
+    return entries
+
+
+def _undo_meta(value: Any) -> dict[str, LogEntry]:
+    """The entries kept with their undo files, as stored; what is not an entry is left out."""
+    if not isinstance(value, dict):
+        return {}
+    kept: Any = {str(k): v for k, v in value.items() if isinstance(v, dict)}
+    entries: dict[str, LogEntry] = kept
+    return entries
 
 
 def _change_backups_from(history: list[Any]) -> dict[str, float]:
@@ -66,7 +83,155 @@ def _number(value: Any, kind: type[int] | type[float]) -> Any:
     )
 
 
-def _purge_backlog(value: Any) -> dict[str, Any] | None:
+class Backlog(TypedDict):
+    """Rows the nightly purge should have deleted (purge_watch.py)."""
+
+    since: float
+    keep_days: int
+    oldest: float
+    rows: int
+    # one [time, rows] a day, over a week
+    samples: list[list[float]]
+    at: float
+    # why it is stuck, as far as can be told
+    cause: str | None
+
+
+class Writer(TypedDict):
+    """An entity that writes far more than usual (health.find_writers)."""
+
+    entity_id: str
+    per_day: int
+    # None: a new entity
+    before: int | None
+
+
+class Watch(TypedDict):
+    """The neighbours of entities Storage Manager disabled (watch.py)."""
+
+    id: str
+    at: float
+    # the device or config entry they share, and its name
+    entry: str
+    title: str
+    disabled: list[str]
+    # neighbour -> since when it is down; None while it works
+    watched: dict[str, float | None]
+    flagged: list[str]
+
+
+class LogEntry(TypedDict):
+    """An entry of the activity."""
+
+    time: str
+    action: str
+    freed_bytes: int
+    # what there is to say, by action; an Undo finds here what it puts back
+    details: dict[str, Any]
+    # the panel's id for the command, if one asked for it
+    request_id: NotRequired[str]
+
+
+class Running(TypedDict):
+    """The note of a change that runs: after a restart it says what was cut short."""
+
+    action: str
+    started: str
+    details: dict[str, Any]
+    request_id: NotRequired[str]
+
+
+class Integrity(TypedDict):
+    """The result of an integrity check (safety.async_integrity)."""
+
+    # RESULT_* of safety.py
+    result: str
+    # what SQLite said
+    details: list[str]
+    # the full check took too long: the quick one says it is healthy
+    quick: NotRequired[bool]
+    at: NotRequired[float]
+
+
+def is_damaged(integrity: Integrity | None) -> bool:
+    """The last integrity check found damage."""
+    return integrity is not None and integrity.get("result") == "corrupt"
+
+
+class ToolReport(TypedDict):
+    """What the sensor of a backup tool says (external_backups.py)."""
+
+    # its last backup, and its last copy off this device
+    last: str | None
+    offsite: str | None
+    problem: bool
+
+
+class KnownTool(ToolReport):
+    """The same as stored: the sensor is gone after a restart."""
+
+    seen: float
+
+
+class SmallState(TypedDict, total=False):
+    """The small schedule: its settings, once chosen, and the last result (small_backups.py)."""
+
+    on: bool
+    # hours between two, and the copies kept
+    every: int
+    keep: int
+    database: bool
+    agents: list[str]
+    addons: list[str]
+    last: str | None
+    size: int
+    # chosen add-ons that are removed since
+    gone_addons: list[str]
+    # one that may have been made, but was not found
+    tried: str
+    # why the last one failed; None when it did not
+    error: str | None
+    detail: str | None
+    failed_at: str | None
+    # in a row
+    failures: int
+
+
+class UsageCheck(TypedDict, total=False):
+    """How many entities are in use, to notice a number that cannot be (usage.check_plausible)."""
+
+    # the last accepted number
+    base: int
+    # a far lower one and when it was first seen
+    low: int
+    low_at: float
+    # the number seen last while the low one is held
+    last: int
+
+
+class RuleWatch(TypedDict):
+    """What the rules per device or integration kept at the last run (group_rules.py)."""
+
+    # entity -> days
+    seen: dict[str, int]
+    # entity -> when a first or shorter cut was noticed
+    pending: dict[str, float]
+
+
+class LeanTemplate(TypedDict):
+    """A lean template copy of an entity (lean_templates.py)."""
+
+    # those kept as entities of their own
+    attributes: list[str]
+    # the YAML blocks
+    blocks: list[dict[str, Any]]
+    entity_ids: list[str]
+    created: str | None
+    # the original is not recorded because of the copy
+    excluded_by_us: bool
+
+
+def _purge_backlog(value: Any) -> Backlog | None:
     """The backlog of the nightly purge as stored; a damaged one starts afresh."""
     raw = _mapping(value)
     numbers = [raw.get(k) for k in ("since", "oldest", "at", "rows", "keep_days")]
@@ -78,10 +243,42 @@ def _purge_backlog(value: Any) -> dict[str, Any] | None:
     numbers += [n for s in samples for n in s]
     if not all(isinstance(n, int | float) and not isinstance(n, bool) for n in numbers):
         return None
-    return {**raw, "cause": raw.get("cause")}
+    return {
+        "since": raw["since"],
+        "keep_days": raw["keep_days"],
+        "oldest": raw["oldest"],
+        "rows": raw["rows"],
+        "samples": samples,
+        "at": raw["at"],
+        "cause": raw.get("cause"),
+    }
 
 
-def _usage_check(value: Any) -> dict[str, Any]:
+def _lean_templates(value: Any) -> dict[str, LeanTemplate]:
+    """The lean copies as stored; one without its YAML blocks is left out."""
+    kept: Any = {
+        str(k): v
+        for k, v in _mapping(value).items()
+        if isinstance(v, dict) and isinstance(v.get("blocks"), list)
+    }
+    copies: dict[str, LeanTemplate] = kept
+    return copies
+
+
+def _watches(value: Any) -> list[Watch]:
+    """The watches as stored; a damaged one is left out."""
+    kept: Any = [
+        w
+        for w in value or []
+        if isinstance(w, dict)
+        and {"id", "at", "disabled", "watched", "flagged"} <= set(w)
+        and isinstance(w["watched"], dict)
+    ]
+    watches: list[Watch] = kept
+    return watches
+
+
+def _usage_check(value: Any) -> UsageCheck:
     """The plausibility state as stored, damaged values left out (a damaged base starts afresh)."""
     raw = _mapping(value)
     out: dict[str, Any] = {}
@@ -98,7 +295,9 @@ def _usage_check(value: Any) -> dict[str, Any]:
         out.pop("last", None)
     if "base" not in out:
         return {}
-    return out
+    kept: Any = out
+    check: UsageCheck = kept
+    return check
 
 
 def _outside_folders(value: Any) -> dict[str, float | None]:
@@ -122,21 +321,21 @@ def _notified(value: Any) -> dict[str, float | None]:
     return out
 
 
-def _rule_watch(value: Any) -> dict[str, Any] | None:
+def _rule_watch(value: Any) -> RuleWatch | None:
     """The rules' notice state as stored; damaged entries are left out, damage as a whole starts afresh."""
     if not isinstance(value, dict):
         return None
 
-    def numbers(raw: Any, kind: type[int] | type[float]) -> dict[str, Any]:
+    def numbers(raw: Any) -> dict[str, float]:
         return {
-            str(k): kind(v)
+            str(k): float(v)
             for k, v in _mapping(raw).items()
             if isinstance(v, int | float) and not isinstance(v, bool) and v >= 0
         }
 
     return {
-        "seen": numbers(value.get("seen"), int),
-        "pending": numbers(value.get("pending"), float),
+        "seen": {k: int(v) for k, v in numbers(value.get("seen")).items()},
+        "pending": numbers(value.get("pending")),
     }
 
 
@@ -163,10 +362,21 @@ def _positive(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and value > 0
 
 
-def _small_backups(value: Any) -> dict[str, Any]:
+def _known_tools(value: Any) -> dict[str, KnownTool]:
+    """What the backup tools said last, as stored; a damaged entry is left out."""
+    kept: Any = {
+        str(k): dict(v)
+        for k, v in _mapping(value).items()
+        if isinstance(v, dict) and isinstance(v.get("seen"), int | float)
+    }
+    tools: dict[str, KnownTool] = kept
+    return tools
+
+
+def _small_backups(value: Any) -> SmallState:
     """The small schedule as stored; a value of the wrong shape falls back to its default."""
     stored = _mapping(value)
-    kept: dict[str, Any] = {}
+    kept: Any = {}
     for key in ("on", "database"):
         if isinstance(stored.get(key), bool):
             kept[key] = stored[key]
@@ -185,7 +395,8 @@ def _small_backups(value: Any) -> dict[str, Any]:
     for key in ("last", "tried", "error", "detail", "failed_at"):
         if isinstance(stored.get(key), str):
             kept[key] = stored[key]
-    return kept
+    state: SmallState = kept
+    return state
 
 
 class GrafanaState(TypedDict):
@@ -518,7 +729,7 @@ class KeepWatch(TypedDict):
     """What rules kept longer at the last look (keep_longer.py)."""
 
     # entity -> [days, rule]
-    seen: dict[str, Any]
+    seen: dict[str, list[Any]]
     # those no rule keeps that long any more: since when
     pending: dict[str, float]
     # and those that may go once the notice is over
@@ -605,17 +816,17 @@ class ManagerData:
     # [timestamp, used_bytes, total_bytes]
     samples: list[list[float]] = field(default_factory=list)
     # cleanup log
-    history: list[dict[str, Any]] = field(default_factory=list)
+    history: list[LogEntry] = field(default_factory=list)
     freed_total: int = 0
     # cached database analysis (expensive, refreshed daily / on demand)
-    analysis: dict[str, Any] | None = None
+    analysis: Analysis | None = None
     migrated_from: list[str] = field(default_factory=list)
     # entity_id -> recommended action the user dismissed
     dismissed: dict[str, str] = field(default_factory=dict)
     # [timestamp, file_bytes, data_bytes] recorded after each analysis
     db_samples: list[list[float]] = field(default_factory=list)
-    # last integrity check {"at", "result", "details"}
-    integrity: dict[str, Any] | None = None
+    # the last integrity check
+    integrity: Integrity | None = None
     # user confirmations for backup protection {key: iso date}
     attestations: dict[str, str] = field(default_factory=dict)
     # backup warnings a person hid {check: what it was about} (health.mark_hidden)
@@ -627,9 +838,9 @@ class ManagerData:
     # apps that cannot be looked into, their notice hidden
     hidden_unseen: list[str] = field(default_factory=list)
     # what backup tools with a sensor of their own said last (external_backups.py)
-    external_backups: dict[str, dict[str, Any]] = field(default_factory=dict)
+    external_backups: dict[str, KnownTool] = field(default_factory=dict)
     # the small schedule: settings and last result (small_backups.py)
-    small_backups: dict[str, Any] = field(default_factory=dict)
+    small_backups: SmallState = field(default_factory=lambda: SmallState())
     # the copy of the statistics to InfluxDB: choice and last result (influx.py);
     # no address and no sign-in, those are Home Assistant's own integration's
     influx: InfluxState = field(default_factory=lambda: _influx(None))
@@ -655,16 +866,15 @@ class ManagerData:
     rate_baselines: dict[str, list[float]] = field(default_factory=dict)
     baselines_at: float = 0.0
     # entities that currently write far more than usual (None = not checked yet)
-    heavy_writers: list[dict[str, Any]] | None = None
+    heavy_writers: list[Writer] | None = None
     # rows Home Assistant's nightly purge should have deleted (purge_watch.py)
-    purge_backlog: dict[str, Any] | None = None
-    # plausibility of the usage check {"base", "low", "low_at"} (usage.check_plausible)
-    usage_check: dict[str, Any] = field(default_factory=dict)
+    purge_backlog: Backlog | None = None
+    # plausibility of the usage check
+    usage_check: UsageCheck = field(default_factory=lambda: UsageCheck())
     # folders of programs outside Home Assistant -> when first missing (None: there)
     outside_folders: dict[str, float | None] = field(default_factory=dict)
-    # rules per device/integration: {"seen": {entity: days the last run kept},
-    # "pending": {entity: when a first or shorter cut was noticed}}; None until the first run
-    rule_watch: dict[str, Any] | None = None
+    # rules per device/integration; None until the first run
+    rule_watch: RuleWatch | None = None
     # entities a "don't record" rule per device or integration excludes in the package file
     rule_excluded: list[str] = field(default_factory=list)
     # problems announced to the notify services (notifications.py): problem -> None while
@@ -703,14 +913,13 @@ class ManagerData:
     # not hit another entity renamed to its id
     short_refs: dict[str, str] = field(default_factory=dict)
     # a database change in progress; still set after a restart = interrupted
-    running: dict[str, Any] | None = None
+    running: Running | None = None
     # what Undo needs per undo file, kept as long as the file (not the history)
-    undo_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
-    # lean template copies set up from the panel: original entity_id ->
-    # {"attributes", "blocks", "entity_ids", "created", "excluded_by_us"}
-    lean_templates: dict[str, dict[str, Any]] = field(default_factory=dict)
+    undo_meta: dict[str, LogEntry] = field(default_factory=dict)
+    # lean template copies set up from the panel, by the original entity
+    lean_templates: dict[str, LeanTemplate] = field(default_factory=dict)
     # neighbours watched after disabling dead entities (see watch.py)
-    post_disable: list[dict[str, Any]] = field(default_factory=list)
+    post_disable: list[Watch] = field(default_factory=list)
     # automations seen turned off: entity_id -> first seen off (see switched_off.py)
     seen_off: dict[str, float] = field(default_factory=dict)
     # not stored: recorder fields the file held in a shape that could not be
@@ -744,9 +953,7 @@ class ManagerData:
                 for s in _sequence(data.get("samples"))
                 if isinstance(s, (list, tuple)) and len(s) == 3
             ],
-            history=[h for h in _sequence(data.get("history")) if isinstance(h, dict)][
-                -HISTORY_MAX:
-            ],
+            history=_entries(_sequence(data.get("history")))[-HISTORY_MAX:],
             freed_total=_number(data.get("freed_total"), int),
             analysis=data.get("analysis"),
             migrated_from=list(_sequence(data.get("migrated_from"))),
@@ -762,11 +969,7 @@ class ManagerData:
             kept_files=sorted({str(k) for k in _sequence(data.get("kept_files"))}),
             kept_backups=sorted({str(b) for b in _sequence(data.get("kept_backups"))}),
             hidden_unseen=sorted({str(n) for n in _sequence(data.get("hidden_unseen"))}),
-            external_backups={
-                str(k): dict(v)
-                for k, v in _mapping(data.get("external_backups")).items()
-                if isinstance(v, dict) and isinstance(v.get("seen"), int | float)
-            },
+            external_backups=_known_tools(data.get("external_backups")),
             small_backups=_small_backups(data.get("small_backups")),
             influx=_influx(data.get("influx")),
             grafana=grafana_state(data.get("grafana")),
@@ -836,27 +1039,9 @@ class ManagerData:
             stats_keep_months=_months(data.get("stats_keep_months")),
             energy_stats_keep_months=_months(data.get("energy_stats_keep_months")),
             running=data.get("running") if isinstance(data.get("running"), dict) else None,
-            undo_meta=(
-                {str(k): v for k, v in data["undo_meta"].items() if isinstance(v, dict)}
-                if isinstance(data.get("undo_meta"), dict)
-                else {}
-            ),
-            lean_templates=(
-                {
-                    str(k): v
-                    for k, v in data["lean_templates"].items()
-                    if isinstance(v, dict) and isinstance(v.get("blocks"), list)
-                }
-                if isinstance(data.get("lean_templates"), dict)
-                else {}
-            ),
-            post_disable=[
-                w
-                for w in data.get("post_disable") or []
-                if isinstance(w, dict)
-                and {"id", "at", "disabled", "watched", "flagged"} <= set(w)
-                and isinstance(w["watched"], dict)
-            ],
+            undo_meta=_undo_meta(data.get("undo_meta")),
+            lean_templates=_lean_templates(data.get("lean_templates")),
+            post_disable=_watches(data.get("post_disable")),
             seen_off={
                 str(k): float(v)
                 for k, v in _mapping(data.get("seen_off")).items()
@@ -1145,7 +1330,7 @@ class ManagerStore:
         self.data.running = None
         await self.async_save()
 
-    def log_interrupted(self, extra: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    def log_interrupted(self, extra: dict[str, Any] | None = None) -> Running | None:
         """After a start: record a change that a restart cut short (``extra`` goes in its details)."""
         running = self.data.running
         if not running:
@@ -1195,7 +1380,7 @@ class ManagerStore:
         self.data.db_samples.append(sample)
         self.schedule_save()
 
-    def recent(self, limit: int | None, undo_ids: list[str]) -> list[dict[str, Any]]:
+    def recent(self, limit: int | None, undo_ids: list[str]) -> list[LogEntry]:
         """History entries, newest first: the last ``limit`` and every one Undo can still revert.
 
         An entry with a living Undo file stays listed after newer ones pushed
@@ -1205,7 +1390,7 @@ class ManagerStore:
         entries = self.data.history if limit is None else self.data.history[-limit:]
         out = list(entries)
 
-        def undo_of(entry: dict[str, Any]) -> str | None:
+        def undo_of(entry: LogEntry) -> str | None:
             info = (entry.get("details") or {}).get("undo")
             return str(info["id"]) if isinstance(info, dict) and info.get("id") else None
 
@@ -1261,7 +1446,7 @@ class ManagerStore:
         request_id: str | None = None,
     ) -> None:
         """Record a cleanup action (with the panel's request id, if any)."""
-        entry: dict[str, Any] = {
+        entry: LogEntry = {
             "time": dt_util.utcnow().isoformat(),
             "action": action,
             "freed_bytes": int(max(freed, 0)),

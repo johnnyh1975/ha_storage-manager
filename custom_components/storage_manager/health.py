@@ -1,7 +1,7 @@
 """Health checks for the database and the backups.
 
-The rules are pure functions over plain dicts so they are easy to test;
-the ``async_*`` helpers collect those dicts from Home Assistant.
+The rules are pure functions over plain data so they are easy to test;
+the ``async_*`` helpers collect that data from Home Assistant.
 Several checks follow ideas from HA Housekeeper (MIT licence).
 """
 
@@ -10,14 +10,15 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 import logging
 from statistics import median
-from typing import Any
+from typing import Any, NotRequired, TypedDict, Unpack
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
-from . import database, external_backups, purge_watch
+from . import database, external_backups, purge_watch, small_backups, statistics_check
 from .const import DOMAIN, NAME
+from .store import Integrity, Writer
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -80,7 +81,170 @@ HIDEABLE = (
 )
 
 
-def _check(key: str, status: str, **values: Any) -> dict[str, Any]:
+class CopyPlace(TypedDict):
+    """The newest copy at a place off this device."""
+
+    # a location of Home Assistant, or a tool that reports its copies
+    agent: NotRequired[str]
+    tool: NotRequired[str]
+    date: str | None
+    old: NotRequired[bool]
+    # the schedule does not use it
+    unused: NotRequired[bool]
+    unreachable: NotRequired[bool]
+
+
+class Values(TypedDict, total=False):
+    """The figures of a check: each fills only its own (the panel's texts name them)."""
+
+    # sizes and growth, in bytes
+    bytes: int
+    share: float
+    typical: int
+    ratio: float
+    need: int
+    free: int
+    per_day: int
+    before_per_day: int | None
+    stuck: bool
+    # the nightly purge, as in purge_watch.PurgeStatus
+    state: str
+    cause: str | None
+    keep_days: int
+    rows: int
+    # the integrity check
+    result: str | None
+    at: float | None
+    details: list[str]
+    # the statistics, as in statistics_check.Report
+    types: dict[str, int]
+    items: list[statistics_check.Issue]
+    more: int
+    gaps: statistics_check.Gaps | None
+    duplicates: int | None
+    writers: list[Writer]
+    # how many, how old, and when
+    count: int
+    days: int
+    hours: int
+    date: str | None
+    attempted: str | None
+    completed: str | None
+    # the schedule: Home Assistant's, or who makes the backups instead
+    recurrence: str
+    unscheduled: bool
+    scheduled: bool
+    regular: bool
+    tool: str
+    failed: bool
+    error: str | None
+    # the database is in no backup of Home Assistant; it is in this add-on
+    elsewhere: bool
+    addon: str
+    # there are only backups of single apps
+    partial: bool
+    # the newest backup was looked at, not the schedule
+    newest: bool
+    apps: list[str]
+    folders: list[str]
+    agents: list[str]
+    # places whose copy is too old
+    stale: list[str]
+    places: list[CopyPlace]
+    # the small schedule
+    every: int
+    reason: str
+    detail: str | None
+    slug: str | None
+    read: bool
+
+
+class Check(TypedDict):
+    """One line of the health page."""
+
+    key: str
+    status: str
+    values: Values
+    # a person hid the warning
+    hidden: NotRequired[bool]
+
+
+class Part(TypedDict):
+    """The checks of the database or of the backups, and the worst of them."""
+
+    status: str
+    checks: list[Check]
+
+
+class Health(TypedDict):
+    """The health page."""
+
+    database: Part
+    backups: Part
+    checked_at: str
+
+
+class Growth(TypedDict):
+    """How the stored data grew: in the last 7 days, and per day before."""
+
+    recent_bytes: int
+    recent_rate: float
+    before_rate: float | None
+
+
+class Holds(TypedDict):
+    """What a backup really holds."""
+
+    date: str
+    apps: list[str]
+    folders: list[str]
+
+
+class BackupFacts(TypedDict):
+    """A backup, as far as the checks look at it."""
+
+    date: str
+    size: int
+    homeassistant_included: bool
+    apps: list[str]
+    failed_apps: list[str]
+    failed_folders: list[str]
+    # Home Assistant knows what failed only in the backups it made
+    made_here: bool
+    database_included: bool
+    # location -> encrypted there
+    agents: dict[str, bool]
+    failed_agent_ids: list[str]
+    automatic: bool
+    # not made for an occasion (_routine)
+    routine: bool
+
+
+class BackupInfo(TypedDict):
+    """How the backups are set up, and which there are."""
+
+    recurrence: str
+    last_attempted: str | None
+    last_completed: str | None
+    creating: bool
+    include_database: bool
+    # an add-on's slug, or None
+    database_addon: str | None
+    # False: no backup of Home Assistant holds it
+    database_possible: bool
+    # the add-ons of the automatic backup; None: every one
+    apps: list[str] | None
+    agent_ids: list[str]
+    protected: dict[str, bool]
+    local_ids: list[str]
+    agent_errors: list[str]
+    # what every backup here really holds, also a small one or one of a single app
+    holds: list[Holds]
+    # without the small ones
+    backups: list[BackupFacts]
+
+
+def _check(key: str, status: str, **values: Unpack[Values]) -> Check:
     return {"key": key, "status": status, "values": values}
 
 
@@ -89,7 +253,7 @@ def _check(key: str, status: str, **values: Any) -> dict[str, Any]:
 # ----------------------------------------------------------------------
 
 
-def growth(samples: list[list[float]], now: float) -> dict[str, Any] | None:
+def growth(samples: list[list[float]], now: float) -> Growth | None:
     """Growth of the stored data in the last 7 days vs the 28 days before.
 
     ``samples`` are ``[timestamp, file_bytes, data_bytes]`` after each analysis,
@@ -125,17 +289,17 @@ def database_checks(
     file_bytes: int | None,
     wal_bytes: int | None,
     samples: list[list[float]],
-    integrity: dict[str, Any] | None,
-    statistics_issues: dict[str, Any] | None,
+    integrity: Integrity | None,
+    statistics_issues: statistics_check.Report | None,
     now: float,
-    writers: list[dict[str, Any]] | None = None,
-    purge: dict[str, Any] | None = None,
-) -> list[dict[str, Any]]:
+    writers: list[Writer] | None = None,
+    purge: purge_watch.PurgeStatus | None = None,
+) -> list[Check]:
     """Checks for the recorder database.
 
     ``purge`` is what purge_watch.PurgeWatch.status says about the nightly purge.
     """
-    checks: list[dict[str, Any]] = []
+    checks: list[Check] = []
     sqlite = dialect in (None, "sqlite")
 
     if sqlite and wal_bytes is not None and file_bytes:
@@ -147,7 +311,8 @@ def database_checks(
             )
         )
 
-    stuck = (purge or {}).get("state") == purge_watch.STUCK
+    night = purge["state"] if purge else None
+    stuck = night == purge_watch.STUCK
     trend = growth(samples, now)
     if trend is None:
         checks.append(_check("growth", UNKNOWN))
@@ -167,7 +332,7 @@ def database_checks(
                 stuck=stuck,
             )
         )
-    if (purge or {}).get("state") != purge_watch.OFF:
+    if night != purge_watch.OFF:
         checks.append(purge_check(purge))
 
     if sqlite:
@@ -183,9 +348,9 @@ def database_checks(
             _check(
                 "integrity",
                 status,
-                result=(integrity or {}).get("result"),
-                at=(integrity or {}).get("at"),
-                details=list((integrity or {}).get("details") or [])[:3],
+                result=integrity.get("result") if integrity else None,
+                at=integrity.get("at") if integrity else None,
+                details=list((integrity.get("details") if integrity else None) or [])[:3],
             )
         )
 
@@ -194,7 +359,7 @@ def database_checks(
     return checks
 
 
-def purge_check(purge: dict[str, Any] | None) -> dict[str, Any]:
+def purge_check(purge: purge_watch.PurgeStatus | None) -> Check:
     """Health check row for Home Assistant's nightly purge."""
     if purge is None:
         return _check("purge", UNKNOWN)
@@ -202,7 +367,7 @@ def purge_check(purge: dict[str, Any] | None) -> dict[str, Any]:
     return _check("purge", status, **purge)
 
 
-def statistics_check_row(report: dict[str, Any] | None) -> dict[str, Any]:
+def statistics_check_row(report: statistics_check.Report | None) -> Check:
     """Health check row for the long-term statistics (statistics_check.async_report).
 
     A problem Home Assistant reports, or an hour a statistic has twice, needs
@@ -211,13 +376,13 @@ def statistics_check_row(report: dict[str, Any] | None) -> dict[str, Any]:
     """
     if report is None:
         return _check("statistics", UNKNOWN)
-    types: dict[str, int] = dict(report.get("types") or {})
+    types = dict(report["types"])
     count = sum(types.values())
-    duplicates = int(report.get("duplicates") or 0)
-    gaps = report.get("gaps") or {}
+    duplicates = int(report["duplicates"] or 0)
+    gaps = report["gaps"]
     if count or duplicates:
         status = WARNING
-    elif gaps.get("hours"):
+    elif gaps and gaps["hours"]:
         status = INFO
     else:
         status = OK
@@ -226,10 +391,10 @@ def statistics_check_row(report: dict[str, Any] | None) -> dict[str, Any]:
         status,
         count=count,
         types=types,
-        items=list(report.get("items") or []),
-        more=int(report.get("more") or 0),
-        gaps=gaps or None,
-        duplicates=report.get("duplicates"),
+        items=list(report["items"]),
+        more=report["more"],
+        gaps=gaps,
+        duplicates=report["duplicates"],
     )
 
 
@@ -237,7 +402,7 @@ def find_writers(
     baselines: dict[str, list[float]],
     rates: dict[str, int],
     skip: set[str] | frozenset[str] = frozenset(),
-) -> list[dict[str, Any]]:
+) -> list[Writer]:
     """Entities that write far more rows per day than they usually do.
 
     ``baselines`` maps an entity to [usual rows per day, days seen, last seen].
@@ -245,7 +410,7 @@ def find_writers(
     first analysis after installing does not flag everything) and it writes
     very often.
     """
-    out: list[dict[str, Any]] = []
+    out: list[Writer] = []
     for entity_id, rate in rates.items():
         if entity_id in skip or rate < WRITER_MIN_PER_DAY:
             continue
@@ -279,7 +444,7 @@ def update_baselines(
     return updated
 
 
-def writers_check(writers: list[dict[str, Any]] | None) -> dict[str, Any]:
+def writers_check(writers: list[Writer] | None) -> Check:
     """Health check row for sudden heavy writers."""
     if writers is None:
         return _check("writers", UNKNOWN)
@@ -318,7 +483,7 @@ def _routine(backup: Any) -> bool:
     return not any("update" in str(k) for k in getattr(backup, "extra_metadata", None) or {})
 
 
-async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
+async def async_backup_info(hass: HomeAssistant) -> BackupInfo | None:
     """Plain facts about the backup setup; None without the backup integration."""
     manager = backup_mod.backup_manager(hass)
     if manager is None:
@@ -344,16 +509,13 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
         "include_database": all_apps or addon in apps
         if addon
         else bool(config.create_backup.include_database),
-        # an add-on's slug, or None; False: no backup of Home Assistant holds it
         "database_addon": addon,
         "database_possible": database.in_backup(hass),
-        # the add-ons of the automatic backup; None: every one
         "apps": None if all_apps else sorted(apps),
         "agent_ids": list(config.create_backup.agent_ids),
         "protected": {k: bool(v.protected) for k, v in (config.agents or {}).items()},
         "local_ids": sorted(local_ids),
         "agent_errors": sorted(errors),
-        # what every backup here really holds, also a small one or one of a single app
         "holds": [
             {
                 "date": b.date,
@@ -371,7 +533,6 @@ async def async_backup_info(hass: HomeAssistant) -> dict[str, Any] | None:
                 "apps": sorted(_slugs(b, "addons")),
                 "failed_apps": sorted(_slugs(b, "failed_addons")),
                 "failed_folders": sorted(_folders(b, "failed_folders")),
-                # Home Assistant knows what failed only in the backups it made
                 "made_here": made_here(b),
                 "database_included": addon in {getattr(a, "slug", None) for a in b.addons or []}
                 if addon
@@ -403,17 +564,17 @@ def _parse(value: str | None) -> datetime | None:
 
 
 def backup_checks(
-    info: dict[str, Any] | None,
+    info: BackupInfo | None,
     *,
     disk_free: int,
     attestations: dict[str, str],
     now: datetime,
-    external: list[dict[str, Any]] | None = None,
-    auto: dict[str, Any] | None = None,
+    external: list[external_backups.Tool] | None = None,
+    auto: external_backups.AutoBackup | None = None,
     rotation: bool = False,
-    small: dict[str, Any] | None = None,
+    small: small_backups.CountedStatus | None = None,
     installed: list[str] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[Check]:
     """Checks for the backup setup.
 
     ``external`` are the tools that make backups past Home Assistant's own
@@ -425,7 +586,7 @@ def backup_checks(
     """
     if info is None:
         return [_check("backup_integration", UNKNOWN)]
-    checks: list[dict[str, Any]] = []
+    checks: list[Check] = []
     recurrence = info["recurrence"]
     unscheduled = recurrence == "never"
 
@@ -476,16 +637,14 @@ def backup_checks(
             )
         )
     elif regular:
-        checks.append(
-            _check(
-                "schedule",
-                OK,
-                recurrence=recurrence,
-                regular=True,
-                date=others[0].isoformat(),
-                **({"tool": external_backups.AUTO_BACKUP} if by_auto else {}),
-            )
-        )
+        found: Values = {
+            "recurrence": recurrence,
+            "regular": True,
+            "date": others[0].isoformat(),
+        }
+        if by_auto:
+            found["tool"] = external_backups.AUTO_BACKUP
+        checks.append(_check("schedule", OK, **found))
     else:
         checks.append(_check("schedule", WARNING, recurrence=recurrence))
 
@@ -501,19 +660,18 @@ def backup_checks(
     if unseen and tool is not None:
         checks.append(_check("newest", INFO, date=tool["last"], tool=tool["tool"]))
     elif not with_db:
-        found = {"elsewhere": elsewhere, "partial": partial and not items}
-        checks.append(_check("newest", ERROR, **{k: v for k, v in found.items() if v}))
+        found = {}
+        if elsewhere:
+            found["elsewhere"] = True
+        if partial and not items:
+            found["partial"] = True
+        checks.append(_check("newest", ERROR, **found))
     else:
         age = now - with_db[0][0]
-        checks.append(
-            _check(
-                "newest",
-                WARNING if age > limit else OK,
-                date=with_db[0][1]["date"],
-                hours=int(age.total_seconds() // 3600),
-                **({"elsewhere": True} if elsewhere else {}),
-            )
-        )
+        found = {"date": with_db[0][1]["date"], "hours": int(age.total_seconds() // 3600)}
+        if elsewhere:
+            found["elsewhere"] = True
+        checks.append(_check("newest", WARNING if age > limit else OK, **found))
 
     attempted = _parse(info["last_attempted"])
     completed = _parse(info["last_completed"])
@@ -595,17 +753,14 @@ def backup_checks(
             for uploaded, tool_name in copies
             if tool_name
         ]
-        checks.append(
-            _check(
-                "offsite",
-                WARNING if old or stale else OK,
-                date=when.isoformat(),
-                days=days,
-                **({"tool": by} if by else {}),
-                **({"stale": stale} if stale else {}),
-                **({"places": places} if len(places) > 1 else {}),
-            )
-        )
+        found = {"date": when.isoformat(), "days": days}
+        if by:
+            found["tool"] = by
+        if stale:
+            found["stale"] = stale
+        if len(places) > 1:
+            found["places"] = places
+        checks.append(_check("offsite", WARNING if old or stale else OK, **found))
 
     sizes = [b["size"] for _, b in items[1 : SIZE_HISTORY + 1] if b["size"]]
     if items and items[0][1]["size"] and len(sizes) >= 3:
@@ -647,12 +802,9 @@ def backup_checks(
             checks.append(_check("database_included", INFO, scheduled=False))
     else:
         addon = info.get("database_addon")
+        found = {"addon": addon} if addon else {}
         checks.append(
-            _check(
-                "database_included",
-                OK if info["include_database"] else WARNING,
-                **({"addon": addon} if addon else {}),
-            )
+            _check("database_included", OK if info["include_database"] else WARNING, **found)
         )
 
     # what the schedule puts in; without one, what the newest backup holds
@@ -667,14 +819,10 @@ def backup_checks(
         failed_apps = set(usual_ones[0].get("failed_apps") or []) if by_other else set()
         left_out = [slug for slug in missing if slug not in failed_apps]
         if left_out or not missing:
-            checks.append(
-                _check(
-                    "apps_included",
-                    WARNING if left_out else OK,
-                    **({"count": len(left_out), "apps": left_out} if left_out else {}),
-                    **({"newest": True} if by_other else {}),
-                )
-            )
+            found = {"count": len(left_out), "apps": left_out} if left_out else {}
+            if by_other:
+                found["newest"] = True
+            checks.append(_check("apps_included", WARNING if left_out else OK, **found))
 
     last_size = items[0][1]["size"] if items else 0
     need = int(last_size * SPACE_FACTOR)
@@ -729,11 +877,11 @@ def backup_checks(
 
 
 def _parts_check(
-    items: list[tuple[datetime, dict[str, Any]]],
-    holds: list[dict[str, Any]],
+    items: list[tuple[datetime, BackupFacts]],
+    holds: list[Holds],
     unscheduled: bool,
     installed: list[str] | None,
-) -> dict[str, Any] | None:
+) -> Check | None:
     """Apps and folders that a backup should hold but that could not be saved.
 
     Home Assistant finishes such a backup and calls it successful. It looks at
@@ -779,8 +927,8 @@ def _outdated(when: datetime, now: datetime) -> bool:
 
 
 def _places(
-    info: dict[str, Any], offsite: list[tuple[datetime, dict[str, Any]]], now: datetime
-) -> list[dict[str, Any]]:
+    info: BackupInfo, offsite: list[tuple[datetime, BackupFacts]], now: datetime
+) -> list[CopyPlace]:
     """The newest copy at each place off this device, newest first.
 
     Only a place the schedule uses can be ``old``: at any other, nobody says
@@ -793,28 +941,22 @@ def _places(
     for when, backup in offsite:
         for agent_id in set(backup["agents"]) - local_ids - set(backup["failed_agent_ids"]):
             newest.setdefault(agent_id, when)
-    places: list[dict[str, Any]] = [
-        {
-            "agent": agent_id,
-            "date": when.isoformat(),
-            "old": used is not None and agent_id in used and _outdated(when, now),
-            **({"unused": True} if used is not None and agent_id not in used else {}),
-        }
-        for agent_id, when in sorted(newest.items(), key=lambda i: (-i[1].timestamp(), i[0]))
-    ]
-    places += [
-        {
-            "agent": agent_id,
-            "date": None,
-            "old": False,
-            **({"unreachable": True} if agent_id in info["agent_errors"] else {}),
-        }
-        for agent_id in sorted((used or set()) - set(newest))
-    ]
+    places: list[CopyPlace] = []
+    for agent_id, when in sorted(newest.items(), key=lambda i: (-i[1].timestamp(), i[0])):
+        old = used is not None and agent_id in used and _outdated(when, now)
+        place: CopyPlace = {"agent": agent_id, "date": when.isoformat(), "old": old}
+        if used is not None and agent_id not in used:
+            place["unused"] = True
+        places.append(place)
+    for agent_id in sorted((used or set()) - set(newest)):
+        place = {"agent": agent_id, "date": None, "old": False}
+        if agent_id in info["agent_errors"]:
+            place["unreachable"] = True
+        places.append(place)
     return places
 
 
-def _small_check(small: dict[str, Any], now: datetime) -> dict[str, Any]:
+def _small_check(small: small_backups.CountedStatus, now: datetime) -> Check:
     """The backups between the daily ones: made in time, or why not."""
     last = _parse(small["last"])
     if small["error"]:
@@ -827,7 +969,7 @@ def _small_check(small: dict[str, Any], now: datetime) -> dict[str, Any]:
     return _check("small", WARNING if late else OK, date=small["last"], every=small["every"])
 
 
-def _situation(check: dict[str, Any]) -> str:
+def _situation(check: Check) -> str:
     """What a hidden warning was about; another situation shows it again."""
     values = check["values"]
     if check["key"] == "encryption":
@@ -848,7 +990,7 @@ def _situation(check: dict[str, Any]) -> str:
     return str(values.get("tool") or "on")
 
 
-def _known(check: dict[str, Any], hidden: str) -> bool:
+def _known(check: Check, hidden: str) -> bool:
     """Whether the hidden warning was about this; fewer apps or places are nothing new."""
     now = _situation(check)
     if check["key"] == "small_counted":
@@ -859,7 +1001,7 @@ def _known(check: dict[str, Any], hidden: str) -> bool:
     return now == hidden
 
 
-def mark_hidden(checks: list[dict[str, Any]], hidden: dict[str, str]) -> bool:
+def mark_hidden(checks: list[Check], hidden: dict[str, str]) -> bool:
     """Mark the warnings a person hid; True when ``hidden`` changed.
 
     A warning that went away or is about something else now is no longer
@@ -878,7 +1020,7 @@ def mark_hidden(checks: list[dict[str, Any]], hidden: dict[str, str]) -> bool:
     return changed
 
 
-def hide(checks: list[dict[str, Any]], key: str, hidden: dict[str, str]) -> bool:
+def hide(checks: list[Check], key: str, hidden: dict[str, str]) -> bool:
     """Hide a warning. False when it is not one that can be hidden now."""
     check = next((c for c in checks if c["key"] == key), None)
     if key not in HIDEABLE or check is None or check["status"] != WARNING:
@@ -887,7 +1029,7 @@ def hide(checks: list[dict[str, Any]], key: str, hidden: dict[str, str]) -> bool
     return True
 
 
-def summary(checks: list[dict[str, Any]]) -> str:
+def summary(checks: list[Check]) -> str:
     """Worst status of a list of checks (unknown, info and hidden ones count as ok)."""
     statuses = {c["status"] for c in checks if not c.get("hidden")}
     if ERROR in statuses:

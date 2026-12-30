@@ -33,7 +33,7 @@ import shutil
 import sqlite3
 import threading
 import time
-from typing import Any
+from typing import Any, TypedDict
 
 from . import sqlite_pages
 from .const import CARRY_TS
@@ -174,6 +174,43 @@ def _is_schema(row: list[Any]) -> bool:
     )
 
 
+class Meta(TypedDict):
+    """A statistic the file knows."""
+
+    statistic_id: str
+    unit_of_measurement: str | None
+    has_sum: bool
+    mean_type: int
+
+
+class Found(TypedDict):
+    """What reading the hours came to."""
+
+    # SQLite could read everything
+    whole: bool
+    # rows gone with broken pages, at most
+    lost: int
+    # rows whose values cannot be right
+    bad: int
+    # nobody knows how many are missing at the end
+    open_end: bool
+
+
+class Hour(TypedDict):
+    """An hour as it was kept."""
+
+    start: float
+    created_ts: float
+    last_reset_ts: float | None
+    mean: float | None
+    mean_weight: float | None
+    min: float | None
+    max: float | None
+    state: float | None
+    # every hour of a meter has one (_checked); in others it is None and not read
+    sum: float
+
+
 def _named(columns: list[str], rowid: int, row: list[Any]) -> dict[str, Any]:
     """A row from the pages by column name; columns added later are missing at its end."""
     out: dict[str, Any] = dict.fromkeys(columns)
@@ -182,7 +219,7 @@ def _named(columns: list[str], rowid: int, row: list[Any]) -> dict[str, Any]:
     return out
 
 
-def _meta(row: Mapping[str, Any]) -> dict[str, Any] | None:
+def _meta(row: Mapping[str, Any]) -> Meta | None:
     name = row["statistic_id"]
     if not isinstance(name, str) or row["has_sum"] not in (0, 1):
         return None
@@ -199,7 +236,7 @@ def _meta(row: Mapping[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def read_meta(path: Path) -> dict[int, dict[str, Any]]:
+def read_meta(path: Path) -> dict[int, Meta]:
     """The statistics the file knows: id -> name, unit and kind."""
     try:
         columns = _layout(path)
@@ -208,7 +245,7 @@ def read_meta(path: Path) -> dict[int, dict[str, Any]]:
         if not columns.get("statistics"):
             raise SalvageError("no_statistics")
         own = columns["statistics_meta"]
-        found: dict[int, dict[str, Any]] = {}
+        found: dict[int, Meta] = {}
         gaps: Gaps = []
         try:
             with closing(connect(path)) as conn:
@@ -323,7 +360,7 @@ def collect(
     wanted: dict[int, tuple[float, float, bool]],
     stop: threading.Event | None = None,
     keep_free: int = 0,
-) -> dict[str, Any]:
+) -> Found:
     """Copy the wanted hours into the file ``work``.
 
     ``wanted``: id in the damaged file -> (from, before, is a meter). Returns
@@ -371,7 +408,7 @@ class _Collector:
         self.batch: list[tuple[Any, ...]] = []
         self.insert = f"INSERT OR IGNORE INTO hours VALUES ({', '.join('?' * (len(KEPT) + 2))})"
 
-    def run(self) -> dict[str, Any]:
+    def run(self) -> Found:
         self.out.execute("PRAGMA journal_mode=OFF")
         self.out.execute("PRAGMA synchronous=OFF")
         self.out.execute(
@@ -458,12 +495,14 @@ class _Collector:
         self.batch.clear()
 
 
-def hours(work: Path, metadata_id: int) -> list[dict[str, Any]]:
+def hours(work: Path, metadata_id: int) -> list[Hour]:
     """The hours of one statistic, oldest first."""
     with closing(sqlite3.connect(f"{work.absolute().as_uri()}?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         query = f"SELECT start, {', '.join(KEPT)} FROM hours WHERE m = ? ORDER BY start"  # noqa: S608
-        return [dict(row) for row in conn.execute(query, (metadata_id,))]
+        rows: Any = [dict(row) for row in conn.execute(query, (metadata_id,))]
+        found: list[Hour] = rows
+        return found
 
 
 def span(work: Path, metadata_id: int) -> tuple[int, float | None, float | None]:
@@ -475,7 +514,7 @@ def span(work: Path, metadata_id: int) -> tuple[int, float | None, float | None]
         return int(count), first, last
 
 
-def _backed(a: dict[str, Any], b: dict[str, Any]) -> bool | None:
+def _backed(a: Hour, b: Hour) -> bool | None:
     """Whether the meter reading moved like the sum between two hours; None: it cannot tell."""
     if a["state"] is None or b["state"] is None or a["last_reset_ts"] != b["last_reset_ts"]:
         return None
@@ -486,7 +525,7 @@ def _backed(a: dict[str, Any], b: dict[str, Any]) -> bool | None:
     return bool(abs(read - counted) <= slack)
 
 
-def without_spikes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def without_spikes(rows: list[Hour]) -> list[Hour]:
     """Leave out hours whose sum is a broken number, not consumption.
 
     Within the rows that is a jump far away and right back: the hours around
@@ -510,7 +549,7 @@ def without_spikes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out.append(row)
     out.append(rows[-1])
 
-    def off(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    def off(a: Hour, b: Hour) -> bool:
         step = abs(b["sum"] - a["sum"]) / max((b["start"] - a["start"]) / HOUR, 1)
         backed = _backed(a, b)
         # a reading that says otherwise makes a smaller jump suspicious

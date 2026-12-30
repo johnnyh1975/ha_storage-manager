@@ -12,9 +12,9 @@ to enable the entities again.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 import uuid
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -23,6 +23,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+from .dead import EnableResult
+from .store import Watch
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -44,9 +46,7 @@ NO_VALUE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 FLAGGED_MAX_DAYS = 60
 
 
-def evaluate(
-    watch: dict[str, Any], states: Mapping[str, tuple[str, float] | None], now: float
-) -> dict[str, Any]:
+def evaluate(watch: Watch, states: Mapping[str, tuple[str, float] | None], now: float) -> Watch:
     """The watch after a look at the current states (a new dict, pure).
 
     ``states`` maps each watched entity to (state, last_changed) or None when
@@ -73,7 +73,7 @@ def evaluate(
     return {**watch, "watched": watched, "flagged": flagged}
 
 
-def expired(watch: dict[str, Any], now: float) -> bool:
+def expired(watch: Watch, now: float) -> bool:
     """The watch ended: nothing new after WATCH_DAYS.
 
     A hint that is still open stays until it is answered or the neighbour
@@ -85,6 +85,37 @@ def expired(watch: dict[str, Any], now: float) -> bool:
     return age > WATCH_DAYS * 86400
 
 
+class Neighbour(TypedDict):
+    """An entity by its name."""
+
+    entity_id: str
+    name: str
+
+
+class Failed(Neighbour):
+    """A neighbour that went down."""
+
+    since: float | None
+
+
+class Hint(TypedDict):
+    """Something disabled, and what failed since."""
+
+    id: str
+    at: float
+    title: str
+    disabled: list[Neighbour]
+    failed: list[Failed]
+
+
+class _Group(TypedDict):
+    """Entities about to be disabled that share a device or config entry."""
+
+    title: str
+    disabled: list[str]
+    candidates: dict[str, er.RegistryEntry]
+
+
 class PostDisableWatch:
     """Watch the neighbours of entities Storage Manager disabled."""
 
@@ -93,7 +124,7 @@ class PostDisableWatch:
         self._c = coordinator
 
     @property
-    def watches(self) -> list[dict[str, Any]]:
+    def watches(self) -> list[Watch]:
         """The running watches (stored)."""
         return self._c.store.data.post_disable
 
@@ -141,7 +172,7 @@ class PostDisableWatch:
         hass = self._c.hass
         ent_reg = er.async_get(hass)
         wanted = set(entity_ids)
-        groups: dict[str, dict[str, Any]] = {}
+        groups: dict[str, _Group] = {}
         for entity_id in sorted(wanted):
             entry = ent_reg.async_get(entity_id)
             if entry is None or entry.disabled_by is not None:
@@ -220,7 +251,8 @@ class PostDisableWatch:
         for watch in self.watches:
             disabled = [e for e in watch["disabled"] if e not in gone]
             if disabled:
-                kept.append({**watch, "disabled": disabled})
+                watch = {**watch, "disabled": disabled}
+                kept.append(watch)
         if kept != self.watches:
             self._c.store.data.post_disable = kept
             self._c.store.schedule_save()
@@ -234,7 +266,7 @@ class PostDisableWatch:
         self._c.store.schedule_save()
         return True
 
-    def get(self, watch_id: str) -> dict[str, Any] | None:
+    def get(self, watch_id: str) -> Watch | None:
         """One watch by id."""
         return next((w for w in self.watches if w["id"] == watch_id), None)
 
@@ -247,7 +279,7 @@ class PostDisableWatch:
             return str(entry.name or entry.original_name or entity_id)
         return entity_id
 
-    def summary(self) -> list[dict[str, Any]]:
+    def summary(self) -> list[Hint]:
         """Watches with a failed neighbour, for the panel and the repair issue."""
         return [
             {
@@ -264,12 +296,12 @@ class PostDisableWatch:
             if w["flagged"]
         ]
 
-    def names(self, items: list[dict[str, Any]]) -> str:
+    def names(self, items: Sequence[Neighbour]) -> str:
         """A short list of names for a repair text."""
         shown = ", ".join(i["name"] for i in items[:NAMES_MAX])
         return shown + (f" (+{len(items) - NAMES_MAX})" if len(items) > NAMES_MAX else "")
 
-    async def async_enable(self, watch_id: str) -> dict[str, Any]:
+    async def async_enable(self, watch_id: str) -> EnableResult:
         """Enable the watch's entities again (the hint was right)."""
         watch = self.get(watch_id)
         if watch is None:

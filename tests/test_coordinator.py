@@ -501,7 +501,17 @@ async def test_unknown_is_not_zero(hass: HomeAssistant) -> None:
             files_mod, "scan", return_value={"hogs": [], "large_files": [], "reclaimable_safe": 0}
         ),
         patch.object(
-            backup_mod, "async_list", AsyncMock(return_value={"backups": [], "local_total": 0})
+            backup_mod,
+            "async_list",
+            AsyncMock(
+                return_value={
+                    "backups": [],
+                    "local_total": 0,
+                    "agent_errors": [],
+                    "small": {},
+                    "damaged": [],
+                }
+            ),
         ),
         patch.object(coordinator, "async_schedule_analysis"),
     ):
@@ -919,7 +929,8 @@ async def test_the_file_scan_waits_until_home_assistant_has_started(hass: HomeAs
     await hass.async_block_till_done(wait_background_tasks=True)
     coordinator._running_since = None  # noqa: SLF001 - as during a start
     coordinator._cache.pop("files", None)  # noqa: SLF001
-    with patch.object(files_mod, "scan", return_value={"reclaimable_safe": 0}) as scan:
+    found = {"scanned_at": 1.0, "hogs": [], "large_files": [], "config_dir_bytes": 0}
+    with patch.object(files_mod, "scan", return_value={**found, "reclaimable_safe": 0}) as scan:
         await coordinator.async_refresh()
         assert scan.call_count == 0
         assert "files" in coordinator.data["reclaimable"]["unknown"]

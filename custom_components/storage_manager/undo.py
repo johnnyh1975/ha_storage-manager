@@ -30,7 +30,7 @@ import re
 import secrets
 from stat import S_ISREG
 import time
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
@@ -88,6 +88,113 @@ class UndoError(Exception):
         self.detail = detail
 
 
+class Rows(TypedDict, total=False):
+    """Data rows per kind, as the panel shows them."""
+
+    states: int
+    # hours and short-term rows together
+    statistics: int
+    events: int
+    # apart from the hours, where a move of statistics was taken back
+    statistics_short_term: int
+    # values, in a file of influx_points.py
+    influx: int
+
+
+class RescuedHours(TypedDict):
+    """The hours a rescue adds to one statistic."""
+
+    statistic_id: str
+    metadata_id: int
+    unit: str | None
+    rows: int
+    first: float
+    last: float
+    # the first hour there was
+    before: float
+    # what the sums of now are raised by
+    shift: float
+    # the total carried on before, and its reading (a list, read from a file)
+    carry: NotRequired[tuple[float, float | None] | None]
+
+
+class SpecNote(TypedDict, total=False):
+    """What was deleted, as the header of the file says it."""
+
+    entities: list[str]
+    statistics: list[str]
+    event_types: list[str]
+    old_statistics: list[str]
+    # hours a rescue added (Spec.rescued)
+    rescued: list[RescuedHours]
+    # entities whose values were deleted in InfluxDB
+    influx: list[str]
+
+
+class Header(TypedDict, total=False):
+    """The first line of a file. A damaged one has nothing."""
+
+    kind: str
+    format: int
+    # the recorder's schema version
+    schema: int
+    columns: dict[str, list[str]]
+    created: float
+    spec: SpecNote
+    # in a file of influx_points.py: the InfluxDB the values came from
+    influx: str
+
+
+class Exported(TypedDict):
+    """A file that was written and read back."""
+
+    bytes: int
+    rows: Rows
+    schema: int
+
+
+class Saved(TypedDict):
+    """The file of a change, as the activity notes it."""
+
+    id: str
+    bytes: int
+    rows: Rows
+
+
+class Described(TypedDict):
+    """What a file would bring back."""
+
+    created: float
+    schema: int
+    schema_changed: bool
+    schema_ok: bool
+    # columns the current schema needs and the file does not have
+    missing: list[str]
+    spec: SpecNote
+    rows: Rows
+    bytes: int
+
+
+class Restored(TypedDict):
+    """What a restore brought back, and what was there already."""
+
+    added: Rows
+    skipped: Rows
+    # statistics Home Assistant created anew since: their old rows stay in the file
+    recreated: list[str]
+
+
+class Revert(TypedDict, total=False):
+    """The settings a change set, ``[old, new]`` each, as its entry notes them."""
+
+    retention: dict[str, list[Any]]
+    excluded: dict[str, list[Any]]
+    group_rules: dict[str, list[Any]]
+    event_retention: dict[str, list[Any]]
+    # these waited for a notice until the change: [days, rule]
+    held: dict[str, list[Any]]
+
+
 @dataclass
 class Spec:
     """What a cleanup is about to delete."""
@@ -108,20 +215,21 @@ class Spec:
     compiled_again: list[str] = field(default_factory=list)
     # hours a rescue adds (rescue.py): nothing is deleted, so no rows are
     # saved; the header lists what each statistic was to get
-    rescued: list[dict[str, Any]] = field(default_factory=list)
+    rescued: list[RescuedHours] = field(default_factory=list)
 
     def empty(self) -> bool:
         return not (self.states or self.statistics or self.event_types or self.old_statistics)
 
-    def as_dict(self) -> dict[str, Any]:
-        rescued = {"rescued": self.rescued} if self.rescued else {}
-        return {
-            **rescued,
+    def as_dict(self) -> SpecNote:
+        note: SpecNote = {
             "entities": sorted(self.states),
             "statistics": sorted(self.statistics),
             "event_types": sorted(self.event_types),
             "old_statistics": sorted(self.old_statistics),
         }
+        if self.rescued:
+            note["rescued"] = self.rescued
+        return note
 
 
 # ----------------------------------------------------------------------
@@ -400,7 +508,7 @@ def count(session: Session, spec: Spec) -> int:
     return total
 
 
-def export(session: Session, path: Path, spec: Spec) -> dict[str, Any]:
+def export(session: Session, path: Path, spec: Spec) -> Exported:
     """Write the rows ``spec`` covers to ``path`` and verify the file (blocking)."""
     if not AVAILABLE:  # pragma: no cover - recorder internals changed
         raise UndoError("unavailable")
@@ -531,7 +639,7 @@ def export(session: Session, path: Path, spec: Spec) -> dict[str, Any]:
     return {"bytes": path.stat().st_size, "rows": _summary(rows), "schema": header["schema"]}
 
 
-def _summary(rows: dict[str, int]) -> dict[str, int]:
+def _summary(rows: dict[str, int]) -> Rows:
     """Data rows per kind, as the panel shows them."""
     return {
         "states": rows.get("state", 0),
@@ -601,14 +709,14 @@ def missing_columns(columns: dict[str, set[str]]) -> list[str]:
     return missing
 
 
-def read_header(path: Path) -> tuple[dict[str, Any], dict[str, int], dict[str, set[str]]]:
+def read_header(path: Path) -> tuple[Header, dict[str, int], dict[str, set[str]]]:
     """Header, verified row counts and the columns per kind of line.
 
     Raises when the file is incomplete (blocking).
     """
     if not path.is_file():
         raise UndoError("missing")
-    header: dict[str, Any] | None = None
+    begin: Any = None
     counted: dict[str, int] = {}
     columns: dict[str, set[str]] = {}
     end: dict[str, Any] | None = None
@@ -616,7 +724,7 @@ def read_header(path: Path) -> tuple[dict[str, Any], dict[str, int], dict[str, s
         if end is not None:
             raise UndoError("damaged", "data after the end")
         if line.get("kind") == "header":
-            header = line
+            begin = line
         elif line.get("kind") == "end":
             end = line
         elif "t" in line:
@@ -624,8 +732,9 @@ def read_header(path: Path) -> tuple[dict[str, Any], dict[str, int], dict[str, s
             counted[kind] = counted.get(kind, 0) + 1
             if isinstance(line.get("r"), dict):
                 columns.setdefault(kind, set()).update(line["r"])
-    if header is None or end is None or end.get("rows") != counted:
+    if begin is None or end is None or end.get("rows") != counted:
         raise UndoError("incomplete")
+    header: Header = begin
     if header.get("format") not in READABLE_FORMATS:
         raise UndoError("format", str(header.get("format")))
     listed = header.get("columns")
@@ -635,15 +744,17 @@ def read_header(path: Path) -> tuple[dict[str, Any], dict[str, int], dict[str, s
     return header, counted, columns
 
 
-def head(path: Path) -> dict[str, Any]:
+def head(path: Path) -> Header:
     """Only the header, without reading the rows (blocking); empty when it cannot be read."""
     try:
-        return next(read_lines(path), {})
+        first: Any = next(read_lines(path), {})
+        header: Header = first
+        return header
     except UndoError:
         return {}
 
 
-def describe(path: Path) -> dict[str, Any]:
+def describe(path: Path) -> Described:
     """What a restore would bring back (blocking).
 
     A file from an older recorder schema can still be restored as long as it
@@ -833,7 +944,7 @@ def follow(renames: list[list[Any]] | None, name: str, since: float = 0.0) -> st
     return name
 
 
-def restore(session: Session, path: Path, renames: list[list[Any]] | None = None) -> dict[str, Any]:
+def restore(session: Session, path: Path, renames: list[list[Any]] | None = None) -> Restored:
     """Bring the rows of ``path`` back (blocking, on the recorder thread).
 
     ``renames`` (old id -> new id) puts the rows of an entity renamed since
@@ -988,7 +1099,6 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
             "statistics": stats.skipped + short.skipped + skipped_recreated,
             "events": events.skipped,
         },
-        # statistics Home Assistant created anew since: their old rows stay in the file
         "recreated": sorted(set(recreated)),
     }
 

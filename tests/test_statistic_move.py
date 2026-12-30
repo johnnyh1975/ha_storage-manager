@@ -1100,7 +1100,12 @@ async def test_a_total_carried_on_is_no_first_hour(hass: HomeAssistant) -> None:
         "SELECT :created, id, :carry, 9 FROM statistics_meta WHERE statistic_id = :e",
         {"created": CARRY_TS + 3600, "carry": CARRY_TS, "e": OLD},
     )
-    target = {"unit": "kWh", "state_class": "total_increasing", "reading": 1.0}
+    target = {
+        "unit": "kWh",
+        "state_class": "total_increasing",
+        "reading": 1.0,
+        "last_reset_ts": None,
+    }
     now = dt_util.utcnow().timestamp()
     plan = await database.async_read(hass, lambda s: statistic_move.plan(s, OLD, NEW, now, target))
     assert plan["blocked"] is None

@@ -16,7 +16,7 @@ import os
 from pathlib import Path
 import threading
 import time
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
 from . import activity
+from .analysis_types import Analysis, EntityInfo, EventInfo, StatisticInfo
 from .const import CARRY_TS
 from .recorder_tasks import async_run_on_recorder
 
@@ -186,7 +187,14 @@ def _dialect(hass: HomeAssistant) -> str:
     return str(getattr(dialect, "value", dialect))
 
 
-def engine(hass: HomeAssistant) -> dict[str, str | None]:
+class Engine(TypedDict):
+    """The database product."""
+
+    name: str
+    version: str | None
+
+
+def engine(hass: HomeAssistant) -> Engine:
     """The database product and version: MariaDB and MySQL share a dialect.
 
     MariaDB counts its versions from 10 on, MySQL is at 8 or 9.
@@ -247,7 +255,19 @@ SCHEMA_NEEDS: dict[str, tuple[str, ...]] = {
 }
 
 
-def check_schema(session: Session) -> dict[str, Any]:
+class Schema(TypedDict):
+    """Whether the recorder's tables have what Storage Manager's own SQL needs."""
+
+    ok: bool
+    # tables, or "table.column"
+    missing: list[str]
+    version: int | None
+    checked_at: NotRequired[float]
+    # the check itself failed
+    error: NotRequired[str]
+
+
+def check_schema(session: Session) -> Schema:
     """Whether the tables and columns Storage Manager uses are there (blocking)."""
     inspector = inspect(session.connection())
     tables = set(inspector.get_table_names())
@@ -269,10 +289,10 @@ def check_schema(session: Session) -> dict[str, Any]:
     }
 
 
-async def async_check_schema(hass: HomeAssistant) -> dict[str, Any]:
+async def async_check_schema(hass: HomeAssistant) -> Schema:
     """The schema check in the recorder's executor, once the recorder is ready."""
     await get_instance(hass).async_db_ready
-    result: dict[str, Any] = await async_read(hass, check_schema)
+    result: Schema = await async_read(hass, check_schema)
     return result
 
 
@@ -470,7 +490,7 @@ def _report(control: AnalysisControl, phase: str, share: float) -> None:
         control.progress(phase, round(share, 3))
 
 
-def _blank() -> dict[str, Any]:
+def _blank() -> EntityInfo:
     return {
         "rows": 0,
         "rows_24h": 0,
@@ -483,13 +503,20 @@ def _blank() -> dict[str, Any]:
     }
 
 
+class _CachedSizes(TypedDict):
+    """The table sizes of the analysis before, and when they were measured."""
+
+    sizes: dict[str, int]
+    at: float
+
+
 def _analyze(
     hass: HomeAssistant,
     dialect: str,
     keep_days: int = 10,
     control: AnalysisControl | None = None,
-    cached_sizes: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+    cached_sizes: _CachedSizes | None = None,
+) -> Analysis:
     """Run the analysis in chunks (blocking, recorder executor)."""
     control = control or AnalysisControl()
     started = time.monotonic()
@@ -497,7 +524,7 @@ def _analyze(
     since = now - 86400
     cutoff = now - keep_days * 86400
 
-    by_meta: dict[int, dict[str, Any]] = {}
+    by_meta: dict[int, EntityInfo] = {}
     obsolete = {"states": 0, "events": 0}
     oldest_row: float | None = None
 
@@ -606,12 +633,12 @@ def _analyze(
         fresh = (
             cached_sizes is not None
             and dialect == "sqlite"
-            and time.time() - float(cached_sizes.get("at") or 0) < TABLE_SIZES_MAX_AGE
+            and time.time() - cached_sizes["at"] < TABLE_SIZES_MAX_AGE
         )
         size_errors: list[str] = []
         if fresh and cached_sizes is not None:
-            table_sizes = dict(cached_sizes.get("sizes") or {})
-            sizes_at = float(cached_sizes["at"])
+            table_sizes = dict(cached_sizes["sizes"])
+            sizes_at = cached_sizes["at"]
         else:
             table_sizes = _table_sizes(session, dialect, size_errors)
             sizes_at = time.time()
@@ -627,7 +654,7 @@ def _analyze(
             except Exception as err:  # noqa: BLE001
                 _LOGGER.debug("PRAGMA freelist_count failed: %s", err)
 
-    entities: dict[str, dict[str, Any]] = {}
+    entities: dict[str, EntityInfo] = {}
     for meta, info in by_meta.items():
         entity_id = meta_names.get(meta)
         if entity_id is None:
@@ -635,7 +662,7 @@ def _analyze(
         info["attr_len"] = int(info["attr_len"])
         entities[entity_id] = info
 
-    statistics: dict[str, dict[str, Any]] = {}
+    statistics: dict[str, StatisticInfo] = {}
     for meta, cnt in stat_rows.items():
         known = stat_meta.get(meta)
         if known is None:
@@ -653,7 +680,7 @@ def _analyze(
     for key, cnt in event_rows.items():
         name = type_names.get(key, "unknown") if key is not None else "unknown"
         counted[name] = counted.get(name, 0) + cnt
-    events: list[dict[str, Any]] = [
+    events: list[EventInfo] = [
         {"event_type": name, "rows": cnt}
         for name, cnt in sorted(counted.items(), key=lambda item: item[1], reverse=True)
     ]
@@ -742,17 +769,19 @@ def _analyze(
 async def async_analyze(
     hass: HomeAssistant,
     control: AnalysisControl | None = None,
-    previous: dict[str, Any] | None = None,
+    previous: Analysis | None = None,
     *,
     force_sizes: bool = False,
-) -> dict[str, Any]:
+) -> Analysis:
     """Analyze the recorder database."""
     instance = get_instance(hass)
     await instance.async_db_ready
     dialect = _dialect(hass)
     cached = None
     if previous and not force_sizes and previous.get("table_sizes"):
-        cached = {"sizes": previous["table_sizes"], "at": previous.get("table_sizes_at")}
+        cached = _CachedSizes(
+            sizes=previous["table_sizes"], at=float(previous.get("table_sizes_at") or 0)
+        )
     result = await instance.async_add_executor_job(
         _analyze, hass, dialect, instance.keep_days, control, cached
     )
@@ -782,14 +811,47 @@ DRIVER_SAMPLE = 2000  # newest rows looked at for changing attributes
 DRIVER_RATE = 0.5  # an attribute that changes in at least every second row
 
 
-def _entity_detail(hass: HomeAssistant, dialect: str, entity_id: str) -> dict[str, Any]:
+class Attribute(TypedDict):
+    """An attribute and the bytes of its value."""
+
+    name: str
+    bytes: int
+
+
+class Driver(Attribute):
+    """An attribute over the newest rows: its bytes are the average with its name."""
+
+    # of all attribute bytes, 0 to 1
+    share: float
+    # how often it differs from the row before, 0 to 1
+    change_rate: float
+    # it is why new attribute rows keep being written
+    driver: bool
+
+
+class EntityDetail(activity.Hours):
+    """What the detail sheet reads from the database about one entity."""
+
+    entity_id: str
+    # rows per day, the oldest day first
+    daily: list[int]
+    days: int
+    attribute_variants: int
+    attributes: list[Attribute]
+    drivers: list[Driver]
+    # the newest rows looked at, and those only an attribute caused
+    sample_rows: int
+    sample_attr_only: int
+
+
+def _entity_detail(hass: HomeAssistant, dialect: str, entity_id: str) -> EntityDetail:
     """Daily rows and attribute breakdown of one entity (blocking)."""
     now = time.time()
     start = now - DETAIL_DAYS * 86400
     daily = [0] * DETAIL_DAYS
     buckets: dict[int, int] = {}
     aligned = start - start % activity.BUCKET
-    attributes: list[dict[str, Any]] = []
+    attributes: list[Attribute] = []
     variants = 0
     blobs: list[str] = []
     sampled = attr_only = 0
@@ -862,7 +924,7 @@ def _entity_detail(hass: HomeAssistant, dialect: str, entity_id: str) -> dict[st
     }
 
 
-def attribute_drivers(blobs: list[str]) -> list[dict[str, Any]]:
+def attribute_drivers(blobs: list[str]) -> list[Driver]:
     """Which attributes take the space and which keep changing (pure function).
 
     ``blobs`` are attribute JSON strings, oldest first. For every key: its
@@ -898,22 +960,23 @@ def attribute_drivers(blobs: list[str]) -> list[dict[str, Any]]:
         previous = current
     total = sum(sizes.values()) or 1
     steps = max(len(rows) - 1, 1)
-    result: list[dict[str, Any]] = [
-        {
-            "name": key,
-            "bytes": round(size / len(rows)),
-            "share": round(size / total, 3),
-            "change_rate": round(changes.get(key, 0) / steps, 3) if len(rows) > 1 else 0.0,
-        }
-        for key, size in sizes.items()
-    ]
-    for item in result:
-        item["driver"] = item["change_rate"] >= DRIVER_RATE
+    result: list[Driver] = []
+    for key, size in sizes.items():
+        rate = round(changes.get(key, 0) / steps, 3) if len(rows) > 1 else 0.0
+        result.append(
+            {
+                "name": key,
+                "bytes": round(size / len(rows)),
+                "share": round(size / total, 3),
+                "change_rate": rate,
+                "driver": rate >= DRIVER_RATE,
+            }
+        )
     result.sort(key=lambda item: (not item["driver"], -item["share"]))
     return result[:TOP_ATTRIBUTES]
 
 
-def attribute_sizes(shared_attrs: str | None) -> list[dict[str, Any]]:
+def attribute_sizes(shared_attrs: str | None) -> list[Attribute]:
     """Largest attributes of a stored attribute JSON blob."""
     if not shared_attrs:
         return []
@@ -931,13 +994,13 @@ def attribute_sizes(shared_attrs: str | None) -> list[dict[str, Any]]:
     return [{"name": name, "bytes": size} for name, size in sizes[:TOP_ATTRIBUTES]]
 
 
-async def async_entity_detail(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
+async def async_entity_detail(hass: HomeAssistant, entity_id: str) -> EntityDetail:
     """Detail data of one entity."""
     instance = get_instance(hass)
     return await instance.async_add_executor_job(_entity_detail, hass, _dialect(hass), entity_id)
 
 
-async def async_database_size(hass: HomeAssistant, analysis: dict[str, Any] | None) -> int | None:
+async def async_database_size(hass: HomeAssistant, analysis: Analysis | None) -> int | None:
     """Best known size of the recorder database in bytes."""
     path = sqlite_path(hass)
     if path is not None:
@@ -1039,9 +1102,31 @@ def run_write(instance: Any, job: Callable[[Session], Any]) -> Any:
 RAW_KINDS = ("states", "statistics", "statistics_short_term")
 
 
+class StateRow(TypedDict):
+    """A stored state."""
+
+    ts: float
+    state: str | None
+    # when the state itself changed; None: with this row
+    changed: float | None
+    # as stored, a JSON text
+    attributes: str | None
+
+
+class StatisticRow(TypedDict):
+    """A stored hour, or five minutes, of a statistic."""
+
+    ts: float
+    mean: float | None
+    min: float | None
+    max: float | None
+    state: float | None
+    sum: float | None
+
+
 def _raw_rows(
     session: Session, entity_id: str, kind: str, before: float | None, limit: int
-) -> list[dict[str, Any]]:
+) -> list[StateRow] | list[StatisticRow]:
     """Stored rows of one entity or statistic, newest first."""
     until = before if before is not None else 1e12
     if kind == "states":
@@ -1052,7 +1137,7 @@ def _raw_rows(
             "WHERE m.entity_id = :e AND s.last_updated_ts < :until "
             "ORDER BY s.last_updated_ts DESC LIMIT :n"
         )
-        return [
+        states: list[StateRow] = [
             {
                 "state": state,
                 "ts": float(updated),
@@ -1063,30 +1148,42 @@ def _raw_rows(
                 query, {"e": entity_id, "until": until, "n": limit}
             )
         ]
+        return states
     table = "statistics" if kind == "statistics" else "statistics_short_term"
     query = text(
         f"SELECT s.start_ts, s.mean, s.min, s.max, s.state, s.sum FROM {table} s "  # noqa: S608 - fixed name
         "JOIN statistics_meta m ON m.id = s.metadata_id "
         "WHERE m.statistic_id = :e AND s.start_ts < :until ORDER BY s.start_ts DESC LIMIT :n"
     )
-    return [
+    rows: list[StatisticRow] = [
         {"ts": float(start), "mean": mean, "min": low, "max": high, "state": state, "sum": total}
         for start, mean, low, high, state, total in session.execute(
             query, {"e": entity_id, "until": until, "n": limit}
         )
     ]
+    return rows
 
 
 async def async_raw_rows(
     hass: HomeAssistant, entity_id: str, kind: str, before: float | None, limit: int
-) -> list[dict[str, Any]]:
+) -> list[StateRow] | list[StatisticRow]:
     """Stored rows for the inspector (read-only)."""
     if kind not in RAW_KINDS:
         raise HomeAssistantError(f"Unknown kind {kind}")
-    return list(await async_read(hass, lambda s: _raw_rows(s, entity_id, kind, before, limit)))
+    rows: list[StateRow] | list[StatisticRow] = await async_read(
+        hass, lambda s: _raw_rows(s, entity_id, kind, before, limit)
+    )
+    return rows
 
 
-def _writers(session: Session, start: float, end: float, limit: int) -> dict[str, Any]:
+class Writers(TypedDict):
+    """Who wrote the most rows in a period: (entity or event type, rows)."""
+
+    states: list[tuple[str, int]]
+    events: list[tuple[str, int]]
+
+
+def _writers(session: Session, start: float, end: float, limit: int) -> Writers:
     states = session.execute(
         text(
             "SELECT m.entity_id, COUNT(*) FROM states s "
@@ -1111,18 +1208,23 @@ def _writers(session: Session, start: float, end: float, limit: int) -> dict[str
     }
 
 
-async def async_writers(
-    hass: HomeAssistant, start: float, end: float, limit: int = 30
-) -> dict[str, Any]:
+async def async_writers(hass: HomeAssistant, start: float, end: float, limit: int = 30) -> Writers:
     """Entities and event types with the most rows in a period (as still stored)."""
-    result: dict[str, Any] = await async_read(hass, lambda s: _writers(s, start, end, limit))
+    result: Writers = await async_read(hass, lambda s: _writers(s, start, end, limit))
     return result
 
 
 NO_VALUE_STATES = ("unavailable", "unknown")
 
 
-def _last_values(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, dict[str, Any]]:
+class LastValue(TypedDict):
+    """When an entity was last recorded with a real value, and its oldest row."""
+
+    last: float | None
+    oldest: float
+
+
+def _last_values(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, LastValue]:
     """Last recorded real value and oldest row per entity (blocking).
 
     ``last`` is the newest row with a real state: not unavailable/unknown and
@@ -1139,7 +1241,7 @@ def _last_values(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, dict[s
         "(SELECT MIN(s.last_updated_ts) FROM states s WHERE s.metadata_id = m.metadata_id) "
         "FROM states_meta m WHERE m.entity_id IN :ids"
     ).bindparams(bindparam("ids", expanding=True), bindparam("none", expanding=True))
-    found: dict[str, dict[str, Any]] = {}
+    found: dict[str, LastValue] = {}
     with session_scope(hass=hass, read_only=True) as session:
         for i in range(0, len(entity_ids), _IDS_PER_QUERY):
             chunk = entity_ids[i : i + _IDS_PER_QUERY]
@@ -1155,9 +1257,7 @@ def _last_values(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, dict[s
     return found
 
 
-async def async_last_values(
-    hass: HomeAssistant, entity_ids: list[str]
-) -> dict[str, dict[str, Any]]:
+async def async_last_values(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, LastValue]:
     """When each entity last had a real value in the database."""
     if not entity_ids:
         return {}
