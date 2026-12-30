@@ -196,6 +196,21 @@ async def _kept(hass: HomeAssistant, c: Any, key: str, days: int = 400) -> Any:
     return _restarted(c, days)
 
 
+async def test_a_device_without_a_name_is_named_by_its_entity(hass: HomeAssistant) -> None:
+    """Home Assistant does not ask an integration for a name: the repair issue needs one."""
+    c = await _coordinator(hass)
+    home = await _home(hass)
+    with await _kept(hass, c, home["area"]):
+        await c.async_keep_standard()
+        dr.async_get(hass).async_update_device(home["id"], area_id=None, name=None)
+        await c.async_keep_standard()
+        (item,) = c.keep_longer.status()["lapsed"]
+        assert item["name"] == "sensor.keep"
+        c.async_update_listeners()
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_KEEP_LAPSED)
+        assert issue is not None and issue.translation_placeholders["names"] == "sensor.keep"
+
+
 async def test_a_device_that_moves_away_waits_for_an_answer(hass: HomeAssistant) -> None:
     """Nobody changed a setting: its longer history stays a day, with a repair issue."""
     c = await _coordinator(hass)

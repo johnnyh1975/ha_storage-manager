@@ -274,7 +274,7 @@ class KeepLonger:
             item = found.setdefault(
                 (device.id if device else entity_id, days, f"{rule} {now}"),
                 {
-                    "name": (device.name_by_user or device.name) if device else entity_id,
+                    "name": (device and (device.name_by_user or device.name)) or entity_id,
                     "rule": rule,
                     "days": days,
                     "now": now,

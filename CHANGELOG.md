@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- When a device without a name leaves its room or changes its kind, the repair issue about its longer history appears again; it is named by its first entity. Before, the repair issues were no longer updated.
+
 ## 2.2.0b3 – 2026-12-30 (public beta)
 
 ### Added
