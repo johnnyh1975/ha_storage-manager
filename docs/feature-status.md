@@ -18,6 +18,6 @@
 | Rules and settings: bring back the last states, save as a file and load in another Home Assistant | 🧪 In beta (2.2) |
 | Shorter pages with more pictures: overview, cleanup, database health, rules, detail sheet and activity, and the dialogs that delete | 🧪 In beta (2.2) |
 | Home Assistant's native per-entity recording option instead of the package file | ⏳ Once Home Assistant can write it ([architecture#1276](https://github.com/home-assistant/architecture/discussions/1276)) |
-| Moving the database from SQLite to MariaDB or PostgreSQL | ⏳ Planned for 2.2, not in the beta yet |
+| Moving the database from SQLite to MariaDB or PostgreSQL | ⏳ Later, when users ask for it |
 
 Release history: [GitHub Releases](https://github.com/johnnyh1975/ha_storage-manager/releases) · [Changelog](../CHANGELOG.md)

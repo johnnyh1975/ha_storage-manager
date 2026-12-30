@@ -6,6 +6,8 @@ See the [changelog](../CHANGELOG.md) for every change.
 
 There is nothing to set up again. An InfluxDB you use already stays as it is: *Send less*, the switches of the entities, a time for old values, and the archive do nothing until you choose them.
 
+Going back from 2.2.0rc1 to 2.2.0b3 needs no preparation. 2.2.0b3 counts the day's notice before a rule first deletes older history also while Home Assistant is off.
+
 ### Going back to 2.2.0b2 with InfluxDB
 
 2.2.0b2 knows what you switched off, but not what you switched on beside a filter in YAML, nor the rooms and labels added there. It forgets these, and they are no longer sent. It does not know Grafana either and forgets the connection; the dashboard and everything else in Grafana stay.
