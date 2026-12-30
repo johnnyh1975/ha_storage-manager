@@ -18,12 +18,14 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import database, safety
+from .analysis_types import Analysis
+from .store import Backlog
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -58,23 +60,23 @@ Run = tuple[datetime, datetime | None, bool]
 
 
 def follow(
-    before: dict[str, Any] | None,
+    before: Backlog | None,
     *,
     oldest: float | None,
     rows: int,
     keep_days: int,
     now: float,
-) -> dict[str, Any] | None:
+) -> Backlog | None:
     """The backlog after an analysis (a new dict, pure); None: there is none."""
     if oldest is None or now - oldest <= (keep_days + SLACK_DAYS) * DAY:
         return None
-    if not before or before.get("keep_days") != keep_days:
-        before = {"since": now, "samples": []}
-    samples = [list(s) for s in before["samples"]]
+    since, samples = now, []
+    if before is not None and before["keep_days"] == keep_days:
+        since, samples = before["since"], [list(s) for s in before["samples"]]
     if not samples or now - samples[-1][0] >= SAMPLE_EVERY:
         samples = [*samples, [now, rows]][-SAMPLES:]
     return {
-        "since": before["since"],
+        "since": since,
         "keep_days": keep_days,
         "oldest": oldest,
         "rows": rows,
@@ -84,7 +86,7 @@ def follow(
     }
 
 
-def state(backlog: dict[str, Any] | None) -> str:
+def state(backlog: Backlog | None) -> str:
     """What the backlog means (pure)."""
     if backlog is None:
         return KEEPS_UP
@@ -120,6 +122,18 @@ def offline(runs: Iterable[Run], nights: list[datetime]) -> bool:
     return bool(known) and bool(nights) and all(cut(night) for night in nights)
 
 
+class PurgeStatus(TypedDict):
+    """How the nightly purge gets on; the figures only with a backlog."""
+
+    # OFF, KEEPS_UP, WAITS, SHRINKS or STUCK
+    state: str
+    cause: NotRequired[str | None]
+    # the age of the oldest row
+    days: NotRequired[int]
+    keep_days: NotRequired[int]
+    rows: NotRequired[int]
+
+
 class PurgeWatch:
     """Follow the rows the nightly purge should have deleted."""
 
@@ -127,7 +141,7 @@ class PurgeWatch:
         """Keep the coordinator: hass, store and the data come from it."""
         self._c = coordinator
 
-    async def async_update(self, analysis: dict[str, Any]) -> None:
+    async def async_update(self, analysis: Analysis) -> None:
         """Compare the oldest rows with the retention after an analysis."""
         data = self._c.store.data
         obsolete = analysis.get("obsolete") or {}
@@ -149,8 +163,7 @@ class PurgeWatch:
         """Why the purge does not get through; None when it cannot be told from here."""
         if (self._c.store.data.integrity or {}).get("result") == "corrupt":
             return DAMAGED
-        free = ((self._c.data or {}).get("disk") or {}).get("free")
-        if free is not None and free < safety.EMERGENCY_BELOW:
+        if self._c.data and self._c.data["disk"]["free"] < safety.EMERGENCY_BELOW:
             return SPACE
         nights = purge_times(dt_util.utcnow())
         try:
@@ -160,7 +173,7 @@ class PurgeWatch:
             return None
         return OFFLINE if offline(runs, nights) else None
 
-    def status(self) -> dict[str, Any] | None:
+    def status(self) -> PurgeStatus | None:
         """For the health check and the repair issue; None: no analysis has looked yet."""
         if not get_instance(self._c.hass).auto_purge:
             return {"state": OFF}

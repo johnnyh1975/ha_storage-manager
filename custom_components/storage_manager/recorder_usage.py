@@ -28,6 +28,8 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.recorder import get_instance
 
+from .analysis_types import Analysis, EntityInfo
+
 _LOGGER = logging.getLogger(__name__)
 
 LAST_REFRESH = "storage_manager_usage_refreshed"
@@ -97,14 +99,14 @@ def _statistic_bytes(report: dict[str, Any]) -> dict[str, int]:
     return sizes
 
 
-async def async_entity_sizes(hass: HomeAssistant) -> dict[str, dict[str, Any]] | None:
+async def async_entity_sizes(hass: HomeAssistant) -> dict[str, EntityInfo] | None:
     """Entity -> {"rows", "est_bytes"} from the recorder's report; None when there is none."""
     report = await _async_report(hass, fresh=False)
     if report is None or report.get("tables") is None:
         # without table sizes the report has no bytes: no figures rather than zeros
         return None
     stats = _statistic_bytes(report)
-    sizes: dict[str, dict[str, Any]] = {}
+    sizes: dict[str, EntityInfo] = {}
     for item in report.get("entities") or []:
         entity_id = item.get("entity_id")
         if not entity_id:
@@ -118,7 +120,7 @@ async def async_entity_sizes(hass: HomeAssistant) -> dict[str, dict[str, Any]] |
     return sizes
 
 
-async def async_adopt(hass: HomeAssistant, result: dict[str, Any]) -> bool:
+async def async_adopt(hass: HomeAssistant, result: Analysis) -> bool:
     """Take the byte figures of a fresh report into an own analysis result.
 
     Only when the recorder could measure its tables: without table sizes the

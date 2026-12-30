@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from . import backups as backup_mod
 from . import database, external_backups, purge_watch
 from .const import DOMAIN, NAME
+from .store import Writer
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -128,8 +129,8 @@ def database_checks(
     integrity: dict[str, Any] | None,
     statistics_issues: dict[str, Any] | None,
     now: float,
-    writers: list[dict[str, Any]] | None = None,
-    purge: dict[str, Any] | None = None,
+    writers: list[Writer] | None = None,
+    purge: purge_watch.PurgeStatus | None = None,
 ) -> list[dict[str, Any]]:
     """Checks for the recorder database.
 
@@ -147,7 +148,8 @@ def database_checks(
             )
         )
 
-    stuck = (purge or {}).get("state") == purge_watch.STUCK
+    night = purge["state"] if purge else None
+    stuck = night == purge_watch.STUCK
     trend = growth(samples, now)
     if trend is None:
         checks.append(_check("growth", UNKNOWN))
@@ -167,7 +169,7 @@ def database_checks(
                 stuck=stuck,
             )
         )
-    if (purge or {}).get("state") != purge_watch.OFF:
+    if night != purge_watch.OFF:
         checks.append(purge_check(purge))
 
     if sqlite:
@@ -194,7 +196,7 @@ def database_checks(
     return checks
 
 
-def purge_check(purge: dict[str, Any] | None) -> dict[str, Any]:
+def purge_check(purge: purge_watch.PurgeStatus | None) -> dict[str, Any]:
     """Health check row for Home Assistant's nightly purge."""
     if purge is None:
         return _check("purge", UNKNOWN)
@@ -237,7 +239,7 @@ def find_writers(
     baselines: dict[str, list[float]],
     rates: dict[str, int],
     skip: set[str] | frozenset[str] = frozenset(),
-) -> list[dict[str, Any]]:
+) -> list[Writer]:
     """Entities that write far more rows per day than they usually do.
 
     ``baselines`` maps an entity to [usual rows per day, days seen, last seen].
@@ -245,7 +247,7 @@ def find_writers(
     first analysis after installing does not flag everything) and it writes
     very often.
     """
-    out: list[dict[str, Any]] = []
+    out: list[Writer] = []
     for entity_id, rate in rates.items():
         if entity_id in skip or rate < WRITER_MIN_PER_DAY:
             continue
@@ -279,7 +281,7 @@ def update_baselines(
     return updated
 
 
-def writers_check(writers: list[dict[str, Any]] | None) -> dict[str, Any]:
+def writers_check(writers: list[Writer] | None) -> dict[str, Any]:
     """Health check row for sudden heavy writers."""
     if writers is None:
         return _check("writers", UNKNOWN)

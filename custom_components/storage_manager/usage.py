@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 import logging
 import math
 import re
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_OFF
@@ -121,17 +121,79 @@ SPAN_HOURS = {
 UNKNOWN_SPAN_HOURS = 24 * 3650
 
 
+class Need(TypedDict):
+    """A dashboard card that shows the history of an entity."""
+
+    dashboard: str
+    card: str
+    # 0: only its long-term statistics
+    days: int
+
+
+class Helper(TypedDict):
+    """A helper that uses an entity."""
+
+    domain: str
+    title: str
+
+
+class _Reader(Helper):
+    """The same, before it is known whether it counts."""
+
+    # it, or all of its entities, are disabled
+    off: NotRequired[bool]
+
+
+class SwitchedOffUser(TypedDict):
+    """A switched-off thing that names an entity: no use today."""
+
+    # automation, script or helper
+    type: str
+    # of an automation or script
+    id: NotRequired[str]
+    # of a helper
+    domain: NotRequired[str]
+    title: NotRequired[str]
+
+
+class Line(TypedDict):
+    """A line in a YAML file."""
+
+    file: str
+    line: int
+
+
+class Uses(TypedDict):
+    """What uses an entity, as the panel shows it (see EntityUsage)."""
+
+    automations: list[str]
+    scripts: list[str]
+    helpers: list[Helper]
+    dashboards: list[Need]
+    energy: bool
+    history_readers: list[Helper]
+    min_days: int
+    statistics_cards: list[str]
+    yaml: list[Line]
+    dynamic: list[str]
+    dashboard_cards: list[str]
+    inactive: list[SwitchedOffUser]
+    unknown: bool
+    outside: list[outside_usage.Reader]
+    unseen: list[str]
+
+
 @dataclass
 class EntityUsage:
     """Where one entity is referenced."""
 
     automations: list[str] = field(default_factory=list)
     scripts: list[str] = field(default_factory=list)
-    helpers: list[dict[str, str]] = field(default_factory=list)
-    dashboards: list[dict[str, Any]] = field(default_factory=list)
+    helpers: list[Helper] = field(default_factory=list)
+    dashboards: list[Need] = field(default_factory=list)
     energy: bool = False
     statistics_cards: list[str] = field(default_factory=list)
-    yaml: list[dict[str, Any]] = field(default_factory=list)
+    yaml: list[Line] = field(default_factory=list)
     dynamic: list[str] = field(default_factory=list)
     # dashboards that show the entity in any card (titles)
     dashboard_cards: list[str] = field(default_factory=list)
@@ -140,7 +202,7 @@ class EntityUsage:
     # references from switched-off things, which do not count as use: an
     # automation turned off, a disabled automation or script, a helper whose
     # config entry is disabled or all of whose entities are
-    inactive: list[dict[str, str]] = field(default_factory=list)
+    inactive: list[SwitchedOffUser] = field(default_factory=list)
     # dashboards that could not be read: whether they show this entity's
     # history is unknown, so a rule leaves it alone
     unreadable: list[str] = field(default_factory=list)
@@ -149,8 +211,8 @@ class EntityUsage:
     implausible: bool = False
     # the Energy dashboard could not be read and this is a total it may read
     energy_unknown: bool = False
-    # programs outside Home Assistant that name it: {"app", "where", "reads"}
-    outside: list[dict[str, str]] = field(default_factory=list)
+    # programs outside Home Assistant that name it
+    outside: list[outside_usage.Reader] = field(default_factory=list)
     # installed apps that could use it, but whose files or settings cannot be read
     unseen: list[str] = field(default_factory=list)
     # the Supervisor could not be asked which apps there are
@@ -179,16 +241,16 @@ class EntityUsage:
         return any(o["reads"] != outside_usage.VALUE for o in self.outside)
 
     @property
-    def history_readers(self) -> list[dict[str, str]]:
+    def history_readers(self) -> list[Helper]:
         """Helpers that read this entity's recorded history."""
         return [h for h in self.helpers if h["domain"] in HISTORY_READERS]
 
     @property
     def min_days(self) -> int:
         """History a dashboard needs (0 = none)."""
-        return max((int(d["days"]) for d in self.dashboards), default=0)
+        return max((d["days"] for d in self.dashboards), default=0)
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> Uses:
         """JSON-serializable form."""
         return {
             "automations": self.automations,
@@ -329,9 +391,9 @@ def walk_cards(config: Any) -> Iterable[dict[str, Any]]:
             yield from walk_cards(item)
 
 
-def dashboard_requirements(config: dict[str, Any], title: str) -> dict[str, dict[str, Any]]:
+def dashboard_requirements(config: dict[str, Any], title: str) -> dict[str, Need]:
     """entity_id -> strongest history requirement within one dashboard."""
-    result: dict[str, dict[str, Any]] = {}
+    result: dict[str, Need] = {}
     for card in walk_cards(config):
         # the card itself, and features on it (a tile's trend graph) that draw its entity's history
         found: list[tuple[str, float]] = []
@@ -400,7 +462,7 @@ def dashboard_statistics(config: dict[str, Any], title: str) -> set[str]:
 
 def scan_yaml(
     config_dir: str, wanted: set[str]
-) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[str]]]:
+) -> tuple[dict[str, list[Line]], dict[str, list[str]]]:
     """Literal references in the YAML files of the config folder (blocking).
 
     Returns entity -> [{"file", "line"}] and domain -> files with templates
@@ -409,7 +471,7 @@ def scan_yaml(
     """
     import os  # noqa: PLC0415
 
-    refs: dict[str, list[dict[str, Any]]] = {}
+    refs: dict[str, list[Line]] = {}
     dynamic: dict[str, list[str]] = {}
     files = 0
     for root, dirs, names in os.walk(config_dir):
@@ -460,14 +522,14 @@ def _platform_entities(hass: HomeAssistant, integration: str) -> list[Any]:
     return out
 
 
-def yaml_history_readers(hass: HomeAssistant) -> dict[str, list[dict[str, str]]]:
+def yaml_history_readers(hass: HomeAssistant) -> dict[str, list[_Reader]]:
     """YAML helpers that read the recorded history of another entity.
 
     UI helpers are found through their config entries; YAML ones only
     through their running entities. The attribute names are internal to the
     helpers, so a missing one simply means the helper is not found.
     """
-    found: dict[str, list[dict[str, str]]] = {}
+    found: dict[str, list[_Reader]] = {}
 
     def add(source: Any, domain: str, entity: Any) -> None:
         if isinstance(source, str) and ENTITY_RE.match(source):
@@ -487,7 +549,7 @@ def yaml_history_readers(hass: HomeAssistant) -> dict[str, list[dict[str, str]]]
 
 async def _dashboards(
     hass: HomeAssistant,
-) -> tuple[dict[str, list[dict[str, Any]]], dict[str, set[str]], list[str], dict[str, set[str]]]:
+) -> tuple[dict[str, list[Need]], dict[str, set[str]], list[str], dict[str, set[str]]]:
     """History needs per entity, the dashboards that name each entity, the
     dashboards that could not be read (their needs are unknown), and the
     dashboards whose custom cards of an unknown kind name each entity."""
@@ -503,7 +565,7 @@ async def _dashboards(
     data = hass.data.get(LOVELACE_DATA)
     if data is None:
         return {}, mentions, [], custom
-    out: dict[str, list[dict[str, Any]]] = {}
+    out: dict[str, list[Need]] = {}
     unreadable: list[str] = []
     for url_path, dashboard in list(data.dashboards.items()):
         try:
@@ -615,8 +677,8 @@ def _entry_off(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return bool(entities) and all(e.disabled_by is not None for e in entities)
 
 
-def _helpers(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
-    out: dict[str, list[dict[str, Any]]] = {}
+def _helpers(hass: HomeAssistant) -> dict[str, list[_Reader]]:
+    out: dict[str, list[_Reader]] = {}
     for entry in hass.config_entries.async_entries():
         if entry.domain in ("storage_manager",):
             continue
@@ -665,7 +727,7 @@ def check_plausible(state: dict[str, Any], count: int, now: float) -> bool:
 
 
 def footprint(
-    dashboards: dict[str, Any], mentions: dict[str, Any], helpers: dict[str, Any], energy: set[str]
+    dashboards: Iterable[str], mentions: Iterable[str], helpers: Iterable[str], energy: set[str]
 ) -> int:
     """How many entities the dashboards, the helpers (UI and YAML) and the Energy dashboard name."""
     return len({*dashboards, *mentions, *helpers, *energy})
@@ -745,12 +807,13 @@ async def async_collect(
         automations = sorted(automations_fn(hass, entity_id)) if automations_fn else []
         scripts = sorted(scripts_fn(hass, entity_id)) if scripts_fn else []
         entity_helpers = helpers.get(entity_id, [])
-        inactive = [
+        inactive: list[SwitchedOffUser] = [
             {"type": kind, "id": ref}
             for kind, refs in (("automation", automations), ("script", scripts))
             for ref in refs
             if _switched_off(hass, ref)
-        ] + [
+        ]
+        inactive += [
             {"type": "helper", "domain": h["domain"], "title": h["title"]}
             for h in entity_helpers
             if h.get("off")

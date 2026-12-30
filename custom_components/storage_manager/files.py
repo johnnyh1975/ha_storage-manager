@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 import shutil
 import time
-from typing import Any
+from typing import NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
 
@@ -164,10 +164,44 @@ def matches(config_dir: str, key: str) -> list[Path]:
     return _matches(Path(config_dir), HOGS_BY_KEY[key])
 
 
-def scan(config_dir: str) -> dict[str, Any]:
+class Hog(TypedDict):
+    """What a known category of files takes now."""
+
+    key: str
+    safety: str
+    size_bytes: int
+    # the panel says how many and how old; names only unfolded
+    count: int
+    oldest: float | None
+    # the first matches, and how many there are: the panel says how many are not listed
+    paths: list[str]
+    path_count: int
+    # a person keeps it (with_kept)
+    kept: NotRequired[bool]
+
+
+class LargeFile(TypedDict):
+    """A large file no category knows."""
+
+    path: str
+    size_bytes: int
+
+
+class Scan(TypedDict):
+    """What a walk through the configuration folder found."""
+
+    scanned_at: float
+    hogs: list[Hog]
+    large_files: list[LargeFile]
+    # what the cleanup takes when no category is named
+    reclaimable_safe: int
+    config_dir_bytes: int
+
+
+def scan(config_dir: str) -> Scan:
     """Scan the config dir (blocking)."""
     base = Path(config_dir)
-    hogs: list[dict[str, Any]] = []
+    hogs: list[Hog] = []
     for hog in HOG_DEFINITIONS:
         paths = _matches(base, hog)
         size = sum(_size(p) for p in paths)
@@ -180,18 +214,16 @@ def scan(config_dir: str) -> dict[str, Any]:
                 "key": hog.key,
                 "safety": hog.safety,
                 "size_bytes": size,
-                # the panel says how many and how old; names only unfolded
                 "count": sum(n for n, _t in counted),
                 "oldest": min(times) if times else None,
                 "paths": [str(p.relative_to(base)) for p in paths][:20],
-                # the preview names every match: the panel says how many are not listed
                 "path_count": len(paths),
             }
         )
     hogs.sort(key=lambda h: h["size_bytes"], reverse=True)
 
     known = {p.resolve() for h in HOG_DEFINITIONS for p in _matches(base, h)}
-    large: list[dict[str, Any]] = []
+    large: list[LargeFile] = []
     for root, dirs, files in os.walk(base, followlinks=False):
         rel_root = Path(root).relative_to(base)
         if rel_root.parts and rel_root.parts[0] in SKIP_DIRS:
@@ -224,12 +256,12 @@ def scan(config_dir: str) -> dict[str, Any]:
     }
 
 
-def with_kept(result: dict[str, Any], kept: Collection[str]) -> dict[str, Any]:
+def with_kept(result: Scan, kept: Collection[str]) -> Scan:
     """A scan with the categories a person keeps marked and out of the reclaimable sum.
 
     A copy: the scan itself is cached and outlives the choice.
     """
-    hogs = [{**h, "kept": h["key"] in kept} for h in result.get("hogs", [])]
+    hogs: list[Hog] = [{**h, "kept": h["key"] in kept} for h in result["hogs"]]
     return {
         **result,
         "hogs": hogs,
@@ -237,7 +269,7 @@ def with_kept(result: dict[str, Any], kept: Collection[str]) -> dict[str, Any]:
     }
 
 
-def recommended(hogs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def recommended(hogs: list[Hog]) -> list[Hog]:
     """The categories the cleanup takes when none is named: safe and not kept."""
     return [h for h in hogs if h["safety"] == "safe" and not h.get("kept")]
 

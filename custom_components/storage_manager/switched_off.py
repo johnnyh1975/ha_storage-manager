@@ -12,14 +12,16 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from homeassistant.const import ATTR_RESTORED, STATE_OFF
 from homeassistant.core import CoreState
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from .analysis_types import Amount
 from .const import USAGE_MAX_AGE
+from .usage import SwitchedOffUser
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -102,13 +104,44 @@ def editor_path(entry: er.RegistryEntry, kind: str) -> str:
     return "/config/helpers"
 
 
+class _Found(TypedDict):
+    """A helper, automation, script or scene that is switched off."""
+
+    entity_id: str
+    name: str
+    # automation, script, scene, helper or energy
+    kind: str
+    # by a person; else the automation is turned off, or the source is gone
+    disabled: bool
+    # the Energy dashboard no longer makes it
+    left_over: bool
+    since: float
+    # where Home Assistant edits or deletes it
+    path: str
+
+
+class LeftOver(_Found):
+    """One that nothing uses."""
+
+    # switched-off things that name it
+    inactive: list[SwitchedOffUser]
+    bytes: int
+
+
+class Listed(TypedDict):
+    """The left-overs, the largest first."""
+
+    items: list[LeftOver]
+    bytes: int
+
+
 class SwitchedOff:
     """Switched-off helpers, automations, scripts and scenes nothing uses."""
 
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass, store and usage come from it."""
         self._c = coordinator
-        self._summary: dict[str, int] | None = None
+        self._summary: Amount | None = None
         self._summary_key: tuple[Any, ...] | None = None
 
     def _off_since(self, entry: er.RegistryEntry, now: float) -> float | None:
@@ -168,7 +201,7 @@ class SwitchedOff:
         state = self._c.hass.states.get(entity_id)
         return state is not None and bool(state.attributes.get(ATTR_RESTORED))
 
-    async def async_list(self) -> dict[str, Any]:
+    async def async_list(self) -> Listed:
         """The left-overs, with what they cost in the database.
 
         - switched off by a person for OFF_DAYS (disabled, or the
@@ -182,7 +215,7 @@ class SwitchedOff:
         now = time.time()
         # dead entities Storage Manager disabled are listed there
         ours = self._c.store.data.disabled_dead
-        found: dict[str, dict[str, Any]] = {}
+        found: dict[str, _Found] = {}
         for entry in list(ent_reg.entities.values()):
             kind = kind_of(entry)
             if kind is None or entry.entity_id in ours:
@@ -215,18 +248,21 @@ class SwitchedOff:
         analysis = self._c.store.data.analysis or {}
         entities = analysis.get("entities") or {}
         stats = analysis.get("statistics") or {}
-        items = []
+        items: list[LeftOver] = []
         for entity_id, item in found.items():
             used = usage.get(entity_id)
             # in use, or its use cannot be read now: not offered
             if used is not None and (used.used or used.unknown):
                 continue
-            item["inactive"] = list(used.inactive) if used is not None else []
-            item["bytes"] = int((entities.get(entity_id) or {}).get("est_bytes") or 0) + int(
-                (stats.get(entity_id) or {}).get("est_bytes") or 0
+            items.append(
+                {
+                    **item,
+                    "inactive": list(used.inactive) if used is not None else [],
+                    "bytes": int((entities.get(entity_id) or {}).get("est_bytes") or 0)
+                    + int((stats.get(entity_id) or {}).get("est_bytes") or 0),
+                }
             )
-            items.append(item)
-        items.sort(key=lambda i: (-i["bytes"], i["kind"], str(i["name"]).lower()))
+        items.sort(key=lambda i: (-i["bytes"], i["kind"], i["name"].lower()))
         return {"items": items, "bytes": sum(i["bytes"] for i in items)}
 
     def _still_off(self, entity_id: str, ready: bool) -> bool:
@@ -239,7 +275,7 @@ class SwitchedOff:
         state = self._c.hass.states.get(entity_id)
         return state is not None and state.state == STATE_OFF
 
-    async def async_summary(self) -> dict[str, int] | None:
+    async def async_summary(self) -> Amount | None:
         """Count and size for the overview (cached like the dead entities)."""
         analysis = self._c.store.data.analysis
         key = ((analysis or {}).get("generated_at"), int(time.time() // USAGE_MAX_AGE))

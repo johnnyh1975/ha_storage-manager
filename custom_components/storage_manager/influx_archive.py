@@ -495,7 +495,7 @@ class InfluxArchive:
         except InfluxError as err:
             state = err.key
         data = self._c.store.data
-        infos: dict[str, Any] = (data.analysis or {}).get("entities") or {}
+        infos = (data.analysis or {}).get("entities") or {}
         known = sorted({*infos, *self._on})
         days = self._check_days(self._data["days"] if days is None else days)
         fits = await self._async_days(known, days)
@@ -569,7 +569,7 @@ class InfluxArchive:
             return {}
         rules = await self._c.group_rules.async_enforced()
         before, enforced = self.before(), self._c.keep_longer.enforced()
-        infos: dict[str, Any] = (data.analysis or {}).get("entities") or {}
+        infos = (data.analysis or {}).get("entities") or {}
         out: dict[str, Goes] = {}
         for entity_id in open_:
             tier = before.get(entity_id) or self._c.tier_of(entity_id)
@@ -722,7 +722,7 @@ class InfluxArchive:
     async def async_preview(self, days: int) -> Preview:
         """What the shorter time deletes in Home Assistant."""
         plan, stays = await self._async_plan(days)
-        infos: dict[str, Any] = (self._c.store.data.analysis or {}).get("entities") or {}
+        infos = (self._c.store.data.analysis or {}).get("entities") or {}
         frees = {e: estimate.freed_bytes(infos.get(e) or {}, kept) for e, kept in plan.items()}
         usage = await self._c.async_usage(set(plan))
         longer = await self._async_longer()
@@ -848,7 +848,7 @@ class InfluxArchive:
         by_days: dict[int, list[str]] = {}
         for entity_id, kept in good.items():
             by_days.setdefault(kept, []).append(entity_id)
-        infos: dict[str, Any] = (self._c.store.data.analysis or {}).get("entities") or {}
+        infos = (self._c.store.data.analysis or {}).get("entities") or {}
         frees = {e: estimate.freed_bytes(infos.get(e) or {}, kept) for e, kept in good.items()}
 
         def apply() -> None:
@@ -995,7 +995,7 @@ class InfluxArchive:
     def unproven(self) -> Unproven | None:
         """Archived entities with old values a purge now takes, and InfluxDB may not have."""
         limit = time.time() - self._c.standard_days() * DAY
-        infos: dict[str, Any] = (self._c.store.data.analysis or {}).get("entities") or {}
+        infos = (self._c.store.data.analysis or {}).get("entities") or {}
         found = [
             e
             for e, entry in self._on.items()

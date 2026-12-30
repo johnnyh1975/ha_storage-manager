@@ -8,9 +8,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import re
-from typing import Any
+from typing import NotRequired, TypedDict
 
 from . import estimate
+from .analysis_types import EntityInfo
 from .const import long_days, tier_days
 from .usage import EntityUsage
 
@@ -146,7 +147,17 @@ def saving(facts: EntityFacts, action: str) -> int:
     keep = _days(action)
     if keep is None:
         return 0
-    return estimate.freed_bytes(vars(facts), keep)
+    return estimate.freed_bytes(
+        {
+            "rows": facts.rows,
+            "rows_24h": facts.rows_24h,
+            "est_state_bytes": facts.est_state_bytes,
+            "oldest": facts.oldest,
+            "newest": facts.newest,
+            "cut_from": facts.cut_from or 0.0,
+        },
+        keep,
+    )
 
 
 def attribute_share(facts: EntityFacts) -> float:
@@ -296,6 +307,54 @@ def _conflict(facts: EntityFacts, usage: EntityUsage | None) -> tuple[str, str] 
     return None
 
 
+class Advised(TypedDict):
+    """What to do with one entity's history, and why."""
+
+    # a tier or "excluded"; None: nothing
+    action: str | None
+    reason: str | None
+    # bytes
+    saving: int
+    # what forbids a shorter time: history_reader, outside or dashboard
+    protected: str | None
+    # energy, dashboard, automation: what was considered
+    notes: list[str]
+    # the user said no to this one
+    dismissed: NotRequired[bool]
+    # the setting now breaks something: the action goes back
+    conflict: NotRequired[bool]
+    # rule and integration (group_key)
+    group: NotRequired[str]
+    # worth it only together with the others of its group
+    group_member: NotRequired[bool]
+    # how its source can be made to send less (SOURCE_HINTS)
+    hint: NotRequired[str]
+
+
+class WhatIf(TypedDict):
+    """State history gained or freed with another global retention."""
+
+    days: int
+    bytes: int
+    rows: int
+
+
+class Kind(TypedDict):
+    """A kind of sensor and its rule."""
+
+    kind: str
+    # the built-in rule, and the user's own
+    default: str
+    value: str | None
+    # it has long-term statistics, which are never given up
+    statistics_only: bool
+    entities: int
+    bytes: int
+    saving: int
+    # new ones get the rule by themselves: since when
+    auto: NotRequired[str | None]
+
+
 def recommend(
     facts: EntityFacts,
     usage: EntityUsage | None,
@@ -306,14 +365,14 @@ def recommend(
     group_saving: int = 0,
     policy: Mapping[str, str] | None = None,
     ignore_size: bool = False,
-) -> dict[str, Any]:
+) -> Advised:
     """Recommendation for one entity, including why and what it costs.
 
     ``group_saving`` is what the same rule saves for all entities of the same
     integration: many small sensors of one kind are worth it together even if
     each alone is not.
     """
-    result: dict[str, Any] = {
+    result: Advised = {
         "action": None,
         "reason": None,
         "saving": 0,
@@ -328,7 +387,7 @@ def recommend(
         if dismissed == action:
             result["dismissed"] = True
             return result
-        result.update(action=action, reason=reason, conflict=True)
+        result["action"], result["reason"], result["conflict"] = action, reason, True
         return result
     if usage is not None and usage.history_readers:
         result["protected"] = "history_reader"
@@ -373,7 +432,8 @@ def recommend(
         result["dismissed"] = True
         return result
 
-    result.update(action=action, reason=reason, saving=saving(facts, action))
+    result["action"], result["reason"] = action, reason
+    result["saving"] = saving(facts, action)
     return result
 
 
@@ -398,13 +458,13 @@ def group_savings(
 
 
 def retention_whatif(
-    entities: Mapping[str, Mapping[str, Any]],
+    entities: Mapping[str, EntityInfo],
     *,
     keep_days: int,
     days: int,
     tiers: Mapping[str, str],
     excluded: set[str] | frozenset[str] = frozenset(),
-) -> dict[str, int]:
+) -> WhatIf:
     """Bytes of state history gained (+) or freed (-) with another global retention.
 
     Each entity keeps min(its own tier, global days). The rows it would keep
@@ -441,7 +501,7 @@ def retention_whatif(
 
 def kind_summary(
     all_facts: list[EntityFacts], policy: Mapping[str, str] | None = None
-) -> list[dict[str, Any]]:
+) -> list[Kind]:
     """Per kind: how many entities match and what the current rule would save.
 
     The saving ignores usage constraints and current settings; it shows the

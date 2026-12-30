@@ -7,14 +7,14 @@ goes by the date of each row, not by these numbers.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import time
-from typing import Any
+
+from .analysis_types import EntityInfo
 
 DAY = 86400
 
 
-def state_bytes(info: Mapping[str, Any]) -> int:
+def state_bytes(info: EntityInfo) -> int:
     """Bytes of the states alone; an analysis without that figure has only the total."""
     return int(info.get("est_state_bytes", info.get("est_bytes", 0)) or 0)
 
@@ -25,7 +25,7 @@ def _time(value: object) -> float | None:
     return None
 
 
-def since(info: Mapping[str, Any]) -> float | None:
+def since(info: EntityInfo) -> float | None:
     """The time of the first row; after a purge, until the next analysis, where it cut.
 
     ``cut_from`` is a key of its own: ``oldest`` stays what was read from the
@@ -37,7 +37,7 @@ def since(info: Mapping[str, Any]) -> float | None:
     return max(oldest, _time(info.get("cut_from")) or 0.0)
 
 
-def rate(info: Mapping[str, Any]) -> float:
+def rate(info: EntityInfo) -> float:
     """Rows a day: the average over its history (a door writes on some days only), else today's."""
     start = since(info)
     if start is None:
@@ -45,7 +45,7 @@ def rate(info: Mapping[str, Any]) -> float:
     return int(info.get("rows") or 0) / max(1.0, (time.time() - start) / DAY)
 
 
-def kept_share(info: Mapping[str, Any], days: float) -> float:
+def kept_share(info: EntityInfo, days: float) -> float:
     """The part (0 to 1) of an entity's rows that is left with this many days.
 
     Its rows count as spread evenly from the first to the newest: of an entity
@@ -66,14 +66,14 @@ def kept_share(info: Mapping[str, Any], days: float) -> float:
     return (last - cutoff) / (last - first)
 
 
-def freed_bytes(info: Mapping[str, Any], days: float) -> int:
+def freed_bytes(info: EntityInfo, days: float) -> int:
     """Bytes gone when one entity's history is cut to this many days."""
     if not info.get("rows"):
         return 0
     return int(state_bytes(info) * (1 - kept_share(info, days)))
 
 
-def grown_bytes(info: Mapping[str, Any], days: float) -> int:
+def grown_bytes(info: EntityInfo, days: float) -> int:
     """Bytes that many days more add, once they have passed, at the average rate."""
     rows = int(info.get("rows") or 0)
     if not rows:

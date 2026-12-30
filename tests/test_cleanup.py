@@ -964,7 +964,8 @@ async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
     shown = [{**copy, "backup_id": "a"}]
     later = [*shown, {**copy, "name": "b", "backup_id": "b"}]
     coordinator.data["files"] = {
-        "hogs": [{"key": "tts_cache", "safety": "safe", "size_bytes": 3, "paths": []}]
+        "scanned_at": 1.0,
+        "hogs": [{"key": "tts_cache", "safety": "safe", "size_bytes": 3, "paths": []}],
     }
     rotation = AsyncMock(return_value=(5, []))
     hog = AsyncMock(return_value=3)

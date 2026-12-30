@@ -14,6 +14,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import advisor
+from .analysis_types import Analysis
 from .const import (
     HISTORY_MAX,
     RETENTION_TIERS,
@@ -66,7 +67,57 @@ def _number(value: Any, kind: type[int] | type[float]) -> Any:
     )
 
 
-def _purge_backlog(value: Any) -> dict[str, Any] | None:
+class Backlog(TypedDict):
+    """Rows the nightly purge should have deleted (purge_watch.py)."""
+
+    since: float
+    keep_days: int
+    oldest: float
+    rows: int
+    # one [time, rows] a day, over a week
+    samples: list[list[float]]
+    at: float
+    # why it is stuck, as far as can be told
+    cause: str | None
+
+
+class Writer(TypedDict):
+    """An entity that writes far more than usual (health.find_writers)."""
+
+    entity_id: str
+    per_day: int
+    # None: a new entity
+    before: int | None
+
+
+class Watch(TypedDict):
+    """The neighbours of entities Storage Manager disabled (watch.py)."""
+
+    id: str
+    at: float
+    # the device or config entry they share, and its name
+    entry: str
+    title: str
+    disabled: list[str]
+    # neighbour -> since when it is down; None while it works
+    watched: dict[str, float | None]
+    flagged: list[str]
+
+
+class LeanTemplate(TypedDict):
+    """A lean template copy of an entity (lean_templates.py)."""
+
+    # those kept as entities of their own
+    attributes: list[str]
+    # the YAML blocks
+    blocks: list[dict[str, Any]]
+    entity_ids: list[str]
+    created: str | None
+    # the original is not recorded because of the copy
+    excluded_by_us: bool
+
+
+def _purge_backlog(value: Any) -> Backlog | None:
     """The backlog of the nightly purge as stored; a damaged one starts afresh."""
     raw = _mapping(value)
     numbers = [raw.get(k) for k in ("since", "oldest", "at", "rows", "keep_days")]
@@ -78,7 +129,39 @@ def _purge_backlog(value: Any) -> dict[str, Any] | None:
     numbers += [n for s in samples for n in s]
     if not all(isinstance(n, int | float) and not isinstance(n, bool) for n in numbers):
         return None
-    return {**raw, "cause": raw.get("cause")}
+    return {
+        "since": raw["since"],
+        "keep_days": raw["keep_days"],
+        "oldest": raw["oldest"],
+        "rows": raw["rows"],
+        "samples": samples,
+        "at": raw["at"],
+        "cause": raw.get("cause"),
+    }
+
+
+def _lean_templates(value: Any) -> dict[str, LeanTemplate]:
+    """The lean copies as stored; one without its YAML blocks is left out."""
+    kept: Any = {
+        str(k): v
+        for k, v in _mapping(value).items()
+        if isinstance(v, dict) and isinstance(v.get("blocks"), list)
+    }
+    copies: dict[str, LeanTemplate] = kept
+    return copies
+
+
+def _watches(value: Any) -> list[Watch]:
+    """The watches as stored; a damaged one is left out."""
+    kept: Any = [
+        w
+        for w in value or []
+        if isinstance(w, dict)
+        and {"id", "at", "disabled", "watched", "flagged"} <= set(w)
+        and isinstance(w["watched"], dict)
+    ]
+    watches: list[Watch] = kept
+    return watches
 
 
 def _usage_check(value: Any) -> dict[str, Any]:
@@ -608,7 +691,7 @@ class ManagerData:
     history: list[dict[str, Any]] = field(default_factory=list)
     freed_total: int = 0
     # cached database analysis (expensive, refreshed daily / on demand)
-    analysis: dict[str, Any] | None = None
+    analysis: Analysis | None = None
     migrated_from: list[str] = field(default_factory=list)
     # entity_id -> recommended action the user dismissed
     dismissed: dict[str, str] = field(default_factory=dict)
@@ -655,9 +738,9 @@ class ManagerData:
     rate_baselines: dict[str, list[float]] = field(default_factory=dict)
     baselines_at: float = 0.0
     # entities that currently write far more than usual (None = not checked yet)
-    heavy_writers: list[dict[str, Any]] | None = None
+    heavy_writers: list[Writer] | None = None
     # rows Home Assistant's nightly purge should have deleted (purge_watch.py)
-    purge_backlog: dict[str, Any] | None = None
+    purge_backlog: Backlog | None = None
     # plausibility of the usage check {"base", "low", "low_at"} (usage.check_plausible)
     usage_check: dict[str, Any] = field(default_factory=dict)
     # folders of programs outside Home Assistant -> when first missing (None: there)
@@ -704,11 +787,10 @@ class ManagerData:
     running: dict[str, Any] | None = None
     # what Undo needs per undo file, kept as long as the file (not the history)
     undo_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
-    # lean template copies set up from the panel: original entity_id ->
-    # {"attributes", "blocks", "entity_ids", "created", "excluded_by_us"}
-    lean_templates: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # lean template copies set up from the panel, by the original entity
+    lean_templates: dict[str, LeanTemplate] = field(default_factory=dict)
     # neighbours watched after disabling dead entities (see watch.py)
-    post_disable: list[dict[str, Any]] = field(default_factory=list)
+    post_disable: list[Watch] = field(default_factory=list)
     # automations seen turned off: entity_id -> first seen off (see switched_off.py)
     seen_off: dict[str, float] = field(default_factory=dict)
     # not stored: recorder fields the file held in a shape that could not be
@@ -838,22 +920,8 @@ class ManagerData:
                 if isinstance(data.get("undo_meta"), dict)
                 else {}
             ),
-            lean_templates=(
-                {
-                    str(k): v
-                    for k, v in data["lean_templates"].items()
-                    if isinstance(v, dict) and isinstance(v.get("blocks"), list)
-                }
-                if isinstance(data.get("lean_templates"), dict)
-                else {}
-            ),
-            post_disable=[
-                w
-                for w in data.get("post_disable") or []
-                if isinstance(w, dict)
-                and {"id", "at", "disabled", "watched", "flagged"} <= set(w)
-                and isinstance(w["watched"], dict)
-            ],
+            lean_templates=_lean_templates(data.get("lean_templates")),
+            post_disable=_watches(data.get("post_disable")),
             seen_off={
                 str(k): float(v)
                 for k, v in _mapping(data.get("seen_off")).items()

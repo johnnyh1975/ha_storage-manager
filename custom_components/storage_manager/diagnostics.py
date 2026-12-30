@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from . import StorageConfigEntry
+from .overview_types import Overview
 from .store import InfluxState
 
 # names people give their backups, file paths and own folders can be private:
@@ -25,15 +27,20 @@ TO_REDACT = {
 }
 
 
-def _numbers(data: dict[str, Any] | None) -> dict[str, Any]:
+def _numbers(data: Overview | None) -> dict[str, Any]:
     """The coordinator's data; how many small backups, not where."""
-    backups = (data or {}).get("backups") or {}
-    small = sorted((backups.get("small") or {}).values())
-    base = dict((data or {}).get("database") or {})
-    if (base.get("schema") or {}).get("error"):
+    if not data:
+        return {"backups": {"small": []}, "database": {}}
+    backups, base = data["backups"], data["database"]
+    schema: Mapping[str, Any] | None = base["schema"]
+    if schema and schema.get("error"):
         # what the driver said may name the server, its address and the user
-        base["schema"] = {**base["schema"], "error": True}
-    return {**(data or {}), "backups": {**backups, "small": small}, "database": base}
+        schema = {**schema, "error": True}
+    return {
+        **data,
+        "backups": {**backups, "small": sorted(backups["small"].values())},
+        "database": {**base, "schema": schema},
+    }
 
 
 def _entry(item: dict[str, Any]) -> dict[str, Any]:

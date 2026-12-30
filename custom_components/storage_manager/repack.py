@@ -20,7 +20,7 @@ from dataclasses import dataclass
 import logging
 from pathlib import Path
 import sqlite3
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -99,7 +99,36 @@ def mem_available(meminfo: Path = Path("/proc/meminfo")) -> int | None:
     return None
 
 
-def plan(layout: SqliteLayout, disk_free: int, ram_free: int | None) -> dict[str, Any]:
+class Option(TypedDict):
+    """What one method needs, in bytes."""
+
+    need: int
+    need_ram: NotRequired[int]
+    possible: bool
+
+
+class Plan(TypedDict):
+    """How the file can be repacked now."""
+
+    # None: no method fits
+    method: str | None
+    # what an ordinary repack lacks, and how much smaller the data would
+    # have to get for it to fit into the space that is free now
+    missing_bytes: int
+    reduce_bytes: int
+    live_bytes: int
+    free_pages_bytes: int
+    file_bytes: int
+    disk_free: int
+    ram_free: int | None
+    incremental_ready: bool
+    can_convert: bool
+    # of the method, or of an ordinary repack when none fits
+    need: int
+    options: dict[str, Option]
+
+
+def plan(layout: SqliteLayout, disk_free: int, ram_free: int | None) -> Plan:
     """Pick the repack method that fits (pure function).
 
     Order: incremental (needs the mode), ordinary VACUUM on disk, VACUUM
@@ -108,7 +137,7 @@ def plan(layout: SqliteLayout, disk_free: int, ram_free: int | None) -> dict[str
     """
     live = layout.live_bytes
     ready = layout.auto_vacuum == AUTO_VACUUM_INCREMENTAL
-    options = {
+    options: dict[str, Option] = {
         METHOD_INCREMENTAL: {
             "need": min(STEP_BYTES, layout.free_bytes) + HEADROOM,
             "possible": ready,
@@ -122,14 +151,12 @@ def plan(layout: SqliteLayout, disk_free: int, ram_free: int | None) -> dict[str
     }
     method: str | None = None
     for name, option in options.items():
-        option["possible"] = bool(option["possible"]) and disk_free >= int(option["need"])
+        option["possible"] = option["possible"] and disk_free >= option["need"]
         if method is None and option["possible"]:
             method = name
-    vacuum_need = int(options[METHOD_VACUUM]["need"])
+    vacuum_need = options[METHOD_VACUUM]["need"]
     return {
         "method": method,
-        # what an ordinary repack lacks, and how much smaller the data would
-        # have to get for it to fit into the space that is free now
         "missing_bytes": max(vacuum_need - disk_free, 0),
         "reduce_bytes": max(live - int(max(disk_free - HEADROOM, 0) / 2.2), 0),
         "live_bytes": live,
@@ -139,7 +166,7 @@ def plan(layout: SqliteLayout, disk_free: int, ram_free: int | None) -> dict[str
         "ram_free": ram_free,
         "incremental_ready": ready,
         "can_convert": not ready and method in (METHOD_VACUUM, METHOD_MEMORY),
-        "need": int(options[method]["need"]) if method else int(options[METHOD_VACUUM]["need"]),
+        "need": options[method]["need"] if method else vacuum_need,
         "options": options,
     }
 
@@ -197,9 +224,7 @@ async def async_layout(hass: HomeAssistant, path: Path | None) -> SqliteLayout |
     return await hass.async_add_executor_job(read_layout, path)
 
 
-async def async_plan(
-    hass: HomeAssistant, path: Path | None, disk_free: int
-) -> dict[str, Any] | None:
+async def async_plan(hass: HomeAssistant, path: Path | None, disk_free: int) -> Plan | None:
     """Plan a repack for the recorder file, None for other engines."""
     layout = await async_layout(hass, path)
     if layout is None:

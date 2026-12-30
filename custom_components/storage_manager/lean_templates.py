@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -23,10 +23,40 @@ from . import recorder_config, template_builder
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .entity_list import Switch
 
 _LOGGER = logging.getLogger(__name__)
 
 TEMPLATE_DOMAIN = "template"
+
+
+class Copy(TypedDict):
+    """A copy set up, for the panel."""
+
+    entity_ids: list[str]
+    attributes: list[str]
+    created: str | None
+    excluded_by_us: bool
+
+
+class SetUp(TypedDict):
+    """After writing a copy."""
+
+    entity_ids: list[str]
+    # the template integration took it in; else a restart does
+    reloaded: bool
+    restart_required: bool
+    # what reads the original's history and has to use the copy instead
+    switch: list[Switch]
+
+
+class Removed(TypedDict):
+    """After taking a copy out."""
+
+    entity_ids: list[str]
+    reloaded: bool
+    restart_required: bool
+    packages_missing: bool
 
 
 class LeanTemplates:
@@ -38,7 +68,7 @@ class LeanTemplates:
         # its own lock: the database lock is held for whole purges
         self._lock = asyncio.Lock()
 
-    def summary(self) -> dict[str, dict[str, Any]]:
+    def summary(self) -> dict[str, Copy]:
         """The copies set up, by original entity (for the panel)."""
         return {
             entity_id: {
@@ -103,7 +133,7 @@ class LeanTemplates:
 
     async def async_setup(
         self, entity_id: str, attributes: list[str], language: str | None = None
-    ) -> dict[str, Any]:
+    ) -> SetUp:
         """Write the copy into the package file and stop recording the original."""
         c = self._c
         if not c.packages.available:
@@ -155,7 +185,7 @@ class LeanTemplates:
             "switch": built["switch"],
         }
 
-    async def async_remove(self, entity_id: str) -> dict[str, Any]:
+    async def async_remove(self, entity_id: str) -> Removed:
         """Take the copy out and record the original again (if we stopped it)."""
         c = self._c
         data = c.store.data

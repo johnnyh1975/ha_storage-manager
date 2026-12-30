@@ -99,10 +99,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
         top = sorted(result["entities"].items(), key=lambda kv: kv[1]["est_bytes"], reverse=True)[
             :20
         ]
+        totals: dict[str, Any] = {**result["totals"]}
         return {
             "generated_at": result["generated_at"],
             "duration_s": result["duration_s"],
-            "totals": result["totals"],
+            "totals": totals,
             "top_entities": [
                 {
                     "entity_id": eid,

@@ -25,6 +25,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import StorageConfigEntry
 from .coordinator import StorageCoordinator
 from .entity import StorageEntity
+from .overview_types import Overview
 
 # the coordinator reads for all of them
 PARALLEL_UPDATES = 0
@@ -34,8 +35,8 @@ PARALLEL_UPDATES = 0
 class StorageSensorDescription(SensorEntityDescription):
     """Sensor description with a value getter."""
 
-    value_fn: Callable[[dict[str, Any]], Any]
-    attrs_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    value_fn: Callable[[Overview], Any]
+    attrs_fn: Callable[[Overview], dict[str, Any]] | None = None
 
 
 def _bytes(**kwargs: Any) -> dict[str, Any]:

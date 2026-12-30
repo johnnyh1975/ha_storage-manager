@@ -237,8 +237,8 @@ def _register(hass: HomeAssistant, schema: dict[Any, Any], func: Command) -> Non
     )
 
 
-async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    data = dict(c.data)
+async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    data: dict[str, Any] = {**c.data}
     # live state that changes between coordinator refreshes
     data["database"] = {
         **data["database"],
@@ -266,102 +266,102 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg
     }
 
 
-async def _history(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _history(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     undo_available = await c.async_undo_available()
     return {"history": c.store.recent(None, undo_available), "undo_available": undo_available}
 
 
-async def _lean_template_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _lean_template_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_lean_template_setup(
         msg["entity_id"], msg.get("attributes") or [], msg.get("language")
     )
 
 
-async def _lean_template_remove(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _lean_template_remove(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_lean_template_remove(msg["entity_id"])
 
 
-async def _include_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _include_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await include_assistant.async_plan(hass, c, keep_statistics=msg["keep_statistics"])
 
 
-async def _entities(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _entities(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_entity_rows()
 
 
-async def _entity_detail(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _entity_detail(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_entity_detail(msg["entity_id"])
 
 
-async def _settings(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _settings(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_apply_settings(filters=msg.get("filters"), settings=msg.get("settings"))
 
 
-async def _settings_states(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _settings_states(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return c.settings_states()
 
 
-async def _settings_export(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _settings_export(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return c.settings_export()
 
 
-async def _settings_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _settings_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_settings_preview(state_id=msg.get("state_id"), content=msg.get("content"))
 
 
-async def _settings_load(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _settings_load(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_settings_load(
         msg["token"], state_id=msg.get("state_id"), content=msg.get("content")
     )
 
 
-async def _remove_exclusion_orphans(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _remove_exclusion_orphans(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_remove_exclusion_orphans()
 
 
-async def _dismiss(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _dismiss(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     if not msg.get("undo"):
         await c.async_advice()
     c.dismiss(msg.get("entity_ids") or [], undo=msg.get("undo", False))
     return {"dismissed": len(c.store.data.dismissed)}
 
 
-async def _kind_rules(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _kind_rules(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     rules = c.set_kind_rules(msg.get("rules") or {})
     auto = c.set_kind_auto(msg.get("auto") or {})
     await c.async_refresh()
     return {"kind_rules": rules, "kind_auto": auto}
 
 
-async def _event_retention(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _event_retention(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_set_event_retention(
         msg["event_type"], msg.get("days"), dry_run=msg["dry_run"]
     )
 
 
-async def _write_heatmap(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _write_heatmap(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_write_heatmap()
 
 
-async def _statistic_successors(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _statistic_successors(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_statistic_successors(msg["statistic_id"])
 
 
-async def _move_statistic(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _move_statistic(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_move_statistic(
         msg["statistic_id"], msg["target"], dry_run=msg["dry_run"], expect=msg.get("expect")
     )
 
 
-async def _rescue_copies(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _rescue_copies(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_rescue_copies()
 
 
-async def _rescue_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _rescue_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_rescue_preview(msg["name"])
 
 
-async def _rescue(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _rescue(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_rescue(msg["scan"])
 
 
@@ -456,32 +456,32 @@ async def _grafana_remove(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) 
     return await c.async_grafana_remove()
 
 
-async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_group_rule(
         msg["key"], msg.get("tier"), dry_run=msg["dry_run"], expect=msg.get("expect")
     )
 
 
-async def _keep_lapsed(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _keep_lapsed(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     await c.async_keep_lapsed(msg["entity_ids"], keep=msg["keep"])
     return {"ok": True}
 
 
-async def _whatif(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _whatif(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return {"results": c.retention_whatif(msg["days"])}
 
 
-async def _outlook(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _outlook(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return {"outlook": await c.async_outlook()}
 
 
-async def _ack_writers(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _ack_writers(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     count = c.acknowledge_writers()
     await c.async_refresh()
     return {"acknowledged": count}
 
 
-async def _apply(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _apply(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     wrong = _not_accepted(msg)
     done = await c.async_apply_recorder_changes(
         retention=msg.get("retention") or {},
@@ -493,7 +493,7 @@ async def _apply(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return {**done, "not_accepted": wrong}
 
 
-async def _apply_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _apply_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     wrong = _not_accepted(msg)
     preview = await c.async_apply_preview(
         retention=msg.get("retention") or {}, excluded=msg.get("excluded") or {}
@@ -501,7 +501,7 @@ async def _apply_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -
     return {**preview, "not_accepted": wrong}
 
 
-async def _analyze(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _analyze(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     try:
         result = await c.async_run_analysis(force_sizes=msg.get("force_sizes", False))
     except database.AnalysisCancelled:
@@ -513,11 +513,11 @@ async def _analyze(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     }
 
 
-async def _stop_analysis(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _stop_analysis(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return {"stopping": c.stop_analysis()}
 
 
-async def _preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_preview(
         msg["targets"],
         statistic_ids=msg.get("statistic_ids"),
@@ -526,31 +526,31 @@ async def _preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     )
 
 
-async def _raw_rows(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _raw_rows(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_raw_rows(msg["entity_id"], msg["kind"], msg.get("before"), msg["limit"])
 
 
-async def _writers(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _writers(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_writers(msg["start"], msg["end"])
 
 
-async def _folder_roots(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _folder_roots(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_folder_roots()
 
 
-async def _folder_scan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _folder_scan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_folder_scan(msg["root"])
 
 
-async def _folder_browse(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _folder_browse(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_folder_browse(msg["root"], msg["path"])
 
 
-async def _folder_scan_cancel(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _folder_scan_cancel(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return c.cancel_folder_scan()
 
 
-async def _statistics_retention(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _statistics_retention(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     if "stats_months" in msg or "energy_months" in msg:
         data = c.store.data
         return c.set_statistics_retention(
@@ -560,62 +560,62 @@ async def _statistics_retention(hass: HomeAssistant, c: StorageCoordinator, msg:
     return c.statistics_retention()
 
 
-async def _statistic_forever(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _statistic_forever(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return c.set_statistic_forever(msg["statistic_id"], msg["on"])
 
 
-async def _statistics_age_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _statistics_age_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     plan = await c.async_statistics_age_plan(msg.get("stats_months"), msg.get("energy_months"))
     return {k: v for k, v in plan.items() if k != "items"}
 
 
-async def _undo_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _undo_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_undo_preview(msg["undo_id"])
 
 
-async def _undo(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _undo(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_undo(msg["undo_id"])
 
 
-async def _dead_entities(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _dead_entities(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_dead_entities()
 
 
-async def _disable_dead(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _disable_dead(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_disable_dead(msg["entity_ids"])
 
 
-async def _enable_dead(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _enable_dead(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_enable_dead(msg["entity_ids"])
 
 
-async def _switched_off(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _switched_off(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_switched_off()
 
 
-async def _watch_enable(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _watch_enable(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_watch_enable(msg["watch_id"])
 
 
-async def _watch_dismiss(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _watch_dismiss(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return {"dismissed": await c.async_watch_dismiss(msg["watch_id"])}
 
 
-async def _attribute_template(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _attribute_template(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_attribute_template(
         msg["entity_id"], msg.get("attributes") or [], msg.get("language")
     )
 
 
-async def _unused_statistics(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _unused_statistics(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_unused_statistics()
 
 
-async def _statistics_on(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _statistics_on(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_statistics_on(msg["entity_ids"])
 
 
-async def _clean(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _clean(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_clean(
         msg["targets"],
         hog_keys=msg.get("hog_keys"),
@@ -631,24 +631,24 @@ async def _clean(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     )
 
 
-async def _health(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _health(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_health(force=msg.get("force", False))
 
 
-async def _attest(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _attest(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     c.attest(msg["key"], msg["done"])
     return await c.async_health()
 
 
-async def _keep_files(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _keep_files(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_keep_files(msg["key"], msg["keep"])
 
 
-async def _hide_unseen(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _hide_unseen(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_hide_unseen(msg["names"])
 
 
-async def _hide_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _hide_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_hide_check(msg["key"], msg["hidden"])
 
 
@@ -656,19 +656,19 @@ def _thinning_options(msg: Msg) -> dict[str, Any]:
     return {k: msg[k] for k in THINNING_OPTIONS if k in msg}
 
 
-async def _thinning_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _thinning_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return c.thinning_preview(_thinning_options(msg))
 
 
-async def _thinning_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _thinning_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_configure_thinning(msg["on"], _thinning_options(msg))
 
 
-async def _small_backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _small_backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_small_backups_status(fresh=msg.get("fresh", False))
 
 
-async def _small_backups_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _small_backups_set(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     await c.async_configure_small_backups(
         {k: msg[k] for k in SMALL_DEFAULTS if k in msg},
         accept_counted=msg.get("accept_counted", False),
@@ -676,58 +676,58 @@ async def _small_backups_set(hass: HomeAssistant, c: StorageCoordinator, msg: Ms
     return await c.async_small_backups_status()
 
 
-async def _small_backups_run(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _small_backups_run(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     await c.async_run_small_backup()
     await c.async_refresh()
     return await c.async_small_backups_status()
 
 
-async def _emergency_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _emergency_plan(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_emergency_plan()
 
 
-async def _check_integrity(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _check_integrity(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_check_integrity()
 
 
-async def _backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     c.invalidate("backups")
     await c.async_refresh()
     return {"plan": c.backup_plan(), "summary": c.data["backups"]}
 
 
-async def _keep_backup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _keep_backup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     await c.async_keep_backup(msg["backup_id"], msg["keep"])
     return {"plan": c.backup_plan(), "summary": c.data["backups"]}
 
 
-async def _orphans(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _orphans(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return c.orphans()
 
 
-async def _refresh(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _refresh(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     c.invalidate()
     await c.async_refresh()
     return {"ok": True}
 
 
-async def _gui_recorder_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _gui_recorder_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_gui_recorder_preview()
 
 
-async def _import_gui_recorder(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _import_gui_recorder(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_import_gui_recorder(msg["entity_ids"])
 
 
-async def _db_storage_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _db_storage_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_db_storage_preview()
 
 
-async def _import_db_storage(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _import_db_storage(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_import_db_storage(msg["entity_ids"], msg["statistics"])
 
 
-async def _migration_seen(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _migration_seen(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     c.mark_migration_seen(msg["source"])
     return {"ok": True}
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
@@ -17,6 +17,7 @@ from . import (
     advisor,
     health,
 )
+from .analysis_types import Amount, Analysis, EntityInfo
 from .const import (
     TIER_DEFAULT,
     USAGE_MAX_AGE,
@@ -24,23 +25,112 @@ from .const import (
 from .targets import (
     LOG_IDS_MAX,
 )
+from .usage import EntityUsage
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .entity_list import Row
+    from .overview_types import Overview
 
 _LOGGER = logging.getLogger(__name__)
 INBOX_GROUP_MIN = 4  # from this many entities with the same rule, one inbox line
 
 
-def build_inbox(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+class Facts(TypedDict):
+    """What the panel says about an entity next to the advice."""
+
+    state_class: str | None
+    device_class: str | None
+    entity_category: str | None
+    # of its bytes, and of its rows, those only of attributes
+    attr_share: float
+    attr_only_share: float
+
+
+class Used(TypedDict):
+    """How many things use an entity, by kind."""
+
+    automations: int
+    scripts: int
+    helpers: int
+    dashboards: int
+    energy: bool
+    min_days: int
+    yaml: int
+    statistics_cards: int
+    dynamic: int
+    outside: int
+    # a helper or a program outside Home Assistant reads the history itself
+    history: bool
+
+
+class EntityAdvice(advisor.Advised):
+    """The advice for one entity, with what it rests on."""
+
+    # the kind of sensor whose rule made it (for the Settings tab's link to its recommendations)
+    kind: str | None
+    facts: Facts
+    used: Used | None
+
+
+class InboxItem(EntityAdvice):
+    """A line of the recommendations: one entity."""
+
+    entity_id: str
+    name: str
+
+
+class InboxGroup(TypedDict):
+    """A line of the recommendations: many entities with the same rule."""
+
+    # the one that saves the most
+    entity_id: str
+    name: str
+    group: str
+    integration: str
+    reason: str | None
+    action: str | None
+    hint: str | None
+    notes: list[str]
+    entity_ids: list[str]
+    count: int
+    saving: int
+    facts: Facts
+    used: None
+
+
+class Recommendation(TypedDict):
+    """A suggestion of the overview, with a single action."""
+
+    id: str
+    bytes: int
+    count: NotRequired[int]
+    # clean: these targets; navigate: to a view of the panel or a page of Home Assistant
+    action: str
+    targets: NotRequired[list[str]]
+    view: NotRequired[str]
+    url: NotRequired[str]
+    # of all bytes, 0 to 1
+    share: NotRequired[float]
+    # the integrations and libraries that log everything
+    sources: NotRequired[list[str]]
+
+
+class _Top(Amount):
+    """The largest entities without a setting of their own."""
+
+    share: float
+
+
+def build_inbox(rows: list[Row]) -> list[InboxItem | InboxGroup]:
     """Recommendations, conflicts first; many of one kind become one line."""
-    singles: list[dict[str, Any]] = []
-    grouped: dict[str, list[dict[str, Any]]] = {}
+    singles: list[InboxItem | InboxGroup] = []
+    grouped: dict[str, list[InboxItem]] = {}
     for row in rows:
         advice = row["advice"]
         if not advice or not advice.get("action"):
             continue
-        item = {"entity_id": row["entity_id"], "name": row["name"], **advice}
+        item: InboxItem = {"entity_id": row["entity_id"], "name": row["name"], **advice}
         key = advice.get("group")
         if key and not advice.get("conflict"):
             grouped.setdefault(f"{key}:{advice['action']}", []).append(item)
@@ -65,11 +155,28 @@ def build_inbox(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "entity_ids": [m["entity_id"] for m in members],
                 "count": len(members),
                 "saving": sum(m["saving"] for m in members),
-                "facts": first.get("facts"),
+                "facts": first["facts"],
                 "used": None,
             }
         )
     return sorted(singles, key=lambda a: (not a.get("conflict"), -a["saving"]))
+
+
+def _used(usage: EntityUsage) -> Used:
+    """How many things use an entity."""
+    return {
+        "automations": len(usage.automations),
+        "scripts": len(usage.scripts),
+        "helpers": len(usage.helpers),
+        "dashboards": len(usage.dashboards),
+        "energy": usage.energy,
+        "min_days": usage.min_days,
+        "yaml": len(usage.yaml),
+        "statistics_cards": len(usage.statistics_cards),
+        "dynamic": len(usage.dynamic),
+        "outside": len(usage.outside),
+        "history": bool(usage.history_readers) or usage.outside_reads,
+    }
 
 
 class Advice:
@@ -78,12 +185,12 @@ class Advice:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass, store and the shared data come from it."""
         self._c = coordinator
-        self._last_advice: dict[str, dict[str, Any]] = {}
-        self.kinds: list[dict[str, Any]] = []
-        self._potential: dict[str, int] | None = None
+        self._last_advice: dict[str, EntityAdvice] = {}
+        self.kinds: list[advisor.Kind] = []
+        self._potential: Amount | None = None
         self._potential_key: tuple[Any, ...] | None = None
 
-    def facts(self, entity_id: str, info: dict[str, Any]) -> advisor.EntityFacts:
+    def facts(self, entity_id: str, info: EntityInfo) -> advisor.EntityFacts:
         state = self._c.hass.states.get(entity_id)
         entry = er.async_get(self._c.hass).async_get(entity_id)
         attrs = state.attributes if state is not None else {}
@@ -121,10 +228,10 @@ class Advice:
             current=current,
         )
 
-    async def async_advice(self) -> dict[str, dict[str, Any]]:
+    async def async_advice(self) -> dict[str, EntityAdvice]:
         """Recommendation per analysed entity."""
         analysis = self._c.store.data.analysis or {}
-        entities: dict[str, dict[str, Any]] = analysis.get("entities") or {}
+        entities = analysis.get("entities") or {}
         if not entities:
             return {}
         known = self._c.known_entities()
@@ -132,7 +239,7 @@ class Advice:
         usage = await self._c.async_usage(candidates)
         total = int(sum(i.get("est_bytes", 0) for i in entities.values()))
         keep_days = self._c.standard_days()
-        advice: dict[str, dict[str, Any]] = {}
+        advice: dict[str, EntityAdvice] = {}
         all_facts = {e: self.facts(e, entities[e]) for e in candidates}
         # kept longer by a rule on purpose: nothing recommends less for them
         for entity_id, days in self._c.keep_longer.rule_days().items():
@@ -145,7 +252,7 @@ class Advice:
             item["auto"] = self._c.store.data.kind_auto.get(item["kind"])
         for entity_id, facts in all_facts.items():
             rule = advisor.base_rule(facts, policy)
-            advice[entity_id] = advisor.recommend(
+            advised = advisor.recommend(
                 facts,
                 usage.get(entity_id),
                 keep_days=keep_days,
@@ -154,40 +261,24 @@ class Advice:
                 group_saving=groups.get(advisor.group_key(facts, rule[1]), 0) if rule else 0,
                 policy=policy,
             )
-            # the kind of sensor whose rule made the recommendation (for the
-            # Settings tab's link to its recommendations)
-            reason = advice[entity_id].get("reason")
-            advice[entity_id]["kind"] = advisor.REASON_KIND.get(reason) if reason else None
-            advice[entity_id]["facts"] = {
-                "state_class": facts.state_class,
-                "device_class": facts.device_class,
-                "entity_category": facts.entity_category,
-                "attr_share": round(advisor.attribute_share(facts), 2),
-                "attr_only_share": round(facts.attr_only / facts.rows, 2) if facts.rows else 0,
-            }
+            reason = advised["reason"]
             entity_usage = usage.get(entity_id)
-            advice[entity_id]["used"] = (
-                {
-                    "automations": len(entity_usage.automations),
-                    "scripts": len(entity_usage.scripts),
-                    "helpers": len(entity_usage.helpers),
-                    "dashboards": len(entity_usage.dashboards),
-                    "energy": entity_usage.energy,
-                    "min_days": entity_usage.min_days,
-                    "yaml": len(entity_usage.yaml),
-                    "statistics_cards": len(entity_usage.statistics_cards),
-                    "dynamic": len(entity_usage.dynamic),
-                    "outside": len(entity_usage.outside),
-                    # a helper or a program outside Home Assistant reads the history itself
-                    "history": bool(entity_usage.history_readers) or entity_usage.outside_reads,
-                }
-                if entity_usage
-                else None
-            )
+            advice[entity_id] = {
+                **advised,
+                "kind": advisor.REASON_KIND.get(reason) if reason else None,
+                "facts": {
+                    "state_class": facts.state_class,
+                    "device_class": facts.device_class,
+                    "entity_category": facts.entity_category,
+                    "attr_share": round(advisor.attribute_share(facts), 2),
+                    "attr_only_share": round(facts.attr_only / facts.rows, 2) if facts.rows else 0,
+                },
+                "used": _used(entity_usage) if entity_usage else None,
+            }
         self._last_advice = advice
         return advice
 
-    def recommendations(self, data: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def recommendations(self, data: Overview | None = None) -> list[Recommendation]:
         """Ranked list of cleanup suggestions with a single action each.
 
         From the coordinator's data, or the given data while it is built.
@@ -195,7 +286,7 @@ class Advice:
         data = data if data is not None else self._c.data
         if not data:
             return []
-        recs: list[dict[str, Any]] = []
+        recs: list[Recommendation] = []
         rec = data["reclaimable"]
         db = data["database"]
         bk = data["backups"]
@@ -242,7 +333,7 @@ class Advice:
             recs.append(
                 {
                     "id": "orphans",
-                    "bytes": db["orphan_entity_bytes"],
+                    "bytes": db["orphan_entity_bytes"] or 0,
                     "count": db["orphan_entities"],
                     "action": "clean",
                     "targets": ["orphans"],
@@ -252,7 +343,7 @@ class Advice:
             recs.append(
                 {
                     "id": "statistics",
-                    "bytes": db.get("orphan_statistic_bytes") or 0,
+                    "bytes": db["orphan_statistic_bytes"] or 0,
                     "count": db["orphan_statistics"],
                     "action": "clean",
                     "targets": ["statistics"],
@@ -263,7 +354,7 @@ class Advice:
                 {
                     "id": "unused_attributes",
                     "bytes": rec["unused_attributes"],
-                    "count": db["unused_attribute_rows"],
+                    "count": db["unused_attribute_rows"] or 0,
                     "action": "clean",
                     "targets": ["unused_attributes"],
                 }
@@ -277,7 +368,7 @@ class Advice:
                     "targets": ["repack"],
                 }
             )
-        potential = data.get("retention_potential")
+        potential = data["retention_potential"]
         top = None if potential and potential["bytes"] else self._top_entities()
         if potential and potential["bytes"] >= 1024 * 1024:
             recs.append(
@@ -300,7 +391,7 @@ class Advice:
                     "view": "database",
                 }
             )
-        unused = data.get("unused_statistics")
+        unused = data["unused_statistics"]
         if unused and unused["bytes"] >= 1024 * 1024:
             recs.append(
                 {
@@ -311,7 +402,7 @@ class Advice:
                     "view": "database",
                 }
             )
-        dead = data.get("dead_entities")
+        dead = data["dead_entities"]
         if dead and dead["count"]:
             recs.append(
                 {
@@ -322,7 +413,7 @@ class Advice:
                     "view": "database",
                 }
             )
-        switched_off = data.get("switched_off")
+        switched_off = data["switched_off"]
         if switched_off and switched_off["count"]:
             recs.append(
                 {
@@ -333,7 +424,7 @@ class Advice:
                     "view": "database",
                 }
             )
-        system_log = data.get("system_log")
+        system_log = data["system_log"]
         if system_log:
             recs.append(
                 {
@@ -344,8 +435,8 @@ class Advice:
                     "view": "database",
                 }
             )
-        debug = (data.get("logging") or {}).get("debug") or []
-        log_bytes = int((data.get("logging") or {}).get("log_bytes") or 0)
+        debug = data["logging"]["debug"]
+        log_bytes = data["logging"]["log_bytes"] or 0
         if debug:
             recs.append(
                 {
@@ -361,7 +452,7 @@ class Advice:
         recs.sort(key=lambda r: r["bytes"], reverse=True)
         return recs
 
-    def _top_entities(self) -> dict[str, Any] | None:
+    def _top_entities(self) -> _Top | None:
         analysis = self._c.store.data.analysis or {}
         entities = analysis.get("entities") or {}
         if not entities:
@@ -383,7 +474,7 @@ class Advice:
             return None
         return {"count": len(candidates), "bytes": top_bytes, "share": round(share, 3)}
 
-    async def async_retention_potential(self) -> dict[str, int] | None:
+    async def async_retention_potential(self) -> Amount | None:
         """What the open retention recommendations would free, for the overview."""
         analysis = self._c.store.data.analysis
         if not analysis or not analysis.get("entities"):
@@ -411,7 +502,7 @@ class Advice:
             self._potential_key = key
         return self._potential
 
-    def retention_whatif(self, days: list[int]) -> list[dict[str, int]]:
+    def retention_whatif(self, days: list[int]) -> list[advisor.WhatIf]:
         """Estimated change in state history for other global retention values."""
         data = self._c.store.data
         entities = (data.analysis or {}).get("entities") or {}
@@ -446,7 +537,7 @@ class Advice:
             for kind, since in data.kind_auto.items()
             if data.kind_rules.get(kind) != advisor.OFF
         }
-        entities: dict[str, dict[str, Any]] = (data.analysis or {}).get("entities") or {}
+        entities = (data.analysis or {}).get("entities") or {}
         if not auto or not entities:
             return []
         ent_reg = er.async_get(self._c.hass)
@@ -555,12 +646,12 @@ class Advice:
                 dismissed.pop(entity_id, None)
         else:
             for entity_id in entity_ids:
-                advice = self._last_advice.get(entity_id) or {}
-                if advice.get("action"):
-                    dismissed[entity_id] = str(advice["action"])
+                advice = self._last_advice.get(entity_id)
+                if advice and advice["action"]:
+                    dismissed[entity_id] = advice["action"]
         self._c.store.schedule_save()
 
-    def update_writers(self, analysis: dict[str, Any]) -> None:
+    def update_writers(self, analysis: Analysis) -> None:
         """Compare rows per day with the usual rate; learn the rate once a day."""
         data = self._c.store.data
         rates = {

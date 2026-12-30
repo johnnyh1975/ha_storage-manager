@@ -19,6 +19,8 @@ from homeassistant.util import dt as dt_util
 from . import backups as backup_mod
 from . import database, disk, files, repack, safety, unused_attributes
 from .const import CONF_BACKUP_BEFORE_DELETE, CONF_BACKUP_ROTATION, CONF_TARGETED_BACKUP
+from .dead import Dead
+from .emergency import EventType
 from .errors import raise_if_busy
 from .recorder_tasks import tasks_available
 from .targets import (
@@ -33,6 +35,7 @@ from .targets import (
 from .targets import (
     needs_backup as _needs_backup,
 )
+from .unused_statistics import Unused
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -58,9 +61,9 @@ class Selection:
     statistics: list[str] = field(default_factory=list)
     statistics_bytes: int = 0
     statistics_sizes: dict[str, int] = field(default_factory=dict)
-    unused: list[dict[str, Any]] = field(default_factory=list)
-    dead: list[dict[str, Any]] = field(default_factory=list)
-    events: list[dict[str, Any]] = field(default_factory=list)
+    unused: list[Unused] = field(default_factory=list)
+    dead: list[Dead] = field(default_factory=list)
+    events: list[EventType] = field(default_factory=list)
     # the newest event when chosen: later events are neither saved nor deleted
     events_max_id: int | None = None
     age: dict[str, Any] | None = None
@@ -286,11 +289,10 @@ class CleanupService:
                 "switch_off": sum(1 for i in items if i["kind"] in ("noise", "time")),
             }
         if "events" in targets:
-            items = sel.events
             preview["events"] = {
-                "bytes": sum(int(i.get("est_bytes") or 0) for i in items),
-                "rows": sum(int(i["rows"]) for i in items),
-                "items": items,
+                "bytes": sum(int(e.get("est_bytes") or 0) for e in sel.events),
+                "rows": sum(e["rows"] for e in sel.events),
+                "items": sel.events,
             }
         if "dead" in targets:
             preview["dead"] = {"bytes": sum(i["bytes"] for i in sel.dead), "items": sel.dead}
@@ -314,7 +316,7 @@ class CleanupService:
                 ],
             }
         if "files" in targets:
-            hogs = files.recommended((data["files"] or {}).get("hogs", []))
+            hogs = files.recommended(data["files"]["hogs"] if data["files"] else [])
             extra["files"] = [h["key"] for h in hogs]
             preview["files"] = {
                 "bytes": sum(h["size_bytes"] for h in hogs),
@@ -442,10 +444,8 @@ class CleanupService:
                 if db_targets or "repack" in targets:
                     try:
                         # a repack alone uses no table of the recorder
-                        schema: dict[str, Any] = (
-                            await self._c.async_schema() if db_targets else {"ok": True}
-                        )
-                        if not schema["ok"]:
+                        schema = await self._c.async_schema() if db_targets else None
+                        if schema is not None and not schema["ok"]:
                             # a recorder schema this version does not know: no own SQL
                             raise safety.SafetyError(
                                 "schema_unknown",
@@ -709,14 +709,14 @@ class CleanupService:
             self._c.invalidate("backups", "breakdown")
         if "files" in targets:
             self._c.set_busy("files")
-            scan = (self._c.data or {}).get("files") or {}
-            keys = hog_keys or [h["key"] for h in files.recommended(scan.get("hogs", []))]
+            scan = self._c.data["files"] if self._c.data else None
+            keys = hog_keys or [h["key"] for h in files.recommended(scan["hogs"] if scan else [])]
             if plan is not None:
                 shown_keys = set(plan.get("files") or [])
                 keys = [k for k in keys if k in shown_keys]
             # the scan the person saw (the panel sends its time): a file
             # changed after it stays, also when a newer scan came meanwhile
-            seen = scan.get("scanned_at")
+            seen = scan["scanned_at"] if scan else None
             if seen_at is not None:
                 seen = min(seen_at, seen) if seen is not None else seen_at
             freed = 0

@@ -919,7 +919,8 @@ async def test_the_file_scan_waits_until_home_assistant_has_started(hass: HomeAs
     await hass.async_block_till_done(wait_background_tasks=True)
     coordinator._running_since = None  # noqa: SLF001 - as during a start
     coordinator._cache.pop("files", None)  # noqa: SLF001
-    with patch.object(files_mod, "scan", return_value={"reclaimable_safe": 0}) as scan:
+    found = {"scanned_at": 1.0, "hogs": [], "large_files": [], "config_dir_bytes": 0}
+    with patch.object(files_mod, "scan", return_value={**found, "reclaimable_safe": 0}) as scan:
         await coordinator.async_refresh()
         assert scan.call_count == 0
         assert "files" in coordinator.data["reclaimable"]["unknown"]
