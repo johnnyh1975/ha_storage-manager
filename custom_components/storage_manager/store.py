@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 from . import advisor
 from .const import (
     HISTORY_MAX,
+    RETENTION_TIERS,
     SAMPLE_MAX_AGE_DAYS,
     SMALL_EVERY,
     SMALL_KEEP_MAX,
@@ -263,6 +264,7 @@ def _influx(value: Any) -> dict[str, Any]:
         if isinstance(begun, dict)
         else None
     )
+    kept["archive"] = _archive(stored.get("archive"))
     last = _mapping(stored.get("keep_last"))
     kept["keep_last"] = (
         {k: last.get(k) for k in ("at", "points", "error", "undo", "too_large")} if last else None
@@ -276,6 +278,44 @@ def _influx(value: Any) -> dict[str, Any]:
     for key in ("target", "watched", "error", "keep_target"):
         kept[key] = stored[key] if isinstance(stored.get(key), str) else None
     return kept
+
+
+def _archive(value: Any) -> dict[str, Any]:
+    """What is kept in InfluxDB only (influx_archive.py), as stored."""
+    stored = _mapping(value)
+
+    def entry(found: dict[str, Any]) -> dict[str, Any]:
+        def said(key: str) -> str | None:
+            return found[key] if isinstance(found.get(key), str) else None
+
+        return {
+            "since": _float(found.get("since")) or 0.0,
+            "checked": _float(found.get("checked")),
+            **{
+                key: None if (n := _float(found.get(key))) is None else int(n)
+                for key in ("values", "without", "missing", "freed")
+            },
+            "problem": said("problem"),
+            "set": said("set"),
+            "before": before if is_tier(before := said("before")) else TIER_DEFAULT,
+        }
+
+    days = stored.get("days")
+    return {
+        # days in Home Assistant, and in InfluxDB (None: for ever)
+        "days": days if days in RETENTION_TIERS.values() and days else 3,
+        "keep": _months(stored.get("keep")),
+        "on": {
+            str(e): entry(found)
+            for e, found in _mapping(stored.get("on")).items()
+            if isinstance(found, dict)
+        },
+        # shortened once: InfluxDB may have the only copy, also once it is off
+        "held": sorted({str(e) for e in _sequence(stored.get("held"))}),
+        **{key: _float(stored.get(key)) for key in ("failed_since", "good_at")},
+        "error": stored["error"] if isinstance(stored.get("error"), str) else None,
+        **{key: _mapping(stored.get(key)) or None for key in ("last", "run")},
+    }
 
 
 def _float(value: Any) -> float | None:

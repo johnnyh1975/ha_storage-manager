@@ -55,7 +55,7 @@ export const KeepList = (Base) =>
 
     /** All targets by kind; a kind's group knows its members. */
     _keepTargets(ent) {
-      if (this._keepCache?.ent === ent && this._keepCache.hass === this.hass?.language) return this._keepCache.found;
+      if (this._keepCache?.ent === ent && this._keepCache.hass === this.hass?.language && this._keepCache.archive === this._archive) return this._keepCache.found;
       const rules = ent.group_rules || {};
       const groups = { area: new Map(), device: new Map(), class: new Map(), integration: new Map() };
       const found = { set: [], entity: [] };
@@ -80,12 +80,26 @@ export const KeepList = (Base) =>
       order(found.entity);
       found.set = [
         ...["area", "device", "class", "integration"].flatMap((kind) => found[kind].filter((g) => g.own !== null)),
-        ...found.entity.filter((g) => g.own !== null && !g.locked),
+        ...this._archivedTarget(found.entity),
+        ...found.entity.filter((g) => g.own !== null && !g.locked && !this._fromArchive(g.row)),
         ...found.entity.filter((g) => g.locked),
         ...this._lockedRules(),
       ];
-      this._keepCache = { ent, hass: this.hass?.language, found };
+      this._keepCache = { ent, hass: this.hass?.language, archive: this._archive, found };
       return found;
+    }
+
+    /** Whether the time it has is the one the archive gave it. */
+    _fromArchive(row) {
+      return !!this._archive?.rows[row.entity_id]?.before;
+    }
+
+    /** All that the archive shortened, as one line: they are changed where they are archived. */
+    _archivedTarget(entities) {
+      const members = entities.filter((g) => this._fromArchive(g.row));
+      if (!members.length) return [];
+      const tiers = [...new Set(members.map((g) => g.own))];
+      return [{ key: "archive:all", kind: "archive", name: this.t("arch_title"), own: tiers.length > 1 ? null : tiers[0], members: members.map((g) => g.row), locked: null }];
     }
 
     _entityTarget(row) {
@@ -169,6 +183,7 @@ export const KeepList = (Base) =>
     _keepIcon(x) {
       if (x.locked) return "mdi:lock-outline";
       const ref = x.key.slice(x.key.indexOf(":") + 1);
+      if (x.kind === "archive") return "mdi:archive-outline";
       if (x.kind === "area") return this.hass?.areas?.[ref]?.icon || ICONS.area;
       if (x.kind === "class") return CLASS_ICONS[ref.split(".")[1]] || ICONS.class;
       if (x.kind === "entity") return this.hass?.states?.[ref]?.attributes?.icon || ICONS.entity;
@@ -180,7 +195,7 @@ export const KeepList = (Base) =>
       const now = this._keepNow(x);
       const value = now === undefined ? t("hold_mixed") : this._keepLabel(now);
       const count = t("hold_entities", { n: number(x.members.length, this.lang) });
-      const what = x.kind in ICONS ? t(`hold_one_${x.kind}`) : t(`exc_kind_${x.kind}`);
+      const what = x.kind === "archive" ? "" : x.kind in ICONS ? t(`hold_one_${x.kind}`) : t(`exc_kind_${x.kind}`);
       // a kind of sensor that is on or off has the name of the one that measures
       const onOff = x.kind === "class" && x.key.startsWith("class:binary_sensor.") ? t("hold_on_off") : "";
       const waits = x.own !== null && !x.locked && (tierDays(x.own) || 0) > (this._keepLonger().recorder ?? Infinity);
@@ -198,6 +213,7 @@ export const KeepList = (Base) =>
         ${open ? nothing : html`<span class="value ${x.own !== null ? "own" : "muted"}">${value}</span>`}`;
       if (x.locked === "yaml") return html`<li><div class="keep-row">${body}<span class="chev"></span></div></li>`;
       if (x.locked) return html`<li><button class="keep-row" @click=${() => this._goToFold("settings")}>${body}<span class="chev" aria-hidden="true">›</span></button></li>`;
+      if (x.kind === "archive") return html`<li><button class="keep-row" @click=${() => this._goTo("influx-archive")}>${body}<span class="chev" aria-hidden="true">›</span></button></li>`;
       return html`<li class=${open ? "open" : ""}><button class="keep-row" aria-expanded=${open ? "true" : "false"} data-key=${x.key}
           @click=${() => (open ? this._keepClose("list") : this._keepOpen("list", x))}>${body}<span class="chev" aria-hidden="true">${open ? "▾" : "▸"}</span></button>
         ${open ? this._keepEditor("list", x) : nothing}</li>`;
@@ -299,7 +315,7 @@ export const KeepList = (Base) =>
 
     /** Whether something keeps less with it than now: then the preview comes first. */
     _keepsLess(target, tier, preview) {
-      if (preview?.deletes || preview?.entities && target.kind === "entity") return true;
+      if (preview?.deletes || preview?.archived || preview?.entities && target.kind === "entity") return true;
       if (target.kind !== "entity" && tier === null) return this._isLonger(target.own);
       const spared = new Set([...(preview?.own || []), ...(preview?.protected || [])]);
       return target.members.some((r) => !spared.has(r.entity_id) && this._keepsMore(tier === null ? this._withoutOwn(r) : tier, this._nowTier(r)));
@@ -327,7 +343,7 @@ export const KeepList = (Base) =>
       const group = entity ? target.row.group : null;
       const said = now === undefined ? t("hold_mixed") : this._keepLabel(now);
       const from = touched ? t("hold_so_far", { tier: said })
-        : target.own !== null ? (entity ? t("hold_own") : t("hold_so_far", { tier: said }))
+        : target.own !== null ? (entity ? t(this._fromArchive(target.row) ? "arch_set_by" : "hold_own") : t("hold_so_far", { tier: said }))
         : group && !group.protected ? t(`hold_by_${group.rule.split(":")[0]}`, { name: this._ruleName(group.rule) })
         : now === undefined ? t("hold_so_far", { tier: said }) : t("hold_standard", { tier: said });
       const text = edit.text ?? (tier === "default" || tier === "standard" || tier === null ? String(this._standardDays()) : days && tier !== "drop" && tier !== "excluded" ? String(days) : "");
@@ -384,7 +400,7 @@ export const KeepList = (Base) =>
       const line = (icon, text, ...subs) => html`<li><ha-icon icon=${icon}></ha-icon><div><div>${text}</div>
         ${subs.filter(Boolean).map((s) => html`<div class="muted small">${s}</div>`)}</div></li>`;
       const grows = target.kind === "entity" ? p.grows || 0 : (p.forecast?.after ?? 0) - (p.forecast?.before ?? 0);
-      const goes = p.bytes || 0;
+      const goes = (p.bytes || 0) + (p.archived?.bytes || 0);
       const lines = target.kind === "entity" ? nothing : html`
         ${tier === null || !p.entities ? nothing : line("mdi:check", t(tier === "excluded" || tier === "drop" ? `hold_stay_${tier}` : "hold_stay", { n: n(p.entities), tier: this._keepLabel(tier) }), t("hold_stay_later"),
           ...(p.shorter || []).map((x) => t("hold_shorter", { count: n(x.entities), name: this._ruleName(x.rule), tier: this._keepLabel(x.tier) })))}
@@ -443,7 +459,7 @@ export const KeepList = (Base) =>
       const back = async () => {
         // some of it may have grown old meanwhile: then the preview asks
         const p = await this._ws("group_rule", { key: target.key, tier: before, dry_run: true }).catch(() => null);
-        if (!p || p.deletes) return this._askGroupRule(target.key, target.name, before);
+        if (!p || p.deletes || p.archived) return this._askGroupRule(target.key, target.name, before);
         return this._saveRule("group_rule", { key: target.key, tier: before, expect: [] }, before);
       };
       await this._saveRule("group_rule", { key: target.key, tier, expect: [] }, tier, {

@@ -677,6 +677,35 @@ window.hass = {
           all_areas: [{ id: "kitchen", name: "Kitchen" }, { id: "cellar", name: "Cellar" }], all_labels: [{ id: "keep", name: "Keep for long" }],
         },
       });
+      if (type.startsWith("influx_archive")) {
+        const a = s.archive;
+        const rows = (window.__archive ??= {
+          "sensor.power": { on: false, bytes: 140e6, frees: 98e6, days: 3, why: null, worth: true, locked: null, checked: false, values: null, without: null, missing: null, problem: null, short: false },
+          "light.hall": { on: false, bytes: 60e6, frees: 40e6, days: 3, why: null, worth: true, locked: null, checked: false, values: null, without: null, missing: null, problem: null, short: false },
+          "sensor.dryer_left": { on: false, bytes: 20e6, frees: 5e6, days: 7, why: "dashboard", worth: false, locked: null, checked: false, values: null, without: null, missing: null, problem: null, short: false },
+          "sensor.mean": { on: false, bytes: 9e6, frees: 0, days: null, why: "reader", worth: false, locked: null, checked: false, values: null, without: null, missing: null, problem: null, short: false },
+          "sensor.off": { on: false, bytes: 1e6, frees: 0, days: null, why: null, worth: false, locked: "excluded", checked: false, values: null, without: null, missing: null, problem: null, short: false },
+        });
+        const on = Object.entries(rows).filter(([, r]) => r.on);
+        const ready = on.filter(([, r]) => r.days && !r.problem);
+        if (type === "influx_archive_switch") for (const id of msg.names) Object.assign(rows[id], { on: msg.on, checked: msg.on, values: msg.on ? 700000 : null, short: false });
+        if (type === "influx_archive_shorten" && msg.dry_run) {
+          return {
+            days: msg.days, standard: 10, entities: ready.length, entity_ids: ready.map(([id]) => id), longer: Object.fromEntries(ready.filter(([, r]) => r.days > msg.days).map(([id, r]) => [id, r.days])),
+            bytes: 138e6, before: 200e6, values: 1400000, were_longer: Object.fromEntries(ready.filter(([, r]) => r.longer).map(([id, r]) => [id, r.longer])), without: 212, stays: Object.fromEntries(on.filter(([, r]) => !r.days).map(([id, r]) => [id, r.why])),
+            no_statistics: ["light.hall"], dashboards: 12, keep: null, safety: window.__safety || { space: { ok: true, free: 50e9, needed: 1e9 }, backup: { action: "undo_only" } },
+          };
+        }
+        if (type === "influx_archive_shorten") {
+          for (const id of msg.expect) rows[id].short = true;
+          Object.assign(a, { days: msg.days, freed: 138e6, last: { at: now, entities: msg.expect.length, bytes: 138e6, undo: true, error: null, reason: null, rows_left: null } });
+        }
+        a.on = Object.values(rows).filter((r) => r.on).length;
+        a.short = Object.values(rows).filter((r) => r.short).length;
+        a.problems = Object.values(rows).filter((r) => r.on && r.problem).length;
+        s.keep.archived = a.on;
+        return structuredClone(type === "influx_archive" ? { state: window.__archiveState || "ready", rows, status: a } : a);
+      }
       // the list of what is sent: a filter in YAML with a domain and one entity named singly
       if (["influx_entities", "influx_switch", "influx_along"].includes(type)) {
         const row = (id, sent, why, more = {}) => ({ id, sent, why, ...more });
@@ -723,7 +752,8 @@ window.hass = {
           on: false, state: "ready", attributes: ["friendly_name", "icon", "device_class", "state_class"], expected: 0.63,
           before: (1.9 * 1024 ** 3) / 365, now: null, measured_at: now + 5 * 86400, yaml: "influxdb:\\n  precision: ms\\n",
         };
-        s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], away: false, default: null, own: {}, paused: false, running: null, open: false, last: null };
+        s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], away: false, default: null, own: {}, archive: null, archive_options: [90, 180, 365, 730, 1095, 1825], archived: 0, paused: false, running: null, open: false, last: null };
+        s.archive = { on: 0, short: 0, days: 3, options: [1, 3, 7], standard: 10, keep: null, freed: null, problems: 0, unchecked: 0, running: null, error: null, last: null, deadline: null };
         if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
         return { version: "1.13.2", database: msg.database, yaml: null, ...window.__influxMade };
       }
@@ -739,6 +769,7 @@ window.hass = {
       }
       if (type === "influx_keep") {
         if ("default" in msg) s.keep.default = msg.default;
+        if ("archive" in msg) s.keep.archive = s.archive.keep = msg.archive;
         for (const [id, days] of Object.entries(msg.own || {})) {
           if (days === null) delete s.keep.own[id];
           else s.keep.own[id] = days;

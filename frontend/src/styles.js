@@ -1426,6 +1426,14 @@ export const styles = css`
   .influx-spans i { display: block; height: 100%; background: var(--sm-c1); transition: width 0.4s ease; }
   .influx-spans i.influx { background: var(--sm-c3); }
   .influx-kpis { margin: 12px 0; }
+  .arch-running .track { height: 8px; border-radius: 4px; background: var(--sm-free); overflow: hidden; margin: 8px 0; }
+  .arch-running .track i { display: block; height: 100%; background: var(--sm-c1); transition: width 0.4s ease; }
+  .arch-running, .arch-next { margin: 12px 0 16px; }
+  .arch-running .spinner { width: 16px; height: 16px; border-width: 2px; vertical-align: text-bottom; }
+  #sec-influx-archive .banner .txt { min-width: 0; }
+  #sec-influx-archive .banner pre { color: inherit; background: none; border: 1px solid currentColor; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .arch-next p { margin: 0 0 8px; }
+  .arch-all { margin: 0 0 12px; }
   .influx-step { display: flex; align-items: center; gap: 6px; }
   .influx-step i { width: 32px; height: 4px; border-radius: 2px; background: var(--sm-free); }
   .influx-step i.on { background: var(--sm-c1); }

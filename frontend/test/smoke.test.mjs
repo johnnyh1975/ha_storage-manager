@@ -6004,6 +6004,197 @@ describe("2.1: full review", () => {
     }
   });
 
+  test("InfluxDB: old history moves to the archive", async () => {
+    const { page, panel, errors, close } = await open(process.env.SHOT_LANG || "en", process.env.SHOT_AT || "phone", `&theme=${process.env.SHOT_THEME || "light"}`);
+    const words = !process.env.SHOT_LANG;
+    try {
+      await tab(page, panel, "database");
+      await page.addScriptTag({ content: AXE });
+      const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)).map(({ type: _type, request_id: _id, ...c }) => c), type);
+      const section = panel.locator("#sec-influx-archive");
+      const dialog = panel.locator(".dialog");
+      const look = async (what, box = "#sec-influx-archive") => {
+        const found = await page.evaluate(async (at) => {
+          const root = document.querySelector("storage-manager-panel").renderRoot;
+          const inside = (tag) => root.querySelector(tag)?.renderRoot.querySelector(at);
+          const node = root.querySelector(at) || inside("sm-detail-sheet") || inside("sm-dialog");
+          node.scrollIntoView();
+          const result = await window.axe.run(node, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+          return result.violations.map((v) => `${v.id}: ${v.nodes[0].html.slice(0, 160)}`);
+        }, box);
+        assert.deepEqual(found, [], `axe on ${what}`);
+        await noOverflow(page, what);
+        if (process.env.SHOTS) {
+          const at = `${process.env.SHOTS}/archive-${what.replaceAll(" ", "-")}.png`;
+          if (box.startsWith("#sec")) await panel.locator(box).screenshot({ path: at });
+          else await page.screenshot({ path: at });
+        }
+      };
+      const load = (change = {}, status = {}) => page.evaluate(async ([c, s]) => {
+        const host = document.querySelector("storage-manager-panel");
+        for (const [id, r] of Object.entries(c)) Object.assign(window.__archive[id], r);
+        Object.assign(window.__influx.archive, s);
+        await host._loadInflux();
+        await host._loadArchive();
+        await host.updateComplete;
+      }, [change, status]);
+      await page.evaluate(async () => {
+        const host = document.querySelector("storage-manager-panel");
+        await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
+        await host._loadInflux(true);
+      });
+
+      // what is worth it comes first, with one button for all of it; nothing is deleted by switching on
+      await section.locator(".arch-all").waitFor();
+      assert.equal(await section.locator(".influx-pick li").count(), 2);
+      assert.equal(await section.locator(".arch-shorten").count(), 0);
+      await look("choose");
+      await section.locator(".arch-all").click();
+      await section.locator(".arch-shorten").waitFor();
+      assert.deepEqual(await calls("influx_archive_switch"), [{ names: ["sensor.power", "light.hall"], on: true }]);
+      await section.locator(".influx-filters .chip").last().click();
+      if (words) {
+        await section.getByText("Stays here 7 days: a dashboard shows more days").waitFor();
+        await section.getByText("a helper reads its history").waitFor();
+        await section.getByText("Is not recorded").waitFor();
+      }
+      const mean = section.locator(".influx-pick .switch-line").nth(3).getByRole("switch");
+      await mean.click();
+      await until(async () => (await calls("influx_archive_switch")).length, 2, "one more");
+      assert.equal(await section.locator(".influx-pick .switch-line").nth(4).getByRole("switch").isDisabled(), true);
+      await look("checked");
+
+      // while it compares, the page says how far it is
+      await load({}, { running: { step: "checking", done: 22, of: 36 } });
+      await section.locator(".arch-running").waitFor();
+      assert.equal(await section.locator(".arch-shorten").count(), 0);
+      await look("running");
+      await load({}, { running: null });
+
+      // shorter in Home Assistant: first what goes for good, with its tick; also what someone wanted longer
+      await load({ "sensor.power": { longer: 400 } });
+      await section.locator(".arch-shorten").click();
+      await dialog.locator(".copy-part.gone").waitFor();
+      const go = dialog.locator(".btn.danger");
+      assert.equal(await go.isDisabled() || (await go.getAttribute("aria-disabled")) === "true", true);
+      if (words) {
+        const said = (await dialog.textContent()).replace(/\s+/g, " ");
+        assert.match(said, /Shorten to 3 days in Home Assistant\?.*From then on, for good.*older than 3 days leaves Home Assistant, without Undo/);
+        assert.match(said, /Stays as it is: a helper reads its history/);
+        assert.match(said, /Were to be kept longer so far, shorter from then on.*So far 400 days/);
+      }
+      await look("ask", ".dialog");
+      await dialog.locator(".copy-yes input").check();
+      await go.click();
+      await until(async () => (await calls("influx_archive_shorten")).at(-1).expect, ["sensor.power", "light.hall"], "what was shown");
+      if (words) await section.getByText("Active: Home Assistant keeps 3 days, older values are in the archive").waitFor();
+      else await section.locator(".influx-head").waitFor();
+      await look("active");
+      assert.equal(await section.locator(".arch-shorten").count(), 0, "nothing left to do");
+
+      // longer deletes nothing: at once
+      await section.locator(".arch-days").selectOption("7");
+      await section.locator(".arch-shorten").click();
+      await until(async () => (await calls("influx_archive_shorten")).at(-1), { days: 7, expect: ["sensor.power", "light.hall"] }, "at once");
+      assert.equal(await dialog.count(), 0);
+      await section.locator(".arch-days").selectOption("3");
+      await section.locator(".arch-shorten").waitFor();
+
+      // InfluxDB away: it waits, and until when that is safe
+      await load({ "sensor.power": { problem: "refused", missing: 38 } }, { error: "unreachable", deadline: Date.now() / 1000 + 5 * 86400 });
+      await section.locator(".influx-head.bad").waitFor();
+      if (words) await section.getByText(/Home Assistant itself deletes values that are not confirmed/).waitFor();
+      await look("away");
+      await page.evaluate(() => (window.__influxFails = "influx_unreachable"));
+      await section.locator(".arch-days").selectOption("7");
+      await page.evaluate(() => (window.__influxFails = null));
+      await load({ "sensor.power": { problem: null, missing: null } }, { error: null, deadline: null });
+
+      // off again: asked where Home Assistant keeps less by now
+      const first = section.locator(".influx-pick .switch-line").first().getByRole("switch");
+      await first.click();
+      await dialog.waitFor();
+      assert.equal(await first.isChecked(), true);
+      await page.keyboard.press("Escape");
+
+      // no longer sent means no longer archived: asked too; and the sheet has it all in one place
+      const id = await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const one = host._entities.rows[0].entity_id;
+        window.__influxList.rows.push({ id: one, sent: true, why: "rest" });
+        window.__archive[one] = { ...window.__archive["sensor.power"], on: true, short: true, before: 10 };
+        host._entities.rows[0].tier = "3";
+        host._entities = { ...host._entities, rows: [...host._entities.rows] };
+        return one;
+      });
+      await load();
+      await page.evaluate((one) => {
+        const host = document.querySelector("storage-manager-panel");
+        return host._loadInfluxList().then(() => host._openDetail(one));
+      }, id);
+      if (words) await panel.locator(".keep-edit.in-sheet").getByText("Set by the archive.").waitFor();
+      const box = panel.locator(".ds-box", { hasText: "InfluxDB" }).last();
+      await box.locator(".influx-one").nth(1).waitFor();
+      assert.equal(await box.locator("select").count(), 0, "its time is the archive's");
+      await look("sheet", ".sheet");
+      const switches = await calls("influx_switch");
+      await box.locator(".influx-one").first().getByRole("switch").click();
+      await dialog.waitFor();
+      assert.equal((await calls("influx_switch")).length, switches.length, "asked first");
+      await dialog.locator(".btn.primary, .btn.danger").first().click();
+      await until(async () => (await calls("influx_switch")).at(-1), { names: [id], on: false }, "off");
+      await page.evaluate(() => (document.querySelector("storage-manager-panel")._detail = undefined));
+
+      // a shorter time or a loaded setting: what goes at night is said in their previews, and needs the tick
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const archived = { entities: 1, bytes: 5e6, names: ["sensor.power"] };
+        host._showCopy({}, null, { source: {}, changes: [{ key: "retention", n: 1, names: ["sensor.power"] }], left_out: [], entities: 0, entity_ids: [], events: [], safety: null, archived, token: "x" });
+      });
+      await dialog.locator(".copy-part.gone").waitFor();
+      if (words) assert.match(await dialog.textContent(), /at night the values are compared with InfluxDB/);
+      assert.equal(await dialog.locator(".copy-yes input").isChecked(), false);
+      await look("later", ".dialog");
+      await page.keyboard.press("Escape");
+
+      // among what is set, the archive is one line that leads there
+      await tab(page, panel, "rules");
+      await panel.locator("#sec-keep .keep-kinds .chip").first().click();
+      const line = panel.locator("#sec-keep .keep-row", { hasText: words ? "Archive history" : "" }).first();
+      await line.waitFor();
+      if (words) assert.match(await line.textContent(), /1 entit.*3 days/s);
+      await look("set", "#sec-keep");
+
+      // the time of the archive is a rule; less of it takes the only copy
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._goTo("influx-keep"));
+      const keep = panel.locator("#sec-influx-keep");
+      await keep.locator(".arch-keep").selectOption("365");
+      await keep.locator(".btn.primary").click();
+      await dialog.locator(".copy-part.gone").waitFor();
+      if (words) assert.match((await dialog.textContent()).replace(/\s+/g, " "), /Keep the archive only 1 year\?.*This is the only copy/);
+      await look("shorter", ".dialog");
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      await until(async () => (await calls("influx_keep")).at(-1).archive, 365, "the time of the archive");
+      await tab(page, panel, "database");
+
+      // a server that deletes by itself is no archive
+      await page.evaluate(() => {
+        window.__archiveState = "keeps";
+        window.__influx.server.keeps = 30 * 86400;
+        for (const r of Object.values(window.__archive)) Object.assign(r, { on: false, short: false });
+      });
+      await load({}, { on: 0, short: 0, last: null });
+      await section.locator("details.hand-step").waitFor();
+      await section.locator("details.hand-step > summary").click();
+      assert.equal(await section.locator(".influx-pick").count(), 0);
+      await look("server");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("InfluxDB: a setup from configuration.yaml is read and explained", async () => {
     const { page, panel, errors, close } = await open("en", "phone", "&theme=light");
     try {

@@ -71,7 +71,11 @@ export const InfluxKeep = (Base) =>
       const chosen = this._influxKeepDraft === undefined ? k.default : this._influxKeepDraft;
       const busy = !!this._working || !!k.running;
       const counting = !!this._influxCounting;
-      const longer = k.default && (!chosen || chosen > k.default) && !k.paused && !k.open;
+      const archive = this._influxArchiveDraft === undefined ? k.archive : this._influxArchiveDraft;
+      const change = { ...(chosen === k.default ? {} : { default: chosen }), ...(k.archived && archive !== k.archive ? { archive } : {}) };
+      const changed = Object.keys(change).length > 0;
+      const cuts = (was, now) => !!now && (!was || now < was);
+      const longer = !cuts(k.default, chosen) && !cuts(k.archive, archive) && !k.paused && !k.open;
       const undoable = k.last?.undo && Date.now() / 1000 - k.last.at < UNDO_DAYS * DAY;
       const count = own.length ? t("influx_keep_own", { n: number(own.length, this.lang) }) : "";
       const error = k.last?.error;
@@ -86,7 +90,14 @@ export const InfluxKeep = (Base) =>
           <select .value=${live(chosen ? String(chosen) : "")} ?disabled=${busy} @change=${(e) => { this._influxKeepDraft = e.target.value ? Number(e.target.value) : null; }}>
             <option value="" ?selected=${!chosen}>${this._influxTime(null)}</option>
             ${this._influxTimes(chosen).map((n) => html`<option value=${n} ?selected=${chosen === n}>${this._influxTime(n)}</option>`)}
-          </select></label>`}
+          </select></label>
+          ${k.archived
+            ? html`<label class="field influx-keep-all"><span>${t("arch_time", { n: number(k.archived, this.lang) })}</span>
+                <select class="arch-keep" .value=${live(archive ? String(archive) : "")} ?disabled=${busy} @change=${(e) => { this._influxArchiveDraft = e.target.value ? Number(e.target.value) : null; }}>
+                  <option value="" ?selected=${!archive}>${this._influxTime(null)}</option>
+                  ${k.archive_options.map((n) => html`<option value=${n} ?selected=${archive === n}>${this._influxTime(n)}</option>`)}
+                </select></label>`
+            : nothing}`}
         <p class="muted small">${t("influx_keep_note")}${this._influx.copy.on && !this._influxServerDays ? ` ${t("influx_keep_copy_stays")}` : ""} ${t("influx_keep_single")}</p>
         ${this._influxServerDays ? note("mdi:information-outline", t("influx_keep_server", { n: number(this._influxServerDays, this.lang) })) : nothing}
         ${own.length
@@ -102,20 +113,21 @@ export const InfluxKeep = (Base) =>
           : k.open ? note("mdi:alert-outline", t("influx_keep_open"), "warn-text")
           : k.last?.points ? note("mdi:check", t(undoable ? "influx_keep_done" : "influx_keep_done_final", { n: number(k.last.points, this.lang) }))
           : nothing}
-        ${k.away || (chosen === k.default && !k.paused)
+        ${k.away || (!changed && !k.paused)
           ? nothing
           : html`<p><button class="btn primary" ?disabled=${busy && !counting} aria-disabled=${counting ? "true" : nothing}
-              @click=${() => this._influxKeep(chosen === k.default ? {} : { default: chosen }, chosen)}>${t(longer ? "settings_save" : "influx_keep_preview")}</button></p>`}
+              @click=${() => this._influxKeep(change, "archive" in change ? archive : chosen)}>${t(longer ? "settings_save" : "influx_keep_preview")}</button></p>`}
         ${this._influxCountingLine()}`);
     }
 
     /** The line of the activity: which time, and how many values went. */
-    _influxKeepSaid({ days, own = {}, points, failed }) {
+    _influxKeepSaid({ days, archive, own = {}, points, failed }) {
       const t = this.t;
       const title = t(failed ? "action_influx_keep_failed" : "action_influx_keep");
       const [first, ...more] = Object.entries(own);
       const what = [
         ...(days !== undefined ? [this._influxTime(days)] : []),
+        ...(archive !== undefined ? [`${t("arch_kpi_on")}: ${this._influxTime(archive)}`] : []),
         ...(first ? [`${this._rowById(first[0])?.name || first[0]}: ${first[1] === null ? t("influx_keep_as_default") : this._influxTime(first[1])}`] : []),
         ...(more.length ? [t("plan_thin_more", { n: number(more.length, this.lang) })] : []),
         ...(points && !failed ? [t("influx_keep_went", { n: number(points, this.lang) })] : []),
@@ -128,6 +140,9 @@ export const InfluxKeep = (Base) =>
       const t = this.t;
       const k = this._influxKeeps;
       if (!k) return nothing;
+      if (this._isArchived(entityId))
+        return html`<p class="influx-made" id="detail-influx" tabindex="-1"><ha-icon icon="mdi:database-clock-outline"></ha-icon><button class="linklike"
+          @click=${() => { this._detail = undefined; this._goTo("influx-keep"); }}>${t("arch_keep_link", { time: this._influxTime(k.archive) })} <span aria-hidden="true">›</span></button></p>`;
       const own = k.own[entityId];
       const differs = own !== undefined;
       const time = this._influxKept(differs ? own : k.default);
@@ -174,6 +189,7 @@ export const InfluxKeep = (Base) =>
     async _influxKeepSet(change, final) {
       if (!(await this._influxDo("influx_keep", { ...change, final }))) return;
       this._influxKeepDraft = undefined;
+      this._influxArchiveDraft = undefined;
       const { running, last } = this._influx.keep;
       if (!running) this._showToast(last?.error ? this._influxError(last.error) : this.t("influx_keep_saved"));
       this._loadOverview();
@@ -187,6 +203,8 @@ export const InfluxKeep = (Base) =>
       const n = (value) => number(value, this.lang);
       const size = (value) => bytes(value, this.lang);
       const final = !!p.no_undo;
+      // Home Assistant has the values of archived entities no more
+      const only = "archive" in change && !!change.archive && (!this._influxKeeps.archive || change.archive < this._influxKeeps.archive);
       const known = p.bytes != null;
       const k = this._influxKeeps;
       const [single] = Object.keys(change.own || {});
@@ -205,17 +223,18 @@ export const InfluxKeep = (Base) =>
       const goes = t(final ? "copy_tile_gone" : "copy_tile_undo");
       this._yes = false;
       this._dialog = {
-        title: days && Object.keys(change).length && !p.all ? t("influx_keep_ask", { time: this._influxTime(days) }) : t("influx_keep_ask_again"),
-        danger: final,
-        disabled: final,
-        wait: final ? t("copy_yes_wait") : undefined,
+        title: only && Object.keys(change).length === 1 ? t("arch_time_ask", { time: this._influxTime(change.archive) }) : days && Object.keys(change).length && !p.all ? t("influx_keep_ask", { time: this._influxTime(days) }) : t("influx_keep_ask_again"),
+        danger: final || only,
+        disabled: final || only,
+        wait: final || only ? t("copy_yes_wait") : undefined,
         confirm: t("influx_keep_do"),
         action: () => this._influxKeepSet(change, final),
-        body: () => html`${name ? html`<p><b>${named(name)}</b></p>` : nothing}${times}
+        body: () => html`${name ? html`<p><b>${named(name)}</b></p>` : nothing}
+          ${only ? this._gonePart(t("arch_only_copy"), [this._warnLine(t("arch_only_line")), ...(final ? [this._warnLine(t(`influx_keep_${p.no_undo}`))] : [])]) : nothing}${times}
           ${!p.points ? html`<p>${t(p.foreign?.length ? "influx_keep_nothing" : "influx_keep_nothing_yet")}</p>` : html`<div class="copy-tiles">
             ${known ? this._tile(kind, icon, size(p.bytes), goes) : this._tile(kind, icon, n(p.points), `${t("influx_keep_values")}, ${goes}`)}
             ${name ? nothing : this._tile("", "mdi:shape-outline", n(p.entities), t("influx_keep_affected"))}</div>`}
-          ${final ? this._gonePart(t("influx_keep_final"), [this._warnLine(t(`influx_keep_${p.no_undo}`))]) : nothing}
+          ${final && !only ? this._gonePart(t("influx_keep_final"), [this._warnLine(t(`influx_keep_${p.no_undo}`))]) : nothing}
           ${known && p.points && p.size
             ? html`<div class="influx-bars">${this._influxBar(t("influx_today"), 1, size(p.size), "now")}
                 ${this._influxBar(t("influx_then"), 1 - p.bytes / p.size, t("influx_about", { size: size(p.size - p.bytes) }), "less")}</div>`

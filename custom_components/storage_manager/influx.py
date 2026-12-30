@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from datetime import datetime
+from fnmatch import fnmatchcase
 from functools import partial
 import logging
 import math
@@ -47,6 +48,7 @@ from . import (
     safety,
 )
 from .const import CARRY_TS
+from .influx_archive import InfluxArchive
 from .influx_client import (
     INFLUX_DOMAIN,
     VALUES,
@@ -197,6 +199,9 @@ class Influx:
         self.pick = InfluxPick(
             coordinator, self._async_lines, self._async_switched, self._choice_changed
         )
+        self.archive = InfluxArchive(
+            coordinator, self._async_target, self.pick, self.watch, self._precision
+        )
         # as the last look at configuration.yaml found them
         self._yaml_connection: Connection | None = None
         self._merged: dict[str, Any] = {}
@@ -285,8 +290,21 @@ class Influx:
             if _unreadable(about):
                 return
             self._merge(about)
-        precision = str(self._merged.get("precision") or "ns")
-        await self.watch.async_look(self._connection_now(), precision)
+        await self.watch.async_look(self._connection_now(), self._precision())
+
+    def _precision(self) -> str:
+        """How exact Home Assistant writes the time of a value."""
+        return str(self._merged.get("precision") or "ns")
+
+    async def async_switch(self, names: list[str], *, on: bool) -> dict[str, Any]:
+        """Send these, or send them no longer; then they are not archived any more either."""
+        if not on:
+            archived = [
+                e for e in self._data["archive"]["on"] if any(fnmatchcase(e, n) for n in names)
+            ]
+            if archived:
+                await self.archive.async_switch(archived, on=False)
+        return await self.pick.async_switch(names, on=on)
 
     def _yaml(self, connection: Connection | None, about: dict[str, Any]) -> dict[str, Any] | None:
         """The user's own ``influxdb:`` lines and what they mean; None: there are none.
@@ -376,6 +394,7 @@ class Influx:
             "size": None,
             "sparse": None,
             "keep": None,
+            "archive": self.archive.status(),
             "away_since": data["away_since"],
             "filling": data["gap"] is not None and data["away_since"] is None,
             "filled": data["filled"],
@@ -656,7 +675,8 @@ class Influx:
             data["renamed"] = [p for p in [*pairs, [old, new]] if p[0] != p[1]][-500:]
         if switched:
             self.follow_soon(RENAMES_PAUSE)
-        return self.keep.follow_rename(old, new) or switched
+        archived = self.archive.follow_rename(old, new)
+        return self.keep.follow_rename(old, new) or switched or archived
 
     # ---- the copy ------------------------------------------------------
 
@@ -707,6 +727,10 @@ class Influx:
             await self.keep.async_tick(now.hour)
         except Exception:  # noqa: BLE001 - logged; the copy goes on
             _LOGGER.warning("Old values in InfluxDB were not deleted", exc_info=True)
+        try:
+            await self.archive.async_tick()
+        except Exception:  # noqa: BLE001 - logged; the copy goes on
+            _LOGGER.warning("The archive in InfluxDB was not looked after", exc_info=True)
         checked = data["checked_at"]
         self.start(
             full=checked is None or now.hour == CHECK_HOUR or time.time() - checked > CHECK_MAX_AGE

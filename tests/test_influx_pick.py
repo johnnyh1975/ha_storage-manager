@@ -312,10 +312,10 @@ async def test_made_up_for_later(hass: HomeAssistant, server: FakeInflux, c) -> 
     with patch.object(influx_watch.time, "time", return_value=time.time() + 120):
         await c.async_influx_watch()
         assert data["refill"]
-        with patch.object(c.influx.watch, "_sender", return_value=(None, False)):
+        with patch.object(c.influx.watch, "sender", return_value=(None, False)):
             await c.async_influx_watch()
         assert data["refill"]
-        with patch.object(c.influx.watch, "_sender", return_value=(None, True)):
+        with patch.object(c.influx.watch, "sender", return_value=(None, True)):
             await c.async_influx_watch()
     assert data["refill"] is None and data["filled"] is None
 

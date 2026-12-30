@@ -269,6 +269,13 @@ async def _async_setup_entry(
         # a reload meanwhile closed this instance: the new one runs tomorrow
         if coordinator.options[CONF_NIGHTLY_RUN] and not coordinator.lock.closed:
             await coordinator.async_nightly("schedule")
+        elif not coordinator.lock.closed:
+            # what the standard left of archived entities (it runs without the others)
+            try:
+                await coordinator.influx.archive.async_run()
+            except Exception as err:  # noqa: BLE001 - logged, tomorrow tries again
+                if not stopped_by_unload(err):  # a reload stopped it: no failure
+                    _LOGGER.warning("Archive run failed", exc_info=True)
 
     async def _database() -> None:
         await coordinator.async_start_database()

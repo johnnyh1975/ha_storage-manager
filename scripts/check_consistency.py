@@ -105,6 +105,7 @@ SERVICES = (
     "emergency.py",
     "folder_explorer.py",
     "influx.py",
+    "influx_archive.py",
     "influx_pick.py",
     "settings_copy.py",
 )

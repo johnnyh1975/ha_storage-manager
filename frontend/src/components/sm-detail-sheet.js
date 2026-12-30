@@ -28,6 +28,7 @@ export class SmDetailSheet extends LightElement {
     limits: { attribute: false },
     influx: { attribute: false },
     influxList: { attribute: false },
+    archive: { attribute: false },
     tpl: { attribute: false },
     keepEdit: { attribute: false },
   };
@@ -166,8 +167,14 @@ export class SmDetailSheet extends LightElement {
             ${t("stats_forever")}</label>
             <p class="muted small">${t("stats_forever_hint")}</p>`
         : nothing}
-      ${host._influxSwitchOf(d.entity_id)}${host._influxKeepOf(d.entity_id)}
     </section>`;
+  }
+
+  /** Everything about InfluxDB in one place: sent or not, archived or not, how long it is kept there. */
+  _influxBox(d) {
+    const { host } = this;
+    const parts = [host._influxSwitchOf(d.entity_id), host._archiveOf(d.entity_id), host._influxKeepOf(d.entity_id)];
+    return parts.every((part) => part === nothing) ? nothing : html`<section class="ds-box"><h3>InfluxDB</h3>${parts}</section>`;
   }
 
   /** Everything that names the entity, one line each; what cannot be seen is said too. */
@@ -251,7 +258,7 @@ export class SmDetailSheet extends LightElement {
   }
 
   _detailBody(d, row) {
-    return html`${this._top(d, row)}${row?.orphan ? nothing : this._keep(d, row)}${this._uses(d)}${this._writes(d)}
+    return html`${this._top(d, row)}${row?.orphan ? nothing : html`${this._keep(d, row)}${this._influxBox(d)}`}${this._uses(d)}${this._writes(d)}
       <section class="ds-box">
         <h3>${this.t("ds_more")}</h3>
         ${this._renderTemplate(d, d.advice)}${this._drivers(d)}${this._attributes(d)}${this._hours(d)}${this._renderInspector(d.entity_id)}

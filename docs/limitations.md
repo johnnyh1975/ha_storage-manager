@@ -53,12 +53,14 @@ A large database is covered by [load tests](load-tests.md) with ten million stat
 ## InfluxDB
 
 - **History and the Energy dashboard** read only Home Assistant's own database. For charts from InfluxDB you need another program, such as Grafana.
-- **Only the hourly long-term statistics are copied.** The history recorded before you connected InfluxDB is not; from then on Home Assistant sends the live values itself. The 5-minute statistics are not copied.
+- **Only the hourly long-term statistics are copied.** The history recorded before you connected InfluxDB is copied only for entities you archive; from then on Home Assistant sends the live values itself. The 5-minute statistics are not copied.
 - **After a time without InfluxDB** only values that Home Assistant recorded are added afterwards. An interruption shorter than 15 seconds can go unnoticed.
 - **An entity named one by one in your YAML** cannot be switched off in the panel. Take it out there first.
 - **While Home Assistant's InfluxDB integration reloads** after a switch, it can miss a value. It takes a moment, five seconds after the last switch.
 - **The size of InfluxDB 3** and its growth are not shown: it does not tell them.
 - **There is no way back yet** from InfluxDB into Home Assistant, and no Undo for what is deleted there by others or every night by age. Shortening the time in the panel has an Undo for 14 days, up to 5 million values and as far as the 1 GB for all Undo files goes.
+- **Archived history** is not shown by Home Assistant any more: single values older than the days kept there need another program, such as Grafana. Entities without long-term statistics have no curve in Home Assistant for that time. *Unavailable* and *unknown* are not sent to InfluxDB by Home Assistant, so they are not in the archive. Attributes are there as far as they are sent. Storage Manager does not bring archived values back.
+- **While InfluxDB is away for days,** Home Assistant's own purge can delete values that are not in the archive yet. The panel names the day.
 - **A statistic deleted or corrected in Home Assistant**: a correction is copied over; an hour or a whole statistic deleted there stays in InfluxDB.
 - **When the retention in InfluxDB is limited**, older hours are not copied. The panel says so.
 - **InfluxDB 3 cannot delete single values**, so there is no retention per entity for it.

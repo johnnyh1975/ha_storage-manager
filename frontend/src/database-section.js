@@ -26,7 +26,7 @@ const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
-export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx", "influx-keep", "files"];
+export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx", "influx-archive", "influx-keep", "files"];
 // sections and the area they live in since 2.0 (the rest is in Database)
 export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", files: "cleanup", inbox: "rules", settings: "rules", "influx-keep": "rules" };
 const INBOX_SHOWN = 3;
@@ -238,6 +238,8 @@ export const DatabaseSection = (Base) =>
       if (influx) {
         const wrong = influx.connected && (influx.server?.error || influx.copy.error);
         items.push({ key: "influx", label: "InfluxDB", note: wrong ? t("influx_problem") : null });
+        const a = influx.connected && influx.archive;
+        if (a) items.push({ key: "influx-archive", label: t("arch_title"), note: a.on && (a.error || a.problems) ? t("influx_problem") : null });
       }
       if (ent?.analysis_at) items.push({ key: "inbox", label: t("jump_inbox"), n: (ent.inbox || []).length });
       const d = this._dead;
@@ -421,6 +423,7 @@ export const DatabaseSection = (Base) =>
         ${this._renderHeatmap()}
         ${this._window.renderResult()}
         ${this._renderInflux()}
+        ${this._renderArchive()}
         ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
       `;
     }
@@ -430,7 +433,7 @@ export const DatabaseSection = (Base) =>
       const d = this._detail;
       const row = d ? this._rowById(d.entity_id) : undefined;
       return html`<sm-detail-sheet .host=${this} .hass=${this.hass} .detail=${d} .row=${row}
-        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl} .limits=${this._statsRet} .influx=${this._influx} .influxList=${this._influxList} .keepEdit=${this._keepEdit?.sheet}
+        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl} .limits=${this._statsRet} .influx=${this._influx} .influxList=${this._influxList} .archive=${this._archive} .keepEdit=${this._keepEdit?.sheet}
         .setUp=${d ? this._overview?.data?.lean_templates?.[d.entity_id] : undefined}
         @close=${() => (this._detail = undefined)}></sm-detail-sheet>`;
     }

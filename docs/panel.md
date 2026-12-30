@@ -48,6 +48,8 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
   ![A switch just set, with Undo, and the same switch in an entity's sheet, light and dark (example data)](images/influxdb-switch.png)
 
+- **Archive history** (beta, 2.2): with InfluxDB connected, move the old single values of chosen entities there and keep only 1, 3 or 7 days in Home Assistant. It starts with the entities where that is worth it, copies and checks first, and asks before anything goes. See [how it works](how-it-works.md#archive-old-history).
+
 - **Effect**: the database size over time, with your changes marked; drag a range to see who wrote in it.
 - **The entity list** with filters (integration, device, usage, origin, last write, retention, status), and a **detail sheet** per entity. It starts with what to do: a recommendation with the size before and after, a planned change waiting for **Apply**, or that nothing is to do. Below: how long it stays and why, who uses it, and what it writes per day. **Look closer** opens what causes new rows, the biggest attributes, the time of day, the stored rows, and a _lean copy_ that records the value only.
 
@@ -76,7 +78,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - **All settings**, one line each that says how it is set, and opens with a click:
   - **Events**: an event type can be kept 7, 3 or 1 day instead of the standard. Setting it deletes the older events right away, after a preview and the safety steps, with Undo.
   - the **recorder settings** without YAML: retention, commit interval, nightly cleanup, exclusions, with a _what if_ for other values,
-  - **how long InfluxDB keeps values** (beta, 2.2): one time for all entities, shown as a row of its own in the ladder; an entity can have its own in its sheet. Only with InfluxDB 1 or 2 connected. See [how it works](how-it-works.md#long-term-data-in-influxdb),
+  - **how long InfluxDB keeps values** (beta, 2.2): one time for all entities, shown as a row of its own in the ladder; an entity can have its own in its sheet, and archived entities have one together. Only with InfluxDB 1 or 2 connected. See [how it works](how-it-works.md#long-term-data-in-influxdb),
   - **long-term statistics by age**: Home Assistant keeps them forever; the Energy dashboard gets its own limit,
   - **recommendations by kind of sensor** ([the rules and their sources](sensor-rules.md)),
   - the **include assistant**: what recording only the entities you use would mean,
@@ -99,7 +101,7 @@ In beta (2.2).
 
 - **Left out and named:** entities, devices, integrations, folders, backup locations, apps and notification targets that do not exist there, and what `configuration.yaml` sets. A device is recognized by its id, otherwise by its name, manufacturer and model, if only one matches.
 - **Limits for long-term statistics** delete nothing until you apply them under *Keep long-term statistics*.
-- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and everything about InfluxDB: the connection, the choice of entities and their switches, *Send less*, and how long it keeps values. The file holds names of entities, devices and folders, but no passwords or access tokens.
+- **Not part of it:** history and statistics themselves, backups, single backups you keep, dismissed recommendations, entities you disabled as dead, lean copies, and everything about InfluxDB: the connection, the choice of entities and their switches, *Send less*, how long it keeps values, and what is archived. For an entity the archive shortened, the file holds the time it had before, so that loading it elsewhere deletes nothing without an archive. The file holds names of entities, devices and folders, but no passwords or access tokens.
 
 ## Backups: do they protect?
 

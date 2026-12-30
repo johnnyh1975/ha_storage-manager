@@ -9,6 +9,7 @@ from homeassistant.components.repairs import RepairsFlow
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 
 from . import errors as errors_mod
 from . import purge_watch, recorder_config
@@ -17,6 +18,7 @@ from .const import (
     CONF_LOW_SPACE_PERCENT,
     CONF_NIGHTLY_THINNING,
     DOMAIN,
+    ISSUE_ARCHIVE,
     ISSUE_DATABASE_DAMAGED,
     ISSUE_FILE_EDITED,
     ISSUE_FORECAST,
@@ -337,6 +339,26 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_INFLUX)
 
+    archive = coordinator.influx.archive
+    if archive.failing_long():
+        deadline = archive.deadline()
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_ARCHIVE,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_ARCHIVE if deadline else f"{ISSUE_ARCHIVE}_held",
+            translation_placeholders={
+                "panel": f"/{PANEL_URL_PATH}#database",
+                "date": dt_util.as_local(dt_util.utc_from_timestamp(deadline)).date().isoformat()
+                if deadline
+                else "",
+            },
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_ARCHIVE)
+
     _post_disable_issues(hass, coordinator)
 
 
@@ -387,6 +409,7 @@ def async_clear_issues(hass: HomeAssistant) -> None:
         ISSUE_NOT_TAKEN_OVER,
         ISSUE_DATABASE_DAMAGED,
         ISSUE_HEAVY_WRITERS,
+        ISSUE_ARCHIVE,
         ISSUE_INFLUX,
         ISSUE_PURGE_STUCK,
         ISSUE_SCHEMA,

@@ -99,6 +99,7 @@ Only the modules in these tables delete. **A new place that deletes is a change 
 | Events past the rule for their type | `event_retention.py` | Panel; then every night | when applied |
 | Long-term statistics past their age | `statistics_age.py` | Panel (through `cleanup.py`); then every night | when applied |
 | Everything past the standard or its own longer time, while something is kept longer (single entities, or a rule for a device, room, kind of sensor or integration) | `keep_longer.py` | Every day, in place of Home Assistant's own purge | no |
+| History of archived entities past their time | `influx_archive.py`, with `influx_check.py` | Panel (through `retention.py`); then every night, only what InfluxDB has confirmed value by value | when applied |
 | Hours compiled after a statistic was switched off | `unused_statistics.py` | Start and every day | no |
 | The old name of a statistic moved to its successor | `statistic_move.py` | Panel | yes |
 | Hours a rescue or a move had added | `rescue.py`, `statistic_move.py` | Undo | |
@@ -114,6 +115,8 @@ The SQL for this is in `database.py`, `undo.py` and the modules named. A repack 
 | Older small backups, and those of a `create_backup` series | `small_backups.py` | Per location, only after a new one is stored there, only its own; no Undo |
 | Docker images nothing uses | `disk.py` | Through the Supervisor's repair |
 | Values in InfluxDB 1 and 2 past their time | `influx_keep.py`, `influx_points.py` | Only what Home Assistant sent; never the copied statistics. Undo when applied, up to a limit; none for the nightly run |
+
+`retention.py`, `keep_longer.py` and `group_rules.py` leave archived entities out of their own runs (`InfluxArchive.hold_back` and `spared`): nothing of ours deletes their history without the comparison.
 
 InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a lock, but not the safety chain, which is about the recorder database.
 
@@ -133,6 +136,7 @@ These runs start by the clock (`__init__.py`). Each deletes only what a person s
 | 04:37 | Nightly: statistics by age | waits | yes |
 | 04:37 | Nightly: events by type | waits | yes |
 | 04:37 | Nightly: local backups | keeps all | yes |
+| 04:37, and hourly after a failure | History of archived entities | waits | yes |
 | 05:07 | Values in InfluxDB | waits, they may be the only good copy | yes |
 
 ## What is stored where

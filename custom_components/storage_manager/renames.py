@@ -151,6 +151,7 @@ class Renames:
             *data.influx["added"],
             *data.influx["keep_own"],
             *data.influx["left_out"],
+            *data.influx["archive"]["on"],
         }
         refs = {
             entity_id: entry.id
