@@ -4,7 +4,7 @@
 
 ### Added
 - **Charts of all years with Grafana.** The Database page finds your Grafana, as an app or at its address, or installs it. It connects Grafana to InfluxDB and creates one dashboard; your own dashboards stay as they are. With the app, the chart is on the page, and an entity's sheet and the archive lead to it. See [Charts with Grafana](docs/how-it-works.md#charts-with-grafana).
-- **InfluxDB and Grafana are set up in one go.** For each of the two you choose: install it as an app with the Supervisor, use the app that is there, or enter the address of one you have. Grafana is optional and can follow later. Apps need no password; a server elsewhere is signed in to once.
+- **InfluxDB and Grafana are set up in one go.** For each of the two you choose: install it as an app with the Supervisor, use the app that is there, or enter the address of one you have. Grafana is optional and can follow later. Apps need no password unless you changed it; a server elsewhere is signed in to once. The page says before what the apps need and does not begin when the disk is too full.
 - **Search the network.** A button looks for InfluxDB and Grafana around Home Assistant, so that you need not know the address. See [how it searches](docs/how-it-works.md#finding-a-server-in-the-network).
 - Grafana gets an access to InfluxDB that can only read, where Storage Manager can create one: with the InfluxDB app, and when InfluxDB 1 or 2 is set up in the same go.
 - Entities that your Grafana dashboards show from Home Assistant's database count as in use. When you shorten the time in InfluxDB, the preview says how many entities your dashboards show.

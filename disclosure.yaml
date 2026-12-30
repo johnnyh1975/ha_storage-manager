@@ -71,7 +71,8 @@ connections:
       can only read, where one can be created, otherwise the one Home Assistant
       uses, which can also write and delete. The panel says which. A data source
       of yours that fits is used as it is. The Grafana app is signed in to with
-      its documented standard sign-in as long as you have not changed it.
+      its documented standard sign-in as long as you have not changed it, never
+      before you press the button that sets it up.
       Redirects are not followed.
   - destination: ["influxdb", "influxdb.local", "grafana", "grafana.local", "localhost"]
     source: home_assistant
@@ -83,8 +84,13 @@ connections:
     network: home
     encrypted: never
     when: user_action
-    condition: Only when the Database page is opened while the one looked for is not set up.
-    note: Ports 8086 and 8181 for InfluxDB, 3000 for Grafana. Without any sign-in.
+    condition: >-
+      Only when the Database page or an entity's sheet is opened while the one
+      looked for is not set up.
+    note: >-
+      Ports 8086 and 8181 for InfluxDB, 3000 for Grafana. Without any sign-in,
+      and only at addresses of a private network; your network's name server is
+      asked for them. A Grafana app that is installed is asked the same way.
   - destination_set_by: setup
     source: home_assistant
     purpose: >-
@@ -124,7 +130,7 @@ credentials:
     asked_in: config_flow
     sent_to: [setup_address]
     note: >-
-      Asked in a dialog of the panel, used for this setup and not stored by
+      Asked on the panel's Database page, used for this setup and not stored by
       Storage Manager. Home Assistant's InfluxDB integration stores the access
       made with it; with InfluxDB 3 that is the token you entered. When Grafana
       is set up in the same go, the administrator's sign-in is kept in memory
