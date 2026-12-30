@@ -131,7 +131,7 @@ async def test_the_addresses_around(hass: HomeAssistant, hass_ws_client: Any) ->
     assert (len(set(connect.asked)), connect.closed) == (508, 3)
 
 
-@pytest.mark.parametrize("own", [None, "8.8.8.8", "127.0.0.1", "fd00::1"])
+@pytest.mark.parametrize("own", [None, "2001:db8::1", "127.0.0.1", "fd00::1"])
 async def test_no_network_of_the_home(hass: HomeAssistant, alone: AsyncMock, own: Any) -> None:
     """A public network is not searched, and one address is no network."""
     c = (await setup_entry(hass)).runtime_data

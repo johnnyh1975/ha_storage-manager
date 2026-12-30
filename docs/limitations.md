@@ -64,11 +64,12 @@ A large database is covered by [load tests](load-tests.md) with ten million stat
 - **InfluxDB 3 cannot delete single values**, so there is no retention per entity for it.
 - **InfluxDB 1 up to version 1.11 with several retention policies**: when two of them hold values of the same names, no time can be set, because InfluxDB would delete in all of them.
 - **InfluxDB 3 Core** reads long periods slowly, and its first copy takes longest: 1 million hourly values took about 4 minutes, and 20 seconds with versions 1 and 2.
-- **Tested** with InfluxDB 1.13.2, 2.10.3 and 3 Core 3.12.4 as plain servers, deleting with several retention policies also with 1.8.10 and 1.11.8, not with the InfluxDB apps of Home Assistant OS. Installing the apps for InfluxDB 1 (6.0.1) and Grafana (13.1.0) was tested with the Supervisor on a plain Linux with Docker, not on Home Assistant OS.
+- **Tested** with InfluxDB 1.13.2, 2.10.3 and 3 Core 3.12.4 as plain servers, deleting with several retention policies also with 1.8.10 and 1.11.8, not with the InfluxDB apps of Home Assistant OS. Setting up both in one go was tested with InfluxDB 1.11.8 and 2.7.12 and Grafana 13.4.1. Installing the apps for InfluxDB 1 (6.0.1) and Grafana (13.1.0) was tested with the Supervisor on a plain Linux with Docker, not on Home Assistant OS.
 
 ## Grafana
 
-- **Outside the InfluxDB app, Grafana can also write to InfluxDB and delete there.** It gets the same access as Home Assistant, which cannot create another one. If you add a data source of your own in Grafana with a user or token that only reads, Storage Manager uses that. With the app, Grafana gets a user that only reads.
+- **Grafana can write to InfluxDB and delete there, unless it got an access that only reads.** It gets one with the InfluxDB app, and with InfluxDB 1 or 2 elsewhere when both are set up in the same go. An InfluxDB that is connected already, InfluxDB 3 Core and one that asks for no sign-in share the access of Home Assistant, which cannot create another one. If you add a data source of your own in Grafana with a user or token that only reads, Storage Manager uses that.
+- **The search in the network** covers the 254 addresses around Home Assistant at the usual ports, over `http`. A server in another network (such as a VLAN), at another port or only over `https` is not found: enter its address. Home Assistant in Docker without `network_mode: host` sees only the network of Docker.
 - **The chart on the page** is shown for the Grafana app only. A Grafana elsewhere opens in a tab of its own.
 - **InfluxDB 3 Core** reads only a few days at once, so the dashboard starts with three days there.
 - **Which entities your own dashboards show** is read from their queries. A dashboard that builds the names itself, such as with a variable, is not recognized; neither is a Grafana that is not set up here.

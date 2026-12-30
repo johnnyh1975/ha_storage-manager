@@ -194,9 +194,9 @@ In beta (2.2). What it looks like: [The panel, page by page](panel.md#database-w
 
 Home Assistant's own InfluxDB integration sends the live values of your entities, never the long-term statistics. Storage Manager adds those.
 
-**As an app, with one click.** With the Supervisor, Storage Manager looks for the app of InfluxDB 1. Is there none, *Install and set up* installs it, starts it, creates the database and a user for Home Assistant, and connects Home Assistant. Nobody has to enter a password: these two are created through the app's own administrator page, which Home Assistant opens through the Supervisor. Each step shows on the page; one that fails says why and can be tried again. You can leave the page meanwhile. Before Home Assistant 2026.3, the panel shows the lines for `configuration.yaml` at the end.
+**As an app, with one click.** With the Supervisor, Storage Manager looks for the app of InfluxDB 1. Is there none, *Install and set up* installs it, starts it, creates the database and a user for Home Assistant, and connects Home Assistant. Nobody has to enter a password: these two are created through the app's own administrator page, which Home Assistant opens through the Supervisor. Grafana can be set up in the same go. Each step shows on the page; one that fails says why and can be tried again. You can leave the page meanwhile. Before Home Assistant 2026.3, the panel shows the lines for `configuration.yaml` at the end.
 
-**Setting up a server of your own.** Storage Manager asks the server which version it is, signs in once with what you enter, and creates what is missing:
+**Setting up a server of your own.** Choose *I already have one* and enter the address, or [search the network](#finding-a-server-in-the-network). Storage Manager asks the server which version it is, signs in once with what you enter, and creates what is missing:
 
 | | InfluxDB 1 | InfluxDB 2 | InfluxDB 3 Core |
 |---|---|---|---|
@@ -254,11 +254,11 @@ The same file holds what the page sets for sending less, below.
 
 In beta (2.2). Home Assistant draws charts only from its own database. Grafana draws them from InfluxDB, also for years Home Assistant no longer holds.
 
-**Finding it.** Storage Manager looks for the Grafana app, and otherwise for a Grafana on the machine of Home Assistant or of InfluxDB. It asks only whether one answers there, without signing in. You can also enter an address. Is there none, and Home Assistant has the Supervisor, *Install and set up* installs the app and starts it.
+**Finding it.** Storage Manager looks for the Grafana app, and otherwise for a Grafana on the machine of Home Assistant or of InfluxDB and at the names `grafana` and `grafana.local`. It asks only whether one answers there, without signing in. You can also enter an address or [search the network](#finding-a-server-in-the-network). Is there none, and Home Assistant has the Supervisor, *Install and set up* installs the app and starts it. While InfluxDB is not connected yet, both are offered together; the steps of both stand in one list, and when Grafana fails, InfluxDB stays connected and you go on with Grafana alone.
 
 **What it adds** to Grafana:
 
-- **A data source** for the InfluxDB Home Assistant sends to. One that is there already is used as it is. With the InfluxDB app, a new one gets a user of its own that can only read. Elsewhere it gets the same access as Home Assistant, with which Grafana could also write and delete.
+- **A data source** for the InfluxDB Home Assistant sends to. One that is there already is used as it is. A new one gets an access of its own that can only read, where one can be created: with the InfluxDB app at any time, with InfluxDB 1 or 2 elsewhere only when both are set up in the same go, because only then an administrator is signed in. Otherwise it gets the same access as Home Assistant, with which Grafana could also write and delete. The page says which before you begin.
 - **A dashboard**, *Long-term data*: the latest value, the single values, the copied long-term statistics and the states as text of one entity, which you choose on top. InfluxDB knows `sensor.plug` and `switch.plug` by the same name; both are then shown, each named by its domain. Your own dashboards stay as they are.
 
 At the end Grafana is asked for values, so that you know they arrive.
@@ -270,6 +270,14 @@ At the end Grafana is asked for values, so that you know they arrive.
 **What your dashboards show.** Storage Manager reads the queries of your other dashboards every ten minutes at most. An entity they show from Home Assistant's own database counts as in use, like one in a history card. When you shorten the time in InfluxDB, the preview says how many of the entities your dashboards show from there.
 
 **Removing the dashboard** deletes only the one Storage Manager created. The app, the data source, the service account and everything in InfluxDB stay.
+
+### Finding a server in the network
+
+Without a click, only a few known names are asked: the machine of Home Assistant, `influxdb`, `influxdb.local`, `grafana` and `grafana.local`, and for Grafana the machine of InfluxDB.
+
+*Search the network* tries the 254 addresses around Home Assistant (those that share the first three numbers with its own) at the usual ports: 8086 and 8181 for InfluxDB, 3000 for Grafana. Where something listens, one question without a sign-in tells whether it is InfluxDB or Grafana, and which version. This takes about 5 to 10 seconds. It runs only when you press the button, nothing found is stored, and only addresses of a private network are searched.
+
+The sign-ins you enter go only to the servers you chose. The administrator's sign-in to InfluxDB is kept in memory until Grafana is set up, for an hour at most, and never stored.
 
 ## Imported statistics
 

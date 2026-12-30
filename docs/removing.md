@@ -20,7 +20,7 @@ Removing the integration deletes the stored settings and empties the package fil
 - **Statistics nobody needs** that were switched off (their `state_class` removed in that file) are compiled again after the restart.
 - **Backups** stay, also those you keep. Which ones you keep is forgotten: after installing again, thinning treats them like the others.
 - **InfluxDB**: the file `packages/storage_manager_influxdb.yaml` goes, so Home Assistant sends all entities and attributes again. The connection and everything in InfluxDB stay, also the user or token made there for Home Assistant. Remove the connection under **Settings > Devices & services > InfluxDB**.
-- **Grafana**: the dashboard *Long-term data*, the data source, the service account *Storage Manager* and the InfluxDB user *grafana* stay. Remove the dashboard in the panel first, or delete them in Grafana. Apps that Storage Manager installed stay too; uninstall them under **Settings > Apps**.
+- **Grafana**: the dashboard *Long-term data*, the data source, the service account *Storage Manager* and the InfluxDB user *grafana* (with InfluxDB 2 the token *Grafana (Storage Manager)*) stay. Remove the dashboard in the panel first, or delete them in Grafana. Apps that Storage Manager installed stay too; uninstall them under **Settings > Apps**.
 - **Undo files** stay under `.storage/storage_manager/undo/`. Delete that folder by hand.
 
 ## Undo exclusions without removing

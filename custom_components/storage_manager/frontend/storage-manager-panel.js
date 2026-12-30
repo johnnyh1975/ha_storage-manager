@@ -2762,7 +2762,9 @@ import{a as P}from"./chunk-O2XFH626.js";var He=globalThis,Oe=He.ShadowRoot&&(He.
   .more-hint > summary.small { min-height: 24px; line-height: 24px; }
   .setup-form .setup-main { width: 100%; justify-content: center; min-height: 48px; margin: 8px 0; }
   .setup-option { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; cursor: pointer; }
-  .setup-option input { flex: none; width: 20px; height: 20px; margin: 0 2px; accent-color: var(--sm-accent-text, #00708f); }
+  .setup-option input[type="radio"] { appearance: none; flex: none; box-sizing: border-box; width: 20px; height: 20px; margin: 0 2px; border: 2px solid var(--secondary-text-color); border-radius: 50%; cursor: pointer; }
+  .setup-option input[type="radio"]:checked { border: 6px solid var(--sm-accent-text, #00708f); }
+  .setup-form .spinner { width: 16px; height: 16px; border-width: 2px; vertical-align: text-bottom; }
   .setup-option > span { min-width: 0; overflow-wrap: anywhere; }
   .setup-option .small { display: block; }
   .setup-address.inset { margin-inline-start: 36px; }
@@ -2866,6 +2868,8 @@ import{a as P}from"./chunk-O2XFH626.js";var He=globalThis,Oe=He.ShadowRoot&&(He.
     .dialog details > summary { padding: 12px 0; min-height: 20px; }
     .dialog fieldset.move-pick label { min-height: 44px; }
     .dialog input[type="radio"] { width: 24px; height: 24px; margin: 0; flex: none; }
+    .setup-option input[type="radio"] { width: 24px; height: 24px; }
+    .setup-option input[type="radio"]:checked { border-width: 7px; }
   }
   @media (pointer: coarse) { fieldset.move-pick label, .setup-daily, .small-apps label { min-height: 40px; align-items: center; } }
   .dialog ul.setup-places { list-style: none; margin: 12px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
