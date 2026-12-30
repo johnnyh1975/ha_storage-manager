@@ -269,6 +269,8 @@ The database of Home Assistant grows with the single values of a few busy sensor
 
 **When InfluxDB does not answer,** Storage Manager deletes nothing of the archived entities. It tries again every hour and reports a repair after a day. But Home Assistant's own purge does not know the archive: it deletes what is older than the standard, usually 10 days. The page names the day from which values could be lost that way. While single entities are kept longer than the standard, Storage Manager does the purge itself and waits there too.
 
+![InfluxDB does not answer: what waits and until when that is safe; the InfluxDB part of an entity's sheet; and the question before the archive is kept shorter (example data)](images/influxdb-archive-more.png)
+
 **In InfluxDB** archived entities have a time of their own under *Rules*, *Forever* at first. The time for all entities does not touch them, also after archiving was switched off, until you give the entity a time in its sheet. If the InfluxDB server deletes by age itself, archiving cannot be switched on, and the page says how to lift that.
 
 ## Imported statistics
