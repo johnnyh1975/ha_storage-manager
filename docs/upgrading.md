@@ -4,13 +4,17 @@ See the [changelog](../CHANGELOG.md) for every change.
 
 ## The 2.2 beta
 
-There is nothing to set up again. An InfluxDB you use already stays as it is: *Send less*, leaving entities out and a time for old values do nothing until you choose them.
+There is nothing to set up again. An InfluxDB you use already stays as it is: *Send less*, the switches of the entities and a time for old values do nothing until you choose them.
+
+### Going back to 2.2.0b2
+
+2.2.0b2 knows what you switched off, but not what you switched on beside a filter in YAML, nor the areas and labels added there. It forgets these, and they are no longer sent.
 
 ### Going back from 2.2.0b2
 
 2.2.0b1 and 2.1 do not know *Send less*, the list of entities left out, or how long InfluxDB keeps values, and forget these settings. Before you go back:
 
-1. Under **Database > Long-term data in InfluxDB**, switch *Send less* off and choose *Send again* for what you left out. Going back to 2.1, also set the choice of entities to **All**. Otherwise the file `packages/storage_manager_influxdb.yaml` keeps applying, and no page shows it any more. You can also delete this file and restart Home Assistant. 2.2.0b1 writes the file anew by itself when you have chosen entities.
+1. Under **Database > Long-term data in InfluxDB**, switch *Send less* off. In the list of entities, open *Changed* and switch everything back. Going back to 2.1, also set the choice of entities to **All**. Otherwise the file `packages/storage_manager_influxdb.yaml` keeps applying, and no page shows it any more. You can also delete this file and restart Home Assistant. 2.2.0b1 writes the file anew by itself when you have chosen entities.
 2. Undo what you want back in InfluxDB. The older versions cannot bring these values back.
 
 Older versions delete nothing in InfluxDB, so from then on it keeps everything again. 2.1 does not know the copy of the long-term statistics either: it stops, and what was copied stays. After the next upgrade, switch it on again; what is missing is added.
