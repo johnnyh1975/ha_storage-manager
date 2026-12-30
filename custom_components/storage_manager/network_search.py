@@ -18,6 +18,8 @@ from typing import Any
 from homeassistant.components import network
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.hass_dict import HassKey
+from yarl import URL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,14 +31,21 @@ NAME_TIMEOUT = 2
 # address -> what answers there; HomeAssistantError: something else, or nobody
 type Look = Callable[[str], Awaitable[dict[str, Any]]]
 
+# one search after the other, however often the button is pressed
+_ONE = HassKey[asyncio.Lock]("storage_manager_network_search")
+
 
 class SearchError(HomeAssistantError):
     """There is nothing to search; the message is the panel's key."""
 
 
 async def async_near(places: Iterable[str], look: Look) -> dict[str, Any] | None:
-    """The first of a few known addresses where it answers."""
-    for found in await asyncio.gather(*(_async_ask(url, look) for url in places)):
+    """The first of a few known addresses where it answers; none outside a private network."""
+
+    async def ask(url: str) -> dict[str, Any] | None:
+        return await _async_ask(url, look) if await _async_private(url) else None
+
+    for found in await asyncio.gather(*map(ask, places)):
         if found is not None:
             return found
     return None
@@ -65,7 +74,8 @@ async def async_search(hass: HomeAssistant, ports: Sequence[int], look: Look) ->
         found = await _async_ask(f"http://{host}:{port}", look)
         return found and {**found, "name": await _async_name(host)}
 
-    answers = await asyncio.gather(*(one(host, port) for host in hosts for port in ports))
+    async with hass.data.setdefault(_ONE, asyncio.Lock()):
+        answers = await asyncio.gather(*(one(host, port) for host in hosts for port in ports))
     return {
         "from": hosts[0],
         "to": hosts[-1],
@@ -83,6 +93,21 @@ def _own(source: str | None) -> IPv4Address:
     if not isinstance(own, IPv4Address) or not own.is_private or own.is_loopback:
         raise SearchError("search_no_network")
     return own
+
+
+async def _async_private(url: str) -> bool:
+    """Whether every address behind the host's name is one of a private network."""
+    host = URL(url).host or ""
+    if host == "localhost" or host.endswith(".local"):
+        return True  # by definition; Home Assistant looks these up itself
+    try:
+        async with asyncio.timeout(NAME_TIMEOUT):
+            found = await asyncio.get_running_loop().getaddrinfo(
+                host, None, type=socket.SOCK_STREAM
+            )
+    except (OSError, UnicodeError):
+        return False
+    return bool(found) and all(ip_address(str(a[4][0]).partition("%")[0]).is_private for a in found)
 
 
 async def _async_ask(url: str, look: Look) -> dict[str, Any] | None:

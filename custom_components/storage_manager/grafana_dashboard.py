@@ -7,6 +7,7 @@ InfluxQL only, which InfluxDB 1, 2 and 3 all answer.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 import re
 from typing import Any
 
@@ -123,9 +124,13 @@ def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) ->
     # by domain: sensor.plug and switch.plug share the name InfluxDB knows them by
     by, domain = 'GROUP BY "domain"', "$tag_domain"
     slices = 'GROUP BY time($__interval), "domain" fill(none)'
-    values = "/.*/ WHERE \"entity_id\" = '${entity:raw}' AND $timeFilter"
+    # The entity comes from the address of the page, so from any link. As a regular
+    # expression Grafana escapes all of it: it can neither end the text it stands in
+    # nor begin another statement, where Grafana may write to InfluxDB
+    chosen = "${entity:regex}"
+    values = f'/.*/ WHERE "entity_id" =~ /^{chosen}$/ AND $timeFilter'
     # the id with its domain or source in front: sensor.power, energy:power
-    hours = f'"{MEASUREMENT}" WHERE "{TAG}" =~ /[.:]${{entity:raw}}$/ AND $timeFilter'
+    hours = f'"{MEASUREMENT}" WHERE "{TAG}" =~ /[.:]{chosen}$/ AND $timeFilter'
 
     def of_hours(what: str) -> str:
         return f"SELECT {what} FROM {hours} GROUP BY time($__interval) fill(none)"
@@ -248,7 +253,7 @@ def _source_type(value: Any, types: Mapping[str, str], inherited: str) -> str:
     return inherited
 
 
-def _named(part: Any, by_name: Mapping[str, set[str]]) -> set[str]:
+def _named(part: Any, known: Mapping[str, set[str]]) -> set[str]:
     """The entities a query names: whole ids, and object ids where it asks for ``entity_id``."""
     texts = list(_strings(part))
     found = {token for text in texts for token in ENTITY_RE.findall(text)}
@@ -256,31 +261,53 @@ def _named(part: Any, by_name: Mapping[str, set[str]]) -> set[str]:
         names = {name for text in texts for name in NAME_RE.findall(text)}
         names |= {text for text in texts if WHOLE_RE.fullmatch(text)}
         for name in names - COMMON:
-            found |= by_name.get(name, set())
+            found |= known.get(name, set())
+    return found
+
+
+# not read yet, but it can be; and: it cannot be told at all
+UNREAD, CLOSED = "unread", "closed"
+
+
+@dataclass(frozen=True)
+class Reads:
+    """Entity -> the dashboards that read it: from InfluxDB, and from Home Assistant's database."""
+
+    influx: dict[str, list[str]] = field(default_factory=dict)
+    database: dict[str, list[str]] = field(default_factory=dict)
+    # None: these are all. Else others may read them too: UNREAD or CLOSED
+    unknown: str | None = None
+
+
+def by_name(wanted: Iterable[str]) -> dict[str, set[str]]:
+    """Object id -> the entities that have it."""
+    found: dict[str, set[str]] = {}
+    for entity_id in wanted:
+        found.setdefault(entity_id.partition(".")[2], set()).add(entity_id)
     return found
 
 
 def read_by(
-    board: Mapping[str, Any], wanted: Iterable[str], types: Mapping[str, str]
+    board: Mapping[str, Any],
+    known: set[str],
+    types: Mapping[str, str],
+    names: Mapping[str, set[str]],
 ) -> tuple[set[str], set[str]]:
-    """The wanted entities a dashboard names: in queries of InfluxDB, and of a database.
+    """The known entities a dashboard names: in queries of InfluxDB, and of a database.
 
     A database can be Home Assistant's own; Prometheus and others never are.
 
     ``types``: data source, by uid and by name -> its kind; "" for the default one.
+    ``names``: ``by_name`` of the known ones.
     """
-    known = set(wanted)
-    by_name: dict[str, set[str]] = {}
-    for entity_id in known:
-        by_name.setdefault(entity_id.partition(".")[2], set()).add(entity_id)
     influx: set[str] = set()
     other: set[str] = set()
 
     def note(part: Any, kind: str) -> None:
         if kind == INFLUX:
-            influx.update(_named(part, by_name) & known)
+            influx.update(_named(part, names) & known)
         elif not kind or any(word in kind for word in DATABASES):
-            other.update(_named(part, by_name) & known)
+            other.update(_named(part, names) & known)
 
     def walk(panels: Any) -> None:
         for panel in panels if isinstance(panels, list) else []:

@@ -441,31 +441,30 @@ class Influx:
         is missing. ``grafana``: what Grafana.async_plan takes. A wrong sign-in
         to either is said at once, before anything is begun.
         """
-        if self.setup.running:
-            raise InfluxError("busy")
-        hass = self._c.hass
-        if (await self._async_connection())[0] is not None:
-            raise InfluxError("connected")
-        steps: list[tuple[str, app_setup.Work]] = []
-        slug: str | None = None
-        if url is None:
-            slug, url, steps = await self._async_app_steps(install)
-        else:
-            await influx_setup.async_check(hass, url, verify_ssl, **sign_in)
-        plan = await self._c.grafana.async_plan(**grafana) if grafana else None
-        entered = {"url": url, "verify_ssl": verify_ssl, "database": database, "app": slug}
+        with self.setup.claimed(InfluxError("busy")):
+            hass = self._c.hass
+            if (await self._async_connection())[0] is not None:
+                raise InfluxError("connected")
+            steps: list[tuple[str, app_setup.Work]] = []
+            slug: str | None = None
+            if url is None:
+                slug, url, steps = await self._async_app_steps(install)
+            else:
+                await influx_setup.async_check(hass, url, verify_ssl, **sign_in)
+            plan = await self._c.grafana.async_plan(**grafana) if grafana else None
+            entered = {"url": url, "verify_ssl": verify_ssl, "database": database, "app": slug}
 
-        async def connect() -> None:
-            made = await self.async_connect(copy=copy, **entered, **sign_in)
-            self._lines = made["yaml"]
-            # with lines to write by hand InfluxDB is connected after a restart
-            if plan and made["yaml"] is None:
-                await self._c.grafana.async_begin(plan, made["readers"], before)
+            async def connect() -> None:
+                made = await self.async_connect(copy=copy, **entered, **sign_in)
+                self._lines = made["yaml"]
+                # with lines to write by hand InfluxDB is connected after a restart
+                if plan and made["yaml"] is None:
+                    await self._c.grafana.async_begin(plan, made["readers"], before)
 
-        steps.append((CONNECT, connect))
-        before = [step for step, _work in steps]
-        self._lines = None
-        self.setup.start(hass, self._c.config_entry, steps, after=plan.steps if plan else [])
+            steps.append((CONNECT, connect))
+            before = [step for step, _work in steps]
+            self._lines = None
+            self.setup.start(hass, self._c.config_entry, steps, after=plan.steps if plan else [])
         return await self.async_status()
 
     async def _async_app_steps(

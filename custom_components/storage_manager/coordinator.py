@@ -1437,6 +1437,22 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Connection, choice of entities and the copy of the statistics."""
         return await self.influx.async_status()
 
+    async def async_influx_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
+        """Which InfluxDB answers at this address."""
+        return await self.influx.async_probe(url, verify_ssl)
+
+    async def async_influx_setup(self, **asked: Any) -> dict[str, Any]:
+        """Set up InfluxDB, and Grafana with it where that is asked for."""
+        return await self.influx.async_setup(**asked)
+
+    async def async_network_search(self, what: str) -> dict[str, Any]:
+        """Look for InfluxDB or Grafana in the network around Home Assistant."""
+        return await (self.grafana if what == "grafana" else self.influx).async_search()
+
+    def start_influx_copy(self) -> None:
+        """Copy or compare the long-term statistics now."""
+        self.influx.start()
+
     async def async_influx_choose(
         self,
         mode: str,
@@ -1499,6 +1515,24 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_influx_tick(self, now: datetime) -> None:
         """The hourly run of the copy."""
         await self.influx.async_tick(now)
+
+    # ---- Grafana (grafana.py) ------------------------------------------
+
+    async def async_grafana_status(self) -> dict[str, Any]:
+        """The Grafana that is set up, or what was found."""
+        return await self.grafana.async_status()
+
+    async def async_grafana_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
+        """Which Grafana answers at this address."""
+        return await self.grafana.async_probe(url, verify_ssl)
+
+    async def async_grafana_setup(self, **asked: Any) -> dict[str, Any]:
+        """Set up Grafana for the InfluxDB that is connected."""
+        return await self.grafana.async_setup(**asked)
+
+    async def async_grafana_remove(self) -> dict[str, Any]:
+        """Take our dashboard out of Grafana again."""
+        return await self.grafana.async_remove()
 
     # ---- rules per device and integration (group_rules.py) -------------
 

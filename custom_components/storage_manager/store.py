@@ -193,10 +193,14 @@ def grafana_state(value: Any = None) -> dict[str, Any]:
     found = _mapping(value)
     kept: dict[str, Any] = {
         key: found[key] if isinstance(found.get(key), str) else None
-        for key in ("url", "app", "token", "source", "entity", "target")
+        for key in ("url", "app", "token", "token_at", "source", "entity", "target")
     }
     kept["verify_ssl"] = found.get("verify_ssl") is not False
+    # the app with its own standard sign-in
+    kept["standard"] = found.get("standard") is True
     kept["source_made"] = found.get("source_made") is True
+    # whether its dashboards were read once
+    kept["read"] = found.get("read") is True
     kept["read_only"] = found.get("read_only") is True
     kept["empty"] = found.get("empty") is True
     for key in ("readers", "influx_readers"):
