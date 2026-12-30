@@ -82,7 +82,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
   - the **include assistant**: what recording only the entities you use would mean,
   - **[Save and transfer settings](#save-and-transfer-settings)** (beta, 2.2): bring earlier settings back, or take them to another Home Assistant.
 
-![Keep longer or shorter: the room Kitchen set to 400 days, with the number of entities it concerns and the size of the database in the long run (example data)](images/keep-longer.png)
+![Keep longer or shorter on a phone: the room Kitchen set to 400 days with what it means, and the saved rule with Undo in the dark theme (example data)](images/keep-longer.png)
 
 ### Save and transfer settings
 
