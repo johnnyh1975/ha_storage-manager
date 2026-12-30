@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.loader import async_get_integration
 import pytest
 
@@ -88,7 +89,7 @@ async def influx(socket_enabled: None) -> AsyncIterator[FakeInflux]:
 
 
 @pytest.fixture
-async def apps(hass: HomeAssistant, influx: FakeInflux, monkeypatch: Any) -> AsyncIterator[Any]:
+async def apps(hass: HomeAssistant, influx: FakeInflux) -> AsyncIterator[Any]:
     """Home Assistant with a Supervisor."""
     fake = Supervisor(influx)
     fake.hass = hass
@@ -97,11 +98,16 @@ async def apps(hass: HomeAssistant, influx: FakeInflux, monkeypatch: Any) -> Asy
     app.router.add_post(f"/ingress/page/{influx_app.QUERY}", fake.proxy)
     server = TestServer(app)
     await server.start_server()
-    monkeypatch.setenv("SUPERVISOR", f"127.0.0.1:{server.port}")
-    monkeypatch.setenv("SUPERVISOR_TOKEN", "super")
+    fake.at = f"http://127.0.0.1:{server.port}"
     with (
         patch.object(app_setup, "supervisor", return_value=fake),
         patch.object(influx_app, "supervisor", return_value=fake),
+        # each version of Home Assistant has its own way there, and remembers it
+        patch.object(
+            influx_app,
+            "connection",
+            lambda h: (async_get_clientsession(h), fake.at, {"Authorization": "Bearer super"}),
+        ),
         patch.object(app_setup, "app_url", lambda slug, port: influx.url),
         patch.object(app_setup, "START_LOOK", 0),
         patch.object(
@@ -115,7 +121,10 @@ async def apps(hass: HomeAssistant, influx: FakeInflux, monkeypatch: Any) -> Asy
 @pytest.fixture
 def no_copy(hass: HomeAssistant) -> Iterator[None]:
     """Home Assistant's own integration is not started here."""
-    with patch("homeassistant.components.influxdb.async_setup_entry", return_value=True):
+    # there is none before 2026.3
+    with patch(
+        "homeassistant.components.influxdb.async_setup_entry", return_value=True, create=True
+    ):
         yield
 
 
@@ -188,14 +197,12 @@ async def test_a_page_that_does_not_answer(
     assert status["connected"] is False
 
 
-async def test_asking_through_the_page(
-    hass: HomeAssistant, apps: Supervisor, monkeypatch: Any
-) -> None:
+async def test_asking_through_the_page(hass: HomeAssistant, apps: Supervisor) -> None:
     """What goes wrong there says nothing of the question, which can hold a password."""
     client = influx_app.AppClient(hass, Connection("1", "http://x", "d"), influx_app.APP)
     with pytest.raises(InfluxError, match="influx_app"):
         await client.async_query("BROKEN")
-    monkeypatch.setenv("SUPERVISOR", "127.0.0.1:9")
+    apps.at = "http://127.0.0.1:9"
     client = influx_app.AppClient(hass, Connection("1", "http://x", "d"), influx_app.APP)
     with pytest.raises(InfluxError, match="influx_app"):
         await client.async_query("SHOW USERS")
