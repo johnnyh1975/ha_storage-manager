@@ -61,7 +61,7 @@ export const fr = {
   why_draft: "Prévu ; avant : {tier}.",
   why_yaml: "Exclue dans votre YAML ; modifiez-la là-bas.",
   why_own: "Cette entité a sa propre durée.",
-  why_none: "Aucune règle ne la concerne : le standard s'applique.",
+  why_none: "Aucune règle ne la concerne : le standard s'applique.",
   why_suggestion: "Recommandation ouverte : {tier}.",
   why_floor: "Limite basse : {days} jours, car l'historique est lu ({who}).",
   why_floor_one: "Limite basse : 1 jour, car l'historique est lu ({who}).",
