@@ -295,7 +295,7 @@ async def test_obsolete_and_purge(hass: HomeAssistant) -> None:
         "keep_days": 10,
     }
     preview = await coordinator.async_preview(["purge"])
-    assert preview["purge"] == {"bytes": 5000, "rows": 12}
+    assert preview["purge"] == {"bytes": 5000, "rows": 12, "archived": None}
     with (
         patch.object(database_mod, "async_purge", AsyncMock()) as purge,
         patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),

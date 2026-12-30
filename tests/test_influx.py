@@ -26,6 +26,7 @@ from sqlalchemy import text
 
 from custom_components.storage_manager import diagnostics, influx, repairs
 from custom_components.storage_manager.const import CARRY_TS, DOMAIN, ISSUE_INFLUX
+from custom_components.storage_manager.influx_archive import new_entry
 from custom_components.storage_manager.influx_client import InfluxError
 from custom_components.storage_manager.store import ManagerData
 
@@ -561,6 +562,11 @@ async def test_stored_and_in_diagnostics(hass: HomeAssistant, c) -> None:
     }
     tags = {"house": "seaside"}
     c.store.data.influx.update(entities=["sensor.secret"], target="abc", keep_tags=tags)
+    archive = c.store.data.influx["archive"]
+    archive["on"]["sensor.secret"] = new_entry(1.0)
+    archive["held"] = ["sensor.secret", "sensor.other"]
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     said = (await diagnostics.async_get_config_entry_diagnostics(hass, entry))["influx"]
     assert said["entities"] == 1 and "target" not in said and "seaside" not in str(said)
+    assert (said["archive"]["on"], said["archive"]["held"]) == (1, 2)
+    assert "secret" not in str(said)

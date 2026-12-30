@@ -521,7 +521,8 @@ class UndoService:
             if not is_tier(old):
                 continue  # damaged: _apply_settings leaves it out too
             candidate = view.with_entities({entity_id: old}, {})
-            if await rules.async_shortened(candidate, {entity_id}, strict=True):
+            # archived ones too: they would go at night
+            if any(await rules.async_shortened_split(candidate, {entity_id}, strict=True)):
                 kept += 1
                 continue
             view = candidate
@@ -531,7 +532,7 @@ class UndoService:
             if old is not None and not is_rule_tier(old):
                 continue  # damaged: _apply_settings leaves it out too
             candidate = view.with_rule(key, old)
-            if await rules.async_shortened(candidate, self._members(key), strict=True):
+            if any(await rules.async_shortened_split(candidate, self._members(key), strict=True)):
                 kept += 1
                 continue
             view = candidate

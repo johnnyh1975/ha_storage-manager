@@ -428,9 +428,17 @@ class GroupRules:
         return (await self.async_shortened_split(after, entities, strict=strict))[0]
 
     async def async_shortened_split(
-        self, after: Settings, entities: set[str] | None = None, *, strict: bool = False
+        self,
+        after: Settings,
+        entities: set[str] | None = None,
+        *,
+        strict: bool = False,
+        confirms: bool = False,
     ) -> tuple[dict[int, list[str]], dict[int, list[str]]]:
-        """``async_shortened``; and the same for archived entities, which go at night."""
+        """``async_shortened``; and the same for archived entities, which go at night.
+
+        ``confirms``: the change ends every notice of these entities (``KeepLonger.confirm``).
+        """
         before = self.settings()
         # both judged the same way: with strict, use that cannot be read now
         # protects nothing on either side
@@ -458,6 +466,8 @@ class GroupRules:
 
         scope = entities if entities is not None else {*before_rules, *after_rules}
         standard = self._c.standard_days()
+        waits = self._c.keep_longer.held()
+        archived = self._c.influx.archive.archives
         out: dict[int, list[str]] = {}
         for entity_id in sorted(scope):
             new = keep(after, after_rules, entity_id)
@@ -471,6 +481,10 @@ class GroupRules:
                 and (entity_id in after.retention or entity_id in after.excluded)
             ):
                 old = kept_before.get(entity_id)
+            if entity_id in waits and (confirms or entity_id in after.own() or new != old):
+                # no rule keeps it longer any more, but it still is kept (keep_longer.held),
+                # and this change is the answer that ends it
+                old = max(waits[entity_id], old or 0)
             if (
                 new is None
                 and old is not None
@@ -481,6 +495,10 @@ class GroupRules:
             if new is not None and new >= standard and old is None:
                 continue  # kept longer than before
             if new is not None and (old is None or new < old):
+                if not new and archived(entity_id) and entity_id not in after.own():
+                    if after_rules[entity_id] == TIER_EXCLUDED:
+                        continue  # nothing new comes; what is there stays its time
+                    new = 1  # a rule never takes what is not compared
                 out.setdefault(new, []).append(entity_id)
         return self._c.influx.archive.split(out)
 
@@ -569,7 +587,7 @@ class GroupRules:
             cut = [e for e in governed if e not in protected]
         # what keeps less afterwards: also members that fall back to a shorter rule
         by_tier, archived = await self.async_shortened_split(
-            self.settings().with_rule(key, tier), set(self.members(key))
+            self.settings().with_rule(key, tier), set(self.members(key)), confirms=True
         )
         return {
             "key": key,

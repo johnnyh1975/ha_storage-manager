@@ -331,6 +331,7 @@ class CleanupService:
             preview["purge"] = {
                 "bytes": int(obsolete.get("bytes") or 0),
                 "rows": int(obsolete.get("states") or 0) + int(obsolete.get("events") or 0),
+                "archived": self._c.influx.archive.unproven(),
             }
         if "unused_attributes" in targets:
             preview["unused_attributes"] = self._unused_attributes()

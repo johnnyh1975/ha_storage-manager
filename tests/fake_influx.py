@@ -36,6 +36,10 @@ def _typed(rows: list[Any], key: str, kind: str | None, fields: dict[str, Any]) 
     return value if here == kind or {here, kind} == {"integer", "float"} else None
 
 
+# as 2.10.3 names them; 1.13.2 has two write limits more, 3 Core only the three it needs
+RETENTION = ["name", "duration", "shardGroupDuration", "replicaN", "default"]
+
+
 @dataclass
 class FakeInflux:
     """One server; what it holds and how it is to behave are plain attributes."""
@@ -468,6 +472,9 @@ class FakeInflux:
             return series([])
         if first == "GRANT":
             return series([])
+        if query.startswith("SHOW RETENTION") and database not in self.data and self.major == 2:
+            # version 2.10.3 knows no such database, and does not say so
+            return series([{"name": "", "columns": RETENTION}])
         if database not in self.data:
             return error(f"database not found: {database}")
         try:
@@ -486,10 +493,10 @@ class FakeInflux:
             return series(
                 [
                     said(
-                        ["name", "duration", "default"],
+                        RETENTION,
                         [
-                            ["autogen", self.retention, True],
-                            *([p, "0s", False] for p in self.policies),
+                            ["autogen", self.retention, "168h0m0s", 1, True],
+                            *([p, "0s", "168h0m0s", 1, False] for p in self.policies),
                         ],
                     )
                 ]
