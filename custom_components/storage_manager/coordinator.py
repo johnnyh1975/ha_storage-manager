@@ -302,7 +302,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data.unreadable = []
             self.store.schedule_save()
         # a file taken over: only the number an entity kept longer needs is ours
-        ours = self.keep_longer.recorder_setting() if adopted else None
+        ours = self.keep_longer.needed() if adopted else None
         self.package_days_ours = hass.data.setdefault(
             PACKAGE_DAYS_OURS,
             current.get("purge_keep_days") == (ours or data.package_written.get("purge_keep_days")),

@@ -81,10 +81,14 @@ class KeepLonger:
 
     def _longest(self) -> int:
         """The longest tier above the standard (0: none), also what an answer is still open for."""
+        longest = self.needed() or 0
+        return longest if longest > min(self._chosen(), self._coming()) else 0
+
+    def needed(self) -> int | None:
+        """The longest tier, whatever the standard is: the number that is ours in a file taken over."""
         data = self._c.store.data
         tiers = (*data.retention.values(), *data.group_rules.values())
-        longest = max((*map(long_days, tiers), *self.held().values()), default=0)
-        return longest if longest > min(self._chosen(), self._coming()) else 0
+        return max((*map(long_days, tiers), *self.held().values()), default=0) or None
 
     def _coming(self) -> int:
         """What the recorder keeps from the next start on, as it is written now."""

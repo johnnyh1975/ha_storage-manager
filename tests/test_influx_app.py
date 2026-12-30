@@ -37,6 +37,7 @@ class Supervisor:
         self.installed: list[dict[str, Any]] = []
         self.done: list[str] = []
         self.page: int | None = None  # answers with this status instead
+        self.says: str | None = None  # or with this text
         self.sessions = 0  # the last one is good
         self.store = SimpleNamespace(
             addon_info=AsyncMock(return_value=SimpleNamespace(available=True)),
@@ -70,6 +71,8 @@ class Supervisor:
 
     async def proxy(self, request: web.Request) -> web.Response:
         """The app's page: InfluxQL in, InfluxDB's answer out."""
+        if self.says is not None:
+            return web.Response(text=self.says)
         if self.page:
             return web.json_response({"code": self.page}, status=self.page)
         if request.cookies["ingress_session"] != f"s{self.sessions}":
@@ -278,6 +281,20 @@ async def test_a_session_that_ended_is_renewed(hass: HomeAssistant, apps: Superv
     with pytest.raises(InfluxError, match="influx_app"):
         await client.async_query("SHOW DATABASES")
     assert apps.sessions == 7
+
+
+@pytest.mark.parametrize("answer", ["[1]", '{"results": 5}', "no json"])
+async def test_an_answer_of_another_shape(
+    hass: HomeAssistant, influx: FakeInflux, apps: Supervisor, answer: str
+) -> None:
+    """The app's page answers with something else: an error of ours, without the query."""
+    await setup_entry(hass)
+    apps.add("started")
+    apps.says = answer
+    client = influx_app.AppClient(hass, Connection("1", "http://x", "x"), influx_app.APP)
+    with pytest.raises(InfluxError, match="influx_app") as err:
+        await client.async_query("CREATE USER x WITH PASSWORD 'secret'")
+    assert "secret" not in err.value.detail
 
 
 async def test_two_clicks_at_once(
