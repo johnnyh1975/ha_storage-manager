@@ -6,15 +6,16 @@ See the [changelog](../CHANGELOG.md) for every change.
 
 There is nothing to set up again. An InfluxDB you use already stays as it is: *Send less*, the switches of the entities a time for old values and the archive do nothing until you choose them.
 
-### Going back to 2.2.0b2
+### Going back to 2.2.0b2 with InfluxDB
 
 2.2.0b2 knows what you switched off, but not what you switched on beside a filter in YAML, nor the areas and labels added there. It forgets these, and they are no longer sent.
 
-It does not know the archive either. It would delete the history of archived entities after the short time **without looking into InfluxDB**, and the time for all values in InfluxDB would count for the archive too. Before you go back, besides what is below for longer times:
+It does not know the archive either. It would delete the history of archived entities after the short time **without looking into InfluxDB**, and the time for all values in InfluxDB would count for the archive too. Before you go back, besides the steps for [longer times](#going-back-to-220b2-or-older-with-longer-times):
 
 1. Under **Database > Archive history**, open *Archived* and switch every entity off. They get back the time they had.
 2. If a time for all entities is set under **Rules > How long InfluxDB keeps values**, choose *Forever*. Otherwise the older version deletes archived values that are older.
-### Going back to 2.2.0b2 or older
+
+### Going back to 2.2.0b2 or older with longer times
 
 Older versions know longer times only for single entities, and only 30, 90, 365 and 730 days. **They would delete the older history of everything else you keep longer the next night.** Before you go back:
 

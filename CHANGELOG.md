@@ -6,14 +6,14 @@
 - **Keep whole rooms, devices, kinds of sensor and integrations longer, for as many days as you like.** Under *Rules → Keep longer or shorter*, tap one and enter the days, from 1 to 3650. Entities added later follow the rule. The list shows beforehand how many entities it concerns, which of them have a time of their own, and how large the database becomes.
   - When several rules fit, the entity's own time counts, then its device's rule, then the longest of room, kind of sensor and integration. Rooms and kinds of sensor can only keep longer than the standard.
   - When an entity leaves its room or changes its kind, its older history is not cut at once: Storage Manager waits at least a day, and a repair issue and the Rules page name the entity. You choose whether it keeps its time.
-- Before you go back from this version, read [Going back to 2.2.0b2 or older](docs/upgrading.md#going-back-to-220b2-or-older).
+- Before you go back from this version, read [Going back to 2.2.0b2 or older with longer times](docs/upgrading.md#going-back-to-220b2-or-older-with-longer-times).
 - For the WebSocket: `keep_lapsed`; `group_rule` also takes `area:` and `class:` keys and any number of days from 1 to 3650, as `apply` and `apply_preview` do, and answers with `longer`, `shorter` and `restart`; `entities` has `area_id` and `sensor_class` per entity and `keep_longer.lapsed`.
 - **Choose what goes to InfluxDB, also with a filter in YAML.** The Database page has one list with a switch for each entity, sorted by device, with a search and filters for what is sent, not sent, changed and new. Each entity says why it is sent or not. The same switch is in the entity's sheet. Your YAML stays as it is; an entity it names one by one has to be taken out there, and the page shows the line.
 - Beside a filter in YAML you can add areas and labels, so that new devices in them come along.
 - **Archive old history in InfluxDB.** Under *Database → Archive history* you choose entities; their history is copied to InfluxDB and every value compared there. Only then, and after a preview, does Home Assistant keep 1, 3 or 7 days of them, and the older values are in the archive. Before each later deletion the comparison is made again; what InfluxDB does not confirm stays in Home Assistant. Long-term statistics and their curves stay. See [how it works](docs/how-it-works.md#archive-old-history).
 - Archived entities have a time of their own in InfluxDB, *Forever* at first. The time for all entities no longer touches them. A shorter one says that it is the only copy.
 - An entity's sheet has everything about InfluxDB in one place.
-- Before you go back from this version, read [Going back to 2.2.0b2](docs/upgrading.md#going-back-to-220b2).
+- Before you go back from this version, read [Going back to 2.2.0b2 with InfluxDB](docs/upgrading.md#going-back-to-220b2-with-influxdb).
 - An entity switched off and on again within an hour has no gap in InfluxDB: the values in between are added from Home Assistant's history.
 
 ### Changed
