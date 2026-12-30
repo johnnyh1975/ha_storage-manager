@@ -24,6 +24,7 @@ A rule can stop keeping an entity without anybody changing a setting: its device
 moves to another area, or is removed. Its longer history would go with the next
 run, without a preview. ``check`` notices that, and what it kept stays at least
 NOTICE_SECONDS more, with a repair issue and an answer in the panel (``held``).
+The time Home Assistant is off does not count (``ManagerData.pass_over_absence``).
 """
 
 from __future__ import annotations

@@ -20,10 +20,15 @@ export const InfluxKeep = (Base) =>
       return keeps ? Math.max(1, Math.round(keeps / DAY)) : null;
     }
 
+    /** InfluxDB does not say whether it deletes by itself: nothing here may promise "for ever". */
+    get _influxUnsaid() {
+      return this._influx?.server?.keeps_known === false;
+    }
+
     _influxTime(days) {
       const t = this.t;
       const n = days || this._influxServerDays;
-      if (!n) return t("stats_ret_forever");
+      if (!n) return t(this._influxUnsaid ? "influx_time_unsaid" : "stats_ret_forever");
       if (n >= 365 && n % 365 === 0) return n === 365 ? t("stats_ret_year") : t("stats_ret_years", { n: n / 365 });
       return n === 180 ? t("stats_ret_months", { n: 6 }) : t("days", { n });
     }
@@ -44,7 +49,7 @@ export const InfluxKeep = (Base) =>
       const k = this._influxKeeps;
       if (!k) return [];
       const days = Math.min(k.default || Infinity, this._influxServerDays || Infinity);
-      return [{ key: "influx", label: this.t("influx_keep_ladder"), hours: days < Infinity ? days * 24 : null, value: this._influxKeptNow(), go: "influx-keep", short: true }];
+      return [{ key: "influx", label: this.t("influx_keep_ladder"), hours: days < Infinity ? days * 24 : null, unknown: days === Infinity && this._influxUnsaid, value: this._influxKeptNow(), go: "influx-keep", short: true }];
     }
 
     /** The time for all, and that it does not apply yet. */
@@ -98,8 +103,9 @@ export const InfluxKeep = (Base) =>
                   ${k.archive_options.map((n) => html`<option value=${n} ?selected=${archive === n}>${this._influxTime(n)}</option>`)}
                 </select></label>`
             : nothing}`}
-        <p class="muted small">${t("influx_keep_note")}${this._influx.copy.on && !this._influxServerDays ? ` ${t("influx_keep_copy_stays")}` : ""} ${t("influx_keep_single")}</p>
+        <p class="muted small">${t("influx_keep_note")}${this._influx.copy.on && !this._influxServerDays && !this._influxUnsaid ? ` ${t("influx_keep_copy_stays")}` : ""} ${t("influx_keep_single")}</p>
         ${this._influxServerDays ? note("mdi:information-outline", t("influx_keep_server", { n: number(this._influxServerDays, this.lang) })) : nothing}
+        ${this._influxUnsaid && !k.away ? note("mdi:help-circle-outline", t("influx_keep_unsaid")) : nothing}
         ${own.length
           ? html`<details class="copy-more"><summary>${count}</summary>
               ${own.map(([id, days]) => { const row = this._rowById(id); const name = row?.name || id; return html`<div class="list-row"><div>${row

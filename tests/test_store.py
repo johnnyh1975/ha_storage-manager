@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from dataclasses import fields
 from pathlib import Path
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 import pytest
@@ -25,7 +27,69 @@ def test_every_field_is_saved() -> None:
     assert unsaved == {"unreadable"}  # says how loading went
 
 
+@pytest.mark.parametrize("samples", [False, True])
+def test_a_notice_does_not_run_on_while_nobody_sees_it(samples: bool) -> None:
+    """Three hours of it were over; two days off do not use up the rest."""
+    hour, now = 3600.0, 1_800_000_000.0
+    stopped = now - 48 * hour
+    noticed = stopped - 3 * hour
+    # 2.2.0b3 wrote no time: the last sample of the disk says it
+    last = {"samples": [[stopped, 1, 2]]} if samples else {"saved_at": stopped}
+    data = ManagerData.from_dict(
+        {
+            **last,
+            "keep_watch": {"seen": {"a": [400, "area:x"]}, "pending": {"a": noticed}, "let": []},
+            "rule_watch": {"seen": {}, "pending": {"b": noticed}},
+        }
+    )
+    data.pass_over_absence(now)
+    assert data.keep_watch["pending"] == {"a": now - 3 * hour}
+    assert (data.rule_watch or {})["pending"] == {"b": now - 3 * hour}
+    # a clock set back is left to the runs, and without any time nothing is known
+    data.pass_over_absence(stopped - hour)
+    ManagerData().pass_over_absence(now)
+    assert data.keep_watch["pending"] == {"a": now - 3 * hour}
+
+
 pytestmark = pytest.mark.usefixtures("prepared_hass")
+
+
+async def test_the_stop_of_home_assistant_is_written(hass: HomeAssistant, hass_storage) -> None:
+    """A notice goes on from there at the next start."""
+    begun = time.time()
+    entry = await setup_entry(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await entry.runtime_data.store.async_save()
+    hass_storage["storage_manager.data"]["data"]["saved_at"] = 0
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+    await hass.async_block_till_done()
+    assert hass_storage["storage_manager.data"]["data"]["saved_at"] >= begun
+
+
+async def test_a_start_after_days_off_leaves_the_notice_its_time(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """The first look after the start would let the longer history go."""
+    now, day = time.time(), 86400
+    hass_storage["storage_manager.data"] = {
+        "version": 1,
+        "key": "storage_manager.data",
+        "data": {
+            "saved_at": now - 5 * day,
+            "standard_days": 10,
+            "keep_watch": {
+                "seen": {"sensor.a": [400, "area:x"]},
+                "pending": {"sensor.a": now - 5 * day - 3600},
+                "let": [],
+            },
+        },
+    }
+    c = (await setup_entry(hass)).runtime_data
+    c.keep_longer.check()
+    assert c.keep_longer.held() == {"sensor.a": 400}
+    assert c.keep_longer.lapsed()[0]["until"] > now + 22 * 3600
 
 
 PACKAGES_YAML = "homeassistant:\n  packages: !include_dir_named packages\n"

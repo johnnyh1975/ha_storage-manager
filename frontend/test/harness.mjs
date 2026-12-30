@@ -770,7 +770,7 @@ window.hass = {
         (window.__grafana ??= {}).influx = true;
         s.connected = true;
         s.sending = true;
-        s.server = { url: msg.url, database: msg.database, version: "1.13.2", keeps: null, error: null };
+        s.server = { url: msg.url, database: msg.database, version: "1.13.2", keeps: null, keeps_known: true, error: null };
         s.sent = { count: 812, total: 812 };
         s.size = { bytes: 5.4 * 1024 ** 3, at: now, per_day: (1.9 * 1024 ** 3) / 365 };
         s.sparse = {

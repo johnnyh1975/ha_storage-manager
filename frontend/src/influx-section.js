@@ -141,7 +141,7 @@ export const InfluxSection = (Base) =>
       return html`<dl class="influx-facts">
           ${own ? html`<div><dt>${t("influx_in")}</dt><dd>${named(own.filter.include) || t("influx_rest")}</dd></div>` : nothing}
           ${left ? html`<div><dt>${t("influx_out")}</dt><dd>${left}</dd></div>` : nothing}
-          <div><dt>${t("influx_database")}</dt><dd>${server.database}${server.keeps || server.error ? nothing : `, ${this._influxKeeps?.default ? this._influxTime(this._influxKeeps.default) : t("influx_forever")}`}</dd></div>
+          <div><dt>${t("influx_database")}</dt><dd>${server.database}${server.keeps || server.error ? nothing : `, ${this._influxKeeps?.default || this._influxUnsaid ? this._influxTime(this._influxKeeps?.default) : t("influx_forever")}`}</dd></div>
           <div><dt>${t("influx_url")}</dt><dd>${server.url}</dd></div>
         </dl>`;
     }

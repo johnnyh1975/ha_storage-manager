@@ -891,6 +891,8 @@ class ManagerData:
     standard_days: int | None = None
     # entities a rule kept longer at the last look, and since when one of them no longer is
     keep_watch: KeepWatch = field(default_factory=lambda: KeepWatch(seen={}, pending={}, let=[]))
+    # when this was written last: until then somebody could see a notice (pass_over_absence)
+    saved_at: float | None = None
     # the number the recorder ran with at the last start
     ran_with: int | None = None
     # numbers of days the user was asked to write into configuration.yaml for it
@@ -1030,6 +1032,7 @@ class ManagerData:
             standard_days=_months(data.get("standard_days_known", data.get("standard_days"))),
             ran_with=_months(data.get("ran_with")),
             keep_watch=_keep_watch(data.get("keep_watch")),
+            saved_at=float(data["saved_at"]) if _positive(data.get("saved_at")) else None,
             standard_asked=[n for v in _sequence(data.get("standard_asked")) if (n := _months(v))],
             stats_forever=sorted({str(e) for e in _sequence(data.get("stats_forever"))}),
             stats_waiting=sorted({str(e) for e in _sequence(data.get("stats_waiting"))}),
@@ -1085,6 +1088,25 @@ class ManagerData:
             )
         return loaded
 
+    def pass_over_absence(self, now: float) -> None:
+        """The notices before a cut do not run on while nobody could see them.
+
+        Home Assistant was off, or Storage Manager not loaded: each one goes on
+        with the time it had left. After a crash the last write counts, at most
+        an hour before it (a sample of the disk is saved every hour), so a
+        notice gets longer, never shorter.
+        """
+        # 2.2.0b3 and older wrote no time
+        last = self.saved_at or (self.samples[-1][0] if self.samples else None)
+        if last is None or now <= last:
+            return  # a clock set back: the runs notice that themselves
+        waiting = [self.keep_watch["pending"]]
+        if self.rule_watch is not None:
+            waiting.append(self.rule_watch["pending"])
+        for pending in waiting:
+            for entity_id in pending:
+                pending[entity_id] += now - last
+
     def as_dict(self) -> dict[str, Any]:
         """Serialize."""
         return {
@@ -1136,6 +1158,7 @@ class ManagerData:
             ),
             "standard_days_known": self.standard_days,
             "keep_watch": self.keep_watch,
+            "saved_at": self.saved_at,
             "standard_asked": self.standard_asked,
             "ran_with": self.ran_with,
             "stats_forever": self.stats_forever,
@@ -1200,6 +1223,7 @@ class ManagerStore:
     async def async_load(self) -> ManagerData:
         """Load from disk (an analysis in the main file, from before 1.3, moves on)."""
         self.data = ManagerData.from_dict(await self._store.async_load())
+        self.data.pass_over_absence(time.time())
         # one from the main file (before 1.3) is written to its own file once
         self._analysis_dirty = self.data.analysis is not None
         stored = await self._analysis_store.async_load()
@@ -1213,6 +1237,7 @@ class ManagerStore:
         self._analysis_dirty = True
 
     def _main(self) -> dict[str, Any]:
+        self.data.saved_at = time.time()
         data = self.data.as_dict()
         data.pop("analysis", None)
         return data

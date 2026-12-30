@@ -6843,6 +6843,28 @@ describe("2.1: full review", () => {
       assert.deepEqual((await said("influx_filled", { count: 1234 })).slice(0, 2), ["Missing values added to InfluxDB", "1,234"]);
       assert.equal((await said("rename_leftover", { to: "sensor.b", influx: 7 }))[1], "sensor.b keeps its values there");
 
+      // version 2 with api_version 1 does not say how long it keeps values: nothing promises "forever"
+      const server = (change) => page.evaluate((c) => Object.assign(window.__influx.server, c), change);
+      await server({ keeps: null, keeps_known: false });
+      await show({ default: null, own: {} });
+      await section.getByText("InfluxDB does not say whether it deletes old values itself. With InfluxDB 2 this takes api_version: 2").waitFor();
+      assert.match(await section.textContent(), /as set on the server/);
+      assert.doesNotMatch(await section.textContent(), /forever/i);
+      const ladder = panel.locator(".ladder-row", { hasText: "In InfluxDB" });
+      assert.match(await ladder.textContent(), /as set on the server/);
+      assert.equal(await ladder.locator(".fill").count(), 0, "no bar for a time nobody knows");
+      await look("#sec-influx-keep", "the time is unknown");
+      if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/unknown.png` });
+      await tab(page, panel, "database");
+      await host("(h) => h._setFold('influx', true)");
+      const facts = panel.locator("#sec-influx");
+      await facts.locator(".influx-kept", { hasText: "Kept: as set on the server" }).waitFor();
+      assert.match(await facts.locator(".influx-setup-facts .influx-facts").textContent(), /, as set on the server/);
+      assert.doesNotMatch(await facts.textContent(), /kept for good/);
+      await tab(page, panel, "rules");
+      await server({ keeps_known: true });
+      await show({ default: 30 });
+
       // the InfluxDB section leads here, or says that single values stay
       await tab(page, panel, "database");
       await host("(h) => h._setFold('influx', true)");

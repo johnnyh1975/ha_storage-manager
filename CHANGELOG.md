@@ -8,6 +8,9 @@
 
 ### Fixed
 - When a device without a name leaves its room or changes its kind, the repair issue about its longer history appears again; it is named by its first entity. Before, the repair issues were no longer updated.
+- The day's notice before a rule first deletes older history, for example after an entity left its room, counts only while Home Assistant runs. Before, it also ran on while Home Assistant was off, and history could go before you saw the notice.
+- InfluxDB 2 connected with `api_version: 1` does not say how long it keeps values. The page now says *as set on the server* and names what is missing. Before, it said *Forever*.
+- When Home Assistant stops while Grafana is set up a second time, Grafana keeps its access to InfluxDB. Before, the charts could stay empty until you set it up again.
 
 ## 2.2.0b3 – 2026-12-30 (public beta)
 

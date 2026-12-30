@@ -42,7 +42,7 @@ Under **Rules > Keep longer or shorter**, *What if two rules fit?* shows this or
 
 **A new or shorter rule** for a device or an integration deletes what it no longer keeps right away, after a preview and the safety steps, with Undo. When a safety step stops, the rule is not set. The dialog shows how much history its entities hold in the long run, so far and after the change.
 
-**A rule that reaches older history without such a preview** waits at least a day first, and a repair issue names those entities. This happens when an entity moves to a device with a rule, when a dashboard card no longer reads it for longer, or when an entity leaves the room or loses the device or kind of sensor that kept it longer. For the last case the Rules page also offers to keep its time as its own. New entities with young history are not held.
+**A rule that reaches older history without such a preview** waits at least a day first, and a repair issue names those entities. This happens when an entity moves to a device with a rule, when a dashboard card no longer reads it for longer, or when an entity leaves the room or loses the device or kind of sensor that kept it longer. The day counts only while Home Assistant runs, so a notice is not missed while it is off. For the last case the Rules page also offers to keep its time as its own. New entities with young history are not held.
 
 **Long-term statistics** (hourly mean, min, max, and sum) are kept by Home Assistant regardless; Storage Manager can limit them by age.
 

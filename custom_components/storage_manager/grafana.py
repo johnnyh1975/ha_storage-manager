@@ -740,14 +740,15 @@ class Grafana:
             return fitting
         readers = await self._async_readers_of(influx)
         if readers is None:
-            return await self._async_new_source(access, influx, False)
+            return await self._async_new_source(access, influx, None)
         try:
             reader = await readers.async_make()
         except InfluxError as err:
             raise GrafanaError("reader", f"{err.key} {err.detail}") from err
         try:
-            return await self._async_new_source(access, reader, True)
+            return await self._async_new_source(access, reader, readers)
         except BaseException:  # also when Storage Manager is unloaded meanwhile
+            # nothing, once our data source may be using it
             await readers.async_forget()
             raise
 
@@ -768,11 +769,15 @@ class Grafana:
         )
         return influx_setup.Readers(AppClient(self._hass, influx, app), influx) if app else None
 
-    async def _async_new_source(self, access: Access, influx: Connection, reads: bool) -> Source:
+    async def _async_new_source(
+        self, access: Access, influx: Connection, readers: influx_setup.Readers | None
+    ) -> Source:
         """Our data source, made or changed, with the address Grafana reaches InfluxDB at.
 
         One that is there already stays as it is until the new one works beside it.
+        ``readers``: made the access of ``influx``, which can only read.
         """
+        reads = readers is not None
         found: list[Any] = await _async_good(self._hass, access, "GET", "/api/datasources")
         before = any(s.get("uid") == UID for s in found)
         uid, there = f"{UID}{TRIAL}" if before else UID, False
@@ -797,6 +802,10 @@ class Grafana:
                     continue
                 if before:
                     way = ("PUT", f"/api/datasources/uid/{UID}")
+                    if readers is not None:
+                        # from here on ours may use it, also when the answer is lost or
+                        # Home Assistant stops: without it the charts would stay empty
+                        readers.keep()
                     await _async_good(self._hass, access, *way, json={"uid": UID, **wanted})
                     await self._async_forget_source(access, uid)
                 return Source(UID, name, reads)
