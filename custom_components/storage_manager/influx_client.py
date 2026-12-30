@@ -46,6 +46,7 @@ LONG = 8000
 SMALLEST_RANGE = 86400
 _FILE_LIMIT = "file limit"
 _SHARD_SIZE = re.compile(r"^storage_shard_disk_size\{(.*)\} (\S+)$", re.MULTILINE)
+_ORG_ID = re.compile("[0-9a-f]{16}")
 _SHARD_ID = re.compile(r'\bid="([^"]*)"')
 # a shard is packed in full some hours after its last value
 SETTLED = 12 * 3600
@@ -352,10 +353,7 @@ class InfluxClient:
             return
         name = self.connection.database
         try:
-            _status, _headers, body = await self.async_request(
-                "GET", "/api/v2/buckets", params={"name": name}
-            )
-            bucket = _json(body)["buckets"][0]
+            bucket = await self._async_bucket()
             _status, _headers, body = await self.async_request(
                 "GET", "/api/v2/dbrps", params={"db": name, "orgID": str(bucket["orgID"])}
             )
@@ -371,7 +369,7 @@ class InfluxClient:
         default, others = "autogen", []
         database = quoted(self.connection.database)
         for series in await self.async_query(f"SHOW RETENTION POLICIES ON {database}"):
-            for values in series["values"]:
+            for values in series.get("values", ()):
                 row = dict(zip(series["columns"], values, strict=False))
                 if row.get("default"):
                     default = str(row["name"])
@@ -380,14 +378,57 @@ class InfluxClient:
         return default, others
 
     async def async_retention(self) -> int | None:
-        """After how many seconds the database deletes data; None: never."""
+        """After how many seconds the database deletes data; None: never, or it does not say."""
+        return (await self._async_duration())[1]
+
+    async def async_keeps(self) -> int | None:
+        """The same for a decision to delete: None only when the server says "never".
+
+        Version 2 names nothing, without an error, for a database it does not know.
+        """
+        said, after = await self._async_duration()
+        if not said:
+            raise InfluxError("keeps_unknown", "no retention named")
+        return after
+
+    async def _async_duration(self) -> tuple[bool, int | None]:
+        """Whether the server names how long it keeps data, and the seconds.
+
+        Version 2 answers the question of version 1 with "for ever", whatever
+        the bucket is set to (tried on 2.10.3): there the bucket says it.
+        """
+        said = await self._async_policy()
+        if (await self.async_version() or "").startswith(("1", "3")):
+            return said  # any other, also one that names no version, can be a version 2
+        if self.connection.api != "2":
+            return False, None  # a sign-in in the way of version 1 may not ask for the bucket
+        try:
+            rules = (await self._async_bucket())["retentionRules"]
+            after = [int(rule["everySeconds"]) for rule in rules if rule["type"] == "expire"]
+        except (KeyError, IndexError, TypeError, ValueError):
+            return False, None
+        return True, min(filter(None, after), default=None)
+
+    async def _async_bucket(self) -> dict[str, Any]:
+        """Version 2: the bucket of the connection. KeyError and the like when it is not named."""
+        params = {"name": self.connection.database}
+        if org := self.connection.org:
+            # another organization can have a bucket of the same name
+            params["orgID" if _ORG_ID.fullmatch(org) else "org"] = org
+        _status, _headers, body = await self.async_request(
+            "GET", "/api/v2/buckets", params=params, good=(200, 404)
+        )
+        return dict(_json(body)["buckets"][0])
+
+    async def _async_policy(self) -> tuple[bool, int | None]:
+        """What the retention policy of the database says."""
         database = quoted(self.connection.database)
         for series in await self.async_query(f"SHOW RETENTION POLICIES ON {database}"):
-            for values in series["values"]:
+            for values in series.get("values", ()):
                 row = dict(zip(series["columns"], values, strict=False))
-                if row.get("default"):
-                    return seconds(str(row.get("duration") or ""))
-        return None
+                if row.get("default") and row.get("duration"):
+                    return True, seconds(str(row["duration"]))
+        return False, None
 
     async def async_shards(self) -> dict[str, int] | None:
         """Shard -> bytes on disk of this database; None: the server does not say.
@@ -398,11 +439,8 @@ class InfluxClient:
         """
         name = self.connection.database
         if self.connection.api == "2":
-            _status, _headers, body = await self.async_request(
-                "GET", "/api/v2/buckets", params={"name": name}
-            )
             try:
-                bucket = str(_json(body)["buckets"][0]["id"])
+                bucket = str((await self._async_bucket())["id"])
             except (KeyError, IndexError, TypeError):
                 return None
             _status, _headers, body = await self.async_request("GET", "/metrics")

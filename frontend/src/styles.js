@@ -397,14 +397,13 @@ export const styles = css`
   @media (pointer: coarse) {
     .btn, .chip, select, input[type="search"] { min-height: 44px; }
     .chip { border-radius: 22px; }
-    .keep-short > summary, .keep-two > summary { padding: 12px 0; }
     .fold-toggle, .group-toggle, .dead-actions .linklike, ul.group-members .linklike, nav.tabs button,
     .segmented button, .window-form input, .statusline .status { min-height: 44px; }
     /* links inside text and tables keep their line; their hit area grows invisibly */
     .linklike { position: relative; }
     .linklike::after { content: ""; position: absolute; inset: -14px -6px; }
     input[type="checkbox"] { width: 22px; height: 22px; }
-    .copy-more > summary, .copy-part summary.line { padding: 11px 0; }
+    .copy-part summary.line { padding: 11px 0; }
     .check-line { min-height: 44px; align-items: center; }
     button.wi-row { min-height: 44px; }
     /* clickable tags (suggestions, what-if chips): a finger-sized area around the small label */
@@ -1401,6 +1400,11 @@ export const styles = css`
   .setup-form .spinner { width: 16px; height: 16px; border-width: 2px; vertical-align: text-bottom; }
   .setup-option > span { min-width: 0; overflow-wrap: anywhere; }
   .setup-option .small { display: block; }
+  .setup-only { margin: 8px 0; overflow-wrap: anywhere; }
+  .setup-only .small { display: block; }
+  .setup-agree p { margin: 8px 0; }
+  .setup-full ha-icon { --mdc-icon-size: 20px; vertical-align: text-bottom; }
+  .setup-search[aria-disabled="true"] { opacity: 0.6; cursor: default; }
   .setup-address.inset { margin-inline-start: 36px; }
   .setup-address .influx-field { margin-top: 4px; }
   .setup-search { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
@@ -1454,6 +1458,8 @@ export const styles = css`
   .switch-line .what .why.mine { color: var(--sm-accent-text); }
   .switch-line .why ha-icon { --mdc-icon-size: 16px; vertical-align: text-bottom; margin-inline-end: 4px; }
   .switch-line input[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
+  .switch-line label.name { cursor: pointer; }
+  .switch-line:has(input:disabled) label.name { cursor: default; }
   .influx-head { display: flex; gap: 12px; align-items: center; margin: 4px 0 16px; }
   .influx-head ha-icon { --mdc-icon-size: 28px; flex: none; color: var(--success-color, #43a047); }
   .influx-head.bad ha-icon { color: var(--warning-color, #ffa600); }
@@ -1507,7 +1513,6 @@ export const styles = css`
   .dialog details > summary { cursor: pointer; }
   .dialog ul.rescue-list { max-height: 40vh; overflow: auto; }
   @media (pointer: coarse) {
-    .dialog details > summary { padding: 12px 0; min-height: 20px; }
     .dialog fieldset.move-pick label { min-height: 44px; }
     .dialog input[type="radio"] { width: 24px; height: 24px; margin: 0; flex: none; }
     .setup-option input[type="radio"] { width: 24px; height: 24px; }
@@ -1532,6 +1537,7 @@ export const styles = css`
     .field input[type="checkbox"], fieldset.move-pick input { width: 24px; height: 24px; margin: 0; flex: none; }
     .field input[type="number"], .field input[type="text"], .field input[type="password"], .small-field input[type="number"] { height: 44px; min-height: 44px; }
     fieldset.move-pick label, .setup-daily, .field.toggle, .stats-forever, .check .hide-check { min-height: 44px; align-items: center; }
-    .small-apps summary, details.more-hint > summary, details.include-yaml > summary { padding: 15px 0; }
+    /* every folded line; .ds-more and .line are rows with a height of their own */
+    :host details:not(.ds-more) > summary:not(.line) { padding-block: 15px; min-height: 14px; }
   }
 `;

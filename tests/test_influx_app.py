@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Iterator
 from types import SimpleNamespace
 from typing import Any
@@ -36,6 +37,8 @@ class Supervisor:
         self.installed: list[dict[str, Any]] = []
         self.done: list[str] = []
         self.page: int | None = None  # answers with this status instead
+        self.says: str | None = None  # or with this text
+        self.sessions = 0  # the last one is good
         self.store = SimpleNamespace(
             addon_info=AsyncMock(return_value=SimpleNamespace(available=True)),
             install_addon=self._install,
@@ -63,13 +66,17 @@ class Supervisor:
         """A session, for Home Assistant only."""
         assert request.headers["Authorization"] == "Bearer super"
         self.user = (await request.json())["user_id"]
-        return web.json_response({"result": "ok", "data": {"session": "s1"}})
+        self.sessions += 1
+        return web.json_response({"result": "ok", "data": {"session": f"s{self.sessions}"}})
 
     async def proxy(self, request: web.Request) -> web.Response:
         """The app's page: InfluxQL in, InfluxDB's answer out."""
+        if self.says is not None:
+            return web.Response(text=self.says)
         if self.page:
             return web.json_response({"code": self.page}, status=self.page)
-        assert request.cookies["ingress_session"] == "s1"
+        if request.cookies["ingress_session"] != f"s{self.sessions}":
+            return web.json_response({}, status=401)
         assert request.headers["X-Requested-With"]
         query = (await request.json())["query"]
         if query == "BROKEN":
@@ -258,3 +265,52 @@ async def test_a_user_for_grafana_can_only_read(
         await readers.async_forget()
     assert influx.users["grafana"] == "theirs"
     assert "grafana_2" not in influx.users
+
+
+async def test_a_session_that_ended_is_renewed(hass: HomeAssistant, apps: Supervisor) -> None:
+    """The Supervisor forgets one after a while: a new one is taken, once."""
+    await setup_entry(hass)
+    apps.add("started")
+    client = influx_app.AppClient(hass, Connection("1", "http://x", "x"), influx_app.APP)
+    await client.async_query("SHOW DATABASES")
+    apps.sessions = 5
+    await client.async_query("SHOW DATABASES")
+    assert apps.sessions == 6
+    # refused all the same: no third try
+    apps.page = 401
+    with pytest.raises(InfluxError, match="influx_app"):
+        await client.async_query("SHOW DATABASES")
+    assert apps.sessions == 7
+
+
+@pytest.mark.parametrize("answer", ["[1]", '{"results": 5}', "no json"])
+async def test_an_answer_of_another_shape(
+    hass: HomeAssistant, influx: FakeInflux, apps: Supervisor, answer: str
+) -> None:
+    """The app's page answers with something else: an error of ours, without the query."""
+    await setup_entry(hass)
+    apps.add("started")
+    apps.says = answer
+    client = influx_app.AppClient(hass, Connection("1", "http://x", "x"), influx_app.APP)
+    with pytest.raises(InfluxError, match="influx_app") as err:
+        await client.async_query("CREATE USER x WITH PASSWORD 'secret'")
+    assert "secret" not in err.value.detail
+
+
+async def test_two_clicks_at_once(
+    hass: HomeAssistant, influx: FakeInflux, apps: Supervisor, no_copy: None
+) -> None:
+    """The second is refused although the first is still being checked."""
+    i = (await setup_entry(hass)).runtime_data.influx
+
+    async def installed(_hass: HomeAssistant) -> list[dict[str, Any]]:
+        await asyncio.sleep(0)
+        return apps.installed
+
+    app_setup.addons.async_installed.side_effect = installed
+    said = await asyncio.gather(
+        *(i.async_setup(copy=False, install=True) for _ in range(2)), return_exceptions=True
+    )
+    await i.setup.async_wait()
+    assert [getattr(s, "key", None) for s in said] == [None, "busy"]
+    assert apps.done == ["install", "start"]

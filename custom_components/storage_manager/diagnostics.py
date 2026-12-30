@@ -53,6 +53,11 @@ def _entry(item: dict[str, Any]) -> dict[str, Any]:
     return {**item, "details": details}
 
 
+def _archive(found: dict[str, Any]) -> dict[str, Any]:
+    """The archive without the names of its entities."""
+    return {k: len(v) if k in ("on", "held") else v for k, v in found.items()}
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: StorageConfigEntry
 ) -> dict[str, Any]:
@@ -86,7 +91,9 @@ async def async_get_config_entry_diagnostics(
         },
         "influx": {
             # how many, not which; the address is not known here
-            k: len(v)
+            k: _archive(v)
+            if k == "archive"
+            else len(v)
             if k in ("keep_own", "keep_tags", "off_at") or (isinstance(v, list) and k != "gap")
             else v
             for k, v in coordinator.store.data.influx.items()

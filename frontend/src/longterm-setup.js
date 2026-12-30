@@ -8,11 +8,12 @@ const WORDS = ["title", "entity", "last", "values", "long", "mean", "highest", "
 // what the apps need on the disk, about
 const NEEDS = { influx: 1024 ** 3, grafana: 3 * 1024 ** 3 };
 const NAMES = { influx: "InfluxDB", grafana: "Grafana" };
+const PORTS = { influx: 8086, grafana: 3000 };
 const ICONS = { influx: "mdi:database", grafana: "mdi:chart-line" };
 // how often a setup at work is asked how far it is
 const LOOK = 2000;
 
-const part = (username) => ({ way: null, url: null, verify_ssl: true, username, password: "", token: "", by_token: false, database: "home_assistant", probe: null, error: null, search: null });
+const part = (username) => ({ way: null, url: null, verify_ssl: true, username, password: "", token: "", by_token: false, database: "home_assistant", probe: null, error: null, search: null, denied: false });
 const empty = (url) => !url.trim() || /^https?:\/*$/.test(url.trim());
 
 export const LongtermSetup = (Base) =>
@@ -34,8 +35,9 @@ export const LongtermSetup = (Base) =>
       const d = this._su[kind];
       const way = ways.includes(d.way) ? d.way : app ? "found" : near ? "have" : ways[0];
       const url = d.url ?? near?.url ?? "http://";
-      // the InfluxDB app is signed in to by itself, the Grafana app with its standard sign-in
-      const alone = kind === "influx" ? app?.alone : !found.other || found.other.signed_in;
+      // the InfluxDB app is signed in to by itself, the Grafana app with its standard
+      // sign-in: whether that is still the one shows only when it is used
+      const alone = kind === "influx" ? app?.alone : !d.denied;
       return { kind, app, near, ways, way, url, sign: way === "have" || (way === "found" && !alone) };
     }
 
@@ -51,12 +53,17 @@ export const LongtermSetup = (Base) =>
       const free = this._influx?.free ?? this._grafana?.found?.free;
       const grafana = offers.find((o) => o.kind === "grafana");
       const label = offers.some((o) => o.sign) ? "setup_to_sign_in" : need ? "setup_install" : offers.some((o) => o.app && !o.app.started) ? "setup_start_app" : "influx_setup";
-      const wait = !!this._working || offers.some((o) => o.way === "have" && empty(o.url));
+      const sizes = { size: bytes(need, this.lang), free: free == null ? "" : bytes(free, this.lang) };
+      const full = need && free != null && free < need;
+      const wait = !!this._working || full || offers.some((o) => o.way === "have" && empty(o.url));
       return html`<form class="setup-form" @submit=${(e) => { e.preventDefault(); if (!wait) this._setupNext(offers); }}>
         ${offers.map((o) => this._setupPart(o, both))}
         ${this._setupCopyLine(both)}
-        ${both || this._grafana?.found?.other?.source ? nothing : this._setupRights(grafana, null)}
-        ${need ? html`<p class="muted small">${t("setup_need", { size: bytes(need, this.lang), free: free == null ? "–" : bytes(free, this.lang) })}</p>` : nothing}
+        ${both && offers.some((o) => o.sign) ? nothing : this._setupRights(grafana, both ? offers.find((o) => o.kind === "influx") : null)}
+        <div class="setup-agree small">${both ? html`<p>${t("influx_sends")}</p>` : nothing}${need ? html`<p>${t("setup_apps_run")}</p>` : nothing}</div>
+        ${full
+          ? html`<p class="warn-text setup-full" role="status"><ha-icon icon="mdi:alert"></ha-icon> ${t("setup_full", sizes)}</p>`
+          : need ? html`<p class="muted small">${t(free == null ? "setup_need_only" : "setup_need", sizes)}</p>` : nothing}
         <button class="btn primary setup-main" ?disabled=${wait}>${this._working === "setup" ? html`<span class="spinner"></span> ` : nothing}${t(label)}</button></form>`;
     }
 
@@ -85,14 +92,13 @@ export const LongtermSetup = (Base) =>
         ${way !== "have" && d.error ? html`<p class="warn-text" role="alert">${d.error}</p>` : nothing}</div>`;
     }
 
-    /** The app that was found: version, whether it runs, and what stays there. */
+    /** The app that was found: version, whether it runs, and whether a sign-in is asked for. */
     _setupAbout({ kind, app, sign }) {
       const t = this.t;
-      const boards = kind === "grafana" && this._grafana.found.other?.dashboards;
       return [
         t("setup_app_name", { name: app.name, version: app.version || "" }).trim(),
         t(app.started ? "graf_runs" : "graf_stopped"),
-        boards ? t("setup_boards_stay", { n: number(boards, this.lang) }) : t(sign ? "setup_with_sign_in" : "setup_no_password"),
+        ...(sign ? [t("setup_with_sign_in")] : kind === "influx" ? [t("setup_no_password")] : []),
       ].join(" · ");
     }
 
@@ -105,11 +111,13 @@ export const LongtermSetup = (Base) =>
       const row = (f) => {
         const where = new URL(f.url).host;
         const about = [`${NAMES[kind]} ${f.version || ""}`.trim(), ...(f.name ? [where] : [])].join(" · ");
+        // the only one, and chosen already: nothing to choose
+        if (found.length === 1 && url === f.url) return html`<p class="setup-only">${f.name || where}<span class="muted small">${about}</span></p>`;
         return html`<label class="setup-option"><input type="radio" name="search-${kind}" .checked=${live(url === f.url)} @change=${() => pick(f.url)} />
           <span>${f.name || where}<span class="muted small">${about}</span></span></label>`;
       };
       return html`<div class="setup-address ${inset ? "inset" : ""}">
-        ${this._setupField({ url }, "url", t("influx_url"), { change: pick })}
+        ${this._setupField({ url }, "url", t("influx_url"), { change: pick, hint: t("setup_url_hint", { url: `http://192.0.2.10:${PORTS[kind]}` }) })}
         ${url.trim().startsWith("https:")
           ? html`<label class="setup-daily"><input type="checkbox" .checked=${live(d.verify_ssl)} @change=${(e) => (d.verify_ssl = e.target.checked)} /><span>${t("influx_verify")}</span></label>`
           : nothing}
@@ -118,11 +126,13 @@ export const LongtermSetup = (Base) =>
           ? html`<span class="spinner"></span> ${t("search_busy")}`
           : s?.error || (found.length ? t("search_found", { n: number(found.length, this.lang) }) : s ? t("search_none", { from: s.from, to: s.to, ports: list(s.ports.map(String), this.lang) }) : nothing)}</div>
         ${found.map(row)}
-        ${s?.busy ? nothing : html`<button type="button" class="linklike setup-search" @click=${() => this._setupSearch(kind)}><ha-icon icon="mdi:magnify"></ha-icon> ${t("search_start")}</button>`}</div>`;
+        <button type="button" class="linklike setup-search" aria-disabled=${s?.busy ? "true" : "false"} @click=${() => this._setupSearch(kind)}><ha-icon icon="mdi:magnify"></ha-icon> ${t("search_start")}</button></div>`;
     }
 
     async _setupSearch(kind) {
       const d = this._su[kind];
+      // the button stays where it is, so that the focus does
+      if (d.search?.busy) return;
       d.search = { busy: true };
       this.requestUpdate();
       try {
@@ -174,7 +184,7 @@ export const LongtermSetup = (Base) =>
           d.error = null;
           try {
             // the Grafana app is known already, only its sign-in is another one
-            d.probe = way === "found" && kind === "grafana" ? this._grafana.found.other : await this._ws(`${kind}_probe`, { url: way === "found" ? app.url : url, verify_ssl: way === "found" || d.verify_ssl });
+            d.probe = way === "found" && kind === "grafana" ? this._grafana.found.other || {} : await this._ws(`${kind}_probe`, { url: way === "found" ? app.url : url, verify_ssl: way === "found" || d.verify_ssl });
             return true;
           } catch (err) {
             d.error = this._errorText(err);
@@ -185,10 +195,29 @@ export const LongtermSetup = (Base) =>
       this._working = null;
       this._su.sign = answers.every(Boolean);
       this.requestUpdate();
+      if (this._su.sign) await this._setupFirstField();
+      return undefined;
+    }
+
+    /** To the first field that still wants something. */
+    async _setupFirstField() {
+      this.requestUpdate();
       await this.updateComplete;
       const fields = [...this.renderRoot.querySelectorAll(".setup-sign .field input, .setup-sign .setup-main")];
-      if (this._su.sign) (fields.find((el) => el.name !== "database" && !el.value) || fields[0])?.focus();
-      return undefined;
+      (fields.find((el) => el.name !== "database" && !el.value) || fields[0])?.focus();
+    }
+
+    /** The focus follows to what took the place of the button pressed. */
+    async _setupFocus(...selectors) {
+      this.requestUpdate();
+      await this.updateComplete;
+      selectors.map((one) => this.renderRoot.querySelector(one)).find(Boolean)?.focus();
+    }
+
+    /** The Grafana app refuses its standard sign-in: another one is asked for. */
+    _setupDenied() {
+      const d = this._su.grafana;
+      Object.assign(d, { way: "found", denied: true, probe: this._grafana.found?.other || {}, error: this.t("graf_app_signs") });
     }
 
     _setupSignIn(offers) {
@@ -196,7 +225,7 @@ export const LongtermSetup = (Base) =>
       const sign = offers.filter((o) => o.sign);
       const of = (kind) => offers.find((o) => o.kind === kind);
       const ready = sign.every(({ kind }) => this._setupSigned(kind));
-      const back = () => { this._su.sign = false; this.requestUpdate(); };
+      const back = () => { this._su.sign = false; this.requestUpdate(); this._setupFocus(".setup-form input[name^=setup-]:checked", ".setup-form input"); };
       return html`<form class="setup-form setup-sign" @submit=${(e) => { e.preventDefault(); if (ready && !this._working) this._setupGo(offers); }}>
         <b class="influx-cap">${t("graf_sign_in_once")}</b><p class="muted small">${t("setup_sign_in_text")}</p>
         ${sign.map((o) => this._setupSignPart(o))}
@@ -235,11 +264,11 @@ export const LongtermSetup = (Base) =>
           ? nothing
           : html`${this._setupField(d, "username", t("setup_admin"))}
               ${this._setupField(d, "password", t("influx_password"), { type: "password", auto: needs === "new" ? "new-password" : "off", hint: needs === "new" ? t("influx_password_hint") : undefined })}`}
+        <div aria-live="assertive">${d.error ? html`<p class="warn-text">${d.error}</p>` : nothing}</div>
         ${kind === "grafana"
           ? html`<p><button type="button" class="linklike small" @click=${() => { d.by_token = !d.by_token; d.error = null; this.requestUpdate(); }}>${t(d.by_token ? "graf_with_name" : "graf_with_token")}</button></p>`
           : html`<details class="small-apps"><summary>${t("influx_database")}: ${d.database}</summary>
-              ${this._setupField(d, "database", t("influx_database"), { hint: t("influx_database_hint") })}</details>`}
-        <div aria-live="assertive">${d.error ? html`<p class="warn-text">${d.error}</p>` : nothing}</div></div>`;
+              ${this._setupField(d, "database", t("influx_database"), { hint: t("influx_database_hint") })}</details>`}</div>`;
     }
 
     // ------------------------------------------------------------- at work
@@ -274,10 +303,17 @@ export const LongtermSetup = (Base) =>
         this._setupState = undefined;
         this._setupLast = signed ? null : { influx, grafana };
         if (influx) this._lookAgain();
+        this._setupFocus(".setup-run b");
       } catch (err) {
-        const text = this._errorText(err);
-        if (signed) this._su[String(err.message).startsWith("grafana_") || !influx ? "grafana" : "influx"].error = text;
-        else this._showToast(text);
+        const at = String(err.message).startsWith("grafana_") || !influx ? "grafana" : "influx";
+        const denied = String(err.message) === `${at}_denied`;
+        if (denied && at === "grafana" && !this._su.grafana.password && !this._su.grafana.token) {
+          this._setupDenied();
+          this._su.sign = true;
+          this._setupFirstField();
+        } else if (signed) {
+          this._su[at].error = denied && this._setupAsks(at) === "password" ? this.t("setup_wrong") : this._errorText(err);
+        } else this._showToast(this._errorText(err));
       } finally {
         this._working = null;
       }
@@ -301,14 +337,14 @@ export const LongtermSetup = (Base) =>
       const at = job.steps.indexOf(job.step);
       const step = (name, state) => {
         const icon = { done: "mdi:check-circle", open: "mdi:circle-outline", now: "mdi:progress-clock", bad: "mdi:alert-circle" }[state];
-        return html`<li class=${state} aria-current=${state === "now" ? "step" : nothing}><ha-icon icon=${icon}></ha-icon><span>${t(`setup_step_${name}`)}</span></li>`;
+        return html`<li class=${state} aria-current=${state === "now" ? "step" : nothing}><ha-icon icon=${icon}></ha-icon><span>${t(`setup_step_${name}`)}<span class="sr-only">: ${t(`setup_is_${state}`)}</span></span></li>`;
       };
       const own = [kind, job.steps.map((name, i) => step(name, i < at ? "done" : i > at ? "open" : running ? "now" : "bad"))];
       const before = running && job.before?.length ? [["influx", job.before.map((name) => step(name, "done"))]] : [];
       const after = job.after?.length ? [["grafana", job.after.map((name) => step(name, "open"))]] : [];
       const groups = [...before, own, ...after];
       return html`${this._grafanaFlow(kind === "grafana", false)}<div class="setup-run">
-        <b role="status">${t(running ? "setup_at_work" : "setup_stopped", { name: NAMES[kind] })}</b>
+        <b role="status" tabindex="-1">${t(running ? "setup_at_work" : "setup_stopped", { name: NAMES[kind] })}<span class="sr-only">: ${t(`setup_step_${job.step}`)}</span></b>
         ${groups.map(([name, steps]) => html`${groups.length > 1 ? html`<h3>${NAMES[name]}</h3>` : nothing}<ol>${steps}</ol>`)}
         ${running
           ? html`<p class="muted small">${t("setup_leave")}</p>`
@@ -319,6 +355,9 @@ export const LongtermSetup = (Base) =>
     /** By one click where nothing has to be entered: a password is not kept, it is asked for again. */
     _setupAgain(kind, job) {
       const app = (steps) => steps.includes("start");
+      // the same again would be refused again
+      const refused = kind === "grafana" && app(job.steps) && job.error === "grafana_denied";
+      const slug = ["app_start", "app_install"].includes(job.error) && (kind === "grafana" ? this._grafana?.found?.app : this._influx?.apps?.[0])?.slug;
       let last = this._setupLast;
       // after a reload: an app needs nothing entered
       if (last === undefined && app(job.steps) && (!job.after?.length || app(job.after)))
@@ -327,9 +366,12 @@ export const LongtermSetup = (Base) =>
       const choose = () => {
         if (kind === "influx") this._influx = { ...this._influx, setup: null };
         else this._grafana = { ...this._grafana, job: null };
+        if (refused) this._setupDenied();
+        this._setupFocus(".setup-form input[name^=setup-]:checked", ".setup-form input", ".setup-main");
       };
-      return html`${last ? html`<button class="btn primary setup-again" ?disabled=${!!this._working} @click=${again}>${this.t("influx_retry")}</button>` : nothing}
-        <button class="${last ? "linklike" : "btn primary"} setup-choose" @click=${choose}>${this.t("setup_choose_again")}</button>`;
+      return html`${slug ? html`<p><button class="linklike setup-log" @click=${() => this._navigate(`/config/app/${slug}/logs`)}>${this.t("influx_app_open")}</button></p>` : nothing}
+        ${last && !refused ? html`<button class="btn primary setup-again" ?disabled=${!!this._working} @click=${again}>${this.t("influx_retry")}</button>` : nothing}
+        <button class="${last && !refused ? "linklike" : "btn primary"} setup-choose" @click=${choose}>${this.t("setup_choose_again")}</button>`;
     }
 
     _setupFound(icon, title, about, cls = "") {

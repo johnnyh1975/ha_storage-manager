@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Iterator
 from datetime import timedelta
+from ipaddress import IPv4Address
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -28,6 +29,8 @@ pytestmark = pytest.mark.usefixtures("socket_enabled", "prepared_hass")
 
 SAID = {word: word.title() for word in WORDS}
 OWN = "192.0.2.77"
+# not one for documents: those count as private
+PUBLIC = str(IPv4Address((1 << 24) + 1))
 
 
 @pytest.fixture
@@ -150,6 +153,55 @@ async def test_an_influxdb_beside_home_assistant(hass: HomeAssistant, servers: A
             status = await c.influx.async_status()
             assert status["near"] == {"url": server.url, "version": "1.13.2"}
     assert server.calls.count("GET /ping") == 1
+
+
+@pytest.mark.parametrize(
+    ("host", "addresses", "asked"),
+    [
+        ("grafana", ["192.0.2.5"], True),
+        ("grafana", ["fd00::5%eth0", "192.0.2.6"], True),
+        # a name of the home that a provider answers for, or a server in the internet
+        ("grafana", [PUBLIC], False),
+        ("influx.example.com", ["192.0.2.6", PUBLIC], False),
+        ("grafana", None, False),
+        # by definition in this network, and looked up by Home Assistant itself
+        ("grafana.local", None, True),
+        ("localhost", None, True),
+    ],
+)
+async def test_nobody_outside_is_asked(
+    hass: HomeAssistant, host: str, addresses: list[str] | None, asked: bool
+) -> None:
+    """Without a click only a server in a private network is asked."""
+
+    async def look_up(_host: str, *_args: Any, **_kwargs: Any) -> list[Any]:
+        if addresses is None:
+            raise OSError
+        return [(0, 0, 0, "", (address, 0)) for address in addresses]
+
+    look = AsyncMock(return_value={"version": "1"})
+    with patch.object(asyncio.get_running_loop(), "getaddrinfo", look_up):
+        found = await network_search.async_near([f"http://{host}:3000"], look)
+    assert (look.await_count == 1, found is not None) == (asked, asked)
+
+
+async def test_one_search_after_the_other(hass: HomeAssistant) -> None:
+    """Pressed twice, the network is not asked twice at the same time."""
+    at_work: list[int] = []
+    most: list[int] = []
+
+    async def connect(host: str, port: int) -> Any:
+        at_work.append(port)
+        most.append(len(set(at_work)))
+        await asyncio.sleep(0)
+        at_work.remove(port)
+        raise ConnectionRefusedError
+
+    with patch.object(network_search.asyncio, "open_connection", connect):
+        await asyncio.gather(
+            *(network_search.async_search(hass, [port], AsyncMock()) for port in (1, 2))
+        )
+    assert (len(most), max(most)) == (508, 1)
 
 
 # ---- both in one go --------------------------------------------------------

@@ -100,6 +100,9 @@ async function tab(page, panel, name) {
 }
 
 // a condition that becomes true, looked at until it does (no fixed wait)
+/** The words of what has the focus. */
+const focused = (page) => page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.textContent.trim());
+
 async function until(read, want, what) {
   let last;
   for (let i = 0; i < 100; i++) {
@@ -3722,6 +3725,8 @@ describe("2.0: rules per device and integration", () => {
         await row.locator("button.keep-row").click();
         const field = row.locator("input[type=number]");
         await until(() => field.evaluate((e) => e.getRootNode().activeElement === e), true, "ready to type");
+        // nothing chosen yet: a room can only stay longer, so no preview of a deletion is offered
+        assert.equal((await row.locator(".keep-go").textContent()).trim(), lang === "de" ? "Speichern" : "Save");
         // no longer than the standard: said, and not to be saved
         await field.fill("5");
         await row.locator(".keep-problem").waitFor();
@@ -5705,7 +5710,7 @@ describe("2.1: full review", () => {
       await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
       const main = section.locator(".setup-main");
       await main.waitFor();
-      assert.match(await section.textContent(), /for years.*Use the one found.*InfluxDB app · running · with a sign-in.*optional.*Without Grafana.*not from InfluxDB/s);
+      assert.match(await section.textContent(), /for years.*Use the app that is there.*InfluxDB app · running · with a sign-in.*optional.*Without Grafana.*not from InfluxDB/s);
       await axe("the offer");
 
       // an address of one's own: whoever does not answer is said at the field
@@ -5737,7 +5742,7 @@ describe("2.1: full review", () => {
       await shot("signin");
       await page.evaluate(() => (window.__influxFails = "influx_denied"));
       await connect.click();
-      await section.getByText("refuses the sign-in").waitFor();
+      await section.getByText("Name or password is wrong").waitFor();
       assert.equal(await field("password").inputValue(), "secret");
       await page.evaluate(() => (window.__influxFails = null));
       await connect.click();
@@ -5938,7 +5943,7 @@ describe("2.1: full review", () => {
       await chip("New").click();
       assert.match(await text(), /light\.lamp ?New since .* · Not in the YAML/);
       await chip("Suggestions").click();
-      assert.match(await text(), /You decide\. ?sensor\.phone_ssid ?Mostly sends the same value again · 14% of all values ?Named singly.*sensor\.strike_48291 and similar \(\+126\) ?Each was there for less than a day · < 1% of all values/);
+      assert.match(await text(), /You decide\. ?sensor\.phone_ssid ?Mostly sends the same value again · 14% of all values ?Named one by one.*sensor\.strike_48291 and similar \(\+126\) ?Each was there for less than a day · < 1% of all values/);
       assert.equal(await section.locator(".influx-pick input:not(:disabled)").count(), 1);
       await look("suggestions");
       await section.locator(".influx-pick li", { hasText: "strike" }).getByRole("switch").click();
@@ -5952,10 +5957,10 @@ describe("2.1: full review", () => {
       // new devices: what comes along, and an area to that
       const auto = section.locator(".influx-auto");
       assert.match(await auto.textContent(), /Comes along by itself: sensor \(YAML\)\./);
-      await auto.getByRole("button", { name: "Choose an area or label" }).click();
+      await auto.getByRole("button", { name: "Choose a room or label" }).click();
       await dialog.getByRole("button", { name: "Kitchen" }).click();
       await dialog.getByRole("button", { name: "Save" }).click();
-      await auto.getByText("sensor (YAML), area Kitchen").waitFor();
+      await auto.getByText("sensor (YAML), room Kitchen").waitFor();
       assert.deepEqual((await calls("influx_along"))[0], { areas: ["kitchen"], labels: [] });
 
       // the same switch in the sheet of an entity
@@ -6042,19 +6047,42 @@ describe("2.1: full review", () => {
         await good("#sec-influx", "both install");
         await way("grafana", "app").check();
         assert.match(await influx.textContent(), /Needs about 4 GB/);
+        // what a beginner agrees to stands there without opening anything
+        const agreed = influx.locator(".setup-agree");
+        assert.ok(await agreed.isVisible());
+        assert.match(await agreed.textContent(), /sends all live values.*Community Apps.*run all the time and use memory.*Settings > Apps.*several minutes/s);
+        assert.match(await influx.locator("h2").textContent(), /Long-term data and charts/, "a title for both");
+        assert.match(await influx.locator(".graf-rights").textContent(), /an access of its own to InfluxDB that can only read/);
+        // too little space: said, and not begun; not known: nothing is claimed
+        await state("influx", { free: 2 * 1024 ** 3 });
+        assert.match(await influx.locator(".warn-text").textContent(), /Not enough space: about 4 GB needed, 2 GB free/);
+        assert.ok(await main.isDisabled());
+        await good("#sec-influx", "no space");
+        await way("grafana", "none").check();
+        assert.ok(await main.isEnabled(), "InfluxDB alone fits");
+        await way("grafana", "app").check();
+        await state("influx", { free: null });
+        await state("grafana", { found: { app: null, can_install: true, free: null, other: null } });
+        assert.match(await influx.textContent(), /Needs about 4 GB(?!,)/);
+        assert.ok(await main.isEnabled());
 
         // one click; the steps of both stay on the page, a failed one says why
         await main.click();
         await influx.locator(".setup-run").waitFor();
+        // the button is gone: the focus is on what took its place, and says the step
+        await until(() => focused(page), "Setting up InfluxDB: Install the app", "the focus follows");
         const asked = (await calls("influx_setup")).at(-1);
         assert.deepEqual([asked.install, asked.copy, asked.grafana.install, asked.grafana.words.title], [true, true, true, "Long-term data"]);
-        assert.equal(await influx.locator("li[aria-current=step]").textContent(), "Install the app");
+        assert.equal(await influx.locator("li[aria-current=step]").textContent(), "Install the app: in progress");
         assert.deepEqual(await influx.locator(".setup-run h3").allTextContents(), ["InfluxDB", "Grafana"]);
         assert.equal(await influx.locator("li.open").count(), 7);
         await good("#sec-influx", "both at work");
         await state("influx", { setup_running: false, setup: { steps: ["install", "start", "connect"], after: ["source"], step: "start", error: "app_start" } });
         assert.match(await influx.textContent(), /InfluxDB: setup stopped.*does not start or does not answer/s);
         assert.equal(await influx.locator("li.done").count(), 1);
+        // not by the color and the icon alone
+        assert.deepEqual(await influx.locator("li .sr-only").allTextContents(), [": done", ": failed", ": still to do", ": still to do"]);
+        assert.match(await influx.locator("b[role=status]").textContent(), /setup stopped: Start the app/);
         await good("#sec-influx", "influx stopped");
         await influx.locator(".setup-again").click();
         await until(async () => (await calls("influx_setup")).length, 2, "tried again");
@@ -6079,6 +6107,8 @@ describe("2.1: full review", () => {
         await state("grafana", { running: false, job: { before, steps: ["install", "start", "source"], step: "source", error: "grafana_source" } });
         await grafana.waitFor();
         assert.equal(await influx.locator(".setup-run").count(), 0);
+        await until(() => page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.id), "sec-grafana", "the page goes along to where it ended");
+        assert.match(await panel.locator(".jumpbar button", { hasText: "Grafana" }).textContent(), /Problem/);
         assert.match(await grafana.textContent(), /does not reach InfluxDB/);
         assert.equal(await grafana.locator("h3").count(), 0, "its own steps only");
         await good("#sec-grafana", "grafana stopped");
@@ -6115,11 +6145,33 @@ describe("2.1: full review", () => {
         // the app is there already, with dashboards and a data source
         await state("grafana", {
           running: false, job: null,
-          found: { app: { slug: "a0d7b954_grafana", name: "Grafana", version: "13.1.0", started: true }, can_install: false, other: { url: "http://a0d7b954-grafana:3000", version: "13.3.0", signed_in: true, dashboards: 6, source: "My Influx" } },
+          found: { app: { slug: "a0d7b954_grafana", name: "Grafana", version: "13.1.0", started: true }, can_install: false, other: { url: "http://a0d7b954-grafana:3000", version: "13.3.0" } },
         });
-        assert.match(await grafana.textContent(), /Grafana app 13.1.0 · running · 6 dashboards stay/);
-        assert.equal(await grafana.locator(".graf-rights").count(), 0, "no new access is made");
+        // nobody has signed in yet: nothing is promised
+        assert.match(await grafana.textContent(), /Grafana app 13.1.0 · running(?! ·)/);
+        assert.match(await grafana.locator(".graf-rights").textContent(), /already has a data source that fits, it stays/);
         await good("#sec-grafana", "grafana app");
+        // its sign-in was changed: the click finds out, and asks for the other one
+        await page.evaluate(() => (window.__grafanaFails = "grafana_denied"));
+        await grafana.locator(".setup-main").click();
+        await grafana.getByText("another sign-in than the usual one").waitFor();
+        await until(() => page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.name), "password", "the first empty field");
+        await good("#sec-grafana", "grafana app sign in");
+        await page.evaluate(() => (window.__grafanaFails = null));
+        await grafana.locator("input[name=password]").fill("theirs");
+        await grafana.locator(".setup-main").click();
+        await grafana.locator(".setup-run").waitFor();
+        const signed = (await calls("grafana_setup")).at(-1);
+        assert.deepEqual([signed.username, signed.password, "url" in signed], ["admin", "theirs", false]);
+        // the same found out only after the app was started
+        await page.evaluate(() => (document.querySelector("storage-manager-panel")._setupLast = undefined));
+        await state("grafana", { running: false, job: { before: [], steps: ["start", "source"], step: "source", error: "grafana_denied" } });
+        assert.equal(await grafana.locator(".setup-again").count(), 0, "the same again is refused again");
+        await grafana.locator(".setup-choose").click();
+        assert.match(await grafana.textContent(), /running · with a sign-in/);
+        await until(() => page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.name), "setup-grafana", "the choice has the focus");
+        await page.evaluate(() => (document.querySelector("storage-manager-panel")._setupState = undefined));
+        await state("grafana", { running: false, job: null });
 
         // ready: the chart on the page, the dashboard over it, and for one entity
         const ready = { url: "http://a0d7b954-grafana:3000", app: "a0d7b954_grafana", access: "app", source: "My Influx", source_made: false, entity: "kitchen", empty: false, link: null, version: "13.3.0", dashboards: 6, moved: false, error: null };
@@ -6133,6 +6185,12 @@ describe("2.1: full review", () => {
         assert.match(await view.locator("iframe").getAttribute("src"), /page\/d\/storage_manager\?var-entity=kitchen/);
         await view.getByRole("button", { name: "Close" }).click();
         await view.waitFor({ state: "detached" });
+        // Back closes the dashboard, not the page
+        await grafana.locator(".graf-open").click();
+        await view.waitFor();
+        await page.goBack();
+        await view.waitFor({ state: "detached" });
+        assert.equal(await grafana.count(), 1);
         await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.power"));
         // all years is meant: from the first hour InfluxDB has; version 3 cannot read that much
         await state("influx", { server: { version: "3.12.4" }, copy: { ...(await page.evaluate(() => window.__influx.copy)), since: 1700000000 } });
@@ -6146,13 +6204,23 @@ describe("2.1: full review", () => {
         await page.keyboard.press("Escape");
         await view.waitFor({ state: "detached" });
         assert.equal(await panel.locator(".sheet").count(), 1, "Escape closes the dashboard, not the sheet under it");
+        await panel.locator(".graf-entity").click();
+        await view.waitFor();
+        await page.goBack();
+        await view.waitFor({ state: "detached" });
+        assert.equal(await panel.locator(".sheet").count(), 1, "and so does Back");
         await page.keyboard.press("Escape");
 
         // a dashboard deleted there is offered again; removing says what stays
         await state("grafana", { ready: { ...ready, error: "gone" } });
         assert.match(await grafana.textContent(), /no longer exists in Grafana/);
         await state("grafana", { ready: { ...ready, error: "unreachable", dashboards: null } });
-        assert.match(await grafana.textContent(), /cannot be reached right now/);
+        assert.match(await grafana.textContent(), /cannot be reached right now.*Dashboards of your own\s*unknown/s);
+        await state("grafana", { ready: { ...ready, app: null, link: "http://192.0.2.10:3000", error: "denied", dashboards: null } });
+        assert.match(await grafana.locator(".influx-head").textContent(), /refuses Storage Manager's access.*deleted or changed there/s);
+        await state("grafana", { ready: { ...ready, moved: true } });
+        assert.match(await grafana.locator(".influx-head.bad").textContent(), /does not show the current data.*still reads from the old one/s);
+        assert.match(await panel.locator(".jumpbar button", { hasText: "Grafana" }).textContent(), /Problem/);
         await state("grafana", { ready });
         await grafana.locator(".graf-remove").click();
         assert.match(await panel.locator(".dialog").textContent(), /only its own dashboard.*This stays.*The Grafana app.*data source.*all data in InfluxDB/s);
@@ -6193,6 +6261,10 @@ describe("2.1: full review", () => {
       await page.evaluate(() => { window.__searchWait = new Promise((done) => (window.__searchGo = done)); });
       await search.click();
       await grafana.getByText("Searching the network").waitFor();
+      // pressed again nothing is asked twice, and the focus stays on it
+      await search.click({ force: true });
+      assert.equal((await calls("network_search")).length, 1);
+      assert.match(await focused(page), /Search the network/);
       await page.evaluate(() => window.__searchGo());
       await grafana.getByText("Nothing found. Searched 192.0.2.1 to 192.0.2.254, port 3000.").waitFor();
       assert.deepEqual(await axe(page, "#sec-grafana"), []);
@@ -6203,6 +6275,7 @@ describe("2.1: full review", () => {
       await search.click();
       await grafana.getByText("nas.local").waitFor();
       assert.equal(await grafana.locator("input[name=url]").inputValue(), "http://192.0.2.31:3000");
+      assert.equal(await grafana.locator("input[type=radio]").count(), 0, "one alone is no choice");
       assert.match(await grafana.textContent(), /Found: 1.*nas.local.*Grafana 13.3.0 · 192.0.2.31:3000/s);
       assert.deepEqual(await axe(page, "#sec-grafana"), []);
       await noOverflow(page, "the search");
@@ -6221,7 +6294,7 @@ describe("2.1: full review", () => {
       await form.locator("input[name=password]").fill("wrong");
       await page.evaluate(() => (window.__grafanaFails = "grafana_denied"));
       await main.click();
-      await form.getByText("Grafana refuses the sign-in").waitFor();
+      await form.getByText("Name or password is wrong, or the user is not an administrator.").waitFor();
       await page.evaluate(() => (window.__grafanaFails = null));
       await form.getByRole("button", { name: "Enter a token instead" }).click();
       await form.locator("input[name=token]").fill("glsa_x");
@@ -6252,6 +6325,7 @@ describe("2.1: full review", () => {
       await load({ ready: { ...(await page.evaluate(() => window.__grafana.ready)), app: "a0d7b954_grafana", error: "off" }, found: { app: { slug: "a0d7b954_grafana", name: "Grafana", version: "13", started: false }, other: null, can_install: false, free: null } });
       await grafana.getByRole("button", { name: "Start and set up" }).waitFor();
       assert.doesNotMatch(await grafana.textContent(), /no longer exists/);
+      assert.match(await grafana.locator(".banner").textContent(), /app is stopped or no longer installed/);
       await load({ ready: { ...(await page.evaluate(() => window.__grafana.ready)), app: null, error: null }, found: null });
       // Home Assistant sends elsewhere by now: signed in to again
       await page.evaluate(() => (window.__grafana.ready.moved = true));
@@ -6261,6 +6335,14 @@ describe("2.1: full review", () => {
       assert.equal(await form.locator("input[name=password]").inputValue(), "");
       await form.locator(".setup-return").click();
       assert.equal(await grafana.locator("input[name=url]").inputValue(), "https://192.0.2.10:3000");
+      await until(() => page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.name), "url", "Back takes the focus along");
+      // a deletion in InfluxDB: what the dashboards read is not known
+      const said = await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        host._dialog = { title: "x", body: host._grafanaReads({ entities: 0, dashboards: [], count: 0, unknown: true }), confirm: "x", action: () => {} };
+        return host.updateComplete.then(() => host.renderRoot.querySelector("sm-dialog").updateComplete).then(() => host.renderRoot.querySelector("sm-dialog").renderRoot.textContent);
+      });
+      assert.match(said, /could not be read completely\. More may be affected/);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -6349,7 +6431,7 @@ describe("2.1: full review", () => {
       await look("ask", ".dialog");
       await dialog.locator(".copy-yes input").check();
       await go.click();
-      await until(async () => (await calls("influx_archive_shorten")).at(-1).expect, ["sensor.power", "light.hall"], "what was shown");
+      await until(async () => (await calls("influx_archive_shorten")).at(-1).expect, { "sensor.power": 3, "light.hall": 3 }, "what was shown, with its days");
       if (words) await section.getByText("Active: Home Assistant keeps 3 days, older values are in the archive").waitFor();
       else await section.locator(".influx-head").waitFor();
       await look("active");
@@ -6373,7 +6455,7 @@ describe("2.1: full review", () => {
       // longer deletes nothing: at once
       await section.locator(".arch-days").selectOption("7");
       await section.locator(".arch-shorten").click();
-      await until(async () => (await calls("influx_archive_shorten")).at(-1), { days: 7, expect: ["sensor.power", "light.hall"] }, "at once");
+      await until(async () => (await calls("influx_archive_shorten")).at(-1), { days: 7, expect: { "sensor.power": 7, "light.hall": 7 } }, "at once");
       assert.equal(await dialog.count(), 0);
       await section.locator(".arch-days").selectOption("3");
       await section.locator(".arch-shorten").waitFor();
@@ -8181,6 +8263,340 @@ describe("found in the independent review of the short pages", () => {
       await set(page, (p) => { p._health = { ...p._health, database: { status: "error", checks: [{ key: "integrity", status: "error", values: { at: 1 } }, { key: "growth", status: "ok", values: {} }] } }; });
       assert.match(await panel.locator("#sec-health .copy-tile.bad").textContent(), /1\s*problem/);
       assert.equal(await panel.locator("#sec-health .copy-tile.look").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("found in the review before 2.2.0b3", () => {
+  // connected, two entities archived, and the button to shorten there
+  const archive = async (safety = null) => {
+    const all = await open("en", "phone");
+    const { page, panel } = all;
+    await tab(page, panel, "database");
+    await page.evaluate(async (s) => {
+      const host = document.querySelector("storage-manager-panel");
+      window.__safety = s;
+      await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
+      await host._loadInflux(true);
+      await host._loadArchive();
+      // what the next shortening ends with
+      const ws = host._ws.bind(host);
+      host._ws = async (type, msg, ...more) => {
+        const said = await ws(type, msg, ...more);
+        if (type !== "influx_archive_shorten" || msg.dry_run || !window.__ends) return said;
+        Object.assign(window.__influx.archive, window.__ends);
+        return structuredClone(window.__influx.archive);
+      };
+    }, safety);
+    const section = panel.locator("#sec-influx-archive");
+    await section.locator(".arch-all").click();
+    await section.locator(".arch-shorten").waitFor();
+    return { ...all, section, dialog: panel.locator(".dialog"), focused: () => page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.className || "") };
+  };
+  const damage = (page) => page.evaluate(async () => {
+    window.__fixtures.overview.data.database.integrity = { ...window.__fixtures.overview.data.database.integrity, result: "corrupt" };
+    await document.querySelector("storage-manager-panel")._loadOverview();
+  });
+  const locked = async (dialog) => {
+    await dialog.waitFor();
+    assert.match(await dialog.textContent(), /The database has errors/);
+    assert.equal(await dialog.locator(".actions .btn.danger").isDisabled(), true);
+    assert.equal(await dialog.locator(".copy-yes").count(), 0);
+    await dialog.locator("button", { hasText: "To the repair" }).waitFor();
+  };
+
+  test("shortening promises an Undo only where there is one", async () => {
+    const { page, panel, section, dialog, errors, close } = await archive();
+    try {
+      const shorten = async () => {
+        await section.locator(".arch-shorten").click();
+        await dialog.locator(".copy-part.gone").waitFor();
+        return (await dialog.textContent()).replace(/\s+/g, " ");
+      };
+      assert.match(await shorten(), /Undo for 14 days/);
+      await page.keyboard.press("Escape");
+      // no targeted backup: the same size is gone for good, and the red part names it
+      await page.evaluate(() => { window.__safety = { space: { ok: true, free: 5e10, needed: 0 }, backup: { action: "disabled" } }; });
+      assert.doesNotMatch(await shorten(), /Undo for 14 days/);
+      assert.equal(await dialog.locator(".copy-tile.undo").count(), 0);
+      assert.match(await dialog.locator(".copy-part.gone").textContent(), /History, entities: 2 132 MB/);
+      await page.evaluate(() => { window.__ends = { last: { at: 5, entities: 2, bytes: 138e6, undo: false, error: null } }; });
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      const toast = panel.locator(".toast", { hasText: "freed in Home Assistant" });
+      await toast.waitFor();
+      assert.doesNotMatch(await toast.textContent(), /Undo/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a shortening that stopped says why, in words, by the button and as a message", async () => {
+    const { page, panel, section, dialog, focused, errors, close } = await archive();
+    try {
+      const ends = {
+        "The integrity check found damage": { error: "blocked", reason: "corrupt" },
+        "Too little space on this device": { error: "blocked", reason: "no_space" },
+        "Something went wrong": { error: "failed" },
+        "Something went wrong. Home Assistant's log": { error: "blocked", reason: "nobody_knows" },
+      };
+      let at = 10;
+      for (const [words, last] of Object.entries(ends)) {
+        await page.evaluate((l) => { window.__ends = { last: l }; }, { at: at++, entities: 0, bytes: 0, undo: false, ...last });
+        await page.evaluate(() => (document.querySelector("storage-manager-panel")._toast = undefined));
+        await page.evaluate(() => { for (const r of Object.values(window.__archive)) r.short = false; });
+        await page.evaluate(() => document.querySelector("storage-manager-panel")._loadArchive());
+        await section.locator(".arch-shorten").click();
+        await dialog.locator(".copy-yes input").check();
+        await dialog.locator(".btn.danger").click();
+        await panel.locator(".toast", { hasText: words }).waitFor();
+        const note = section.locator(".arch-note.warn-text, .warn-text", { hasText: words }).first();
+        await note.waitFor();
+        assert.doesNotMatch(await section.textContent(), /Error: |corrupt|no_space|nobody_knows|\{/);
+        assert.doesNotMatch(await focused(), /^$/, "the focus stays in the section");
+      }
+      // above what one presses, not below the list
+      await page.evaluate(async () => {
+        for (const r of Object.values(window.__archive)) r.short = false;
+        await document.querySelector("storage-manager-panel")._loadArchive();
+      });
+      const box = (at) => section.locator(at).first().boundingBox();
+      assert.ok((await box(".warn-text")).y < (await box(".arch-shorten")).y);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("what goes for good because of the archive's switch is asked in red", async () => {
+    const { page, panel, section, dialog, errors, close } = await archive();
+    try {
+      const switched = () => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("influx_archive_switch")).map(({ names, on, final }) => ({ names, on, final })));
+      const change = (rows) => page.evaluate(async (r) => {
+        for (const [id, more] of Object.entries(r)) Object.assign(window.__archive[id], more);
+        await document.querySelector("storage-manager-panel")._loadArchive();
+      }, rows);
+      const power = section.locator('[id="arch-sensor.power"]');
+      const said = async () => {
+        await dialog.locator(".copy-part.gone").waitFor();
+        assert.equal(await dialog.locator(".actions .btn.danger").isDisabled(), true, "only with the tick");
+        return (await dialog.textContent()).replace(/\s+/g, " ");
+      };
+      const confirm = async () => {
+        await dialog.locator(".copy-yes input").check();
+        await dialog.locator(".btn.danger").click();
+        await dialog.waitFor({ state: "detached" });
+      };
+      await section.locator(".influx-filters .chip").last().click();
+      const before = (await switched()).length;
+      // off: values InfluxDB lacks waited here, the days before were fewer
+      await change({ "sensor.power": { problem: "refused", missing: 1, short: true, before: 1, loses: { days: 1, bytes: 98e6 } } });
+      await power.click();
+      assert.match(await said(), /older than 1 day\. InfluxDB has not confirmed all of it\..*without Undo/);
+      assert.equal((await switched()).length, before, "asked first");
+      await page.keyboard.press("Escape");
+      assert.equal(await power.isChecked(), true);
+      await power.click();
+      await said();
+      await confirm();
+      await until(async () => (await switched()).at(-1), { names: ["sensor.power"], on: false, final: true }, "off, confirmed");
+      // on: the archive's time in InfluxDB is shorter than what counted there
+      await change({ "sensor.power": { problem: null, loses: undefined, short: false, ends: 1095 } });
+      await power.click();
+      const ends = await said();
+      assert.match(ends, /the archive's time applies to archived entities: 3 years\..*deletes what is older in InfluxDB, without Undo/);
+      const name = (await section.locator('label[for="arch-sensor.power"]').first().textContent()).trim();
+      assert.ok(name && (await dialog.locator("p b").first().textContent()).includes(name), "one alone is named at once");
+      assert.equal(await power.isChecked(), false);
+      await confirm();
+      await until(async () => (await switched()).at(-1), { names: ["sensor.power"], on: true, final: true }, "on, confirmed");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("ending the sending asks the red question too, and the focus stays in the sheet", async () => {
+    const { page, panel, dialog, errors, close } = await archive();
+    try {
+      const calls = (kind) => page.evaluate((k) => window.__calls.filter((c) => c.type.endsWith(k)).map(({ names, on, final }) => ({ names, on, final })), kind);
+      await page.evaluate(async () => {
+        const host = document.querySelector("storage-manager-panel");
+        const one = "sensor.power";
+        Object.assign(window.__archive[one], { on: true, problem: "refused", missing: 1, short: true, before: 1, loses: { days: 1, bytes: 98e6 } });
+        const row = host._entities.rows[0].entity_id;
+        window.__archive[row] = { ...window.__archive[one] };
+        window.__influxList.rows.push({ id: row, sent: true, why: "rest" });
+        window.__row = row;
+        await host._loadArchive();
+        await host._loadInfluxList();
+        await host._openDetail(row);
+      });
+      const id = await page.evaluate(() => window.__row);
+      const send = panel.locator(".sheet .influx-one").first().getByRole("switch");
+      await send.click();
+      await dialog.locator(".copy-part.gone").waitFor();
+      assert.match(await dialog.textContent(), /older than 1 day\. InfluxDB has not confirmed all of it/);
+      assert.equal(await dialog.locator(".actions .btn.danger").isDisabled(), true, "only with the tick");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      assert.deepEqual([(await calls("influx_archive_switch")).filter((c) => !c.on), await calls("influx_switch")], [[], []], "asked first");
+      await until(() => send.evaluate((el) => el === el.getRootNode().activeElement), true, "the focus is on the switch again");
+      await send.click();
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      await until(async () => (await calls("influx_switch")).at(-1), { names: [id], on: false, final: undefined }, "sending ends");
+      assert.deepEqual((await calls("influx_archive_switch")).at(-1), { names: [id], on: false, final: true });
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a cleanup names archived entities InfluxDB has not confirmed, a shortening what it left out", async () => {
+    const { page, panel, section, dialog, errors, close } = await archive();
+    try {
+      await page.evaluate(() => { window.__ends = { last: { at: 5, entities: 1, bytes: 98e6, undo: true, error: null, left_out: 1 } }; });
+      await section.locator(".arch-shorten").click();
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      await panel.locator(".toast", { hasText: "Changed meanwhile and not shortened: 1." }).waitFor();
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const ws = host._ws.bind(host);
+        host._ws = async (type, ...more) => (type === "preview" ? { purge: { rows: 5, bytes: 1e6, archived: { entities: 1, names: ["sensor.power"] } } } : ws(type, ...more));
+        host._previewAndClean(["purge"]);
+      });
+      await dialog.locator(".copy-part.gone").waitFor();
+      assert.match((await dialog.textContent()).replace(/\s+/g, " "), /Among them archived entities whose values InfluxDB has not all confirmed 1 sensor\.power/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a shortening that goes on behind the page tells its end too", async () => {
+    const { page, panel, section, dialog, errors, close } = await archive();
+    try {
+      await page.evaluate(() => { window.__ends = { last: null, running: { step: "deleting", done: 0, of: 2 } }; });
+      await section.locator(".arch-shorten").click();
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      await section.locator(".arch-running").waitFor();
+      assert.equal(await panel.locator(".toast", { hasText: "Nothing was shortened" }).count(), 0);
+      await page.evaluate(async () => {
+        Object.assign(window.__influx.archive, { running: null, last: { at: 7, entities: 0, bytes: 0, undo: false, error: "failed" } });
+        await document.querySelector("storage-manager-panel")._loadArchive();
+      });
+      await panel.locator(".toast", { hasText: "Nothing was shortened in Home Assistant. Something went wrong" }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("lists that do not load say so and can be asked again", async () => {
+    const { page, panel, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      await page.evaluate(async () => {
+        const host = document.querySelector("storage-manager-panel");
+        await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
+        const ws = host._ws.bind(host);
+        window.__down = true;
+        host._ws = async (type, ...more) => {
+          if (window.__down && ["influx_archive", "influx_entities"].includes(type)) throw { code: "unknown_error", message: "no" };
+          return ws(type, ...more);
+        };
+        await host._loadInflux(true);
+      });
+      for (const at of ["#sec-influx-archive", ".influx-what"]) {
+        const box = panel.locator(at);
+        await box.getByText("Storage Manager could not load its data").waitFor();
+        assert.equal(await box.locator(".spinner").count(), 0);
+        await page.evaluate(() => { window.__down = false; });
+        await box.getByRole("button", { name: "Check again" }).click();
+        await box.locator(".influx-pick li").first().waitFor();
+        assert.equal(await box.locator(".list-unread").count(), 0);
+        await page.evaluate(() => { window.__down = true; });
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  test("a damaged database locks every dialog that would shorten", async () => {
+    const { page, panel, section, dialog, errors, close } = await archive();
+    try {
+      await damage(page);
+      await section.locator(".arch-shorten").click();
+      await locked(dialog);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const row = host._entities.rows.find((r) => r.device_id && r.tier === "default" && !r.excluded);
+        host._askGroupRule(`device:${row.device_id}`, "Meter", "1");
+      });
+      await locked(dialog);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const row = host._entities.rows.find((r) => r.tier === "default" && !r.excluded && !r.orphan);
+        host._applyChanges(new Map([[row.entity_id, { value: "3", row }]]));
+      });
+      await locked(dialog);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the focus stays in the archive after its two buttons, and a name switches too", async () => {
+    const { page, section, dialog, focused, errors, close } = await archive();
+    try {
+      assert.match(await focused(), /chip/, "after Switch on all");
+      await section.locator(".arch-shorten").click();
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      await until(async () => (await dialog.count()) === 0 && /arch-|chip/.test(await focused()), true, "after Shorten");
+      await section.locator(".influx-filters .chip").last().click();
+      const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)).map((c) => c.names), type);
+      const line = section.locator(".influx-pick .switch-line", { hasText: "mean" });
+      await line.locator(".name").click();
+      await until(async () => (await calls("influx_archive_switch")).at(-1), ["sensor.mean"], "the archive list");
+      const lamp = page.locator("storage-manager-panel .influx-what .switch-line", { hasText: "lamp" }).first();
+      if (!(await lamp.count())) await page.locator("storage-manager-panel .influx-what input[type=search]").fill("lamp");
+      await lamp.locator(".name").click();
+      await until(async () => (await calls("influx_switch")).at(-1), ["light.lamp"], "the entity list");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("folded lines are 44 px high under a finger, on every page", async () => {
+    const { page, errors, close } = await archive();
+    try {
+      const small = async () => page.evaluate(async () => {
+        const host = document.querySelector("storage-manager-panel");
+        await host.updateComplete;
+        const roots = () => [host.renderRoot, ...[...host.renderRoot.querySelectorAll("*")].map((e) => e.renderRoot).filter(Boolean)];
+        for (const r of roots()) r.querySelectorAll("details").forEach((d) => { d.open = true; });
+        await new Promise(requestAnimationFrame);
+        return roots().flatMap((r) => [...r.querySelectorAll("summary")])
+          .map((s) => [s.textContent.trim().slice(0, 40), s.getBoundingClientRect().height]).filter(([, h]) => h > 0 && h < 44);
+      });
+      for (const name of TABS) {
+        await page.evaluate((x) => document.querySelector("storage-manager-panel")._setTab(x), name);
+        assert.deepEqual(await small(), [], name);
+      }
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
+      await page.locator("storage-manager-panel .sheet details summary").first().waitFor();
+      assert.deepEqual(await small(), [], "the sheet");
       assert.deepEqual(errors, []);
     } finally {
       await close();

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 import logging
+from unittest.mock import patch
 
 import aiohttp
 from homeassistant.core import HomeAssistant
@@ -113,6 +114,36 @@ async def test_write_and_read_back(hass: HomeAssistant, server: FakeInflux) -> N
     assert await client.async_retention() is None
     server.retention = "720h0m0s"
     assert await client.async_retention() == 30 * DAY
+
+
+async def test_a_bucket_that_deletes_by_itself(hass: HomeAssistant, server: FakeInflux) -> None:
+    """Version 2 answers "for ever" to the question of version 1: the bucket itself is asked."""
+    server.major, server.tokens = 2, {"tok"}
+    client = InfluxClient(hass, Connection("2", server.url, "ha", token="tok", org="org1"))
+    server.data["ha"] = {}
+    assert await client.async_retention() is None
+    server.retention = "720h0m0s"
+    assert await client.async_retention() == 30 * DAY
+    # not the one of another organization
+    server.twin = True
+    assert await client.async_retention() == 30 * DAY
+    await client.async_same_place()
+    for version in (None, "Cloud"):
+        with patch.object(client, "async_version", return_value=version):
+            assert await client.async_keeps() == 30 * DAY
+
+
+async def test_a_bucket_nobody_may_ask_for_is_unknown(
+    hass: HomeAssistant, server: FakeInflux
+) -> None:
+    """Version 2 signed in to in the way of version 1 answers "for ever" too: that is no answer."""
+    client = _client(hass, server)
+    assert await client.async_keeps() is None
+    for version in ("2.10.3", None):  # a proxy can take the version away
+        with patch.object(client, "async_version", return_value=version):
+            assert await client.async_retention() is None
+            with pytest.raises(InfluxError, match="keeps_unknown"):
+                await client.async_keeps()
 
 
 async def test_a_range_too_long_is_asked_in_halves(hass: HomeAssistant, server: FakeInflux) -> None:
@@ -258,3 +289,19 @@ def test_a_point_as_home_assistant_sends_it() -> None:
     assert point(made, "us", "2").endswith(" 1798545601000015")
     assert point(made, "ns", "2").endswith(" 1798545601000016000")
     assert point({**made, "fields": {"bad": float("nan")}}, "ns") == ""
+
+
+async def test_how_long_the_server_keeps(hass: HomeAssistant, server: FakeInflux) -> None:
+    """Version 2 names nothing for a database it does not know: unknown, not for ever."""
+    client = _client(hass, server)
+    assert (await client.async_retention(), await client.async_keeps()) == (None, None)
+    server.retention = "720h0m0s"
+    assert (await client.async_retention(), await client.async_keeps()) == (2592000, 2592000)
+    nowhere = InfluxClient(hass, Connection("1", server.url, "nowhere"))
+    with pytest.raises(InfluxError):
+        await nowhere.async_retention()
+    server.major = 2
+    assert await nowhere.async_retention() is None
+    assert await nowhere.async_policies() == ("autogen", [])
+    with pytest.raises(InfluxError, match="keeps_unknown"):
+        await nowhere.async_keeps()

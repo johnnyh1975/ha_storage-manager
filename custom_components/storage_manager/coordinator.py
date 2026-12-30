@@ -302,7 +302,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data.unreadable = []
             self.store.schedule_save()
         # a file taken over: only the number an entity kept longer needs is ours
-        ours = self.keep_longer.recorder_setting() if adopted else None
+        ours = self.keep_longer.needed() if adopted else None
         self.package_days_ours = hass.data.setdefault(
             PACKAGE_DAYS_OURS,
             current.get("purge_keep_days") == (ours or data.package_written.get("purge_keep_days")),
@@ -1437,6 +1437,22 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Connection, choice of entities and the copy of the statistics."""
         return await self.influx.async_status()
 
+    async def async_influx_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
+        """Which InfluxDB answers at this address."""
+        return await self.influx.async_probe(url, verify_ssl)
+
+    async def async_influx_setup(self, **asked: Any) -> dict[str, Any]:
+        """Set up InfluxDB, and Grafana with it where that is asked for."""
+        return await self.influx.async_setup(**asked)
+
+    async def async_network_search(self, what: str) -> dict[str, Any]:
+        """Look for InfluxDB or Grafana in the network around Home Assistant."""
+        return await (self.grafana if what == "grafana" else self.influx).async_search()
+
+    def start_influx_copy(self) -> None:
+        """Copy or compare the long-term statistics now."""
+        self.influx.start()
+
     async def async_influx_choose(
         self,
         mode: str,
@@ -1479,12 +1495,14 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """The entities that can be archived in InfluxDB."""
         return await self.influx.archive.async_list(days)
 
-    async def async_influx_archive_switch(self, names: list[str], *, on: bool) -> dict[str, Any]:
+    async def async_influx_archive_switch(
+        self, names: list[str], *, on: bool, final: bool = False
+    ) -> dict[str, Any]:
         """Archive entities, or archive them no longer."""
-        return await self.influx.archive.async_switch(names, on=on)
+        return await self.influx.archive.async_switch(names, on=on, final=final)
 
     async def async_influx_archive_shorten(
-        self, days: int, *, dry_run: bool, expect: list[str]
+        self, days: int, *, dry_run: bool, expect: dict[str, int]
     ) -> dict[str, Any]:
         """Keep fewer days of the archived entities in Home Assistant."""
         archive = self.influx.archive
@@ -1499,6 +1517,24 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_influx_tick(self, now: datetime) -> None:
         """The hourly run of the copy."""
         await self.influx.async_tick(now)
+
+    # ---- Grafana (grafana.py) ------------------------------------------
+
+    async def async_grafana_status(self) -> dict[str, Any]:
+        """The Grafana that is set up, or what was found."""
+        return await self.grafana.async_status()
+
+    async def async_grafana_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
+        """Which Grafana answers at this address."""
+        return await self.grafana.async_probe(url, verify_ssl)
+
+    async def async_grafana_setup(self, **asked: Any) -> dict[str, Any]:
+        """Set up Grafana for the InfluxDB that is connected."""
+        return await self.grafana.async_setup(**asked)
+
+    async def async_grafana_remove(self) -> dict[str, Any]:
+        """Take our dashboard out of Grafana again."""
+        return await self.grafana.async_remove()
 
     # ---- rules per device and integration (group_rules.py) -------------
 

@@ -54,6 +54,8 @@ class Checked:
     written: int = 0
     # still not there
     missing: int = 0
+    # the time of the oldest of those
+    oldest: float | None = None
     # "unavailable", "unknown" and what is no number: InfluxDB never gets them
     without: int = 0
     # not_sent: Home Assistant sends this entity no longer; refused: see missing
@@ -163,11 +165,13 @@ async def _async_there(way: Way, entity: str, names: list[str], start: int, end:
 
 def _same(fields: Mapping[str, Any], value: Any, state: Any) -> bool:
     number, said = fields.get("value"), fields.get("state")
-    known = number is None or not math.isfinite(number)
-    near = known or (
-        value is not None and math.isclose(float(value), number or 0, rel_tol=1e-9, abs_tol=1e-12)
-    )
-    return near and (said is None or said == state)
+    # every version gives back the very number (tried on 1.13.2, 2.10.3 and 3 Core),
+    # large ones as a whole number
+    if number is None or not math.isfinite(number):
+        same = True
+    else:
+        same = value is not None and float(value) == float(number)
+    return same and (said is None or said == state)
 
 
 def _gaps(page: _Page, there: Found) -> list[tuple[str, int]]:
@@ -200,7 +204,7 @@ async def async_check(
         page = await run(_page, rows, entity, way)
         done.without += page.without
         if page.not_sent:
-            done.problem = "not_sent"
+            done.problem, done.oldest = "not_sent", rows[0][1]
             return done
         if page.points:
             names = sorted({name for name, _at in page.points})
@@ -225,6 +229,8 @@ async def async_check(
                 still = await run(_gaps, page, there)
                 done.written += len(left) - len(still)
                 done.missing += len(still)
+                if still and done.oldest is None:
+                    done.oldest = min(at for _name, at in still) / 10**6
         # whole seconds were read: the next one begins behind them
         at = int(rows[-1][1]) + 1.0
     if done.missing:

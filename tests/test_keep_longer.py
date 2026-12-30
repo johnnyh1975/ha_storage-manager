@@ -943,3 +943,39 @@ async def test_the_standard_beside_a_line_of_the_users_own(hass: HomeAssistant) 
         saved = await coordinator.async_apply_settings(settings={"purge_keep_days": 20})
     assert saved["packages_missing"] is False
     assert data.standard_days == 20
+
+
+@pytest.mark.parametrize("tier", ["8", "9", "10"])
+async def test_a_time_below_the_standard_raises_nothing(hass: HomeAssistant, tier: str) -> None:
+    """Eight days for one entity are eight days for that one, not for all others."""
+    c = await _coordinator(hass)
+    assert get_instance(hass).keep_days == 10
+    shown = await c.async_apply_preview(retention={"sensor.keep": tier}, excluded={})
+    assert "sensor.other" not in shown["entity_ids"]
+    await c.async_apply_recorder_changes(retention={"sensor.keep": tier})
+    assert "purge_keep_days" not in (_block(hass) or {})
+    assert (c.keep_longer.recorder_setting(), c.keep_longer.status()["longest"]) == (None, 0)
+    # nor with a standard that was written down for other reasons
+    c.store.data.settings["purge_keep_days"] = 20
+    c.store.data.retention["sensor.keep"] = "15"
+    assert c.keep_longer.recorder_setting() is None
+    c.store.data.retention["sensor.keep"] = "21"
+    assert c.keep_longer.recorder_setting() == 21
+
+
+async def test_eight_days_from_the_click_to_the_purge(hass: HomeAssistant) -> None:
+    """After a restart the others keep all ten days, and the night cuts the one to eight."""
+    c = await _coordinator(hass)
+    await c.async_apply_recorder_changes(retention={"sensor.keep": "8"})
+    await _old_rows(hass, 9)
+    with _restarted(c, (_block(hass) or {}).get("purge_keep_days", 10)):
+        c.keep_longer.settle()
+        assert c.standard_days() == 10
+        await hass.services.async_call("recorder", "purge", {}, blocking=True)
+        await async_wait_recording_done(hass)
+        assert (await _counts(hass)).get("sensor.other") == 3
+        with patch.object(c, "rules_ready", return_value=True):
+            await c.async_run_retention(include_drop=True, include_daily=True)
+        await async_wait_recording_done(hass)
+    counts = await _counts(hass)
+    assert counts.get("sensor.other") == 3 and counts.get("sensor.keep", 0) < 3

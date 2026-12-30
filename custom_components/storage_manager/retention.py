@@ -254,6 +254,9 @@ class Retention:
                 return result
             finally:
                 self._c.set_busy(None)
+            # what waited for its notice until this change: Undo puts the notice back
+            cut = {e for ids in by_tier.values() for e in ids}
+            waited = {e: seen for e, seen in self._c.keep_longer.waiting().items() if e in cut}
             apply()
             self._c.store.schedule_save()
             info: dict[str, Any] = {
@@ -266,7 +269,7 @@ class Retention:
             if result["undo"]:
                 info["undo"] = result["undo"]
                 if revert:
-                    info["revert"] = revert
+                    info["revert"] = {**revert, "held": waited} if waited else revert
             await self._c.store.async_mark_running(action, info)
             failure: BaseException | None = None
             try:

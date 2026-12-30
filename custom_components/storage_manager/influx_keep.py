@@ -193,6 +193,11 @@ class InfluxKeep:
         return self._c.store.data.influx
 
     @property
+    def times(self) -> Times:
+        """How long InfluxDB keeps values, as set now."""
+        return self._times
+
+    @property
     def _times(self) -> Times:
         data = self._data
         archive, own = data["archive"], dict(data["keep_own"])

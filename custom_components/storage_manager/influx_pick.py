@@ -17,6 +17,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
+from functools import cached_property
 import logging
 import time
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
@@ -127,7 +128,7 @@ class Plan:
 
     def named(self, entity_id: str) -> bool:
         """Whether the user's lines include it by name: nothing beside them changes that."""
-        return self.names is not None and entity_id in self.names["include"]["entities"]
+        return entity_id in self._included
 
     def shut_out(self, entity_id: str) -> bool:
         """Whether the user's lines leave it out by name and nothing beside them changes that.
@@ -136,17 +137,30 @@ class Plan:
         domain or a pattern too: asked of its own filter, not of a version.
         """
         names = self.names
-        if names is None or entity_id not in names["exclude"]["entities"]:
+        if names is None or entity_id not in self._excluded or self.named(entity_id):
             return False
-        if self.named(entity_id) or not (
-            names["exclude"]["domains"] or names["exclude"]["entity_globs"]
-        ):
-            return False
+        return self._trial is not None and not self._trial(entity_id)
+
+    # each of these once for a plan: a list asks for thousands of entities
+
+    @cached_property
+    def _included(self) -> frozenset[str]:
+        return frozenset(self.names["include"]["entities"] if self.names else ())
+
+    @cached_property
+    def _excluded(self) -> frozenset[str]:
+        return frozenset(self.names["exclude"]["entities"] if self.names else ())
+
+    @cached_property
+    def _trial(self) -> Callable[[str], bool] | None:
+        """Home Assistant's filter if everything left out by name were included by name as well."""
+        names = self.names
+        if not names or not (names["exclude"]["domains"] or names["exclude"]["entity_globs"]):
+            return None
         both: dict[str, Any] = {}
         influx_filter.merge(both, self.own)
-        influx_filter.merge(both, {"include": {"entities": [entity_id]}})
-        trial = influx_yaml.sends(both)
-        return trial is not None and not trial(entity_id)
+        influx_filter.merge(both, {"include": {"entities": sorted(self._excluded)}})
+        return influx_yaml.sends(both)
 
     @property
     def takes_patterns(self) -> bool:
@@ -160,13 +174,14 @@ class Plan:
         broad = any(side[k] for side in (inside, outside) for k in ("domains", "entity_globs"))
         return broad or not inside["entities"]
 
+    @cached_property
     def _patterns(self) -> list[str]:
         return [n for n in self.out if influx_filter.is_glob(n)] if self.takes_patterns else []
 
     def left(self, entity_id: str) -> bool:
         """Whether it was switched off, by itself or with a pattern."""
         return entity_id not in self.added and (
-            entity_id in self.out or any(fnmatchcase(entity_id, p) for p in self._patterns())
+            entity_id in self.out or any(fnmatchcase(entity_id, p) for p in self._patterns)
         )
 
     def basis(self, entity_id: str) -> bool:
@@ -187,7 +202,7 @@ class Plan:
 
     def lines(self, more: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
         """What our file has to say for that."""
-        patterns = self._patterns()
+        patterns = self._patterns
         out = [*patterns, *(n for n in self.out - self.added if not influx_filter.is_glob(n))]
         if self.chosen is not None:
             return influx_filter.lines(self.chosen, out, more, added=self.added)

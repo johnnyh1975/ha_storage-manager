@@ -60,6 +60,24 @@ class AppClient(InfluxClient):
 
     async def async_query(self, query: str, epoch: str = "s") -> list[dict[str, Any]]:
         """The series of an InfluxQL statement."""
+        status, found = await self._async_post(query)
+        if status == 401:
+            # the Supervisor ends a session nobody used for a while: a new one, once
+            self._way = None
+            status, found = await self._async_post(query)
+        if status != 200:
+            raise InfluxError("app", f"{status}")
+        try:
+            results = found["results"]
+            error = next((r["error"] for r in results if r.get("error")), None)
+            series = [s for result in results for s in result.get("series") or []]
+        except (KeyError, TypeError, AttributeError) as err:
+            raise InfluxError("app", type(err).__name__) from None
+        if error:
+            raise InfluxError("app", "refused")
+        return series
+
+    async def _async_post(self, query: str) -> tuple[int, Any]:
         http, url, session = await self._async_way()
         try:
             async with http.post(
@@ -72,14 +90,9 @@ class AppClient(InfluxClient):
                 timeout=TIMEOUT,
                 allow_redirects=False,
             ) as response:
-                status, found = response.status, await response.json(content_type=None)
-            if status != 200:
-                raise InfluxError("app", f"{status}")
-            results = found["results"]
-            error = next((r["error"] for r in results if r.get("error")), None)
-        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as err:
+                if response.status != 200:
+                    return response.status, None
+                return 200, await response.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             # without its text: a query can hold the new user's password
             raise InfluxError("app", type(err).__name__) from None
-        if error:
-            raise InfluxError("app", "refused")
-        return [series for result in results for series in result.get("series") or []]

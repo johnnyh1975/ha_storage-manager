@@ -367,16 +367,16 @@ async def _influx_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -
 
 
 async def _influx_probe(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.influx.async_probe(msg["url"], msg["verify_ssl"])
+    return await c.async_influx_probe(msg["url"], msg["verify_ssl"])
 
 
 async def _influx_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     keys = ("install", "copy", "url", "verify_ssl", "database", "grafana", *SIGN_IN)
-    return await c.influx.async_setup(**{k: msg[k] for k in keys if k in msg})
+    return await c.async_influx_setup(**{k: msg[k] for k in keys if k in msg})
 
 
 async def _network_search(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await (c.grafana if msg["what"] == "grafana" else c.influx).async_search()
+    return await c.async_network_search(msg["what"])
 
 
 async def _influx_choose(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -416,7 +416,7 @@ async def _influx_archive(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) 
 
 
 async def _influx_archive_switch(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_influx_archive_switch(msg["names"], on=msg["on"])
+    return await c.async_influx_archive_switch(msg["names"], on=msg["on"], final=msg["final"])
 
 
 async def _influx_archive_shorten(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -426,25 +426,25 @@ async def _influx_archive_shorten(hass: HomeAssistant, c: StorageCoordinator, ms
 
 
 async def _influx_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    c.influx.start()
+    c.start_influx_copy()
     return await c.async_influx_status()
 
 
 async def _grafana_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.grafana.async_status()
+    return await c.async_grafana_status()
 
 
 async def _grafana_probe(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.grafana.async_probe(msg["url"], msg["verify_ssl"])
+    return await c.async_grafana_probe(msg["url"], msg["verify_ssl"])
 
 
 async def _grafana_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     keys = ("words", "install", "copy", "url", "verify_ssl", *SIGN_IN)
-    return await c.grafana.async_setup(**{k: msg[k] for k in keys if k in msg})
+    return await c.async_grafana_setup(**{k: msg[k] for k in keys if k in msg})
 
 
 async def _grafana_remove(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.grafana.async_remove()
+    return await c.async_grafana_remove()
 
 
 async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -912,6 +912,8 @@ def async_setup(hass: HomeAssistant) -> None:
             "type": f"{DOMAIN}/influx_archive_switch",
             vol.Required("names"): vol.All([ENTITY_ID], vol.Length(min=1, max=500)),
             vol.Required("on"): bool,
+            # what goes for good because of it was confirmed
+            vol.Optional("final", default=False): bool,
         },
         _influx_archive_switch,
     )
@@ -921,8 +923,8 @@ def async_setup(hass: HomeAssistant) -> None:
             "type": f"{DOMAIN}/influx_archive_shorten",
             vol.Required("days"): vol.All(int, vol.Range(min=1)),
             vol.Optional("dry_run", default=False): bool,
-            # the entities the confirmed preview named
-            vol.Optional("expect", default=[]): [ENTITY_ID],
+            # the entities the confirmed preview named, and their days
+            vol.Optional("expect", default={}): {ENTITY_ID: vol.All(int, vol.Range(min=1))},
         },
         _influx_archive_shorten,
     )

@@ -71,11 +71,33 @@ class KeepLonger:
         except (KeyError, TypeError, ValueError):
             return None
 
+    def _chosen(self) -> int:
+        """The standard as it was chosen, also while the recorder does not run with it yet."""
+        data = self._c.store.data
+        if data.standard_days is not None:
+            return data.standard_days
+        panel = int(data.settings.get(KEEP_DAYS) or 0) if self._locked is None else 0
+        return panel or self._recorder_days()
+
     def _longest(self) -> int:
-        """The longest tier chosen (0: none), also what an answer is still open for."""
+        """The longest tier above the standard (0: none), also what an answer is still open for."""
+        longest = self.needed() or 0
+        return longest if longest > min(self._chosen(), self._coming()) else 0
+
+    def needed(self) -> int | None:
+        """The longest tier, whatever the standard is: the number that is ours in a file taken over."""
         data = self._c.store.data
         tiers = (*data.retention.values(), *data.group_rules.values())
-        return max((*map(long_days, tiers), *self.held().values()), default=0)
+        return max((*map(long_days, tiers), *self.held().values()), default=0) or None
+
+    def _coming(self) -> int:
+        """What the recorder keeps from the next start on, as it is written now."""
+        panel = self._c.store.data.settings.get(KEEP_DAYS)
+        return self._locked or int(panel or 0) or HA_DEFAULT_KEEP_DAYS
+
+    def is_longer(self, tier: Any) -> bool:
+        """Whether a tier keeps more than the standard."""
+        return long_days(tier) > self.standard()
 
     @property
     def by_hand(self) -> bool:
@@ -143,6 +165,25 @@ class KeepLonger:
         watch = self._c.store.data.keep_watch
         return {e: watch["seen"][e][0] for e in watch["pending"]}
 
+    def waiting(self) -> dict[str, list[Any]]:
+        """Entity -> [days, rule], for those that wait for their notice."""
+        watch = self._c.store.data.keep_watch
+        return {e: list(watch["seen"][e]) for e in watch["pending"]}
+
+    def wait_again(self, waited: dict[str, list[Any]]) -> None:
+        """Undo brought their history back: the notice begins afresh."""
+        watch = self._c.store.data.keep_watch
+        now = self.held()
+        # one that waits for more by now goes on with that
+        waited = {e: seen for e, seen in waited.items() if now.get(e, 0) <= seen[0]}
+        for entity_id, seen in waited.items():
+            watch["seen"][entity_id] = seen
+            watch["pending"][entity_id] = time.time()
+        watch["let"] = [e for e in watch["let"] if e not in waited]
+        if waited:
+            self._c.renames.remember()
+            self._c.store.schedule_save()
+
     def check(self) -> None:
         """Notice what a rule no longer keeps as long as at the last look.
 
@@ -174,7 +215,33 @@ class KeepLonger:
                 seen[entity_id] = [days, rule]
         watch["let"] = sorted(let)
         if before != (seen, pending, let):
+            self._c.renames.remember()
             self._c.store.schedule_save()
+
+    def follow_rename(self, old: str, new: str) -> bool:
+        """What a rule kept longer, and the notice it waits for, go along to the new id."""
+        watch = self._c.store.data.keep_watch
+        if (kept := watch["seen"].pop(old, None)) is None:
+            return False
+        since, let = watch["pending"].pop(old, None), old in watch["let"]
+        names = [new]
+        if new in ((self._c.store.data.analysis or {}).get("entities") or {}):
+            # Home Assistant moves no rows to an id that has some already
+            names.append(old)
+        if (there := watch["seen"].get(new)) and there[0] >= kept[0]:
+            names.remove(new)
+        known = set(watch["let"]) - {old}
+        for name in names:
+            watch["seen"][name] = list(kept)
+            watch["pending"].pop(name, None)
+            known.discard(name)
+            if since is not None:
+                watch["pending"][name] = since
+                if let:
+                    known.add(name)
+        watch["let"] = sorted(known)
+        self._c.store.schedule_save()
+        return True
 
     def confirm(self, entity_ids: Iterable[str]) -> None:
         """The user changed what keeps these entities, after a preview: no notice for them."""
@@ -248,8 +315,14 @@ class KeepLonger:
         await self._c.async_apply_recorder_changes(retention=waiting)
 
     def recorder_setting(self) -> int | None:
-        """The ``purge_keep_days`` the package needs; None: nothing to raise there."""
-        return None if self.by_hand else self._longest() or None
+        """The ``purge_keep_days`` the package needs; None: nothing to raise there.
+
+        Never less than without it: the package's own number, or the recorder's
+        default. That would cut everything else at the next restart.
+        """
+        without = int(self._c.store.data.settings.get(KEEP_DAYS) or HA_DEFAULT_KEEP_DAYS)
+        longest = self._longest()
+        return longest if longest > without and not self.by_hand else None
 
     def unavailable(self) -> str | None:
         """Why a longer tier cannot be set: the reason's key, None when it can."""
@@ -295,7 +368,7 @@ class KeepLonger:
         """
         data = self._c.store.data
         before = (data.standard_days, list(data.standard_asked), data.settings.get(KEEP_DAYS))
-        running, line, longest = self._recorder_days(), self._locked, self._longest()
+        running, line = self._recorder_days(), self._locked
         raised = self.raised()
         # still counts: the number in force, and one already written for the next restart
         asked = {n for n in data.standard_asked if (raised and n == running) or n == line}
@@ -308,6 +381,7 @@ class KeepLonger:
             else:
                 # it only stands in the file: what was the standard stays so
                 data.standard_days = data.standard_days or max(running, panel)
+        longest = self._longest()
         if longest and self.by_hand and longest > (data.standard_days or 0):
             asked.add(longest)
         data.standard_asked = sorted(asked)

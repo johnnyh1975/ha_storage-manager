@@ -18,7 +18,16 @@ from custom_components.storage_manager import app_setup, diagnostics, grafana, u
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.coordinator import StorageCoordinator
 from custom_components.storage_manager.grafana import Grafana, GrafanaError
-from custom_components.storage_manager.grafana_dashboard import UID, WORDS, dashboard, read_by
+from custom_components.storage_manager.grafana_dashboard import (
+    CLOSED,
+    UID,
+    UNREAD,
+    WORDS,
+    Reads,
+    by_name,
+    dashboard,
+    read_by,
+)
 from custom_components.storage_manager.influx_client import Connection, InfluxError
 from custom_components.storage_manager.store import ManagerData, grafana_state
 
@@ -59,6 +68,8 @@ def around(server: FakeGrafana) -> Iterator[dict[str, Any]]:
     with (
         patch.object(grafana, "_async_version", version),
         patch.object(grafana, "PORT", 9),
+        # the other names would be looked up
+        patch.object(grafana, "NEAR", ("localhost",)),
         patch.object(grafana, "_app_url", lambda slug: server.url),
         patch.object(app_setup, "START_LOOK", 0),
         patch(
@@ -165,10 +176,10 @@ async def test_nothing_without_influxdb(hass: HomeAssistant) -> None:
         await g.async_setup(words=SAID)
 
 
-async def test_the_app_is_found_with_its_dashboards(
+async def test_nobody_signs_in_before_the_button(
     coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
 ) -> None:
-    """The app lets Home Assistant in: what it has is known before anything is changed."""
+    """The app is found by a question everybody may ask; its known sign-in waits for the click."""
     apps.add("started")
     server.boards = {"heat": {"title": "Heating"}, UID: {"title": "ours"}}
     server.sources = [
@@ -176,25 +187,26 @@ async def test_the_app_is_found_with_its_dashboards(
     ]
     found = (await coordinator.grafana.async_status())["found"]
     assert found["app"]["started"] is True
-    assert found["other"]["signed_in"] is True
-    assert (found["other"]["dashboards"], found["other"]["source"]) == (1, "My Influx")
-    assert not any(a.startswith(("POST", "PUT", "DELETE")) for a in server.asked)
+    assert found["other"] == {"url": server.url, "version": "13.3.0"}
+    assert set(server.asked) == {"GET /api/health"}
 
 
 async def test_the_app_with_another_user(
     coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
 ) -> None:
-    """The standard sign-in was replaced: it is found, and asks to sign in."""
+    """The standard sign-in was replaced: the click says so, and asks to sign in."""
     apps.add("started")
     server.users = {"me": "mine"}
-    found = (await coordinator.grafana.async_status())["found"]
-    assert found["other"]["signed_in"] is False
     with pytest.raises(GrafanaError, match="grafana_denied"):
         await coordinator.grafana.async_setup(words=SAID)
     status = await _set_up(coordinator.grafana, username="me", password="mine")
     assert status["ready"]["error"] is None
     data = coordinator.store.data.grafana
     assert (data["app"], data["token"]) == (grafana.APP, "glsa_0")
+    # without an access of its own the standard sign-in is not tried in its place
+    server.broken = {"/api/serviceaccounts": 403}
+    status = await _set_up(coordinator.grafana, username="me", password="mine")
+    assert (status["ready"]["error"], status["ready"]["access"]) == (None, None)
 
 
 async def test_no_app_but_one_to_install(coordinator: StorageCoordinator, apps: Apps) -> None:
@@ -219,7 +231,6 @@ async def test_found_beside_home_assistant(
         status = await coordinator.grafana.async_status()
     assert (status["supervised"], status["found"]["can_install"]) == (False, False)
     assert status["found"]["other"]["version"] == "13.3.0"
-    assert status["found"]["other"]["signed_in"] is False
     assert set(server.asked) == {"GET /api/health"}
 
 
@@ -335,6 +346,25 @@ async def test_only_one_setup_at_a_time(
     await _finish(g)
 
 
+async def test_two_clicks_at_once(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """The second is refused although the first is still being checked."""
+    apps.add("started")
+    g = coordinator.grafana
+    with patch.object(g, "async_plan", AsyncMock(side_effect=g.async_plan)) as plan:
+        said = await asyncio.gather(
+            *(g.async_setup(words=SAID) for _ in range(2)), return_exceptions=True
+        )
+    assert [getattr(s, "key", None) for s in said] == [None, "busy"]
+    assert plan.await_count == 1
+    assert (await _finish(g))["ready"]["error"] is None
+    # what was refused holds up nothing
+    with pytest.raises(GrafanaError, match="grafana_denied"):
+        await g.async_setup(words=SAID, username="me", password="no")
+    assert (await _set_up(g))["ready"]["error"] is None
+
+
 async def test_a_working_data_source_is_used(
     coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
 ) -> None:
@@ -365,11 +395,15 @@ async def test_a_data_source_that_does_not_work_is_not_used(
 ) -> None:
     """Ours comes beside it, with the address Grafana reaches; again, it is changed, not doubled."""
     apps.add("started")
+    [connected] = coordinator.hass.config_entries.async_entries("influxdb")
+    coordinator.hass.config_entries.async_update_entry(
+        connected, data={**connected.data, "host": "localhost"}
+    )
     there = {
         "uid": "i1",
         "name": "My Influx",
         "type": "influxdb",
-        "url": INFLUX,
+        "url": "http://localhost:8086",
         "jsonData": {"dbName": "ha"},
     }
     server.sources = [there]
@@ -379,9 +413,111 @@ async def test_a_data_source_that_does_not_work_is_not_used(
         assert status["ready"]["source_made"] is True
         assert [s["uid"] for s in server.sources] == ["i1", UID]
         assert server.sources[1]["url"] == f"http://{OWN}:8086"
+    before = [dict(s) for s in server.sources]
     server.reaches = set()
+    # another InfluxDB by now, which this Grafana does not reach
+    coordinator.hass.config_entries.async_update_entry(
+        connected, data={**connected.data, "host": "192.0.2.77"}
+    )
     status = await _set_up(coordinator.grafana)
     assert (status["job"]["step"], status["job"]["error"]) == ("source", "grafana_source")
+    # one that was there before stays as it was: dashboards may use it
+    assert server.sources == before
+
+
+async def test_what_an_interrupted_setup_left_is_not_taken_for_theirs(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """The data source that was only tried goes, and ours is made."""
+    apps.add("started")
+    await _set_up(coordinator.grafana)
+    [ours] = server.sources
+    server.sources = [{**ours, "uid": f"{UID}-new", "name": "left"}]
+    status = await _set_up(coordinator.grafana)
+    assert status["ready"]["source_made"] is True
+    assert [s["uid"] for s in server.sources] == [UID]
+
+
+async def test_the_sign_in_goes_to_the_connected_influxdb_only(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """Another InfluxDB on Home Assistant's own computer is not taken for the one elsewhere."""
+    apps.add("started")
+    server.sources = [
+        {
+            "uid": "i1",
+            "name": "Another",
+            "type": "influxdb",
+            "url": f"http://{OWN}:8086",
+            "jsonData": {"dbName": "ha"},
+        }
+    ]
+    server.reaches = {f"http://{OWN}:8086"}
+    made: list[str] = []
+    wanted = grafana._source
+
+    def source(influx: Connection, url: str, reads: bool) -> dict[str, Any]:
+        made.append(url)
+        return wanted(influx, url, reads)
+
+    with patch.object(grafana, "_source", source):
+        status = await _set_up(coordinator.grafana)
+    assert (status["job"]["step"], status["job"]["error"]) == ("source", "grafana_source")
+    assert made == [INFLUX]
+    # and the one made for nothing, which holds the sign-in, is taken back
+    assert [s["uid"] for s in server.sources] == ["i1"]
+
+
+async def test_the_exact_address_wins(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """Of two that fit, the one with the address InfluxDB is connected by, whatever the order."""
+    fit = {"name": "x", "type": "influxdb", "jsonData": {"dbName": "ha"}}
+    server.sources = [
+        {**fit, "uid": "own", "url": f"http://{OWN}:8086"},
+        {**fit, "uid": "exact", "url": "http://localhost:8086"},
+    ]
+    found = await coordinator.grafana._async_fitting(
+        grafana.Access(server.url, "admin", "hassio"),
+        Connection("1", "http://localhost:8086", "ha"),
+    )
+    assert found is not None
+    assert found["uid"] == "exact"
+
+
+async def test_a_name_that_is_taken(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """A data source of the person's own with our name stays; ours gets another."""
+    apps.add("started")
+    server.sources = [
+        {"uid": "x", "name": grafana.SOURCE_NAME, "type": "influxdb", "url": "http://192.0.2.9"}
+    ]
+    for _ in range(2):
+        status = await _set_up(coordinator.grafana)
+        assert status["ready"]["source"] == f"{grafana.SOURCE_NAME} (Storage Manager)"
+        assert [s["uid"] for s in server.sources] == ["x", UID]
+
+
+@pytest.mark.parametrize("old", [True, False])
+async def test_a_dashboard_with_our_title_stays(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps, old: bool
+) -> None:
+    """Grafana up to 11 writes over one of the same title; ours takes another title then."""
+    apps.add("started")
+    server.old = old
+    mine = {"title": SAID["title"], "panels": ["mine"]}
+    second = {"title": f"{SAID['title']} (storage manager)"}
+    server.boards = {"mine": mine, "second": second}
+    for _ in range(2):
+        assert (await _set_up(coordinator.grafana))["ready"]["error"] is None
+        assert (server.boards["mine"], server.boards["second"]) == (mine, second)
+        assert server.boards[UID]["title"] == f"{SAID['title']} (Storage Manager 2)"
+    # one in a folder this user may not see is not written over either
+    del server.boards[UID]
+    with patch.object(coordinator.grafana, "_async_boards", AsyncMock(return_value=[])):
+        assert (await _set_up(coordinator.grafana))["job"] is None or old
+    assert server.boards["mine"] == mine
 
 
 async def test_a_grafana_elsewhere_keeps_no_password(
@@ -399,6 +535,8 @@ async def test_a_grafana_elsewhere_keeps_no_password(
     assert server.accounts == ["Storage Manager"]
     data = coordinator.store.data.as_dict()["grafana"]
     assert (data["app"], data["token"]) == (None, "glsa_1")
+    # the one before was taken back, which only an administrator can
+    assert list(server.tokens) == ["glsa_1"]
     assert "secret-boss" not in str(coordinator.store.data.as_dict())
     # a browser is on another computer: its "localhost" is not Home Assistant's
     assert status["ready"]["link"] == server.url.replace("127.0.0.1", OWN)
@@ -443,13 +581,21 @@ async def test_the_influxdb_app_gets_a_user_who_only_reads(
         server.reaches = set()
         assert (await _set_up(g))["job"]["error"] == "grafana_source"
         forget.assert_awaited_once()
+        # with it the data source, whose user is gone
+        assert server.sources == []
+        # Storage Manager is unloaded in the middle of it
+        with patch.object(g, "_async_works", AsyncMock(side_effect=asyncio.CancelledError)):
+            await g.async_setup(words=SAID)
+            await asyncio.wait([g.setup._task])
+        assert (forget.await_count, server.sources) == (2, [])
+        g.setup.state = None
+        make.reset_mock()
         server.reaches = None
-        # the one that failed is there with a user taken back: Grafana says so
-        server.sources.clear()
         for _ in range(2):
             ready = (await _set_up(g))["ready"]
             assert (ready["source_made"], ready["read_only"]) == (True, True)
-        assert make.call_count == 2
+        # the second time the one that is there is kept
+        assert make.call_count == 1
         [source] = server.sources
         assert (source["user"], source["secureJsonData"]) == ("grafana", {"password": "reads"})
         # one from before, with Home Assistant's access, is changed
@@ -469,7 +615,12 @@ async def test_no_access_of_our_own(coordinator: StorageCoordinator, server: Fak
     assert (status["ready"]["error"], status["ready"]["dashboards"]) == (None, None)
     assert status["ready"]["access"] is None
     assert UID in server.boards
-    assert await coordinator.grafana.async_readers(["sensor.a"]) == ({}, {})
+    # what the others read stays unknown, and is said to be
+    assert await coordinator.grafana.async_readers(["sensor.a"]) == Reads(unknown=CLOSED)
+    assert (await coordinator.grafana.async_reads(["sensor.a"]) or {})["unknown"] is True
+    found = await coordinator.entity_list.async_usage({"sensor.a"})
+    assert "Grafana" in found["sensor.a"].unseen
+    assert found["sensor.a"].unknown is False
     assert (await coordinator.grafana.async_remove())["left"] is True
 
 
@@ -520,6 +671,8 @@ async def test_an_own_certificate_goes_along(
         ("http://a0d7b954-influxdb:8086", "http://192.0.2.20:3000", f"http://{OWN}:8086"),
         ("http://localhost:8086", "http://localhost:3000", "http://localhost:8086"),
         ("http://localhost:8086", "http://a0d7b954-grafana:3000", f"http://{OWN}:8086"),
+        # looks like an app and is none: a computer in the network
+        ("http://my-server:8086", "http://192.0.2.20:3000", "http://my-server:8086"),
         (
             "http://a0d7b954-influxdb:8086",
             "http://a0d7b954-grafana:3000",
@@ -528,9 +681,10 @@ async def test_an_own_certificate_goes_along(
     ],
 )
 async def test_the_address_grafana_knows_influxdb_by(
-    coordinator: StorageCoordinator, influx: str, where: str, first: str
+    coordinator: StorageCoordinator, apps: Apps, influx: str, where: str, first: str
 ) -> None:
     """The best one first."""
+    apps.installed = [{"slug": "a0d7b954_influxdb"}, {"slug": "a0d7b954_grafana"}]
     connection = Connection("1", influx, "ha")
     assert (await coordinator.grafana._async_urls(connection, where))[0] == first
 
@@ -595,6 +749,7 @@ async def test_removing_takes_only_our_dashboard(
     assert list(server.boards) == ["heat"]
     assert len(server.sources) == 1
     assert coordinator.store.data.grafana == grafana_state()
+    assert "read" in coordinator.store.data.grafana
     for broken in ({"/api/dashboards/uid": 500}, {"/api/dashboards/uid": 401}):
         server.broken = {}
         await _set_up(g)
@@ -632,17 +787,18 @@ async def test_what_other_dashboards_read(
     await _set_up(g)
     wanted = ["sensor.hall_temp", "sensor.power", "sensor.outside", "sensor.none"]
     readers = await g.async_readers(wanted)
-    assert readers == ({"sensor.hall_temp": ["Heating"]}, {"sensor.power": ["Heating"]})
+    assert readers == Reads({"sensor.hall_temp": ["Heating"]}, {"sensor.power": ["Heating"]})
     # cached; and as last known when Grafana does not answer
     before = len(server.asked)
     await g.async_readers(wanted)
     assert len(server.asked) == before
     server.broken = {"/api": 500}
     assert await g.async_readers([*wanted, "sensor.new"]) == readers
-    assert await g.async_reads(wanted) == {"entities": 1, "dashboards": ["Heating"], "count": 1}
+    said = {"entities": 1, "dashboards": ["Heating"], "count": 1, "unknown": False}
+    assert await g.async_reads(wanted) == said
     assert await g.async_reads(["sensor.power"]) is None
 
-    found = await usage.async_collect(hass, wanted, grafana=readers[1])
+    found = await usage.async_collect(hass, wanted, grafana=readers)
     assert found["sensor.power"].outside == [
         {"app": "Grafana", "where": "Heating", "reads": "history"}
     ]
@@ -650,6 +806,112 @@ async def test_what_other_dashboards_read(
     # and through the entity list
     found = await coordinator.entity_list.async_usage(set(wanted))
     assert found["sensor.power"].outside[0]["app"] == "Grafana"
+
+
+async def test_dashboards_never_read_are_not_none(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """Until Grafana was read once nothing counts as unused, and a deletion says so."""
+    apps.add("started")
+    server.boards, server.sources = dict(BOARDS), list(SOURCES)
+    g = coordinator.grafana
+    await _set_up(g)
+    server.broken = {"/api/search": 500}
+    assert await g.async_readers(["sensor.power"]) == Reads(unknown=UNREAD)
+    assert await g.async_reads(["sensor.x"]) == {
+        "entities": 0,
+        "dashboards": [],
+        "count": 0,
+        "unknown": True,
+    }
+    assert (await coordinator.entity_list.async_usage({"sensor.power"}))["sensor.power"].unknown
+    server.broken = {}
+    with patch.object(grafana, "FOUND_AGE", -1):
+        assert (await g.async_readers(["sensor.power"])).unknown is None
+    assert await g.async_reads(["sensor.x"]) is None
+
+
+async def test_one_dashboard_that_fails_does_not_hold_up_the_others(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """It is said that there may be more; what the failing one read last time still counts."""
+    apps.add("started")
+    server.sources = list(SOURCES)
+    server.boards = {**BOARDS, "odd": {"title": "Odd"}}
+    g = coordinator.grafana
+    await _set_up(g)
+    server.broken = {"/api/dashboards/uid/odd": 500}
+    wanted = ["sensor.power", "sensor.hall_temp"]
+    known = {"sensor.hall_temp": ["Heating"]}, {"sensor.power": ["Heating"]}
+    assert await g.async_readers(wanted) == Reads(*known, CLOSED)
+    used = await coordinator.entity_list.async_usage({*wanted, "sensor.x"})
+    assert used["sensor.power"].outside and not used["sensor.x"].unknown
+    server.broken = {"/api/dashboards/uid/heat": 500}
+    g._read = None
+    assert await g.async_readers(wanted) == Reads(*known, CLOSED)
+    # and it is still said when Grafana does not answer at all
+    server.broken = {"/api": 500}
+    g._read = None
+    assert await g.async_readers(wanted) == Reads(*known, CLOSED)
+
+
+async def test_a_removed_app_never_read_is_not_waited_for(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """Else nothing would count as unused ever again; one that is only stopped comes back."""
+    apps.add("started")
+    g = coordinator.grafana
+    await _set_up(g)
+    server.broken = {"/api": 500}
+    apps.add("stopped")
+    assert (await g.async_readers(["sensor.x"])).unknown == UNREAD
+    apps.installed = []
+    g._read = None
+    assert (await g.async_readers(["sensor.x"])).unknown == CLOSED
+
+
+async def test_another_grafana_starts_without_the_readers_of_the_first(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """What the dashboards of the one before read says nothing about this one."""
+    apps.add("started")
+    server.boards, server.sources = dict(BOARDS), list(SOURCES)
+    g = coordinator.grafana
+    await _set_up(g)
+    assert (await g.async_readers(["sensor.power"])).database
+    server.boards = {}
+    await _set_up(g)
+    server.broken = {"/api": 500}
+    assert await g.async_readers(["sensor.power"]) == Reads(unknown=UNREAD)
+
+
+async def test_our_token_in_another_grafana_is_not_taken_back_here(
+    coordinator: StorageCoordinator, server: FakeGrafana
+) -> None:
+    """The same number may be somebody else's there."""
+    server.users = {"boss": "secret-boss"}
+    g = coordinator.grafana
+    signed = {"url": server.url, "username": "boss", "password": "secret-boss"}
+    await _set_up(g, **signed)
+    coordinator.store.data.grafana["token_at"] = "http://192.0.2.40:3000 0/tokens/0"
+    await _set_up(g, **signed)
+    assert list(server.tokens) == ["glsa_0", "glsa_1"]
+
+
+async def test_more_dashboards_than_one_answer_holds(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """Page by page; where even that ends too early, it is said."""
+    apps.add("started")
+    g = coordinator.grafana
+    await _set_up(g)
+    server.boards |= {f"b{i}": {"title": f"b{i}"} for i in range(6)} | BOARDS
+    with patch.object(grafana, "PAGE", 3), patch.object(grafana, "MAX_DASHBOARDS", 12):
+        assert (await g.async_status())["ready"]["dashboards"] == 7
+        assert await g.async_readers(["sensor.power"]) == Reads({}, {"sensor.power": ["Heating"]})
+        server.boards |= {f"c{i}": {"title": f"c{i}"} for i in range(20)}
+        g._read = None
+        assert (await g.async_readers(["sensor.power"])).unknown == CLOSED
 
 
 async def test_a_deletion_in_influxdb_names_them(coordinator: StorageCoordinator) -> None:
@@ -754,7 +1016,20 @@ def test_the_dashboard_follows_the_time_chosen() -> None:
 def test_reading_dashboards(board: dict[str, Any], influx: set[str], other: set[str]) -> None:
     """Old and odd ones too."""
     types = {"": "influxdb", "Influx": "influxdb"}
-    assert read_by(board, ["sensor.power"], types) == (influx, other)
+    known = {"sensor.power"}
+    assert read_by(board, known, types, by_name(known)) == (influx, other)
+
+
+def test_an_address_of_the_dashboard_cannot_delete() -> None:
+    """The entity comes from the address: only the form Grafana escapes for a pattern is used."""
+    board = dashboard("src", SAID, "hall", "now-1y")
+    queries = [t["query"] for p in board["panels"] for t in p["targets"]]
+    assert len(queries) >= 4
+    for query in queries:
+        used = re.findall(r"\$\{?entity\b[^}]*\}?", query)
+        assert set(used) == {"${entity:regex}"}
+        # as the end of a pattern, never as a text between quotes
+        assert query.count("${entity:regex}$/") == len(used)
 
 
 # ---- the commands ----------------------------------------------------------

@@ -8,7 +8,8 @@ its reason, stays readable, and the setup can be started again.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import contextmanager
 import logging
 import os
 import time
@@ -122,6 +123,7 @@ class Setup:
         """``name``: of the task and in the log."""
         self._name = name
         self._task: asyncio.Task[None] | None = None
+        self._claimed = False
         # at work, or as it failed: {"steps", "step", "error"}; None: nothing to say
         self.state: dict[str, Any] | None = None
 
@@ -129,6 +131,17 @@ class Setup:
     def running(self) -> bool:
         """Whether a setup is at work."""
         return self._task is not None and not self._task.done()
+
+    @contextmanager
+    def claimed(self, busy: HomeAssistantError) -> Iterator[None]:
+        """While what was asked for is checked, a second one is refused with ``busy``."""
+        if self._claimed or self.running:
+            raise busy
+        self._claimed = True
+        try:
+            yield
+        finally:
+            self._claimed = False
 
     def start(
         self,

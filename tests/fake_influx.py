@@ -36,6 +36,10 @@ def _typed(rows: list[Any], key: str, kind: str | None, fields: dict[str, Any]) 
     return value if here == kind or {here, kind} == {"integer", "float"} else None
 
 
+# as 2.10.3 names them; 1.13.2 has two write limits more, 3 Core only the three it needs
+RETENTION = ["name", "duration", "shardGroupDuration", "replicaN", "default"]
+
+
 @dataclass
 class FakeInflux:
     """One server; what it holds and how it is to behave are plain attributes."""
@@ -48,6 +52,8 @@ class FakeInflux:
     # database -> statistic -> hour -> fields
     data: dict[str, dict[str, dict[int, dict[str, Any]]]] = field(default_factory=dict)
     retention: str = "0s"
+    # another organization has a bucket of the same name
+    twin: bool = False
     # version 2: no first user yet
     fresh: bool = False
     # a query over more seconds than this fails, as with version 3 Core
@@ -186,8 +192,28 @@ class FakeInflux:
         if path == "/api/v2/buckets" and request.method == "GET":
             name = request.query["name"]
             found = (
-                [{"id": f"b-{name}", "name": name, "orgID": "org1"}] if name in self.data else []
+                [
+                    {
+                        "id": f"b-{name}",
+                        "name": name,
+                        "orgID": "org1",
+                        "retentionRules": [
+                            {
+                                "type": "expire",
+                                "everySeconds": 3600 * int(self.retention.partition("h")[0])
+                                if "h" in self.retention
+                                else 0,
+                                "shardGroupDurationSeconds": 604800,
+                            }
+                        ],
+                    }
+                ]
+                if name in self.data
+                else []
             )
+            if self.twin and not {"org", "orgID"} & request.query.keys():
+                # of another organization, and first in the list
+                found.insert(0, {"id": "x", "name": name, "orgID": "x", "retentionRules": []})
             return web.json_response({"buckets": found})
         if path == "/api/v2/dbrps":
             name = request.query["db"]
@@ -468,6 +494,9 @@ class FakeInflux:
             return series([])
         if first == "GRANT":
             return series([])
+        if query.startswith("SHOW RETENTION") and database not in self.data and self.major == 2:
+            # version 2.10.3 knows no such database, and does not say so
+            return series([{"name": "", "columns": RETENTION}])
         if database not in self.data:
             return error(f"database not found: {database}")
         try:
@@ -486,10 +515,17 @@ class FakeInflux:
             return series(
                 [
                     said(
-                        ["name", "duration", "default"],
+                        RETENTION,
                         [
-                            ["autogen", self.retention, True],
-                            *([p, "0s", False] for p in self.policies),
+                            # version 2 says "for ever" here, whatever its bucket is set to
+                            [
+                                "autogen",
+                                "0s" if self.major == 2 else self.retention,
+                                "168h0m0s",
+                                1,
+                                True,
+                            ],
+                            *([p, "0s", "168h0m0s", 1, False] for p in self.policies),
                         ],
                     )
                 ]

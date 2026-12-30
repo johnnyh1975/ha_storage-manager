@@ -123,9 +123,12 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     _grafanaLoading: { state: true },
     _grafanaPage: { state: true },
     _grafanaShown: { state: true },
+    _influxListFailed: { state: true },
     _influxKeepDraft: { state: true },
     _influxArchiveDraft: { state: true },
     _archive: { state: true },
+    _archiveLoading: { state: true },
+    _archiveUnread: { state: true },
     _archiveDraft: { state: true },
     _influxCounting: { state: true },
     _retention: { state: true },
@@ -230,7 +233,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       const hash = window.location.hash.replace("#", "");
       const tab = route(hash) || (!hash && window.location.pathname === this._path ? "overview" : undefined);
       if (!tab || tab === this._tab) return;
-      this._dialog = this._detail = undefined;
+      this._dialog = this._detail = this._grafanaShown = undefined;
       this._setTab(tab, false);
     };
     // Back closes what is open first, as on a phone. For that, an open dialog or
@@ -241,7 +244,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       this._ownStep = !!history.state?.[OWN_STEP];
       const hash = window.location.hash.replace("#", "");
       if (window.location.pathname !== this._path || (hash ? route(hash) : "overview") !== this._tab) return;
-      if (this._dialog || this._detail) {
+      if (this._grafanaShown || this._dialog || this._detail) {
         this._closeTop();
         this._addStep(); // the sheet under the dialog
       } else if (had && !this._ownStep) history.back(); // closed before: its step is none for the person
@@ -299,7 +302,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     // the dialog's body may read the panel's state (a function body): it is
     // drawn again with every render of the panel, as when it was part of it
     if (this._dialog && !changed.has("_dialog")) this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
-    if (changed.has("_dialog") || changed.has("_detail")) this._addStep();
+    if (changed.has("_dialog") || changed.has("_detail") || changed.has("_grafanaShown")) this._addStep();
     this._manageFocus(changed, "_dialog", ".dialog .copy-yes input, .dialog label.typed input, .dialog .actions .btn");
     this._manageFocus(changed, "_detail", ".sheet .icon-btn");
     this._runFocus(changed);
@@ -418,7 +421,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     // the same one with its button enabled does not: someone is typing in it
     if (now && (!was || (key === "_dialog" && (now.body !== was.body || now.title !== was.title)))) {
       // one dialog replacing another keeps the original place to return to
-      if (!was) this._returnFocus = this._returnFocus || this.renderRoot.activeElement;
+      if (!was) this._returnTo = { ...this._returnTo, [key]: this._returnTo?.[key] || this.renderRoot.activeElement };
       // a component renders after the panel: wait for it before moving the focus
       const parts = [...this.renderRoot.querySelectorAll("sm-dialog, sm-detail-sheet")];
       Promise.all(parts.map((p) => p.updateComplete)).then(() => {
@@ -429,8 +432,9 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
         if (box) box.scrollTop = 0;
       });
     } else if (!now && was) {
-      const back = this._returnFocus;
-      this._returnFocus = undefined;
+      // each to its own place: a dialog over the sheet gives the focus back to the sheet
+      const back = this._returnTo?.[key];
+      this._returnTo = { ...this._returnTo, [key]: undefined };
       if (back?.isConnected) back.focus();
     }
   }
@@ -806,14 +810,18 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
 
   /** A step in the browser's history for what is open, so that Back closes it. */
   _addStep() {
-    if (this._ownStep || !(this._dialog || this._detail)) return;
+    if (this._ownStep || !(this._grafanaShown || this._dialog || this._detail)) return;
     history.pushState({ ...history.state, [OWN_STEP]: true }, "");
     this._ownStep = true;
   }
 
-  /** Close the open dialog, or else the detail sheet. */
+  /** Close the dashboard over everything, or the open dialog, or else the detail sheet. */
   _closeTop() {
-    if (this._dialog) this._dialog = undefined;
+    if (this._grafanaShown) {
+      // closed, not only taken away: the focus goes back to where it was opened
+      this.renderRoot.querySelector("dialog.graf-view")?.close();
+      this._grafanaClose();
+    } else if (this._dialog) this._dialog = undefined;
     else this._detail = undefined;
   }
 
@@ -925,7 +933,11 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
         if (p.items.length && p.items.every((f) => REGROWN.has(f.name))) lines.push(note(t("del_regrown")));
       } else if (target === "orphans") add("mdi:ghost-outline", `${t("rec_orphans")}: ${n(p.items.length)}`, size(p.bytes), p.items);
       else if (target === "statistics") add("mdi:chart-line", `${t("rec_statistics")}: ${n(p.items.length)}`, p.bytes ? size(p.bytes) : "", p.items);
-      else if (target === "purge") add("mdi:history", t("obsolete_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
+      else if (target === "purge") {
+        add("mdi:history", t("obsolete_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
+        // the nightly purge of Home Assistant does not wait for the archive
+        if (p.archived) add("mdi:alert-outline", t("arch_purge"), n(p.archived.entities), p.archived.names, p.archived.entities);
+      }
       else if (target === "unused_attributes") add("mdi:code-braces", t("left_attrs_preview_item", { n: n(p.rows), bytes: size(p.bytes) }));
       else if (target === "repack") add("mdi:arrow-collapse-vertical", `${t("rec_repack")} – ${this._repackPlanText(p.plan)}`, size(p.bytes));
       else if (target === "docker") add("mdi:docker", t("docker_title"));
@@ -1351,6 +1363,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     const back = preview.safety?.backup?.action === "undo";
     const later = !!preview.archived;
     const tick = later || (cut > 0 && !back);
+    const damaged = (cut > 0 || later) && this._dbDamaged();
     const confirm = t(cut ? "apply_go" : "apply");
     const names = (preview.entity_ids || []).map((id) => this._rowById(id)?.name || id);
     const history = this._line("mdi:history", t("copy_history_of", { n: number(cut, this.lang) }), bytes(preview.bytes || 0, this.lang), names, cut, Infinity);
@@ -1359,12 +1372,12 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     const more = preview.grows ?? 0;
     this._dialog = {
       title: cut ? t("apply_title", { n: cut }) : t("apply_title_set", { n: count }),
-      body: () => html`<p class="muted copy-intro">${cut ? t("apply_intro", { button: confirm }) : later ? nothing : t("apply_no_delete")}</p>
-        ${later && (back || !cut) ? this._gonePart(t("copy_later_title"), this._archivedLater(preview)) : nothing}
+      body: () => html`${this._damagedNote(damaged)}<p class="muted copy-intro">${cut ? t("apply_intro", { button: confirm }) : later ? nothing : t("apply_no_delete")}</p>
+        ${later && (back || !cut) ? this._gonePart(t("copy_later_title"), this._archivedLater(preview), !damaged) : nothing}
         ${cut ? this._tiles(back ? { undo: preview.bytes } : { gone: preview.bytes }) : nothing}
         ${!cut ? nothing : back
           ? this._part("undo", "mdi:undo-variant", t("copy_now_undo"), html`${history}${this._line("mdi:arrow-u-left-top", t("del_undo_hint", { undo: t("undo_button") }))}`)
-          : this._gonePart(t("copy_later_title"), html`${history}${this._archivedLater(preview)}${this._noCopyLine(preview.safety)}`)}
+          : this._gonePart(t("copy_later_title"), html`${history}${this._archivedLater(preview)}${this._noCopyLine(preview.safety)}`, !damaged)}
         ${this._part("", "mdi:calendar-clock", t("copy_changes_title"), html`
           ${shown.map((c) => this._line(this._keepsMore(c.before, c.after) ? "mdi:arrow-expand-horizontal" : "mdi:arrow-collapse-horizontal", html`${c.name}<br><span class="small muted change">${change(c)}</span>`))}
           ${rest.length ? this._line("mdi:dots-horizontal", t("apply_more", { n: number(rest.length, this.lang) }), "", rest.map((c) => `${c.name}: ${change(c)}`), rest.length, Infinity) : nothing}
@@ -1380,8 +1393,9 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       typedText: "typed_confirm_entities",
       confirm,
       danger: cut > 0 || later,
-      disabled: tick,
-      wait: tick ? t("copy_yes_wait") : undefined,
+      stop: damaged,
+      disabled: damaged || tick,
+      wait: damaged ? t("cl_damaged_title") : tick ? t("copy_yes_wait") : undefined,
       // only what this dialog named is purged at once
       action: () => this._sendApply({ retention, excluded, purge_now: true, expect: preview.entity_ids || [] }),
     };

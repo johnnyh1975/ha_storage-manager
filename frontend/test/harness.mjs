@@ -9,6 +9,8 @@ const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const BUILD = here("../../custom_components/storage_manager/frontend/");
 const BUNDLE = BUILD + "storage-manager-panel.js";
 const FIXTURES = here("./fixtures/ws.json");
+// the names of the fields of both InfluxDB lists (tests/test_panel_fixtures.py)
+const FIELDS = here("./fixtures/influx_fields.json");
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,6 +32,11 @@ const lang = params.get("lang") || "en";
 // closes before its answer (recorded from a real Home Assistant)
 const LOST = { type: "result", success: false, error: { code: 3, message: "Connection lost" } };
 const fixtures = await (await fetch("/fixtures.json")).json();
+const fields = await (await fetch("/fields.json")).json();
+// a replay with a field the backend does not send would test a panel that does not exist
+const replayed = (where, names, ones) => {
+  for (const one of ones) for (const key of Object.keys(one)) if (!names.includes(key)) console.error("not sent by the backend: " + where + "." + key);
+};
 // the recorded instance sets some recorder keys in YAML; a test can lift that
 // the recorded example data moved to today (for screenshots): the last
 // analysis three hours ago, the activity of the same morning
@@ -693,20 +700,25 @@ window.hass = {
         const ready = on.filter(([, r]) => r.days && !r.problem);
         if (type === "influx_archive_switch") for (const id of msg.names) Object.assign(rows[id], { on: msg.on, checked: msg.on, values: msg.on ? 700000 : null, short: false });
         if (type === "influx_archive_shorten" && msg.dry_run) {
-          return {
-            days: msg.days, standard: 10, entities: ready.length, entity_ids: ready.map(([id]) => id), longer: Object.fromEntries(ready.filter(([, r]) => r.days > msg.days).map(([id, r]) => [id, r.days])),
+          const p = {
+            days: msg.days, standard: 10, entities: ready.length, entity_ids: ready.map(([id]) => id), plan: Object.fromEntries(ready.map(([id, r]) => [id, Math.max(r.days, msg.days)])), longer: Object.fromEntries(ready.filter(([, r]) => r.days > msg.days).map(([id, r]) => [id, r.days])),
             bytes: 138e6, before: 200e6, values: 1400000, were_longer: Object.fromEntries(ready.filter(([, r]) => r.longer).map(([id, r]) => [id, r.longer])), without: 212, stays: Object.fromEntries(on.filter(([, r]) => !r.days).map(([id, r]) => [id, r.why])),
-            no_statistics: ["light.hall"], dashboards: 12, keep: null, safety: window.__safety || { space: { ok: true, free: 50e9, needed: 1e9 }, backup: { action: "undo_only" } },
+            no_statistics: ["light.hall"], dashboards: 12, keep: null, safety: window.__safety || { space: { ok: true, free: 50e9, needed: 1e9 }, backup: { action: "undo" } },
           };
+          replayed("influx_archive_shorten", fields.influx_archive_shorten, [p]);
+          return p;
         }
         if (type === "influx_archive_shorten") {
-          for (const id of msg.expect) rows[id].short = true;
-          Object.assign(a, { days: msg.days, freed: 138e6, last: { at: now, entities: msg.expect.length, bytes: 138e6, undo: true, error: null, reason: null, rows_left: null } });
+          const cut = Object.keys(msg.expect);
+          for (const id of cut) rows[id].short = true;
+          Object.assign(a, { days: msg.days, freed: 138e6, last: { at: now, entities: cut.length, left_out: 0, bytes: 138e6, undo: true, error: null, reason: null, rows_left: null } });
         }
         a.on = Object.values(rows).filter((r) => r.on).length;
         a.short = Object.values(rows).filter((r) => r.short).length;
         a.problems = Object.values(rows).filter((r) => r.on && r.problem).length;
         s.keep.archived = a.on;
+        replayed("influx_archive.rows", Object.keys(fields.influx_archive.rows[0]), Object.values(rows));
+        replayed("influx_archive.status", Object.keys(fields.influx_archive.status), [a]);
         return structuredClone(type === "influx_archive" ? { state: window.__archiveState || "ready", rows, status: a } : a);
       }
       // the list of what is sent: a filter in YAML with a domain and one entity named singly
@@ -742,6 +754,9 @@ window.hass = {
           Object.assign(l.auto, { area_ids: msg.areas, label_ids: msg.labels, areas: s.choice.all_areas.filter((a) => msg.areas.includes(a.id)).map((a) => a.name), labels: s.choice.all_labels.filter((a) => msg.labels.includes(a.id)).map((a) => a.name) });
         l.total = l.rows.length;
         l.sent = l.rows.filter((r) => r.sent).length;
+        replayed("influx_entities", fields.influx_entities, [l]);
+        // "first" is the replay's own note
+        replayed("influx_entities.rows", [...fields.influx_entities_row, "first"], l.rows);
         return structuredClone(l);
       }
       if (type === "influx_probe") return { url: msg.url, version: "1.13.2", major: 1, needs: "password", ...window.__influxFound };
@@ -801,7 +816,7 @@ window.hass = {
         influx: false, supervised: true, job: null, running: false, ready: null, copy: false,
         found: { app: null, can_install: true, free: 48 * 1024 ** 3, other: null }, ...window.__grafana,
       });
-      if (type === "grafana_probe") return { url: msg.url, version: "13.3.0", signed_in: false, dashboards: null, source: null };
+      if (type === "grafana_probe") return { url: msg.url, version: "13.3.0" };
       if (type === "grafana_setup") {
         g.running = true;
         g.job = { before: [], steps: ["install", "start", "source", "dashboard", "check"], step: "start", error: null };
@@ -910,6 +925,7 @@ window.__ready = true;
 export async function startServer() {
   const bundle = await readFile(BUNDLE);
   const fixtures = await readFile(FIXTURES);
+  const fields = await readFile(FIELDS);
   const server = createServer((req, res) => {
     const path = new URL(req.url, "http://x").pathname;
     if (path === "/panel.js") {
@@ -928,6 +944,9 @@ export async function startServer() {
           res.end();
         },
       );
+    } else if (path === "/fields.json") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(fields);
     } else if (path === "/fixtures.json") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(fixtures);

@@ -43,7 +43,7 @@ flowchart TB
 4. **The result is one dictionary**, `coordinator.data`. Sensors, repair issues and notifications read it, and the panel gets it with the command `overview`. Larger lists, such as the entities, have commands of their own.
 5. **The panel is told, not fed.** `storage_manager/subscribe` only says that something changed; the panel then asks for `overview` again.
 
-InfluxDB and Grafana are set up by `influx_setup.py` and `grafana.py`. Installing and starting an app, and the steps of a setup in the background, are shared in `app_setup.py`. `influx_app.py` creates the database and the user through the page of the InfluxDB app, only while a setup a person started is at work. Both can be set up in one go: `Influx.async_setup` checks everything that was entered, runs its steps and hands over to `Grafana.async_begin`, with a way to create an access that only reads. `network_search.py` looks for servers around Home Assistant, only when asked.
+InfluxDB and Grafana are set up by `influx_setup.py` and `grafana.py`. Installing and starting an app, and the steps of a setup in the background, are shared in `app_setup.py`. `influx_app.py` creates the database and the user through the page of the InfluxDB app, only while a setup a person started is at work. Both can be set up in one go: `Influx.async_setup` checks everything that was entered, runs its steps and hands over to `Grafana.async_begin`, with a way to create an access that only reads. `network_search.py` looks for servers around Home Assistant, only when asked; a few known names are asked without that, but only in a private network. Before the person presses the button nobody signs in anywhere. What `grafana.py` could not read of the dashboards is unknown, never "not used".
 
 Two things to know when you change this path:
 
@@ -121,7 +121,7 @@ The SQL for this is in `database.py`, `undo.py` and the modules named. A repack 
 | Values in InfluxDB 1 and 2 past their time | `influx_keep.py`, `influx_points.py` | Only what Home Assistant sent; never the copied statistics. Undo when applied, up to a limit; none for the nightly run |
 | The dashboard Storage Manager made in Grafana | `grafana.py` | Only that one, by its own id; no Undo, it can be created again |
 
-`retention.py`, `keep_longer.py` and `group_rules.py` leave archived entities out of their own runs (`InfluxArchive.hold_back` and `spared`): nothing of ours deletes their history without the comparison.
+`retention.py`, `keep_longer.py` and `group_rules.py` leave archived entities out of their own runs (`InfluxArchive.hold_back` and `split`), so none of these runs deletes their history without the comparison. The exception is Home Assistant's own purge, nightly or started by a cleanup (`cleanup.py`, target `purge`): it cannot leave out entities. The preview of that cleanup names the archived entities InfluxDB has not confirmed (`InfluxArchive.unproven`).
 
 InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a lock, but not the safety chain, which is about the recorder database.
 

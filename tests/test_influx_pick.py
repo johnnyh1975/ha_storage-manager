@@ -487,6 +487,26 @@ def test_left_out_by_name_where_home_assistant_keeps_to_it() -> None:
     with patch.object(influx_yaml, "sends", return_value=lambda e: e != "sensor.b"):
         assert plan.shut_out("sensor.b") and not plan.sends("sensor.b")
         assert plan.why("sensor.b") == ("shut_out", None)
+    plan = _plan(own, added=["sensor.b"])
     with patch.object(influx_yaml, "sends", return_value=lambda _e: True):
         assert not plan.shut_out("sensor.b") and plan.sends("sensor.b")
     assert not _plan({"exclude": {"entities": ["sensor.b"]}}).shut_out("sensor.b")
+
+
+async def test_never_more_than_was_meant(hass: HomeAssistant, c, caplog) -> None:
+    """Home Assistant would send more with our lines than the switches say: none of ours then."""
+    hass.states.async_set("sensor.a", "1")
+    hass.states.async_set("sensor.b", "1")
+    pick = c.influx.pick
+    _connected, about = await pick._read()
+    about = {**about, "own": {"exclude": {"entities": ["sensor.b"]}}}
+    c.store.data.influx["left_out"] = ["sensor.a"]
+    assert pick.lines(about, None) == influx_filter.lines(None, ["sensor.a"], None)
+
+    def sends(filters: dict[str, Any]) -> Any:
+        ours = "sensor.a" in filters.get("exclude", {}).get("entities", [])
+        return lambda e: ours or e != "sensor.b"
+
+    with patch.object(influx_yaml, "sends", side_effect=sends):
+        assert pick.lines(about, None) == influx_filter.lines(None, (), None)
+    assert "do not fit" in caplog.text

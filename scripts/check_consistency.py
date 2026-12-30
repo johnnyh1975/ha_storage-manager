@@ -105,8 +105,13 @@ SERVICES = (
     "emergency.py",
     "folder_explorer.py",
     "influx.py",
+    "influx_app.py",
     "influx_archive.py",
     "influx_pick.py",
+    "influx_setup.py",
+    "app_setup.py",
+    "grafana.py",
+    "network_search.py",
     "settings_copy.py",
 )
 PRIVATE = re.compile(r"\b(?:self\._c|c)\._[a-z]")

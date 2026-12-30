@@ -57,7 +57,7 @@ export const InfluxSection = (Base) =>
       return this._section(
         "influx",
         {
-          title: t("influx_title"),
+          title: t(s.connected ? "influx_title" : "setup_title"),
           badge: bad ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
           fold: true,
           // set up: how it is doing; not set up: an offer that takes little room
@@ -93,7 +93,7 @@ export const InfluxSection = (Base) =>
           <p class="muted small">${t("influx_lines_then")}</p>`;
       return html`<p>${t("setup_intro")}</p>${this._grafanaFlow(false, false)}
         ${this._setupChoice(["influx", "grafana"])}
-        ${this._influxMore([t("influx_sends"), t("influx_how"), t("influx_limits"), t("influx_no_undo")])}`;
+        ${this._influxMore([t("influx_how"), t("influx_limits"), t("influx_no_undo")])}`;
     }
 
     _influxMore(lines) {

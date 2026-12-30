@@ -12,7 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import database
-from .const import DOMAIN, USAGE_MAX_AGE, long_days
+from .const import DOMAIN, USAGE_MAX_AGE
 from .targets import LOG_IDS_MAX
 
 if TYPE_CHECKING:
@@ -126,8 +126,8 @@ class DeadEntities:
             # use today, but they miss it when switched on again (shown)
             item["inactive"] = list(used.inactive) if used is not None and not in_use else []
             # kept longer or forever on purpose: not offered, and said why
-            item["kept"] = (
-                entity_id in data.stats_forever or long_days(data.retention.get(entity_id)) > 0
+            item["kept"] = entity_id in data.stats_forever or self._c.keep_longer.is_longer(
+                data.retention.get(entity_id)
             )
             item["selectable"] = (
                 item["kind"] != "yaml" and item["used"] is None and not item["kept"]

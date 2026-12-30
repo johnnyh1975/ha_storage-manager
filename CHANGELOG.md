@@ -4,7 +4,7 @@
 
 ### Added
 - **Charts of all years with Grafana.** The Database page finds your Grafana, as an app or at its address, or installs it. It connects Grafana to InfluxDB and creates one dashboard; your own dashboards stay as they are. With the app, the chart is on the page, and an entity's sheet and the archive lead to it. See [Charts with Grafana](docs/how-it-works.md#charts-with-grafana).
-- **InfluxDB and Grafana are set up in one go.** For each of the two you choose: install it as an app with the Supervisor, use the app that is there, or enter the address of one you have. Grafana is optional and can follow later. Apps need no password; a server elsewhere is signed in to once.
+- **InfluxDB and Grafana are set up in one go.** For each of the two you choose: install it as an app with the Supervisor, use the app that is there, or enter the address of one you have. Grafana is optional and can follow later. Apps need no password unless you changed it; a server elsewhere is signed in to once. The page says before what the apps need and does not begin when the disk is too full.
 - **Search the network.** A button looks for InfluxDB and Grafana around Home Assistant, so that you need not know the address. See [how it searches](docs/how-it-works.md#finding-a-server-in-the-network).
 - Grafana gets an access to InfluxDB that can only read, where Storage Manager can create one: with the InfluxDB app, and when InfluxDB 1 or 2 is set up in the same go.
 - Entities that your Grafana dashboards show from Home Assistant's database count as in use. When you shorten the time in InfluxDB, the preview says how many entities your dashboards show.
@@ -14,9 +14,10 @@
 - Before you go back from this version, read [Going back to 2.2.0b2 or older with longer times](docs/upgrading.md#going-back-to-220b2-or-older-with-longer-times).
 - For the WebSocket: `keep_lapsed`; `group_rule` also takes `area:` and `class:` keys and any number of days from 1 to 3650, as `apply` and `apply_preview` do, and answers with `longer`, `shorter` and `restart`; `entities` has `area_id` and `sensor_class` per entity and `keep_longer.lapsed`.
 - **Choose what goes to InfluxDB, also with a filter in YAML.** The Database page has one list with a switch for each entity, sorted by device, with a search and filters for what is sent, not sent, changed and new. Each entity says why it is sent or not. The same switch is in the entity's sheet. Your YAML stays as it is; an entity it names one by one has to be taken out there, and the page shows the line.
-- Beside a filter in YAML you can add areas and labels, so that new devices in them come along.
-- **Archive old history in InfluxDB.** Under *Database → Archive history* you choose entities; their history is copied to InfluxDB and every value compared there. Only then, and after a preview, does Home Assistant keep 1, 3 or 7 days of them, and the older values are in the archive. Before each later deletion the comparison is made again; what InfluxDB does not confirm stays in Home Assistant. Long-term statistics and their curves stay. See [how it works](docs/how-it-works.md#archive-old-history).
+- Beside a filter in YAML you can add rooms and labels, so that new devices in them come along.
+- **Archive old history in InfluxDB.** Under *Database → Archive history* you choose entities; their history is copied to InfluxDB and every value compared there. Only then, and after a preview, does Home Assistant keep 1, 3 or 7 days of them, and the older values are in the archive. Before each later deletion the comparison is made again; what InfluxDB does not confirm stays in Home Assistant while the entity is archived. Long-term statistics and their curves stay. See [how it works](docs/how-it-works.md#archive-old-history).
 - Archived entities have a time of their own in InfluxDB, *Forever* at first. The time for all entities no longer touches them. A shorter one says that it is the only copy.
+- The archive's switches ask first, with a tick, where values go for good: switching off an entity whose older values InfluxDB has not confirmed, and switching one on that InfluxDB keeps longer than the archive's time.
 - An entity's sheet has everything about InfluxDB in one place.
 - Before you go back from this version, read [Going back to 2.2.0b2 with InfluxDB](docs/upgrading.md#going-back-to-220b2-with-influxdb).
 - An entity switched off and on again within an hour has no gap in InfluxDB: the values in between are added from Home Assistant's history.
@@ -33,7 +34,14 @@
 ### Fixed
 - **No built-in address for InfluxDB any more.** With `api_version: 2` and no `host:` in `configuration.yaml`, Storage Manager used Home Assistant's default, a server of InfluxDB Cloud. Now it connects only to an address that is entered; the Database page asks for the missing line. This concerns Home Assistant before 2026.3.
 - `disclosure.yaml` and `SECURITY.md` now name the connections to InfluxDB and Grafana and the search in the network. They still said that there is none.
+- With InfluxDB 2, the page says how long the bucket keeps values when that is set in InfluxDB itself. It said *Forever*.
+- With InfluxDB 2, a database that has no bucket behind it no longer stops the InfluxDB part of the Database page from loading.
+- The Italian, Dutch, Spanish and Portuguese texts of the repairs and dialogs use the same words as the panel for recording and for the history.
 - An entity kept longer that a history helper reads is no longer recommended to go back to the standard.
+- With a damaged database, the questions before a shorter time for a device, an integration, an entity or a kind of event no longer offer an active button. They name the damage and lead to the repair, as the other dialogs do.
+- The InfluxDB pages say *room* like the rest of the panel, no longer *area*.
+- The panel in Spanish and Portuguese addresses you formally everywhere. Spanish, Portuguese, Italian, Dutch and Polish use one word each for recording and for the history.
+- On touch screens, lines that fold out are at least 44 px high.
 
 ## 2.2.0b2 – 2026-12-29 (public beta)
 
