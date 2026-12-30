@@ -13,7 +13,7 @@ from contextlib import contextmanager
 import logging
 import os
 import time
-from typing import Any
+from typing import Any, NotRequired, TypedDict, Unpack
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
@@ -31,6 +31,23 @@ START_TIMEOUT = 300
 START_LOOK = 3
 
 type Work = Callable[[], Awaitable[None]]
+
+
+class About(TypedDict):
+    """The steps of another setup this one belongs to."""
+
+    # done already, or to come
+    before: NotRequired[list[str]]
+    after: NotRequired[list[str]]
+
+
+class SetupState(About):
+    """A setup at work, or as it failed."""
+
+    steps: list[str]
+    # the one at work, or that failed
+    step: str
+    error: str | None
 
 
 class AppError(HomeAssistantError):
@@ -124,8 +141,8 @@ class Setup:
         self._name = name
         self._task: asyncio.Task[None] | None = None
         self._claimed = False
-        # at work, or as it failed: {"steps", "step", "error"}; None: nothing to say
-        self.state: dict[str, Any] | None = None
+        # None: nothing to say
+        self.state: SetupState | None = None
 
     @property
     def running(self) -> bool:
@@ -148,19 +165,19 @@ class Setup:
         hass: HomeAssistant,
         entry: ConfigEntry[Any],
         steps: Sequence[tuple[str, Work]],
-        **about: Any,
+        **about: Unpack[About],
     ) -> None:
         """Begin. What the last step leaves is the caller's to store, in that step.
 
-        ``about``: said along with the steps, such as those of another setup
-        this one belongs to.
+        ``about``: said along with the steps.
         """
         self._task = entry.async_create_background_task(
             hass, self._async_run(steps, about), f"storage_manager_setup_{self._name}"
         )
 
-    async def _async_run(self, steps: Sequence[tuple[str, Work]], about: dict[str, Any]) -> None:
-        state: dict[str, Any] = {**about, "steps": [step for step, _work in steps], "error": None}
+    async def _async_run(self, steps: Sequence[tuple[str, Work]], about: About) -> None:
+        names = [step for step, _work in steps]
+        state: SetupState = {**about, "steps": names, "step": names[0], "error": None}
         self.state = state
         for step, work in steps:
             state["step"] = step

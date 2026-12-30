@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from . import database, influx_sparse, safety
 from .influx_client import INFLUX_DOMAIN, Connection, InfluxClient, InfluxError, point
+from .store import InfluxState
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -131,15 +132,17 @@ class InfluxWatch:
         self._busy = False
 
     @property
-    def _data(self) -> dict[str, Any]:
+    def _data(self) -> InfluxState:
         return self._c.store.data.influx
 
     def follow(self, connection: Connection) -> None:
         """Another database: what was seen of the one before says nothing about it."""
         data = self._data
         if data["watched"] != connection.target:
-            data.update(watched=connection.target, sizes=[], filled=None, gap=None, refill=None)
-            data.update(dict.fromkeys(("steady_since", "rate_before", "shard_rate", "away_since")))
+            data["watched"], data["sizes"] = connection.target, []
+            data["filled"] = data["gap"] = data["refill"] = None
+            data["steady_since"] = data["rate_before"] = data["shard_rate"] = None
+            data["away_since"] = None
             self._seen = None
             self._c.store.schedule_save()
 
@@ -180,7 +183,8 @@ class InfluxWatch:
             # precision: sent again, it would be there twice
             begin = max((self._seen or self._c.setup_at) - EARLY, data["steady_since"] or 0)
             # away again before the last time was made up for: one time in all
-            data["gap"] = [min(begin, data["gap"][0]) if data["gap"] else begin, None]
+            before = data["gap"][0] if data["gap"] else None
+            data["gap"] = [begin if before is None else min(begin, before), None]
             self._c.store.schedule_save()
             self._c.async_update_listeners()
         elif data["gap"]:
@@ -222,17 +226,17 @@ class InfluxWatch:
     async def _async_fill(self, connection: Connection, precision: str) -> None:
         data = self._data
         gap = data["gap"]
-        if not gap or gap[1] is None or time.time() < gap[1] + LATE / 2:
+        begin, end = gap or (None, None)
+        if begin is None or end is None or time.time() < end + LATE / 2:
             return
         convert, sends = self.sender()
         damaged = (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
         if not sends or not self._c.database_ready or damaged:
             return
-        begin, end = gap
         if convert is None:
             # a version of Home Assistant that works differently: said, not guessed
             _LOGGER.warning("What InfluxDB missed cannot be made up for in this Home Assistant")
-            data.update(gap=None, filled=None)
+            data["gap"] = data["filled"] = None
             self._c.store.schedule_save()
             return
         sent = await self._async_send(connection, precision, convert, begin, end)
@@ -240,7 +244,8 @@ class InfluxWatch:
             return  # this time stays open and the next look tries again
         if data["gap"] is not gap:
             return
-        data.update(gap=None, filled={"from": begin + EARLY, "to": end, "points": sent})
+        data["gap"] = None
+        data["filled"] = {"from": begin + EARLY, "to": end, "points": sent}
         self._filled(sent)
 
     async def _async_refill(self, connection: Connection, precision: str) -> None:

@@ -31,7 +31,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from homeassistant.core import valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
@@ -51,6 +51,48 @@ KEEP_DAYS = "purge_keep_days"
 RAN_WITH = "storage_manager_ran_with"
 # entities per purge: the recorder puts them all into one query
 PURGE_CHUNK = 400
+
+
+class Lapsed(TypedDict):
+    """What a rule no longer keeps longer, for one device."""
+
+    name: str
+    rule: str
+    # as long as it was kept, and what applies now
+    days: int
+    now: int
+    # the end of the notice
+    until: float
+    entity_ids: list[str]
+    bytes: int
+    # it may go once the notice is over
+    let: bool
+
+
+class Step(TypedDict):
+    """What the user has to write into configuration.yaml."""
+
+    # the number that stands there, and the standard; "do": add, change, lower or restart
+    now: int | None
+    standard: int
+    do: str
+    set: int | None
+
+
+class Status(TypedDict):
+    """Whether longer is possible, in force, and what is left to do by hand."""
+
+    # the reason's key; None: it is possible
+    unavailable: str | None
+    raised: bool
+    # what the recorder runs with now
+    recorder: int
+    by_hand: bool
+    line: int | None
+    longest: int
+    asked: list[int]
+    step: Step | None
+    lapsed: list[Lapsed]
 
 
 class KeepLonger:
@@ -257,7 +299,7 @@ class KeepLonger:
         watch["let"] = sorted(let)
         self._c.store.schedule_save()
 
-    def lapsed(self) -> list[dict[str, Any]]:
+    def lapsed(self) -> list[Lapsed]:
         """What a rule no longer keeps longer, per device: for the panel and the repair issue."""
         watch = self._c.store.data.keep_watch
         if not watch["pending"]:
@@ -265,7 +307,7 @@ class KeepLonger:
         registry, devices = er.async_get(self._c.hass), dr.async_get(self._c.hass)
         entities = (self._c.store.data.analysis or {}).get("entities") or {}
         by_rule, standard = self.rule_days(), self.standard()
-        found: dict[tuple[str, int, str], dict[str, Any]] = {}
+        found: dict[tuple[str, int, str], Lapsed] = {}
         for entity_id, since in sorted(watch["pending"].items()):
             days, rule = watch["seen"][entity_id]
             entry = registry.async_get(entity_id)
@@ -328,29 +370,30 @@ class KeepLonger:
         """Why a longer tier cannot be set: the reason's key, None when it can."""
         return None if get_instance(self._c.hass).auto_purge else "purge_off"
 
-    def _step(self) -> dict[str, Any] | None:
+    def _step(self) -> Step | None:
         """What the user has to write into configuration.yaml, if anything."""
         data = self._c.store.data
         if not self.by_hand or data.standard_days is None or self.unavailable():
             return None
         now, longest = self._locked, self._longest()
-        step = {"now": now, "standard": data.standard_days}
-        waits = now in data.standard_asked and self._recorder_days() != now
-        if longest > data.standard_days:
-            if now is None or now < longest:
-                return {**step, "do": "add" if now is None else "change", "set": longest}
-            return {**step, "do": "restart", "set": now} if waits else None
-        # nobody is kept longer any more: the number may go back
-        return (
-            {**step, "do": "lower", "set": data.standard_days} if self.raised() or waits else None
-        )
+        standard = data.standard_days
 
-    def status(self) -> dict[str, Any]:
-        """For the panel: whether longer is possible, in force, and what is left to do by hand."""
+        def step(do: str, days: int | None) -> Step:
+            return {"now": now, "standard": standard, "do": do, "set": days}
+
+        waits = now in data.standard_asked and self._recorder_days() != now
+        if longest > standard:
+            if now is None or now < longest:
+                return step("add" if now is None else "change", longest)
+            return step("restart", now) if waits else None
+        # nobody is kept longer any more: the number may go back
+        return step("lower", standard) if self.raised() or waits else None
+
+    def status(self) -> Status:
+        """For the panel."""
         return {
             "unavailable": self.unavailable(),
             "raised": self.raised(),
-            # what the recorder runs with now
             "recorder": self._recorder_days(),
             "by_hand": self.by_hand,
             "line": self._locked,

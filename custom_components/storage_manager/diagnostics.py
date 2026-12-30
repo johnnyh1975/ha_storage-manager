@@ -8,6 +8,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from . import StorageConfigEntry
+from .store import InfluxState
 
 # names people give their backups, file paths and own folders can be private:
 # a diagnostics file is meant to be posted in an issue
@@ -53,9 +54,21 @@ def _entry(item: dict[str, Any]) -> dict[str, Any]:
     return {**item, "details": details}
 
 
-def _archive(found: dict[str, Any]) -> dict[str, Any]:
-    """The archive without the names of its entities."""
-    return {k: len(v) if k in ("on", "held") else v for k, v in found.items()}
+def _influx(found: InfluxState) -> dict[str, Any]:
+    """InfluxDB: how many, not which; the address is not known here."""
+    archive = found["archive"]
+    shown: dict[str, Any] = {
+        **found,
+        "archive": {**archive, "on": len(archive["on"]), "held": len(archive["held"])},
+    }
+    for key in ("target", "watched", "keep_target", "keep_open", "refill"):
+        del shown[key]
+    return {
+        k: len(v)
+        if k in ("keep_own", "keep_tags", "off_at") or (isinstance(v, list) and k != "gap")
+        else v
+        for k, v in shown.items()
+    }
 
 
 async def async_get_config_entry_diagnostics(
@@ -89,16 +102,7 @@ async def async_get_config_entry_diagnostics(
             for k, v in coordinator.store.data.small_backups.items()
             if k != "detail"
         },
-        "influx": {
-            # how many, not which; the address is not known here
-            k: _archive(v)
-            if k == "archive"
-            else len(v)
-            if k in ("keep_own", "keep_tags", "off_at") or (isinstance(v, list) and k != "gap")
-            else v
-            for k, v in coordinator.store.data.influx.items()
-            if k not in ("target", "watched", "keep_target", "keep_open", "refill")
-        },
+        "influx": _influx(coordinator.store.data.influx),
         "grafana": {
             # neither the address nor the token, nor what someone named a dashboard
             "set_up": coordinator.store.data.grafana["url"] is not None,

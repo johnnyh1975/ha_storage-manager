@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable, Iterable, Sequence
 from ipaddress import IPv4Address, ip_address
 import logging
 import socket
-from typing import Any
+from typing import TypedDict
 
 from homeassistant.components import network
 from homeassistant.core import HomeAssistant
@@ -28,8 +28,30 @@ CONNECT_TIMEOUT = 1.0
 AT_ONCE = 128
 NAME_TIMEOUT = 2
 
+
+class Answer(TypedDict):
+    """What a server says of itself."""
+
+    version: str
+
+
+class Near(Answer):
+    """A server, and where it answers."""
+
+    url: str
+
+
+class Found(Near):
+    """One of the search, with the name the router knows it by."""
+
+    name: str | None
+
+
+# "from" is a word of Python, hence this form: the addresses and ports searched
+Search = TypedDict("Search", {"from": str, "to": str, "ports": list[int], "found": list[Found]})
+
 # address -> what answers there; HomeAssistantError: something else, or nobody
-type Look = Callable[[str], Awaitable[dict[str, Any]]]
+type Look = Callable[[str], Awaitable[Answer]]
 
 # one search after the other, however often the button is pressed
 _ONE = HassKey[asyncio.Lock]("storage_manager_network_search")
@@ -39,10 +61,10 @@ class SearchError(HomeAssistantError):
     """There is nothing to search; the message is the panel's key."""
 
 
-async def async_near(places: Iterable[str], look: Look) -> dict[str, Any] | None:
+async def async_near(places: Iterable[str], look: Look) -> Near | None:
     """The first of a few known addresses where it answers; none outside a private network."""
 
-    async def ask(url: str) -> dict[str, Any] | None:
+    async def ask(url: str) -> Near | None:
         return await _async_ask(url, look) if await _async_private(url) else None
 
     for found in await asyncio.gather(*map(ask, places)):
@@ -51,8 +73,8 @@ async def async_near(places: Iterable[str], look: Look) -> dict[str, Any] | None
     return None
 
 
-async def async_search(hass: HomeAssistant, ports: Sequence[int], look: Look) -> dict[str, Any]:
-    """What answers around Home Assistant: ``{"from", "to", "ports", "found"}``."""
+async def async_search(hass: HomeAssistant, ports: Sequence[int], look: Look) -> Search:
+    """What answers around Home Assistant."""
     own = _own(await network.async_get_source_ip(hass))
     start = int(own) & ~0xFF
     hosts = [str(IPv4Address(start + last)) for last in range(1, 255)]
@@ -68,11 +90,11 @@ async def async_search(hass: HomeAssistant, ports: Sequence[int], look: Look) ->
             writer.close()
             return True
 
-    async def one(host: str, port: int) -> dict[str, Any] | None:
+    async def one(host: str, port: int) -> Found | None:
         if not await listens(host, port):
             return None
         found = await _async_ask(f"http://{host}:{port}", look)
-        return found and {**found, "name": await _async_name(host)}
+        return {**found, "name": await _async_name(host)} if found else None
 
     async with hass.data.setdefault(_ONE, asyncio.Lock()):
         answers = await asyncio.gather(*(one(host, port) for host in hosts for port in ports))
@@ -110,7 +132,7 @@ async def _async_private(url: str) -> bool:
     return bool(found) and all(ip_address(str(a[4][0]).partition("%")[0]).is_private for a in found)
 
 
-async def _async_ask(url: str, look: Look) -> dict[str, Any] | None:
+async def _async_ask(url: str, look: Look) -> Near | None:
     try:
         return {"url": url, **await look(url)}
     except HomeAssistantError as err:

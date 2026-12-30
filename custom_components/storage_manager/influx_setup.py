@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import replace
 import logging
 import secrets
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
@@ -25,6 +25,7 @@ from homeassistant.util.json import json_loads
 import yaml
 from yarl import URL
 
+from .addons import Installed
 from .influx_app import AppClient, is_app
 from .influx_client import (
     INFLUX_DOMAIN,
@@ -61,9 +62,47 @@ def address(url: str) -> str:
     return url.rstrip("/")
 
 
-def suggestions(installed: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+class Suggestion(TypedDict):
+    """An InfluxDB app that is installed."""
+
+    slug: str
+    name: str
+    version: str | None
+    started: bool
+    # set up without a sign-in (influx_app.py)
+    alone: bool
+    url: str
+    # whether InfluxDB asks for a sign-in there (influx.py)
+    auth: NotRequired[bool]
+
+
+class Probe(TypedDict):
+    """The InfluxDB at an address."""
+
+    url: str
+    version: str
+    major: int
+    # to go on: "nothing", "password" (an administrator of version 1), "new"
+    # (version 2 without a first user yet) or "token"
+    needs: str
+
+
+class Connected(TypedDict):
+    """What connecting Home Assistant gave."""
+
+    version: str
+    database: str
+    # the lines to write by hand, before Home Assistant 2026.3, whose InfluxDB
+    # integration has no dialog
+    yaml: str | None
+    # makes the access for Grafana; None where InfluxDB has none that only
+    # reads, or this sign-in may create none
+    readers: Readers | None
+
+
+def suggestions(installed: list[Installed] | None) -> list[Suggestion]:
     """The InfluxDB apps that are installed, with the address they have."""
-    found = []
+    found: list[Suggestion] = []
     for app in installed or []:
         name = f"{app['slug']} {app['name']}".lower()
         if "influxdb" not in name:
@@ -75,7 +114,6 @@ def suggestions(installed: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
                 "name": app["name"],
                 "version": app.get("version"),
                 "started": app["state"] == "started",
-                # set up without a sign-in (influx_app.py)
                 "alone": is_app(app["slug"]),
                 "url": f"http://{app['slug'].replace('_', '-')}:{port}",
             }
@@ -85,12 +123,8 @@ def suggestions(installed: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
 
 async def async_probe(
     hass: HomeAssistant, url: str, verify_ssl: bool, timeout: float = PROBE_TIMEOUT
-) -> dict[str, Any]:
-    """Which InfluxDB answers there, and what it needs to go on.
-
-    ``needs``: nothing, ``password`` (an administrator of version 1), ``new``
-    (version 2 without a first user yet) or ``token``.
-    """
+) -> Probe:
+    """Which InfluxDB answers there, and what it needs to go on."""
     url = address(url)
     client = InfluxClient(hass, Connection("1", url, DATABASE, verify_ssl=verify_ssl), timeout)
     status, headers, body = await client.async_request("GET", "/ping", good=(200, 204, 401))
@@ -294,15 +328,10 @@ async def async_connect(
     password: str | None = None,
     token: str | None = None,
     app: str | None = None,
-) -> dict[str, Any]:
+) -> Connected:
     """Create what is missing and connect Home Assistant.
 
     ``app``: the slug of the InfluxDB app there: nobody has to sign in then.
-
-    ``yaml``: the lines to write by hand, before Home Assistant 2026.3, whose
-    InfluxDB integration has no dialog. ``readers``: makes the access for
-    Grafana; None where InfluxDB has none that only reads, or this sign-in may
-    create none.
     """
     if hass.config_entries.async_entries(INFLUX_DOMAIN):
         raise InfluxError("connected")
@@ -334,7 +363,7 @@ async def async_connect(
         client = InfluxClient(hass, connection)
         create = _async_create_v2 if found["major"] == 2 else _async_create_v3
         connection, created = await create(client, database)
-    result = {
+    result: Connected = {
         "version": found["version"],
         "database": database,
         "yaml": None,

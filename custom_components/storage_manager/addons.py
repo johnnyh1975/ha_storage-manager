@@ -9,7 +9,7 @@ folders that belong to no installed add-on. Read-only: nothing here deletes.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
@@ -20,7 +20,17 @@ DATA = "apps_data"
 CONFIG = "apps_config"
 
 
-async def async_installed(hass: HomeAssistant) -> list[dict[str, Any]] | None:
+class Installed(TypedDict):
+    """An installed add-on, as the Supervisor lists it."""
+
+    slug: str
+    name: str
+    state: str
+    version: str | None
+    update_available: bool
+
+
+async def async_installed(hass: HomeAssistant) -> list[Installed] | None:
     """Installed add-ons with name, state and version, or None when unknown."""
     if not is_hassio(hass):
         return None
@@ -65,7 +75,7 @@ async def async_options(hass: HomeAssistant, slug: str) -> dict[str, Any] | None
     return dict(info.options or {})
 
 
-def names(installed: list[dict[str, Any]] | None) -> dict[str, str]:
+def names(installed: list[Installed] | None) -> dict[str, str]:
     """Map add-on slug -> name."""
     return {a["slug"]: a["name"] for a in installed or []}
 
@@ -80,7 +90,7 @@ def _folders(breakdown: dict[str, Any] | None, category: str) -> dict[str, int]:
 
 
 def sizes(
-    breakdown: dict[str, Any] | None, installed: list[dict[str, Any]] | None
+    breakdown: dict[str, Any] | None, installed: list[Installed] | None
 ) -> dict[str, Any] | None:
     """Size of each installed add-on and the folders no installed add-on owns.
 
