@@ -185,6 +185,7 @@ export const nl = {
   hold_only_longer: "Ruimtes en soorten sensoren blijven langer dan de standaard. Korter kan bij apparaten, integraties en entiteiten.",
   hold_range: "Vul een heel getal van 1 tot {max} in.",
   hold_saved: "Opgeslagen: {name}, {tier}.",
+  hold_follow: "Opgeslagen: {name}. De regel of de standaard geldt weer.",
   hold_details: "Alles over deze entiteit",
   hold_restart_title: "Nog één herstart",
   hold_restart_text: "De langere termijnen gelden zodra Home Assistant opnieuw is gestart. Tot dan blijft alles zoals het is.",

@@ -187,6 +187,7 @@ export const pl = {
   hold_only_longer: "Pomieszczenia i rodzaje czujników mogą zostać tylko dłużej niż standard. Krócej można ustawić dla urządzeń, integracji i encji.",
   hold_range: "Wpisz liczbę całkowitą od 1 do {max}.",
   hold_saved: "Zapisano: {name}, {tier}.",
+  hold_follow: "Zapisano: {name}. Znów obowiązuje reguła lub standard.",
   hold_details: "Wszystko o tej encji",
   hold_restart_title: "Jeszcze ponowne uruchomienie",
   hold_restart_text: "Dłuższe czasy obowiązują po ponownym uruchomieniu Home Assistant. Do tego czasu nic się nie zmienia.",

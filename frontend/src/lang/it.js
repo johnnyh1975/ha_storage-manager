@@ -185,6 +185,7 @@ export const it = {
   hold_only_longer: "Stanze e tipi di sensore restano più a lungo dello standard. Meno a lungo è possibile per dispositivi, integrazioni ed entità.",
   hold_range: "Inserisci un numero intero da 1 a {max}.",
   hold_saved: "Salvato: {name}, {tier}.",
+  hold_follow: "Salvato: {name}. Vale di nuovo la regola o lo standard.",
   hold_details: "Tutto su questa entità",
   hold_restart_title: "Manca un riavvio",
   hold_restart_text: "I tempi più lunghi valgono appena Home Assistant è riavviato. Fino ad allora tutto resta com'è.",

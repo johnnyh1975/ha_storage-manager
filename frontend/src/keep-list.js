@@ -484,7 +484,9 @@ export const KeepList = (Base) =>
       const name = changed.length === 1 ? changed[0].name || changed[0].entity_id : this.t("hold_entities", { n: number(changed.length, this.lang) });
       await this._applyChanges(new Map(changed.map((row) => [row.entity_id, { value, row }])), {
         ask: less || changed.length >= TYPED_FROM,
-        text: this.t("hold_saved", { name, tier: value === "default" && changed.length === 1 ? this._keepLabel(this._withoutOwn(changed[0])) : this._keepLabel(value) }),
+        // several without a time of their own: each follows its own rule, there is no one number to name
+        text: value === "default" && changed.length > 1 ? this.t("hold_follow", { name })
+          : this.t("hold_saved", { name, tier: this._keepLabel(value === "default" ? this._withoutOwn(changed[0]) : value) }),
         undo: { label: this.t("undo_button"), run: back },
       });
     }

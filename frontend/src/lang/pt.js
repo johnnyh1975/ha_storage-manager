@@ -186,6 +186,7 @@ export const pt = {
   hold_only_longer: "As divisões e os tipos de sensor ficam mais tempo do que o padrão. Menos tempo é possível para dispositivos, integrações e entidades.",
   hold_range: "Escreva um número inteiro de 1 a {max}.",
   hold_saved: "Guardado: {name}, {tier}.",
+  hold_follow: "Guardado: {name}. Volta a aplicar-se a regra ou o padrão.",
   hold_details: "Tudo sobre esta entidade",
   hold_restart_title: "Falta reiniciar",
   hold_restart_text: "Os tempos mais longos valem assim que o Home Assistant reiniciar. Até lá, tudo fica como está.",

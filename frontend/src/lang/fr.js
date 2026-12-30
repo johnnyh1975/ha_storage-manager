@@ -185,6 +185,7 @@ export const fr = {
   hold_only_longer: "Les pièces et les types de capteur restent plus longtemps que le standard. Moins longtemps est possible pour les appareils, intégrations et entités.",
   hold_range: "Saisissez un nombre entier de 1 à {max}.",
   hold_saved: "Enregistré : {name}, {tier}.",
+  hold_follow: "Enregistré : {name}. La règle ou le standard s'applique à nouveau.",
   hold_details: "Tout sur cette entité",
   hold_restart_title: "Encore un redémarrage",
   hold_restart_text: "Les durées plus longues s'appliquent dès que Home Assistant a redémarré. D'ici là, rien ne change.",

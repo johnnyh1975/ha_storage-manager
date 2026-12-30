@@ -185,6 +185,7 @@ export const es = {
   hold_only_longer: "Las habitaciones y los tipos de sensor se conservan más que el estándar. Menos tiempo es posible para dispositivos, integraciones y entidades.",
   hold_range: "Escriba un número entero de 1 a {max}.",
   hold_saved: "Guardado: {name}, {tier}.",
+  hold_follow: "Guardado: {name}. Vuelve a aplicarse la regla o el estándar.",
   hold_details: "Todo sobre esta entidad",
   hold_restart_title: "Falta un reinicio",
   hold_restart_text: "Los tiempos más largos valen en cuanto se reinicie Home Assistant. Hasta entonces todo sigue igual.",

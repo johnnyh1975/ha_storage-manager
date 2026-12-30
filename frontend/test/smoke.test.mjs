@@ -3759,6 +3759,26 @@ describe("2.0: rules per device and integration", () => {
     }
   });
 
+  test("several entities back to no time of their own: the message names no single number", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "rules");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const rows = host._entities.rows.filter((r) => !r.excluded && !r.excluded_by_yaml).slice(0, 2);
+        for (const r of rows) r.tier = "1";
+        window.__fixtures.apply_preview = { ...window.__fixtures.apply_preview, entities: 0 }; // it only gets longer
+        return host._setOwn(rows, "default");
+      });
+      const toast = panel.locator(".toast");
+      await toast.waitFor();
+      assert.match(await toast.textContent(), /^Saved: 2 entities\. The rule or the standard applies again\./);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("a device can be kept shorter: with the preview; removing a longer rule asks too", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
