@@ -629,8 +629,8 @@ class StatisticMove:
                 note: dict[str, Any] = {"statistic_id": statistic_id, "target": target}
                 if undo_info is not None:
                     note["undo"] = undo_info
-                elif safety_result.get("backup"):
-                    note["backup"] = safety_result["backup"]["name"]
+                elif made := safety_result["backup"]:
+                    note["backup"] = made["name"]
                 # old hours come to the target: the sweep must not clear them
                 self._c.store.data.stats_off_sweep.pop(target, None)
                 await self._c.store.async_mark_running(ACTION, note)
@@ -667,8 +667,8 @@ class StatisticMove:
         details: dict[str, Any] = {"moved": _moved(result), "rows": int(result["old"]["rows"])}
         if undo_info is not None:
             details["undo"] = undo_info
-        elif safety_result.get("backup"):
-            details["backup"] = safety_result["backup"]["name"]
+        elif made := safety_result["backup"]:
+            details["backup"] = made["name"]
         self._c.store.log(ACTION, 0, details)
         self._c.schedule_reanalysis()
         await self._c.async_refresh()

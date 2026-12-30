@@ -26,6 +26,7 @@ from .const import (
     tier_days,
 )
 from .errors import raise_if_busy
+from .store import is_damaged
 from .targets import (
     LOG_IDS_MAX,
     UNDO_CUTOFF_MARGIN,
@@ -376,7 +377,7 @@ class Retention:
         )
 
     async def _async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
-        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+        if is_damaged(self._c.store.data.integrity):
             _LOGGER.warning("Retention skipped: the database failed its integrity check")
             return 0
         # one deletion at a time: a cleanup that runs now finishes first; the

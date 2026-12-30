@@ -104,6 +104,62 @@ class Watch(TypedDict):
     flagged: list[str]
 
 
+class Integrity(TypedDict):
+    """The result of an integrity check (safety.async_integrity)."""
+
+    # RESULT_* of safety.py
+    result: str
+    # what SQLite said
+    details: list[str]
+    # the full check took too long: the quick one says it is healthy
+    quick: NotRequired[bool]
+    at: NotRequired[float]
+
+
+def is_damaged(integrity: Integrity | None) -> bool:
+    """The last integrity check found damage."""
+    return integrity is not None and integrity.get("result") == "corrupt"
+
+
+class ToolReport(TypedDict):
+    """What the sensor of a backup tool says (external_backups.py)."""
+
+    # its last backup, and its last copy off this device
+    last: str | None
+    offsite: str | None
+    problem: bool
+
+
+class KnownTool(ToolReport):
+    """The same as stored: the sensor is gone after a restart."""
+
+    seen: float
+
+
+class SmallState(TypedDict, total=False):
+    """The small schedule: its settings, once chosen, and the last result (small_backups.py)."""
+
+    on: bool
+    # hours between two, and the copies kept
+    every: int
+    keep: int
+    database: bool
+    agents: list[str]
+    addons: list[str]
+    last: str | None
+    size: int
+    # chosen add-ons that are removed since
+    gone_addons: list[str]
+    # one that may have been made, but was not found
+    tried: str
+    # why the last one failed; None when it did not
+    error: str | None
+    detail: str | None
+    failed_at: str | None
+    # in a row
+    failures: int
+
+
 class LeanTemplate(TypedDict):
     """A lean template copy of an entity (lean_templates.py)."""
 
@@ -246,10 +302,21 @@ def _positive(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and value > 0
 
 
-def _small_backups(value: Any) -> dict[str, Any]:
+def _known_tools(value: Any) -> dict[str, KnownTool]:
+    """What the backup tools said last, as stored; a damaged entry is left out."""
+    kept: Any = {
+        str(k): dict(v)
+        for k, v in _mapping(value).items()
+        if isinstance(v, dict) and isinstance(v.get("seen"), int | float)
+    }
+    tools: dict[str, KnownTool] = kept
+    return tools
+
+
+def _small_backups(value: Any) -> SmallState:
     """The small schedule as stored; a value of the wrong shape falls back to its default."""
     stored = _mapping(value)
-    kept: dict[str, Any] = {}
+    kept: Any = {}
     for key in ("on", "database"):
         if isinstance(stored.get(key), bool):
             kept[key] = stored[key]
@@ -268,7 +335,8 @@ def _small_backups(value: Any) -> dict[str, Any]:
     for key in ("last", "tried", "error", "detail", "failed_at"):
         if isinstance(stored.get(key), str):
             kept[key] = stored[key]
-    return kept
+    state: SmallState = kept
+    return state
 
 
 class GrafanaState(TypedDict):
@@ -697,8 +765,8 @@ class ManagerData:
     dismissed: dict[str, str] = field(default_factory=dict)
     # [timestamp, file_bytes, data_bytes] recorded after each analysis
     db_samples: list[list[float]] = field(default_factory=list)
-    # last integrity check {"at", "result", "details"}
-    integrity: dict[str, Any] | None = None
+    # the last integrity check
+    integrity: Integrity | None = None
     # user confirmations for backup protection {key: iso date}
     attestations: dict[str, str] = field(default_factory=dict)
     # backup warnings a person hid {check: what it was about} (health.mark_hidden)
@@ -710,9 +778,9 @@ class ManagerData:
     # apps that cannot be looked into, their notice hidden
     hidden_unseen: list[str] = field(default_factory=list)
     # what backup tools with a sensor of their own said last (external_backups.py)
-    external_backups: dict[str, dict[str, Any]] = field(default_factory=dict)
+    external_backups: dict[str, KnownTool] = field(default_factory=dict)
     # the small schedule: settings and last result (small_backups.py)
-    small_backups: dict[str, Any] = field(default_factory=dict)
+    small_backups: SmallState = field(default_factory=lambda: SmallState())
     # the copy of the statistics to InfluxDB: choice and last result (influx.py);
     # no address and no sign-in, those are Home Assistant's own integration's
     influx: InfluxState = field(default_factory=lambda: _influx(None))
@@ -842,11 +910,7 @@ class ManagerData:
             kept_files=sorted({str(k) for k in _sequence(data.get("kept_files"))}),
             kept_backups=sorted({str(b) for b in _sequence(data.get("kept_backups"))}),
             hidden_unseen=sorted({str(n) for n in _sequence(data.get("hidden_unseen"))}),
-            external_backups={
-                str(k): dict(v)
-                for k, v in _mapping(data.get("external_backups")).items()
-                if isinstance(v, dict) and isinstance(v.get("seen"), int | float)
-            },
+            external_backups=_known_tools(data.get("external_backups")),
             small_backups=_small_backups(data.get("small_backups")),
             influx=_influx(data.get("influx")),
             grafana=grafana_state(data.get("grafana")),

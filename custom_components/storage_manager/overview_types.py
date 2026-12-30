@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, TypedDict
+from typing import TypedDict
 
 from .addons import Sizes
 from .analysis_types import Amount, Obsolete, Progress
@@ -14,7 +14,7 @@ from .lean_templates import Copy
 from .purge_watch import PurgeStatus
 from .recorder_settings import RecorderStatus
 from .repack import Plan as RepackPlan
-from .store import Writer
+from .store import Integrity, Writer
 from .watch import Hint
 
 
@@ -45,7 +45,7 @@ class Database(TypedDict):
     unused_attribute_rows: int | None
     # None: not SQLite
     repack: RepackPlan | None
-    integrity: dict[str, Any] | None
+    integrity: Integrity | None
 
 
 class Backups(TypedDict):
@@ -56,7 +56,8 @@ class Backups(TypedDict):
     count: int
     local_count: int
     local_total: int
-    small: dict[str, Any]
+    # small ones at each location
+    small: dict[str, int]
     rotation_enabled: bool
     thinning_paused: bool
     # what the rotation deletes, or would if it were on

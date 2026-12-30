@@ -412,7 +412,7 @@ class CleanupService:
             errors: list[str] = []
             deleted: dict[str, Any] = {}
             blocked: dict[str, str] | None = None
-            safety_result: dict[str, Any] | None = None
+            safety_result: safety.Chain | None = None
             undo_info: dict[str, Any] | None = None
             failure: Exception | None = None
             try:
@@ -471,7 +471,7 @@ class CleanupService:
                                 # with the nightly purge off) and no full backup is
                                 # wanted instead: stop, as when an undo file fails
                                 raise safety.SafetyError("undo_failed", "purge")
-                            safety_result = await self._c.async_safety(
+                            safety_result = chain = await self._c.async_safety(
                                 skip_backup=skip_backup or planned or emergency,
                                 delete_bytes=(
                                     min(_largest_step(sel), safety.EMERGENCY_STEP_BYTES)
@@ -486,7 +486,7 @@ class CleanupService:
                             if planned:
                                 spec = self._c.undo.spec_for(db_targets, sel)
                                 undo_info = await self._c.undo.async_protect(
-                                    spec, estimate, skip_backup, safety_result
+                                    spec, estimate, skip_backup, chain
                                 )
                         else:
                             await self._async_require_integrity()
@@ -497,7 +497,7 @@ class CleanupService:
                     note: dict[str, Any] = {"targets": db_targets}
                     if undo_info:
                         note["undo"] = undo_info
-                    if backup_now := (safety_result or {}).get("backup"):
+                    if backup_now := (safety_result["backup"] if safety_result else None):
                         note["backup"] = backup_now["name"]
                     # the same dict the steps fill: what was switched off or
                     # disabled is saved with the note as it happens
@@ -539,7 +539,7 @@ class CleanupService:
                 cut["failed"] = type(err).__name__
                 if deleted:
                     cut["deleted"] = deleted
-                if backup_cut := (safety_result or {}).get("backup"):
+                if backup_cut := (safety_result["backup"] if safety_result else None):
                     cut["backup"] = backup_cut["name"]
                 if undo_info and blocked is None:
                     cut["undo"] = undo_info
@@ -555,7 +555,7 @@ class CleanupService:
                     # used up: a second run would delete restored rows again
                     self._plans.pop(plan_id, None)
 
-            backup_info = (safety_result or {}).get("backup")
+            backup_info = safety_result["backup"] if safety_result else None
             reported = _freed(results)
             details: dict[str, Any] = {"targets": targets, "results": results, "errors": errors}
             if failure is not None:

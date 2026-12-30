@@ -25,7 +25,7 @@ from fnmatch import fnmatchcase
 import hashlib
 import json
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 import uuid
 
 from homeassistant.core import HomeAssistant
@@ -38,13 +38,97 @@ from . import addons as addons_mod
 from . import backups as backup_mod
 from . import database, external_backups, safety
 from .const import DOMAIN, NAME
+from .store import SmallState
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
-DEFAULTS: dict[str, Any] = {
+
+class Settings(TypedDict):
+    """The settings of the small schedule."""
+
+    on: bool
+    # hours between two, and the copies kept
+    every: int
+    keep: int
+    database: bool
+    # where they go, and the add-ons in them
+    agents: list[str]
+    addons: list[str]
+
+
+class Place(TypedDict):
+    """A backup location."""
+
+    id: str
+    name: str
+    local: bool
+
+
+class Status(Settings):
+    """Settings, places and the last result."""
+
+    # Home Assistant has its backup integration
+    available: bool
+    places: list[Place]
+    # a database elsewhere is in no backup of Home Assistant
+    database_possible: bool
+    database_addon: str | None
+    # without the key of the automatic backups they are stored readable
+    encrypted: bool
+    # as in store.SmallState
+    last: str | None
+    size: int | None
+    error: str | None
+    detail: str | None
+    failed_at: str | None
+    gone_addons: list[str] | None
+
+
+class CountedStatus(Status):
+    """The same, with the app that counts them among its own backups."""
+
+    counted_by: external_backups.CountedBy | None
+
+
+class Made(TypedDict):
+    """A backup that was made and found in the list."""
+
+    backup_id: str
+    name: str
+    date: str
+    size: int
+    locations: list[str]
+    failed_locations: list[str]
+    # Home Assistant goes on when an add-on or a folder could not be saved
+    missing_addons: list[str]
+    missing_folders: list[str]
+
+
+class SmallMade(Made):
+    """A small one."""
+
+    # chosen add-ons that are removed since
+    gone_addons: list[str]
+    # places left out: it would lie there readable
+    no_key: list[str]
+
+
+class Created(Made):
+    """The answer of the action ``create_backup``."""
+
+    # false: the recorder's history is not in it (left out, or stored elsewhere)
+    database: bool
+    addons: list[str]
+    folders: list[str]
+    not_found: list[str]
+    # older ones of the series that went
+    deleted: list[str]
+
+
+DEFAULTS: Settings = {
     "on": False,
     "every": 4,
     "keep": 12,
@@ -95,7 +179,7 @@ async def async_create(
     folders: list[str] | None = None,
     series: str | None = None,
     asked: str = "",
-) -> dict[str, Any]:
+) -> Made:
     """Create a backup and find it in the list; BackupError when it is not there."""
     manager = backup_mod.backup_manager(hass)
     if manager is None:
@@ -139,7 +223,6 @@ async def async_create(
                 "size": max((s.size for s in backup.agents.values()), default=0),
                 "locations": stored,
                 "failed_locations": sorted(set(failed) | (set(agent_ids) - set(stored))),
-                # Home Assistant goes on when an add-on could not be saved
                 "missing_addons": sorted(set(addons or []) - got),
                 "missing_folders": _names(getattr(backup, "failed_folders", None) or []),
             }
@@ -171,7 +254,7 @@ async def async_thin(
     hass: HomeAssistant,
     match: Callable[[Any], bool],
     keep: int,
-    made: dict[str, Any],
+    made: Made,
     *,
     damaged: Callable[[], Awaitable[bool]],
     is_kept: Callable[[str], bool],
@@ -270,21 +353,28 @@ class SmallBackups:
         self._c = coordinator
 
     @property
-    def settings(self) -> dict[str, Any]:
+    def settings(self) -> Settings:
         """The settings, with the defaults for what was never set."""
         stored = self._c.store.data.small_backups
-        return {k: stored.get(k, default) for k, default in DEFAULTS.items()}
+        return {
+            "on": stored.get("on", DEFAULTS["on"]),
+            "every": stored.get("every", DEFAULTS["every"]),
+            "keep": stored.get("keep", DEFAULTS["keep"]),
+            "database": stored.get("database", DEFAULTS["database"]),
+            "agents": stored.get("agents", DEFAULTS["agents"]),
+            "addons": stored.get("addons", DEFAULTS["addons"]),
+        }
 
     @property
     def on(self) -> bool:
         """Whether they are switched on."""
         return bool(self.settings["on"])
 
-    def status(self) -> dict[str, Any]:
+    def status(self) -> Status:
         """Settings, places and the last result for the panel and the checks."""
         manager = backup_mod.backup_manager(self._c.hass)
         stored = self._c.store.data.small_backups
-        places: list[dict[str, Any]] = []
+        places: list[Place] = []
         if manager is not None:
             local = backup_mod.local_agent_ids(manager)
             places = [
@@ -300,18 +390,18 @@ class SmallBackups:
             "available": manager is not None,
             **settings,
             "places": places,
-            # a database elsewhere is in no backup of Home Assistant
             "database_possible": possible,
             "database_addon": database.database_addon(self._c.hass),
-            # without the key of the automatic backups they are stored readable
             "encrypted": safety.backup_password(manager) is not None,
-            **{
-                k: stored.get(k)
-                for k in ("last", "size", "error", "detail", "failed_at", "gone_addons")
-            },
+            "last": stored.get("last"),
+            "size": stored.get("size"),
+            "error": stored.get("error"),
+            "detail": stored.get("detail"),
+            "failed_at": stored.get("failed_at"),
+            "gone_addons": stored.get("gone_addons"),
         }
 
-    async def async_status(self, *, fresh: bool = False) -> dict[str, Any]:
+    async def async_status(self, *, fresh: bool = False) -> CountedStatus:
         """The same, with the app that would count them among its own (``counted_by``).
 
         ``fresh``: ask the app now. The person may just have changed its setting.
@@ -319,16 +409,14 @@ class SmallBackups:
         before = self._c.cached_value("counted_by")
         if fresh:
             self._c.invalidate("counted_by")
-        counted_by = await self._c.cached(
+        counted_by: external_backups.CountedBy | None = await self._c.cached(
             "counted_by", APP_MAX_AGE, lambda: external_backups.async_counts_ours(self._c.hass)
         )
         if counted_by != before:
             self._c.invalidate("health")  # its check says the same
         return {**self.status(), "counted_by": counted_by}
 
-    async def async_configure(
-        self, changes: dict[str, Any], *, accept_counted: bool = False
-    ) -> dict[str, Any]:
+    async def async_configure(self, changes: SmallState, *, accept_counted: bool = False) -> Status:
         """Change the settings; with a yes first where another app counts the backups.
 
         That app then deletes older full backups for the small ones, for good.
@@ -339,7 +427,7 @@ class SmallBackups:
             raise HomeAssistantError("small_counted")
         return self.configure(changes)
 
-    async def async_needs_yes(self, changes: dict[str, Any]) -> bool:
+    async def async_needs_yes(self, changes: SmallState | Settings) -> bool:
         """Whether these changes start small backups where another app counts them."""
         manager = backup_mod.backup_manager(self._c.hass)
         on = changes.get("on", self.on)
@@ -359,7 +447,7 @@ class SmallBackups:
         # nothing chosen yet: this device. Chosen places that are gone: nowhere.
         return [] if chosen else sorted(a for a in available if a in local)[:1]
 
-    def configure(self, changes: dict[str, Any]) -> dict[str, Any]:
+    def configure(self, changes: SmallState) -> Status:
         """Change the settings; the next tick follows them."""
         agents = changes.get("agents")
         if agents is not None:
@@ -422,42 +510,40 @@ class SmallBackups:
             return False
         return True
 
-    async def async_run(self) -> dict[str, Any]:
+    async def async_run(self) -> SmallMade:
         """Make one now and let the oldest go; the result stays for the panel."""
         stored = self._c.store.data.small_backups
         try:
             made = await self._async_make()
         except BackupError as err:
-            stored.update(
-                error=err.reason,
-                detail=err.detail,
-                failed_at=dt_util.utcnow().isoformat(),
-                failures=int(stored.get("failures") or 0) + 1,
-            )
+            stored["error"] = err.reason
+            stored["detail"] = err.detail
+            stored["failed_at"] = dt_util.utcnow().isoformat()
+            stored["failures"] = int(stored.get("failures") or 0) + 1
             if err.reason == "not_verified":
                 # it may be there all the same: the next one at its time, not
                 # every hour one more that nothing deletes
                 stored["tried"] = dt_util.utcnow().isoformat()
             raise
         else:
-            stored.update(last=made["date"], size=made["size"], gone_addons=made["gone_addons"])
+            stored["last"] = made["date"]
+            stored["size"] = made["size"]
+            stored["gone_addons"] = made["gone_addons"]
             stored.pop("tried", None)
             if missing := made["missing_addons"] or made["failed_locations"]:
                 # made, but without an app, or not everywhere it should be
-                stored.update(
-                    error=(
-                        "apps"
-                        if made["missing_addons"]
-                        else "no_key"
-                        if set(missing) <= set(made["no_key"])
-                        else "location"
-                    ),
-                    detail=", ".join(missing),
-                    failed_at=dt_util.utcnow().isoformat(),
-                    failures=int(stored.get("failures") or 0) + 1,
+                stored["error"] = (
+                    "apps"
+                    if made["missing_addons"]
+                    else "no_key"
+                    if set(missing) <= set(made["no_key"])
+                    else "location"
                 )
+                stored["detail"] = ", ".join(missing)
+                stored["failed_at"] = dt_util.utcnow().isoformat()
+                stored["failures"] = int(stored.get("failures") or 0) + 1
             else:
-                stored.update(error=None, detail=None, failed_at=None, failures=0)
+                stored.update({"error": None, "detail": None, "failed_at": None, "failures": 0})
             # no complete one goes for one that is not, and none after a reload meanwhile:
             # nobody would write down what went
             if not made["missing_addons"] and not self._c.lock.closed:
@@ -477,7 +563,7 @@ class SmallBackups:
             self._c.store.schedule_save()
             self._c.invalidate("backups", "backup_info", "health")
 
-    async def _async_make(self) -> dict[str, Any]:
+    async def _async_make(self) -> SmallMade:
         hass = self._c.hass
         manager = backup_mod.backup_manager(hass)
         if manager is None:
@@ -596,7 +682,7 @@ def _asked(data: dict[str, Any]) -> str:
 
 async def async_create_from_action(
     coordinator: StorageCoordinator, data: dict[str, Any]
-) -> dict[str, Any]:
+) -> Created:
     """The action ``create_backup``: everything, minus what is excluded.
 
     What is excluded or listed but not there is reported in the answer
@@ -690,7 +776,6 @@ async def async_create_from_action(
     return {
         **made,
         "failed_locations": sorted({*made["failed_locations"], *away}),
-        # false: the recorder's history is not in it (left out, or stored elsewhere)
         "database": with_database and database_addon not in made["missing_addons"],
         "addons": chosen_addons,
         "folders": [f for f in chosen_folders if f not in made["missing_folders"]],

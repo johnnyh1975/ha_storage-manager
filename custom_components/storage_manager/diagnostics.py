@@ -105,7 +105,7 @@ async def async_get_config_entry_diagnostics(
         "external_backups": sorted(coordinator.store.data.external_backups),
         "small_backups": {
             # places carry the names people gave their storage: only how many
-            k: len(v) if k == "agents" else v
+            k: len(v) if k == "agents" and isinstance(v, list) else v
             for k, v in coordinator.store.data.small_backups.items()
             if k != "detail"
         },

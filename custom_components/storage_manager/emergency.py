@@ -27,6 +27,7 @@ from .const import (
     SYSTEM_LOG_MIN_ROWS,
 )
 from .repack import Plan as RepackPlan
+from .store import is_damaged
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -212,17 +213,18 @@ class Emergency:
 
     def backup_plan(
         self,
-        backup_list: dict[str, Any] | None = None,
+        backup_list: backup_mod.Listing | None = None,
         options: Mapping[str, Any] | None = None,
         small: Mapping[str, Any] | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[backup_mod.Planned]:
         """Rotation plan for local backup copies, with other ``options`` for a preview.
 
         ``small``: other settings of the small backups; switched off, theirs are thinned out too.
         """
         options = {**self._c.options, **(options or {})}
         small = {**self._c.small_backups.settings, **(small or {})}
-        backup_list = backup_list if backup_list is not None else self._c.cached_value("backups")
+        if backup_list is None:
+            backup_list = self._c.cached_value("backups")
         if not backup_list:
             return []
         return backup_mod.plan_rotation(
@@ -248,7 +250,7 @@ class Emergency:
 
     def _database_damaged(self) -> bool:
         """The last integrity check found damage: older backups may be the healthy copy."""
-        return (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT
+        return is_damaged(self._c.store.data.integrity)
 
     def events_overview(self) -> list[EventType]:
         """Recorded event types with what deleting them would mean."""

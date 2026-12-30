@@ -22,6 +22,7 @@ from homeassistant.exceptions import HomeAssistantError
 from . import database, safety, undo
 from .const import CONF_TARGETED_BACKUP
 from .errors import raise_if_busy
+from .store import is_damaged
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -117,7 +118,7 @@ class EventRetention:
 
     async def _blocked(self) -> dict[str, str] | None:
         """Why the own SQL must not run now: a damaged database or an unknown schema."""
-        if (self._c.store.data.integrity or {}).get("result") == safety.RESULT_CORRUPT:
+        if is_damaged(self._c.store.data.integrity):
             return {"reason": "corrupt", "detail": ""}
         if not (await self._c.async_schema())["ok"]:
             return {"reason": "schema_unknown", "detail": ""}

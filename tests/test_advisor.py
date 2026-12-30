@@ -276,7 +276,13 @@ async def test_recommendations_all_kinds(hass: HomeAssistant) -> None:
     for i in range(10):
         hass.states.async_set(f"sensor.big{i}", "1")
     plan = [_plan_item(1, "delete_local", "rotated"), _plan_item(2, "keep", "newest")]
-    listing = {"backups": plan, "local_total": 2 * GB, "agent_errors": []}
+    listing = {
+        "backups": plan,
+        "local_total": 2 * GB,
+        "agent_errors": [],
+        "small": {},
+        "damaged": [],
+    }
     with (
         patch.object(backup_mod, "async_list", AsyncMock(return_value=listing)),
         patch.object(backup_mod, "plan_rotation", return_value=plan),
@@ -304,7 +310,15 @@ async def test_recommendations_all_kinds(hass: HomeAssistant) -> None:
         patch.object(
             backup_mod,
             "async_list",
-            AsyncMock(return_value={"backups": only_local, "local_total": GB, "agent_errors": []}),
+            AsyncMock(
+                return_value={
+                    "backups": only_local,
+                    "local_total": GB,
+                    "agent_errors": [],
+                    "small": {},
+                    "damaged": [],
+                }
+            ),
         ),
         patch.object(backup_mod, "plan_rotation", return_value=only_local),
     ):

@@ -39,7 +39,13 @@ def _backup(days_ago: int) -> dict:
     }
 
 
-LISTING = {"backups": [_backup(d) for d in range(0, 30)], "local_total": 3000, "agent_errors": []}
+LISTING = {
+    "backups": [_backup(d) for d in range(0, 30)],
+    "local_total": 3000,
+    "agent_errors": [],
+    "small": {},
+    "damaged": [],
+}
 
 
 async def test_rotation_off_thins_nothing(hass: HomeAssistant) -> None:

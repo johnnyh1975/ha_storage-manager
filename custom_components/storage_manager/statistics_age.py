@@ -186,7 +186,7 @@ class StatisticsAge:
                 "Statistics limits skipped: the recorder schema is not the expected one"
             )
             return 0
-        result = (data.integrity or {}).get("result")
+        result = data.integrity.get("result") if data.integrity else None
         if result == safety.RESULT_ERROR:
             # the last check could not run: check again before deleting rows
             # that nothing brings back (the retention run, like Home

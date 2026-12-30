@@ -45,7 +45,9 @@ from . import (
     recorder_usage,
     repack,
     safety,
+    small_backups,
     switched_off,
+    thinning,
     unused_statistics,
     write_heatmap,
 )
@@ -110,7 +112,7 @@ from .settings_copy import SettingsCopy
 from .small_backups import SmallBackups
 from .statistic_move import StatisticMove
 from .statistics_age import StatisticsAge
-from .store import ManagerStore
+from .store import ManagerStore, SmallState, is_damaged
 from .switched_off import SwitchedOff
 from .thinning import BackupThinning
 from .undo_service import UndoService
@@ -437,7 +439,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             )
         if files_scan is not None:
             files_scan = files.with_kept(files_scan, self.store.data.kept_files)
-        backup_list = await self.cached(
+        backup_list: backup_mod.Listing | None = await self.cached(
             "backups", BACKUPS_MAX_AGE, lambda: backup_mod.async_list(hass)
         )
 
@@ -448,6 +450,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         ):
             self.async_schedule_analysis()
 
+        listed = backup_list["backups"] if backup_list else []
         plan = self.backup_plan(backup_list)
         plan_deletable = sum(p["local_size"] for p in plan if p["action"] == "delete_local")
         backup_deletable = plan_deletable if self.options[CONF_BACKUP_ROTATION] else 0
@@ -484,7 +487,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         self.keep_longer.check()
         # neighbours of entities disabled lately: did one fail since?
         self.watch.check(now)
-        backup_info = await self.cached(
+        backup_info: health.BackupInfo | None = await self.cached(
             "backup_info", BACKUPS_MAX_AGE, lambda: health.async_backup_info(hass)
         )
 
@@ -524,12 +527,10 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             },
             "backups": {
                 "available": backup_list is not None,
-                "count": len((backup_list or {}).get("backups", [])),
-                "local_count": sum(
-                    1 for b in (backup_list or {}).get("backups", []) if b["local_agents"]
-                ),
-                "local_total": (backup_list or {}).get("local_total", 0),
-                "small": (backup_list or {}).get("small", {}),
+                "count": len(listed),
+                "local_count": sum(1 for b in listed if b["local_agents"]),
+                "local_total": backup_list["local_total"] if backup_list else 0,
+                "small": backup_list["small"] if backup_list else {},
                 "rotation_enabled": bool(self.options[CONF_BACKUP_ROTATION]),
                 "thinning_paused": self.thinning.paused(),
                 "deletable_bytes": plan_deletable,
@@ -580,7 +581,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         return result
 
     def problems(
-        self, percent_used: float, free: int, backup_info: dict[str, Any] | None
+        self, percent_used: float, free: int, backup_info: health.BackupInfo | None
     ) -> list[str]:
         """What needs a look now, for automations (the problem sensor).
 
@@ -603,7 +604,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             )
             if health.summary(checks) == health.ERROR:
                 found.append("backups")
-        if (self.store.data.integrity or {}).get("result") == "corrupt":
+        if is_damaged(self.store.data.integrity):
             found.append("database_damaged")
         if self.small_backups.failing:
             found.append("small_backups")
@@ -1045,29 +1046,31 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         """Delete what the standard no longer keeps while single entities are kept longer."""
         return await self.keep_longer.async_run()
 
-    def thinning_preview(self, options: dict[str, Any]) -> dict[str, Any]:
+    def thinning_preview(self, options: dict[str, Any]) -> thinning.Preview:
         """What the thinning would delete with these settings."""
         return self.thinning.preview(options)
 
-    async def async_configure_thinning(self, on: bool, options: dict[str, Any]) -> dict[str, Any]:
+    async def async_configure_thinning(self, on: bool, options: dict[str, Any]) -> thinning.Preview:
         """Switch the thinning of local backups on, change it or switch it off."""
         return await self.thinning.async_configure(on, options)
 
-    async def async_small_backups_status(self, *, fresh: bool = False) -> dict[str, Any]:
+    async def async_small_backups_status(
+        self, *, fresh: bool = False
+    ) -> small_backups.CountedStatus:
         """Settings and last result of the small backups in between."""
         return await self.small_backups.async_status(fresh=fresh)
 
-    def configure_small_backups(self, changes: dict[str, Any]) -> dict[str, Any]:
+    def configure_small_backups(self, changes: SmallState) -> small_backups.Status:
         """Change the settings of the small backups."""
         return self.small_backups.configure(changes)
 
     async def async_configure_small_backups(
-        self, changes: dict[str, Any], *, accept_counted: bool = False
-    ) -> dict[str, Any]:
+        self, changes: SmallState, *, accept_counted: bool = False
+    ) -> small_backups.Status:
         """The same for a person: asks first when another app counts them."""
         return await self.small_backups.async_configure(changes, accept_counted=accept_counted)
 
-    async def async_run_small_backup(self) -> dict[str, Any]:
+    async def async_run_small_backup(self) -> small_backups.SmallMade:
         """Make a small backup now."""
         return await self.small_backups.async_run()
 
@@ -1678,7 +1681,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     async def async_safety_plan(
         self, *, delete_bytes: int = 0, backup_needed: bool = True, undo: bool = False
-    ) -> dict[str, Any]:
+    ) -> safety.ChainPlan:
         """Preview of the safety chain for the current state."""
         return await self.safety.async_safety_plan(
             delete_bytes=delete_bytes, backup_needed=backup_needed, undo=undo
@@ -1691,7 +1694,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         delete_bytes: int = 0,
         backup_needed: bool = True,
         emergency: bool = False,
-    ) -> dict[str, Any]:
+    ) -> safety.Chain:
         """Run the safety chain on fresh numbers; raises safety.SafetyError."""
         return await self.safety.async_safety(
             skip_backup=skip_backup,
@@ -1700,22 +1703,22 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             emergency=emergency,
         )
 
-    async def async_check_integrity(self) -> dict[str, Any]:
+    async def async_check_integrity(self) -> safety.Checked:
         """Run the integrity check now (from the panel)."""
         return await self.safety.async_check_integrity()
 
-    async def async_health(self, *, force: bool = False) -> dict[str, Any]:
+    async def async_health(self, *, force: bool = False) -> health.Health:
         """Health checks for the database and the backups (cached)."""
         return await self.safety.async_health(force=force)
 
-    def external_backups(self) -> list[dict[str, Any]]:
+    def external_backups(self) -> list[external_backups.Tool]:
         """Tools that make backups past Home Assistant's schedule, newest first."""
         tools, changed = external_backups.current(self.hass, self.store.data)
         if changed:
             self.store.schedule_save()
         return tools
 
-    async def async_hide_check(self, key: str, hidden: bool) -> dict[str, Any]:
+    async def async_hide_check(self, key: str, hidden: bool) -> health.Health:
         """Hide a backup warning, or show it again."""
         return await self.safety.async_hide_check(key, hidden)
 
@@ -1807,7 +1810,9 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         """Recorded entities / statistics whose entity no longer exists."""
         return self.emergency.orphans()
 
-    def backup_plan(self, backup_list: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def backup_plan(
+        self, backup_list: backup_mod.Listing | None = None
+    ) -> list[backup_mod.Planned]:
         """Rotation plan for local backup copies."""
         return self.emergency.backup_plan(backup_list)
 

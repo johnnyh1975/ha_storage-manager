@@ -17,7 +17,7 @@ import logging
 from pathlib import Path
 import sqlite3
 import time
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -25,7 +25,7 @@ from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
 from .const import LOCAL_BACKUP_AGENTS
-from .store import ManagerStore
+from .store import Integrity, ManagerStore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,6 +53,97 @@ RESULT_CORRUPT = "corrupt"
 RESULT_TIMEOUT = "timeout"
 RESULT_ERROR = "error"
 RESULT_UNSUPPORTED = "unsupported"
+
+
+class Checked(Integrity):
+    """The result of an integrity check, just now or a recent one."""
+
+    # a result from before; left out when there is no file to check
+    cached: NotRequired[bool]
+
+
+class Copy(TypedDict):
+    """A backup that holds the database."""
+
+    backup_id: str
+    name: str
+    date: str
+    # where it is stored
+    agents: list[str]
+    # made now, not reused
+    created: bool
+
+
+class Space(TypedDict):
+    """The free space the deletion needs, in bytes."""
+
+    need: int
+    free: int
+    ok: bool
+    work: int
+    backup: int
+    # what the size of the backup is taken from: "previous" or "file"; None without one
+    backup_source: str | None
+    # the database is on a server: its own disk cannot be seen
+    server: bool
+    # room for the undo file (safety_service.py)
+    undo: NotRequired[int]
+
+
+class PlannedBackup(TypedDict):
+    """What the chain would do about a backup."""
+
+    # "not_needed", "disabled", "reuse", "create" or "unavailable"; of
+    # safety_service.py also "undo", "stop_no_copy" and "without_database"
+    action: str
+    # the one it reuses
+    name: NotRequired[str]
+    date: NotRequired[str]
+    # where a new one goes
+    agents: NotRequired[list[str]]
+    # a full backup is made when the undo file is not possible
+    fallback: NotRequired[bool]
+
+
+class ChainPlan(TypedDict):
+    """What the chain would do, for the preview."""
+
+    space: Space
+    # "cached", "run" or RESULT_UNSUPPORTED
+    integrity: str
+    backup: PlannedBackup
+
+
+class SpaceStep(TypedDict):
+    """There is enough room."""
+
+    step: str
+    result: str
+    need: int
+    free: int
+    server: bool
+    emergency: bool
+
+
+class IntegrityStep(Checked):
+    """The database is not known to be damaged."""
+
+    step: str
+
+
+class BackupStep(Copy):
+    """There is a backup with the database."""
+
+    step: str
+    result: str
+
+
+class Chain(TypedDict):
+    """The steps the chain went through."""
+
+    steps: list[SpaceStep | IntegrityStep | BackupStep]
+    # None: none was wanted
+    backup: Copy | None
 
 
 class SafetyError(HomeAssistantError):
@@ -95,7 +186,7 @@ def space_needed(*, live_bytes: int, delete_bytes: int, backup_bytes: int) -> in
 # ----------------------------------------------------------------------
 
 
-def integrity_check(path: Path, timeout: float = INTEGRITY_TIMEOUT) -> dict[str, Any]:
+def integrity_check(path: Path, timeout: float = INTEGRITY_TIMEOUT) -> Integrity:
     """Full integrity check on a read-only connection (blocking).
 
     A database too large for the full check in ``timeout`` gets SQLite's
@@ -112,7 +203,7 @@ def integrity_check(path: Path, timeout: float = INTEGRITY_TIMEOUT) -> dict[str,
     return quick
 
 
-def _pragma(path: Path, pragma: str, timeout: float) -> dict[str, Any]:
+def _pragma(path: Path, pragma: str, timeout: float) -> Integrity:
     deadline = time.monotonic() + timeout
     try:
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
@@ -136,7 +227,7 @@ def _pragma(path: Path, pragma: str, timeout: float) -> dict[str, Any]:
     return {"result": RESULT_CORRUPT, "details": lines[:INTEGRITY_MAX_ERRORS]}
 
 
-def integrity_fresh(cached: dict[str, Any] | None, now: float) -> bool:
+def integrity_fresh(cached: Integrity | None, now: float) -> bool:
     """A clean result that is recent enough to skip the check."""
     return bool(
         cached
@@ -147,7 +238,7 @@ def integrity_fresh(cached: dict[str, Any] | None, now: float) -> bool:
 
 async def async_integrity(
     hass: HomeAssistant, path: Path | None, store: ManagerStore, *, force: bool = False
-) -> dict[str, Any]:
+) -> Checked:
     """Integrity of the recorder file, reusing a recent clean result.
 
     A file known to be damaged stays so until a check says it is healthy:
@@ -156,8 +247,8 @@ async def async_integrity(
     if path is None:
         return {"result": RESULT_UNSUPPORTED, "details": []}
     cached = store.data.integrity
-    if not force and integrity_fresh(cached, time.time()):
-        return {**(cached or {}), "cached": True}
+    if cached and not force and integrity_fresh(cached, time.time()):
+        return {**cached, "cached": True}
     result = await hass.async_add_executor_job(integrity_check, path)
     if (
         cached
@@ -236,7 +327,7 @@ def _when(backup: Any) -> datetime | None:
     return dt_util.parse_datetime(str(getattr(backup, "date", "")))
 
 
-def _describe(backup: Any, *, created: bool) -> dict[str, Any]:
+def _describe(backup: Any, *, created: bool) -> Copy:
     agents = set(getattr(backup, "agents", {}) or {})
     failed = set(getattr(backup, "failed_agent_ids", []) or [])
     return {
@@ -250,7 +341,7 @@ def _describe(backup: Any, *, created: bool) -> dict[str, Any]:
 
 async def async_recent_backup(
     hass: HomeAssistant, max_age: timedelta = BACKUP_REUSE_AGE, addon: str | None = None
-) -> dict[str, Any] | None:
+) -> Copy | None:
     """Newest usable backup with the database (and ``addon``) that is recent enough."""
     manager = backup_mod.backup_manager(hass)
     if manager is None:
@@ -294,7 +385,7 @@ async def async_backup_size(hass: HomeAssistant, fallback: int) -> tuple[int, st
     return fallback, "file"
 
 
-async def async_create_backup(hass: HomeAssistant, addon: str | None = None) -> dict[str, Any]:
+async def async_create_backup(hass: HomeAssistant, addon: str | None = None) -> Copy:
     """Create a backup of Home Assistant with the database and verify it.
 
     ``addon``: the add-on that runs the database (MariaDB add-on); its data
@@ -352,7 +443,7 @@ async def async_plan(
     backup_needed: bool = True,
     server: bool = False,
     addon: str | None = None,
-) -> dict[str, Any]:
+) -> ChainPlan:
     """What the chain would do, without doing it (for the preview).
 
     ``server``: MariaDB or PostgreSQL. Their deletions need room on the
@@ -374,7 +465,7 @@ async def async_plan(
         else ("cached" if integrity_fresh(store.data.integrity, time.time()) else "run")
     )
     if not backup_needed:
-        backup: dict[str, Any] = {"action": "not_needed"}
+        backup: PlannedBackup = {"action": "not_needed"}
     elif not backup_enabled:
         backup = {"action": "disabled"}
     elif recent is not None:
@@ -413,7 +504,7 @@ async def async_run(
     emergency: bool = False,
     addon: str | None = None,
     in_backup: bool = True,
-) -> dict[str, Any]:
+) -> Chain:
     """Run the chain. Raises SafetyError when the deletion must not run.
 
     ``server`` as in ``async_plan``: no work space on this disk.
@@ -423,7 +514,7 @@ async def async_run(
     ``emergency``: one small step of the emergency path; ``delete_bytes`` is
     the largest step and the floor is EMERGENCY_MIN_FREE instead of MIN_FREE.
     """
-    steps: list[dict[str, Any]] = []
+    steps: list[SpaceStep | IntegrityStep | BackupStep] = []
     if backup and not in_backup:
         raise SafetyError("backup_without_database", "")
 
@@ -461,7 +552,7 @@ async def async_run(
         raise SafetyError("integrity_timeout", "")
     steps.append({"step": "integrity", **integrity})
 
-    backup_info: dict[str, Any] | None = None
+    backup_info: Copy | None = None
     if backup:
         step("backup")
         backup_info = recent or await async_create_backup(hass, addon)

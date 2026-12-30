@@ -497,7 +497,7 @@ class _Fit:
         if value is None:
             return
         now = self._now["small_backups"]
-        out = dict(now)
+        out: Any = dict(now)
         checks: dict[str, Callable[[Any], bool]] = {
             "on": lambda v: isinstance(v, bool),
             "database": lambda v: isinstance(v, bool),
@@ -656,7 +656,7 @@ class SettingsCopy:
             "statistics_off": sorted(data.stats_off),
             "kept_files": sorted(data.kept_files),
             "options": {k: options[k] for k in COPIED_OPTIONS},
-            "small_backups": {k: small[k] for k in SMALL_KEYS},
+            "small_backups": {k: v for k, v in small.items() if k in SMALL_KEYS},
         }
         registry = dr.async_get(c.hass)
         state["devices"] = {
@@ -835,7 +835,7 @@ class SettingsCopy:
             keys = (CONF_BACKUP_ROTATION, CONF_NIGHTLY_THINNING, CONF_NIGHTLY_RUN)
             return all(options[k] for k in keys)
 
-        def goes(state: State) -> list[dict[str, Any]]:
+        def goes(state: State) -> list[backups.Planned]:
             if not on(state["options"]):
                 return []
             numbers = (CONF_KEEP_DAILY, CONF_KEEP_WEEKLY, CONF_KEEP_MONTHLY, CONF_REQUIRE_OFFSITE)
@@ -1135,7 +1135,7 @@ class SettingsCopy:
                     {"event_type": event_type, "reason": done["blocked"]["reason"]}
                 )
         if "small_backups" in changed:
-            small = dict(target["small_backups"])
+            small: Any = dict(target["small_backups"])
             if not small["agents"]:
                 del small["agents"]  # none chosen: this device
             c.configure_small_backups(small)
