@@ -114,6 +114,11 @@ export const InfluxList = (Base) =>
     /** One that is archived: without sending there is no archive either. */
     _influxOffAsk(row, name) {
       const t = this.t;
+      if (this._archive?.rows[row.id]?.loses) {
+        // something goes for good: the archive's own question, and sending ends after it
+        this._archiveOff(row.id, () => !this._isArchived(row.id) && this._influxSwitch(row.id, false, { name, undo: false }));
+        return;
+      }
       this._dialog = {
         title: t("arch_send_off_title"),
         body: html`<p><b>${this._influxName(row)}</b></p><p>${t("arch_send_off_text")}</p>`,

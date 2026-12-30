@@ -421,7 +421,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     // the same one with its button enabled does not: someone is typing in it
     if (now && (!was || (key === "_dialog" && (now.body !== was.body || now.title !== was.title)))) {
       // one dialog replacing another keeps the original place to return to
-      if (!was) this._returnFocus = this._returnFocus || this.renderRoot.activeElement;
+      if (!was) this._returnTo = { ...this._returnTo, [key]: this._returnTo?.[key] || this.renderRoot.activeElement };
       // a component renders after the panel: wait for it before moving the focus
       const parts = [...this.renderRoot.querySelectorAll("sm-dialog, sm-detail-sheet")];
       Promise.all(parts.map((p) => p.updateComplete)).then(() => {
@@ -432,8 +432,9 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
         if (box) box.scrollTop = 0;
       });
     } else if (!now && was) {
-      const back = this._returnFocus;
-      this._returnFocus = undefined;
+      // each to its own place: a dialog over the sheet gives the focus back to the sheet
+      const back = this._returnTo?.[key];
+      this._returnTo = { ...this._returnTo, [key]: undefined };
       if (back?.isConnected) back.focus();
     }
   }

@@ -102,6 +102,10 @@ class Entity(TypedDict, total=False):
     loses: dict[str, int]
 
 
+# the tier of its own, and the days its settings and rules keep it
+type Setting = tuple[str, int | None]
+
+
 class InfluxArchive:
     """The switches, the check, and the only deletion of archived history."""
 
@@ -128,7 +132,7 @@ class InfluxArchive:
         # when Undo last wrote rows back: they are not compared yet
         self._came_back = float("-inf")
         # entity -> the setting it had when the last preview named it
-        self._shown: dict[str, str] = {}
+        self._shown: dict[str, Setting] = {}
 
     @property
     def _data(self) -> dict[str, Any]:
@@ -639,7 +643,7 @@ class InfluxArchive:
         lasting = await database.async_first_hours(self._c.hass, sorted(plan))
         planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
         by_size = sorted(plan, key=lambda e: (-frees[e], e))
-        self._shown = {e: self._c.tier_of(e) for e in plan}
+        self._shown = await self._async_settings(plan)
         total = sum(frees.values())
         return {
             "days": days,
@@ -685,7 +689,7 @@ class InfluxArchive:
         async with self._lock:
             try:
                 way = await self._async_way()
-                was = {e: self._shown.get(e, self._c.tier_of(e)) for e in expect}
+                was = {**await self._async_settings(expect), **self._shown}
                 good, begun = await self._async_compared(way, await self._async_same(expect, was))
                 # a longer time chosen meanwhile, or a dashboard that needs more by now
                 still = await self._async_same(good, was)
@@ -709,15 +713,20 @@ class InfluxArchive:
                 self._tell(None)
                 self._c.store.schedule_save()
 
-    async def _async_same(self, expect: dict[str, int], was: dict[str, str]) -> dict[str, int]:
+    async def _async_settings(self, entities: Iterable[str]) -> dict[str, Setting]:
+        own = await self._async_own()
+        return {e: (self._c.tier_of(e), own.get(e)) for e in entities}
+
+    async def _async_same(self, expect: dict[str, int], was: dict[str, Setting]) -> dict[str, int]:
         """Those of a confirmed change that would get the same days now, from the same setting."""
+        now = await self._async_settings(expect)
         found: dict[str, int] = {}
         for days in sorted(set(expect.values())):
             asked = [e for e, kept in expect.items() if kept == days and e in self._on]
             for entity_id, (wanted, _why) in (await self._async_days(asked, days)).items():
                 entry = self._on[entity_id]
                 ready = entry["checked"] is not None and not entry["problem"]
-                if ready and wanted == days and self._c.tier_of(entity_id) == was[entity_id]:
+                if ready and wanted == days and now[entity_id] == was[entity_id]:
                     found[entity_id] = days
         return found
 
@@ -742,7 +751,7 @@ class InfluxArchive:
             raise InfluxError("slow")
 
     async def _async_cut(
-        self, good: dict[str, int], begun: tuple[float, float], was: dict[str, str]
+        self, good: dict[str, int], begun: tuple[float, float], was: dict[str, Setting]
     ) -> dict[str, Any]:
         retention = self._c.retention
         before = {e: self._c.tier_of(e) for e in good}
@@ -752,9 +761,13 @@ class InfluxArchive:
         infos: dict[str, Any] = (self._c.store.data.analysis or {}).get("entities") or {}
         frees = {e: estimate.freed_bytes(infos.get(e) or {}, kept) for e, kept in good.items()}
 
+        rules = dict(self._c.store.data.group_rules)
+
         def apply() -> None:
             self._covers(begun)
-            if any(e not in self._on or self._c.tier_of(e) != was[e] for e in good):
+            if self._c.store.data.group_rules != rules or any(
+                e not in self._on or self._c.tier_of(e) != was[e][0] for e in good
+            ):
                 raise InfluxError("changed")
             for entity_id, kept in good.items():
                 retention.set_tier(entity_id, str(kept), settle=False)

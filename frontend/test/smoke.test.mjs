@@ -8405,12 +8405,52 @@ describe("found in the review before 2.2.0b3", () => {
       await confirm();
       await until(async () => (await switched()).at(-1), { names: ["sensor.power"], on: false, final: true }, "off, confirmed");
       // on: the archive's time in InfluxDB is shorter than what counted there
-      await change({ "sensor.power": { problem: null, loses: undefined, short: false, ends: 365 } });
+      await change({ "sensor.power": { problem: null, loses: undefined, short: false, ends: 1095 } });
       await power.click();
-      assert.match(await said(), /the archive's time applies to archived entities: 365 days\..*deletes what is older in InfluxDB, without Undo/);
+      const ends = await said();
+      assert.match(ends, /the archive's time applies to archived entities: 3 years\..*deletes what is older in InfluxDB, without Undo/);
+      const name = (await section.locator('label[for="arch-sensor.power"]').first().textContent()).trim();
+      assert.ok(name && (await dialog.locator("p b").first().textContent()).includes(name), "one alone is named at once");
       assert.equal(await power.isChecked(), false);
       await confirm();
       await until(async () => (await switched()).at(-1), { names: ["sensor.power"], on: true, final: true }, "on, confirmed");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("ending the sending asks the red question too, and the focus stays in the sheet", async () => {
+    const { page, panel, dialog, errors, close } = await archive();
+    try {
+      const calls = (kind) => page.evaluate((k) => window.__calls.filter((c) => c.type.endsWith(k)).map(({ names, on, final }) => ({ names, on, final })), kind);
+      await page.evaluate(async () => {
+        const host = document.querySelector("storage-manager-panel");
+        const one = "sensor.power";
+        Object.assign(window.__archive[one], { on: true, problem: "refused", missing: 1, short: true, before: 1, loses: { days: 1, bytes: 98e6 } });
+        const row = host._entities.rows[0].entity_id;
+        window.__archive[row] = { ...window.__archive[one] };
+        window.__influxList.rows.push({ id: row, sent: true, why: "rest" });
+        window.__row = row;
+        await host._loadArchive();
+        await host._loadInfluxList();
+        await host._openDetail(row);
+      });
+      const id = await page.evaluate(() => window.__row);
+      const send = panel.locator(".sheet .influx-one").first().getByRole("switch");
+      await send.click();
+      await dialog.locator(".copy-part.gone").waitFor();
+      assert.match(await dialog.textContent(), /older than 1 day\. InfluxDB has not confirmed all of it/);
+      assert.equal(await dialog.locator(".actions .btn.danger").isDisabled(), true, "only with the tick");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      assert.deepEqual([(await calls("influx_archive_switch")).filter((c) => !c.on), await calls("influx_switch")], [[], []], "asked first");
+      await until(() => send.evaluate((el) => el === el.getRootNode().activeElement), true, "the focus is on the switch again");
+      await send.click();
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      await until(async () => (await calls("influx_switch")).at(-1), { names: [id], on: false, final: undefined }, "sending ends");
+      assert.deepEqual((await calls("influx_archive_switch")).at(-1), { names: [id], on: false, final: true });
       assert.deepEqual(errors, []);
     } finally {
       await close();

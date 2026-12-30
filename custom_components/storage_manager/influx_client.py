@@ -394,7 +394,31 @@ class InfluxClient:
         return after
 
     async def _async_duration(self) -> tuple[bool, int | None]:
-        """Whether the server names how long it keeps data, and the seconds."""
+        """Whether the server names how long it keeps data, and the seconds.
+
+        Version 2 answers the question of version 1 with "for ever", whatever
+        the bucket is set to (tried on 2.10.3): there the bucket says it.
+        """
+        said = await self._async_policy()
+        if self.connection.api != "2" or (await self.async_version() or "").startswith("3"):
+            return said
+        status, _headers, body = await self.async_request(
+            "GET",
+            "/api/v2/buckets",
+            params={"name": self.connection.database},
+            good=(200, 404),
+        )
+        try:
+            rules = _json(body)["buckets"][0]["retentionRules"] if status == 200 else None
+            if rules is None:
+                return False, None
+            after = [int(rule["everySeconds"]) for rule in rules if rule["type"] == "expire"]
+        except (KeyError, IndexError, TypeError, ValueError):
+            return False, None
+        return True, min(filter(None, after), default=None)
+
+    async def _async_policy(self) -> tuple[bool, int | None]:
+        """What the retention policy of the database says."""
         database = quoted(self.connection.database)
         for series in await self.async_query(f"SHOW RETENTION POLICIES ON {database}"):
             for values in series.get("values", ()):

@@ -108,14 +108,15 @@ export const InfluxArchive = (Base) =>
       }
       this._archiveRed({
         title: t("arch_ends_title"),
+        about: ends.length === 1 ? html`<p><b>${this._archiveName(ends[0])}</b></p>` : nothing,
         confirm: t("arch_ends_do"),
         action: () => this._archiveSwitch(names, true, true),
-        lines: () => this._line("mdi:database-clock-outline", t("arch_ends", { n: rows[ends[0]].ends }), number(ends.length, this.lang), ends.map((id) => this._archiveName(id)), ends.length),
+        lines: () => this._line("mdi:database-clock-outline", t("arch_ends", { time: this._influxTime(rows[ends[0]].ends) }), number(ends.length, this.lang), ends.map((id) => this._archiveName(id)), ends.length),
       });
     }
 
     /** Off: Home Assistant keeps more again, and what waited for InfluxDB goes. Asked where one of them is so. */
-    _archiveOff(id) {
+    _archiveOff(id, then) {
       const t = this.t;
       const { standard } = this._influx.archive;
       const row = this._archive?.rows[id];
@@ -124,7 +125,7 @@ export const InfluxArchive = (Base) =>
         const { days, bytes: size } = row.loses;
         this._archiveRed({
           title: t("arch_off_title"), about, confirm: t("arch_off"),
-          action: () => this._archiveSwitch([id], false, true),
+          action: async () => { await this._archiveSwitch([id], false, true); await then?.(); },
           lines: () => this._line("mdi:history", t("arch_loses", { n: days }), size ? bytes(size, this.lang) : ""),
         });
       } else if (row?.short) this._dialog = { title: t("arch_off_title"), body: about, confirm: t("arch_off"), action: () => this._archiveSwitch([id], false) };
@@ -227,7 +228,7 @@ export const InfluxArchive = (Base) =>
                 <select class="arch-days" .value=${live(String(days))} ?disabled=${busy} @change=${(e) => { this._archiveDraft = Number(e.target.value); this._loadArchive(); }}>
                   ${a.options.map((n) => html`<option value=${n} ?selected=${n === days}>${t("days", { n })}</option>`)}</select></label>
               ${this._influxKeeps
-                ? this._archiveNote("mdi:database-clock-outline", html`<button class="linklike" @click=${() => this._goTo("influx-keep")}>${t("arch_in_influx", { time: this._influxTime(a.keep || 0) })} <span aria-hidden="true">›</span></button>`)
+                ? this._archiveNote("mdi:database-clock-outline", html`<button class="linklike" @click=${() => this._goTo("influx-keep")}>${t("arch_keep_link", { time: this._influxTime(a.keep || 0) })} <span aria-hidden="true">›</span></button>`)
                 : nothing}
               ${a.on ? this._grafanaOf(rows.filter((r) => r.on).sort((x, y) => y.bytes - x.bytes)[0]?.id) : nothing}`
           : this._archiveNote("mdi:information-outline", t("arch_standard_short", { n: a.standard }))}

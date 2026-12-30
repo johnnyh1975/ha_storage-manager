@@ -134,7 +134,9 @@ credentials:
       Storage Manager. Home Assistant's InfluxDB integration stores the access
       made with it; with InfluxDB 3 that is the token you entered. When Grafana
       is set up in the same go, the administrator's sign-in is kept in memory
-      until that is done, for an hour at most.
+      until that is done, for an hour at most. Before Home Assistant 2026.3 the
+      page shows the lines for configuration.yaml with the access made; they
+      stay in memory until Home Assistant restarts.
   - what: >-
       The administrator's name and password, or a token, of your Grafana when it
       is not the app with its standard sign-in

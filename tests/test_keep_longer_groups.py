@@ -483,3 +483,58 @@ async def test_a_notice_where_both_names_have_rows(hass: HomeAssistant) -> None:
     watch["seen"]["sensor.other"] = [30, "area:x"]
     assert keep.follow_rename("sensor.other", "sensor.new")
     assert watch["seen"]["sensor.new"] == [400, "area:x"] and "sensor.other" in watch["seen"]
+
+
+async def _moved(hass: HomeAssistant, c: Any, home: dict[str, str]) -> str:
+    """The fridge leaves the area that keeps it longer; the rule key of the new one."""
+    hall = ar.async_get(hass).async_create("Hall")
+    c.keep_longer.check()
+    dr.async_get(hass).async_update_device(home["id"], area_id=hall.id)
+    c.keep_longer.check()
+    assert c.keep_longer.held()["sensor.keep"] == 400
+    return f"area:{hall.id}"
+
+
+async def _night(hass: HomeAssistant, c: Any) -> None:
+    await c.async_keep_standard()
+    with patch.object(c, "rules_ready", return_value=True):
+        await c.async_run_retention(include_drop=True, include_daily=True)
+    await async_wait_recording_done(hass)
+
+
+@pytest.mark.parametrize("how", ["own", "rule"])
+async def test_undo_of_an_answer_brings_the_notice_back(hass: HomeAssistant, how: str) -> None:
+    """Else the night after deletes what Undo has just written back."""
+    c = await _coordinator(hass)
+    home = await _home(hass)
+    with await _kept(hass, c, home["area"]):
+        hall = await _moved(hass, c, home)
+        if how == "own":
+            done = await c.async_apply_recorder_changes(retention={"sensor.keep": "15"})
+        else:
+            shown = await c.async_group_rule(hall, "15", dry_run=True)
+            expect = [e for ids in shown["by_tier"].values() for e in ids]
+            done = await c.async_group_rule(hall, "15", expect=expect)
+        await async_wait_recording_done(hass)
+        assert "sensor.keep" not in await _counts(hass)
+        assert c.keep_longer.held().get("sensor.keep") is None
+        await c.async_undo(done["undo"]["id"])
+        await async_wait_recording_done(hass)
+        assert c.store.data.retention == {} and hall not in c.store.data.group_rules
+        assert c.keep_longer.held()["sensor.keep"] == 400
+        await _night(hass, c)
+        assert (await _counts(hass))["sensor.keep"] == 3
+
+
+async def test_loading_a_rule_names_what_waits(hass: HomeAssistant) -> None:
+    """A loaded rule ends the notice, also where it changes nothing for the entity."""
+    c = await _coordinator(hass)
+    home = await _home(hass)
+    with await _kept(hass, c, home["area"]):
+        await c.async_group_rule(PLUG, "18")
+        hall = await _moved(hass, c, home)
+        content = c.settings_export()["content"]
+        content["settings"]["group_rules"][hall] = "15"
+        content["settings"].setdefault("areas", {})[hall.partition(":")[2]] = "Hall"
+        shown = await c.async_settings_preview(content=content)
+        assert shown["entities"] >= 1

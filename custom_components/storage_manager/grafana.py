@@ -68,6 +68,8 @@ KEPT = ("url", "app", "source", "source_made", "read_only", "entity", "empty")
 # the dashboards are read again after this
 READ_AGE = 600
 PAGE = 500
+# of a data source that is tried beside ours
+TRIAL = "-new"
 MAX_DASHBOARDS = 10 * PAGE
 AT_ONCE = 8
 # InfluxDB 3 Core reads about three days at once, the others any time
@@ -456,6 +458,11 @@ class Grafana:
             a["slug"] == self._data["app"] and a["state"] == "started" for a in installed
         )
 
+    async def _async_app_gone(self) -> bool:
+        """Whether the app that was set up is not installed any more."""
+        installed = await addons.async_installed(self._hass) if self._data["app"] else None
+        return installed is not None and all(a["slug"] != self._data["app"] for a in installed)
+
     async def _async_link(self, url: str) -> str:
         """The address for a browser: "localhost" is Home Assistant's computer, not the browser's."""
         parsed = URL(url)
@@ -669,30 +676,42 @@ class Grafana:
     async def _async_new_source(
         self, access: Access, influx: Connection, reads: bool
     ) -> dict[str, Any]:
-        """Our data source, made or changed, with the address Grafana reaches InfluxDB at."""
+        """Our data source, made or changed, with the address Grafana reaches InfluxDB at.
+
+        One that is there already stays as it is until the new one works beside it.
+        """
         found: list[Any] = await _async_good(self._hass, access, "GET", "/api/datasources")
-        there = before = any(s.get("uid") == UID for s in found)
+        before = any(s.get("uid") == UID for s in found)
+        uid, there = f"{UID}{TRIAL}" if before else UID, False
+        if before:  # one an interrupted setup left
+            await self._async_forget_source(access, uid)
         # the name may be taken by one of the person's own
-        name = _free(SOURCE_NAME, {str(s.get("name")) for s in found if s.get("uid") != UID})
+        ours = (UID, f"{UID}{TRIAL}")
+        name = _free(SOURCE_NAME, {str(s.get("name")) for s in found if s.get("uid") not in ours})
         try:
             for url in await self._async_urls(influx, access.url):
                 wanted = await self._async_wanted(influx, url, reads, name)
+                tried = {"uid": uid, **wanted, "name": f"{name}{TRIAL}" if before else name}
                 way = (
-                    ("PUT", f"/api/datasources/uid/{UID}")
+                    ("PUT", f"/api/datasources/uid/{uid}")
                     if there
                     else ("POST", "/api/datasources")
                 )
                 # also when its answer is lost: it can be there from now on
                 there = True
-                made = await _async_good(self._hass, access, *way, json={"uid": UID, **wanted})
-                source = {"uid": UID, "name": name, **(made.get("datasource") or {})}
-                if await self._async_works(access, source):
-                    return source
+                await _async_good(self._hass, access, *way, json=tried)
+                if not await self._async_works(access, {"uid": uid}):
+                    continue
+                if before:
+                    way = ("PUT", f"/api/datasources/uid/{UID}")
+                    await _async_good(self._hass, access, *way, json={"uid": UID, **wanted})
+                    await self._async_forget_source(access, uid)
+                return {"uid": UID, "name": name}
             raise GrafanaError("source")
         except BaseException:
-            if there and not before:
+            if there:
                 # it holds a sign-in and nothing uses it
-                await self._async_forget_source(access)
+                await self._async_forget_source(access, uid)
             raise
 
     async def _async_wanted(
@@ -709,9 +728,9 @@ class Grafana:
             wanted["secureJsonData"]["tlsCACert"] = pem
         return wanted
 
-    async def _async_forget_source(self, access: Access) -> None:
+    async def _async_forget_source(self, access: Access, uid: str) -> None:
         try:
-            await _async_ask(self._hass, access, "DELETE", f"/api/datasources/uid/{UID}")
+            await _async_ask(self._hass, access, "DELETE", f"/api/datasources/uid/{uid}")
         except GrafanaError as err:
             _LOGGER.warning("The data source made for nothing stays in Grafana: %s", err.key)
 
@@ -880,6 +899,8 @@ class Grafana:
                 # the next look is not held up again
                 data = self._data
                 unknown = None if data["read"] else UNREAD
+                if unknown and await self._async_app_gone():
+                    unknown = CLOSED  # there is nothing to wait for
                 readers = Reads(data["influx_readers"], data["readers"], unknown)
             else:
                 self._data.update(
@@ -900,20 +921,33 @@ class Grafana:
         types[""] = types.get(str(settings.get("defaultDatasource")), "")
         few = asyncio.Semaphore(AT_ONCE)
 
-        async def read(board: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+        async def read(board: Mapping[str, Any]) -> tuple[str, dict[str, Any] | None]:
+            title = str(board.get("title") or "")
             async with few:
-                found = await _async_good(
+                status, found = await _async_ask(
                     self._hass, access, "GET", f"/api/dashboards/uid/{board['uid']}"
                 )
-            return str(board.get("title") or ""), found.get("dashboard") or {}
+            if status != 200 or not isinstance(found, dict):
+                return title, None
+            return title, found.get("dashboard") or {}
 
         there = await self._async_boards(access)
         boards = await asyncio.gather(*map(read, there))
+        # one that cannot be read does not hold up the others: what it read last time still counts
+        failed = {title for title, board in boards if board is None}
+        last = dict(self._data["influx_readers"]), dict(self._data["readers"])
 
         def search() -> Reads:
-            found = Reads(unknown=CLOSED if len(there) >= MAX_DASHBOARDS - 1 else None)
+            closed = failed or len(there) >= MAX_DASHBOARDS - 1
+            found = Reads(unknown=CLOSED if closed else None)
             names = by_name(wanted)
+            for readers, before in zip((found.influx, found.database), last, strict=True):
+                for entity_id, titles in before.items():
+                    if still := [t for t in titles if t in failed]:
+                        readers[entity_id] = still
             for title, board in boards:
+                if board is None:
+                    continue
                 both = read_by(board, wanted, types, names)
                 for readers, entities in zip((found.influx, found.database), both, strict=True):
                     for entity_id in entities:

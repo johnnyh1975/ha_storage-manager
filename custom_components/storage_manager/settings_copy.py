@@ -921,7 +921,11 @@ class SettingsCopy:
             *rules.resolve(settings=before),
             *rules.resolve(settings=after),
         }
-        by_tier, waits = await rules.async_shortened_split(after, scope)
+        # loading a rule ends the notice of all it reaches (_apply)
+        confirms = {e for key in changed.get("group_rules", []) for e in rules.members(key)}
+        by_tier, waits = await rules.async_shortened_split(
+            after, scope | confirms, confirms=confirms
+        )
         archived = self._c.influx.archive.later(waits)
         size = self._c.estimate_purge(by_tier)
 

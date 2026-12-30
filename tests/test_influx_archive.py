@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.components.recorder.util import session_scope
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
@@ -1026,3 +1027,30 @@ async def test_the_rules_are_read_once_for_all(hass: HomeAssistant, server: Fake
             plan.why(POWER)
             plan.sends(DOOR)
         assert looked.call_count <= len(plan.out)
+
+
+async def test_a_rule_that_keeps_longer_since_the_preview(
+    hass: HomeAssistant, server: FakeInflux, c
+) -> None:
+    """Set while the archive compares: the entity is left as it is, like with a time of its own."""
+    hass.states.async_remove(POWER)
+    entry = er.async_get(hass).async_get_or_create(
+        "sensor", "demo", "p", suggested_object_id="power"
+    )
+    assert entry.entity_id == POWER
+    await _on(hass, c)
+    archive, real = c.influx.archive, c.influx.archive._async_check
+
+    async def check(*args: Any) -> Any:
+        found = await real(*args)
+        await c.async_group_rule("integration:demo", "400")
+        return found
+
+    looked = await c.async_influx_archive_shorten(3, dry_run=True, expect={})
+    assert looked["plan"] == {POWER: 3}
+    with patch.object(archive, "_async_check", check):
+        await c.async_influx_archive_shorten(3, dry_run=False, expect=looked["plan"])
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert c.store.data.group_rules == {"integration:demo": "400"}
+    assert POWER not in c.store.data.retention
+    assert {9, 5, 4, 2, 1} <= set(await _kept(hass))

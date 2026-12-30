@@ -165,6 +165,22 @@ class KeepLonger:
         watch = self._c.store.data.keep_watch
         return {e: watch["seen"][e][0] for e in watch["pending"]}
 
+    def waiting(self) -> dict[str, list[Any]]:
+        """Entity -> [days, rule], for those that wait for their notice."""
+        watch = self._c.store.data.keep_watch
+        return {e: list(watch["seen"][e]) for e in watch["pending"]}
+
+    def wait_again(self, waited: dict[str, list[Any]]) -> None:
+        """Undo brought their history back: the notice begins afresh."""
+        watch = self._c.store.data.keep_watch
+        for entity_id, seen in waited.items():
+            watch["seen"][entity_id] = seen
+            watch["pending"][entity_id] = time.time()
+        watch["let"] = [e for e in watch["let"] if e not in waited]
+        if waited:
+            self._c.renames.remember()
+            self._c.store.schedule_save()
+
     def check(self) -> None:
         """Notice what a rule no longer keeps as long as at the last look.
 

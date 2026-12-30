@@ -115,6 +115,16 @@ async def test_write_and_read_back(hass: HomeAssistant, server: FakeInflux) -> N
     assert await client.async_retention() == 30 * DAY
 
 
+async def test_a_bucket_that_deletes_by_itself(hass: HomeAssistant, server: FakeInflux) -> None:
+    """Version 2 answers "for ever" to the question of version 1: the bucket itself is asked."""
+    server.major, server.tokens = 2, {"tok"}
+    client = InfluxClient(hass, Connection("2", server.url, "ha", token="tok", org="org1"))
+    server.data["ha"] = {}
+    assert await client.async_retention() is None
+    server.retention = "720h0m0s"
+    assert await client.async_retention() == 30 * DAY
+
+
 async def test_a_range_too_long_is_asked_in_halves(hass: HomeAssistant, server: FakeInflux) -> None:
     """Version 3 Core reads a limited number of files per query."""
     client = _client(hass, server)

@@ -413,11 +413,12 @@ async def test_a_data_source_that_does_not_work_is_not_used(
         assert status["ready"]["source_made"] is True
         assert [s["uid"] for s in server.sources] == ["i1", UID]
         assert server.sources[1]["url"] == f"http://{OWN}:8086"
+    before = [dict(s) for s in server.sources]
     server.reaches = set()
     status = await _set_up(coordinator.grafana)
     assert (status["job"]["step"], status["job"]["error"]) == ("source", "grafana_source")
-    # one that was there before stays
-    assert [s["uid"] for s in server.sources] == ["i1", UID]
+    # one that was there before stays as it was: dashboards may use it
+    assert server.sources == before
 
 
 async def test_the_sign_in_goes_to_the_connected_influxdb_only(
@@ -798,7 +799,7 @@ async def test_dashboards_never_read_are_not_none(
     server.boards, server.sources = dict(BOARDS), list(SOURCES)
     g = coordinator.grafana
     await _set_up(g)
-    server.broken = {"/api/dashboards/uid/heat": 500}
+    server.broken = {"/api/search": 500}
     assert await g.async_readers(["sensor.power"]) == Reads(unknown=UNREAD)
     assert await g.async_reads(["sensor.x"]) == {
         "entities": 0,
@@ -811,6 +812,69 @@ async def test_dashboards_never_read_are_not_none(
     with patch.object(grafana, "FOUND_AGE", -1):
         assert (await g.async_readers(["sensor.power"])).unknown is None
     assert await g.async_reads(["sensor.x"]) is None
+
+
+async def test_one_dashboard_that_fails_does_not_hold_up_the_others(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """It is said that there may be more; what the failing one read last time still counts."""
+    apps.add("started")
+    server.sources = list(SOURCES)
+    server.boards = {**BOARDS, "odd": {"title": "Odd"}}
+    g = coordinator.grafana
+    await _set_up(g)
+    server.broken = {"/api/dashboards/uid/odd": 500}
+    wanted = ["sensor.power", "sensor.hall_temp"]
+    known = {"sensor.hall_temp": ["Heating"]}, {"sensor.power": ["Heating"]}
+    assert await g.async_readers(wanted) == Reads(*known, CLOSED)
+    used = await coordinator.entity_list.async_usage({*wanted, "sensor.x"})
+    assert used["sensor.power"].outside and not used["sensor.x"].unknown
+    server.broken = {"/api/dashboards/uid/heat": 500}
+    g._read = None
+    assert await g.async_readers(wanted) == Reads(*known, CLOSED)
+
+
+async def test_a_removed_app_never_read_is_not_waited_for(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """Else nothing would count as unused ever again; one that is only stopped comes back."""
+    apps.add("started")
+    g = coordinator.grafana
+    await _set_up(g)
+    server.broken = {"/api": 500}
+    apps.add("stopped")
+    assert (await g.async_readers(["sensor.x"])).unknown == UNREAD
+    apps.installed = []
+    g._read = None
+    assert (await g.async_readers(["sensor.x"])).unknown == CLOSED
+
+
+async def test_another_grafana_starts_without_the_readers_of_the_first(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """What the dashboards of the one before read says nothing about this one."""
+    apps.add("started")
+    server.boards, server.sources = dict(BOARDS), list(SOURCES)
+    g = coordinator.grafana
+    await _set_up(g)
+    assert (await g.async_readers(["sensor.power"])).database
+    server.boards = {}
+    await _set_up(g)
+    server.broken = {"/api": 500}
+    assert await g.async_readers(["sensor.power"]) == Reads(unknown=UNREAD)
+
+
+async def test_our_token_in_another_grafana_is_not_taken_back_here(
+    coordinator: StorageCoordinator, server: FakeGrafana
+) -> None:
+    """The same number may be somebody else's there."""
+    server.users = {"boss": "secret-boss"}
+    g = coordinator.grafana
+    signed = {"url": server.url, "username": "boss", "password": "secret-boss"}
+    await _set_up(g, **signed)
+    coordinator.store.data.grafana["token_at"] = "http://192.0.2.40:3000 0/tokens/0"
+    await _set_up(g, **signed)
+    assert list(server.tokens) == ["glsa_0", "glsa_1"]
 
 
 async def test_more_dashboards_than_one_answer_holds(

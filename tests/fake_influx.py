@@ -190,7 +190,24 @@ class FakeInflux:
         if path == "/api/v2/buckets" and request.method == "GET":
             name = request.query["name"]
             found = (
-                [{"id": f"b-{name}", "name": name, "orgID": "org1"}] if name in self.data else []
+                [
+                    {
+                        "id": f"b-{name}",
+                        "name": name,
+                        "orgID": "org1",
+                        "retentionRules": [
+                            {
+                                "type": "expire",
+                                "everySeconds": 3600 * int(self.retention.partition("h")[0])
+                                if "h" in self.retention
+                                else 0,
+                                "shardGroupDurationSeconds": 604800,
+                            }
+                        ],
+                    }
+                ]
+                if name in self.data
+                else []
             )
             return web.json_response({"buckets": found})
         if path == "/api/v2/dbrps":
@@ -495,7 +512,14 @@ class FakeInflux:
                     said(
                         RETENTION,
                         [
-                            ["autogen", self.retention, "168h0m0s", 1, True],
+                            # version 2 says "for ever" here, whatever its bucket is set to
+                            [
+                                "autogen",
+                                "0s" if self.major == 2 else self.retention,
+                                "168h0m0s",
+                                1,
+                                True,
+                            ],
                             *([p, "0s", "168h0m0s", 1, False] for p in self.policies),
                         ],
                     )
