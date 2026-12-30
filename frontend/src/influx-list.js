@@ -1,6 +1,7 @@
 // What goes to InfluxDB (influx_pick.py): one list with a switch for each entity, and the same switch in its sheet.
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
+import { deviceIcon } from "./device-icon.js";
 import { dateOnly, number, percent } from "./format.js";
 
 // devices shown at first, and entities of one device
@@ -175,6 +176,8 @@ export const InfluxList = (Base) =>
       const turned = this._influxTurned || new Set();
       const open = turned.has(g.key) !== few;
       const count = (n) => number(n, this.lang);
+      // by all it has, so that a filter does not change it
+      const icon = deviceIcon(this.hass, this._influxList.rows.filter((r) => r.device_id === g.key).map((r) => r.id).concat(g.device ? [] : g.rows[0].id), g.device);
       const limit = this._influxLimits?.[g.key] || ROWS;
       const left = g.rows.length - limit;
       const turn = () => {
@@ -184,7 +187,8 @@ export const InfluxList = (Base) =>
         this.requestUpdate();
       };
       return html`<li class="dev"><button class="dev-head" aria-expanded=${open ? "true" : "false"} @click=${turn}>
-          <span class="tri" aria-hidden="true">${open ? "▾" : "▸"}</span><b>${g.name}</b>
+          <span class="tri" aria-hidden="true">${open ? "▾" : "▸"}</span>
+          <ha-icon icon=${icon} aria-hidden="true"></ha-icon><b>${g.name}</b>
           <span class="muted small">${t("influx_of", { sent: count(g.rows.filter((r) => r.sent).length), total: count(g.rows.length) })}${g.rows.some((r) => r.new) ? ` · ${t("influx_is_new")}` : ""}</span></button>
         ${open
           ? html`<ul>${g.rows.slice(0, limit).map((r) => this._influxRow(r, { device: g.device }))}</ul>

@@ -1351,6 +1351,7 @@ export const styles = css`
   .dev-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
   .dev-head b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
   .dev-head .tri { flex: none; width: 12px; color: var(--sm-accent-text); }
+  .dev-head ha-icon { --mdc-icon-size: 24px; flex: none; color: var(--secondary-text-color); }
   .influx-pick ul .switch-line { padding-inline-start: 24px; }
   .influx-pick .switch-line, .influx-one.switch-line { min-height: 56px; padding-block: 6px; font-weight: 400; cursor: default; }
   .influx-pick .what, .influx-one .what { min-width: 0; overflow-wrap: anywhere; }

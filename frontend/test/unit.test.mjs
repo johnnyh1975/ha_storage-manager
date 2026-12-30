@@ -6,6 +6,7 @@ import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost, pagePa
 import { loadLanguage, translator } from "../src/i18n.js";
 import { fr } from "../src/lang/fr.js";
 import { dayTitle, list, bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock, hourClock, uses12h } from "../src/format.js";
+import { deviceIcon } from "../src/device-icon.js";
 import { foldUndone } from "../src/activity-section.js";
 
 test("squarify fills the rectangle in proportion and without overlap", () => {
@@ -288,4 +289,29 @@ test("an Undo that worked stands in the entry it undid; nothing else is hidden",
   assert.deepEqual(foldUndone([failed, on, cleanup]), [failed, on, cleanup]);
   // the entry it undid is no longer in the list: the Undo stays
   assert.deepEqual(foldUndone([undo]), [undo]);
+});
+
+test("a device gets the picture of what it is, not of its battery", () => {
+  const hass = (all) => ({
+    states: Object.fromEntries(Object.entries(all).map(([id, { platform: _platform, ...attributes }]) => [id, { attributes }])),
+    entities: Object.fromEntries(Object.entries(all).map(([id, { platform }]) => [id, { platform }])),
+  });
+  const icon = (name, all) => deviceIcon(hass(all), Object.keys(all), name);
+  // its name, in any language, or an icon somebody gave one of its entities
+  assert.equal(icon("Waschmaschine", { "sensor.a": { device_class: "power" } }), "mdi:washing-machine");
+  assert.equal(icon("Lave-vaisselle", { "switch.a": {} }), "mdi:dishwasher");
+  assert.equal(icon("Miele WCI", { "sensor.a": { icon: "mdi:washing-machine" } }), "mdi:washing-machine");
+  assert.equal(icon("Waschküche", { "sensor.a": { device_class: "temperature" } }), "mdi:thermometer");
+  // where it is from
+  assert.equal(icon("Pixel 9", { "sensor.a": { platform: "mobile_app", device_class: "battery" } }), "mdi:cellphone");
+  // what it does: the most telling entity
+  assert.equal(icon("Flur", { "sensor.b": { device_class: "battery" }, "binary_sensor.a": { device_class: "window" } }), "mdi:window-closed");
+  assert.equal(icon("Bad", { "sensor.h": { device_class: "humidity" }, "climate.a": {}, "sensor.t": { device_class: "temperature" } }), "mdi:thermostat");
+  assert.equal(icon("Zähler", { "sensor.p": { device_class: "power" } }), "mdi:lightning-bolt");
+  assert.equal(icon("Steckdose", { "switch.a": {}, "sensor.p": { device_class: "power" } }), "mdi:power-plug");
+  assert.equal(icon("Lampe", { "light.a": {}, "switch.a": {}, "sensor.p": { device_class: "power" } }), "mdi:lightbulb");
+  // nothing known, and entities without a device
+  assert.equal(icon("Ding", { "image.a": {} }), "mdi:devices");
+  assert.equal(deviceIcon(undefined, ["foo.a"], "Ding"), "mdi:devices");
+  assert.equal(icon(undefined, { "automation.router": {} }), "mdi:robot");
 });

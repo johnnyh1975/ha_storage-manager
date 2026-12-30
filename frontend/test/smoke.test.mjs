@@ -5774,6 +5774,7 @@ describe("2.1: full review", () => {
       assert.match(await text(), /39 of 43 entities.*All 43 ?Sent 39 ?Not sent 4 ?New 1 ?Suggestions 3/);
       assert.deepEqual(await devices(), ["Heating", "Lamp", "Meter", "Phone", "Router"]);
       assert.match(await text(), /Lamp ?0 of 1 · new/);
+      assert.deepEqual(await section.locator(".dev-head ha-icon").evaluateAll((all) => all.map((i) => i.getAttribute("icon"))), ["mdi:gauge", "mdi:lightbulb", "mdi:thermostat", "mdi:gauge", "mdi:router-wireless"]);
       assert.equal(await section.locator(".influx-pick input").count(), 0);
       await section.locator(".influx-more").click();
       assert.deepEqual((await devices()).slice(5), ["Sun", "Washer"]);
