@@ -20,7 +20,7 @@ from fnmatch import fnmatchcase
 from functools import cached_property
 import logging
 import time
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant, split_entity_id
 from homeassistant.exceptions import HomeAssistantError
@@ -31,6 +31,8 @@ from homeassistant.helpers import label_registry as lr
 
 from . import influx_advice, influx_filter, influx_yaml
 from .influx_client import InfluxError
+from .influx_yaml import Own, Sides
+from .store import InfluxState
 
 if TYPE_CHECKING:
     from .advisor import EntityFacts
@@ -46,7 +48,12 @@ NEW = 30 * 86400
 # switched on again within this, the time between was no intention
 SOON_AGAIN = HOUR
 # what a switch changes; taken back together when Home Assistant refuses it
-SWITCHED = ("entities", "added", "left_out", "added_areas", "added_labels")
+type Switched = Literal["entities", "added", "left_out", "added_areas", "added_labels"]
+SWITCHED: tuple[Switched, ...] = ("entities", "added", "left_out", "added_areas", "added_labels")
+
+
+# the two halves of a filter
+_BOTH: tuple[Literal["include"], Literal["exclude"]] = ("include", "exclude")
 
 
 class Row(TypedDict):
@@ -83,6 +90,36 @@ class Pattern(TypedDict):
     sent: bool
 
 
+class Auto(TypedDict):
+    """What happens to an entity that is new."""
+
+    # all: everything; rest: all but what the lines leave out; some: only these
+    kind: str
+    yaml: list[str]
+    area_ids: list[str]
+    label_ids: list[str]
+    areas: list[str]
+    labels: list[str]
+
+
+class Listed(TypedDict):
+    """The list for the panel."""
+
+    # ready, or why nothing can be switched
+    state: str
+    rows: list[Row]
+    patterns: list[Pattern]
+    # how many are sent, of how many
+    sent: int | None
+    total: int
+    pending: bool
+    # why the last switches were taken back
+    error: str | None
+    analysed: bool
+    own_filter: bool
+    auto: Auto | None
+
+
 def members(
     hass: HomeAssistant, areas: Collection[str], labels: Collection[str]
 ) -> dict[str, tuple[str, str]]:
@@ -117,7 +154,7 @@ class Plan:
 
     # the user's own lines, and what their filter names; None: Home Assistant refuses it
     own: Mapping[str, Any]
-    names: Mapping[str, Mapping[str, list[str]]] | None
+    names: Sides | None
     theirs: Callable[[str], bool] | None
     # chosen in the panel, without a filter in YAML; None: no such choice
     chosen: frozenset[str] | None
@@ -171,7 +208,7 @@ class Plan:
         if self.names is None:
             return True
         inside, outside = self.names["include"], self.names["exclude"]
-        broad = any(side[k] for side in (inside, outside) for k in ("domains", "entity_globs"))
+        broad = any(side["domains"] or side["entity_globs"] for side in (inside, outside))
         return broad or not inside["entities"]
 
     @cached_property
@@ -212,9 +249,9 @@ class Plan:
             if not self.left(e)
             and not (self.theirs and self.theirs(e) and not any(fnmatchcase(e, p) for p in out))
         }
-        names = self.names or {}
-        given = any(names["include"].values()) if names else False
-        broad = any(names["exclude"][k] for k in ("domains", "entity_globs")) if names else False
+        names = self.names
+        given = names is not None and any(names["include"].values())
+        broad = bool(names and (names["exclude"]["domains"] or names["exclude"]["entity_globs"]))
         # single entities included and single ones left out, with nothing broader, mean
         # "only those included" to Home Assistant: what was sent so far is then named too
         rest = bool(added) and not given and not broad and not patterns
@@ -241,7 +278,7 @@ class Plan:
 
     def _rule(self, entity_id: str) -> tuple[str, str | None]:
         """Which line of the user's lets it through."""
-        if not self.names or not any(any(side.values()) for side in self.names.values()):
+        if self.names is None or influx_yaml.is_empty(self.names):
             return "all", None
         inside = self.names["include"]
         domain = split_entity_id(entity_id)[0]
@@ -259,7 +296,7 @@ class InfluxPick:
     def __init__(
         self,
         coordinator: StorageCoordinator,
-        read: Callable[[], Awaitable[tuple[bool, dict[str, Any]]]],
+        read: Callable[[], Awaitable[tuple[bool, Own]]],
         follow: Callable[[], Awaitable[bool]],
         choice_changed: Callable[[], None],
     ) -> None:
@@ -276,13 +313,13 @@ class InfluxPick:
         self._due = 0.0
         self._applying = asyncio.Lock()
         # as it was before the first switch that is not applied yet
-        self._before: dict[str, Any] | None = None
-        self._about: dict[str, Any] = {}
+        self._before: dict[Switched, list[str]] | None = None
+        self._about: Own = {"own": None, "filtered": False, "dialog": False, "sending": None}
         # why the last switches were taken back
         self._error: str | None = None
 
     @property
-    def _data(self) -> dict[str, Any]:
+    def _data(self) -> InfluxState:
         return self._c.store.data.influx
 
     @property
@@ -292,7 +329,7 @@ class InfluxPick:
 
     # ---- what is sent ----------------------------------------------------
 
-    def plan(self, about: Mapping[str, Any], data: Mapping[str, Any] | None = None) -> Plan:
+    def plan(self, about: Own, data: InfluxState | None = None) -> Plan:
         """What is to be sent, with these lines of the user's."""
         data = self._data if data is None else data
         own, filtered = about["own"] or {}, about["filtered"]
@@ -314,9 +351,14 @@ class InfluxPick:
             out=frozenset(data["left_out"]),
         )
 
-    def lines(
-        self, about: Mapping[str, Any], more: Mapping[str, Any] | None
-    ) -> dict[str, Any] | None:
+    def _plan_before(self, about: Own, before: Mapping[Switched, list[str]]) -> Plan:
+        """The same as it was before what is not applied yet."""
+        data = self._data.copy()
+        for key, names in before.items():
+            data[key] = names
+        return self.plan(about, data)
+
+    def lines(self, about: Own, more: Mapping[str, Any] | None) -> dict[str, Any] | None:
         """What our file has to say, checked with Home Assistant's own filter."""
         plan = self.plan(about)
         wanted = plan.lines(more)
@@ -334,7 +376,7 @@ class InfluxPick:
 
     # ---- the list --------------------------------------------------------
 
-    async def _async_state(self, connected: bool, about: Mapping[str, Any]) -> str:
+    async def _async_state(self, connected: bool, about: Own) -> str:
         """Whether something can be switched, and why not."""
         own = about["own"]
         if not connected:
@@ -351,12 +393,12 @@ class InfluxPick:
         free = await self._c.hass.async_add_executor_job(influx_filter.free, self._c.packages)
         return "ready" if free else "by_hand"
 
-    async def async_list(self) -> dict[str, Any]:
+    async def async_list(self) -> Listed:
         """Every entity with its switch."""
         connected, about = await self._read()
         self._about = about
         state = await self._async_state(connected, about)
-        found: dict[str, Any] = {
+        found: Listed = {
             "state": state,
             "rows": [],
             "patterns": [],
@@ -371,7 +413,7 @@ class InfluxPick:
         if state in ("not_connected", "unreadable", "refused"):
             return found
         plan = self.plan(about)
-        before = self.plan(about, {**self._data, **self._before}) if self._before else None
+        before = self._plan_before(about, self._before) if self._before else None
         if state != "ready":
             # nothing of ours can stand beside the user's lines: they alone count
             plan = replace(plan, chosen=None, along={}, added=frozenset(), out=frozenset())
@@ -382,14 +424,11 @@ class InfluxPick:
         present = set(self._c.hass.states.async_entity_ids())
         patterns, hints = self._advice(plan, facts, present)
         rows = self._rows(plan, before, present, hints)
-        found.update(
-            rows=rows,
-            patterns=patterns,
-            sent=sum(row["sent"] for row in rows if "gone" not in row),
-            total=len(present),
-            analysed=bool(facts),
-            auto=self._auto(plan),
-        )
+        found["rows"], found["patterns"] = rows, patterns
+        found["sent"] = sum(row["sent"] for row in rows if "gone" not in row)
+        found["total"] = len(present)
+        found["analysed"] = bool(facts)
+        found["auto"] = self._auto(plan)
         return found
 
     def _rows(
@@ -463,7 +502,7 @@ class InfluxPick:
                 )
         return patterns, hints
 
-    def _auto(self, plan: Plan) -> dict[str, Any]:
+    def _auto(self, plan: Plan) -> Auto:
         """What happens to an entity that is new."""
         data, names = self._data, plan.names
         areas, labels = data["added_areas"], data["added_labels"]
@@ -471,17 +510,15 @@ class InfluxPick:
         outside: list[str] = []
         if plan.chosen is not None:
             kind, areas, labels = "some", data["areas"], data["labels"]
-        elif names and any(any(side.values()) for side in names.values()):
+        elif names is not None and not influx_yaml.is_empty(names):
             inside, outside = (
-                [*names[side]["domains"], *names[side]["entity_globs"]]
-                for side in ("include", "exclude")
+                [*names[side]["domains"], *names[side]["entity_globs"]] for side in _BOTH
             )
             kind = "some" if any(names["include"].values()) and (inside or not outside) else "rest"
         else:
             kind, areas, labels = "all", [], []
         rooms, tags = ar.async_get(self._c.hass), lr.async_get(self._c.hass)
         return {
-            # all: everything; rest: all but what the lines leave out; some: only these
             "kind": kind,
             "yaml": inside if kind == "some" else outside,
             "area_ids": areas,
@@ -492,7 +529,7 @@ class InfluxPick:
 
     # ---- the switches ----------------------------------------------------
 
-    async def _async_ready(self) -> dict[str, Any]:
+    async def _async_ready(self) -> Own:
         """The user's lines, where something can be switched."""
         connected, about = await self._read()
         state = await self._async_state(connected, about)
@@ -510,7 +547,7 @@ class InfluxPick:
             plan = replace(plan, chosen=None, along={}, added=frozenset(), out=frozenset())
         return [e for e in entities if not plan.sends(e)]
 
-    async def async_switch(self, names: Iterable[str], *, on: bool) -> dict[str, Any]:
+    async def async_switch(self, names: Iterable[str], *, on: bool) -> Listed:
         """Send these entities or patterns, or send them no longer. What is there stays."""
         about = await self._async_ready()
         data = self._data
@@ -524,7 +561,8 @@ class InfluxPick:
         if on:
             data["left_out"] = sorted({*data["left_out"]} - single - patterns)
             # only what differs from the user's lines is kept
-            for key in ("entities", "added") if listed else ("added",):
+            both: tuple[Switched, ...] = ("entities", "added") if listed else ("added",)
+            for key in both:
                 now = self.plan(about)
                 data[key] = sorted({*data[key], *(e for e in single if not now.sends(e))})
         else:
@@ -539,11 +577,12 @@ class InfluxPick:
         self._soon()
         return await self.async_list()
 
-    async def async_along(self, areas: Iterable[str], labels: Iterable[str]) -> dict[str, Any]:
+    async def async_along(self, areas: Iterable[str], labels: Iterable[str]) -> Listed:
         """Beside the user's filter: areas and labels whose entities come along."""
         await self._async_ready()
         self._remember()
-        self._data.update(added_areas=sorted(set(areas)), added_labels=sorted(set(labels)))
+        self._data["added_areas"] = sorted(set(areas))
+        self._data["added_labels"] = sorted(set(labels))
         self._soon()
         return await self.async_list()
 
@@ -578,7 +617,7 @@ class InfluxPick:
                 return
             data = self._data
             present = self._c.hass.states.async_entity_ids()
-            old, new = self.plan(self._about, {**data, **before}), self.plan(self._about)
+            old, new = self._plan_before(self._about, before), self.plan(self._about)
             off = {e for e in present if old.sends(e) and not new.sends(e)}
             on = {e for e in present if new.sends(e) and not old.sends(e)}
             now = time.time()
@@ -587,7 +626,8 @@ class InfluxPick:
                 if data["by_hand"]:
                     raise InfluxError("lines")
             except (InfluxError, OSError) as err:
-                data.update(before)
+                for key, names in before.items():
+                    data[key] = names
                 self._before = None
                 self._error = err.key if isinstance(err, InfluxError) else "lines"
                 _LOGGER.warning("What goes to InfluxDB stays as it was: %s", err)
@@ -611,9 +651,7 @@ class InfluxPick:
     def _applied(self, on: set[str], off: set[str], now: float, reloaded: bool) -> None:
         """Note since when what is not sent, and what was off for a moment only."""
         data = self._data
-        since: dict[str, float] = {
-            e: at for e, at in data["off_at"].items() if now - at < SOON_AGAIN
-        }
+        since = {e: at for e, at in data["off_at"].items() if now - at < SOON_AGAIN}
         # without a reload Home Assistant went on as before
         again = {e: since[e] for e in on if e in since} if reloaded else {}
         since = {e: at for e, at in since.items() if e not in on}
@@ -621,19 +659,23 @@ class InfluxPick:
             since |= dict.fromkeys(off, now)
         data["off_at"] = since
         if again:
-            open_ = data["refill"] or {"from": now, "entities": []}
+            open_ = data["refill"]
             data["refill"] = {
-                "from": min(open_["from"], *again.values()),
+                "from": min(open_["from"] if open_ else now, *again.values()),
                 "to": time.time(),
-                "entities": sorted({*open_["entities"], *again}),
+                "entities": sorted({*(open_["entities"] if open_ else ()), *again}),
             }
 
     def follow_rename(self, old: str, new: str) -> bool:
         """An entity got another id: its switch follows."""
-        data, moved = self._data, False
-        for holder in (data, self._before or {}):
-            for key in ("added", "left_out", "entities"):
-                if old in holder.get(key, ()):
+        moved = False
+        followed: tuple[Switched, ...] = ("added", "left_out", "entities")
+        holders: list[InfluxState | dict[Switched, list[str]]] = [self._data]
+        if self._before is not None:
+            holders.append(self._before)
+        for holder in holders:
+            for key in followed:
+                if old in holder[key]:
                     holder[key] = sorted({new if e == old else e for e in holder[key]})
                     moved = True
         return moved

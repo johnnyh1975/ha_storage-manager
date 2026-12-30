@@ -29,8 +29,15 @@ from . import (
     estimate,
     external_backups,
     files,
+    grafana,
     health,
+    influx_archive,
+    influx_keep,
+    influx_pick,
+    influx_setup,
+    influx_types,
     logs,
+    network_search,
     recorder_config,
     recorder_usage,
     repack,
@@ -73,7 +80,6 @@ from .entity_list import EntityList
 from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
 from .folder_explorer import FolderExplorer
-from .grafana import Grafana
 from .group_rules import GroupRules
 from .influx import Influx
 from .keep_longer import KeepLonger
@@ -129,7 +135,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.statistic_move = StatisticMove(self)
         self.rescue = Rescue(self)
         self.influx = Influx(self)
-        self.grafana = Grafana(self)
+        self.grafana = grafana.Grafana(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)
@@ -1433,19 +1439,19 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ---- InfluxDB (influx.py) ------------------------------------------
 
-    async def async_influx_status(self) -> dict[str, Any]:
+    async def async_influx_status(self) -> influx_types.Status:
         """Connection, choice of entities and the copy of the statistics."""
         return await self.influx.async_status()
 
-    async def async_influx_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
+    async def async_influx_probe(self, url: str, verify_ssl: bool) -> influx_setup.Probe:
         """Which InfluxDB answers at this address."""
         return await self.influx.async_probe(url, verify_ssl)
 
-    async def async_influx_setup(self, **asked: Any) -> dict[str, Any]:
+    async def async_influx_setup(self, **asked: Any) -> influx_types.Status:
         """Set up InfluxDB, and Grafana with it where that is asked for."""
         return await self.influx.async_setup(**asked)
 
-    async def async_network_search(self, what: str) -> dict[str, Any]:
+    async def async_network_search(self, what: str) -> network_search.Search:
         """Look for InfluxDB or Grafana in the network around Home Assistant."""
         return await (self.grafana if what == "grafana" else self.influx).async_search()
 
@@ -1461,7 +1467,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         labels: list[str],
         *,
         dry_run: bool,
-    ) -> dict[str, Any]:
+    ) -> influx_types.ChoiceCount | influx_types.Status:
         """Choose what goes to InfluxDB, or count what a choice means."""
         return await self.influx.async_choose(mode, entities, areas, labels, dry_run=dry_run)
 
@@ -1469,41 +1475,41 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Switch the copy of the long-term statistics on or off."""
         self.influx.set_copy(on)
 
-    async def async_influx_sparse(self, on: bool) -> dict[str, Any]:
+    async def async_influx_sparse(self, on: bool) -> influx_types.Status:
         """Send less with every value, or everything again."""
         return await self.influx.async_sparse(on)
 
-    async def async_influx_entities(self) -> dict[str, Any]:
+    async def async_influx_entities(self) -> influx_pick.Listed:
         """Every entity, and whether it goes to InfluxDB."""
         return await self.influx.pick.async_list()
 
-    async def async_influx_switch(self, names: list[str], *, on: bool) -> dict[str, Any]:
+    async def async_influx_switch(self, names: list[str], *, on: bool) -> influx_pick.Listed:
         """Send entities to InfluxDB, or send them no longer."""
         return await self.influx.async_switch(names, on=on)
 
-    async def async_influx_along(self, areas: list[str], labels: list[str]) -> dict[str, Any]:
+    async def async_influx_along(self, areas: list[str], labels: list[str]) -> influx_pick.Listed:
         """Areas and labels that go to InfluxDB beside the user's own filter."""
         return await self.influx.pick.async_along(areas, labels)
 
     async def async_influx_keep(
-        self, change: dict[str, Any], *, dry_run: bool, final: bool
-    ) -> dict[str, Any]:
+        self, change: influx_keep.KeepChange, *, dry_run: bool, final: bool
+    ) -> influx_keep.KeepPreview | influx_types.Status:
         """Change how long InfluxDB keeps values, or say what that deletes."""
         return await self.influx.async_keep(change, dry_run=dry_run, final=final)
 
-    async def async_influx_archive(self, days: int | None = None) -> dict[str, Any]:
+    async def async_influx_archive(self, days: int | None = None) -> influx_archive.Listed:
         """The entities that can be archived in InfluxDB."""
         return await self.influx.archive.async_list(days)
 
     async def async_influx_archive_switch(
         self, names: list[str], *, on: bool, final: bool = False
-    ) -> dict[str, Any]:
+    ) -> influx_archive.Status:
         """Archive entities, or archive them no longer."""
         return await self.influx.archive.async_switch(names, on=on, final=final)
 
     async def async_influx_archive_shorten(
         self, days: int, *, dry_run: bool, expect: dict[str, int]
-    ) -> dict[str, Any]:
+    ) -> influx_archive.Preview | influx_archive.Status:
         """Keep fewer days of the archived entities in Home Assistant."""
         archive = self.influx.archive
         if dry_run:
@@ -1520,19 +1526,19 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ---- Grafana (grafana.py) ------------------------------------------
 
-    async def async_grafana_status(self) -> dict[str, Any]:
+    async def async_grafana_status(self) -> grafana.Status:
         """The Grafana that is set up, or what was found."""
         return await self.grafana.async_status()
 
-    async def async_grafana_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
+    async def async_grafana_probe(self, url: str, verify_ssl: bool) -> network_search.Near:
         """Which Grafana answers at this address."""
         return await self.grafana.async_probe(url, verify_ssl)
 
-    async def async_grafana_setup(self, **asked: Any) -> dict[str, Any]:
+    async def async_grafana_setup(self, **asked: Any) -> grafana.Status:
         """Set up Grafana for the InfluxDB that is connected."""
         return await self.grafana.async_setup(**asked)
 
-    async def async_grafana_remove(self) -> dict[str, Any]:
+    async def async_grafana_remove(self) -> grafana.Status:
         """Take our dashboard out of Grafana again."""
         return await self.grafana.async_remove()
 

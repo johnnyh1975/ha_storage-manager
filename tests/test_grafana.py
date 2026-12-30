@@ -482,7 +482,7 @@ async def test_the_exact_address_wins(
         Connection("1", "http://localhost:8086", "ha"),
     )
     assert found is not None
-    assert found["uid"] == "exact"
+    assert found.uid == "exact"
 
 
 async def test_a_name_that_is_taken(

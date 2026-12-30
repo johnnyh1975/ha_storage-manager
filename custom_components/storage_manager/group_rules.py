@@ -31,7 +31,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
@@ -64,6 +64,14 @@ INTEGRATION = "integration"
 KINDS = (DEVICE, AREA, CLASS, INTEGRATION)
 # whose device class tells the kind of sensor
 CLASS_DOMAINS = ("sensor", "binary_sensor")
+
+
+class OtherRule(TypedDict):
+    """Another rule that names the same entities, and how many."""
+
+    rule: str
+    tier: str
+    entities: int
 
 
 @dataclass(frozen=True)
@@ -569,7 +577,7 @@ class GroupRules:
                     found.shorter.setdefault(other["rule"], []).append(entity_id)
         return found
 
-    def _others(self, found: dict[str, list[str]]) -> list[dict[str, Any]]:
+    def _others(self, found: dict[str, list[str]]) -> list[OtherRule]:
         """Other rules that name the same entities, for the preview."""
         rules = self._c.store.data.group_rules
         return [{"rule": k, "tier": rules[k], "entities": len(v)} for k, v in found.items()]

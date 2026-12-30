@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 import logging
-from typing import Any
+from typing import Any, TypedDict
 
 from homeassistant.helpers.entityfilter import (
     INCLUDE_EXCLUDE_BASE_FILTER_SCHEMA,
@@ -25,9 +25,54 @@ CONNECTION = (
     *("api_version", "host", "path", "port", "ssl", "verify_ssl", "ssl_ca_cert"),
     *("username", "password", "database", "token", "organization", "bucket"),
 )
-KINDS = ("domains", "entity_globs", "entities")
 # measurement_attr, and what the panel calls it
 NAMED_BY = {"unit_of_measurement": "unit", "domain__device_class": "kind", "entity_id": "entity"}
+
+
+class Names(TypedDict):
+    """What one side of a filter names."""
+
+    domains: list[str]
+    entity_globs: list[str]
+    entities: list[str]
+
+
+class Sides(TypedDict):
+    """What a filter includes and excludes."""
+
+    include: Names
+    exclude: Names
+
+
+class Own(TypedDict):
+    """The user's own lines, and how Home Assistant's connection stands beside them."""
+
+    # as they are in YAML; None: there are none, or they could not be read (then ``filtered``)
+    own: dict[str, Any] | None
+    filtered: bool
+    # connected in Home Assistant's dialog, and whether that runs; None: not known
+    dialog: bool
+    sending: bool | None
+
+
+class Meaning(TypedDict):
+    """The lines in terms of the panel."""
+
+    # None: Home Assistant does not take the filter
+    filter: Sides | None
+    total: int
+    sent: int | None
+    gone: list[str]
+    table: str
+    table_name: str | None
+    # the name for what has no unit or kind; None: the entity's own
+    table_else: str | None
+    precision: str | None
+    exceptions: int
+    tags: int
+    ignored_attributes: int
+    # 0: what InfluxDB misses while it is away is gone after half a minute
+    retries: int
 
 
 def names_connection(own: Mapping[str, Any]) -> bool:
@@ -35,22 +80,30 @@ def names_connection(own: Mapping[str, Any]) -> bool:
     return any(key in own for key in CONNECTION)
 
 
-def _filter(own: Mapping[str, Any]) -> tuple[EntityFilter, dict[str, dict[str, list[str]]]] | None:
+def _names(side: Mapping[str, Any]) -> Names:
+    return {
+        "domains": list(side["domains"]),
+        "entity_globs": list(side["entity_globs"]),
+        "entities": list(side["entities"]),
+    }
+
+
+def _filter(own: Mapping[str, Any]) -> tuple[EntityFilter, Sides] | None:
     """Home Assistant's own filter for these lines; None: it would not take them."""
     try:
         checked = INCLUDE_EXCLUDE_BASE_FILTER_SCHEMA(
             {key: own[key] for key in ("include", "exclude") if own.get(key)}
         )
         return convert_include_exclude_filter(checked), {
-            side: {kind: list(checked[side][kind]) for kind in KINDS}
-            for side in ("include", "exclude")
+            "include": _names(checked["include"]),
+            "exclude": _names(checked["exclude"]),
         }
     except Exception as err:  # noqa: BLE001 - voluptuous or probatio, by version
         _LOGGER.debug("Home Assistant would not take this InfluxDB filter: %s", err)
         return None
 
 
-def names(own: Mapping[str, Any]) -> dict[str, dict[str, list[str]]] | None:
+def names(own: Mapping[str, Any]) -> Sides | None:
     """What these lines include and exclude, by kind; None: Home Assistant would not take them."""
     found = _filter(own)
     return found[1] if found else None
@@ -60,6 +113,11 @@ def sends(merged: Mapping[str, Any]) -> EntityFilter | None:
     """Whether an entity is sent, by these lines; None: Home Assistant would not take them."""
     found = _filter(merged)
     return found[0] if found else None
+
+
+def is_empty(filtered: Sides) -> bool:
+    """Whether a filter names nothing at all."""
+    return not any((*filtered["include"].values(), *filtered["exclude"].values()))
 
 
 def _count(value: Any) -> int:
@@ -73,7 +131,7 @@ def meaning(
     present: Collection[str],
     known: Collection[str] | None,
     merged: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
+) -> Meaning:
     """The lines in terms of the panel.
 
     ``present``: the entities with a state. ``known``: all there are, also
@@ -82,19 +140,17 @@ def meaning(
     """
     found = _filter(own)
     by_kind = found[1] if found else None
-    named = {e for side in by_kind.values() for e in side["entities"]} if by_kind else set()
+    named = {*by_kind["include"]["entities"], *by_kind["exclude"]["entities"]} if by_kind else set()
     one = own.get("override_measurement")
     retries = (merged or own).get("max_retries")
     sends_it = sends(own if merged is None else merged) if found else None
     return {
-        # None: Home Assistant does not take the filter
         "filter": by_kind,
         "total": len(present),
         "sent": sum(map(sends_it, present)) if sends_it else None,
         "gone": sorted(named - set(known)) if known is not None else [],
         "table": "one" if one else NAMED_BY.get(own.get("measurement_attr") or "", "unit"),
         "table_name": str(one) if one else None,
-        # the name for what has no unit or kind; None: the entity's own
         "table_else": str(rest) if (rest := own.get("default_measurement")) and not one else None,
         "precision": str(own["precision"]) if own.get("precision") else None,
         "exceptions": sum(
@@ -103,6 +159,5 @@ def meaning(
         ),
         "tags": _count(own.get("tags")) + _count(own.get("tags_attributes")),
         "ignored_attributes": _count(own.get("ignore_attributes")),
-        # 0: what InfluxDB misses while it is away is gone after half a minute
         "retries": retries if isinstance(retries, int) else 0,
     }

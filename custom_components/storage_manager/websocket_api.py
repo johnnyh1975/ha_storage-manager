@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 import logging
 from typing import Any, cast
 
@@ -49,6 +49,7 @@ from .coordinator import StorageCoordinator
 from .errors import KNOWN
 from .grafana_dashboard import WORDS
 from .health import ATTESTATIONS, HIDEABLE
+from .influx_keep import KeepChange
 from .repack import REPACK_METHODS
 from .small_backups import DEFAULTS as SMALL_DEFAULTS
 from .store import REQUEST_ID, USER_ID
@@ -118,6 +119,8 @@ THINNING_OPTIONS_SCHEMA = {
 }
 
 type Msg = dict[str, Any]
+# what goes back: also one of the TypedDicts
+type Answer = Mapping[str, Any]
 type Command = Callable[[HomeAssistant, StorageCoordinator, Msg], Awaitable[Any]]
 
 
@@ -362,88 +365,94 @@ async def _rescue(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_rescue(msg["scan"])
 
 
-async def _influx_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_status()
 
 
-async def _influx_probe(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_probe(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_probe(msg["url"], msg["verify_ssl"])
 
 
-async def _influx_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     keys = ("install", "copy", "url", "verify_ssl", "database", "grafana", *SIGN_IN)
     return await c.async_influx_setup(**{k: msg[k] for k in keys if k in msg})
 
 
-async def _network_search(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _network_search(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_network_search(msg["what"])
 
 
-async def _influx_choose(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_choose(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_choose(
         msg["mode"], msg["entities"], msg["areas"], msg["labels"], dry_run=msg["dry_run"]
     )
 
 
-async def _influx_copy(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_copy(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     c.set_influx_copy(msg["on"])
     return await c.async_influx_status()
 
 
-async def _influx_sparse(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_sparse(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_sparse(msg["on"])
 
 
-async def _influx_entities(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_entities(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_entities()
 
 
-async def _influx_switch(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_switch(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_switch(msg["names"], on=msg["on"])
 
 
-async def _influx_along(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_along(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_along(msg["areas"], msg["labels"])
 
 
-async def _influx_keep(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    change: dict[str, Any] = {k: msg[k] for k in ("default", "own", "archive") if k in msg}
+async def _influx_keep(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    change: KeepChange = {}
+    if "default" in msg:
+        change["default"] = msg["default"]
+    if "archive" in msg:
+        change["archive"] = msg["archive"]
+    if "own" in msg:
+        change["own"] = msg["own"]
     return await c.async_influx_keep(change, dry_run=msg["dry_run"], final=msg["final"])
 
 
-async def _influx_archive(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_archive(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_archive(msg.get("days"))
 
 
-async def _influx_archive_switch(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_archive_switch(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_archive_switch(msg["names"], on=msg["on"], final=msg["final"])
 
 
-async def _influx_archive_shorten(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_archive_shorten(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_archive_shorten(
         msg["days"], dry_run=msg["dry_run"], expect=msg["expect"]
     )
 
 
-async def _influx_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _influx_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     c.start_influx_copy()
     return await c.async_influx_status()
 
 
-async def _grafana_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _grafana_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_grafana_status()
 
 
-async def _grafana_probe(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _grafana_probe(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_grafana_probe(msg["url"], msg["verify_ssl"])
 
 
-async def _grafana_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _grafana_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     keys = ("words", "install", "copy", "url", "verify_ssl", *SIGN_IN)
     return await c.async_grafana_setup(**{k: msg[k] for k in keys if k in msg})
 
 
-async def _grafana_remove(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+async def _grafana_remove(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_grafana_remove()
 
 

@@ -140,7 +140,7 @@ class _Apps:
     """The installed apps and the entity ids in their settings, as last read."""
 
     at: float
-    installed: list[dict[str, Any]]
+    installed: list[addons.Installed]
     # slug -> entity ids; an app whose settings were never readable is missing
     named: dict[str, frozenset[str]]
 

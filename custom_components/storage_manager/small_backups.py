@@ -546,7 +546,7 @@ async def async_damaged(coordinator: StorageCoordinator) -> bool:
 # ----------------------------------------------------------------------
 
 
-def pick(names: Iterable[str], installed: list[dict[str, Any]]) -> tuple[set[str], list[str]]:
+def pick(names: Iterable[str], installed: list[addons_mod.Installed]) -> tuple[set[str], list[str]]:
     """The add-ons meant by names, slugs or slugs with wildcards; and what meant none."""
     found: set[str] = set()
     missing: list[str] = []

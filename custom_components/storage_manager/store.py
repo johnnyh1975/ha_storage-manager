@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import time
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
@@ -188,124 +188,270 @@ def _small_backups(value: Any) -> dict[str, Any]:
     return kept
 
 
-def grafana_state(value: Any = None) -> dict[str, Any]:
+class GrafanaState(TypedDict):
+    """The Grafana that is set up, as stored (grafana.py)."""
+
+    url: str | None
+    # the slug of the app; None: a Grafana elsewhere
+    app: str | None
+    token: str | None
+    # where the token was made: address, account and number of the token
+    token_at: str | None
+    # the name of the data source, and whether it is ours
+    source: str | None
+    source_made: bool
+    # the entity shown first
+    entity: str | None
+    # the InfluxDB it was set up for
+    target: str | None
+    verify_ssl: bool
+    # the app with its own standard sign-in
+    standard: bool
+    # whether its dashboards were read once
+    read: bool
+    # and whether some of them could not be
+    closed: bool
+    read_only: bool
+    empty: bool
+    # entity -> the dashboards that read it: from Home Assistant's database, from InfluxDB
+    readers: dict[str, list[str]]
+    influx_readers: dict[str, list[str]]
+
+
+def grafana_state(value: Any = None) -> GrafanaState:
     """The Grafana that is set up, as stored; what has the wrong shape counts as missing."""
     found = _mapping(value)
-    kept: dict[str, Any] = {
-        key: found[key] if isinstance(found.get(key), str) else None
-        for key in ("url", "app", "token", "token_at", "source", "entity", "target")
-    }
-    kept["verify_ssl"] = found.get("verify_ssl") is not False
-    # the app with its own standard sign-in
-    kept["standard"] = found.get("standard") is True
-    kept["source_made"] = found.get("source_made") is True
-    # whether its dashboards were read once
-    kept["read"] = found.get("read") is True
-    # and whether some of them could not be
-    kept["closed"] = found.get("closed") is True
-    kept["read_only"] = found.get("read_only") is True
-    kept["empty"] = found.get("empty") is True
-    for key in ("readers", "influx_readers"):
-        # entity -> the dashboards that read it (grafana.py)
-        kept[key] = {
+
+    def readers(key: str) -> dict[str, list[str]]:
+        return {
             str(entity_id): [str(title) for title in _sequence(titles)]
             for entity_id, titles in _mapping(found.get(key)).items()
         }
-    return kept
+
+    return {
+        "url": _text(found.get("url")),
+        "app": _text(found.get("app")),
+        "token": _text(found.get("token")),
+        "token_at": _text(found.get("token_at")),
+        "source": _text(found.get("source")),
+        "source_made": found.get("source_made") is True,
+        "entity": _text(found.get("entity")),
+        "target": _text(found.get("target")),
+        "verify_ssl": found.get("verify_ssl") is not False,
+        "standard": found.get("standard") is True,
+        "read": found.get("read") is True,
+        "closed": found.get("closed") is True,
+        "read_only": found.get("read_only") is True,
+        "empty": found.get("empty") is True,
+        "readers": readers("readers"),
+        "influx_readers": readers("influx_readers"),
+    }
 
 
-def _influx(value: Any) -> dict[str, Any]:
+# since when InfluxDB was away, and until when (None: still away)
+type Gap = list[float | None]
+
+
+# "from" is a word of Python, hence this form
+
+# what entities missed that were switched off for a moment only (influx_pick.py)
+Refill = TypedDict("Refill", {"from": float, "to": float, "entities": list[str]})
+# what was made up for last, and how many values that were (influx_watch.py)
+Filled = TypedDict("Filled", {"from": float, "to": float, "points": float})
+
+
+class KeepOpen(TypedDict):
+    """A shorter time that is confirmed and not finished (influx_keep.py)."""
+
+    # of which entities; None: all of them
+    only: list[str] | None
+
+
+class KeepLast(TypedDict):
+    """How the last run went that deleted in InfluxDB (influx_keep.py)."""
+
+    at: float
+    points: int | None
+    # why it did not work
+    error: str | None
+    undo: NotRequired[bool | None]
+    # too much for Undo: the values, and the room there was in bytes
+    too_large: NotRequired[list[float] | None]
+
+
+class InfluxState(TypedDict):
+    """The choice for InfluxDB and how the copy goes, as stored (influx.py)."""
+
+    # "all" or "chosen": these entities, areas and labels
+    mode: str
+    entities: list[str]
+    areas: list[str]
+    labels: list[str]
+    # beside the user's own filter (influx_pick.py)
+    left_out: list[str]
+    added: list[str]
+    added_areas: list[str]
+    added_labels: list[str]
+    # switched off in the list: since when; and what was off for a moment only
+    off_at: dict[str, float]
+    refill: Refill | None
+    # someone else wrote the file with our lines
+    by_hand: bool
+    sparse: bool
+    # the copy of the statistics
+    copy: bool
+    target: str | None
+    # [old id, new id]
+    renamed: list[list[str]]
+    first: float | None
+    since: float | None
+    copied_to: float | None
+    checked_at: float | None
+    failed_since: float | None
+    error: str | None
+    hours: int
+    statistics: int
+    # signs of life and size (influx_watch.py)
+    watched: str | None
+    away_since: float | None
+    gap: Gap | None
+    filled: Filled | None
+    # [time, bytes] per day
+    sizes: list[list[float]]
+    steady_since: float | None
+    rate_before: float | None
+    shard_rate: float | None
+    # how long values stay there (influx_keep.py): days for all, for single entities (0: for ever)
+    keep: int | None
+    keep_own: dict[str, int]
+    # "measurement: entity" that stays, because something else is among its points
+    keep_apart: list[str]
+    keep_at: float | None
+    # what had passed its limit by then came back with Undo, and stays
+    keep_floor: float | None
+    keep_target: str | None
+    # the user's tags the times were confirmed with
+    keep_tags: dict[str, str]
+    keep_open: KeepOpen | None
+    keep_last: KeepLast | None
+    archive: Archive
+
+
+def _refill(value: Any) -> Refill | None:
+    stored = _mapping(value)
+    begin, end = _float(stored.get("from")), _float(stored.get("to"))
+    if begin is None or end is None:
+        return None
+    entities = sorted(str(e) for e in _sequence(stored.get("entities")))
+    return {"from": begin, "to": end, "entities": entities}
+
+
+def _filled(value: Any) -> Filled | None:
+    stored = _mapping(value)
+    begin, end, points = (_float(stored.get(key)) for key in ("from", "to", "points"))
+    if begin is None or end is None or points is None:
+        return None
+    return {"from": begin, "to": end, "points": points}
+
+
+def _keep_open(value: Any) -> KeepOpen | None:
+    if not isinstance(value, dict):
+        return None
+    only = value.get("only")
+    return {"only": sorted(map(str, only)) if isinstance(only, list) else None}
+
+
+def _keep_last(value: Any) -> KeepLast | None:
+    # written by us and only shown, apart from what Undo has to know
+    last: Any = _mapping(value)
+    if not last:
+        return None
+    large = [n for v in _sequence(last.get("too_large")) if (n := _float(v)) is not None]
+    whole = len(large) == len(_sequence(last.get("too_large"))) == 2
+    return {
+        "at": last.get("at"),
+        "points": last.get("points"),
+        "error": last.get("error"),
+        "undo": last.get("undo"),
+        "too_large": large if whole else None,
+    }
+
+
+def _influx(value: Any) -> InfluxState:
     """The copy to InfluxDB as stored; what has the wrong shape falls back to its default."""
     stored = _mapping(value)
-    kept: dict[str, Any] = {
+
+    def names(key: str) -> list[str]:
+        return sorted({str(v) for v in _sequence(stored.get(key))})
+
+    def number(key: str) -> float | None:
+        return _float(stored.get(key))
+
+    gap = _sequence(stored.get("gap"))
+    return {
         "mode": "chosen" if stored.get("mode") == "chosen" else "all",
+        "entities": names("entities"),
+        "areas": names("areas"),
+        "labels": names("labels"),
+        "left_out": names("left_out"),
+        "added": names("added"),
+        "added_areas": names("added_areas"),
+        "added_labels": names("added_labels"),
+        "off_at": {
+            str(k): at
+            for k, v in _mapping(stored.get("off_at")).items()
+            if (at := _float(v)) is not None
+        },
+        "refill": _refill(stored.get("refill")),
+        "by_hand": stored.get("by_hand") is True,
+        "sparse": stored.get("sparse") is True,
+        "copy": stored.get("copy") is True,
+        "target": _text(stored.get("target")),
         "renamed": [
             [str(pair[0]), str(pair[1])]
             for pair in _sequence(stored.get("renamed"))
             if isinstance(pair, list) and len(pair) == 2
         ],
+        "first": number("first"),
+        "since": number("since"),
+        "copied_to": number("copied_to"),
+        "checked_at": number("checked_at"),
+        "failed_since": number("failed_since"),
+        "error": _text(stored.get("error")),
+        "hours": _number(stored.get("hours"), int),
+        "statistics": _number(stored.get("statistics"), int),
+        "watched": _text(stored.get("watched")),
+        "away_since": number("away_since"),
+        "gap": [_float(gap[0]), _float(gap[1])]
+        if len(gap) == 2 and _float(gap[0]) is not None
+        else None,
+        "filled": _filled(stored.get("filled")),
+        "sizes": [
+            [at, size]
+            for pair in _sequence(stored.get("sizes"))
+            if isinstance(pair, list)
+            and len(pair) == 2
+            and (at := _float(pair[0])) is not None
+            and (size := _float(pair[1])) is not None
+        ],
+        "steady_since": number("steady_since"),
+        "rate_before": number("rate_before"),
+        "shard_rate": number("shard_rate"),
+        "keep": _months(stored.get("keep")),
+        "keep_own": {
+            str(k): v
+            for k, v in _mapping(stored.get("keep_own")).items()
+            if isinstance(v, int) and not isinstance(v, bool) and v >= 0
+        },
+        "keep_apart": [str(v) for v in _sequence(stored.get("keep_apart"))],
+        "keep_at": number("keep_at"),
+        "keep_floor": number("keep_floor"),
+        "keep_target": _text(stored.get("keep_target")),
+        "keep_tags": {str(k): str(v) for k, v in _mapping(stored.get("keep_tags")).items()},
+        "keep_open": _keep_open(stored.get("keep_open")),
+        "keep_last": _keep_last(stored.get("keep_last")),
+        "archive": _archive(stored.get("archive")),
     }
-    for key in ("copy", "by_hand", "sparse"):
-        kept[key] = stored.get(key) is True
-    for key in (
-        *("entities", "areas", "labels", "left_out"),
-        *("added", "added_areas", "added_labels"),
-    ):
-        kept[key] = sorted({str(v) for v in _sequence(stored.get(key))})
-    for key in (
-        *("first", "since", "copied_to", "checked_at", "failed_since"),
-        *("steady_since", "rate_before", "shard_rate", "away_since"),
-    ):
-        kept[key] = _float(stored.get(key))
-    # [time, bytes] per day
-    kept["sizes"] = [
-        [at, size]
-        for pair in _sequence(stored.get("sizes"))
-        if isinstance(pair, list)
-        and len(pair) == 2
-        and (at := _float(pair[0])) is not None
-        and (size := _float(pair[1])) is not None
-    ]
-    # what InfluxDB missed: from, and until when (None: still away)
-    gap = _sequence(stored.get("gap"))
-    kept["gap"] = (
-        [_float(gap[0]), _float(gap[1])] if len(gap) == 2 and _float(gap[0]) is not None else None
-    )
-    # switched off in the list: since when; and what was off for a moment only
-    kept["off_at"] = {
-        str(k): at
-        for k, v in _mapping(stored.get("off_at")).items()
-        if (at := _float(v)) is not None
-    }
-    refill = _mapping(stored.get("refill"))
-    begin, end = _float(refill.get("from")), _float(refill.get("to"))
-    kept["refill"] = (
-        None
-        if begin is None or end is None
-        else {
-            "from": begin,
-            "to": end,
-            "entities": sorted(str(e) for e in _sequence(refill.get("entities"))),
-        }
-    )
-    filled = {k: _float(v) for k, v in _mapping(stored.get("filled")).items()}
-    whole = all(filled.get(k) is not None for k in ("from", "to", "points"))
-    kept["filled"] = filled if whole else None
-    # how long values stay there: days for all, for single entities (0: for ever)
-    kept["keep"] = _months(stored.get("keep"))
-    kept["keep_own"] = {
-        str(k): v
-        for k, v in _mapping(stored.get("keep_own")).items()
-        if isinstance(v, int) and not isinstance(v, bool) and v >= 0
-    }
-    # "measurement: entity" that stays, because something else is among its points
-    kept["keep_apart"] = [str(v) for v in _sequence(stored.get("keep_apart"))]
-    kept["keep_at"] = _float(stored.get("keep_at"))
-    # what had passed its limit by then came back with Undo, and stays
-    kept["keep_floor"] = _float(stored.get("keep_floor"))
-    # the user's tags the times were confirmed with
-    kept["keep_tags"] = {str(k): str(v) for k, v in _mapping(stored.get("keep_tags")).items()}
-    # confirmed and not finished: of which entities ({"only": None}: all of them)
-    begun = stored.get("keep_open")
-    kept["keep_open"] = (
-        {"only": sorted(map(str, only)) if isinstance(only := begun.get("only"), list) else None}
-        if isinstance(begun, dict)
-        else None
-    )
-    kept["archive"] = _archive(stored.get("archive"))
-    last = _mapping(stored.get("keep_last"))
-    kept["keep_last"] = (
-        {k: last.get(k) for k in ("at", "points", "error", "undo", "too_large")} if last else None
-    )
-    if kept["keep_last"]:
-        # [values, the room there was in bytes]
-        large = [_float(n) for n in _sequence(last.get("too_large"))]
-        kept["keep_last"]["too_large"] = large if len(large) == 2 and None not in large else None
-    for key in ("hours", "statistics"):
-        kept[key] = _number(stored.get(key), int)
-    for key in ("target", "watched", "error", "keep_target"):
-        kept[key] = stored[key] if isinstance(stored.get(key), str) else None
-    return kept
 
 
 class ArchiveEntry(TypedDict):
@@ -327,6 +473,47 @@ class ArchiveEntry(TypedDict):
     freed: int | None
 
 
+class ArchiveLast(TypedDict):
+    """How the last confirmed shortening went (influx_archive.py)."""
+
+    at: float
+    entities: int
+    bytes: int
+    error: str | None
+    # of those confirmed: how many changed meanwhile
+    left_out: NotRequired[int]
+    undo: NotRequired[bool]
+    rows_left: NotRequired[int | None]
+    # why a cleanup was refused
+    reason: NotRequired[str]
+    detail: NotRequired[str | None]
+
+
+class ArchiveRun(TypedDict):
+    """What the last night deleted of archived entities, and how many it kept."""
+
+    at: float
+    entities: int
+    kept: int
+    rows_left: NotRequired[int]
+
+
+class Archive(TypedDict):
+    """What is kept in InfluxDB only, as stored (influx_archive.py)."""
+
+    # days in Home Assistant, and in InfluxDB (None: for ever)
+    days: int
+    keep: int | None
+    on: dict[str, ArchiveEntry]
+    # shortened once: InfluxDB may have the only copy, also once it is off
+    held: list[str]
+    failed_since: float | None
+    good_at: float | None
+    error: str | None
+    last: ArchiveLast | None
+    run: ArchiveRun | None
+
+
 class KeepWatch(TypedDict):
     """What rules kept longer at the last look (keep_longer.py)."""
 
@@ -338,15 +525,12 @@ class KeepWatch(TypedDict):
     let: list[str]
 
 
-def _archive(value: Any) -> dict[str, Any]:
-    """What is kept in InfluxDB only (influx_archive.py), as stored."""
+def _archive(value: Any) -> Archive:
+    """What is kept in InfluxDB only; damaged entries are left out."""
     stored = _mapping(value)
 
     def entry(found: dict[str, Any]) -> ArchiveEntry:
         before = found.get("before")
-
-        def said(key: str) -> str | None:
-            return found[key] if isinstance(found.get(key), str) else None
 
         def count(key: str) -> int | None:
             return None if (n := _float(found.get(key))) is None else int(n)
@@ -359,14 +543,16 @@ def _archive(value: Any) -> dict[str, Any]:
             "without": count("without"),
             "missing": count("missing"),
             "freed": count("freed"),
-            "problem": said("problem"),
-            "set": said("set"),
+            "problem": _text(found.get("problem")),
+            "set": _text(found.get("set")),
             "before": str(before) if is_tier(before) else TIER_DEFAULT,
         }
 
     days = stored.get("days")
+    # written by us and only shown: taken as they are
+    last: Any = _mapping(stored.get("last")) or None
+    run: Any = _mapping(stored.get("run")) or None
     return {
-        # days in Home Assistant, and in InfluxDB (None: for ever)
         "days": days if days in RETENTION_TIERS.values() and days else 3,
         "keep": _months(stored.get("keep")),
         "on": {
@@ -374,11 +560,12 @@ def _archive(value: Any) -> dict[str, Any]:
             for e, found in _mapping(stored.get("on")).items()
             if isinstance(found, dict)
         },
-        # shortened once: InfluxDB may have the only copy, also once it is off
         "held": sorted({str(e) for e in _sequence(stored.get("held"))}),
-        **{key: _float(stored.get(key)) for key in ("failed_since", "good_at")},
-        "error": stored["error"] if isinstance(stored.get("error"), str) else None,
-        **{key: _mapping(stored.get(key)) or None for key in ("last", "run")},
+        "failed_since": _float(stored.get("failed_since")),
+        "good_at": _float(stored.get("good_at")),
+        "error": _text(stored.get("error")),
+        "last": last,
+        "run": run,
     }
 
 
@@ -387,6 +574,11 @@ def _float(value: Any) -> float | None:
     if isinstance(value, int | float) and not isinstance(value, bool):
         return float(value)
     return None
+
+
+def _text(value: Any) -> str | None:
+    """A stored text, or None when the stored value is something else."""
+    return value if isinstance(value, str) else None
 
 
 def _sequence(value: Any) -> list[Any]:
@@ -440,9 +632,9 @@ class ManagerData:
     small_backups: dict[str, Any] = field(default_factory=dict)
     # the copy of the statistics to InfluxDB: choice and last result (influx.py);
     # no address and no sign-in, those are Home Assistant's own integration's
-    influx: dict[str, Any] = field(default_factory=lambda: _influx(None))
+    influx: InfluxState = field(default_factory=lambda: _influx(None))
     # the Grafana that shows the data (grafana.py), with the token made there for us
-    grafana: dict[str, Any] = field(default_factory=lambda: grafana_state())
+    grafana: GrafanaState = field(default_factory=grafana_state)
     # kind of sensor -> tier or "off" (see advisor.KINDS); missing = built-in rule
     kind_rules: dict[str, str] = field(default_factory=dict)
     # event_type -> days kept (see event_retention.py)

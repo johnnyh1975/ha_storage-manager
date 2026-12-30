@@ -40,7 +40,7 @@ from .influx_client import InfluxClient, InfluxError
 from .influx_keep import CLOCK, Target
 from .influx_pick import InfluxPick
 from .influx_watch import InfluxWatch
-from .store import ArchiveEntry
+from .store import Archive, ArchiveEntry, ArchiveLast, ArchiveRun
 from .usage import EntityUsage
 
 if TYPE_CHECKING:
@@ -71,6 +71,87 @@ WORTH_BYTES = 256 * 1024
 NAMES = 50
 
 
+class Goes(TypedDict):
+    """What goes of an entity: all but so many days, and how much that is."""
+
+    days: int
+    bytes: int
+
+
+class Step(TypedDict):
+    """What is done just now, and how far it is."""
+
+    step: str
+    done: int
+    of: int
+
+
+class Later(TypedDict):
+    """What a change deletes at night only, once InfluxDB has every value."""
+
+    entities: int
+    bytes: int
+    names: list[str]
+
+
+class Unproven(TypedDict):
+    """Archived entities InfluxDB may not have every value of."""
+
+    entities: int
+    names: list[str]
+
+
+# since when values can be in the archive; "from" is a word of Python, hence this form
+_From = TypedDict("_From", {"from": float | None})
+
+
+class Status(_From):
+    """The few figures for the page."""
+
+    # how many are archived, and how many of them keep less in Home Assistant
+    on: int
+    short: int
+    # days in Home Assistant: as chosen last, those to choose from, and the standard
+    days: int
+    options: list[int]
+    standard: int
+    # days in InfluxDB; None: for ever
+    keep: int | None
+    freed: int
+    problems: int
+    unchecked: int
+    running: Step | None
+    error: str | None
+    last: ArchiveLast | None
+    # when Home Assistant's own purge reaches values that are not in InfluxDB for sure
+    deadline: float | None
+
+
+class Preview(TypedDict):
+    """What a shorter time deletes in Home Assistant."""
+
+    days: int
+    standard: int
+    entities: int
+    entity_ids: list[str]
+    # what is confirmed: entity -> days
+    plan: dict[str, int]
+    longer: dict[str, int]
+    # so far kept longer than the standard, because someone wanted that
+    were_longer: dict[str, int]
+    bytes: int
+    before: int
+    values: int
+    without: int
+    # entity -> why it stays as it is
+    stays: dict[str, str]
+    # no curve in Home Assistant for the time before
+    no_statistics: list[str]
+    dashboards: int
+    keep: int | None
+    safety: dict[str, Any] | None
+
+
 class Entity(TypedDict, total=False):
     """An entity that can be archived, for the list."""
 
@@ -98,8 +179,17 @@ class Entity(TypedDict, total=False):
     before: int
     # switched on, values there go after the archive's days; so far they stayed longer
     ends: int
-    # switched off, this goes without a copy: {"days", "bytes"}
-    loses: dict[str, int]
+    # switched off, this goes without a copy
+    loses: Goes
+
+
+class Listed(TypedDict):
+    """The list for the panel."""
+
+    # ready, or why nothing can be compared
+    state: str
+    rows: dict[str, Entity]
+    status: Status
 
 
 # the tier of its own, and the days its settings and rules keep it
@@ -125,7 +215,7 @@ class InfluxArchive:
         self._precision = precision
         self._task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
-        self._step: dict[str, Any] | None = None
+        self._step: Step | None = None
         self._told = 0.0
         # entity -> days, as the runs of today would have deleted
         self._due: dict[str, int] = {}
@@ -135,14 +225,12 @@ class InfluxArchive:
         self._shown: dict[str, Setting] = {}
 
     @property
-    def _data(self) -> dict[str, Any]:
-        found: dict[str, Any] = self._c.store.data.influx["archive"]
-        return found
+    def _data(self) -> Archive:
+        return self._c.store.data.influx["archive"]
 
     @property
     def _on(self) -> dict[str, ArchiveEntry]:
-        found: dict[str, ArchiveEntry] = self._data["on"]
-        return found
+        return self._data["on"]
 
     # ---- the gate ------------------------------------------------------
 
@@ -166,7 +254,7 @@ class InfluxArchive:
                 part.setdefault(days, []).append(entity_id)
         return now, later
 
-    def later(self, by_days: dict[int, list[str]]) -> dict[str, Any] | None:
+    def later(self, by_days: dict[int, list[str]]) -> Later | None:
         """For a preview: what goes at night, once InfluxDB has every value."""
         ids = sorted(e for found in by_days.values() for e in found)
         if not ids:
@@ -379,7 +467,7 @@ class InfluxArchive:
         ]
         return min(began, default=None)
 
-    def status(self) -> dict[str, Any]:
+    def status(self) -> Status:
         """The few figures for the page, without asking InfluxDB."""
         data = self._data
         return {
@@ -399,7 +487,7 @@ class InfluxArchive:
             "deadline": self.deadline(),
         }
 
-    async def async_list(self, days: int | None = None) -> dict[str, Any]:
+    async def async_list(self, days: int | None = None) -> Listed:
         """Every entity with history, whether it is archived and what that frees."""
         try:
             await self._async_way()
@@ -462,7 +550,7 @@ class InfluxArchive:
             if e not in times.archived and ((days := times.of(e)) is None or days > keep)
         }
 
-    async def _async_loses(self, entities: Iterable[str]) -> dict[str, dict[str, int]]:
+    async def _async_loses(self, entities: Iterable[str]) -> dict[str, Goes]:
         """Entity -> days and bytes that go once it is archived no longer, without a copy.
 
         Values InfluxDB does not have for sure wait here for as long as it is
@@ -482,7 +570,7 @@ class InfluxArchive:
         rules = await self._c.group_rules.async_enforced()
         before, enforced = self.before(), self._c.keep_longer.enforced()
         infos: dict[str, Any] = (data.analysis or {}).get("entities") or {}
-        out: dict[str, dict[str, int]] = {}
+        out: dict[str, Goes] = {}
         for entity_id in open_:
             tier = before.get(entity_id) or self._c.tier_of(entity_id)
             if tier == TIER_DEFAULT:
@@ -500,9 +588,7 @@ class InfluxArchive:
             out[entity_id] = {"days": days, "bytes": estimate.freed_bytes(info, days)}
         return out
 
-    async def async_switch(
-        self, names: Iterable[str], *, on: bool, final: bool = False
-    ) -> dict[str, Any]:
+    async def async_switch(self, names: Iterable[str], *, on: bool, final: bool = False) -> Status:
         """Archive these entities, or archive them no longer. Neither deletes anything.
 
         What a later run deletes because of it is refused unless ``final``: the
@@ -539,7 +625,7 @@ class InfluxArchive:
                     self._c.retention.set_tier(entity_id, entry["before"], settle=False)
             self._c.retention.settled()
             if not self._on:
-                self._data.update(error=None, failed_since=None)
+                self._data["error"] = self._data["failed_since"] = None
         if fresh:
             action = "influx_archive_on" if on else "influx_archive_off"
             self._c.store.log(action, 0, {"count": len(fresh)})
@@ -596,7 +682,7 @@ class InfluxArchive:
         if any(entry["problem"] for entry in self._on.values()):
             data["failed_since"] = data["failed_since"] or now
         else:
-            data.update(failed_since=None, good_at=now)
+            data["failed_since"], data["good_at"] = None, now
 
     def _failed(self, err: InfluxError) -> None:
         data = self._data
@@ -633,7 +719,7 @@ class InfluxArchive:
                 stays[entity_id] = why
         return plan, stays
 
-    async def async_preview(self, days: int) -> dict[str, Any]:
+    async def async_preview(self, days: int) -> Preview:
         """What the shorter time deletes in Home Assistant."""
         plan, stays = await self._async_plan(days)
         infos: dict[str, Any] = (self._c.store.data.analysis or {}).get("entities") or {}
@@ -650,17 +736,14 @@ class InfluxArchive:
             "standard": self._c.standard_days(),
             "entities": len(plan),
             "entity_ids": by_size,
-            # what is confirmed: entity -> days
             "plan": plan,
             "longer": {e: kept for e, kept in plan.items() if kept != days},
-            # so far kept longer than the standard, because someone wanted that
             "were_longer": {e: longer[e] for e in by_size if e in longer},
             "bytes": total,
             "before": sum(estimate.state_bytes(infos.get(e) or {}) for e in plan),
             "values": sum(self._on[e]["values"] or 0 for e in plan),
             "without": sum(self._on[e]["without"] or 0 for e in plan),
             "stays": stays,
-            # no curve in Home Assistant for the time before
             "no_statistics": [e for e in by_size if e not in lasting][:NAMES],
             "dashboards": sum(bool(u.dashboards or u.dashboard_cards) for u in usage.values()),
             "keep": self._data["keep"],
@@ -669,7 +752,7 @@ class InfluxArchive:
             else None,
         }
 
-    async def async_shorten(self, days: int, expect: Mapping[str, int]) -> dict[str, Any]:
+    async def async_shorten(self, days: int, expect: Mapping[str, int]) -> Status:
         """The confirmed change: compare once more, then keep less in Home Assistant.
 
         ``expect``: entity -> the days the preview named; nothing else is shortened.
@@ -685,7 +768,7 @@ class InfluxArchive:
 
     async def _async_shorten(self, days: int, expect: dict[str, int]) -> None:
         data = self._data
-        last: dict[str, Any] = {"at": time.time(), "entities": 0, "bytes": 0, "error": None}
+        last: ArchiveLast = {"at": time.time(), "entities": 0, "bytes": 0, "error": None}
         async with self._lock:
             try:
                 way = await self._async_way()
@@ -698,7 +781,7 @@ class InfluxArchive:
                 data["days"] = days
                 last["left_out"] = len(expect) - len(good)
                 if good:
-                    last |= await self._async_cut(good, begun, was, rules)
+                    await self._async_cut(good, begun, was, rules, last)
                 self._good()
             except InfluxError as err:
                 last["error"] = err.key
@@ -757,7 +840,9 @@ class InfluxArchive:
         begun: tuple[float, float],
         was: dict[str, Setting],
         rules: dict[str, str],
-    ) -> dict[str, Any]:
+        last: ArchiveLast,
+    ) -> None:
+        """Shorten them, and note in ``last`` how it went."""
         retention = self._c.retention
         before = {e: self._c.tier_of(e) for e in good}
         by_days: dict[int, list[str]] = {}
@@ -792,17 +877,12 @@ class InfluxArchive:
         self._c.invalidate_usage()
         self._c.invalidate("files")
         if done["blocked"]:
-            return {
-                "error": "blocked",
-                "reason": done["blocked"]["reason"],
-                "detail": done["blocked"].get("detail"),
-            }
-        return {
-            "entities": len(good),
-            "bytes": done["estimate"],
-            "undo": bool(done["undo"]),
-            "rows_left": done.get("rows_left"),
-        }
+            last["error"] = "blocked"
+            last["reason"] = done["blocked"]["reason"]
+            last["detail"] = done["blocked"].get("detail")
+            return
+        last["entities"], last["bytes"] = len(good), done["estimate"]
+        last["undo"], last["rows_left"] = bool(done["undo"]), done.get("rows_left")
 
     def _unproven(self, entry: ArchiveEntry) -> bool:
         """Whether InfluxDB may lack values of it: something is wrong, or nothing was compared."""
@@ -855,7 +935,8 @@ class InfluxArchive:
             by_days: dict[int, list[str]] = {}
             for entity_id, days in good.items():
                 by_days.setdefault(days, []).append(entity_id)
-            details: dict[str, Any] = {"entities": len(good), "kept": len(due) - len(good)}
+            details = {"entities": len(good), "kept": len(due) - len(good)}
+            left = 0
 
             def write(failed: dict[str, Any]) -> None:
                 self._c.store.log("influx_archive_run", 0, {**details, **failed})
@@ -863,13 +944,19 @@ class InfluxArchive:
             if due:
                 self._hold(good)
                 async with self._c.store.async_scheduled("influx_archive", dict(details), write):
-                    left = 0
                     for days, ids in by_days.items():
                         left += await database.async_purge_entities(self._c.hass, ids, days)
                     if left:
                         details["rows_left"] = left
         self._due = {e: days for e, days in self._due.items() if e in due and e not in good}
-        self._data["run"] = {"at": time.time(), **details}
+        run: ArchiveRun = {
+            "at": time.time(),
+            "entities": len(good),
+            "kept": len(due) - len(good),
+        }
+        if left:
+            run["rows_left"] = left
+        self._data["run"] = run
         self._good()
         return len(good)
 
@@ -905,7 +992,7 @@ class InfluxArchive:
 
     # ---- for a cleanup -----------------------------------------------------
 
-    def unproven(self) -> dict[str, Any] | None:
+    def unproven(self) -> Unproven | None:
         """Archived entities with old values a purge now takes, and InfluxDB may not have."""
         limit = time.time() - self._c.standard_days() * DAY
         infos: dict[str, Any] = (self._c.store.data.analysis or {}).get("entities") or {}
