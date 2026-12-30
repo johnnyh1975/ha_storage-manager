@@ -1495,12 +1495,14 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """The entities that can be archived in InfluxDB."""
         return await self.influx.archive.async_list(days)
 
-    async def async_influx_archive_switch(self, names: list[str], *, on: bool) -> dict[str, Any]:
+    async def async_influx_archive_switch(
+        self, names: list[str], *, on: bool, final: bool = False
+    ) -> dict[str, Any]:
         """Archive entities, or archive them no longer."""
-        return await self.influx.archive.async_switch(names, on=on)
+        return await self.influx.archive.async_switch(names, on=on, final=final)
 
     async def async_influx_archive_shorten(
-        self, days: int, *, dry_run: bool, expect: list[str]
+        self, days: int, *, dry_run: bool, expect: dict[str, int]
     ) -> dict[str, Any]:
         """Keep fewer days of the archived entities in Home Assistant."""
         archive = self.influx.archive

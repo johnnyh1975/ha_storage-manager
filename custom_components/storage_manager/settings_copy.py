@@ -758,9 +758,10 @@ class SettingsCopy:
         # the archive is not in the file: without it, the few days it leaves here
         # would delete elsewhere what no InfluxDB has
         for entity_id, tier in self._c.influx.archive.before().items():
-            if tier == TIER_DEFAULT:
-                settings["retention"].pop(entity_id, None)
-            else:
+            settings["retention"].pop(entity_id, None)
+            if tier == TIER_STANDARD:
+                settings["standard_kept"] = sorted({*settings["standard_kept"], entity_id})
+            elif tier != TIER_DEFAULT:
                 settings["retention"][entity_id] = tier
         return {
             "filename": f"storage-manager-settings-{when:%Y-%m-%d}.json",
@@ -905,8 +906,11 @@ class SettingsCopy:
             # a file has the time from before the archive (export): where it is
             # that one, the archive's own stays
             for entity_id, tier in self._c.influx.archive.before().items():
-                if target["retention"].get(entity_id, TIER_DEFAULT) == tier:
+                kept = entity_id in target["standard_kept"]
+                said = TIER_STANDARD if kept else TIER_DEFAULT
+                if target["retention"].get(entity_id, said) == tier:
                     target["retention"][entity_id] = now["retention"][entity_id]
+                    target["standard_kept"] = [e for e in target["standard_kept"] if e != entity_id]
         changed = differences(now, target)
 
         rules = self._c.group_rules

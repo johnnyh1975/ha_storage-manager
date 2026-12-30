@@ -121,7 +121,7 @@ The SQL for this is in `database.py`, `undo.py` and the modules named. A repack 
 | Values in InfluxDB 1 and 2 past their time | `influx_keep.py`, `influx_points.py` | Only what Home Assistant sent; never the copied statistics. Undo when applied, up to a limit; none for the nightly run |
 | The dashboard Storage Manager made in Grafana | `grafana.py` | Only that one, by its own id; no Undo, it can be created again |
 
-`retention.py`, `keep_longer.py` and `group_rules.py` leave archived entities out of their own runs (`InfluxArchive.hold_back` and `split`): nothing of ours deletes their history without the comparison.
+`retention.py`, `keep_longer.py` and `group_rules.py` leave archived entities out of their own runs (`InfluxArchive.hold_back` and `split`), so none of these runs deletes their history without the comparison. The exception is Home Assistant's own purge, nightly or started by a cleanup (`cleanup.py`, target `purge`): it cannot leave out entities. The preview of that cleanup names the archived entities InfluxDB has not confirmed (`InfluxArchive.unproven`).
 
 InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a lock, but not the safety chain, which is about the recorder database.
 

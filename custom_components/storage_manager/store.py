@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import time
-from typing import Any
+from typing import Any, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
@@ -140,7 +140,7 @@ def _rule_watch(value: Any) -> dict[str, Any] | None:
     }
 
 
-def _keep_watch(value: Any) -> dict[str, Any]:
+def _keep_watch(value: Any) -> KeepWatch:
     """What rules kept longer at the last look (keep_longer.py); damaged entries are left out."""
     stored = _mapping(value)
     seen = {
@@ -306,24 +306,60 @@ def _influx(value: Any) -> dict[str, Any]:
     return kept
 
 
+class ArchiveEntry(TypedDict):
+    """An archived entity, as stored (influx_archive.py)."""
+
+    # when it was switched on; None: a damaged note
+    since: float | None
+    # compared for the first time, up to then
+    checked: float | None
+    values: int | None
+    without: int | None
+    missing: int | None
+    # the oldest value InfluxDB does not have
+    oldest: float | None
+    problem: str | None
+    # the tier the archive gave it, and the one it had
+    set: str | None
+    before: str
+    freed: int | None
+
+
+class KeepWatch(TypedDict):
+    """What rules kept longer at the last look (keep_longer.py)."""
+
+    # entity -> [days, rule]
+    seen: dict[str, Any]
+    # those no rule keeps that long any more: since when
+    pending: dict[str, float]
+    # and those that may go once the notice is over
+    let: list[str]
+
+
 def _archive(value: Any) -> dict[str, Any]:
     """What is kept in InfluxDB only (influx_archive.py), as stored."""
     stored = _mapping(value)
 
-    def entry(found: dict[str, Any]) -> dict[str, Any]:
+    def entry(found: dict[str, Any]) -> ArchiveEntry:
+        before = found.get("before")
+
         def said(key: str) -> str | None:
             return found[key] if isinstance(found.get(key), str) else None
 
+        def count(key: str) -> int | None:
+            return None if (n := _float(found.get(key))) is None else int(n)
+
         return {
-            "since": _float(found.get("since")) or 0.0,
+            "since": _float(found.get("since")),
+            "oldest": _float(found.get("oldest")),
             "checked": _float(found.get("checked")),
-            **{
-                key: None if (n := _float(found.get(key))) is None else int(n)
-                for key in ("values", "without", "missing", "freed")
-            },
+            "values": count("values"),
+            "without": count("without"),
+            "missing": count("missing"),
+            "freed": count("freed"),
             "problem": said("problem"),
             "set": said("set"),
-            "before": before if is_tier(before := said("before")) else TIER_DEFAULT,
+            "before": str(before) if is_tier(before) else TIER_DEFAULT,
         }
 
     days = stored.get("days")
@@ -450,9 +486,7 @@ class ManagerData:
     # the global retention before entities kept longer raised it (keep_longer.py); None: not raised
     standard_days: int | None = None
     # entities a rule kept longer at the last look, and since when one of them no longer is
-    keep_watch: dict[str, Any] = field(
-        default_factory=lambda: {"seen": {}, "pending": {}, "let": []}
-    )
+    keep_watch: KeepWatch = field(default_factory=lambda: KeepWatch(seen={}, pending={}, let=[]))
     # the number the recorder ran with at the last start
     ran_with: int | None = None
     # numbers of days the user was asked to write into configuration.yaml for it

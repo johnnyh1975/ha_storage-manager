@@ -371,7 +371,7 @@ class InfluxClient:
         default, others = "autogen", []
         database = quoted(self.connection.database)
         for series in await self.async_query(f"SHOW RETENTION POLICIES ON {database}"):
-            for values in series["values"]:
+            for values in series.get("values", ()):
                 row = dict(zip(series["columns"], values, strict=False))
                 if row.get("default"):
                     default = str(row["name"])
@@ -380,14 +380,28 @@ class InfluxClient:
         return default, others
 
     async def async_retention(self) -> int | None:
-        """After how many seconds the database deletes data; None: never."""
+        """After how many seconds the database deletes data; None: never, or it does not say."""
+        return (await self._async_duration())[1]
+
+    async def async_keeps(self) -> int | None:
+        """The same for a decision to delete: None only when the server says "never".
+
+        Version 2 names nothing, without an error, for a database it does not know.
+        """
+        said, after = await self._async_duration()
+        if not said:
+            raise InfluxError("answer", "no retention policy named")
+        return after
+
+    async def _async_duration(self) -> tuple[bool, int | None]:
+        """Whether the server names how long it keeps data, and the seconds."""
         database = quoted(self.connection.database)
         for series in await self.async_query(f"SHOW RETENTION POLICIES ON {database}"):
-            for values in series["values"]:
+            for values in series.get("values", ()):
                 row = dict(zip(series["columns"], values, strict=False))
-                if row.get("default"):
-                    return seconds(str(row.get("duration") or ""))
-        return None
+                if row.get("default") and row.get("duration"):
+                    return True, seconds(str(row["duration"]))
+        return False, None
 
     async def async_shards(self) -> dict[str, int] | None:
         """Shard -> bytes on disk of this database; None: the server does not say.

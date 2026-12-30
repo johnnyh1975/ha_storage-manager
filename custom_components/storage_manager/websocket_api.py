@@ -416,7 +416,7 @@ async def _influx_archive(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) 
 
 
 async def _influx_archive_switch(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
-    return await c.async_influx_archive_switch(msg["names"], on=msg["on"])
+    return await c.async_influx_archive_switch(msg["names"], on=msg["on"], final=msg["final"])
 
 
 async def _influx_archive_shorten(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -912,6 +912,8 @@ def async_setup(hass: HomeAssistant) -> None:
             "type": f"{DOMAIN}/influx_archive_switch",
             vol.Required("names"): vol.All([ENTITY_ID], vol.Length(min=1, max=500)),
             vol.Required("on"): bool,
+            # what goes for good because of it was confirmed
+            vol.Optional("final", default=False): bool,
         },
         _influx_archive_switch,
     )
@@ -921,8 +923,8 @@ def async_setup(hass: HomeAssistant) -> None:
             "type": f"{DOMAIN}/influx_archive_shorten",
             vol.Required("days"): vol.All(int, vol.Range(min=1)),
             vol.Optional("dry_run", default=False): bool,
-            # the entities the confirmed preview named
-            vol.Optional("expect", default=[]): [ENTITY_ID],
+            # the entities the confirmed preview named, and their days
+            vol.Optional("expect", default={}): {ENTITY_ID: vol.All(int, vol.Range(min=1))},
         },
         _influx_archive_shorten,
     )

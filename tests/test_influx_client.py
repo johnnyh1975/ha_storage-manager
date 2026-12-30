@@ -258,3 +258,19 @@ def test_a_point_as_home_assistant_sends_it() -> None:
     assert point(made, "us", "2").endswith(" 1798545601000015")
     assert point(made, "ns", "2").endswith(" 1798545601000016000")
     assert point({**made, "fields": {"bad": float("nan")}}, "ns") == ""
+
+
+async def test_how_long_the_server_keeps(hass: HomeAssistant, server: FakeInflux) -> None:
+    """Version 2 names nothing for a database it does not know: unknown, not for ever."""
+    client = _client(hass, server)
+    assert (await client.async_retention(), await client.async_keeps()) == (None, None)
+    server.retention = "720h0m0s"
+    assert (await client.async_retention(), await client.async_keeps()) == (2592000, 2592000)
+    nowhere = InfluxClient(hass, Connection("1", server.url, "nowhere"))
+    with pytest.raises(InfluxError):
+        await nowhere.async_retention()
+    server.major = 2
+    assert await nowhere.async_retention() is None
+    assert await nowhere.async_policies() == ("autogen", [])
+    with pytest.raises(InfluxError, match="answer"):
+        await nowhere.async_keeps()

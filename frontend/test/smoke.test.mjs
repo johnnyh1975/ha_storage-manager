@@ -6431,7 +6431,7 @@ describe("2.1: full review", () => {
       await look("ask", ".dialog");
       await dialog.locator(".copy-yes input").check();
       await go.click();
-      await until(async () => (await calls("influx_archive_shorten")).at(-1).expect, ["sensor.power", "light.hall"], "what was shown");
+      await until(async () => (await calls("influx_archive_shorten")).at(-1).expect, { "sensor.power": 3, "light.hall": 3 }, "what was shown, with its days");
       if (words) await section.getByText("Active: Home Assistant keeps 3 days, older values are in the archive").waitFor();
       else await section.locator(".influx-head").waitFor();
       await look("active");
@@ -6455,7 +6455,7 @@ describe("2.1: full review", () => {
       // longer deletes nothing: at once
       await section.locator(".arch-days").selectOption("7");
       await section.locator(".arch-shorten").click();
-      await until(async () => (await calls("influx_archive_shorten")).at(-1), { days: 7, expect: ["sensor.power", "light.hall"] }, "at once");
+      await until(async () => (await calls("influx_archive_shorten")).at(-1), { days: 7, expect: { "sensor.power": 7, "light.hall": 7 } }, "at once");
       assert.equal(await dialog.count(), 0);
       await section.locator(".arch-days").selectOption("3");
       await section.locator(".arch-shorten").waitFor();
@@ -8366,6 +8366,73 @@ describe("found in the review before 2.2.0b3", () => {
       });
       const box = (at) => section.locator(at).first().boundingBox();
       assert.ok((await box(".warn-text")).y < (await box(".arch-shorten")).y);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("what goes for good because of the archive's switch is asked in red", async () => {
+    const { page, panel, section, dialog, errors, close } = await archive();
+    try {
+      const switched = () => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("influx_archive_switch")).map(({ names, on, final }) => ({ names, on, final })));
+      const change = (rows) => page.evaluate(async (r) => {
+        for (const [id, more] of Object.entries(r)) Object.assign(window.__archive[id], more);
+        await document.querySelector("storage-manager-panel")._loadArchive();
+      }, rows);
+      const power = section.locator('[id="arch-sensor.power"]');
+      const said = async () => {
+        await dialog.locator(".copy-part.gone").waitFor();
+        assert.equal(await dialog.locator(".actions .btn.danger").isDisabled(), true, "only with the tick");
+        return (await dialog.textContent()).replace(/\s+/g, " ");
+      };
+      const confirm = async () => {
+        await dialog.locator(".copy-yes input").check();
+        await dialog.locator(".btn.danger").click();
+        await dialog.waitFor({ state: "detached" });
+      };
+      await section.locator(".influx-filters .chip").last().click();
+      const before = (await switched()).length;
+      // off: values InfluxDB lacks waited here, the days before were fewer
+      await change({ "sensor.power": { problem: "refused", missing: 1, short: true, before: 1, loses: { days: 1, bytes: 98e6 } } });
+      await power.click();
+      assert.match(await said(), /older than 1 day\. InfluxDB has not confirmed all of it\..*without Undo/);
+      assert.equal((await switched()).length, before, "asked first");
+      await page.keyboard.press("Escape");
+      assert.equal(await power.isChecked(), true);
+      await power.click();
+      await said();
+      await confirm();
+      await until(async () => (await switched()).at(-1), { names: ["sensor.power"], on: false, final: true }, "off, confirmed");
+      // on: the archive's time in InfluxDB is shorter than what counted there
+      await change({ "sensor.power": { problem: null, loses: undefined, short: false, ends: 365 } });
+      await power.click();
+      assert.match(await said(), /the archive's time applies to archived entities: 365 days\..*deletes what is older in InfluxDB, without Undo/);
+      assert.equal(await power.isChecked(), false);
+      await confirm();
+      await until(async () => (await switched()).at(-1), { names: ["sensor.power"], on: true, final: true }, "on, confirmed");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a cleanup names archived entities InfluxDB has not confirmed, a shortening what it left out", async () => {
+    const { page, panel, section, dialog, errors, close } = await archive();
+    try {
+      await page.evaluate(() => { window.__ends = { last: { at: 5, entities: 1, bytes: 98e6, undo: true, error: null, left_out: 1 } }; });
+      await section.locator(".arch-shorten").click();
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      await panel.locator(".toast", { hasText: "Changed meanwhile and not shortened: 1." }).waitFor();
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const ws = host._ws.bind(host);
+        host._ws = async (type, ...more) => (type === "preview" ? { purge: { rows: 5, bytes: 1e6, archived: { entities: 1, names: ["sensor.power"] } } } : ws(type, ...more));
+        host._previewAndClean(["purge"]);
+      });
+      await dialog.locator(".copy-part.gone").waitFor();
+      assert.match((await dialog.textContent()).replace(/\s+/g, " "), /Among them archived entities whose values InfluxDB has not all confirmed 1 sensor\.power/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

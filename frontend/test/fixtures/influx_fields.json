@@ -1,0 +1,98 @@
+{
+ "influx_archive": {
+  "rows": [
+   {
+    "before": null,
+    "bytes": null,
+    "checked": null,
+    "days": null,
+    "ends": null,
+    "frees": null,
+    "locked": null,
+    "longer": null,
+    "loses": {
+     "bytes": null,
+     "days": null
+    },
+    "missing": null,
+    "on": null,
+    "problem": null,
+    "short": null,
+    "values": null,
+    "why": null,
+    "without": null,
+    "worth": null
+   }
+  ],
+  "state": null,
+  "status": {
+   "days": null,
+   "deadline": null,
+   "error": null,
+   "freed": null,
+   "from": null,
+   "keep": null,
+   "last": {
+    "at": null,
+    "bytes": null,
+    "entities": null,
+    "error": null,
+    "left_out": null,
+    "rows_left": null,
+    "undo": null
+   },
+   "on": null,
+   "options": [],
+   "problems": null,
+   "running": null,
+   "short": null,
+   "standard": null,
+   "unchecked": null
+  }
+ },
+ "influx_archive_shorten": [
+  "before",
+  "bytes",
+  "dashboards",
+  "days",
+  "entities",
+  "entity_ids",
+  "keep",
+  "longer",
+  "no_statistics",
+  "plan",
+  "safety",
+  "standard",
+  "stays",
+  "values",
+  "were_longer",
+  "without"
+ ],
+ "influx_entities": [
+  "analysed",
+  "auto",
+  "error",
+  "own_filter",
+  "patterns",
+  "pending",
+  "rows",
+  "sent",
+  "state",
+  "total"
+ ],
+ "influx_entities_row": [
+  "by",
+  "changed",
+  "device",
+  "device_id",
+  "gone",
+  "hint",
+  "id",
+  "locked",
+  "new",
+  "pending",
+  "sent",
+  "share",
+  "why"
+ ]
+}

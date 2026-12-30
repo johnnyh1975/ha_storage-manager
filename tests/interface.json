@@ -250,6 +250,7 @@
       "request_id": "optional"
     },
     "storage_manager/influx_archive_switch": {
+      "final": "optional",
       "names": "required",
       "on": "required",
       "request_id": "optional"

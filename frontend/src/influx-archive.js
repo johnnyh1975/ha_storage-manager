@@ -66,7 +66,7 @@ export const InfluxArchive = (Base) =>
         this._archiveEnd = undefined;
         if (last.error || !last.entities) this._showToast(this._archiveNotDone(last));
         // more days than before: nothing went
-        else if (!end.longer) this._showToast(this.t(last.undo === false ? "arch_done_final" : "arch_done", { size: bytes(last.bytes, this.lang) }));
+        else if (!end.longer) this._showToast(this.t(last.undo === false ? "arch_done_final" : "arch_done", { size: bytes(last.bytes, this.lang) }) + this._archiveLeft(last));
       } else if (Date.now() > end.until) this._archiveEnd = undefined;
     }
 
@@ -79,11 +79,11 @@ export const InfluxArchive = (Base) =>
       found.find((el) => el && !el.disabled)?.focus({ preventScroll: true });
     }
 
-    async _archiveSwitch(names, on) {
+    async _archiveSwitch(names, on, final = false) {
       this._working = "archive";
       try {
         let status;
-        for (let i = 0; i < names.length; i += AT_ONCE) status = await this._ws("influx_archive_switch", { names: names.slice(i, i + AT_ONCE), on });
+        for (let i = 0; i < names.length; i += AT_ONCE) status = await this._ws("influx_archive_switch", { names: names.slice(i, i + AT_ONCE), on, ...(final && { final }) });
         this._influx = { ...this._influx, archive: status };
         this._archiveStay = new Set([...(this._archiveStay || []), ...names]);
         this._showToast(this.t(on ? "arch_switched_on" : "arch_switched_off", { n: number(names.length, this.lang) }),
@@ -97,19 +97,47 @@ export const InfluxArchive = (Base) =>
       await this._loadArchive();
     }
 
-    /** Off: nothing goes, but Home Assistant keeps more again. Asked only where that is so. */
+    /** On: asked where InfluxDB kept the values longer so far than it keeps the archive. */
+    async _archiveOn(names) {
+      const t = this.t;
+      const rows = this._archive?.rows || {};
+      const ends = names.filter((id) => rows[id]?.ends);
+      if (!ends.length) {
+        await this._archiveSwitch(names, true);
+        return;
+      }
+      this._archiveRed({
+        title: t("arch_ends_title"),
+        confirm: t("arch_ends_do"),
+        action: () => this._archiveSwitch(names, true, true),
+        lines: () => this._line("mdi:database-clock-outline", t("arch_ends", { n: rows[ends[0]].ends }), number(ends.length, this.lang), ends.map((id) => this._archiveName(id)), ends.length),
+      });
+    }
+
+    /** Off: Home Assistant keeps more again, and what waited for InfluxDB goes. Asked where one of them is so. */
     _archiveOff(id) {
       const t = this.t;
       const { standard } = this._influx.archive;
-      const go = () => this._archiveSwitch([id], false);
-      if (!this._archive?.rows[id]?.short) return go();
+      const row = this._archive?.rows[id];
+      const about = html`<p><b>${this._archiveName(id)}</b></p>${row?.short ? html`<p>${t("arch_off_text", { days: row.before || standard })}</p>` : nothing}`;
+      if (row?.loses) {
+        const { days, bytes: size } = row.loses;
+        this._archiveRed({
+          title: t("arch_off_title"), about, confirm: t("arch_off"),
+          action: () => this._archiveSwitch([id], false, true),
+          lines: () => this._line("mdi:history", t("arch_loses", { n: days }), size ? bytes(size, this.lang) : ""),
+        });
+      } else if (row?.short) this._dialog = { title: t("arch_off_title"), body: about, confirm: t("arch_off"), action: () => this._archiveSwitch([id], false) };
+      else this._archiveSwitch([id], false);
+    }
+
+    /** A question about something that goes for good: in red, with a tick. */
+    _archiveRed({ title, about = nothing, confirm, action, lines }) {
+      this._yes = false;
       this._dialog = {
-        title: t("arch_off_title"),
-        body: html`<p><b>${this._archiveName(id)}</b></p><p>${t("arch_off_text", { days: this._archive.rows[id].before || standard })}</p>`,
-        confirm: t("arch_off"),
-        action: go,
+        title, confirm, action, danger: true, disabled: true, wait: this.t("copy_yes_wait"),
+        body: () => html`${about}${this._gonePart(this.t("copy_later_title"), lines())}`,
       };
-      return undefined;
     }
 
     // ------------------------------------------------------------ section
@@ -219,7 +247,12 @@ export const InfluxArchive = (Base) =>
     }
 
     _archiveNotDone(last) {
-      return [this.t("arch_not_done"), last.error ? this._archiveWhy(last) : ""].filter(Boolean).join(" ");
+      return [this.t("arch_not_done"), last.error ? this._archiveWhy(last) : ""].filter(Boolean).join(" ") + this._archiveLeft(last);
+    }
+
+    /** Those another time was chosen for between the preview and the deletion. */
+    _archiveLeft(last) {
+      return last.left_out && !last.error ? ` ${this.t("arch_left_out", { n: number(last.left_out, this.lang) })}` : "";
     }
 
     /** Why it stopped, in words: never a key, never a gap where a number is missing. */
@@ -264,7 +297,7 @@ export const InfluxArchive = (Base) =>
       return html`<li class="switch-line"><span class="what"><label class="name" for=${`arch-${r.id}`}>${short}</label>
           <span class="why small">${why ? html`<ha-icon icon=${why[0]}></ha-icon>` : nothing}<span>${[bytes(r.bytes, this.lang), why?.[1]].filter(Boolean).join(" · ")}</span></span></span>
         <input type="checkbox" role="switch" id=${`arch-${r.id}`} aria-label=${name} .checked=${live(!!r.on)} ?disabled=${(busy && !r.on) || !!r.locked}
-          @change=${(e) => { const on = e.target.checked; if (on) this._archiveSwitch([r.id], true); else { e.target.checked = true; this._archiveOff(r.id); } }} /></li>`;
+          @change=${(e) => { const on = e.target.checked; if (!on || r.ends) e.target.checked = !on; if (on) this._archiveOn([r.id]); else this._archiveOff(r.id); }} /></li>`;
     }
 
     /** All of them by device, as in the list of what is sent. */
@@ -309,7 +342,8 @@ export const InfluxArchive = (Base) =>
 
     /** The button goes with what it switched: the focus stays at the list. */
     async _archiveAll(names) {
-      await this._archiveSwitch(names, true);
+      await this._archiveOn(names);
+      if (this._dialog) return;
       await this._archiveFocus('.influx-filters .chip[aria-pressed="true"]');
     }
 
@@ -335,7 +369,7 @@ export const InfluxArchive = (Base) =>
       this._working = "archive";
       const before = this._influx.archive.last?.at;
       try {
-        const status = await this._ws("influx_archive_shorten", { days: p.days, expect: p.entity_ids });
+        const status = await this._ws("influx_archive_shorten", { days: p.days, expect: p.plan });
         this._influx = { ...this._influx, archive: status };
         this._archiveDraft = undefined;
         this._archiveEnd = { before, longer, until: Date.now() + END_WITHIN };
@@ -420,7 +454,7 @@ export const InfluxArchive = (Base) =>
       const free = this._archive.state === "ready" && !this._working && !row.locked;
       return html`<div class="switch-line influx-one"><span class="what"><span class="name">${label}</span><span class="why small">${text}</span></span>
         <input type="checkbox" role="switch" aria-label=${label} .checked=${live(!!row.on)} ?disabled=${!row.on && !free}
-          @change=${(e) => { const on = e.target.checked; if (on) this._archiveSwitch([entityId], true); else { e.target.checked = true; this._archiveOff(entityId); } }} /></div>`;
+          @change=${(e) => { const on = e.target.checked; if (!on || row.ends) e.target.checked = !on; if (on) this._archiveOn([entityId]); else this._archiveOff(entityId); }} /></div>`;
     }
 
     _isArchived(entityId) {
