@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
+
+from .store import LogEntry
 
 
 class Target(StrEnum):
@@ -69,7 +70,7 @@ CHANGE_ACTIONS = (
 )
 
 
-def changes_database(entry: dict[str, Any]) -> bool:
+def changes_database(entry: LogEntry) -> bool:
     """History entries that change what the database holds (markers in the chart)."""
     if entry.get("action") in CHANGE_ACTIONS:
         return True

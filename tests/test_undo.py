@@ -1769,7 +1769,16 @@ async def test_the_preview_counts_only_entities_undo_records_again(hass: HomeAss
             },
         }
     )
-    described = {"created": time.time(), "bytes": 10, "rows": {}, "schema_ok": True}
+    described = {
+        "created": time.time(),
+        "bytes": 10,
+        "rows": {},
+        "schema_ok": True,
+        "schema": 53,
+        "schema_changed": False,
+        "missing": [],
+        "spec": {},
+    }
     with (
         patch.object(undo_service_mod.undo, "path_for", return_value="unused"),
         patch.object(undo_service_mod.undo, "describe", return_value=described),

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import logging
 import secrets
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from homeassistant.core import CoreState
 from homeassistant.exceptions import HomeAssistantError
@@ -17,7 +17,7 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
-from . import database, disk, files, repack, safety, unused_attributes
+from . import database, disk, files, repack, safety, statistics_age, undo, unused_attributes
 from .const import CONF_BACKUP_BEFORE_DELETE, CONF_BACKUP_ROTATION, CONF_TARGETED_BACKUP
 from .dead import Dead
 from .emergency import EventType
@@ -39,11 +39,207 @@ from .unused_statistics import Unused
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .influx_archive import Unproven
 
 _LOGGER = logging.getLogger(__name__)
 
 # how long a preview's selection can be confirmed
 PLAN_MAX_AGE = 15 * 60
+
+
+class AgeKept(TypedDict):
+    """The old statistics a preview showed."""
+
+    # the limits it was made with
+    limits: list[Any]
+    # statistic -> rows older than this go
+    cutoffs: dict[str, float]
+
+
+class Chosen(TypedDict, total=False):
+    """What a preview showed, by target: a cleanup that confirms it deletes no more."""
+
+    orphans: list[str]
+    statistics: list[str]
+    unused_statistics: list[str]
+    dead: list[str]
+    events: list[str]
+    backups: list[str]
+    files: list[str]
+    statistics_age: AgeKept
+
+
+class AgeDeleted(TypedDict):
+    """What the limits for old statistics deleted."""
+
+    rows: int
+    statistics: int
+    stats_months: int | None
+    energy_months: int | None
+
+
+class Deleted(TypedDict, total=False):
+    """What went, for the activity. Undo reads what it switches on again from here."""
+
+    # names, at most LOG_IDS_MAX
+    backups: list[str]
+    backups_count: int
+    # places that did not answer: no backup was deleted
+    backups_skipped: list[str]
+    entities: list[str]
+    statistics: list[str]
+    older_than_days: int
+    unused_statistics: list[str]
+    # every one: Undo switches on what is named here
+    statistics_off: list[str]
+    dead: list[str]
+    event_types: list[str]
+    event_rows: int
+    statistics_age: AgeDeleted
+    unused_attribute_rows: int
+
+
+class IdsPart(TypedDict):
+    """Orphans, or statistics nobody records any more."""
+
+    bytes: int
+    items: list[str]
+
+
+class UnusedPart(TypedDict):
+    """Statistics nobody needs."""
+
+    bytes: int
+    items: list[Unused]
+    # how many are switched off as well
+    switch_off: int
+
+
+class EventsPart(TypedDict):
+    """Event types."""
+
+    bytes: int
+    rows: int
+    items: list[EventType]
+
+
+class DeadPart(TypedDict):
+    """Dead entities."""
+
+    bytes: int
+    items: list[Dead]
+
+
+class BackupCopy(TypedDict):
+    """A copy the rotation deletes here."""
+
+    name: str
+    date: str
+    bytes: int
+    # with "only if stored elsewhere" off it may be the last copy
+    only_here: bool
+
+
+class BackupsPart(TypedDict):
+    """Backups."""
+
+    bytes: int
+    items: list[BackupCopy]
+
+
+class FileItem(TypedDict):
+    """A file category."""
+
+    name: str
+    bytes: int
+    paths: list[str]
+
+
+class FilesPart(TypedDict):
+    """Files."""
+
+    bytes: int
+    items: list[FileItem]
+
+
+class PurgePart(TypedDict):
+    """Outdated rows."""
+
+    bytes: int
+    rows: int
+    archived: Unproven | None
+
+
+class AttributesPart(TypedDict):
+    """Attribute rows no state uses, as the last analysis measured them."""
+
+    bytes: int
+    rows: int
+
+
+class RepackPart(TypedDict):
+    """Making the file smaller."""
+
+    bytes: int
+    possible: bool
+    # None: not SQLite
+    plan: repack.Plan | None
+
+
+class DockerPart(TypedDict):
+    """What the Supervisor cleans up; nobody knows how much before."""
+
+    bytes: None
+    possible: bool
+
+
+class Preview(TypedDict, total=False):
+    """What a cleanup would do: a part for each target asked for, and the sum."""
+
+    orphans: IdsPart
+    statistics: IdsPart
+    unused_statistics: UnusedPart
+    events: EventsPart
+    dead: DeadPart
+    statistics_age: statistics_age.Summary
+    backups: BackupsPart
+    files: FilesPart
+    purge: PurgePart
+    unused_attributes: AttributesPart
+    repack: RepackPart
+    docker: DockerPart
+    total: int
+    # only when something in the database goes
+    safety: safety.ChainPlan
+    # confirms exactly this
+    plan_id: str
+
+
+class Cleaned(TypedDict):
+    """How a cleanup went."""
+
+    freed: int
+    # what the disk says; more than the targets report, or less
+    measured: int
+    # target -> bytes
+    results: dict[str, int]
+    errors: list[str]
+    blocked: safety.Blocked | None
+    backup: safety.Copy | None
+    undo: undo.Saved | None
+
+
+class Shown(TypedDict):
+    """The cleanup that runs now."""
+
+    targets: list[str]
+    since: str
+
+
+class KeptFiles(TypedDict):
+    """The file categories a person keeps."""
+
+    kept: list[str]
 
 
 @dataclass
@@ -66,9 +262,9 @@ class Selection:
     events: list[EventType] = field(default_factory=list)
     # the newest event when chosen: later events are neither saved nor deleted
     events_max_id: int | None = None
-    age: dict[str, Any] | None = None
+    age: statistics_age.Plan | None = None
 
-    def ids(self) -> dict[str, list[str]]:
+    def ids(self) -> Chosen:
         """The chosen ids per target, as a preview keeps them."""
         return {
             "orphans": list(self.orphans),
@@ -83,7 +279,7 @@ class Selection:
 EMERGENCY_TARGETS = frozenset({Target.ORPHANS, Target.EVENTS})
 
 
-def _freed(results: dict[str, Any]) -> int:
+def _freed(results: dict[str, int]) -> int:
     """What the steps freed, each byte once.
 
     Making the file smaller gives back what the database steps just deleted:
@@ -107,26 +303,26 @@ def _bound(planned: list[str] | None, valid: list[str]) -> list[str]:
     return [i for i in planned or [] if i in allowed]
 
 
-def _bound_age(current: dict[str, Any], planned: dict[str, Any] | None) -> dict[str, Any]:
+def _bound_age(current: statistics_age.Plan, planned: AgeKept | None) -> statistics_age.Plan:
     """Old statistics as the preview showed them: its statistics, its cutoffs at most.
 
     Time moves the cutoffs on; rows that aged past the limit after the
     preview wait for the next run.
     """
-    cutoffs: dict[str, float] = (planned or {}).get("cutoffs") or {}
-    items = [
+    cutoffs = planned["cutoffs"] if planned else {}
+    items: list[statistics_age.Item] = [
         {**i, "cutoff": min(float(i["cutoff"]), float(cutoffs[i["statistic_id"]]))}
-        for i in current.get("items") or []
+        for i in current["items"]
         if i["statistic_id"] in cutoffs
     ]
-    rows = int(current.get("rows") or 0)
+    rows = current["rows"]
     kept = sum(int(i["rows"]) for i in items)
     share = kept / rows if rows else 0.0
     return {
         **current,
         "items": items,
         "rows": kept,
-        "bytes": int(int(current.get("bytes") or 0) * share),
+        "bytes": int(current["bytes"] * share),
     }
 
 
@@ -136,8 +332,8 @@ class CleanupService:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Initialize."""
         self._c = coordinator
-        self.running: dict[str, Any] | None = None
-        self._plans: dict[str, tuple[float, frozenset[str], dict[str, Any]]] = {}
+        self.running: Shown | None = None
+        self._plans: dict[str, tuple[float, frozenset[str], Chosen]] = {}
 
     async def async_select(
         self,
@@ -146,7 +342,7 @@ class CleanupService:
         entity_ids: list[str] | None = None,
         statistic_ids: list[str] | None = None,
         event_types: list[str] | None = None,
-        plan: dict[str, Any] | None = None,
+        plan: Chosen | None = None,
     ) -> Selection:
         """Choose what the targets delete: from a preview's plan, else fresh.
 
@@ -216,11 +412,12 @@ class CleanupService:
                 sel.age = _bound_age(sel.age, plan.get("statistics_age"))
         return sel
 
-    def _keep_plan(self, targets: list[str], sel: Selection, extra: dict[str, Any]) -> str:
+    def _keep_plan(self, targets: list[str], sel: Selection, extra: Chosen) -> str:
         now = time.monotonic()
         self._plans = {k: v for k, v in self._plans.items() if now - v[0] < PLAN_MAX_AGE}
         plan_id = secrets.token_hex(8)
-        kept: dict[str, Any] = {**sel.ids(), **extra}
+        kept = sel.ids()
+        kept.update(extra)
         if sel.age is not None:
             data = self._c.store.data
             kept["statistics_age"] = {
@@ -229,12 +426,12 @@ class CleanupService:
                     data.energy_stats_keep_months,
                     list(data.stats_forever),
                 ],
-                "cutoffs": {i["statistic_id"]: i["cutoff"] for i in sel.age.get("items") or []},
+                "cutoffs": {i["statistic_id"]: i["cutoff"] for i in sel.age["items"]},
             }
         self._plans[plan_id] = (now, frozenset(targets), kept)
         return plan_id
 
-    def _take_plan(self, plan_id: str, targets: list[str]) -> dict[str, Any]:
+    def _take_plan(self, plan_id: str, targets: list[str]) -> Chosen:
         """The ids a preview showed, only for the targets it covered.
 
         It stays until it expires or a cleanup ran with it: a retry after a
@@ -269,7 +466,7 @@ class CleanupService:
         statistic_ids: list[str] | None = None,
         event_types: list[str] | None = None,
         entity_ids: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> Preview:
         """What a cleanup would do, without doing it.
 
         The selection is kept under a plan id: confirming the preview with it
@@ -277,7 +474,7 @@ class CleanupService:
         """
         await self._c.async_refresh()
         data = self._c.data
-        preview: dict[str, Any] = {}
+        preview: Preview = {}
         sel = await self.async_select(
             targets, entity_ids=entity_ids, statistic_ids=statistic_ids, event_types=event_types
         )
@@ -297,8 +494,12 @@ class CleanupService:
         if "dead" in targets:
             preview["dead"] = {"bytes": sum(i["bytes"] for i in sel.dead), "items": sel.dead}
         if sel.age is not None:
-            preview["statistics_age"] = {k: v for k, v in sel.age.items() if k != "items"}
-        extra: dict[str, Any] = {}
+            preview["statistics_age"] = {
+                "groups": sel.age["groups"],
+                "rows": sel.age["rows"],
+                "bytes": sel.age["bytes"],
+            }
+        extra: Chosen = {}
         if "backups" in targets:
             plan = [p for p in self._c.backup_plan() if p["action"] == "delete_local"]
             extra["backups"] = [p["backup_id"] for p in plan]
@@ -309,7 +510,6 @@ class CleanupService:
                         "name": p["name"],
                         "date": p["date"],
                         "bytes": p["local_size"],
-                        # with "only if stored elsewhere" off it may be the last copy
                         "only_here": not p.get("remote_agents"),
                     }
                     for p in plan
@@ -345,11 +545,13 @@ class CleanupService:
             }
         if "docker" in targets:
             preview["docker"] = {"bytes": None, "possible": bool(data["is_hassio"])}
-        preview["total"] = sum(int(p.get("bytes") or 0) for p in preview.values())
+        # by the name of the target: the parts have only their bytes in common
+        parts: Any = preview.copy()
+        preview["total"] = sum(int(p.get("bytes") or 0) for p in parts.values())
         db_targets: list[str] = [t for t in DB_DELETE_TARGETS if t in targets]
         if db_targets:
             preview["safety"] = await self._c.async_safety_plan(
-                delete_bytes=sum(int((preview.get(t) or {}).get("bytes") or 0) for t in db_targets),
+                delete_bytes=sum(int((parts.get(t) or {}).get("bytes") or 0) for t in db_targets),
                 backup_needed=_needs_backup(
                     db_targets, purges_nightly=database.purges_nightly(self._c.hass)
                 ),
@@ -375,7 +577,7 @@ class CleanupService:
         emergency: bool = False,
         automatic: bool = False,
         seen_at: float | None = None,
-    ) -> dict[str, Any]:
+    ) -> Cleaned:
         """Execute cleanup targets. Returns freed bytes per target.
 
         Order: what frees space without touching the database first, then
@@ -408,12 +610,12 @@ class CleanupService:
             if emergency and (not self._c.last_update_success or before >= safety.EMERGENCY_BELOW):
                 # fresh numbers only; with room enough the normal chain with backup applies
                 raise HomeAssistantError("emergency_not_needed")
-            results: dict[str, Any] = {}
+            results: dict[str, int] = {}
             errors: list[str] = []
-            deleted: dict[str, Any] = {}
-            blocked: dict[str, str] | None = None
+            deleted: Deleted = {}
+            blocked: safety.Blocked | None = None
             safety_result: safety.Chain | None = None
-            undo_info: dict[str, Any] | None = None
+            undo_info: undo.Saved | None = None
             failure: Exception | None = None
             try:
                 db_targets: list[str] = [t for t in DB_DELETE_TARGETS if t in targets]
@@ -643,7 +845,7 @@ class CleanupService:
             total += self._unused_attributes()["bytes"]
         return total
 
-    def _unused_attributes(self) -> dict[str, int]:
+    def _unused_attributes(self) -> AttributesPart:
         """Attribute rows no state uses, as the last analysis measured them."""
         totals = (self._c.store.data.analysis or {}).get("totals") or {}
         return {
@@ -651,7 +853,7 @@ class CleanupService:
             "rows": int(totals.get("loose_attribute_rows") or 0),
         }
 
-    async def async_keep_files(self, key: str, keep: bool) -> dict[str, Any]:
+    async def async_keep_files(self, key: str, keep: bool) -> KeptFiles:
         """Keep a file category (a cache wanted offline, say): not recommended, not
         counted as reclaimable and not deleted until the person lets it go again."""
         if key not in files.KEEPABLE:
@@ -667,11 +869,11 @@ class CleanupService:
         self,
         targets: list[str],
         hog_keys: list[str] | None,
-        results: dict[str, Any],
+        results: dict[str, int],
         errors: list[str],
-        plan: dict[str, Any] | None = None,
+        plan: Chosen | None = None,
         seen_at: float | None = None,
-        deleted: dict[str, Any] | None = None,
+        deleted: Deleted | None = None,
     ) -> None:
         deleted = {} if deleted is None else deleted
         if "backups" in targets and not self._c.options.get(CONF_BACKUP_ROTATION):
@@ -756,8 +958,8 @@ class CleanupService:
         self,
         db_targets: list[str],
         sel: Selection,
-        results: dict[str, Any],
-        deleted: dict[str, Any],
+        results: dict[str, int],
+        deleted: Deleted,
         *,
         steps: bool = False,
         errors: list[str] | None = None,
@@ -823,8 +1025,8 @@ class CleanupService:
     async def _clean_unused_statistics(
         self,
         sel: Selection,
-        results: dict[str, Any],
-        deleted: dict[str, Any],
+        results: dict[str, int],
+        deleted: Deleted,
         errors: list[str],
     ) -> None:
         self._c.set_busy("unused_statistics")
@@ -864,8 +1066,8 @@ class CleanupService:
     async def _clean_dead(
         self,
         sel: Selection,
-        results: dict[str, Any],
-        deleted: dict[str, Any],
+        results: dict[str, int],
+        deleted: Deleted,
         errors: list[str] | None = None,
     ) -> None:
         """Disable dead entities, then delete their history and statistics."""
@@ -890,8 +1092,8 @@ class CleanupService:
     async def _clean_events(
         self,
         sel: Selection,
-        results: dict[str, Any],
-        deleted: dict[str, Any],
+        results: dict[str, int],
+        deleted: Deleted,
     ) -> None:
         items = sel.events
         if not items:
@@ -912,9 +1114,9 @@ class CleanupService:
 
     async def _clean_statistics_age(
         self,
-        results: dict[str, Any],
-        deleted: dict[str, Any],
-        plan: dict[str, Any] | None = None,
+        results: dict[str, int],
+        deleted: Deleted,
+        plan: statistics_age.Plan | None = None,
     ) -> None:
         self._c.set_busy("statistics_age")
         # the plan the targeted backup was written for, so both use the same cutoffs
@@ -933,9 +1135,7 @@ class CleanupService:
             "energy_months": data.energy_stats_keep_months,
         }
 
-    async def _clean_unused_attributes(
-        self, results: dict[str, Any], deleted: dict[str, Any]
-    ) -> None:
+    async def _clean_unused_attributes(self, results: dict[str, int], deleted: Deleted) -> None:
         """Delete attribute rows no state uses; which ones is decided while deleting."""
         self._c.set_busy("unused_attributes")
         known = self._unused_attributes()
@@ -962,7 +1162,7 @@ class CleanupService:
         self,
         method: str | None,
         convert: bool,
-        results: dict[str, Any],
+        results: dict[str, int],
         errors: list[str],
     ) -> None:
         await self._c.async_refresh()  # free space and free pages after the deletions

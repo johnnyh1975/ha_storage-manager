@@ -41,6 +41,22 @@ SAVE_DELAY = 10
 DB_SAMPLE_MAX_AGE_DAYS = 90
 
 
+def _entries(value: Any) -> list[LogEntry]:
+    """The activity as stored; what is not an entry is left out."""
+    kept: Any = [entry for entry in value if isinstance(entry, dict)]
+    entries: list[LogEntry] = kept
+    return entries
+
+
+def _undo_meta(value: Any) -> dict[str, LogEntry]:
+    """The entries kept with their undo files, as stored; what is not an entry is left out."""
+    if not isinstance(value, dict):
+        return {}
+    kept: Any = {str(k): v for k, v in value.items() if isinstance(v, dict)}
+    entries: dict[str, LogEntry] = kept
+    return entries
+
+
 def _change_backups_from(history: list[Any]) -> dict[str, float]:
     """Backups named in history entries, with the time of their entry."""
     found: dict[str, float] = {}
@@ -102,6 +118,27 @@ class Watch(TypedDict):
     # neighbour -> since when it is down; None while it works
     watched: dict[str, float | None]
     flagged: list[str]
+
+
+class LogEntry(TypedDict):
+    """An entry of the activity."""
+
+    time: str
+    action: str
+    freed_bytes: int
+    # what there is to say, by action; an Undo finds here what it puts back
+    details: dict[str, Any]
+    # the panel's id for the command, if one asked for it
+    request_id: NotRequired[str]
+
+
+class Running(TypedDict):
+    """The note of a change that runs: after a restart it says what was cut short."""
+
+    action: str
+    started: str
+    details: dict[str, Any]
+    request_id: NotRequired[str]
 
 
 class Integrity(TypedDict):
@@ -756,7 +793,7 @@ class ManagerData:
     # [timestamp, used_bytes, total_bytes]
     samples: list[list[float]] = field(default_factory=list)
     # cleanup log
-    history: list[dict[str, Any]] = field(default_factory=list)
+    history: list[LogEntry] = field(default_factory=list)
     freed_total: int = 0
     # cached database analysis (expensive, refreshed daily / on demand)
     analysis: Analysis | None = None
@@ -852,9 +889,9 @@ class ManagerData:
     # not hit another entity renamed to its id
     short_refs: dict[str, str] = field(default_factory=dict)
     # a database change in progress; still set after a restart = interrupted
-    running: dict[str, Any] | None = None
+    running: Running | None = None
     # what Undo needs per undo file, kept as long as the file (not the history)
-    undo_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
+    undo_meta: dict[str, LogEntry] = field(default_factory=dict)
     # lean template copies set up from the panel, by the original entity
     lean_templates: dict[str, LeanTemplate] = field(default_factory=dict)
     # neighbours watched after disabling dead entities (see watch.py)
@@ -892,9 +929,7 @@ class ManagerData:
                 for s in _sequence(data.get("samples"))
                 if isinstance(s, (list, tuple)) and len(s) == 3
             ],
-            history=[h for h in _sequence(data.get("history")) if isinstance(h, dict)][
-                -HISTORY_MAX:
-            ],
+            history=_entries(_sequence(data.get("history")))[-HISTORY_MAX:],
             freed_total=_number(data.get("freed_total"), int),
             analysis=data.get("analysis"),
             migrated_from=list(_sequence(data.get("migrated_from"))),
@@ -979,11 +1014,7 @@ class ManagerData:
             stats_keep_months=_months(data.get("stats_keep_months")),
             energy_stats_keep_months=_months(data.get("energy_stats_keep_months")),
             running=data.get("running") if isinstance(data.get("running"), dict) else None,
-            undo_meta=(
-                {str(k): v for k, v in data["undo_meta"].items() if isinstance(v, dict)}
-                if isinstance(data.get("undo_meta"), dict)
-                else {}
-            ),
+            undo_meta=_undo_meta(data.get("undo_meta")),
             lean_templates=_lean_templates(data.get("lean_templates")),
             post_disable=_watches(data.get("post_disable")),
             seen_off={
@@ -1255,7 +1286,7 @@ class ManagerStore:
         self.data.running = None
         await self.async_save()
 
-    def log_interrupted(self, extra: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    def log_interrupted(self, extra: dict[str, Any] | None = None) -> Running | None:
         """After a start: record a change that a restart cut short (``extra`` goes in its details)."""
         running = self.data.running
         if not running:
@@ -1305,7 +1336,7 @@ class ManagerStore:
         self.data.db_samples.append(sample)
         self.schedule_save()
 
-    def recent(self, limit: int | None, undo_ids: list[str]) -> list[dict[str, Any]]:
+    def recent(self, limit: int | None, undo_ids: list[str]) -> list[LogEntry]:
         """History entries, newest first: the last ``limit`` and every one Undo can still revert.
 
         An entry with a living Undo file stays listed after newer ones pushed
@@ -1315,7 +1346,7 @@ class ManagerStore:
         entries = self.data.history if limit is None else self.data.history[-limit:]
         out = list(entries)
 
-        def undo_of(entry: dict[str, Any]) -> str | None:
+        def undo_of(entry: LogEntry) -> str | None:
             info = (entry.get("details") or {}).get("undo")
             return str(info["id"]) if isinstance(info, dict) and info.get("id") else None
 
@@ -1371,7 +1402,7 @@ class ManagerStore:
         request_id: str | None = None,
     ) -> None:
         """Record a cleanup action (with the panel's request id, if any)."""
-        entry: dict[str, Any] = {
+        entry: LogEntry = {
             "time": dt_util.utcnow().isoformat(),
             "action": action,
             "freed_bytes": int(max(freed, 0)),

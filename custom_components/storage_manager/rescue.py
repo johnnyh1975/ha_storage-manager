@@ -52,7 +52,7 @@ from . import usage as usage_mod
 from .const import CARRY_TS
 from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
-from .statistics_age import DAYS_PER_MONTH
+from .statistics_age import DAYS_PER_MONTH, Status
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -354,7 +354,7 @@ class Rescue:
             return 0
         return int(hours * ROW_BYTES + safety.MIN_FREE)
 
-    async def _async_since(self) -> tuple[Any, set[str], dict[str, Any] | None]:
+    async def _async_since(self) -> tuple[Any, set[str], Status | None]:
         """From when on each statistic is kept: older hours would only go again.
 
         Also the Energy dashboard's statistics and the limits this follows.

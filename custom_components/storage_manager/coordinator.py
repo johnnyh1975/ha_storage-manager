@@ -24,15 +24,18 @@ from homeassistant.util import dt as dt_util
 
 from . import (
     addons,
+    cleanup,
     database,
     dead,
     disk,
     emergency,
     entity_list,
     estimate,
+    event_retention,
     external_backups,
     files,
     grafana,
+    group_rules,
     health,
     influx_archive,
     influx_keep,
@@ -44,10 +47,14 @@ from . import (
     recorder_config,
     recorder_usage,
     repack,
+    retention,
     safety,
     small_backups,
+    statistics_age,
     switched_off,
     thinning,
+    undo,
+    undo_service,
     unused_statistics,
     write_heatmap,
 )
@@ -1171,27 +1178,27 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
     # cleanup and undo: the services do the work, the API stays here
     # ------------------------------------------------------------------
 
-    async def async_preview(self, targets: list[str], **kwargs: Any) -> dict[str, Any]:
+    async def async_preview(self, targets: list[str], **kwargs: Any) -> cleanup.Preview:
         """What a cleanup would delete, and the safety chain before it."""
         return await self.cleanup.async_preview(targets, **kwargs)
 
-    async def async_clean(self, targets: list[str], **kwargs: Any) -> dict[str, Any]:
+    async def async_clean(self, targets: list[str], **kwargs: Any) -> cleanup.Cleaned:
         """Run cleanup targets."""
         return await self.cleanup.async_clean(targets, **kwargs)
 
-    def cleanup_running(self) -> dict[str, Any] | None:
+    def cleanup_running(self) -> cleanup.Shown | None:
         """The cleanup that runs now: its targets and since when."""
         return self.cleanup.running
 
-    async def async_keep_files(self, key: str, keep: bool) -> dict[str, Any]:
+    async def async_keep_files(self, key: str, keep: bool) -> cleanup.KeptFiles:
         """Keep a file category out of every cleanup, or let it go again."""
         return await self.cleanup.async_keep_files(key, keep)
 
-    async def async_undo_preview(self, undo_id: str) -> dict[str, Any]:
+    async def async_undo_preview(self, undo_id: str) -> undo_service.Preview:
         """What Undo would bring back and set back."""
         return await self.undo.async_preview(undo_id)
 
-    async def async_undo(self, undo_id: str) -> dict[str, Any]:
+    async def async_undo(self, undo_id: str) -> undo_service.Undone:
         """Bring the rows of a cleanup back."""
         return await self.undo.async_undo(undo_id)
 
@@ -1258,31 +1265,31 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     # ---- long-term statistics by age (statistics_age.py) ------------------
 
-    def statistics_retention(self) -> dict[str, Any]:
+    def statistics_retention(self) -> statistics_age.Status:
         """Limits for long-term statistics and whether the nightly run follows them."""
         return self.statistics_age.status()
 
     def set_statistics_retention(
         self, stats_months: int | None, energy_months: int | None
-    ) -> dict[str, Any]:
+    ) -> statistics_age.Status:
         """Save the limits; nothing is deleted until they are applied once."""
         return self.statistics_age.set_limits(stats_months, energy_months)
 
-    def set_statistic_forever(self, statistic_id: str, on: bool) -> dict[str, Any]:
+    def set_statistic_forever(self, statistic_id: str, on: bool) -> statistics_age.Status:
         """Keep one statistic forever, whatever the limits say."""
         return self.statistics_age.set_forever(statistic_id, on)
 
     async def async_statistics_age_plan(
         self, stats_months: int | None, energy_months: int | None
-    ) -> dict[str, Any]:
+    ) -> statistics_age.Plan:
         """Long-term rows the limits would delete, split into energy dashboard and other."""
         return await self.statistics_age.async_plan(stats_months, energy_months)
 
-    async def async_statistics_age_current(self) -> dict[str, Any]:
+    async def async_statistics_age_current(self) -> statistics_age.Plan:
         """async_statistics_age_current"""
         return await self.statistics_age.async_current()
 
-    async def async_delete_old_statistics(self, plan: dict[str, Any]) -> int:
+    async def async_delete_old_statistics(self, plan: statistics_age.Plan) -> int:
         """async_delete_old_statistics"""
         return await self.statistics_age.async_delete(plan)
 
@@ -1402,7 +1409,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     async def async_set_event_retention(
         self, event_type: str, days: int | None, *, dry_run: bool = False
-    ) -> dict[str, Any]:
+    ) -> event_retention.EventRule:
         """Keep one event type shorter than the standard, or back to it (or preview it)."""
         return await self.event_retention.async_set(event_type, days, dry_run=dry_run)
 
@@ -1565,7 +1572,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         *,
         dry_run: bool = False,
         expect: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> group_rules.RulePreview:
         """Preview or set the retention rule of a device or an integration.
 
         ``expect``: the entities the preview showed as deleted now; no other
@@ -1759,8 +1766,8 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         apply: Callable[[], None],
         action: str,
         details: dict[str, Any],
-        revert: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+        revert: undo.Revert | None = None,
+    ) -> retention.Purged:
         """Change settings and purge what they no longer keep, after the safety chain."""
         return await self.retention.async_purge_now(
             by_tier, apply=apply, action=action, details=details, revert=revert
@@ -1776,7 +1783,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         log_action: str = "recorder_changes",
         log_details: dict[str, Any] | None = None,
         expect: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> retention.Applied:
         """Apply a draft from the panel or an action call."""
         return await self.retention.async_apply_recorder_changes(
             retention=retention,
@@ -1790,7 +1797,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     async def async_apply_preview(
         self, *, retention: dict[str, str], excluded: dict[str, bool]
-    ) -> dict[str, Any]:
+    ) -> retention.DraftPreview:
         """What applying a draft deletes right away, and the safety chain before it."""
         return await self.retention.async_apply_preview(retention=retention, excluded=excluded)
 

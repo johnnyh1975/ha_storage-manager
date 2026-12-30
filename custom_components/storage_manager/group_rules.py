@@ -31,7 +31,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 import logging
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
@@ -40,7 +40,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
-from . import estimate, undo
+from . import estimate, safety, undo
 from .const import (
     CONF_TARGETED_BACKUP,
     NOTICE_SECONDS,
@@ -53,6 +53,7 @@ from .const import (
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .influx_archive import Later
     from .usage import EntityUsage
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,6 +81,40 @@ class OtherRule(TypedDict):
     rule: str
     tier: str
     entities: int
+
+
+class RulePreview(TypedDict):
+    """What a rule would reach and delete now, and how setting it went."""
+
+    key: str
+    tier: str | None
+    forecast: dict[str, int] | None
+    # members that keep less under it
+    entities: int
+    # members that lose rows now, also those that fall back to a shorter rule
+    deletes: int
+    # members with a setting or a rule of their own
+    own: list[str]
+    # named by another rule too: one that keeps longer applies, one that keeps less gives way
+    longer: list[OtherRule]
+    shorter: list[OtherRule]
+    # the recorder takes the higher number in at its next start
+    restart: bool
+    protected: list[str]
+    # their use is not known yet
+    waiting: list[str]
+    bytes: int
+    # days kept -> entities; gone once the rule is set
+    by_tier: NotRequired[dict[str, list[str]]]
+    # deleted at night, once InfluxDB has every value
+    archived: Later | None
+    # None: nothing to delete
+    safety: safety.ChainPlan | None
+    # once it is set (or not: then "blocked" says why)
+    blocked: NotRequired[safety.Blocked | None]
+    undo: NotRequired[undo.Saved | None]
+    # all the rules there are now
+    rules: NotRequired[dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -590,7 +625,7 @@ class GroupRules:
         rules = self._c.store.data.group_rules
         return [{"rule": k, "tier": rules[k], "entities": len(v)} for k, v in found.items()]
 
-    async def async_preview(self, key: str, tier: str | None) -> dict[str, Any]:
+    async def async_preview(self, key: str, tier: str | None) -> RulePreview:
         """What a rule would reach and delete now: members, the more exact, the protected."""
         if long_days(tier) or self._c.keep_longer.by_hand:
             await self._c.async_refresh_locked()
@@ -615,10 +650,8 @@ class GroupRules:
             "entities": len(cut),
             "deletes": sum(len(v) for v in by_tier.values()),
             "own": own,
-            # named by another rule too: one that keeps longer applies, one that keeps less gives way
             "longer": self._others(reached.longer),
             "shorter": self._others(reached.shorter),
-            # the recorder takes the higher number in at its next start
             "restart": bool(governed)
             and long_days(tier) > int(get_instance(self._c.hass).keep_days),
             "protected": sorted(protected - waiting),
@@ -680,7 +713,7 @@ class GroupRules:
 
     async def async_set(
         self, key: str, tier: str | None, *, expect: list[str] | None = None
-    ) -> dict[str, Any]:
+    ) -> RulePreview:
         """Set or remove a rule. What keeps less afterwards is deleted right away, after
         the safety chain (saved first, Undo in the activity); when the chain stops, the
         rule stays as it was.
@@ -737,7 +770,7 @@ class GroupRules:
         self._c.store.schedule_save()
         self._c.invalidate_usage()
         await self._c.async_refresh()
-        return {**preview, "blocked": None, "undo": purge.get("undo"), "rules": self.rules()}
+        return {**preview, "blocked": None, "undo": purge["undo"], "rules": self.rules()}
 
     def forget_device(self, device_id: str) -> bool:
         """A removed device takes its rule with it (a re-paired one is a new device)."""

@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.exceptions import HomeAssistantError
 
@@ -30,6 +30,33 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 EVENT_RETENTION_DAYS = (1, 3, 7)
+
+
+class EventRule(TypedDict):
+    """A rule for one event type: what setting it deletes now, and how that went."""
+
+    event_type: str
+    # None: as long as everything else
+    days: int | None
+    rows: int
+    # an estimate
+    bytes: int
+    # None: nothing to delete
+    safety: safety.ChainPlan | None
+    # once it is set (or not: then "blocked" says why)
+    blocked: NotRequired[safety.Blocked | None]
+    undo: NotRequired[undo.Saved | None]
+    # all the rules there are now
+    event_retention: NotRequired[dict[str, int]]
+
+
+class _Deleted(TypedDict):
+    """How deleting at once went."""
+
+    blocked: safety.Blocked | None
+    rows: int
+    undo: undo.Saved | None
+    backup: safety.Copy | None
 
 
 class EventRetention:
@@ -53,7 +80,7 @@ class EventRetention:
         previous = self._c.store.data.event_retention.get(event_type)
         return days is not None and (previous is None or days < previous)
 
-    async def async_preview(self, event_type: str, days: int | None) -> dict[str, Any]:
+    async def async_preview(self, event_type: str, days: int | None) -> EventRule:
         """What setting the rule deletes now: rows, an estimate of bytes, the safety chain."""
         self._validate(event_type, days)
         rows = 0
@@ -82,7 +109,7 @@ class EventRetention:
 
     async def async_set(
         self, event_type: str, days: int | None, *, dry_run: bool = False
-    ) -> dict[str, Any]:
+    ) -> EventRule:
         """Set or remove the rule of one event type; written to the history."""
         preview = await self.async_preview(event_type, days)
         if dry_run:
@@ -106,17 +133,17 @@ class EventRetention:
         purge = await self._async_delete_now(
             event_type, int(days or 0), preview["bytes"], save, details
         )
-        if purge.get("blocked"):
+        if purge["blocked"]:
             return {**preview, "blocked": purge["blocked"], "event_retention": self.rules()}
         self._c.schedule_reanalysis()
         return {
             **preview,
             "blocked": None,
-            "undo": purge.get("undo"),
+            "undo": purge["undo"],
             "event_retention": self.rules(),
         }
 
-    async def _blocked(self) -> dict[str, str] | None:
+    async def _blocked(self) -> safety.Blocked | None:
         """Why the own SQL must not run now: a damaged database or an unknown schema."""
         if is_damaged(self._c.store.data.integrity):
             return {"reason": "corrupt", "detail": ""}
@@ -131,7 +158,7 @@ class EventRetention:
         estimate: int,
         save: Callable[[], None],
         details: dict[str, Any],
-    ) -> dict[str, Any]:
+    ) -> _Deleted:
         """Delete what a new rule no longer keeps, after the safety chain.
 
         One lock from the chain to the end; the rule is saved only once the
@@ -139,9 +166,14 @@ class EventRetention:
         and a restart in the middle keeps the Undo (it is in the running note).
         """
         raise_if_busy(self._c.lock)
-        if blocked := await self._blocked():
-            return {"blocked": blocked}
-        result: dict[str, Any] = {"rows": 0, "undo": None, "backup": None}
+        result: _Deleted = {
+            "blocked": await self._blocked(),
+            "rows": 0,
+            "undo": None,
+            "backup": None,
+        }
+        if result["blocked"]:
+            return result
         before = time.time() - days * 86400
         async with self._c.lock:
             try:
@@ -153,9 +185,10 @@ class EventRetention:
                         event_types=[event_type], events_max_id=max_id, events_before=before
                     )
                     result["undo"] = await self._c.undo.async_protect(spec, estimate, False, chain)
-                result["backup"] = chain.get("backup")
+                result["backup"] = chain["backup"]
             except safety.SafetyError as err:
-                return {"blocked": {"reason": err.reason, "detail": err.detail}}
+                result["blocked"] = {"reason": err.reason, "detail": err.detail}
+                return result
             finally:
                 self._c.set_busy(None)
             save()

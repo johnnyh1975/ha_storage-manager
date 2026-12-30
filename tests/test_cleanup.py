@@ -934,7 +934,9 @@ async def test_a_cleanup_cut_short_after_disabling_logs_what_it_disabled(
     flush = AsyncMock()
     with (
         patch.object(coordinator.cleanup, "async_select", AsyncMock(return_value=sel)),
-        patch.object(coordinator, "async_safety", AsyncMock(return_value={})),
+        patch.object(
+            coordinator, "async_safety", AsyncMock(return_value={"steps": [], "backup": None})
+        ),
         patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=None)),
         patch.object(coordinator, "disable_entities"),
         patch.object(coordinator.store, "async_flush", flush),

@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 
 from . import StorageConfigEntry
 from .overview_types import Overview
-from .store import InfluxState
+from .store import InfluxState, LogEntry
 
 # names people give their backups, file paths and own folders can be private:
 # a diagnostics file is meant to be posted in an issue
@@ -43,7 +43,7 @@ def _numbers(data: Overview | None) -> dict[str, Any]:
     }
 
 
-def _entry(item: dict[str, Any]) -> dict[str, Any]:
+def _entry(item: LogEntry) -> dict[str, Any]:
     """One entry of the activity without the names of backups and their places."""
     details = dict(item.get("details") or {})
     if "backups" in (details.get("targets") or []):

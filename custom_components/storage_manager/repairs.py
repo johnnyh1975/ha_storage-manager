@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from . import errors as errors_mod
 from . import purge_watch, recorder_config
+from .cleanup import Preview
 from .const import (
     CONF_FORECAST_DAYS,
     CONF_LOW_SPACE_PERCENT,
@@ -461,7 +462,7 @@ class CleanupRepairFlow(RepairsFlow):
 
     def __init__(self) -> None:
         """Initialize."""
-        self._preview: dict[str, Any] = {}
+        self._preview: Preview = {}
         self._targets: list[str] = []
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:

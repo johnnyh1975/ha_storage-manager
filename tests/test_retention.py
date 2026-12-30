@@ -221,7 +221,9 @@ async def test_apply_is_logged_when_nothing_older_is_expected(hass: HomeAssistan
     coordinator.store.data.analysis = {"entities": {}}
     undo_info = {"id": "1-abc", "bytes": 10, "rows": {"states": 0}}
     with (
-        patch.object(safety_mod, "async_run", AsyncMock(return_value={})),
+        patch.object(
+            safety_mod, "async_run", AsyncMock(return_value={"steps": [], "backup": None})
+        ),
         patch.object(coordinator.undo, "planned", return_value=True),
         patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=undo_info)),
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
@@ -355,7 +357,11 @@ async def test_apply_does_not_purge_entities_excluded_before(hass: HomeAssistant
     purge = AsyncMock(return_value=0)
     with (
         patch.object(coordinator, "async_sync_package", AsyncMock(return_value=True)),
-        patch.object(coordinator.safety, "async_safety", AsyncMock(return_value={})),
+        patch.object(
+            coordinator.safety,
+            "async_safety",
+            AsyncMock(return_value={"steps": [], "backup": None}),
+        ),
         patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=None)),
         patch.object(database, "async_purge_entities", purge),
     ):
