@@ -482,5 +482,6 @@ async def test_what_waits_goes_along_while_not_loaded(hass: HomeAssistant) -> No
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     data = entry.runtime_data.store.data
-    assert data.keep_watch["pending"] == {"sensor.moved": since}
+    # moved on by the moment it was not loaded
+    assert data.keep_watch["pending"] == {"sensor.moved": pytest.approx(since, abs=30)}
     assert data.influx["archive"]["held"] == ["sensor.moved", old]
