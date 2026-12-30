@@ -15,9 +15,7 @@ from homeassistant.util import dt as dt_util
 
 from . import advisor
 from .const import (
-    ALL_TIERS,
     HISTORY_MAX,
-    RULE_TIERS,
     SAMPLE_MAX_AGE_DAYS,
     SMALL_EVERY,
     SMALL_KEEP_MAX,
@@ -25,6 +23,9 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
     TIER_DEFAULT,
+    is_rule_tier,
+    is_tier,
+    long_days,
 )
 
 # The panel's id for the WebSocket command now running (set in
@@ -134,6 +135,29 @@ def _rule_watch(value: Any) -> dict[str, Any] | None:
         "seen": numbers(value.get("seen"), int),
         "pending": numbers(value.get("pending"), float),
     }
+
+
+def _keep_watch(value: Any) -> dict[str, Any]:
+    """What rules kept longer at the last look (keep_longer.py); damaged entries are left out."""
+    stored = _mapping(value)
+    seen = {
+        str(k): [int(v[0]), str(v[1])]
+        for k, v in _mapping(stored.get("seen")).items()
+        if isinstance(v, list) and len(v) == 2 and _positive(v[0])
+    }
+    return {
+        "seen": seen,
+        "pending": {
+            str(k): float(v)
+            for k, v in _mapping(stored.get("pending")).items()
+            if k in seen and _positive(v)
+        },
+        "let": sorted({str(e) for e in _sequence(stored.get("let")) if e in seen}),
+    }
+
+
+def _positive(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and value > 0
 
 
 def _small_backups(value: Any) -> dict[str, Any]:
@@ -357,6 +381,10 @@ class ManagerData:
     disabled_dead: dict[str, str] = field(default_factory=dict)
     # the global retention before entities kept longer raised it (keep_longer.py); None: not raised
     standard_days: int | None = None
+    # entities a rule kept longer at the last look, and since when one of them no longer is
+    keep_watch: dict[str, Any] = field(
+        default_factory=lambda: {"seen": {}, "pending": {}, "let": []}
+    )
     # the number the recorder ran with at the last start
     ran_with: int | None = None
     # numbers of days the user was asked to write into configuration.yaml for it
@@ -400,7 +428,7 @@ class ManagerData:
         retention = {
             str(k): str(v)
             for k, v in _mapping(data.get("retention")).items()
-            if str(v) in ALL_TIERS and str(v) != TIER_DEFAULT
+            if is_tier(str(v)) and str(v) != TIER_DEFAULT
         }
         loaded = cls(
             retention=retention,
@@ -464,7 +492,7 @@ class ManagerData:
             group_rules={
                 str(k): str(v)
                 for k, v in _mapping(data.get("group_rules")).items()
-                if str(v) in RULE_TIERS
+                if is_rule_tier(str(v))
             },
             kind_rules={
                 str(k): str(v)
@@ -499,8 +527,9 @@ class ManagerData:
                 if isinstance(v, int | float) and not isinstance(v, bool)
             },
             disabled_dead={str(k): str(v) for k, v in _mapping(data.get("disabled_dead")).items()},
-            standard_days=_months(data.get("standard_days")),
+            standard_days=_months(data.get("standard_days_known", data.get("standard_days"))),
             ran_with=_months(data.get("ran_with")),
+            keep_watch=_keep_watch(data.get("keep_watch")),
             standard_asked=[n for v in _sequence(data.get("standard_asked")) if (n := _months(v))],
             stats_forever=sorted({str(e) for e in _sequence(data.get("stats_forever"))}),
             stats_waiting=sorted({str(e) for e in _sequence(data.get("stats_waiting"))}),
@@ -546,7 +575,7 @@ class ManagerData:
         unknown_tiers = False
         stored = data.get("retention")
         if stored is not None and (
-            not isinstance(stored, dict) or any(str(v) not in ALL_TIERS for v in stored.values())
+            not isinstance(stored, dict) or any(not is_tier(str(v)) for v in stored.values())
         ):
             # which entities are kept longer is not certain any more: nothing is
             # cut to the standard then (keep_longer.py), everything stays longer
@@ -618,7 +647,13 @@ class ManagerData:
             "stats_off": self.stats_off,
             "stats_off_sweep": self.stats_off_sweep,
             "disabled_dead": self.disabled_dead,
-            "standard_days": self.standard_days,
+            # 2.1 and 2.2.0b2 know no rule that keeps longer: they would cut its
+            # entities to the standard the first night after going back
+            "standard_days": (
+                None if any(map(long_days, self.group_rules.values())) else self.standard_days
+            ),
+            "standard_days_known": self.standard_days,
+            "keep_watch": self.keep_watch,
             "standard_asked": self.standard_asked,
             "ran_with": self.ran_with,
             "stats_forever": self.stats_forever,

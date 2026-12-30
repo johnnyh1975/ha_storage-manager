@@ -279,6 +279,11 @@
       "key": "required",
       "request_id": "optional"
     },
+    "storage_manager/keep_lapsed": {
+      "entity_ids": "required",
+      "keep": "required",
+      "request_id": "optional"
+    },
     "storage_manager/kind_rules": {
       "auto": "optional",
       "request_id": "optional",

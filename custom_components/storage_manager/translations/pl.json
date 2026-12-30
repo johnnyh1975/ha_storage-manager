@@ -271,7 +271,11 @@
     },
     "rule_notice": {
       "title": "Reguła wkrótce skróci historię, do której wcześniej nie sięgała",
-      "description": "Reguły dla urządzenia lub integracji obejmują teraz encje, których starszej historii wcześniej nie skracały (encje: {count}): {entities}\n\nDzieje się tak, gdy encja trafia do urządzenia z regułą albo gdy pulpit lub pomocnik nie czyta jej już przez dłuższy czas. Aby nic nie zniknęło bez ostrzeżenia, te reguły czekają co najmniej jeden dzień, zanim zaczną skracać. Aby zachować historię encji, otwórz Storage Manager → Reguły, znajdź ją w *Ustaw jedną encję*, wybierz pod spodem *Domyślne (…), także wbrew regułom* i naciśnij *Zastosuj*. W przeciwnym razie nic nie trzeba robić: powiadomienie zniknie, gdy reguły zostaną wykonane."
+      "description": "Reguły dla urządzenia lub integracji obejmują teraz encje, których starszej historii wcześniej nie skracały (encje: {count}): {entities}\n\nDzieje się tak, gdy encja trafia do urządzenia z regułą albo gdy pulpit lub pomocnik nie czyta jej już przez dłuższy czas. Aby nic nie zniknęło bez ostrzeżenia, te reguły czekają co najmniej jeden dzień, zanim zaczną skracać. Aby zachować historię encji, otwórz Storage Manager → Reguły, znajdź ją wśród encji w *Przechowuj dłużej lub krócej* i wybierz *Standard*. W przeciwnym razie nic nie trzeba robić: powiadomienie zniknie, gdy reguły zostaną wykonane."
+    },
+    "keep_lapsed": {
+      "title": "Dłuższa historia niektórych encji zostanie wkrótce usunięta",
+      "description": "Dotąd obowiązywał dłuższy czas, na przykład ustawiony dla pomieszczenia: {names} (encje: {count}). Teraz reguła już nie pasuje, na przykład dlatego, że urządzenie zostało przeniesione.\n\nAby nic nie zniknęło bez ostrzeżenia, przez co najmniej jeden dzień nic nie zostanie usunięte. W [Storage Manager → Reguły]({panel}) wybierzesz, czy historia zostaje, czy może zostać usunięta."
     },
     "statistics_wait": {
       "title": "Stare statystyki czekają na twoją zgodę",
@@ -441,6 +445,9 @@
     },
     "keep_longer_purge_off": {
       "message": "Nocne usuwanie w Home Assistant jest wyłączone (auto_purge), więc historia i tak zostaje."
+    },
+    "keep_longer_only": {
+      "message": "Pomieszczenia i rodzaje czujników można przechowywać tylko dłużej niż standard."
     },
     "analysis_stopped": {
       "message": "Analiza została zatrzymana."

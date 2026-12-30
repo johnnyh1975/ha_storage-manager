@@ -1,4 +1,4 @@
-# Rules by kind of sensor
+# Recommendations by kind of sensor
 
 Storage Manager recommends a shorter history per entity. It also recognizes common kinds of sensors and judges them **per integration**: 500 small power sensors are worth a recommendation together even if none of them is on its own. Usage protection still applies to every single entity (energy dashboard, history cards, helpers that read history).
 
@@ -11,11 +11,13 @@ Storage Manager recommends a shorter history per entity. It also recognizes comm
 
 ## How the kinds relate to the other rules
 
-There are four ways to give history a shorter life, and the most exact one wins for each entity:
+These settings steer the recommendations. To keep all sensors of a kind longer, use **Rules > Keep longer or shorter**.
+
+There are four ways to set how long history stays, and the most exact one wins for each entity:
 
 1. the entity's own retention or *Don't record* (from a recommendation, the entity list, the database map or the detail sheet), or *Standard, even against rules*, which keeps one entity out of every device and integration rule,
 2. a rule for its **device**,
-3. a rule for its **integration** (both on the database map or under **Rules > Exceptions**; they also reach entities added later),
+3. a rule for its **room**, its **kind of sensor** or its **integration**, whichever is the longest (all under **Rules > Keep longer or shorter**, devices and integrations also on the database map; they also reach entities added later),
 4. the global standard of the recorder.
 
 The kinds of sensor below feed the first: they produce recommendations per entity and, if you switch it on, set up new sensors of a kind automatically.
@@ -25,12 +27,12 @@ Usage protection is not the same on every level:
 - Recommendations and the automatic setup never go below what a dashboard, a history helper (statistics, history stats, filter), the Energy dashboard or a program outside Home Assistant (AppDaemon, Node-RED, NetDaemon, pyscript, or an installed app whose settings name the entity) needs. Which programs are read, and which are only named, is under [How it works](how-it-works.md#programs-outside-home-assistant) and [Known limitations](limitations.md#usage-detection).
 - An entity's own retention: in the panel a tier is offered locked when it is shorter than what a dashboard shows, or shorter than the standard while a history helper or a program outside Home Assistant reads the history; one set before is flagged. An automation locks nothing, because it usually reads only the current value. The action `storage_manager.set_retention` does what you tell it.
 - A device or integration rule leaves an entity that something reads for longer at the standard, and also every entity whose use cannot be read. The panel names them.
-- Longer than the standard is possible for single entities (30 or 90 days, 1 or 2 years), in the same list; it counts as the entity's own retention.
-- The global standard is Home Assistant's own setting and applies to everything. **Rules > How long things stay** shows the standard and every exception on one ladder, and *Set one entity* explains one entity.
+- Longer than the standard is possible for entities, devices, rooms, kinds of sensor and integrations, for any number of days up to 3650. Rooms and kinds of sensor can only be kept longer.
+- The global standard is Home Assistant's own setting and applies to everything. **Rules > How long things stay** shows the standard and everything that differs from it on one ladder, and an entity's sheet says where its time comes from.
 
 ## Rules
 
-Every kind can be set to another tier or switched off under **Rules > Rules by kind of sensor** (under **All settings**). The rules only change the recommendations; nothing is applied until it is planned under **Rules > Recommendations** and applied. Power and energy meters cannot be set to "don't record" because that would drop their statistics; for other kinds, entities with statistics keep 1 day instead.
+Every kind can be set to another tier or switched off under **Rules > All settings > Recommendations by kind of sensor**. The rules only change the recommendations; nothing is applied until it is planned under **Rules > Recommendations** and applied. Power and energy meters cannot be set to "don't record" because that would drop their statistics; for other kinds, entities with statistics keep 1 day instead.
 
 Each kind has a switch *Set up new sensors of this kind automatically*. It applies only to entities created in the entity registry after the switch was turned on:
 

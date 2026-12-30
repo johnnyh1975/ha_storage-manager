@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import database, estimate
 from . import usage as usage_mod
-from .const import TIER_DROP, TIER_KEEPS
+from .const import TIER_DROP, tier_days
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -29,7 +29,7 @@ def _window(tier: str | None, excluded: bool, standard: int) -> float:
         return 0.0
     if tier == TIER_DROP:
         return 1 / 24
-    days = TIER_KEEPS.get(tier or "")
+    days = tier_days(tier)
     return float(min(days if days is not None else standard, YEAR_DAYS))
 
 

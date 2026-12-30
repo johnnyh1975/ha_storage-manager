@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers import entity_registry as er
 
-from .const import LONG_TIERS, RETENTION_TIERS
+from .const import is_short, long_days
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -64,7 +64,7 @@ class Renames:
         # history with the next run, without a preview: it goes. What only stops
         # new rows stays, as after swapping a device, and the activity says so
         leftover = data.retention.get(new)
-        if leftover is not None and leftover in RETENTION_TIERS:
+        if leftover is not None and is_short(leftover):
             del data.retention[new]
             if new in data.auto_applied:
                 data.auto_applied.remove(new)
@@ -76,8 +76,8 @@ class Renames:
             if new in items and old not in items
         ]
 
-        longer = LONG_TIERS.get(data.retention.get(old, ""), 0)
-        if longer > LONG_TIERS.get(data.retention.get(new, ""), 0):
+        longer = long_days(data.retention.get(old))
+        if longer > long_days(data.retention.get(new)):
             # kept longer: that wins over a tier the new id still has. The old id
             # keeps it too: its rows stay there when the new id has rows already.
             # The daily run forgets it once nothing is left (keep_longer.py)
@@ -145,7 +145,7 @@ class Renames:
         data = self._c.store.data
         registry = er.async_get(self._c.hass)
         kept = {
-            *(e for e, tier in data.retention.items() if tier in LONG_TIERS),
+            *(e for e, tier in data.retention.items() if long_days(tier)),
             *data.stats_forever,
             *data.influx["entities"],
             *data.influx["added"],
@@ -167,7 +167,7 @@ class Renames:
             if (entry := registry.async_get(entity_id)) is not None
             else data.short_refs.get(entity_id, "")
             for entity_id, tier in sorted(data.retention.items())
-            if tier in RETENTION_TIERS
+            if is_short(tier)
         }
         if short != data.short_refs:
             data.short_refs = short
@@ -185,7 +185,7 @@ class Renames:
         for entity_id, ref in list(data.short_refs.items()):
             entry = registry.async_get(entity_id)
             if (
-                data.retention.get(entity_id) not in RETENTION_TIERS
+                not is_short(data.retention.get(entity_id))
                 or entry is None
                 or entry.id == ref
                 or entry.modified_at - entry.created_at < _UNCHANGED

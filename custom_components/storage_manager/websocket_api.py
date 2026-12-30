@@ -33,17 +33,17 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from . import advisor, database, files, include_assistant
 from .compat import vol
 from .const import (
-    ALL_TIERS,
     CONF_KEEP_DAILY,
     CONF_KEEP_MONTHLY,
     CONF_KEEP_WEEKLY,
     CONF_REQUIRE_OFFSITE,
     DOMAIN,
-    RULE_TIERS,
     SIGNAL_UPDATED,
     SMALL_EVERY,
     SMALL_KEEP_MAX,
     SMALL_KEEP_MIN,
+    is_rule_tier,
+    is_tier,
 )
 from .coordinator import StorageCoordinator
 from .errors import KNOWN
@@ -61,6 +61,22 @@ SECRET = str
 ENTITY_ID = vol.All(str, vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"))
 # the same with [0-9]* for a number
 ENTITY_NAME_OR_GLOB = vol.All(str, vol.Match(r"^[a-z0-9_]+\.(?:[a-z0-9_]|\[0-9\]\*)+$"))
+
+
+def _tier(value: Any) -> str:
+    if not is_tier(value):
+        raise vol.Invalid("not a tier")
+    return str(value)
+
+
+def _rule_tier(value: Any) -> str:
+    if not is_rule_tier(value):
+        raise vol.Invalid("not a tier of a rule")
+    return str(value)
+
+
+TIER = vol.All(str, _tier)
+RULE_TIER = vol.All(str, _rule_tier)
 
 
 def _not_accepted(msg: Msg) -> list[str]:
@@ -385,6 +401,11 @@ async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> M
     )
 
 
+async def _keep_lapsed(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    await c.async_keep_lapsed(msg["entity_ids"], keep=msg["keep"])
+    return {"ok": True}
+
+
 async def _whatif(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return {"results": c.retention_whatif(msg["days"])}
 
@@ -677,7 +698,7 @@ def async_setup(hass: HomeAssistant) -> None:
         hass,
         {
             "type": f"{DOMAIN}/apply",
-            vol.Optional("retention"): {ENTITY_ID: vol.In(ALL_TIERS)},
+            vol.Optional("retention"): {ENTITY_ID: TIER},
             vol.Optional("excluded"): {ENTITY_ID: bool},
             vol.Optional("purge_now", default=True): bool,
             vol.Optional("skip_backup", default=False): bool,
@@ -690,7 +711,7 @@ def async_setup(hass: HomeAssistant) -> None:
         hass,
         {
             "type": f"{DOMAIN}/apply_preview",
-            vol.Optional("retention"): {ENTITY_ID: vol.In(ALL_TIERS)},
+            vol.Optional("retention"): {ENTITY_ID: TIER},
             vol.Optional("excluded"): {ENTITY_ID: bool},
         },
         _apply_preview,
@@ -882,13 +903,22 @@ def async_setup(hass: HomeAssistant) -> None:
         {
             "type": f"{DOMAIN}/group_rule",
             vol.Required("key"): vol.All(
-                str, vol.Match(r"^(device|integration):[A-Za-z0-9_.-]{1,128}$")
+                str, vol.Match(r"^(device|area|class|integration):[A-Za-z0-9_.-]{1,255}$")
             ),
-            vol.Optional("tier"): vol.Any(None, vol.In(list(RULE_TIERS))),
+            vol.Optional("tier"): vol.Any(None, RULE_TIER),
             vol.Optional("dry_run", default=False): bool,
             vol.Optional("expect"): [str],
         },
         _group_rule,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/keep_lapsed",
+            vol.Required("entity_ids"): vol.All([ENTITY_ID], vol.Length(min=1)),
+            vol.Required("keep"): bool,
+        },
+        _keep_lapsed,
     )
     _register(
         hass,
