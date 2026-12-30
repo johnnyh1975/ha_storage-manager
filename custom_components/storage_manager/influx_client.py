@@ -398,8 +398,8 @@ class InfluxClient:
         the bucket is set to (tried on 2.10.3): there the bucket says it.
         """
         said = await self._async_policy()
-        if not (await self.async_version() or "").startswith("2"):
-            return said
+        if (await self.async_version() or "").startswith(("1", "3")):
+            return said  # any other, also one that names no version, can be a version 2
         if self.connection.api != "2":
             return False, None  # a sign-in in the way of version 1 may not ask for the bucket
         try:

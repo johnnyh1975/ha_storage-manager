@@ -576,8 +576,9 @@ class UndoService:
             if tier is None and entity_id not in view.optout:
                 tier = tiers.get(entity_id)
             days = tier_days(tier)
-            most = max(standard, waits[entity_id][0]) if entity_id in waits else standard
-            if days is not None and days < most:
+            if entity_id in waits:  # its history was older than the standard
+                again += (standard if days is None else days) < waits[entity_id][0]
+            elif days is not None and days < standard:
                 again += 1
         return {**back, "retention": retention, "group_rules": group_rules}, kept, again
 

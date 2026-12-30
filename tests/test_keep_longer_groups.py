@@ -406,7 +406,7 @@ async def test_any_number_for_one_entity(hass: HomeAssistant, hass_ws_client) ->
         msg = {"type": f"{DOMAIN}/apply", "retention": {"sensor.keep": tier}}
         assert (await _ws(client, msg))["success"] is ok, tier
     assert c.store.data.retention == {"sensor.keep": "5"}
-    assert c.retention.tier_of("sensor.x") != TIER_STANDARD
+    assert c.tier_of("sensor.x") != TIER_STANDARD
     with patch.object(database, "async_purge_entities", return_value=0) as purge:
         await c.async_run_retention(include_drop=False, include_daily=True)
     assert purge.await_args_list[0].args[1:] == (["sensor.keep"], 5)
@@ -538,18 +538,29 @@ async def test_undo_of_an_answer_brings_the_notice_back(
         assert (await _counts(hass))[keep] == 3
 
 
-async def test_a_newer_choice_stays_and_is_said(hass: HomeAssistant) -> None:
+@pytest.mark.parametrize("newer", ["12", "standard"])
+async def test_a_newer_choice_stays_and_is_said(hass: HomeAssistant, newer: str) -> None:
     """Undo writes the rows back, and names that the time chosen since takes them again."""
     c = await _coordinator(hass)
     home = await _home(hass)
     with await _kept(hass, c, home["area"]):
         await _moved(hass, c, home)
         done = await c.async_apply_recorder_changes(retention={"sensor.keep": "15"})
-        await c.async_apply_recorder_changes(retention={"sensor.keep": "12"})
+        await c.async_apply_recorder_changes(retention={"sensor.keep": newer})
         assert (await c.async_undo_preview(done["undo"]["id"]))["go_again"] == 1
         await c.async_undo(done["undo"]["id"])
-        assert c.store.data.retention == {"sensor.keep": "12"}
+        assert c.tier_of("sensor.keep") == newer
         assert "sensor.keep" not in c.keep_longer.held()
+
+
+async def test_a_notice_that_comes_back_begins_afresh(hass: HomeAssistant) -> None:
+    """One that runs already may have an hour left, or was let go."""
+    c = await _coordinator(hass)
+    seen = {"sensor.a": [400, "area:x"]}
+    c.store.data.keep_watch = {"seen": seen, "pending": {"sensor.a": 5.0}, "let": ["sensor.a"]}
+    c.keep_longer.wait_again(seen)
+    assert c.store.data.keep_watch["pending"]["sensor.a"] > 5
+    assert c.store.data.keep_watch["let"] == []
 
 
 @pytest.mark.parametrize("days", [0, -5, 10**9, True, "400"])

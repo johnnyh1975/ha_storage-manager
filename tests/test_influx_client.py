@@ -128,6 +128,9 @@ async def test_a_bucket_that_deletes_by_itself(hass: HomeAssistant, server: Fake
     server.twin = True
     assert await client.async_retention() == 30 * DAY
     await client.async_same_place()
+    for version in (None, "Cloud"):
+        with patch.object(client, "async_version", return_value=version):
+            assert await client.async_keeps() == 30 * DAY
 
 
 async def test_a_bucket_nobody_may_ask_for_is_unknown(
@@ -136,10 +139,11 @@ async def test_a_bucket_nobody_may_ask_for_is_unknown(
     """Version 2 signed in to in the way of version 1 answers "for ever" too: that is no answer."""
     client = _client(hass, server)
     assert await client.async_keeps() is None
-    with patch.object(client, "async_version", return_value="2.10.3"):
-        assert await client.async_retention() is None
-        with pytest.raises(InfluxError, match="keeps_unknown"):
-            await client.async_keeps()
+    for version in ("2.10.3", None):  # a proxy can take the version away
+        with patch.object(client, "async_version", return_value=version):
+            assert await client.async_retention() is None
+            with pytest.raises(InfluxError, match="keeps_unknown"):
+                await client.async_keeps()
 
 
 async def test_a_range_too_long_is_asked_in_halves(hass: HomeAssistant, server: FakeInflux) -> None:
