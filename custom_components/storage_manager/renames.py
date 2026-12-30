@@ -148,6 +148,7 @@ class Renames:
             *(e for e, tier in data.retention.items() if tier in LONG_TIERS),
             *data.stats_forever,
             *data.influx["entities"],
+            *data.influx["added"],
             *data.influx["keep_own"],
             *data.influx["left_out"],
         }
