@@ -147,10 +147,10 @@ export const InfluxSection = (Base) =>
     }
 
     /** What stands out in the user's own lines. */
-    _influxNoticed(yaml) {
+    _influxNotes(yaml) {
       const t = this.t;
-      if (!yaml) return nothing;
-      const notes = !yaml.readable ? [["mdi:alert-outline", t("influx_unreadable")]] : [
+      if (!yaml) return [];
+      return !yaml.readable ? [["mdi:alert-outline", t("influx_unreadable")]] : [
         ...(yaml.filter ? [] : [["mdi:alert-outline", t("influx_refused")]]),
         ...(yaml.gone.length
           ? [["mdi:help-circle-outline", t("influx_gone", { n: number(yaml.gone.length, this.lang), names: yaml.gone.slice(0, 5).join(", ") + (yaml.gone.length > 5 ? " …" : "") })]]
@@ -158,6 +158,11 @@ export const InfluxSection = (Base) =>
         ...(yaml.connection === "taken_over" ? [["mdi:information-outline", t("influx_taken_over")]] : []),
         ...(yaml.connection === "other" ? [["mdi:alert-outline", t("influx_other")]] : []),
       ];
+    }
+
+    _influxNoticed(yaml) {
+      const t = this.t;
+      const notes = this._influxNotes(yaml);
       return notes.length
         ? html`<b class="influx-cap">${t("influx_noticed")}</b>
             <ul class="influx-notes">${notes.map(([icon, text]) => html`<li><ha-icon icon=${icon}></ha-icon><span>${text}</span></li>`)}</ul>`
@@ -334,9 +339,20 @@ export const InfluxSection = (Base) =>
       const t = this.t;
       const { choice, yaml } = s;
       const own = choice.state === "by_hand" || choice.state === "packages";
-      const look = own || (yaml && (!yaml.readable || !yaml.filter || yaml.gone.length || yaml.connection === "other"));
-      if (look) this._influxSetupOpen = true;
-      return html`<details class="more-hint influx-setup-facts" ?open=${!!this._influxSetupOpen}><summary>${t("influx_your_setup")}</summary>
+      const named = yaml?.readable && yaml.filter && !yaml.gone.length ? yaml.filter.include.entities.length + yaml.filter.exclude.entities.length : 0;
+      // open by itself only when something is wrong; after a click it stays as the user left it
+      const wrong = !!(own || (yaml && (!yaml.readable || !yaml.filter || yaml.gone.length || yaml.connection === "other")));
+      const open = this._influxSetupOpen ?? wrong;
+      // the line says in short what is below: what the filter takes, or the database, and how many notes
+      const f = choice.own_filter && yaml?.filter?.include;
+      const kinds = f ? [...f.domains, ...f.entity_globs] : [];
+      const parts = [...kinds.slice(0, 3), ...(kinds.length > 3 ? [`+${number(kinds.length - 3, this.lang)}`] : []), ...(f && f.entities.length ? [t("influx_singles", { n: number(f.entities.length, this.lang) })] : [])];
+      const notes = this._influxNotes(yaml);
+      const warn = notes.some(([icon]) => icon !== "mdi:information-outline");
+      const line = [parts.join(", ") || (f ? t("influx_rest") : s.server.database), notes.length ? t("influx_notes", { n: number(notes.length, this.lang) }) : ""].filter(Boolean).join(" · ");
+      return html`<details class="influx-block influx-setup-facts" ?open=${open}>
+        <summary @click=${(e) => { this._influxSetupOpen = !e.currentTarget.parentElement.open; }}><span class="txt"><span class="cap">${t("influx_your_setup")}</span>
+          <span class="small ${warn ? "warn-text" : "muted"}">${line}</span></span></summary>
         ${own
           ? html`<div class="banner"><ha-icon icon="mdi:filter-outline"></ha-icon><div class="txt">${t(`influx_${choice.state}`)}
               <details class="hand-step"><summary class="small">${t("influx_show_lines")}</summary>
@@ -344,6 +360,7 @@ export const InfluxSection = (Base) =>
                 <button class="btn" @click=${() => this._copy(choice.yaml)}>${t("tpl_copy")}</button></details></div></div>`
           : nothing}
         ${this._influxFacts(s)}
+        ${named ? html`<p class="influx-made"><ha-icon icon="mdi:check"></ha-icon><span>${t("influx_all_there")}</span></p>` : nothing}
         ${this._influxNoticed(yaml)}
         ${this._influxYaml(yaml)}
         ${choice.mode === "all" && choice.own_filter && s.copy.on ? html`<p class="muted small">${t("influx_own_filter")}</p>` : nothing}
@@ -364,8 +381,8 @@ export const InfluxSection = (Base) =>
           ? html`<div class="banner"><ha-icon icon="mdi:timer-sand"></ha-icon>
               <div class="txt">${t(s.copy.on ? "influx_keeps" : "influx_keep_server", { n: number(this._influxServerDays, this.lang) })}</div></div>`
           : nothing}
-        ${this._influxSize(s)}${this._influxKeepLine(s)}${this._renderInfluxList(s)}${this._influxSparse(s)}
-        <div class="influx-block">${this._influxCopy(s)}${this._influxSetup(s)}</div>`;
+        ${this._influxSize(s)}${this._influxKeepLine(s)}${this._influxSetup(s)}${this._renderInfluxList(s)}${this._influxSparse(s)}
+        <div class="influx-block">${this._influxCopy(s)}</div>`;
     }
 
     /** One command that answers with the new state. */

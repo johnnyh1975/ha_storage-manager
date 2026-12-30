@@ -1431,6 +1431,11 @@ export const styles = css`
   .influx-block { border-top: 1px solid var(--divider-color); margin-top: 16px; padding-top: 12px; }
   .influx-block .cap, .influx-sparse .switch-line { font-size: 16px; font-weight: 500; }
   .influx-sparse .switch-line { margin: 0; }
+  .influx-setup-facts > summary { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; list-style: none; }
+  .influx-setup-facts > summary::-webkit-details-marker { display: none; }
+  .influx-setup-facts > summary::before { content: "▸"; color: var(--sm-accent-text); }
+  .influx-setup-facts[open] > summary::before { content: "▾"; }
+  .influx-setup-facts > summary .txt { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
   .influx-block > p { margin: 4px 0 8px; }
   .influx-bars { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto; gap: 8px 12px; align-items: center; margin: 12px 0; font-size: 14px; }
   .influx-bars .track { height: 14px; border-radius: 4px; background: var(--sm-free); overflow: hidden; }

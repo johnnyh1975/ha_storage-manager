@@ -5813,7 +5813,7 @@ describe("2.1: full review", () => {
       });
       await section.getByText("deletes everything here after 30 days").waitFor();
       const text = await section.textContent();
-      assert.match(text, /Connection trouble.*Copy stopped.*Try again.*Your own YAML filter.*sensor\.a/s);
+      assert.match(text, /Connection trouble.*Your own YAML filter.*sensor\.a.*Copy stopped.*Try again/s);
       assert.doesNotMatch(text, /Everything copied/);
       assert.match(await panel.locator(".jumpbar").textContent(), /InfluxDB\s*Problem/);
       await axe("the problems");
@@ -6389,6 +6389,17 @@ describe("2.1: full review", () => {
         await host._loadInflux(true);
       });
 
+      // folded with "off" while nothing is archived; the first archived entity opens it by itself
+      const toggle = section.locator(".fold-toggle");
+      assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+      if (words) assert.match(await section.textContent(), /Archive history\s*Off/);
+      await look("folded");
+      await load({ "sensor.power": { on: true } });
+      await load();
+      await section.locator(".fold-toggle[aria-expanded=true]").waitFor();
+      await load({ "sensor.power": { on: false } });
+      await load();
+      await section.locator(".fold-toggle[aria-expanded=false]").click();
       // what is worth it comes first, with one button for all of it; nothing is deleted by switching on
       await section.locator(".arch-all").waitFor();
       assert.equal(await section.locator(".influx-pick li").count(), 2);
@@ -6586,6 +6597,14 @@ describe("2.1: full review", () => {
       const text = (await section.textContent()).replace(/\s+/g, " ");
       assert.match(text, /Connected ?InfluxDB 1\.13\.2/);
       assert.match(text, /Included ?sensor, climate, 1 single one.*Left out ?sensor\.\*_max, 2 single ones.*homeassistant, kept for good/);
+      const setup = section.locator(".influx-setup-facts");
+      const line = async () => (await setup.locator("summary").first().textContent()).replace(/\s+/g, " ").trim();
+      const isOpen = () => setup.evaluate((el) => el.open);
+      assert.equal(await line(), "Your setup sensor, climate, 1 single one · 2 notes");
+      assert.equal(await isOpen(), true, "something is wrong: open by itself");
+      assert.doesNotMatch(text, /All entities named one by one still exist/);
+      const order = await section.evaluate((el) => [".influx-setup-facts", ".influx-what"].map((c) => el.querySelector(c)?.getBoundingClientRect().top));
+      assert.ok(order[0] < order[1], "above the list");
       assert.match(text, /1 entity named there no longer exists: sensor\.sold_last_year.*already taken over the address/);
       assert.match(text, /in one table: ha\..*Precision of the time: ms.*Exceptions.*: 1.*Extra tags.*: 2.*tries again 3 times/);
       assert.doesNotMatch(text, /not sent along/);
@@ -6599,6 +6618,19 @@ describe("2.1: full review", () => {
       await noOverflow(page, "a setup from YAML");
       await section.scrollIntoViewIfNeeded();
       if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/yaml.png` });
+
+      // all well: one folded line, a long filter in short; what the user opened or closed stays that way
+      const many = { domains: ["sensor", "climate", "light", "switch"], entity_globs: ["person.*"], entities: ["sensor.a"] };
+      await show({ ...yaml, gone: [], filter: { ...yaml.filter, include: many } });
+      await section.getByText("sensor, climate, light, +2, 1 single one · 1 note").waitFor();
+      assert.equal(await isOpen(), false);
+      await setup.locator("summary").first().click();
+      await section.getByText("All entities named one by one still exist.").waitFor();
+      await setup.locator("summary").first().click();
+      await show(yaml);
+      await section.getByText("· 2 notes").waitFor();
+      assert.equal(await isOpen(), false, "closed by the user");
+      await setup.locator("summary").first().click();
 
       // only left out; another address in the file; no filter Home Assistant takes; a file nobody can read
       await show({ ...yaml, connection: "other", gone: [], filter: { ...yaml.filter, include: { domains: [], entity_globs: [], entities: [] } }, table: "unit", table_else: "rest", retries: 0 }, { sending: false });
@@ -8292,6 +8324,7 @@ describe("found in the review before 2.2.0b3", () => {
       };
     }, safety);
     const section = panel.locator("#sec-influx-archive");
+    await section.locator(".fold-toggle").click();
     await section.locator(".arch-all").click();
     await section.locator(".arch-shorten").waitFor();
     return { ...all, section, dialog: panel.locator(".dialog"), focused: () => page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.className || "") };
@@ -8516,6 +8549,7 @@ describe("found in the review before 2.2.0b3", () => {
       });
       for (const at of ["#sec-influx-archive", ".influx-what"]) {
         const box = panel.locator(at);
+        if (at.startsWith("#")) await box.locator(".fold-toggle").click();
         await box.getByText("Storage Manager could not load its data").waitFor();
         assert.equal(await box.locator(".spinner").count(), 0);
         await page.evaluate(() => { window.__down = false; });
