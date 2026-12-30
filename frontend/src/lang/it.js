@@ -2584,6 +2584,7 @@ export const it = {
   arch_keep_link: "Conservata nell'archivio: {time}",
   err_influx_keeps: "Il server InfluxDB elimina da solo ciò che invecchia. Lì un archivio andrebbe perso.",
   err_influx_not_sending: "L'integrazione InfluxDB di Home Assistant al momento non è attiva.",
+  err_influx_keeps_unknown: "InfluxDB non dice se elimina da solo i valori vecchi. Perciò qui non viene archiviato nulla. Con InfluxDB 2 servono api_version: 2 e un token che possa leggere il bucket.",
   err_influx_version: "Questa versione di Home Assistant invia i valori in un modo che Storage Manager non conosce. Perciò non si archivia nulla.",
   err_influx_not_recorded: "Home Assistant non registra la cronologia di questa entità.",
   err_influx_slow: "Dopo il controllo qualcosa è cambiato, o è durato troppo. Non è stato eliminato nulla, riprova.",

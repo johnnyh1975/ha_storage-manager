@@ -941,7 +941,7 @@ async def test_a_server_that_does_not_say_how_long_it_keeps(
 ) -> None:
     """Unknown is not "for ever": nothing is archived there."""
     with patch.object(InfluxClient, "_async_duration", return_value=(False, None)):
-        assert (await c.async_influx_archive())["state"] == "answer"
+        assert (await c.async_influx_archive())["state"] == "keeps_unknown"
 
 
 async def test_the_very_value(hass: HomeAssistant, c) -> None:

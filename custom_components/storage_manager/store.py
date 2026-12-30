@@ -201,6 +201,8 @@ def grafana_state(value: Any = None) -> dict[str, Any]:
     kept["source_made"] = found.get("source_made") is True
     # whether its dashboards were read once
     kept["read"] = found.get("read") is True
+    # and whether some of them could not be
+    kept["closed"] = found.get("closed") is True
     kept["read_only"] = found.get("read_only") is True
     kept["empty"] = found.get("empty") is True
     for key in ("readers", "influx_readers"):

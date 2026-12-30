@@ -18,7 +18,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.storage_manager import advisor, database
+from custom_components.storage_manager import advisor, database, undo_service
 from custom_components.storage_manager.const import (
     DOMAIN,
     ISSUE_KEEP_LAPSED,
@@ -502,28 +502,60 @@ async def _night(hass: HomeAssistant, c: Any) -> None:
     await async_wait_recording_done(hass)
 
 
-@pytest.mark.parametrize("how", ["own", "rule"])
-async def test_undo_of_an_answer_brings_the_notice_back(hass: HomeAssistant, how: str) -> None:
-    """Else the night after deletes what Undo has just written back."""
+@pytest.mark.parametrize("since", [None, "taken back"])
+@pytest.mark.parametrize("how", ["own", "rule", "excluded"])
+async def test_undo_of_an_answer_brings_the_notice_back(
+    hass: HomeAssistant, how: str, since: str | None
+) -> None:
+    """Else the night after deletes what Undo has just written back; the setting may be gone."""
     c = await _coordinator(hass)
     home = await _home(hass)
+    keep = "sensor.keep"
     with await _kept(hass, c, home["area"]):
         hall = await _moved(hass, c, home)
         if how == "own":
-            done = await c.async_apply_recorder_changes(retention={"sensor.keep": "15"})
+            done = await c.async_apply_recorder_changes(retention={keep: "15"})
+        elif how == "excluded":
+            done = await c.async_apply_recorder_changes(excluded={keep: True})
         else:
             shown = await c.async_group_rule(hall, "15", dry_run=True)
             expect = [e for ids in shown["by_tier"].values() for e in ids]
             done = await c.async_group_rule(hall, "15", expect=expect)
         await async_wait_recording_done(hass)
-        assert "sensor.keep" not in await _counts(hass)
-        assert c.keep_longer.held().get("sensor.keep") is None
+        assert keep not in await _counts(hass)
+        if since and how == "own":
+            await c.async_apply_recorder_changes(retention={keep: "default"})
+        elif since and how == "excluded":
+            await c.async_apply_recorder_changes(excluded={keep: False})
+        elif since:
+            await c.async_group_rule(hall, None)
+        assert keep not in c.keep_longer.held()
         await c.async_undo(done["undo"]["id"])
         await async_wait_recording_done(hass)
         assert c.store.data.retention == {} and hall not in c.store.data.group_rules
-        assert c.keep_longer.held()["sensor.keep"] == 400
+        assert c.keep_longer.held()[keep] == 400
         await _night(hass, c)
-        assert (await _counts(hass))["sensor.keep"] == 3
+        assert (await _counts(hass))[keep] == 3
+
+
+async def test_a_newer_choice_stays_and_is_said(hass: HomeAssistant) -> None:
+    """Undo writes the rows back, and names that the time chosen since takes them again."""
+    c = await _coordinator(hass)
+    home = await _home(hass)
+    with await _kept(hass, c, home["area"]):
+        await _moved(hass, c, home)
+        done = await c.async_apply_recorder_changes(retention={"sensor.keep": "15"})
+        await c.async_apply_recorder_changes(retention={"sensor.keep": "12"})
+        assert (await c.async_undo_preview(done["undo"]["id"]))["go_again"] == 1
+        await c.async_undo(done["undo"]["id"])
+        assert c.store.data.retention == {"sensor.keep": "12"}
+        assert "sensor.keep" not in c.keep_longer.held()
+
+
+@pytest.mark.parametrize("days", [0, -5, 10**9, True, "400"])
+def test_a_damaged_note_gives_no_time(days: Any) -> None:
+    """It would become the number of days Home Assistant's recorder keeps."""
+    assert undo_service._waited({"held": {"sensor.a": [days, "area:x"]}}) == {}
 
 
 async def test_loading_a_rule_names_what_waits(hass: HomeAssistant) -> None:

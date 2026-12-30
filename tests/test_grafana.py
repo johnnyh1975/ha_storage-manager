@@ -415,10 +415,27 @@ async def test_a_data_source_that_does_not_work_is_not_used(
         assert server.sources[1]["url"] == f"http://{OWN}:8086"
     before = [dict(s) for s in server.sources]
     server.reaches = set()
+    # another InfluxDB by now, which this Grafana does not reach
+    coordinator.hass.config_entries.async_update_entry(
+        connected, data={**connected.data, "host": "192.0.2.77"}
+    )
     status = await _set_up(coordinator.grafana)
     assert (status["job"]["step"], status["job"]["error"]) == ("source", "grafana_source")
     # one that was there before stays as it was: dashboards may use it
     assert server.sources == before
+
+
+async def test_what_an_interrupted_setup_left_is_not_taken_for_theirs(
+    coordinator: StorageCoordinator, server: FakeGrafana, apps: Apps
+) -> None:
+    """The data source that was only tried goes, and ours is made."""
+    apps.add("started")
+    await _set_up(coordinator.grafana)
+    [ours] = server.sources
+    server.sources = [{**ours, "uid": f"{UID}-new", "name": "left"}]
+    status = await _set_up(coordinator.grafana)
+    assert status["ready"]["source_made"] is True
+    assert [s["uid"] for s in server.sources] == [UID]
 
 
 async def test_the_sign_in_goes_to_the_connected_influxdb_only(
@@ -830,6 +847,10 @@ async def test_one_dashboard_that_fails_does_not_hold_up_the_others(
     used = await coordinator.entity_list.async_usage({*wanted, "sensor.x"})
     assert used["sensor.power"].outside and not used["sensor.x"].unknown
     server.broken = {"/api/dashboards/uid/heat": 500}
+    g._read = None
+    assert await g.async_readers(wanted) == Reads(*known, CLOSED)
+    # and it is still said when Grafana does not answer at all
+    server.broken = {"/api": 500}
     g._read = None
     assert await g.async_readers(wanted) == Reads(*known, CLOSED)
 

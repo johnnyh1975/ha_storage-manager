@@ -52,6 +52,8 @@ class FakeInflux:
     # database -> statistic -> hour -> fields
     data: dict[str, dict[str, dict[int, dict[str, Any]]]] = field(default_factory=dict)
     retention: str = "0s"
+    # another organization has a bucket of the same name
+    twin: bool = False
     # version 2: no first user yet
     fresh: bool = False
     # a query over more seconds than this fails, as with version 3 Core
@@ -209,6 +211,9 @@ class FakeInflux:
                 if name in self.data
                 else []
             )
+            if self.twin and not {"org", "orgID"} & request.query.keys():
+                # of another organization, and first in the list
+                found.insert(0, {"id": "x", "name": name, "orgID": "x", "retentionRules": []})
             return web.json_response({"buckets": found})
         if path == "/api/v2/dbrps":
             name = request.query["db"]

@@ -344,6 +344,8 @@ class Grafana:
         urls = await self._async_urls(influx, access.url) if influx else []
         for url in urls:
             for source in sources:
+                if source.get("uid") == f"{UID}{TRIAL}":
+                    continue  # left by an interrupted setup
                 if influx and _asks(source, influx, url):
                     return dict(source)
         return None
@@ -683,8 +685,8 @@ class Grafana:
         found: list[Any] = await _async_good(self._hass, access, "GET", "/api/datasources")
         before = any(s.get("uid") == UID for s in found)
         uid, there = f"{UID}{TRIAL}" if before else UID, False
-        if before:  # one an interrupted setup left
-            await self._async_forget_source(access, uid)
+        if any(s.get("uid") == f"{UID}{TRIAL}" for s in found):  # left by an interrupted setup
+            await self._async_forget_source(access, f"{UID}{TRIAL}")
         # the name may be taken by one of the person's own
         ours = (UID, f"{UID}{TRIAL}")
         name = _free(SOURCE_NAME, {str(s.get("name")) for s in found if s.get("uid") not in ours})
@@ -898,13 +900,16 @@ class Grafana:
                 _LOGGER.debug("Grafana's dashboards: %s (%s)", err.key, err.detail)
                 # the next look is not held up again
                 data = self._data
-                unknown = None if data["read"] else UNREAD
+                unknown = (CLOSED if data["closed"] else None) if data["read"] else UNREAD
                 if unknown and await self._async_app_gone():
                     unknown = CLOSED  # there is nothing to wait for
                 readers = Reads(data["influx_readers"], data["readers"], unknown)
             else:
                 self._data.update(
-                    influx_readers=readers.influx, readers=readers.database, read=True
+                    influx_readers=readers.influx,
+                    readers=readers.database,
+                    read=True,
+                    closed=readers.unknown is not None,
                 )
                 self._c.store.schedule_save()
             self._read = (time.monotonic(), every, readers)

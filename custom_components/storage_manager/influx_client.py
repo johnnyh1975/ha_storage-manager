@@ -46,6 +46,7 @@ LONG = 8000
 SMALLEST_RANGE = 86400
 _FILE_LIMIT = "file limit"
 _SHARD_SIZE = re.compile(r"^storage_shard_disk_size\{(.*)\} (\S+)$", re.MULTILINE)
+_ORG_ID = re.compile("[0-9a-f]{16}")
 _SHARD_ID = re.compile(r'\bid="([^"]*)"')
 # a shard is packed in full some hours after its last value
 SETTLED = 12 * 3600
@@ -352,10 +353,7 @@ class InfluxClient:
             return
         name = self.connection.database
         try:
-            _status, _headers, body = await self.async_request(
-                "GET", "/api/v2/buckets", params={"name": name}
-            )
-            bucket = _json(body)["buckets"][0]
+            bucket = await self._async_bucket()
             _status, _headers, body = await self.async_request(
                 "GET", "/api/v2/dbrps", params={"db": name, "orgID": str(bucket["orgID"])}
             )
@@ -390,7 +388,7 @@ class InfluxClient:
         """
         said, after = await self._async_duration()
         if not said:
-            raise InfluxError("answer", "no retention policy named")
+            raise InfluxError("keeps_unknown", "no retention named")
         return after
 
     async def _async_duration(self) -> tuple[bool, int | None]:
@@ -400,22 +398,27 @@ class InfluxClient:
         the bucket is set to (tried on 2.10.3): there the bucket says it.
         """
         said = await self._async_policy()
-        if self.connection.api != "2" or (await self.async_version() or "").startswith("3"):
+        if not (await self.async_version() or "").startswith("2"):
             return said
-        status, _headers, body = await self.async_request(
-            "GET",
-            "/api/v2/buckets",
-            params={"name": self.connection.database},
-            good=(200, 404),
-        )
+        if self.connection.api != "2":
+            return False, None  # a sign-in in the way of version 1 may not ask for the bucket
         try:
-            rules = _json(body)["buckets"][0]["retentionRules"] if status == 200 else None
-            if rules is None:
-                return False, None
+            rules = (await self._async_bucket())["retentionRules"]
             after = [int(rule["everySeconds"]) for rule in rules if rule["type"] == "expire"]
         except (KeyError, IndexError, TypeError, ValueError):
             return False, None
         return True, min(filter(None, after), default=None)
+
+    async def _async_bucket(self) -> dict[str, Any]:
+        """Version 2: the bucket of the connection. KeyError and the like when it is not named."""
+        params = {"name": self.connection.database}
+        if org := self.connection.org:
+            # another organization can have a bucket of the same name
+            params["orgID" if _ORG_ID.fullmatch(org) else "org"] = org
+        _status, _headers, body = await self.async_request(
+            "GET", "/api/v2/buckets", params=params, good=(200, 404)
+        )
+        return dict(_json(body)["buckets"][0])
 
     async def _async_policy(self) -> tuple[bool, int | None]:
         """What the retention policy of the database says."""
@@ -436,11 +439,8 @@ class InfluxClient:
         """
         name = self.connection.database
         if self.connection.api == "2":
-            _status, _headers, body = await self.async_request(
-                "GET", "/api/v2/buckets", params={"name": name}
-            )
             try:
-                bucket = str(_json(body)["buckets"][0]["id"])
+                bucket = str((await self._async_bucket())["id"])
             except (KeyError, IndexError, TypeError):
                 return None
             _status, _headers, body = await self.async_request("GET", "/metrics")

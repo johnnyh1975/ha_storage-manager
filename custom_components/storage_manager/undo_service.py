@@ -20,6 +20,7 @@ from . import database, safety, statistic_move, undo
 from .const import (
     CONF_BACKUP_BEFORE_DELETE,
     CONF_TARGETED_BACKUP,
+    KEEP_DAYS_MAX,
     is_rule_tier,
     is_tier,
     tier_days,
@@ -35,6 +36,7 @@ UNDO_PURGE_WAIT = 300
 if TYPE_CHECKING:
     from .cleanup import Selection
     from .coordinator import StorageCoordinator
+    from .group_rules import Settings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,7 +55,7 @@ def _waited(back: dict[str, Any]) -> dict[str, list[Any]]:
     return {
         e: [days, rule]
         for e, (days, rule) in _pairs(back.get("held")).items()
-        if isinstance(days, int) and not isinstance(days, bool) and isinstance(rule, str)
+        if type(days) is int and 0 < days <= KEEP_DAYS_MAX and isinstance(rule, str)
     }
 
 
@@ -568,25 +570,21 @@ class UndoService:
         keys = set(_pairs(back.get("group_rules"))) | _names(back.get("rule_keys"))
         members = {e for key in keys for e in self._members(key)}
         for entity_id in _names(back.get("entities")) | members:
-            if entity_id in view.excluded:
+            if entity_id in view.excluded or self._waits_again(entity_id, waits, view):
                 continue
             tier = view.retention.get(entity_id)
             if tier is None and entity_id not in view.optout:
                 tier = tiers.get(entity_id)
             days = tier_days(tier)
-            if (
-                days is not None
-                and days < standard
-                and not (entity_id in waits and self._gets_back(entity_id, retention, group_rules))
-            ):
+            most = max(standard, waits[entity_id][0]) if entity_id in waits else standard
+            if days is not None and days < most:
                 again += 1
         return {**back, "retention": retention, "group_rules": group_rules}, kept, again
 
-    def _gets_back(
-        self, entity_id: str, retention: Collection[str], group_rules: Collection[str]
-    ) -> bool:
-        """Whether one of the settings put back is what this entity was cut by."""
-        return entity_id in retention or any(entity_id in self._members(k) for k in group_rules)
+    @staticmethod
+    def _waits_again(entity_id: str, waits: Collection[str], view: Settings) -> bool:
+        """Whether its notice comes back: unless a choice for this entity itself is in force."""
+        return entity_id in waits and entity_id not in view.own()
 
     def _members(self, key: str) -> set[str]:
         """The entities a rule key names; none for a key a damaged note holds."""
@@ -634,12 +632,9 @@ class UndoService:
                     data.group_rules[key] = old
                 done["group_rules"][key] = old
                 self._c.keep_longer.confirm(self._members(key))
+        view, waits = self._c.group_rules.settings(), _waited(back)
         self._c.keep_longer.wait_again(
-            {
-                e: seen
-                for e, seen in _waited(back).items()
-                if self._gets_back(e, done["retention"], done["group_rules"])
-            }
+            {e: seen for e, seen in waits.items() if self._waits_again(e, waits, view)}
         )
         if done["group_rules"]:
             self._c.keep_longer.note()

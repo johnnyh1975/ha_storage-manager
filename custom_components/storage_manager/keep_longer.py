@@ -173,6 +173,9 @@ class KeepLonger:
     def wait_again(self, waited: dict[str, list[Any]]) -> None:
         """Undo brought their history back: the notice begins afresh."""
         watch = self._c.store.data.keep_watch
+        now = self.held()
+        # one that waits for more by now goes on with that
+        waited = {e: seen for e, seen in waited.items() if now.get(e, 0) < seen[0]}
         for entity_id, seen in waited.items():
             watch["seen"][entity_id] = seen
             watch["pending"][entity_id] = time.time()

@@ -689,6 +689,7 @@ class InfluxArchive:
         async with self._lock:
             try:
                 way = await self._async_way()
+                rules = dict(self._c.store.data.group_rules)
                 was = {**await self._async_settings(expect), **self._shown}
                 good, begun = await self._async_compared(way, await self._async_same(expect, was))
                 # a longer time chosen meanwhile, or a dashboard that needs more by now
@@ -697,7 +698,7 @@ class InfluxArchive:
                 data["days"] = days
                 last["left_out"] = len(expect) - len(good)
                 if good:
-                    last |= await self._async_cut(good, begun, was)
+                    last |= await self._async_cut(good, begun, was, rules)
                 self._good()
             except InfluxError as err:
                 last["error"] = err.key
@@ -751,7 +752,11 @@ class InfluxArchive:
             raise InfluxError("slow")
 
     async def _async_cut(
-        self, good: dict[str, int], begun: tuple[float, float], was: dict[str, Setting]
+        self,
+        good: dict[str, int],
+        begun: tuple[float, float],
+        was: dict[str, Setting],
+        rules: dict[str, str],
     ) -> dict[str, Any]:
         retention = self._c.retention
         before = {e: self._c.tier_of(e) for e in good}
@@ -760,8 +765,6 @@ class InfluxArchive:
             by_days.setdefault(kept, []).append(entity_id)
         infos: dict[str, Any] = (self._c.store.data.analysis or {}).get("entities") or {}
         frees = {e: estimate.freed_bytes(infos.get(e) or {}, kept) for e, kept in good.items()}
-
-        rules = dict(self._c.store.data.group_rules)
 
         def apply() -> None:
             self._covers(begun)

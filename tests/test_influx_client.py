@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 import logging
+from unittest.mock import patch
 
 import aiohttp
 from homeassistant.core import HomeAssistant
@@ -123,6 +124,22 @@ async def test_a_bucket_that_deletes_by_itself(hass: HomeAssistant, server: Fake
     assert await client.async_retention() is None
     server.retention = "720h0m0s"
     assert await client.async_retention() == 30 * DAY
+    # not the one of another organization
+    server.twin = True
+    assert await client.async_retention() == 30 * DAY
+    await client.async_same_place()
+
+
+async def test_a_bucket_nobody_may_ask_for_is_unknown(
+    hass: HomeAssistant, server: FakeInflux
+) -> None:
+    """Version 2 signed in to in the way of version 1 answers "for ever" too: that is no answer."""
+    client = _client(hass, server)
+    assert await client.async_keeps() is None
+    with patch.object(client, "async_version", return_value="2.10.3"):
+        assert await client.async_retention() is None
+        with pytest.raises(InfluxError, match="keeps_unknown"):
+            await client.async_keeps()
 
 
 async def test_a_range_too_long_is_asked_in_halves(hass: HomeAssistant, server: FakeInflux) -> None:
@@ -282,5 +299,5 @@ async def test_how_long_the_server_keeps(hass: HomeAssistant, server: FakeInflux
     server.major = 2
     assert await nowhere.async_retention() is None
     assert await nowhere.async_policies() == ("autogen", [])
-    with pytest.raises(InfluxError, match="answer"):
+    with pytest.raises(InfluxError, match="keeps_unknown"):
         await nowhere.async_keeps()
