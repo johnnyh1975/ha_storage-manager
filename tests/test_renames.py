@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 from pathlib import Path
+import time
 from unittest.mock import AsyncMock, patch
 
 import attr
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.recorder import get_instance
 import pytest
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
@@ -453,3 +455,32 @@ async def test_a_shorter_influxdb_time_goes_after_a_rename_unnoticed(hass: HomeA
     assert data.influx["keep_own"] == {new: 7}
     assert data.history[-1]["action"] == "rename_leftover"
     assert data.history[-1]["details"] == {"to": taken, "still": [], "influx": 7}
+
+
+@pytest.mark.parametrize("tier", ["7", "8", "20"])
+async def test_a_leftover_time_below_the_standard(hass: HomeAssistant, tier: str) -> None:
+    """Any time shorter than the standard would shorten the entity renamed to that id."""
+    entry, _reg, old = await _setup(hass)
+    coordinator = entry.runtime_data
+    with patch.object(get_instance(hass), "keep_days", 30):
+        coordinator.store.data.retention["sensor.gone"] = tier
+        await coordinator.async_follow_rename(old, "sensor.gone")
+        assert coordinator.store.data.retention == {}
+
+
+async def test_what_waits_goes_along_while_not_loaded(hass: HomeAssistant) -> None:
+    """A notice of a rule and the time of the archive follow a rename nobody saw."""
+    entry, reg, old = await _setup(hass)
+    data = entry.runtime_data.store.data
+    data.keep_watch["seen"][old] = [400, "area:x"]
+    since = data.keep_watch["pending"][old] = time.time() - 60
+    data.influx["archive"]["held"] = [old]
+    entry.runtime_data.renames.remember()
+    entry.runtime_data.store.schedule_save()
+    await hass.config_entries.async_unload(entry.entry_id)
+    await _rename(hass, reg, old, "sensor.moved")
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    data = entry.runtime_data.store.data
+    assert data.keep_watch["pending"] == {"sensor.moved": since}
+    assert data.influx["archive"]["held"] == ["sensor.moved", old]

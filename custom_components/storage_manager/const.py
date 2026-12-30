@@ -122,12 +122,6 @@ def long_days(tier: Any) -> int:
     return days if days > SHORT_DAYS_MAX else 0
 
 
-def is_short(tier: Any) -> bool:
-    """Whether a tier keeps a week or less."""
-    days = tier_days(tier)
-    return days is not None and days <= SHORT_DAYS_MAX
-
-
 def is_tier(tier: Any) -> bool:
     """Whether an entity can have this tier."""
     return tier in (TIER_DEFAULT, TIER_STANDARD) or tier_days(tier) is not None

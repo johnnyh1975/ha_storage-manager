@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers import entity_registry as er
 
-from .const import is_short, long_days
+from .const import long_days, tier_days
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -43,6 +43,11 @@ class Renames:
         # renames the start could not follow: the next one tries them again
         self._failed: dict[str, str] = {}
 
+    def _shortens(self, tier: Any) -> bool:
+        """Whether a tier keeps no more than the standard: it can only cost history."""
+        days = tier_days(tier)
+        return days is not None and days <= self._c.standard_days()
+
     async def async_follow(self, old: str, new: str) -> list[str]:
         """Move everything kept for old to new. Returns what moved."""
         data = self._c.store.data
@@ -64,7 +69,7 @@ class Renames:
         # history with the next run, without a preview: it goes. What only stops
         # new rows stays, as after swapping a device, and the activity says so
         leftover = data.retention.get(new)
-        if leftover is not None and is_short(leftover):
+        if leftover is not None and self._shortens(leftover):
             del data.retention[new]
             if new in data.auto_applied:
                 data.auto_applied.remove(new)
@@ -77,6 +82,8 @@ class Renames:
         ]
 
         longer = long_days(data.retention.get(old))
+        if not self._c.keep_longer.is_longer(data.retention.get(old)):
+            longer = 0
         if longer > long_days(data.retention.get(new)):
             # kept longer: that wins over a tier the new id still has. The old id
             # keeps it too: its rows stay there when the new id has rows already.
@@ -110,6 +117,8 @@ class Renames:
         move_item(data.auto_applied, "auto_applied")
         if self._c.influx.follow_rename(old, new):
             moved.append("influx")
+        if self._c.keep_longer.follow_rename(old, new):
+            moved.append("keep_watch")
         for copy in data.lean_templates.values():
             ids = copy.get("entity_ids") or []
             if old in ids:
@@ -152,6 +161,8 @@ class Renames:
             *data.influx["keep_own"],
             *data.influx["left_out"],
             *data.influx["archive"]["on"],
+            *data.influx["archive"]["held"],
+            *data.keep_watch["seen"],
         }
         refs = {
             entity_id: entry.id
@@ -168,7 +179,7 @@ class Renames:
             if (entry := registry.async_get(entity_id)) is not None
             else data.short_refs.get(entity_id, "")
             for entity_id, tier in sorted(data.retention.items())
-            if is_short(tier)
+            if self._shortens(tier)
         }
         if short != data.short_refs:
             data.short_refs = short
@@ -186,7 +197,7 @@ class Renames:
         for entity_id, ref in list(data.short_refs.items()):
             entry = registry.async_get(entity_id)
             if (
-                not is_short(data.retention.get(entity_id))
+                not self._shortens(data.retention.get(entity_id))
                 or entry is None
                 or entry.id == ref
                 or entry.modified_at - entry.created_at < _UNCHANGED
