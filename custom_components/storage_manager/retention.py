@@ -16,14 +16,14 @@ from . import (
     undo,
 )
 from .const import (
-    ALL_TIERS,
     CONF_TARGETED_BACKUP,
-    LONG_TIERS,
     TIER_DEFAULT,
     TIER_DROP,
     TIER_EXCLUDED,
-    TIER_KEEPS,
     TIER_STANDARD,
+    is_tier,
+    long_days,
+    tier_days,
 )
 from .errors import raise_if_busy
 from .targets import (
@@ -46,15 +46,15 @@ class Retention:
 
     async def _check_tiers(self, tiers: Iterable[str]) -> None:
         tiers = set(tiers)
-        if tiers & set(LONG_TIERS) or self._c.keep_longer.by_hand:
+        if any(long_days(t) for t in tiers) or self._c.keep_longer.by_hand:
             await self._c.async_refresh_locked()
         for tier in tiers:
             self._check_tier(tier)
 
     def _check_tier(self, tier: str) -> None:
-        if tier not in ALL_TIERS:
+        if not is_tier(tier):
             raise HomeAssistantError(f"Unknown tier {tier}")
-        if LONG_TIERS.get(tier, 0) > self._c.standard_days() and (
+        if long_days(tier) > self._c.standard_days() and (
             reason := self._c.keep_longer.unavailable()
         ):
             raise HomeAssistantError(f"keep_longer_{reason}")
@@ -341,9 +341,9 @@ class Retention:
         entities = (self._c.store.data.analysis or {}).get("entities") or {}
         standard = self._c.standard_days()
         return sum(
-            estimate.grown_bytes(entities.get(entity_id) or {}, LONG_TIERS[tier] - standard)
+            estimate.grown_bytes(entities.get(entity_id) or {}, long_days(tier) - standard)
             for entity_id, tier in retention.items()
-            if LONG_TIERS.get(tier, 0) > standard
+            if long_days(tier) > standard
         )
 
     async def async_run_retention(self, *, include_drop: bool, include_daily: bool) -> int:
@@ -386,7 +386,7 @@ class Retention:
                 enforced = {}
             groups: dict[int, list[str]] = {}
             for entity_id, tier in {**enforced, **self._c.store.data.retention}.items():
-                keep = TIER_KEEPS.get(tier)
+                keep = tier_days(tier)
                 if keep is None:
                     continue
                 if tier == TIER_DROP and not include_drop:

@@ -22,6 +22,7 @@ from .const import (
     ISSUE_FORECAST,
     ISSUE_HEAVY_WRITERS,
     ISSUE_INFLUX,
+    ISSUE_KEEP_LAPSED,
     ISSUE_LOW_SPACE,
     ISSUE_NOT_TAKEN_OVER,
     ISSUE_PACKAGES,
@@ -287,6 +288,25 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_RULE_NOTICE)
 
+    lapsed = [item for item in coordinator.keep_longer.lapsed() if not item["let"]]
+    if lapsed:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_KEEP_LAPSED,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_KEEP_LAPSED,
+            translation_placeholders={
+                "count": str(sum(len(item["entity_ids"]) for item in lapsed)),
+                "names": ", ".join(item["name"] for item in lapsed[:5])
+                + (", …" if len(lapsed) > 5 else ""),
+                "panel": f"/{PANEL_URL_PATH}#rules",
+            },
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_KEEP_LAPSED)
+
     old = coordinator.store.data.stats_waiting
     if old:
         ir.async_create_issue(
@@ -374,6 +394,7 @@ def async_clear_issues(hass: HomeAssistant) -> None:
         ISSUE_THINNING,
         ISSUE_USAGE_DROPPED,
         ISSUE_RULE_NOTICE,
+        ISSUE_KEEP_LAPSED,
         *_post_disable_ids(hass),
     ):
         ir.async_delete_issue(hass, DOMAIN, issue_id)

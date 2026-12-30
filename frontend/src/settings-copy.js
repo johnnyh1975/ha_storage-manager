@@ -124,6 +124,7 @@ export const SettingsCopy = (Base) =>
       if (key === "options") return this._optionNames?.(`component.storage_manager.options.step.init.data.${name}`) || "";
       if (key === "filters") return name.replace(/^\w+: /, "");
       // a device comes with its name; an integration by its key
+      if (key === "group_rules" && /^(binary_)?sensor\.\w+$/.test(name)) return this._ruleName(`class:${name}`);
       if (key === "group_rules") return this._entities?.rows.some((r) => r.integration === name) ? this._integrationName(name) : name;
       return this.hass.states?.[name]?.attributes?.friendly_name || name;
     }

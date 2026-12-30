@@ -271,7 +271,11 @@
     },
     "rule_notice": {
       "title": "Eine Regel kürzt bald Verlauf, den sie bisher nicht erreicht hat",
-      "description": "Regeln für ein Gerät oder eine Integration erreichen jetzt Entitäten, deren älteren Verlauf sie bisher nicht gekürzt haben (Entitäten: {count}): {entities}\n\nDas passiert, wenn eine Entität zu einem Gerät mit Regel umzieht oder ein Dashboard oder Helfer sie nicht mehr länger liest. Damit nichts unbemerkt verschwindet, warten diese Regeln mindestens einen Tag, bevor sie kürzen. Soll der Verlauf einer Entität bleiben, öffne Storage Manager → Regeln, such sie unter *Eine Entität einstellen*, wähl darunter *Standard (…), auch gegen Regeln* und tippe auf *Anwenden*. Sonst ist nichts zu tun: Der Hinweis verschwindet, sobald die Regeln gelaufen sind."
+      "description": "Regeln für ein Gerät oder eine Integration erreichen jetzt Entitäten, deren älteren Verlauf sie bisher nicht gekürzt haben (Entitäten: {count}): {entities}\n\nDas passiert, wenn eine Entität zu einem Gerät mit Regel umzieht oder ein Dashboard oder Helfer sie nicht mehr länger liest. Damit nichts unbemerkt verschwindet, warten diese Regeln mindestens einen Tag, bevor sie kürzen. Soll der Verlauf einer Entität bleiben, öffne Storage Manager → Regeln, such sie unter *Länger oder kürzer behalten* bei den Entitäten und wähl *Standard*. Sonst ist nichts zu tun: Der Hinweis verschwindet, sobald die Regeln gelaufen sind."
+    },
+    "keep_lapsed": {
+      "title": "Der längere Verlauf einiger Entitäten wird bald gelöscht",
+      "description": "Für {names} (Entitäten: {count}) galt bisher eine längere Zeit, etwa die eines Raums. Jetzt passt die Regel nicht mehr, zum Beispiel weil das Gerät umgezogen ist.\n\nDamit nichts unbemerkt verschwindet, wird mindestens einen Tag lang nichts gelöscht. Unter [Storage Manager → Regeln]({panel}) wählst du, ob der Verlauf bleibt oder gelöscht werden darf."
     },
     "statistics_wait": {
       "title": "Alte Langzeitstatistik wartet auf dein Ja",
@@ -441,6 +445,9 @@
     },
     "keep_longer_purge_off": {
       "message": "Das nächtliche Löschen von Home Assistant ist aus (auto_purge). Der Verlauf bleibt damit ohnehin."
+    },
+    "keep_longer_only": {
+      "message": "Räume und Sensorarten lassen sich nur länger behalten als der Standard."
     },
     "analysis_stopped": {
       "message": "Die Analyse wurde angehalten."

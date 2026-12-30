@@ -466,11 +466,11 @@ async def test_usage_protects(hass: HomeAssistant, tmp_path: Path) -> None:
     )
     found = await usage.async_collect(hass, WANTED)
     lux, temp, power = (found[f"sensor.{n}"] for n in ("lux", "temp", "power"))
-    assert lux.outside_reads and group_rules.protects(lux, "7")
+    assert lux.outside_reads and group_rules.protects(lux, "7", 10)
     assert lux.yaml == []  # listed once, with AppDaemon
     assert lux.as_dict()["outside"][0]["app"] == "AppDaemon"
-    assert temp.used and not group_rules.protects(temp, "excluded")
-    assert not group_rules.protects(power, "1") and group_rules.protects(power, "excluded")
+    assert temp.used and not group_rules.protects(temp, "excluded", 10)
+    assert not group_rules.protects(power, "1", 10) and group_rules.protects(power, "excluded", 10)
     assert power.needs_statistics and not found["sensor.other"].used
     unknown = usage.EntityUsage(outside_unknown=True)
     assert unknown.unknown and unknown.needs_statistics
