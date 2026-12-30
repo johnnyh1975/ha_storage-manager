@@ -2167,6 +2167,8 @@ export const fr = {
   influx_gone_one: "1 entité citée n'existe plus : {names}",
   influx_taken_over: "Home Assistant a déjà repris l'adresse et la connexion. Vous pouvez supprimer ces lignes du YAML.",
   influx_other: "Le YAML cite une autre adresse ou base. Elle ne compte pas : Home Assistant utilise la connexion sous Paramètres, Appareils et services.",
+  influx_state_open: "Non connecté",
+  influx_no_address: "Votre configuration.yaml n'indique pas l'adresse d'InfluxDB. Ajoutez la ligne « host: » et redémarrez Home Assistant. D'ici là, Storage Manager n'y copie rien.",
   influx_unreadable: "Le configuration.yaml n'a pas pu être lu. Ce qu'il dit d'InfluxDB n'est pas connu ici.",
   influx_refused: "Le filtre du YAML contient une erreur, Home Assistant ne l'accepte pas ainsi.",
   influx_add_text: "Home Assistant n'envoie que les valeurs en direct. Storage Manager ajoute les valeurs horaires pour les garder des années. Ce qui est dans InfluxDB reste.",

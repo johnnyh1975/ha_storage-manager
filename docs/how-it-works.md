@@ -211,6 +211,8 @@ For a new server, version 1 is recommended. Over the same 1.3 million points, th
 
 **Already set up?** Then nothing needs to be done. The page reads your `influxdb:` lines from `configuration.yaml`, `!include` files and packages, and says in words what they mean. It counts the entities with Home Assistant's own filter. Since 2026.3 Home Assistant takes the address and the sign-in over from the file once; after that only the filter, the names, the tags and the number of retries in the file count. The file is only read, and the page shows no user name, password or token.
 
+Before 2026.3, the lines need an address. Without `host:`, Home Assistant sends to a server of InfluxDB Cloud with `api_version: 2`; Storage Manager connects only to an address you entered, and the page asks for the line. For InfluxDB Cloud it is the host name of your account's address, without `https://`.
+
 **The copy** goes through time in steps of 15 days, the newest first. For each step both databases say how many hours a statistic has and what they add up to. Where that differs, the hours are compared one by one; what is missing or different is written, then read again to check it.
 
 - Seven minutes past each hour the new hours follow, and at 5:07 everything is compared.

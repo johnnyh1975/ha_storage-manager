@@ -362,9 +362,13 @@ class Influx:
         lines = None
         if influx_yaml.names_connection(own):
             lines = "used"
-            if about["dialog"] and connection is not None:
-                same = from_settings(own).target == connection.target
-                lines = "taken_over" if same else "other"
+            named = from_settings(own)
+            if named is None:
+                # taken over, or not: without an address nobody can tell. Before
+                # 2026.3 only the lines count, and the address belongs into them
+                lines = "no_address" if connection is None and about["sending"] is None else None
+            elif about["dialog"] and connection is not None:
+                lines = "taken_over" if named.target == connection.target else "other"
         return {
             "readable": True,
             "connection": lines,

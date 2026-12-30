@@ -3,10 +3,105 @@
 # Fields starting with x- are proposals for a later version; Barkley ignores them today.
 version: 1
 
-# Storage Manager opens no network connection of its own. Notifications go
-# through the notify actions you choose (see home_assistant_access); where
-# they travel from there is up to that notify service.
-connections: []
+# Connections of its own: to the InfluxDB and the Grafana you set up, and while
+# you look for one, to your home network. No address on the internet is built in. Notifications go through the
+# notify actions you choose (see home_assistant_access); where they travel from
+# there is up to that notify service.
+connections:
+  - destination_set_by: setting
+    setting: The InfluxDB integration of Home Assistant (its dialog or the influxdb lines in YAML)
+    source: home_assistant
+    purpose: >-
+      Copies the long-term statistics to your InfluxDB, adds what it missed,
+      archives history you choose there, deletes values past the times you set
+      there, and asks whether it answers, which version it is and how large.
+    run_by: user
+    network: either
+    encrypted: setting
+    encryption_setting: https in the address, or ssl in YAML
+    when: setting
+    condition: >-
+      Only while InfluxDB is set up in Home Assistant; then a sign of life every
+      15 seconds, also with the copy off. Copying, archiving and deleting are
+      switched on one by one.
+    on_by_default: false
+    sends: [entity_states, physical_location, credentials]
+    note: >-
+      The sign-in is the one of Home Assistant's InfluxDB integration and goes
+      only to the address set there; redirects are not followed, and without an
+      address nothing is sent. Locations only when you send device trackers or
+      persons to InfluxDB. The certificate is checked unless that integration is
+      told not to.
+  - destination_set_by: setup
+    source: home_assistant
+    purpose: >-
+      Setting up InfluxDB from the panel: asks the address you enter which
+      version it is, signs in and creates the database and an access for Home
+      Assistant.
+    run_by: user
+    network: either
+    encrypted: setting
+    encryption_setting: https in the address you enter
+    when: user_action
+    sends: [credentials]
+    note: >-
+      With the InfluxDB app no sign-in is asked for: database and access are
+      created through the app's own administrator page, behind the Supervisor.
+      When Grafana is set up in the same go, an access that can only read is
+      created for it too, where InfluxDB 1 or 2 allows it.
+  - destination_set_by: setup
+    source: home_assistant
+    purpose: >-
+      Setting up Grafana from the panel, and reading it later: creates a data
+      source for your InfluxDB, one dashboard and a service account for Storage
+      Manager, checks that Grafana answers and that the dashboard is there, and
+      reads your other dashboards to see which entities they show.
+    run_by: user
+    network: either
+    encrypted: setting
+    encryption_setting: https in the address you enter
+    when: user_action
+    condition: >-
+      Only after you set up Grafana on the Database page; from then on while a
+      page of the panel or an analysis needs it. It is the Grafana app or the
+      address you enter.
+    sends: [credentials]
+    note: >-
+      Grafana gets the address of your InfluxDB and an access to it: one that
+      can only read, where one can be created, otherwise the one Home Assistant
+      uses, which can also write and delete. The panel says which. A data source
+      of yours that fits is used as it is. The Grafana app is signed in to with
+      its documented standard sign-in as long as you have not changed it.
+      Redirects are not followed.
+  - destination: ["influxdb", "influxdb.local", "grafana", "grafana.local", "localhost"]
+    source: home_assistant
+    purpose: >-
+      Looks whether an InfluxDB or a Grafana is there already, to offer it
+      instead of a new one. Grafana is also looked for on the machine of your
+      InfluxDB.
+    run_by: user
+    network: home
+    encrypted: never
+    when: user_action
+    condition: Only when the Database page is opened while the one looked for is not set up.
+    note: Ports 8086 and 8181 for InfluxDB, 3000 for Grafana. Without any sign-in.
+  - destination_set_by: setup
+    source: home_assistant
+    purpose: >-
+      "Search the network": finds an InfluxDB or a Grafana whose address you do
+      not know.
+    run_by: user
+    network: home
+    encrypted: never
+    when: user_action
+    condition: Only when an administrator presses "Search the network", once for each press.
+    note: >-
+      Tries the 254 addresses that share the first three numbers with Home
+      Assistant's own, only in private networks, at ports 8086 and 8181 for
+      InfluxDB or 3000 for Grafana. Where something listens it asks for the
+      version, and InfluxDB also whether it needs a sign-in, without sending
+      one. Your network's name server is asked for the names of what was found.
+      Nothing found is stored.
 
 links:
   - url: https://github.com/johnnyh1975/ha_storage-manager
@@ -22,7 +117,29 @@ pages:
       Static files only, the same for every installation. The panel itself
       (/storage-manager) and every websocket command are for administrators only.
 
-credentials: []
+credentials:
+  - what: >-
+      The administrator's name and password, or the token, of your InfluxDB when
+      you set it up from the panel
+    asked_in: config_flow
+    sent_to: [setup_address]
+    note: >-
+      Asked in a dialog of the panel, used for this setup and not stored by
+      Storage Manager. Home Assistant's InfluxDB integration stores the access
+      made with it; with InfluxDB 3 that is the token you entered. When Grafana
+      is set up in the same go, the administrator's sign-in is kept in memory
+      until that is done, for an hour at most.
+  - what: >-
+      The administrator's name and password, or a token, of your Grafana when it
+      is not the app with its standard sign-in
+    asked_in: config_flow
+    stored_in: own_storage
+    sent_to: [setup_address]
+    note: >-
+      Asked in the panel and used once. Not that sign-in is stored, but the token
+      of a service account named "Storage Manager" with the role Editor that is
+      created with it. It is left out of the log, the diagnostics and settings
+      files.
 
 login_tokens:
   - kind: dashboard_session
@@ -57,22 +174,31 @@ home_assistant_access:
     purpose: >-
       configuration.yaml is loaded with Home Assistant's own loader, which
       resolves !secret values, to find recorder settings you set there
-      yourself. Only those recorder keys are used; nothing is stored or sent.
+      yourself, and your influxdb lines. Only these are used; nothing of them
+      is stored or shown. A sign-in for InfluxDB that is written there goes to
+      the InfluxDB named beside it, before Home Assistant 2026.3 or while its
+      integration has not taken the lines over, and nowhere else.
   - uses: supervisor_api
     purpose: >-
       Disk usage, add-on sizes and settings, and the Supervisor's own repair (which removes
       Docker images and containers no longer used) on Home Assistant OS and
-      Supervised.
+      Supervised. When you set up InfluxDB or Grafana as an app from the panel:
+      installs and starts that app, and creates the database and the accesses
+      through the InfluxDB app's own page. The Grafana app's page is shown in the
+      panel the way Home Assistant shows it.
   - uses: other_apps_credentials
     purpose: >-
+      The address and sign-in of Home Assistant's InfluxDB integration, to reach
+      the same InfluxDB (see connections). They go nowhere else and are not
+      stored, shown or logged; the panel shows the address and the database.
       The encryption key of Home Assistant's backups. A safety backup made
       before a deletion, a small backup in between and one made by the action
       create_backup are handed over with that key, so they are encrypted like
       the automatic ones. Without a key (Home Assistant's backup setup not
       finished) small backups and create_backup store nothing away from this
       device. The panel receives the key along with the backup settings when
-      it offers to set up a missing location or schedule. It is never stored,
-      shown, logged or sent anywhere.
+      it offers to set up a missing location or schedule. The key is never
+      stored, shown, logged or sent anywhere else.
   - uses: location_history
     purpose: >-
       Reads and deletes recorder history and statistics of the entities you
@@ -168,6 +294,20 @@ x-deletes:
     undo: false
     who: admin_only
     note: Only the catalogued paths inside the configuration folder, never through a symbolic link.
+  - what: Values in your InfluxDB older than the time you set there (the first run)
+    undo: true
+    who: admin_only
+    note: >-
+      Only what Home Assistant sent. Too much for an Undo file goes for good,
+      after a tick of its own.
+  - what: The nightly run in your InfluxDB, values beyond the times you confirmed
+    undo: false
+    who: automatic
+    note: Waits while Home Assistant's database is damaged or its configuration cannot be read.
+  - what: The dashboard Storage Manager created in your Grafana
+    undo: false
+    who: admin_only
+    note: Only that one, when you press "Remove the dashboard"; it can be created again.
   - what: Dead entities disabled in the entity registry
     undo: false
     who: admin_only
@@ -190,5 +330,7 @@ generated_files:
     note: >-
       The recorder package file (exclusions, recorder settings, lean template
       copies), in the packages folder your configuration names.
+  - path: packages/storage_manager_influxdb.yaml
+    note: What goes to InfluxDB, beside your own influxdb lines; without any sign-in.
   - path: .storage/storage_manager/undo/
     note: Undo files (gzip), deleted after 14 days or when 1 GB is exceeded.

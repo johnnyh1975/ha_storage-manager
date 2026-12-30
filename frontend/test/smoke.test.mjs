@@ -6528,6 +6528,21 @@ describe("2.1: full review", () => {
       await section.getByText("could not be read").waitFor();
       assert.doesNotMatch(await section.textContent(), /Read from your configuration/);
 
+      // lines without an address: which one is missing, not an offer to set it up
+      await show({ ...yaml, connection: "no_address" }, { connected: false, sending: null, server: null });
+      await section.getByText("names no address for InfluxDB").waitFor();
+      assert.match(await section.textContent(), /Not connected.*host:/s);
+      assert.equal(await section.locator(".influx-setup").count(), 0);
+      const bare = await page.evaluate(async () => {
+        const root = document.querySelector("storage-manager-panel").renderRoot;
+        const result = await window.axe.run(root.querySelector("#sec-influx"), { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+        return result.violations.map((v) => v.id);
+      });
+      assert.deepEqual(bare, []);
+      await noOverflow(page, "no address");
+      if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/no-address.png` });
+      await show({ readable: false });
+
       // the copy is off and folded; it opens by itself while it runs
       await section.locator(".influx-copy > summary").click();
       await section.locator(".influx-start").click();

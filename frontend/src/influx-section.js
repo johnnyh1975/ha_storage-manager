@@ -61,7 +61,7 @@ export const InfluxSection = (Base) =>
           badge: bad ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
           fold: true,
           // set up: how it is doing; not set up: an offer that takes little room
-          open: s.connected || !!s.setup || !!s.lines,
+          open: s.connected || !!s.setup || !!s.lines || s.yaml?.connection === "no_address",
         },
         () => (both ? this._setupRun("grafana", this._grafana.job, true) : s.connected ? this._influxOn(s) : s.setup ? this._setupRun("influx", s.setup, s.setup_running) : this._influxOff(s))
       );
@@ -81,6 +81,12 @@ export const InfluxSection = (Base) =>
 
     _influxOff(s) {
       const t = this.t;
+      if (s.yaml?.connection === "no_address") {
+        // set up already, only not to be reached: not an offer to set it up again
+        return html`${this._influxFlow({ kind: "bad", icon: "mdi:alert-circle-outline", state: t("influx_state_open"), to: "InfluxDB" })}
+          <p class="influx-no-address"><ha-icon icon="mdi:alert-outline"></ha-icon> ${t("influx_no_address")}</p>
+          <pre tabindex="0">influxdb:\n  host: …</pre>`;
+      }
       if (s.lines)
         return html`<p>${t("influx_lines")}</p><div class="hand-step"><pre tabindex="0">${s.lines}</pre>
           <button class="btn" @click=${() => this._copy(s.lines)}>${t("tpl_copy")}</button></div>

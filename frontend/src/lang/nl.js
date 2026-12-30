@@ -2167,6 +2167,8 @@ export const nl = {
   influx_gone_one: "1 genoemde entiteit bestaat niet meer: {names}",
   influx_taken_over: "Home Assistant heeft adres en aanmelding al overgenomen. Deze regels kun je uit de YAML verwijderen.",
   influx_other: "De YAML noemt een ander adres of een andere database. Die telt niet: Home Assistant gebruikt de verbinding onder Instellingen, Apparaten en diensten.",
+  influx_state_open: "Niet verbonden",
+  influx_no_address: "Je configuration.yaml noemt geen adres voor InfluxDB. Voeg de regel 'host:' toe en herstart Home Assistant. Tot dan kopieert Storage Manager er niets naartoe.",
   influx_unreadable: "De configuration.yaml kon niet worden gelezen. Wat er over InfluxDB in staat, is hier niet bekend.",
   influx_refused: "Het filter in de YAML bevat een fout, Home Assistant accepteert het zo niet.",
   influx_add_text: "Home Assistant stuurt alleen actuele waarden. Storage Manager voegt de uurwaarden toe, zodat ze jaren bewaard blijven. Wat in InfluxDB staat, blijft.",
