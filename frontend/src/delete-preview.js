@@ -60,6 +60,14 @@ export const DeletePreview = (Base) =>
       return html`<div class="hs-part ${status}"><h3><ha-icon icon=${icon}></ha-icon><span>${title}</span></h3>${body}</div>`;
     }
 
+    /** Why nothing can be confirmed while the database is damaged, and the way to its repair. */
+    _damagedNote(damaged) {
+      return damaged
+        ? html`<p class="warn-text"><b>${this.t("cl_damaged_title")}</b></p>
+            <button class="btn" @click=${() => { this._dialog = undefined; this._goTo("health"); }}>${this.t("cl_damaged_go")}</button>`
+        : nothing;
+    }
+
     /** Not to be confirmed at all, whatever is ticked. */
     _stopped() {
       const stop = this._dialog?.stop;

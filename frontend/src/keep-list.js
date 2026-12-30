@@ -340,6 +340,7 @@ export const KeepList = (Base) =>
       const days = tier === null ? null : tierDays(tier);
       const problem = edit.touched ? this._keepProblem(target, edit.tier) : "";
       const entity = target.kind === "entity";
+      const onlyLonger = ONLY_LONGER.includes(target.kind);
       const group = entity ? target.row.group : null;
       const said = now === undefined ? t("hold_mixed") : this._keepLabel(now);
       const from = touched ? t("hold_so_far", { tier: said })
@@ -368,11 +369,11 @@ export const KeepList = (Base) =>
         <div class="keep-left">
           <label class="keep-days"><input type="number" inputmode="numeric" min="1" max=${KEEP_DAYS_MAX} step="1" .value=${live(text)}
               aria-invalid=${problem ? "true" : "false"} aria-describedby=${problem ? `keep-problem-${place}` : nothing} @input=${typed} />
-            <span><span class="unit">${text ? t("hold_days_label") : this._keepLabel(tier ?? "default")}</span><span class="muted small">${from}</span></span></label>
+            <span><span class="unit">${text ? t("hold_days_label", { n: text }) : this._keepLabel(tier ?? "default")}</span><span class="muted small">${from}</span></span></label>
           <div class="keep-chips">${long.map((k) => chip(k, this._tierLabel(k)))}
             ${against ? chip(null, t("hold_as_rule", { tier: this._keepLabel(this._withoutOwn(target.row)) })) : nothing}
             ${against ? chip("standard", t("hold_standard", { tier: this._keepLabel("default") })) : chip(null, t("hold_standard", { tier: this._keepLabel("default") }))}</div>
-          ${ONLY_LONGER.includes(target.kind) ? nothing
+          ${onlyLonger ? nothing
             : html`<details class="keep-short" ?open=${SHORT.includes(tier)}><summary>${t("tier_shorter")}</summary>
               <div class="keep-chips">${short.map((k) => chip(k, this._tierLabel(k)))}</div></details>`}
           ${problem ? html`<p class="small warn-text keep-problem" id=${`keep-problem-${place}`} role="status">${problem}</p>` : nothing}
@@ -383,7 +384,7 @@ export const KeepList = (Base) =>
         <div class="keep-foot">
           <div class="keep-actions">
             ${touched || place === "list" ? html`<button class="btn primary keep-go" ?disabled=${!ready || !!this._working}
-              @click=${() => this._keepSave(place, target, edit.tier, less)}>${less || edit.tier === undefined ? t("hold_preview") : label}</button>` : nothing}
+              @click=${() => this._keepSave(place, target, edit.tier, less)}>${less || (edit.tier === undefined && !onlyLonger) ? t("hold_preview") : edit.tier === undefined ? t("settings_save") : label}</button>` : nothing}
             ${place === "list" || touched ? html`<button class="btn" @click=${() => this._keepClose(place)}>${t("cancel")}</button>` : nothing}
             ${place === "list" && entity ? html`<button class="linklike small" @click=${() => this._openDetail(target.row.entity_id)}>${t("hold_details")}</button>` : nothing}
           </div>

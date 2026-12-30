@@ -3722,6 +3722,8 @@ describe("2.0: rules per device and integration", () => {
         await row.locator("button.keep-row").click();
         const field = row.locator("input[type=number]");
         await until(() => field.evaluate((e) => e.getRootNode().activeElement === e), true, "ready to type");
+        // nothing chosen yet: a room can only stay longer, so no preview of a deletion is offered
+        assert.equal((await row.locator(".keep-go").textContent()).trim(), lang === "de" ? "Speichern" : "Save");
         // no longer than the standard: said, and not to be saved
         await field.fill("5");
         await row.locator(".keep-problem").waitFor();
@@ -5935,7 +5937,7 @@ describe("2.1: full review", () => {
       await chip("New").click();
       assert.match(await text(), /light\.lamp ?New since .* · Not in the YAML/);
       await chip("Suggestions").click();
-      assert.match(await text(), /You decide\. ?sensor\.phone_ssid ?Mostly sends the same value again · 14% of all values ?Named singly.*sensor\.strike_48291 and similar \(\+126\) ?Each was there for less than a day · < 1% of all values/);
+      assert.match(await text(), /You decide\. ?sensor\.phone_ssid ?Mostly sends the same value again · 14% of all values ?Named one by one.*sensor\.strike_48291 and similar \(\+126\) ?Each was there for less than a day · < 1% of all values/);
       assert.equal(await section.locator(".influx-pick input:not(:disabled)").count(), 1);
       await look("suggestions");
       await section.locator(".influx-pick li", { hasText: "strike" }).getByRole("switch").click();
@@ -5949,10 +5951,10 @@ describe("2.1: full review", () => {
       // new devices: what comes along, and an area to that
       const auto = section.locator(".influx-auto");
       assert.match(await auto.textContent(), /Comes along by itself: sensor \(YAML\)\./);
-      await auto.getByRole("button", { name: "Choose an area or label" }).click();
+      await auto.getByRole("button", { name: "Choose a room or label" }).click();
       await dialog.getByRole("button", { name: "Kitchen" }).click();
       await dialog.getByRole("button", { name: "Save" }).click();
-      await auto.getByText("sensor (YAML), area Kitchen").waitFor();
+      await auto.getByText("sensor (YAML), room Kitchen").waitFor();
       assert.deepEqual((await calls("influx_along"))[0], { areas: ["kitchen"], labels: [] });
 
       // the same switch in the sheet of an entity
@@ -7872,6 +7874,233 @@ describe("found in the independent review of the short pages", () => {
       await set(page, (p) => { p._health = { ...p._health, database: { status: "error", checks: [{ key: "integrity", status: "error", values: { at: 1 } }, { key: "growth", status: "ok", values: {} }] } }; });
       assert.match(await panel.locator("#sec-health .copy-tile.bad").textContent(), /1\s*problem/);
       assert.equal(await panel.locator("#sec-health .copy-tile.look").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("found in the review before 2.2.0b3", () => {
+  // connected, two entities archived, and the button to shorten there
+  const archive = async (safety = null) => {
+    const all = await open("en", "phone");
+    const { page, panel } = all;
+    await tab(page, panel, "database");
+    await page.evaluate(async (s) => {
+      const host = document.querySelector("storage-manager-panel");
+      window.__safety = s;
+      await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
+      await host._loadInflux(true);
+      await host._loadArchive();
+      // what the next shortening ends with
+      const ws = host._ws.bind(host);
+      host._ws = async (type, msg, ...more) => {
+        const said = await ws(type, msg, ...more);
+        if (type !== "influx_archive_shorten" || msg.dry_run || !window.__ends) return said;
+        Object.assign(window.__influx.archive, window.__ends);
+        return structuredClone(window.__influx.archive);
+      };
+    }, safety);
+    const section = panel.locator("#sec-influx-archive");
+    await section.locator(".arch-all").click();
+    await section.locator(".arch-shorten").waitFor();
+    return { ...all, section, dialog: panel.locator(".dialog"), focused: () => page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.className || "") };
+  };
+  const damage = (page) => page.evaluate(async () => {
+    window.__fixtures.overview.data.database.integrity = { ...window.__fixtures.overview.data.database.integrity, result: "corrupt" };
+    await document.querySelector("storage-manager-panel")._loadOverview();
+  });
+  const locked = async (dialog) => {
+    await dialog.waitFor();
+    assert.match(await dialog.textContent(), /The database has errors/);
+    assert.equal(await dialog.locator(".actions .btn.danger").isDisabled(), true);
+    assert.equal(await dialog.locator(".copy-yes").count(), 0);
+    await dialog.locator("button", { hasText: "To the repair" }).waitFor();
+  };
+
+  test("shortening promises an Undo only where there is one", async () => {
+    const { page, panel, section, dialog, errors, close } = await archive();
+    try {
+      const shorten = async () => {
+        await section.locator(".arch-shorten").click();
+        await dialog.locator(".copy-part.gone").waitFor();
+        return (await dialog.textContent()).replace(/\s+/g, " ");
+      };
+      assert.match(await shorten(), /Undo for 14 days/);
+      await page.keyboard.press("Escape");
+      // no targeted backup: the same size is gone for good, and the red part names it
+      await page.evaluate(() => { window.__safety = { space: { ok: true, free: 5e10, needed: 0 }, backup: { action: "disabled" } }; });
+      assert.doesNotMatch(await shorten(), /Undo for 14 days/);
+      assert.equal(await dialog.locator(".copy-tile.undo").count(), 0);
+      assert.match(await dialog.locator(".copy-part.gone").textContent(), /History, entities: 2 132 MB/);
+      await page.evaluate(() => { window.__ends = { last: { at: 5, entities: 2, bytes: 138e6, undo: false, error: null } }; });
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      const toast = panel.locator(".toast", { hasText: "freed in Home Assistant" });
+      await toast.waitFor();
+      assert.doesNotMatch(await toast.textContent(), /Undo/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a shortening that stopped says why, in words, by the button and as a message", async () => {
+    const { page, panel, section, dialog, focused, errors, close } = await archive();
+    try {
+      const ends = {
+        "The integrity check found damage": { error: "blocked", reason: "corrupt" },
+        "Too little space on this device": { error: "blocked", reason: "no_space" },
+        "Something went wrong": { error: "failed" },
+        "Something went wrong. Home Assistant's log": { error: "blocked", reason: "nobody_knows" },
+      };
+      let at = 10;
+      for (const [words, last] of Object.entries(ends)) {
+        await page.evaluate((l) => { window.__ends = { last: l }; }, { at: at++, entities: 0, bytes: 0, undo: false, ...last });
+        await page.evaluate(() => (document.querySelector("storage-manager-panel")._toast = undefined));
+        await page.evaluate(() => { for (const r of Object.values(window.__archive)) r.short = false; });
+        await page.evaluate(() => document.querySelector("storage-manager-panel")._loadArchive());
+        await section.locator(".arch-shorten").click();
+        await dialog.locator(".copy-yes input").check();
+        await dialog.locator(".btn.danger").click();
+        await panel.locator(".toast", { hasText: words }).waitFor();
+        const note = section.locator(".arch-note.warn-text, .warn-text", { hasText: words }).first();
+        await note.waitFor();
+        assert.doesNotMatch(await section.textContent(), /Error: |corrupt|no_space|nobody_knows|\{/);
+        assert.doesNotMatch(await focused(), /^$/, "the focus stays in the section");
+      }
+      // above what one presses, not below the list
+      await page.evaluate(async () => {
+        for (const r of Object.values(window.__archive)) r.short = false;
+        await document.querySelector("storage-manager-panel")._loadArchive();
+      });
+      const box = (at) => section.locator(at).first().boundingBox();
+      assert.ok((await box(".warn-text")).y < (await box(".arch-shorten")).y);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a shortening that goes on behind the page tells its end too", async () => {
+    const { page, panel, section, dialog, errors, close } = await archive();
+    try {
+      await page.evaluate(() => { window.__ends = { last: null, running: { step: "deleting", done: 0, of: 2 } }; });
+      await section.locator(".arch-shorten").click();
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      await section.locator(".arch-running").waitFor();
+      assert.equal(await panel.locator(".toast", { hasText: "Nothing was shortened" }).count(), 0);
+      await page.evaluate(async () => {
+        Object.assign(window.__influx.archive, { running: null, last: { at: 7, entities: 0, bytes: 0, undo: false, error: "failed" } });
+        await document.querySelector("storage-manager-panel")._loadArchive();
+      });
+      await panel.locator(".toast", { hasText: "Nothing was shortened in Home Assistant. Something went wrong" }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("lists that do not load say so and can be asked again", async () => {
+    const { page, panel, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      await page.evaluate(async () => {
+        const host = document.querySelector("storage-manager-panel");
+        await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
+        const ws = host._ws.bind(host);
+        window.__down = true;
+        host._ws = async (type, ...more) => {
+          if (window.__down && ["influx_archive", "influx_entities"].includes(type)) throw { code: "unknown_error", message: "no" };
+          return ws(type, ...more);
+        };
+        await host._loadInflux(true);
+      });
+      for (const at of ["#sec-influx-archive", ".influx-what"]) {
+        const box = panel.locator(at);
+        await box.getByText("Storage Manager could not load its data").waitFor();
+        assert.equal(await box.locator(".spinner").count(), 0);
+        await page.evaluate(() => { window.__down = false; });
+        await box.getByRole("button", { name: "Check again" }).click();
+        await box.locator(".influx-pick li").first().waitFor();
+        assert.equal(await box.locator(".list-unread").count(), 0);
+        await page.evaluate(() => { window.__down = true; });
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  test("a damaged database locks every dialog that would shorten", async () => {
+    const { page, panel, section, dialog, errors, close } = await archive();
+    try {
+      await damage(page);
+      await section.locator(".arch-shorten").click();
+      await locked(dialog);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const row = host._entities.rows.find((r) => r.device_id && r.tier === "default" && !r.excluded);
+        host._askGroupRule(`device:${row.device_id}`, "Meter", "1");
+      });
+      await locked(dialog);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const row = host._entities.rows.find((r) => r.tier === "default" && !r.excluded && !r.orphan);
+        host._applyChanges(new Map([[row.entity_id, { value: "3", row }]]));
+      });
+      await locked(dialog);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the focus stays in the archive after its two buttons, and a name switches too", async () => {
+    const { page, section, dialog, focused, errors, close } = await archive();
+    try {
+      assert.match(await focused(), /chip/, "after Switch on all");
+      await section.locator(".arch-shorten").click();
+      await dialog.locator(".copy-yes input").check();
+      await dialog.locator(".btn.danger").click();
+      await until(async () => (await dialog.count()) === 0 && /arch-|chip/.test(await focused()), true, "after Shorten");
+      await section.locator(".influx-filters .chip").last().click();
+      const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)).map((c) => c.names), type);
+      const line = section.locator(".influx-pick .switch-line", { hasText: "mean" });
+      await line.locator(".name").click();
+      await until(async () => (await calls("influx_archive_switch")).at(-1), ["sensor.mean"], "the archive list");
+      const lamp = page.locator("storage-manager-panel .influx-what .switch-line", { hasText: "lamp" }).first();
+      if (!(await lamp.count())) await page.locator("storage-manager-panel .influx-what input[type=search]").fill("lamp");
+      await lamp.locator(".name").click();
+      await until(async () => (await calls("influx_switch")).at(-1), ["light.lamp"], "the entity list");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("folded lines are 44 px high under a finger, on every page", async () => {
+    const { page, errors, close } = await archive();
+    try {
+      const small = async () => page.evaluate(async () => {
+        const host = document.querySelector("storage-manager-panel");
+        await host.updateComplete;
+        const roots = () => [host.renderRoot, ...[...host.renderRoot.querySelectorAll("*")].map((e) => e.renderRoot).filter(Boolean)];
+        for (const r of roots()) r.querySelectorAll("details").forEach((d) => { d.open = true; });
+        await new Promise(requestAnimationFrame);
+        return roots().flatMap((r) => [...r.querySelectorAll("summary")])
+          .map((s) => [s.textContent.trim().slice(0, 40), s.getBoundingClientRect().height]).filter(([, h]) => h > 0 && h < 44);
+      });
+      for (const name of TABS) {
+        await page.evaluate((x) => document.querySelector("storage-manager-panel")._setTab(x), name);
+        assert.deepEqual(await small(), [], name);
+      }
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._openDetail("sensor.weather_forecast_blob"));
+      await page.locator("storage-manager-panel .sheet details summary").first().waitFor();
+      assert.deepEqual(await small(), [], "the sheet");
       assert.deepEqual(errors, []);
     } finally {
       await close();

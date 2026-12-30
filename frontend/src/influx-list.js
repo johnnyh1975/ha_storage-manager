@@ -41,11 +41,13 @@ export const InfluxList = (Base) =>
           const list = await this._ws(type, data);
           // a switch meanwhile knows better; its own answer follows
           if (!this._influxWaiting) this._influxList = list;
+          this._influxListFailed = false;
           clearTimeout(this._influxLook);
           if (list.pending) this._influxLook = setTimeout(() => this._loadInfluxList(), LOOK_AGAIN);
           return true;
         } catch (err) {
           if (type !== "influx_entities") this._showToast(this._errorText(err));
+          else this._influxListFailed = true;
           return false;
         }
       };
@@ -96,9 +98,10 @@ export const InfluxList = (Base) =>
         ${row.locked ? html`<button class="linklike" @click=${() => this._influxLocked(row)}>${this.t("influx_why_locked")}</button>` : nothing}</span></span>`;
     }
 
-    _influxToggle(row, label, name) {
+    /** `id`: for the label that is its name; the sheet has none, the list may be behind it. */
+    _influxToggle(row, label, name, id) {
       const ready = this._influxList.state === "ready" && !row.locked;
-      return html`<input type="checkbox" role="switch" aria-label=${label} .checked=${live(row.sent)} ?disabled=${!ready}
+      return html`<input type="checkbox" role="switch" id=${id || nothing} aria-label=${label} .checked=${live(row.sent)} ?disabled=${!ready}
         @change=${(e) => {
           if (e.target.checked || !this._isArchived(row.id)) this._influxSwitch(row.id, e.target.checked, { name });
           else {
@@ -130,10 +133,10 @@ export const InfluxList = (Base) =>
       const t = this.t;
       const full = this._influxName(row);
       const share = hint ? this._influxShare(row.share) : "";
-      return html`<li class="switch-line"><span class="what"><span class="name">${this._influxName(row, device)}</span>
+      return html`<li class="switch-line"><span class="what"><label class="name" for=${`influx-${row.id}`}>${this._influxName(row, device)}</label>
           ${hint && row.hint && !row.pending ? html`<span class="why small">${t(`influx_why_${row.hint}`)}${share ? ` · ${t("influx_share", { share })}` : ""}</span>` : nothing}
           ${hint && row.hint && !row.pending && !row.locked ? nothing : this._influxWhyLine(row)}</span>
-        ${this._influxToggle(row, full, full)}</li>`;
+        ${this._influxToggle(row, full, full, `influx-${row.id}`)}</li>`;
     }
 
     /** Several of one kind that come and go, switched as one. */
@@ -143,8 +146,8 @@ export const InfluxList = (Base) =>
       const label = p.count > 1 ? t("influx_and_more", { name, n: number(p.count - 1, this.lang) }) : name;
       const share = this._influxShare(p.share);
       const why = p.pending ? t("influx_pending") : p.sent ? `${t("influx_why_short_lived")}${share ? ` · ${t("influx_share", { share })}` : ""}` : t("influx_by_off");
-      return html`<li class="switch-line"><span class="what"><span class="name">${label}</span><span class="why small">${why}</span></span>
-        ${this._influxToggle(p, label, label)}</li>`;
+      return html`<li class="switch-line"><span class="what"><label class="name" for=${`influx-${p.id}`}>${label}</label><span class="why small">${why}</span></span>
+        ${this._influxToggle(p, label, label, `influx-${p.id}`)}</li>`;
     }
 
     /** One the YAML names: which line to take out there. */
@@ -265,11 +268,18 @@ export const InfluxList = (Base) =>
         ${more(groups.length - limit)}`;
     }
 
+    /** A list that did not load: said, with the way to ask again. */
+    _influxUnread(again, busy = false) {
+      return html`<div class="banner list-unread" role="status"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt">${this.t("load_failed")}</div>
+        <button class="btn" ?disabled=${busy} @click=${again}>${this.t("influx_look_again")}</button></div>`;
+    }
+
     _renderInfluxList(s) {
       const t = this.t;
       const list = this._influxList;
-      if (!list || list.state === "not_connected") return nothing;
       const title = html`<b class="cap">${t("influx_choose_title")}</b>`;
+      if (!list && this._influxListFailed) return html`<div class="influx-block influx-what">${title}${this._influxUnread(() => this._loadInfluxList())}</div>`;
+      if (!list || list.state === "not_connected") return nothing;
       const note = (text) => html`<p class="influx-made"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${text}</span></p>`;
       if (list.state === "unreadable" || list.state === "refused") return html`<div class="influx-block influx-what">${title}${note(t(`influx_${list.state}`))}</div>`;
       const count = (n) => number(n, this.lang);

@@ -201,8 +201,7 @@ export const SettingsCopy = (Base) =>
         title,
         // what goes for good first: on a phone the end of the dialog is below the buttons
         body: () => html`${again ? html`<p class="warn-text">${t("copy_again")}</p>` : nothing}
-          ${damaged ? html`<p class="warn-text"><b>${t("cl_damaged_title")}</b></p>
-            <button class="btn" @click=${() => { this._dialog = undefined; this._goTo("health"); }}>${t("cl_damaged_go")}</button>` : nothing}
+          ${this._damagedNote(damaged)}
           ${this._copyTiles(p)}
           ${this._copyLater(p)}
           ${this._copyNow(p)}

@@ -693,7 +693,7 @@ window.hass = {
           return {
             days: msg.days, standard: 10, entities: ready.length, entity_ids: ready.map(([id]) => id), longer: Object.fromEntries(ready.filter(([, r]) => r.days > msg.days).map(([id, r]) => [id, r.days])),
             bytes: 138e6, before: 200e6, values: 1400000, were_longer: Object.fromEntries(ready.filter(([, r]) => r.longer).map(([id, r]) => [id, r.longer])), without: 212, stays: Object.fromEntries(on.filter(([, r]) => !r.days).map(([id, r]) => [id, r.why])),
-            no_statistics: ["light.hall"], dashboards: 12, keep: null, safety: window.__safety || { space: { ok: true, free: 50e9, needed: 1e9 }, backup: { action: "undo_only" } },
+            no_statistics: ["light.hall"], dashboards: 12, keep: null, safety: window.__safety || { space: { ok: true, free: 50e9, needed: 1e9 }, backup: { action: "undo" } },
           };
         }
         if (type === "influx_archive_shorten") {

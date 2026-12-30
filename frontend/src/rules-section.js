@@ -205,16 +205,19 @@ export const RulesSection = (Base) =>
       const reaches = tier === "excluded" ? "group_rule_reaches_excluded" : longer ? "hold_stay" : "group_rule_reaches";
       const later = !!p.archived;
       const tick = later || (deletes && !back);
+      const damaged = (deletes || later) && this._dbDamaged();
+      // not to be confirmed at all, whatever is ticked
+      const stop = damaged || (deletes && !p.safety.space.ok);
       this._yes = false;
       this._dialog = {
         title: t(tier ? "group_rule_confirm_title" : "group_rule_remove_title", { name }),
         typed: deletes && p.deletes >= TYPED_FROM ? p.deletes : 0,
-        body: () => html`<p>${tier ? t(reaches, { n: n(p.entities), tier: this._keepLabel(tier) }) : t("group_rule_remove_body")}</p>
-          ${later && (back || !deletes) ? this._gonePart(t("copy_later_title"), this._archivedLater(p)) : nothing}
+        body: () => html`${this._damagedNote(damaged)}<p>${tier ? t(reaches, { n: n(p.entities), tier: this._keepLabel(tier) }) : t("group_rule_remove_body")}</p>
+          ${later && (back || !deletes) ? this._gonePart(t("copy_later_title"), this._archivedLater(p), !stop) : nothing}
           ${deletes ? this._tiles(back ? { undo: p.bytes } : { gone: p.bytes }) : nothing}
           ${!deletes ? later ? nothing : html`<p class="small">${t("rule_deletes_nothing_now")}</p>` : back
             ? this._part("undo", "mdi:undo-variant", t("copy_now_undo"), html`${history}${this._line("mdi:arrow-u-left-top", t("del_undo_hint", { undo: t("undo_button") }))}`)
-            : this._gonePart(t("copy_later_title"), html`${history}${this._archivedLater(p)}${this._noCopyLine(p.safety)}`)}
+            : this._gonePart(t("copy_later_title"), html`${history}${this._archivedLater(p)}${this._noCopyLine(p.safety)}`, !stop)}
           ${p.own.length ? html`<p class="small">${t("group_rule_own", { n: n(p.own.length) })}</p>` : nothing}
           ${p.protected.length ? html`<p class="small">${t("group_rule_protected", { n: n(p.protected.length) })}</p>` : nothing}
           ${p.waiting?.length ? html`<p class="small">${t("group_rule_waiting", { n: n(p.waiting.length) })}</p>` : nothing}
@@ -223,9 +226,9 @@ export const RulesSection = (Base) =>
           ${deletes ? this._checksFold(p.safety) : nothing}`,
         confirm: t(tier ? "group_rule_set" : "group_rule_remove"),
         danger: deletes || later,
-        stop: () => deletes && !p.safety.space.ok,
-        disabled: tick || (deletes && !p.safety.space.ok),
-        wait: tick ? t("copy_yes_wait") : undefined,
+        stop,
+        disabled: stop || tick,
+        wait: damaged ? t("cl_damaged_title") : !stop && tick ? t("copy_yes_wait") : undefined,
         // only what this preview listed goes right away
         action: () => this._saveRule("group_rule", { key, tier, expect: ids }, tier),
       };
@@ -319,16 +322,18 @@ export const RulesSection = (Base) =>
         return undefined;
       }
       const deletes = !!p.safety;
+      const damaged = deletes && this._dbDamaged();
       this._dialog = {
         title: t("evret_confirm_title", { type: e.event_type }),
-        body: html`<p>${t("evret_confirm", { tier: this._tierLabel(String(days)) })}</p>
+        body: html`${this._damagedNote(damaged)}<p>${t("evret_confirm", { tier: this._tierLabel(String(days)) })}</p>
           ${e.logbook ? html`<p class="small">${t("evret_logbook")}</p>` : nothing}
           ${deletes
             ? html`<p><b>${t("evret_deletes_now", { n: number(p.rows, this.lang), bytes: bytes(p.bytes, this.lang) })}</b></p>${this._safetyItems(p.safety)}`
             : html`<p class="small">${t("rule_deletes_nothing_now")}</p>`}`,
         confirm: t("group_rule_set"),
         danger: deletes,
-        disabled: deletes && !p.safety.space.ok,
+        disabled: damaged || (deletes && !p.safety.space.ok),
+        wait: damaged ? t("cl_damaged_title") : undefined,
         action: () => this._saveRule("event_retention", payload, days),
       };
       return undefined;
