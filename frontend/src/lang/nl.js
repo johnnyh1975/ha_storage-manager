@@ -2588,6 +2588,8 @@ export const nl = {
   err_influx_keeps: "De InfluxDB-server verwijdert zelf wat ouder wordt. Een archief zou daar verloren gaan.",
   err_influx_not_sending: "De InfluxDB-integratie van Home Assistant draait nu niet.",
   err_influx_keeps_unknown: "InfluxDB zegt niet of het oude waarden zelf verwijdert. Daarom wordt hier niets gearchiveerd. Bij InfluxDB 2 zijn daarvoor api_version: 2 en een token nodig dat de bucket mag lezen.",
+  influx_time_unsaid: "zoals ingesteld op de server",
+  influx_keep_unsaid: "InfluxDB zegt niet of het oude waarden zelf verwijdert. Bij InfluxDB 2 zijn daarvoor api_version: 2 en een token nodig dat de bucket mag lezen.",
   err_influx_version: "Deze versie van Home Assistant verzendt waarden op een manier die Storage Manager niet kent. Daarom wordt niets gearchiveerd.",
   err_influx_not_recorded: "Home Assistant legt geen geschiedenis van deze entiteit vast.",
   err_influx_slow: "Sinds de controle is er iets veranderd, of het duurde te lang. Er is niets verwijderd, probeer het opnieuw.",

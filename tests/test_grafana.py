@@ -608,6 +608,56 @@ async def test_the_influxdb_app_gets_a_user_who_only_reads(
         assert (await _set_up(g))["job"]["error"] == "grafana_reader"
 
 
+@pytest.mark.parametrize("arrived", [True, False])
+async def test_a_stop_at_the_end_leaves_grafana_its_access(
+    hass: HomeAssistant, server: FakeGrafana, apps: Apps, arrived: bool
+) -> None:
+    """Set up again, and stopped once our data source may use the new access: that one stays."""
+    entry = await setup_entry(hass)
+    _connect(hass, host="a0d7b954-influxdb")
+    apps.add("started")
+    apps.installed.append({"slug": "a0d7b954_influxdb", "name": "InfluxDB", "state": "started"})
+    g = entry.runtime_data.grafana
+    users: list[str] = []
+
+    async def make(client: Any, target: Any, there: Any, name: str, right: str) -> Any:
+        users.append(f"{name}{len(users)}")
+        return replace(target, username=users[-1], password="reads")
+
+    async def forget(client: Any, user: str) -> None:
+        users.remove(user)
+
+    good = grafana._async_good
+
+    async def stops(hass: HomeAssistant, access: Any, method: str, path: str, **more: Any) -> Any:
+        found = None
+        if (method, path) != ("PUT", f"/api/datasources/uid/{UID}"):
+            return await good(hass, access, method, path, **more)
+        if arrived:
+            found = await good(hass, access, method, path, **more)
+        raise asyncio.CancelledError(found)
+
+    with (
+        patch.object(grafana.influx_setup, "_async_names", AsyncMock(return_value=set())),
+        patch.object(grafana.influx_setup, "_async_user_v1", make),
+        patch.object(grafana.influx_setup, "_async_forget_v1", forget),
+    ):
+        await _set_up(g)
+        [source] = server.sources
+        # with Home Assistant's own access, as before there was one that only reads
+        source["jsonData"][grafana.READS] = False
+        with patch.object(grafana, "_async_good", stops):
+            await g.async_setup(words=SAID)
+            await asyncio.wait([g.setup._task])
+        g.setup.state = None
+        [source] = server.sources
+        assert source["user"] in users
+        assert source["uid"] == UID
+        # and the next setup goes through
+        assert (await _set_up(g))["ready"]["read_only"] is True
+        assert server.sources[0]["user"] in users
+
+
 async def test_no_access_of_our_own(coordinator: StorageCoordinator, server: FakeGrafana) -> None:
     """Where none can be made the dashboard is there all the same, only not looked after."""
     server.broken = {"/api/serviceaccounts": 404}

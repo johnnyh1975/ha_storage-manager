@@ -359,6 +359,8 @@ async def _async_setup_entry(
         coordinator.cancel_folder_scan()
         # reading a damaged copy too; hours being written end after a statistic
         coordinator.rescue.stop()
+        # written with the time of the stop: notices wait until the next start
+        coordinator.store.schedule_save()
 
     entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stopping))
     entry.async_on_unload(entry.add_update_listener(_async_reload))

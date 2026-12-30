@@ -2590,6 +2590,8 @@ export const pl = {
   err_influx_keeps: "Serwer InfluxDB sam usuwa to, co się starzeje. Archiwum by tam przepadło.",
   err_influx_not_sending: "Integracja InfluxDB w Home Assistant teraz nie działa.",
   err_influx_keeps_unknown: "InfluxDB nie podaje, czy samo usuwa stare wartości. Dlatego nic się tu nie archiwizuje. W InfluxDB 2 potrzeba do tego api_version: 2 i tokena, który może czytać bucket.",
+  influx_time_unsaid: "zgodnie z ustawieniem serwera",
+  influx_keep_unsaid: "InfluxDB nie podaje, czy samo usuwa stare wartości. W InfluxDB 2 potrzeba do tego api_version: 2 i tokena, który może czytać bucket.",
   err_influx_version: "Ta wersja Home Assistant wysyła wartości w sposób nieznany Storage Managerowi. Dlatego nic nie jest archiwizowane.",
   err_influx_not_recorded: "Home Assistant nie zapisuje historii tej encji.",
   err_influx_slow: "Od sprawdzenia coś się zmieniło albo trwało to za długo. Nic nie usunięto, spróbuj ponownie.",

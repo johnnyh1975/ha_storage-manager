@@ -232,6 +232,10 @@ class Readers:
         self._made = str(access["id"])
         return replace(target, token=str(access["token"]))
 
+    def keep(self) -> None:
+        """The access made last is in use: it stays, whatever happens next."""
+        self._made = None
+
     async def async_forget(self) -> None:
         """Take back the access made last: nothing uses it."""
         if self._made is None:

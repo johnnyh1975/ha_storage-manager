@@ -73,6 +73,8 @@ class Server(TypedDict):
     version: str | None
     # seconds after which it deletes by itself
     keeps: int | None
+    # False: it does not say whether it does; ``keeps`` is None then too
+    keeps_known: bool
     error: str | None
 
 

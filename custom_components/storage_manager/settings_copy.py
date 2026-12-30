@@ -151,6 +151,7 @@ NOT_COPIED = frozenset(
         *("stats_off_sweep", "stats_waiting", "entity_refs", "short_refs", "unreadable"),
         # follow from the settings
         *("excluded_written", "package_written", "rule_excluded", "ran_with", "keep_watch"),
+        "saved_at",
         *("standard_days", "standard_asked"),
         # a yes that holds for this database only
         "stats_limits_applied",

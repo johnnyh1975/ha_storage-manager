@@ -63,6 +63,7 @@ A large database is covered by [load tests](load-tests.md) with ten million stat
 - **While InfluxDB is away for days,** Home Assistant's own purge can delete values that are not in the archive yet. The panel names the day.
 - **A statistic deleted or corrected in Home Assistant**: a correction is copied over; an hour or a whole statistic deleted there stays in InfluxDB.
 - **When the retention in InfluxDB is limited**, older hours are not copied. The panel says so.
+- **InfluxDB 2 connected with `api_version: 1`** does not say how long it keeps values. The page then says *as set on the server* instead of a time, and nothing can be archived there. With `api_version: 2` and a token that may read the bucket, the time is shown.
 - **InfluxDB 3 cannot delete single values**, so there is no retention per entity for it.
 - **InfluxDB 1 up to version 1.11 with several retention policies**: when two of them hold values of the same names, no time can be set, because InfluxDB would delete in all of them.
 - **InfluxDB 3 Core** reads long periods slowly, and its first copy takes longest: 1 million hourly values took about 4 minutes, and 20 seconds with versions 1 and 2.

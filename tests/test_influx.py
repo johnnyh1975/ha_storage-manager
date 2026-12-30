@@ -233,7 +233,22 @@ async def test_server_that_deletes(hass: HomeAssistant, server: FakeInflux, c) -
     data = await _run(c)
     assert 235 <= data["hours"] <= 240 and data["error"] is None
     assert len(server.data["ha"]["sensor.power"]) == data["hours"]
-    assert (await c.async_influx_status())["server"]["keeps"] == 10 * 24 * HOUR
+    shown = (await c.async_influx_status())["server"]
+    assert (shown["keeps"], shown["keeps_known"]) == (10 * 24 * HOUR, True)
+
+
+async def test_a_server_that_does_not_say_how_long_it_keeps(
+    hass: HomeAssistant, server: FakeInflux, c
+) -> None:
+    """Version 2 with api_version 1: unknown, also while it is away, and not for ever."""
+    shown = (await c.async_influx_status())["server"]
+    assert (shown["keeps"], shown["keeps_known"]) == (None, True)
+    with patch.object(influx.InfluxClient, "async_version", return_value="2.10.3"):
+        shown = (await c.async_influx_status())["server"]
+        assert (shown["keeps"], shown["keeps_known"]) == (None, False)
+    await server.stop()
+    shown = (await c.async_influx_status())["server"]
+    assert (shown["error"], shown["keeps_known"]) == ("unreachable", False)
 
 
 async def test_another_database_starts_anew(hass: HomeAssistant, server: FakeInflux, c) -> None:

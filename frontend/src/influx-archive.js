@@ -174,7 +174,7 @@ export const InfluxArchive = (Base) =>
       const t = this.t;
       const { keep } = this._influx.archive;
       const share = Math.max(6, Math.min(40, (days / standard) * 40));
-      const time = keep ? t("days", { n: keep }) : t("stats_ret_forever");
+      const time = keep ? t("days", { n: keep }) : t(this._influxUnsaid ? "influx_time_unsaid" : "stats_ret_forever");
       return html`<div class="influx-spans arch-spans">
         <span class="name">Home Assistant</span><div class="track" aria-hidden="true"><i style="width:${share}%"></i></div><span class="from">${t("days", { n: days })}</span>
         <span class="name">InfluxDB</span><div class="track" aria-hidden="true"><i class="influx" style="width:100%"></i></div><span class="from">${time}</span></div>`;

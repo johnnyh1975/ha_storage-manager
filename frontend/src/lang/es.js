@@ -2588,6 +2588,8 @@ export const es = {
   err_influx_keeps: "El servidor InfluxDB borra por sí mismo lo antiguo. Un archivo se perdería allí.",
   err_influx_not_sending: "La integración InfluxDB de Home Assistant no está funcionando ahora.",
   err_influx_keeps_unknown: "InfluxDB no dice si borra por sí mismo los valores antiguos. Por eso aquí no se archiva nada. Con InfluxDB 2 hacen falta api_version: 2 y un token que pueda leer el bucket.",
+  influx_time_unsaid: "según el ajuste del servidor",
+  influx_keep_unsaid: "InfluxDB no dice si borra por sí mismo los valores antiguos. Con InfluxDB 2 hacen falta api_version: 2 y un token que pueda leer el bucket.",
   err_influx_version: "Esta versión de Home Assistant envía valores de un modo que Storage Manager no conoce. Por eso no se archiva nada.",
   err_influx_not_recorded: "Home Assistant no registra historial de esta entidad.",
   err_influx_slow: "Algo cambió desde la comprobación, o tardó demasiado. No se borró nada, inténtelo de nuevo.",

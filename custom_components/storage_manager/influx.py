@@ -257,7 +257,7 @@ class Influx:
         self._read = False
         self._tried = float("-inf")
         # what the server said of itself last: target, version, seconds it keeps
-        self._said: tuple[str, str | None, int | None] = ("", None, None)
+        self._said: tuple[str, str | None, bool, int | None] = ("", None, False, None)
 
     @property
     def _data(self) -> InfluxState:
@@ -617,21 +617,27 @@ class Influx:
                 "database": connection.database,
                 "version": None,
                 "keeps": None,
+                "keeps_known": False,
                 "error": None,
             }
             client = InfluxClient(self._c.hass, connection, influx_setup.PROBE_TIMEOUT)
             try:
                 server["version"] = await client.async_version()
-                server["keeps"] = await client.async_retention()
+                server["keeps_known"], server["keeps"] = await client.async_duration()
             except InfluxError as err:
                 server["error"] = err.key
                 _LOGGER.debug("InfluxDB: %s (%s)", err.key, err.detail)
                 if err.key == "unreachable":
                     found["away_since"] = found["away_since"] or time.time()
                 if self._said[0] == connection.target:
-                    _target, server["version"], server["keeps"] = self._said
+                    _target, server["version"], server["keeps_known"], server["keeps"] = self._said
             else:
-                self._said = (connection.target, server["version"], server["keeps"])
+                self._said = (
+                    connection.target,
+                    server["version"],
+                    server["keeps_known"],
+                    server["keeps"],
+                )
                 await self.watch.async_measure(connection)
             found["server"] = server
             found["keep"] = self.keep.status(

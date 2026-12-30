@@ -111,7 +111,7 @@ export const RulesSection = (Base) =>
           ${rows.map((r) => html`<div class="ladder-row ${r.short ? "short" : ""} ${r.long ? "long" : ""}" role="listitem">
             <button class="linklike name" aria-label=${`${r.label} · ${r.value}`} @click=${() => open(r.go)}>${r.label}</button>
             <div class="track" aria-hidden="true">
-              <div class="fill ${r.hours == null ? "forever" : ""}" style="width:${Math.max(pos(r.hours) * 100, r.hours === 0 ? 0 : 1.5)}%"></div>
+              ${r.unknown ? nothing : html`<div class="fill ${r.hours == null ? "forever" : ""}" style="width:${Math.max(pos(r.hours) * 100, r.hours === 0 ? 0 : 1.5)}%"></div>`}
             </div>
             <span class="value">${r.value}</span>
           </div>`)}
