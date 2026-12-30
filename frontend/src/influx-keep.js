@@ -223,6 +223,7 @@ export const InfluxKeep = (Base) =>
           ${!p.points ? nothing : p.uncovered
             ? html`<div class="copy-part"><ul>${this._line("mdi:alert-outline", t("influx_keep_uncovered"), n(p.uncovered), p.uncovered_names.map(named), p.uncovered)}</ul></div>`
             : html`<p class="influx-made"><ha-icon icon="mdi:chart-line"></ha-icon><span>${t(p.copied ? "influx_keep_covered" : "influx_keep_covered_ha")}</span></p>`}
+          ${this._grafanaReads(p.grafana)}
           ${p.foreign?.length ? html`<div class="copy-part"><ul>${this._line("mdi:shield-check-outline", t("influx_keep_foreign"), n(p.foreign.length), p.foreign)}</ul></div>` : nothing}
           ${name || !p.points ? nothing
             : html`<details class="copy-more"><summary>${t("influx_keep_which")}</summary>

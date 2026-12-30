@@ -15,9 +15,13 @@ export const InfluxSection = (Base) =>
       if (this._influxLoading) return;
       this._influxLoading = true;
       try {
+        const was = this._influx;
         this._influx = await this._ws("influx_status");
         // what is sent, with what the last analysis suggests
         if (this._influx.connected && (again || !this._influxList || !this._influxList.analysed)) this._loadInfluxList();
+        if (this._influx.setup_running) this._lookAgain(() => this._loadInflux());
+        // Grafana draws from it: offered once it is connected
+        if (was && !was.connected && this._influx.connected) this._loadGrafana();
       } catch {
         // the page works without the section; one shown already stays
       } finally {
@@ -54,9 +58,9 @@ export const InfluxSection = (Base) =>
           badge: bad ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
           fold: true,
           // set up: how it is doing; not set up: an offer that takes little room
-          open: s.connected,
+          open: s.connected || !!s.setup || !!s.lines,
         },
-        () => (s.connected ? this._influxOn(s) : this._influxOff(s))
+        () => (s.connected ? this._influxOn(s) : s.setup ? this._influxJob(s) : this._influxOff(s))
       );
     }
 
@@ -72,9 +76,50 @@ export const InfluxSection = (Base) =>
       </div>`;
     }
 
+    _influxJob(s) {
+      const again = html`<button class="btn primary influx-again" ?disabled=${!!this._working} @click=${() => this._influxSetUp(true)}>${this.t("influx_retry")}</button>
+        <button class="linklike" @click=${() => this._influxAddress(s.apps[0])}>${this.t("influx_enter_address")}</button>`;
+      return html`${this._influxFlow({ kind: "off", icon: "mdi:connection", state: this.t("influx_state_open"), to: "InfluxDB" })}
+        ${this._setupSteps("InfluxDB", s.setup, s.setup_running, again)}`;
+    }
+
+    /** The app connects by itself: Storage Manager creates database and access. */
+    async _influxSetUp(install) {
+      if (await this._influxDo("influx_setup", { install, copy: this._influxCopyToo ?? true })) this._lookAgain(() => this._loadInflux());
+    }
+
+    /** Found or to be installed: one click, no sign-in. */
+    _influxAlone(s, app) {
+      const t = this.t;
+      const on = this._influxCopyToo ?? true;
+      const copy = html`<label class="setup-copy switch-line"><ha-icon icon="mdi:chart-bell-curve"></ha-icon>
+        <span class="what">${t("graf_copy")}<span class="muted small">${t(on ? "influx_copy_why" : "influx_copy_without")}</span></span>
+        <input type="checkbox" role="switch" .checked=${live(on)} @change=${(e) => { this._influxCopyToo = e.target.checked; this.requestUpdate(); }} /></label>`;
+      const go = (key) => html`<button class="btn primary influx-alone" ?disabled=${!!this._working} @click=${() => this._influxSetUp(!app)}>${t(key)}</button>`;
+      const other = html`<button class="btn influx-setup" ?disabled=${!!this._working} @click=${() => this._influxAddress()}>${t("influx_enter_address")}</button>`;
+      return html`<p>${t("influx_intro")}</p>
+        ${this._influxFlow({ kind: "off", icon: "mdi:connection", state: t("influx_state_open"), to: "InfluxDB" })}
+        ${app
+          ? html`${this._setupFound(app.started ? "mdi:check-circle" : "mdi:pause-circle", t("influx_app_found"), [app.name, t(app.started ? "graf_runs" : "graf_stopped")].join(" · "), app.started ? "" : "plain")}
+              <b class="influx-cap">${t("graf_comes")}</b>
+              <ul class="setup-list">${this._setupLine("mdi:database-outline", t("influx_new_database"), t("influx_new_database_text"))}
+                ${this._setupLine("mdi:account-key-outline", t("influx_new_access"), t("influx_new_access_text"))}</ul>
+              ${copy}${go(app.started ? "influx_connect" : "setup_start_app")}
+              <p><button class="linklike influx-setup" @click=${() => this._influxAddress(app)}>${t("influx_elsewhere")}</button></p>`
+          : html`${this._setupFound("mdi:magnify", t("influx_none"), t("influx_none_text"), "plain")}
+              ${this._setupWay("mdi:download", t("setup_new"), t("setup_new_text", { size: bytes(1024 ** 3, this.lang), free: s.free == null ? "–" : bytes(s.free, this.lang) }), html`${copy}
+                <p class="muted small">${t("influx_new_access_text")}</p>${go("setup_install")}`)}
+              ${this._setupWay("mdi:lan-connect", t("setup_have"), t("influx_have_text"), other)}`}
+        ${this._influxMore([t("influx_how"), t("influx_limits"), t("influx_no_undo")])}`;
+    }
+
     _influxOff(s) {
       const t = this.t;
       const app = s.apps.find((a) => a.started) || s.apps[0];
+      if (s.lines)
+        return html`<p>${t("influx_lines")}</p><div class="hand-step"><pre tabindex="0">${s.lines}</pre>
+          <button class="btn" @click=${() => this._copy(s.lines)}>${t("tpl_copy")}</button></div>`;
+      if (app ? app.alone : s.can_install) return this._influxAlone(s, app);
       return html`<p>${t("influx_intro")}</p>
         ${this._influxFlow({ kind: "off", icon: "mdi:connection", state: t("influx_state_open"), to: "InfluxDB" })}
         <p>${t("influx_steps")}</p>

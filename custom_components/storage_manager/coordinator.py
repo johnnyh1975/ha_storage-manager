@@ -73,6 +73,7 @@ from .entity_list import EntityList
 from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
 from .folder_explorer import FolderExplorer
+from .grafana import Grafana
 from .group_rules import GroupRules
 from .influx import Influx
 from .keep_longer import KeepLonger
@@ -128,6 +129,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.statistic_move = StatisticMove(self)
         self.rescue = Rescue(self)
         self.influx = Influx(self)
+        self.grafana = Grafana(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)

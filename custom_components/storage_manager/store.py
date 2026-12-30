@@ -31,6 +31,8 @@ from .const import (
 # websocket_api._wrap). History entries carry it, so a panel whose answer
 # was lost with a dropped connection can tell whether its action ran.
 REQUEST_ID: ContextVar[str | None] = ContextVar("storage_manager_request_id", default=None)
+# who sent it: an app's page opens for a user (influx_app.py)
+USER_ID: ContextVar[str | None] = ContextVar("storage_manager_user_id", default=None)
 
 SAVE_DELAY = 10
 DB_SAMPLE_MAX_AGE_DAYS = 90
@@ -158,6 +160,25 @@ def _small_backups(value: Any) -> dict[str, Any]:
     for key in ("last", "tried", "error", "detail", "failed_at"):
         if isinstance(stored.get(key), str):
             kept[key] = stored[key]
+    return kept
+
+
+def grafana_state(value: Any = None) -> dict[str, Any]:
+    """The Grafana that is set up, as stored; what has the wrong shape counts as missing."""
+    found = _mapping(value)
+    kept: dict[str, Any] = {
+        key: found[key] if isinstance(found.get(key), str) else None
+        for key in ("url", "app", "token", "source", "entity", "target")
+    }
+    kept["verify_ssl"] = found.get("verify_ssl") is not False
+    kept["source_made"] = found.get("source_made") is True
+    kept["empty"] = found.get("empty") is True
+    for key in ("readers", "influx_readers"):
+        # entity -> the dashboards that read it (grafana.py)
+        kept[key] = {
+            str(entity_id): [str(title) for title in _sequence(titles)]
+            for entity_id, titles in _mapping(found.get(key)).items()
+        }
     return kept
 
 
@@ -313,6 +334,8 @@ class ManagerData:
     # the copy of the statistics to InfluxDB: choice and last result (influx.py);
     # no address and no sign-in, those are Home Assistant's own integration's
     influx: dict[str, Any] = field(default_factory=lambda: _influx(None))
+    # the Grafana that shows the data (grafana.py), with the token made there for us
+    grafana: dict[str, Any] = field(default_factory=lambda: grafana_state())
     # kind of sensor -> tier or "off" (see advisor.KINDS); missing = built-in rule
     kind_rules: dict[str, str] = field(default_factory=dict)
     # event_type -> days kept (see event_retention.py)
@@ -443,6 +466,7 @@ class ManagerData:
             },
             small_backups=_small_backups(data.get("small_backups")),
             influx=_influx(data.get("influx")),
+            grafana=grafana_state(data.get("grafana")),
             event_retention={
                 str(k): int(v)
                 for k, v in _mapping(data.get("event_retention")).items()
@@ -640,6 +664,7 @@ class ManagerData:
             "post_disable": self.post_disable,
             "seen_off": self.seen_off,
             "influx": self.influx,
+            "grafana": self.grafana,
         }
 
 

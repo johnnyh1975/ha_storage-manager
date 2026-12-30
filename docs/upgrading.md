@@ -8,7 +8,7 @@ There is nothing to set up again. An InfluxDB you use already stays as it is: *S
 
 ### Going back to 2.2.0b2
 
-2.2.0b2 knows what you switched off, but not what you switched on beside a filter in YAML, nor the areas and labels added there. It forgets these, and they are no longer sent.
+2.2.0b2 knows what you switched off, but not what you switched on beside a filter in YAML, nor the areas and labels added there. It forgets these, and they are no longer sent. It does not know Grafana either and forgets the connection; the dashboard and everything else in Grafana stay.
 
 ### Going back from 2.2.0b2
 

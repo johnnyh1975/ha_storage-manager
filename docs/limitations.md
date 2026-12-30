@@ -52,7 +52,7 @@ A large database is covered by [load tests](load-tests.md) with ten million stat
 
 ## InfluxDB
 
-- **History and the Energy dashboard** read only Home Assistant's own database. For charts from InfluxDB you need another program, such as Grafana.
+- **History and the Energy dashboard** read only Home Assistant's own database. Charts from InfluxDB come from Grafana, which Storage Manager can set up.
 - **Only the hourly long-term statistics are copied.** The history recorded before you connected InfluxDB is not; from then on Home Assistant sends the live values itself. The 5-minute statistics are not copied.
 - **After a time without InfluxDB** only values that Home Assistant recorded are added afterwards. An interruption shorter than 15 seconds can go unnoticed.
 - **An entity named one by one in your YAML** cannot be switched off in the panel. Take it out there first.
@@ -64,7 +64,14 @@ A large database is covered by [load tests](load-tests.md) with ten million stat
 - **InfluxDB 3 cannot delete single values**, so there is no retention per entity for it.
 - **InfluxDB 1 up to version 1.11 with several retention policies**: when two of them hold values of the same names, no time can be set, because InfluxDB would delete in all of them.
 - **InfluxDB 3 Core** reads long periods slowly, and its first copy takes longest: 1 million hourly values took about 4 minutes, and 20 seconds with versions 1 and 2.
-- **Tested** with InfluxDB 1.13.2, 2.10.3 and 3 Core 3.12.4 as plain servers, deleting with several retention policies also with 1.8.10 and 1.11.8, not with the InfluxDB apps of Home Assistant OS.
+- **Tested** with InfluxDB 1.13.2, 2.10.3 and 3 Core 3.12.4 as plain servers, deleting with several retention policies also with 1.8.10 and 1.11.8, not with the InfluxDB apps of Home Assistant OS. Installing the apps for InfluxDB 1 (6.0.1) and Grafana (13.1.0) was tested with the Supervisor on a plain Linux with Docker, not on Home Assistant OS.
+
+## Grafana
+
+- **Grafana can write to InfluxDB.** It gets the same access as Home Assistant, because one that only reads needs an InfluxDB administrator, whose sign-in Storage Manager does not keep.
+- **The chart on the page** is shown for the Grafana app only. A Grafana elsewhere opens in a tab of its own.
+- **InfluxDB 3 Core** reads only a few days at once, so the dashboard starts with three days there.
+- **Which entities your own dashboards show** is read from their queries. A dashboard that builds the names itself, such as with a variable, is not recognized; neither is a Grafana that is not set up here.
 
 ## Backup limits
 
@@ -73,7 +80,7 @@ A large database is covered by [load tests](load-tests.md) with ten million stat
 
 ## Usage detection
 
-- **Not seen**: templates and programs that build entity ids, and anything that reads from another machine or straight from the database (Grafana, scripts elsewhere). Check those before shortening a history they read.
+- **Not seen**: templates and programs that build entity ids, and anything that reads from another machine or straight from the database (scripts elsewhere, a Grafana you have not [connected](how-it-works.md#charts-with-grafana)). Check those before shortening a history they read.
 - **Node-RED and AppDaemon on Home Assistant OS** are usually not readable, because Home Assistant cannot open their app folders. The panel names these apps instead. See [Programs outside Home Assistant](how-it-works.md#programs-outside-home-assistant) for how to make them readable.
 - **Other custom cards** (and custom features on a tile) keep their entities out of a **Don't record** rule, but not out of a shorter retention. Check them first.
 - **Dashboards made by a strategy**, and cards inside auto-entities or decluttering cards, are not read. [History cards](how-it-works.md#history-cards) lists what is recognized and what is not.

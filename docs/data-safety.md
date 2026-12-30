@@ -73,7 +73,7 @@ When Home Assistant has put the damaged file aside and started a new one, the ba
 - **Only catalogued paths** are deleted from the disk, inside the config folder, never through symbolic links. A file to review (an old log, a damaged database copy) written after the scan you confirmed stays. Unknown large files are listed, never deleted.
 - **In InfluxDB** (2.2 beta) nothing is deleted until you set a time and confirm it. Only values Home Assistant itself wrote there go, and when Storage Manager cannot be sure of that, it stops. See [How long InfluxDB keeps values](how-it-works.md#long-term-data-in-influxdb).
 - **Through Home Assistant**: backups are deleted through its backup manager, unused Docker images through the Supervisor.
-- **Nothing leaves your installation** except your backups, which go to the locations you chose, the notifications you set up, and, when you connect it, the InfluxDB at the address you entered. No cloud, no telemetry.
+- **Nothing leaves your installation** except your backups, which go to the locations you chose, the notifications you set up, and, when you connect them, the InfluxDB and the Grafana at the address you entered. No cloud, no telemetry.
 
 ### After a start
 

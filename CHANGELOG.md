@@ -3,12 +3,16 @@
 ## Unreleased
 
 ### Added
+- **Charts of all years with Grafana.** The Database page finds your Grafana, as an app or at its address, or installs it. It connects Grafana to InfluxDB and creates one dashboard; your own dashboards stay as they are. With the app, the chart is on the page, and an entity's sheet leads to it. See [Charts with Grafana](docs/how-it-works.md#charts-with-grafana).
+- **InfluxDB is installed the same way.** With the Supervisor, one click installs the app for InfluxDB 1, starts it and connects Home Assistant. You need no password.
+- Entities that your Grafana dashboards show from Home Assistant's database count as in use. When you shorten the time in InfluxDB, the preview says how many entities your dashboards show.
 - **Choose what goes to InfluxDB, also with a filter in YAML.** The Database page has one list with a switch for each entity, sorted by device, with a search and filters for what is sent, not sent, changed and new. Each entity says why it is sent or not. The same switch is in the entity's sheet. Your YAML stays as it is; an entity it names one by one has to be taken out there, and the page shows the line.
 - Beside a filter in YAML you can add areas and labels, so that new devices in them come along.
 - An entity switched off and on again within an hour has no gap in InfluxDB: the values in between are added from Home Assistant's history.
 
 ### Changed
 - *Need not go to InfluxDB* is now the filter *Suggestions* in this list. What you left out stays left out.
+- For the WebSocket: `grafana_status`, `grafana_probe`, `grafana_setup`, `grafana_remove` and `influx_setup` are new, and `influx_status` has `can_install`, `free`, `setup`, `setup_running` and `lines`.
 - For the WebSocket: `influx_entities`, `influx_switch` and `influx_along` replace `influx_leave_out`, and `influx_status` no longer has `leave`.
 
 ## 2.2.0b2 – 2026-12-29 (public beta)

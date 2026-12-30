@@ -384,12 +384,10 @@ class EntityList:
             check = self._c.store.data.usage_check
             folders = self._c.store.data.outside_folders
             before = (dict(check), dict(folders))
+            every = entity_ids | set(self._usage)
+            _influx, grafana = await self._c.grafana.async_readers(every)
             self._usage = await usage_mod.async_collect(
-                self._c.hass,
-                entity_ids | set(self._usage),
-                check,
-                dt_util.utcnow().timestamp(),
-                folders,
+                self._c.hass, every, check, dt_util.utcnow().timestamp(), folders, grafana
             )
             self._usage_at = time.time()
             if (check, folders) != before:

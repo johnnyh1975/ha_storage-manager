@@ -173,6 +173,28 @@
     "storage_manager/folder_scan_cancel": {
       "request_id": "optional"
     },
+    "storage_manager/grafana_probe": {
+      "request_id": "optional",
+      "url": "required",
+      "verify_ssl": "optional"
+    },
+    "storage_manager/grafana_remove": {
+      "request_id": "optional"
+    },
+    "storage_manager/grafana_setup": {
+      "copy": "optional",
+      "install": "optional",
+      "password": "optional",
+      "request_id": "optional",
+      "token": "optional",
+      "url": "optional",
+      "username": "optional",
+      "verify_ssl": "optional",
+      "words": "required"
+    },
+    "storage_manager/grafana_status": {
+      "request_id": "optional"
+    },
     "storage_manager/group_rule": {
       "dry_run": "optional",
       "expect": "optional",
@@ -256,6 +278,11 @@
       "request_id": "optional",
       "url": "required",
       "verify_ssl": "optional"
+    },
+    "storage_manager/influx_setup": {
+      "copy": "optional",
+      "install": "optional",
+      "request_id": "optional"
     },
     "storage_manager/influx_sparse": {
       "on": "required",

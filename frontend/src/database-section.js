@@ -17,7 +17,7 @@ const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
-export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx", "influx-keep", "files"];
+export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx", "influx-keep", "grafana", "files"];
 // sections and the area they live in since 2.0 (the rest is in Database)
 export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", files: "cleanup", inbox: "rules", settings: "rules", "influx-keep": "rules" };
 const INBOX_SHOWN = 3;
@@ -122,6 +122,7 @@ export const DatabaseSection = (Base) =>
       this._detail = loading;
       if (this._statsRet === undefined) this._loadStatsRetention(); // "keep forever" in the sheet
       if (this._influx === undefined) this._loadInflux();
+      if (this._grafana === undefined) this._loadGrafana();
       try {
         const detail = await this._ws("entity_detail", { entity_id: entityId });
         if (this._detail !== loading) return; // closed meanwhile, or another one opened
@@ -228,6 +229,7 @@ export const DatabaseSection = (Base) =>
         const wrong = influx.connected && (influx.server?.error || influx.copy.error);
         items.push({ key: "influx", label: "InfluxDB", note: wrong ? t("influx_problem") : null });
       }
+      if (this._grafana) items.push({ key: "grafana", label: "Grafana", note: this._grafana.ready?.error ? t("influx_problem") : null });
       if (ent?.analysis_at) items.push({ key: "inbox", label: t("jump_inbox"), n: (ent.inbox || []).length });
       const d = this._dead;
       if (d && (d.items.length || d.disabled.length)) items.push({ key: "dead", label: t("jump_dead"), n: d.items.length || null });
@@ -409,7 +411,7 @@ export const DatabaseSection = (Base) =>
         ${this._renderEffect(ent)}
         ${this._renderHeatmap()}
         ${this._window.renderResult()}
-        ${this._renderInflux()}
+        ${this._renderInflux()}${this._renderGrafana()}
         ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
       `;
     }
@@ -419,7 +421,7 @@ export const DatabaseSection = (Base) =>
       const d = this._detail;
       const row = d ? this._rowById(d.entity_id) : undefined;
       return html`<sm-detail-sheet .host=${this} .hass=${this.hass} .detail=${d} .row=${row}
-        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl} .limits=${this._statsRet} .influx=${this._influx} .influxList=${this._influxList}
+        .value=${row ? this._effective(row) : "default"} .busy=${this._working} .raw=${this._raw} .tpl=${this._tpl} .limits=${this._statsRet} .influx=${this._influx} .influxList=${this._influxList} .grafana=${this._grafana}
         .setUp=${d ? this._overview?.data?.lean_templates?.[d.entity_id] : undefined}
         @close=${() => (this._detail = undefined)}></sm-detail-sheet>`;
     }

@@ -25,6 +25,7 @@ from homeassistant.util.json import json_loads
 import yaml
 from yarl import URL
 
+from .influx_app import AppClient, is_app
 from .influx_client import (
     INFLUX_DOMAIN,
     Connection,
@@ -72,6 +73,8 @@ def suggestions(installed: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
                 "slug": app["slug"],
                 "name": app["name"],
                 "started": app["state"] == "started",
+                # set up without a sign-in (influx_app.py)
+                "alone": is_app(app["slug"]),
                 "url": f"http://{app['slug'].replace('_', '-')}:{port}",
             }
         )
@@ -215,8 +218,11 @@ async def async_connect(
     username: str | None = None,
     password: str | None = None,
     token: str | None = None,
+    app: str | None = None,
 ) -> dict[str, Any]:
     """Create what is missing and connect Home Assistant.
+
+    ``app``: the slug of the InfluxDB app there: nobody has to sign in then.
 
     ``yaml``: the lines to write by hand, before Home Assistant 2026.3, whose
     InfluxDB integration has no dialog.
@@ -234,10 +240,15 @@ async def async_connect(
         verify_ssl=verify_ssl,
     )
     created: str | None
+    client: InfluxClient
     if found["major"] == 1:
         if found["needs"] == "nothing":
             connection = replace(connection, username=None, password=None)
-        client = InfluxClient(hass, connection)
+        if app and found["needs"] == "password":
+            # a name says that InfluxDB asks for a sign-in; the user is created next
+            client = AppClient(hass, replace(connection, username=USER), app)
+        else:
+            client = InfluxClient(hass, connection)
         connection, created = await _async_create_v1(client, database)
     else:
         if found["needs"] == "new":

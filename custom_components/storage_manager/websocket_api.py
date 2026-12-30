@@ -47,10 +47,11 @@ from .const import (
 )
 from .coordinator import StorageCoordinator
 from .errors import KNOWN
+from .grafana_dashboard import WORDS
 from .health import ATTESTATIONS, HIDEABLE
 from .repack import REPACK_METHODS
 from .small_backups import DEFAULTS as SMALL_DEFAULTS
-from .store import REQUEST_ID
+from .store import REQUEST_ID, USER_ID
 from .targets import ALL_CLEAN_TARGETS
 
 _LOGGER = logging.getLogger(__name__)
@@ -154,6 +155,7 @@ def _wrap(
     async def handler(hass: HomeAssistant, connection: ActiveConnection, msg: Msg) -> None:
         # history entries written while this command runs carry the panel's id
         token = REQUEST_ID.set(msg.get("request_id"))
+        user = USER_ID.set(connection.user.id)
         try:
             result = await func(hass, _coordinator(hass), msg)
         except HomeAssistantError as err:
@@ -177,6 +179,7 @@ def _wrap(
             return
         finally:
             REQUEST_ID.reset(token)
+            USER_ID.reset(user)
         connection.send_result(msg["id"], result)
 
     return handler
@@ -342,6 +345,10 @@ async def _influx_connect(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) 
     return await c.async_influx_connect(copy=msg["copy"], **{k: msg[k] for k in keys if k in msg})
 
 
+async def _influx_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.influx.async_setup(install=msg["install"], copy=msg["copy"])
+
+
 async def _influx_choose(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     return await c.async_influx_choose(
         msg["mode"], msg["entities"], msg["areas"], msg["labels"], dry_run=msg["dry_run"]
@@ -377,6 +384,29 @@ async def _influx_keep(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> 
 async def _influx_check(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
     c.influx.start()
     return await c.async_influx_status()
+
+
+async def _grafana_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.grafana.async_status()
+
+
+async def _grafana_probe(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.grafana.async_probe(msg["url"], msg["verify_ssl"])
+
+
+async def _grafana_setup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.grafana.async_setup(
+        words=msg["words"],
+        install=msg["install"],
+        url=msg.get("url"),
+        verify_ssl=msg["verify_ssl"],
+        copy=msg["copy"],
+        **{k: msg[k] for k in ("username", "password", "token") if msg.get(k)},
+    )
+
+
+async def _grafana_remove(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
+    return await c.grafana.async_remove()
 
 
 async def _group_rule(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Msg:
@@ -850,6 +880,15 @@ def async_setup(hass: HomeAssistant) -> None:
     _register(
         hass,
         {
+            "type": f"{DOMAIN}/influx_setup",
+            vol.Optional("install", default=False): bool,
+            vol.Optional("copy", default=True): bool,
+        },
+        _influx_setup,
+    )
+    _register(
+        hass,
+        {
             "type": f"{DOMAIN}/influx_choose",
             vol.Required("mode"): vol.In(["all", "chosen"]),
             vol.Optional("entities", default=[]): [ENTITY_ID],
@@ -859,6 +898,34 @@ def async_setup(hass: HomeAssistant) -> None:
         },
         _influx_choose,
     )
+    _register(hass, {"type": f"{DOMAIN}/grafana_status"}, _grafana_status)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/grafana_probe",
+            vol.Required("url"): SHORT_TEXT,
+            vol.Optional("verify_ssl", default=True): bool,
+        },
+        _grafana_probe,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/grafana_setup",
+            # none: the app of this Home Assistant
+            vol.Optional("url"): SHORT_TEXT,
+            vol.Optional("verify_ssl", default=True): bool,
+            vol.Optional("username"): SECRET,
+            vol.Optional("password"): SECRET,
+            vol.Optional("token"): SECRET,
+            vol.Optional("install", default=False): bool,
+            vol.Optional("copy", default=False): bool,
+            # the dashboard speaks the language of the panel
+            vol.Required("words"): {vol.Required(word): SHORT_TEXT for word in WORDS},
+        },
+        _grafana_setup,
+    )
+    _register(hass, {"type": f"{DOMAIN}/grafana_remove"}, _grafana_remove)
     _register(hass, {"type": f"{DOMAIN}/rescue_copies"}, _rescue_copies)
     _register(
         hass,

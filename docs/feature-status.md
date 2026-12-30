@@ -11,6 +11,7 @@
 | Five pages by question; database map; retention per device, integration and event type; automatic backup thinning; backup timeline; statistics check per statistic; statistics to a successor; write heatmap; Home Assistant's own database report | ✅ Shipped (2.0) |
 | Single entities kept longer than the standard, a statistic kept forever; the backup plan with small backups in between, a number per location and backups of other tools; the database size in a year; statistics back from a damaged database; use by programs outside Home Assistant; caches and single backups you want to keep | ✅ Shipped (2.1) |
 | Long-term statistics copied to InfluxDB 1, 2 or 3, with setup and a choice of entities | 🧪 In beta (2.2) |
+| InfluxDB and Grafana installed as apps and set up, or an existing Grafana connected | 🧪 In beta (2.2) |
 | How long InfluxDB 1 or 2 keeps values, for all and per entity | 🧪 In beta (2.2) |
 | Rules and settings: bring back the last states, save as a file and load in another Home Assistant | 🧪 In beta (2.2) |
 | Shorter pages with more pictures: overview, cleanup, database health, rules, detail sheet and activity, and the dialogs that delete | 🧪 In beta (2.2) |

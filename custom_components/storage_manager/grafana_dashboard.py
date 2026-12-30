@@ -1,0 +1,248 @@
+"""The dashboard Storage Manager creates in Grafana, and what other dashboards read.
+
+Pure functions: a dashboard as Grafana's JSON, and the entities named in one.
+InfluxQL only, which InfluxDB 1, 2 and 3 all answer.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+import re
+from typing import Any
+
+from .influx_client import MEASUREMENT, TAG
+
+UID = "storage_manager"
+# what the panel shows on its own page: the long-term statistics
+LONG_PANEL = 3
+INFLUX = "influxdb"
+# in the names of the kinds of data source that can read Home Assistant's database
+DATABASES = ("sql", "postgres", "maria")
+
+# the words in the dashboard, in the language of the panel that creates it
+WORDS = (
+    *("title", "entity", "last", "values", "long"),
+    *("mean", "highest", "lowest", "used", "value"),
+)
+
+ENTITY_RE = re.compile(r"(?<![\w.])([a-z_]+\.[a-z0-9_]+)(?!\w)")
+# a name as a value of its own: 'power', "power", /^power$/ or the whole text
+NAME_RE = re.compile(r"['\"/^]+([a-z0-9_]+)['\"/$]+")
+WHOLE_RE = re.compile(r"[a-z0-9_]+")
+# words of the query languages and of Home Assistant's own columns, never an entity here
+COMMON = frozenset({"entity_id", "domain", "value", "time", "state", "mean", "name", "influxdb"})
+
+
+def dashboard(source: str, words: Mapping[str, str], entity: str, since: str) -> dict[str, Any]:
+    """The dashboard: one entity to choose, its values and its long-term statistics.
+
+    Every chart follows the time chosen at the top and sums up over long ones.
+    ``entity``: the object id shown first. ``since``: the time shown first.
+    """
+    where = {"type": INFLUX, "uid": source}
+
+    def ask(query: str, alias: str, ref: str = "A") -> dict[str, Any]:
+        return {
+            "refId": ref,
+            "datasource": where,
+            "rawQuery": True,
+            "query": query,
+            "alias": alias,
+            "resultFormat": "time_series",
+        }
+
+    def line(name: str, **custom: Any) -> dict[str, Any]:
+        return {
+            "matcher": {"id": "byName", "options": name},
+            "properties": [
+                {"id": "color", "value": {"mode": "fixed", "fixedColor": custom.pop("color")}},
+                *({"id": f"custom.{k}", "value": v} for k, v in custom.items()),
+            ],
+        }
+
+    def chart(number: int, title: str, place: Mapping[str, int], asked: Any, looks: Any) -> Any:
+        return {
+            "id": number,
+            "title": title,
+            "type": "timeseries",
+            "datasource": where,
+            "gridPos": place,
+            "targets": asked,
+            "fieldConfig": {
+                "defaults": {
+                    "decimals": 1,
+                    "custom": {"lineWidth": 2, "fillOpacity": 0, "spanNulls": True},
+                },
+                "overrides": looks,
+            },
+            "options": {
+                "legend": {
+                    "showLegend": len(asked) > 1,
+                    "displayMode": "list",
+                    "placement": "bottom",
+                },
+                "tooltip": {"mode": "multi"},
+            },
+        }
+
+    values = "/.*/ WHERE \"entity_id\" = '${entity:raw}' AND $timeFilter"
+    # the id with its domain or source in front: sensor.power, energy:power
+    hours = f'"{MEASUREMENT}" WHERE "{TAG}" =~ /[.:]${{entity:raw}}$/ AND $timeFilter'
+
+    def of_hours(what: str) -> str:
+        return f"SELECT {what} FROM {hours} GROUP BY time($__interval) fill(none)"
+
+    mean, high, low, used = (words[k] for k in ("mean", "highest", "lowest", "used"))
+    return {
+        "uid": UID,
+        "title": words["title"],
+        "tags": ["storage-manager"],
+        "timezone": "browser",
+        "schemaVersion": 39,
+        "time": {"from": since, "to": "now"},
+        "templating": {
+            "list": [
+                {
+                    "name": "entity",
+                    "label": words["entity"],
+                    "type": "query",
+                    "datasource": where,
+                    # live values and statistics: some have only one of the two
+                    "query": f'SHOW TAG VALUES WITH KEY IN ("entity_id", "{TAG}")',
+                    "regex": "/^(?:[^.:]+[.:])?(.+)$/",
+                    "refresh": 1,
+                    "sort": 1,
+                    "multi": False,
+                    "includeAll": False,
+                    "current": {"text": entity, "value": entity},
+                }
+            ]
+        },
+        "panels": [
+            {
+                "id": 1,
+                "title": words["last"],
+                "type": "stat",
+                "datasource": where,
+                "gridPos": {"x": 0, "y": 0, "w": 6, "h": 7},
+                "targets": [ask(f'SELECT last("value") FROM {values}', words["value"])],
+                "fieldConfig": {"defaults": {"decimals": 1}, "overrides": []},
+                "options": {
+                    "reduceOptions": {"calcs": ["lastNotNull"]},
+                    "colorMode": "none",
+                    "graphMode": "none",
+                },
+            },
+            chart(
+                2,
+                words["values"],
+                {"x": 6, "y": 0, "w": 18, "h": 7},
+                [
+                    ask(
+                        f'SELECT mean("value") FROM {values} GROUP BY time($__interval) fill(none)',
+                        words["value"],
+                    )
+                ],
+                [],
+            ),
+            chart(
+                LONG_PANEL,
+                words["long"],
+                {"x": 0, "y": 7, "w": 24, "h": 10},
+                [
+                    ask(of_hours('mean("mean")'), mean),
+                    ask(of_hours('max("max")'), high, "B"),
+                    ask(of_hours('min("min")'), low, "C"),
+                    # a meter has no mean: what it counted, as bars
+                    ask(of_hours('difference(last("sum"))'), used, "D"),
+                ],
+                [
+                    line(mean, color="blue"),
+                    line(high, color="orange", lineWidth=1, fillBelowTo=low, fillOpacity=12),
+                    line(low, color="purple", lineWidth=1),
+                    line(used, color="green", drawStyle="bars", fillOpacity=70),
+                ],
+            ),
+        ],
+    }
+
+
+def _strings(value: Any) -> Iterable[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+def _source_type(value: Any, types: Mapping[str, str], inherited: str) -> str:
+    """The kind of database behind a panel's or a query's data source."""
+    if isinstance(value, dict):
+        named = types.get(str(value.get("uid")))
+        return named or str(value.get("type") or "") or inherited
+    if isinstance(value, str):  # old dashboards: by name
+        return types.get(value, inherited)
+    return inherited
+
+
+def _named(part: Any, by_name: Mapping[str, set[str]]) -> set[str]:
+    """The entities a query names: whole ids, and object ids where it asks for ``entity_id``."""
+    texts = list(_strings(part))
+    found = {token for text in texts for token in ENTITY_RE.findall(text)}
+    if any("entity_id" in text for text in texts):
+        names = {name for text in texts for name in NAME_RE.findall(text)}
+        names |= {text for text in texts if WHOLE_RE.fullmatch(text)}
+        for name in names - COMMON:
+            found |= by_name.get(name, set())
+    return found
+
+
+def read_by(
+    board: Mapping[str, Any], wanted: Iterable[str], types: Mapping[str, str]
+) -> tuple[set[str], set[str]]:
+    """The wanted entities a dashboard names: in queries of InfluxDB, and of a database.
+
+    A database can be Home Assistant's own; Prometheus and others never are.
+
+    ``types``: data source, by uid and by name -> its kind; "" for the default one.
+    """
+    known = set(wanted)
+    by_name: dict[str, set[str]] = {}
+    for entity_id in known:
+        by_name.setdefault(entity_id.partition(".")[2], set()).add(entity_id)
+    influx: set[str] = set()
+    other: set[str] = set()
+
+    def note(part: Any, kind: str) -> None:
+        if kind == INFLUX:
+            influx.update(_named(part, by_name) & known)
+        elif not kind or any(word in kind for word in DATABASES):
+            other.update(_named(part, by_name) & known)
+
+    def walk(panels: Any) -> None:
+        for panel in panels if isinstance(panels, list) else []:
+            if not isinstance(panel, dict):
+                continue
+            kind = _source_type(panel.get("datasource"), types, types.get("", ""))
+            for target in panel.get("targets") or []:
+                if isinstance(target, dict):
+                    note(
+                        {k: v for k, v in target.items() if k != "datasource"},
+                        _source_type(target.get("datasource"), types, kind),
+                    )
+            walk(panel.get("panels"))
+
+    walk(board.get("panels"))
+    for row in board.get("rows") or []:  # dashboards from before Grafana 5
+        if isinstance(row, dict):
+            walk(row.get("panels"))
+    templating = board.get("templating")
+    for variable in (templating.get("list") if isinstance(templating, dict) else None) or []:
+        if isinstance(variable, dict):
+            kind = _source_type(variable.get("datasource"), types, types.get("", ""))
+            # the value chosen last counts too: the panels ask for it
+            note({"q": "entity_id", "v": variable.get("current"), "o": variable.get("query")}, kind)
+    return influx, other

@@ -315,3 +315,19 @@ test("a device gets the picture of what it is, not of its battery", () => {
   assert.equal(deviceIcon(undefined, ["foo.a"], "Ding"), "mdi:devices");
   assert.equal(icon(undefined, { "automation.router": {} }), "mdi:robot");
 });
+
+test("no text is written down twice, where the second would silently win", async () => {
+  const { readFile, readdir } = await import("node:fs/promises");
+  const files = ["i18n.js", ...(await readdir(new URL("../src/lang/", import.meta.url))).map((f) => `lang/${f}`)];
+  for (const file of files) {
+    let seen = new Set();
+    const twice = [];
+    for (const line of (await readFile(new URL(`../src/${file}`, import.meta.url), "utf8")).split("\n")) {
+      if (line.startsWith("}")) seen = new Set();
+      const key = /^  (\w+):/.exec(line)?.[1];
+      if (key && seen.has(key)) twice.push(key);
+      if (key) seen.add(key);
+    }
+    assert.deepEqual(twice, [], file);
+  }
+});

@@ -24,6 +24,7 @@ flowchart TB
     end
     PA["Panel<br/>frontend/src"]
     IDB[("InfluxDB")]
+    GR["Grafana"]
 
     DB -- "read only" --> AN --> ST --> CO
     DISK --> CO
@@ -33,6 +34,7 @@ flowchart TB
     CO --> EN
     CO --> WS --> PA
     DB -- "hourly statistics<br/>influx.py" --> IDB
+    CO -- "data source, dashboard<br/>grafana.py" --> GR --> IDB
 ```
 
 1. **The analysis reads the database**: `database.async_analyze`, read only, in the recorder's own executor. It runs every night, on demand, and after a change. The result goes into the store.
@@ -40,6 +42,8 @@ flowchart TB
 3. **Service modules work out the figures** from that: recommendations, health checks, forecasts, estimates.
 4. **The result is one dictionary**, `coordinator.data`. Sensors, repair issues and notifications read it, and the panel gets it with the command `overview`. Larger lists, such as the entities, have commands of their own.
 5. **The panel is told, not fed.** `storage_manager/subscribe` only says that something changed; the panel then asks for `overview` again.
+
+InfluxDB and Grafana are set up by `influx_setup.py` and `grafana.py`. Installing and starting an app, and the steps of a setup in the background, are shared in `app_setup.py`. `influx_app.py` creates the database and the user through the page of the InfluxDB app, only while a setup a person started is at work.
 
 Two things to know when you change this path:
 
@@ -114,6 +118,7 @@ The SQL for this is in `database.py`, `undo.py` and the modules named. A repack 
 | Older small backups, and those of a `create_backup` series | `small_backups.py` | Per location, only after a new one is stored there, only its own; no Undo |
 | Docker images nothing uses | `disk.py` | Through the Supervisor's repair |
 | Values in InfluxDB 1 and 2 past their time | `influx_keep.py`, `influx_points.py` | Only what Home Assistant sent; never the copied statistics. Undo when applied, up to a limit; none for the nightly run |
+| The dashboard Storage Manager made in Grafana | `grafana.py` | Only that one, by its own id; no Undo, it can be created again |
 
 InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a lock, but not the safety chain, which is about the recorder database.
 

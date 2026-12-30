@@ -471,6 +471,7 @@ window.hass = {
       throw { code: "home_assistant_error", message: "At least one available backup agent must be selected, got []" };
     }
   },
+  themes: { darkMode: params.get("theme") === "dark" },
   callWS: async (msg) => {
     const type = msg.type.replace("storage_manager/", "");
     calls.push(msg);
@@ -485,6 +486,8 @@ window.hass = {
       delete window.__refuse[type];
       throw { code: "storage_manager_error", message };
     }
+    // the way to an app's page inside Home Assistant
+    if (type === "supervisor/api") return msg.endpoint === "/ingress/session" ? { session: "s1" } : { ingress_url: "/api/hassio_ingress/page/" };
     // the overview fails (the database unreachable) the next __failOverview times
     if (type === "overview" && window.__failOverview > 0) {
       window.__failOverview -= 1;
@@ -704,6 +707,10 @@ window.hass = {
         return structuredClone(l);
       }
       if (type === "influx_probe") return { url: msg.url, version: "1.13.2", major: 1, needs: "password", ...window.__influxFound };
+      if (type === "influx_setup") {
+        s.setup_running = true;
+        s.setup = { steps: [...(msg.install ? ["install"] : []), "start", "connect"], step: msg.install ? "install" : "start", error: null };
+      }
       if (type === "influx_connect") {
         s.connected = true;
         s.sending = true;
@@ -738,6 +745,21 @@ window.hass = {
       }
       if (type === "influx_check") s.copy = { ...s.copy, running: true };
       return structuredClone(s);
+    }
+    // Grafana: a test sets window.__grafana to begin elsewhere
+    if (type.startsWith("grafana_")) {
+      if (window.__grafanaFails) throw { code: "storage_manager_error", message: window.__grafanaFails };
+      const g = (window.__grafana ??= {
+        influx: false, supervised: true, job: null, running: false, ready: null, copy: false,
+        found: { app: null, can_install: true, free: 48 * 1024 ** 3, other: null },
+      });
+      if (type === "grafana_probe") return { url: msg.url, version: "13.3.0", signed_in: false, dashboards: null, source: null };
+      if (type === "grafana_setup") {
+        g.running = true;
+        g.job = { steps: ["install", "start", "source", "dashboard", "check"], step: "start", error: null };
+      }
+      if (type === "grafana_remove") g.ready = null;
+      return structuredClone({ ...g, ...(type === "grafana_remove" ? { left: false } : {}) });
     }
     if (type === "rescue_copies") {
       return { copies: window.__copies || [

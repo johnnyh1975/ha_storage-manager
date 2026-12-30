@@ -1,0 +1,743 @@
+"""Charts of the long-term data: find Grafana or install it, and set it up.
+
+Home Assistant shows only what its own database holds. Grafana draws what
+InfluxDB keeps. Here it is found (as an app or at an address), installed as an
+app where there is none, and given two things: a data source for the InfluxDB
+Home Assistant sends to, and one dashboard. A data source for that InfluxDB
+that is there already is used instead, and other dashboards are never changed.
+
+Signing in: the app takes its own standard sign-in from inside Home Assistant,
+without an open port. Any other Grafana is signed in to once; Storage Manager
+creates an access of its own with it, which may edit dashboards and no more,
+and keeps only that.
+
+What the other dashboards name is read, so that a deletion can say who reads it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from functools import partial
+import logging
+import time
+from typing import TYPE_CHECKING, Any
+
+import aiohttp
+from homeassistant.components import network
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.hassio import is_hassio
+from homeassistant.util.json import json_loads
+from yarl import URL
+
+from . import addons, app_setup
+from .app_setup import INSTALL, START, Work
+from .grafana_dashboard import INFLUX, UID, dashboard, read_by
+from .influx_client import Connection
+from .store import grafana_state
+
+if TYPE_CHECKING:
+    from .coordinator import StorageCoordinator
+
+_LOGGER = logging.getLogger(__name__)
+
+# the app of the Home Assistant Community Apps, whose repository every Supervisor has
+APP = "a0d7b954_grafana"
+PORT = 3000
+# the app's documented sign-in; it cannot be changed there, only the user replaced
+APP_USER, APP_PASSWORD = "admin", "hassio"  # noqa: S105 - documented by the app
+NAME = "Storage Manager"
+SOURCE_NAME = "Home Assistant (InfluxDB)"
+LOCAL = frozenset({"localhost", "127.0.0.1", "::1"})
+# looking around must not hold up the page
+LOOK_TIMEOUT = 4
+TIMEOUT = 30
+# what a page shows of a Grafana that is not set up is looked up again after this
+FOUND_AGE = 60
+# the dashboards are read again after this
+READ_AGE = 600
+MAX_DASHBOARDS = 500
+AT_ONCE = 8
+# InfluxDB 3 Core reads about three days at once, the others any time
+SINCE, SINCE_3 = "now-1y", "now-3d"
+
+SOURCE, DASHBOARD, CHECK, COPY = "source", "dashboard", "check", "copy"
+
+
+class GrafanaError(HomeAssistantError):
+    """Grafana did not do what was asked; the message is the panel's key."""
+
+    def __init__(self, key: str, detail: str = "") -> None:
+        """Keep the server's own words for the log, away from the key."""
+        super().__init__(f"grafana_{key}")
+        self.key = key
+        self.detail = detail[:300]
+
+
+@dataclass(frozen=True)
+class Access:
+    """Where a Grafana is and how to sign in; None: without signing in."""
+
+    url: str
+    username: str | None = field(default=None, repr=False)
+    password: str | None = field(default=None, repr=False)
+    token: str | None = field(default=None, repr=False)
+    verify_ssl: bool = True
+
+    @property
+    def signs_in(self) -> bool:
+        """Whether there is anything to sign in with."""
+        return bool(self.token or self.username)
+
+
+def address(url: str) -> str:
+    """The address as entered, checked; GrafanaError when it is none."""
+    url = url.strip()
+    if "://" not in url:
+        url = f"http://{url}"
+    try:
+        parsed = URL(url)
+        good = parsed.scheme in ("http", "https") and parsed.host and parsed.user is None
+    except ValueError:
+        good = None
+    if not good or parsed.query_string or parsed.fragment:
+        raise GrafanaError("address")
+    return url.rstrip("/")
+
+
+async def _async_ask(
+    hass: HomeAssistant,
+    access: Access,
+    method: str,
+    path: str,
+    *,
+    json: Any = None,
+    params: Mapping[str, str] | None = None,
+    timeout: float = TIMEOUT,
+) -> tuple[int, Any]:
+    """Status and content of an answer; GrafanaError when there is none or it is refused."""
+    headers = {}
+    if access.token:
+        headers["Authorization"] = f"Bearer {access.token}"
+    elif access.username:
+        both = f"{access.username}:{access.password or ''}".encode()
+        headers["Authorization"] = f"Basic {base64.b64encode(both).decode()}"
+    try:
+        async with async_get_clientsession(hass, verify_ssl=access.verify_ssl).request(
+            method,
+            f"{access.url}{path}",
+            json=json,
+            params=params,
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=timeout),
+            # a redirect would carry the sign-in to another address
+            allow_redirects=False,
+        ) as response:
+            status, body = response.status, await response.text(errors="replace")
+    except aiohttp.ClientSSLError as err:
+        raise GrafanaError("ssl", type(err).__name__) from None
+    except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+        # without the error's own text: it can hold the address with a password
+        raise GrafanaError("unreachable", type(err).__name__) from None
+    if status in (401, 403):
+        raise GrafanaError("denied" if status == 401 else "not_allowed", body)
+    try:
+        return status, json_loads(body)
+    except ValueError:
+        return status, None
+
+
+async def _async_good(hass: HomeAssistant, access: Access, *args: Any, **kwargs: Any) -> Any:
+    """The content of an answer that must be a good one."""
+    status, found = await _async_ask(hass, access, *args, **kwargs)
+    if status not in (200, 201) or found is None:
+        raise GrafanaError("answer", f"{status} {found}")
+    return found
+
+
+async def _async_version(hass: HomeAssistant, access: Access) -> str:
+    """The version of the Grafana there; GrafanaError when it is something else."""
+    status, found = await _async_ask(
+        hass, replace(access, token=None, username=None), "GET", "/api/health", timeout=LOOK_TIMEOUT
+    )
+    if status != 200 or not isinstance(found, dict) or "database" not in found:
+        raise GrafanaError("not_grafana")
+    # it can be set to keep its version from strangers
+    return str(found.get("version") or "")
+
+
+def _place(url: str) -> tuple[str, int | None]:
+    """Host and port of an address, to compare two of them."""
+    try:
+        parsed = URL(url)
+    except ValueError:
+        return url, None
+    return (parsed.host or "").lower(), parsed.port
+
+
+def _asks(source: Mapping[str, Any], influx: Connection, urls: Iterable[str]) -> bool:
+    """Whether a data source reads this InfluxDB, with InfluxQL."""
+    settings = source.get("jsonData") or {}
+    return (
+        source.get("type") == INFLUX
+        and settings.get("version", "InfluxQL") == "InfluxQL"
+        and influx.database in (settings.get("dbName"), source.get("database"))
+        and _place(str(source.get("url"))) in {_place(url) for url in urls}
+    )
+
+
+def _source(influx: Connection, url: str) -> dict[str, Any]:
+    """A data source for Home Assistant's InfluxDB, with Home Assistant's own sign-in."""
+    settings: dict[str, Any] = {"dbName": influx.database, "httpMode": "POST"}
+    secret: dict[str, str] = {}
+    found = {"name": SOURCE_NAME, "type": INFLUX, "access": "proxy", "url": url}
+    if not influx.verify_ssl:
+        settings["tlsSkipVerify"] = True
+    if influx.token:
+        settings["httpHeaderName1"] = "Authorization"
+        secret["httpHeaderValue1"] = f"Token {influx.token}"
+    elif influx.username:
+        found["user"] = influx.username
+        secret["password"] = influx.password or ""
+    return {**found, "jsonData": settings, "secureJsonData": secret}
+
+
+# entity -> the dashboards that read it: from InfluxDB, and from Home Assistant's database
+type Readers = tuple[dict[str, list[str]], dict[str, list[str]]]
+
+
+def _app_url(slug: str) -> str:
+    return app_setup.app_url(slug, PORT)
+
+
+def _pem(path: str) -> str:
+    """The certificate Home Assistant checks InfluxDB with (blocking)."""
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+class Grafana:
+    """The Grafana that shows the long-term data."""
+
+    def __init__(self, coordinator: StorageCoordinator) -> None:
+        """Nothing is asked before the page or a deletion needs it."""
+        self._c = coordinator
+        self.setup = app_setup.Setup("Grafana")
+        self._found: tuple[float, dict[str, Any]] | None = None
+        # when the dashboards were read, for which entities, and what reads each
+        self._read: tuple[float, set[str], Readers] | None = None
+
+    @property
+    def _hass(self) -> HomeAssistant:
+        return self._c.hass
+
+    @property
+    def _data(self) -> dict[str, Any]:
+        return self._c.store.data.grafana
+
+    def _access(self) -> Access | None:
+        """The Grafana that is set up."""
+        data = self._data
+        if not data["url"]:
+            return None
+        if data["app"] and not data["token"]:
+            return self._app_access(data["app"])
+        return Access(data["url"], token=data["token"], verify_ssl=data["verify_ssl"])
+
+    # ---- finding -------------------------------------------------------
+
+    async def _async_urls(self, influx: Connection, grafana: str) -> list[str]:
+        """The addresses of InfluxDB as Grafana may know it, the best one first.
+
+        "localhost" is another computer for a Grafana elsewhere, and the name of
+        an app is known among apps only.
+        """
+        host = _place(influx.url)[0]
+        here = _place(grafana)[0] in LOCAL
+        inside = self._is_app(grafana)
+        own = await network.async_get_source_ip(self._hass)
+        other = str(URL(influx.url).with_host(own)).rstrip("/") if own else influx.url
+        far = (host in LOCAL and not here) or (self._is_app(influx.url) and not inside)
+        return [other, influx.url] if far else [influx.url, other]
+
+    @staticmethod
+    def _is_app(url: str) -> bool:
+        """An app's name inside Home Assistant: "a0d7b954-grafana", no domain, no address."""
+        host = _place(url)[0]
+        return "-" in host and "." not in host and ":" not in host
+
+    async def _async_look(self, access: Access, influx: Connection) -> dict[str, Any]:
+        """A Grafana: its version and, signed in, its dashboards and the fitting data source."""
+        found: dict[str, Any] = {
+            "url": access.url,
+            "version": await _async_version(self._hass, access),
+            "signed_in": False,
+            "dashboards": None,
+            "source": None,
+        }
+        if access.signs_in:
+            source = await self._async_fitting(access, influx)
+            found |= {
+                "signed_in": True,
+                "dashboards": await self._async_count(access),
+                "source": source and str(source["name"]),
+            }
+        return found
+
+    async def _async_boards(self, access: Access) -> list[dict[str, Any]]:
+        """The dashboards there are, without ours."""
+        wanted = {"type": "dash-db", "limit": str(MAX_DASHBOARDS)}
+        found = await _async_good(self._hass, access, "GET", "/api/search", params=wanted)
+        return [b for b in found if b.get("uid") != UID]
+
+    async def _async_count(self, access: Access) -> int:
+        return len(await self._async_boards(access))
+
+    async def _async_fitting(self, access: Access, influx: Connection) -> dict[str, Any] | None:
+        """The data source that reads this InfluxDB already."""
+        urls = await self._async_urls(influx, access.url)
+        for source in await _async_good(self._hass, access, "GET", "/api/datasources"):
+            if _asks(source, influx, urls):
+                return dict(source)
+        return None
+
+    async def _async_discover(self, influx: Connection) -> dict[str, Any]:
+        """The app, else a Grafana beside Home Assistant or InfluxDB."""
+        hass = self._hass
+        found: dict[str, Any] = {"app": None, "can_install": False, "free": None, "other": None}
+        installed = await addons.async_installed(hass)
+        app = next((a for a in installed or [] if a["slug"].endswith("_grafana")), None)
+        if app is not None:
+            found["app"] = {
+                **{k: app[k] for k in ("slug", "name", "version")},
+                "started": app["state"] == "started",
+                "url": _app_url(app["slug"]),
+            }
+            if found["app"]["started"]:
+                try:
+                    found["other"] = await self._async_look(self._app_access(app["slug"]), influx)
+                except GrafanaError as err:
+                    if err.key in ("denied", "not_allowed"):
+                        # another user than the app's own: signed in to like any other
+                        access = Access(_app_url(app["slug"]))
+                        found["other"] = await self._async_look(access, influx)
+                    _LOGGER.debug("The Grafana app: %s (%s)", err.key, err.detail)
+            return found
+        if installed is not None:
+            found["can_install"] = await app_setup.async_available(hass, APP)
+            found["free"] = ((self._c.data or {}).get("disk") or {}).get("free")
+        places = {f"http://localhost:{PORT}", f"http://grafana:{PORT}"}
+        host = _place(influx.url)[0]
+        if host not in LOCAL and not self._is_app(influx.url) and not host.endswith(".com"):
+            places.add(str(URL.build(scheme="http", host=host, port=PORT)))
+
+        async def look(url: str) -> dict[str, Any] | None:
+            try:
+                return await self._async_look(Access(url), influx)
+            except GrafanaError:
+                return None
+
+        answers = await asyncio.gather(*map(look, sorted(places)))
+        found["other"] = next((a for a in answers if a), None)
+        return found
+
+    @staticmethod
+    def _app_access(slug: str) -> Access:
+        return Access(_app_url(slug), APP_USER, APP_PASSWORD)
+
+    async def async_status(self) -> dict[str, Any]:
+        """Everything the panel shows about Grafana."""
+        influx = await self._c.influx.async_connection()
+        status: dict[str, Any] = {
+            "influx": influx is not None,
+            "supervised": is_hassio(self._hass),
+            "job": self.setup.state,
+            "running": self.setup.running,
+            "ready": None,
+            "found": None,
+            "copy": self._c.store.data.influx["copy"],
+        }
+        if influx is None or self.setup.running:
+            return status
+        if (access := self._access()) is not None:
+            status["ready"] = await self._async_ready(access, influx)
+            if status["ready"]["error"] not in ("gone", "off"):
+                return status
+            if status["ready"]["error"] == "off":
+                self._found = None
+        if self._found is None or time.monotonic() - self._found[0] > FOUND_AGE:
+            self._found = (time.monotonic(), await self._async_discover(influx))
+        status["found"] = self._found[1]
+        return status
+
+    async def _async_ready(self, access: Access, influx: Connection) -> dict[str, Any]:
+        """The Grafana that is set up: does it answer, and is our dashboard still there."""
+        data = self._data
+        ready: dict[str, Any] = {
+            **{k: data[k] for k in ("url", "app", "source", "source_made", "entity", "empty")},
+            "link": None if data["app"] else await self._async_link(access.url),
+            "version": None,
+            "dashboards": None,
+            # Grafana reads another InfluxDB than Home Assistant sends to by now
+            "moved": data["target"] != influx.target,
+            "error": None,
+        }
+        try:
+            ready["version"] = await _async_version(self._hass, access)
+            if not access.signs_in:
+                return ready
+            status, _found = await _async_ask(
+                self._hass, access, "GET", f"/api/dashboards/uid/{UID}", timeout=LOOK_TIMEOUT
+            )
+            if status == 404:
+                ready["error"] = "gone"
+            ready["dashboards"] = await self._async_count(access)
+        except GrafanaError as err:
+            ready["error"] = err.key
+            if err.key == "unreachable" and await self._async_app_off():
+                ready["error"] = "off"
+            _LOGGER.debug("Grafana: %s (%s)", err.key, err.detail)
+        return ready
+
+    async def _async_app_off(self) -> bool:
+        """Whether the app that was set up is stopped or removed: started or installed again."""
+        installed = await addons.async_installed(self._hass) if self._data["app"] else None
+        return installed is not None and not any(
+            a["slug"] == self._data["app"] and a["state"] == "started" for a in installed
+        )
+
+    async def _async_link(self, url: str) -> str:
+        """The address for a browser: "localhost" is Home Assistant's computer, not the browser's."""
+        parsed = URL(url)
+        if parsed.host in LOCAL and (own := await network.async_get_source_ip(self._hass)):
+            return str(parsed.with_host(own)).rstrip("/")
+        return url
+
+    async def async_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
+        """Which Grafana answers at this address."""
+        influx = await self._async_influx()
+        return await self._async_look(Access(address(url), verify_ssl=verify_ssl), influx)
+
+    async def _async_influx(self) -> Connection:
+        influx = await self._c.influx.async_connection()
+        if influx is None:
+            raise GrafanaError("no_influx")
+        return influx
+
+    # ---- setting up ----------------------------------------------------
+
+    async def async_setup(
+        self,
+        *,
+        words: Mapping[str, str],
+        install: bool = False,
+        url: str | None = None,
+        verify_ssl: bool = True,
+        copy: bool = False,
+        username: str | None = None,
+        password: str | None = None,
+        token: str | None = None,
+    ) -> dict[str, Any]:
+        """Start the setup; it goes on in the background, the status says how far it is."""
+        if self.setup.running:
+            raise GrafanaError("busy")
+        influx = await self._async_influx()
+        installed = await addons.async_installed(self._hass) or []
+        app = next((a for a in installed if a["slug"].endswith("_grafana")), None)
+        slug: str | None = None
+        started = True
+        if url is None:
+            if app is None and not install:
+                raise GrafanaError("no_app")
+            slug = app["slug"] if app is not None else APP
+            started = app is not None and app["state"] == "started"
+            access = Access(_app_url(slug), username, password, token)
+            if not access.signs_in:
+                access = self._app_access(slug)
+        else:
+            access = Access(address(url), username, password, token, verify_ssl)
+            if not access.signs_in:
+                raise GrafanaError("denied")
+        if started:
+            # a wrong password is said at once, not by a step that fails
+            await self._async_look(access, influx)
+        self._found = None
+        steps = self._steps(access, slug, influx, words)
+        if not started:
+            steps.insert(0, (START, partial(self._async_start, access, str(slug))))
+        if app is None and slug is not None:
+            steps.insert(0, (INSTALL, partial(app_setup.async_install, self._hass, slug)))
+        if copy:
+            steps.append((COPY, self._async_copy))
+        self.setup.start(self._hass, self._c.config_entry, steps)
+        return await self.async_status()
+
+    async def _async_start(self, access: Access, slug: str) -> None:
+        async def answers() -> None:
+            await _async_version(self._hass, access)
+
+        await app_setup.async_start(self._hass, slug, answers)
+
+    async def _async_copy(self) -> None:
+        if not self._c.store.data.influx["copy"]:
+            self._c.influx.set_copy(True)
+
+    def _steps(
+        self, access: Access, slug: str | None, influx: Connection, words: Mapping[str, str]
+    ) -> list[tuple[str, Work]]:
+        """What Grafana gets; stored with the last of them."""
+        done: dict[str, Any] = {}
+
+        async def source() -> None:
+            done["source"], done["made"] = await self._async_source(access, influx)
+
+        async def board() -> None:
+            done["entity"] = self._first_entity()
+            await self._async_dashboard(
+                access, influx, done["source"]["uid"], words, done["entity"]
+            )
+
+        async def check() -> None:
+            empty = not await self._async_values(access, done["source"])
+            token = await self._async_own_access(access, standard=slug is not None)
+            self._data.update(
+                url=access.url,
+                app=slug,
+                token=token,
+                verify_ssl=access.verify_ssl,
+                source=done["source"]["name"],
+                source_made=done["made"],
+                entity=done["entity"],
+                empty=empty,
+                target=influx.target,
+            )
+            self._read = None
+            self._c.store.log("grafana_set_up", 0, {})
+            self._c.store.schedule_save()
+
+        return [(SOURCE, source), (DASHBOARD, board), (CHECK, check)]
+
+    async def _async_source(
+        self, access: Access, influx: Connection
+    ) -> tuple[dict[str, Any], bool]:
+        """The data source to use, and whether it is ours: one that works already comes first."""
+        fitting = await self._async_fitting(access, influx)
+        if (
+            fitting is not None
+            and fitting["uid"] != UID
+            and await self._async_works(access, fitting)
+        ):
+            return fitting, False
+        found: list[Any] = await _async_good(self._hass, access, "GET", "/api/datasources")
+        there = any(s.get("uid") == UID for s in found)
+        for url in dict.fromkeys(await self._async_urls(influx, access.url)):
+            wanted = _source(influx, url)
+            if influx.ca_cert and influx.verify_ssl:
+                try:
+                    pem = await self._hass.async_add_executor_job(_pem, influx.ca_cert)
+                except OSError as err:
+                    raise GrafanaError("source", type(err).__name__) from err
+                wanted["jsonData"]["tlsAuthWithCACert"] = True
+                wanted["secureJsonData"]["tlsCACert"] = pem
+            way = ("PUT", f"/api/datasources/uid/{UID}") if there else ("POST", "/api/datasources")
+            made = await _async_good(self._hass, access, *way, json={"uid": UID, **wanted})
+            there = True
+            source = {"uid": UID, "name": SOURCE_NAME, **(made.get("datasource") or {})}
+            if await self._async_works(access, source):
+                return source, True
+        raise GrafanaError("source")
+
+    async def _async_works(self, access: Access, source: Mapping[str, Any]) -> bool:
+        """Whether Grafana reaches InfluxDB through this data source."""
+        status, said = await _async_ask(
+            self._hass, access, "GET", f"/api/datasources/uid/{source['uid']}/health"
+        )
+        if status == 200 and isinstance(said, dict) and said.get("status") == "OK":
+            return True
+        _LOGGER.debug("Grafana's data source: %s %s", status, str(said)[:300])
+        return False
+
+    async def _async_dashboard(
+        self,
+        access: Access,
+        influx: Connection,
+        source: str,
+        words: Mapping[str, str],
+        entity: str,
+    ) -> None:
+        version = await self._c.influx.async_version(influx)
+        since = SINCE_3 if version.startswith("3") else SINCE
+        board = dashboard(source, words, entity, since)
+        await _async_good(
+            self._hass,
+            access,
+            "POST",
+            "/api/dashboards/db",
+            json={"dashboard": board, "overwrite": True, "message": NAME},
+        )
+
+    def _first_entity(self) -> str:
+        """The entity shown first: a temperature or a power that goes to InfluxDB."""
+        sent = self._c.influx.sends()
+
+        def rank(state: Any) -> tuple[bool, bool, bool, str]:
+            about = state.attributes
+            return (
+                about.get("device_class") not in ("temperature", "power"),
+                about.get("state_class") != "measurement",
+                state.state in ("unknown", "unavailable"),
+                state.entity_id,
+            )
+
+        shown = [
+            state
+            for state in self._hass.states.async_all("sensor")
+            if state.attributes.get("unit_of_measurement") and (not sent or sent(state.entity_id))
+        ]
+        return min(shown, key=rank).entity_id.partition(".")[2] if shown else ""
+
+    async def _async_values(self, access: Access, source: Mapping[str, Any]) -> bool:
+        """Whether Grafana gets anything from InfluxDB: it can be new and still empty."""
+        asked = {
+            "refId": "A",
+            "datasource": {"type": INFLUX, "uid": source["uid"]},
+            "rawQuery": True,
+            "query": "SHOW MEASUREMENTS LIMIT 1",
+            "resultFormat": "table",
+        }
+        found = await _async_good(
+            self._hass,
+            access,
+            "POST",
+            "/api/ds/query",
+            json={"queries": [asked], "from": "now-1d", "to": "now"},
+        )
+        frames = ((found.get("results") or {}).get("A") or {}).get("frames") or []
+        return any(any((f.get("data") or {}).get("values") or []) for f in frames)
+
+    async def _async_own_access(self, access: Access, *, standard: bool) -> str | None:
+        """A token of our own instead of the sign-in entered, which is not kept.
+
+        None for the app's standard sign-in, and where Grafana lets this user
+        create none: then only the dashboard itself is there.
+        """
+        if access.token:
+            return access.token
+        if standard and (access.username, access.password) == (APP_USER, APP_PASSWORD):
+            return None
+        ask = self._hass, access
+        try:
+            found = await _async_good(
+                *ask, "GET", "/api/serviceaccounts/search", params={"query": NAME}
+            )
+            account = next(
+                (a for a in found.get("serviceAccounts") or [] if a.get("name") == NAME), None
+            ) or await _async_good(
+                *ask, "POST", "/api/serviceaccounts", json={"name": NAME, "role": "Editor"}
+            )
+            made = await _async_good(
+                *ask,
+                "POST",
+                f"/api/serviceaccounts/{account['id']}/tokens",
+                json={"name": f"{NAME} {int(time.time())}"},
+            )
+        except GrafanaError as err:
+            _LOGGER.debug("No access of our own in Grafana: %s (%s)", err.key, err.detail)
+            return None
+        return str(made["key"])
+
+    async def async_remove(self) -> dict[str, Any]:
+        """Take our dashboard out again; the app, the data source and the access stay."""
+        if self.setup.running:
+            raise GrafanaError("busy")
+        access = self._access()
+        left = access is None or not access.signs_in
+        if access is not None and access.signs_in:
+            try:
+                status, said = await _async_ask(
+                    self._hass, access, "DELETE", f"/api/dashboards/uid/{UID}"
+                )
+                left = status not in (200, 404)
+                if left:
+                    _LOGGER.debug("Grafana kept the dashboard: %s %s", status, str(said)[:300])
+            except GrafanaError as err:
+                # a Grafana that is gone must not stay connected for good
+                _LOGGER.debug("Grafana kept the dashboard: %s (%s)", err.key, err.detail)
+                left = True
+        self._c.store.data.grafana = grafana_state()
+        self._found = self._read = None
+        self.setup.forget()
+        self._c.store.log("grafana_removed", 0, {"left": left})
+        self._c.store.schedule_save()
+        return {**await self.async_status(), "left": left}
+
+    # ---- who reads what ------------------------------------------------
+
+    async def async_readers(self, wanted: Iterable[str]) -> Readers:
+        """The dashboards that read these entities; as last known while Grafana is away.
+
+        Ours names none: it shows whatever is there.
+        """
+        access = self._access()
+        if access is None or not access.signs_in:
+            return {}, {}
+        asked = set(wanted)
+        if (
+            self._read is None
+            or time.monotonic() - self._read[0] > READ_AGE
+            or not asked <= self._read[1]
+        ):
+            every = asked | set(self._hass.states.async_entity_ids())
+            try:
+                readers = await self._async_read(access, every)
+            except GrafanaError as err:
+                _LOGGER.debug("Grafana's dashboards: %s (%s)", err.key, err.detail)
+                # the next look is not held up again
+                readers = (self._data["influx_readers"], self._data["readers"])
+            else:
+                self._data["influx_readers"], self._data["readers"] = readers
+                self._c.store.schedule_save()
+            self._read = (time.monotonic(), every, readers)
+        return self._read[2]
+
+    async def _async_read(self, access: Access, wanted: set[str]) -> Readers:
+        settings = await _async_good(self._hass, access, "GET", "/api/frontend/settings")
+        types: dict[str, str] = {}
+        for name, source in (settings.get("datasources") or {}).items():
+            kind = str(source.get("type") or "")
+            types[name] = types[str(source.get("uid"))] = kind
+        types[""] = types.get(str(settings.get("defaultDatasource")), "")
+        few = asyncio.Semaphore(AT_ONCE)
+
+        async def read(board: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+            async with few:
+                found = await _async_good(
+                    self._hass, access, "GET", f"/api/dashboards/uid/{board['uid']}"
+                )
+            return str(board.get("title") or ""), found.get("dashboard") or {}
+
+        boards = await asyncio.gather(*map(read, await self._async_boards(access)))
+
+        def search() -> Readers:
+            found: Readers = ({}, {})
+            for title, board in boards:
+                for readers, entities in zip(found, read_by(board, wanted, types), strict=True):
+                    for entity_id in entities:
+                        readers.setdefault(entity_id, []).append(title)
+            return found
+
+        return await self._hass.async_add_executor_job(search)
+
+    async def async_reads(self, entity_ids: Iterable[str]) -> dict[str, Any] | None:
+        """What a deletion in InfluxDB takes from other dashboards; None: nothing known of."""
+        asked = set(entity_ids)
+        influx, _other = await self.async_readers(asked)
+        touched = {e: influx[e] for e in asked & influx.keys()}
+        if not touched:
+            return None
+        titles = sorted({title for names in touched.values() for title in names})
+        return {"entities": len(touched), "dashboards": titles[:10], "count": len(titles)}
