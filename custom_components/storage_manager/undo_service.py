@@ -460,12 +460,14 @@ class UndoService:
             return True
         if not self._is_move(undo_id):
             return False
-        moved = details.get("moved")
+        moved: Any = details.get("moved")
         if not isinstance(moved, dict):
             return True
+        noted: Any = moved
+        statistic: statistic_move.Moved = noted
         # "taken" ends as soon as the statistic under the old name is deleted
         why = await database.async_read(
-            self._c.hass, lambda s: statistic_move.not_revertible(s, moved)
+            self._c.hass, lambda s: statistic_move.not_revertible(s, statistic)
         )
         return bool(why == "move_undo_changed")
 

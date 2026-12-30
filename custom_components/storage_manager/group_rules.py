@@ -392,8 +392,8 @@ class GroupRules:
             self._c.store.data.rule_watch = {"seen": days, "pending": {}}
             self._c.store.schedule_save()
             return {e: t for e, t in enforced.items() if e not in waits}
-        seen: dict[str, int] = watch["seen"]
-        pending: dict[str, float] = watch["pending"]
+        seen = watch["seen"]
+        pending = watch["pending"]
         before = (dict(seen), dict(pending))
         for entity_id in [e for e in seen if e not in days and e not in in_doubt]:
             # no longer reached, or protected by a known use: a later return is new
@@ -448,7 +448,7 @@ class GroupRules:
         notice advises) or whose rule went no longer counts, before the next run.
         """
         watch = self._c.store.data.rule_watch
-        pending = (watch or {}).get("pending", {})
+        pending = watch["pending"] if watch else {}
         if not pending:
             return []
         reached = self.resolve()
@@ -499,11 +499,9 @@ class GroupRules:
         # the rule). An own setting the change gives it cuts at once, so that
         # one is compared with what it keeps; a rule's tier still waits for
         # the notice and is compared with the rule in force
-        watch = self._c.store.data.rule_watch or {}
-        held = set(watch.get("pending") or {})
-        kept_before: dict[str, int] = {
-            e: int(d) for e, d in (watch.get("seen") or {}).items() if e in held
-        }
+        watch = self._c.store.data.rule_watch
+        held = watch["pending"] if watch else {}
+        kept_before = {e: d for e, d in watch["seen"].items() if e in held} if watch else {}
         # strict: use that cannot be read now protects nothing (it would let
         # a shortening through that applies once it can be read again); a
         # dashboard or history helper reading for longer still protects

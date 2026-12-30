@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 import logging
 import math
 import re
-from typing import Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_OFF
@@ -41,6 +41,9 @@ from homeassistant.helpers import entity_registry as er
 
 from . import outside_usage
 from .grafana_dashboard import UNREAD, Reads
+
+if TYPE_CHECKING:
+    from .store import UsageCheck
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -693,7 +696,7 @@ def _helpers(hass: HomeAssistant) -> dict[str, list[_Reader]]:
     return out
 
 
-def check_plausible(state: dict[str, Any], count: int, now: float) -> bool:
+def check_plausible(state: UsageCheck, count: int, now: float) -> bool:
     """Whether ``count`` named entities is believable against ``state``, which it updates.
 
     ``state``: ``base`` (last accepted number), ``low`` and ``low_at`` (a far
@@ -715,8 +718,10 @@ def check_plausible(state: dict[str, Any], count: int, now: float) -> bool:
             and count >= low * DROP_SHARE
         )
     ):
-        state.clear()
         state["base"] = count
+        state.pop("low", None)
+        state.pop("low_at", None)
+        state.pop("last", None)
         return True
     if low is None or low_at is None or count < low * DROP_SHARE or now < low_at:
         # a clock set back counts the day afresh rather than waiting for the old time
@@ -736,7 +741,7 @@ def footprint(
 async def async_collect(
     hass: HomeAssistant,
     entity_ids: Iterable[str],
-    plausibility: dict[str, Any] | None = None,
+    plausibility: UsageCheck | None = None,
     now: float = 0.0,
     folders: dict[str, float | None] | None = None,
     grafana: Reads | None = None,

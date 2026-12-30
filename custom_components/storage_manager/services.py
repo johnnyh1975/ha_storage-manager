@@ -144,7 +144,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
 
     async def _run_nightly(call: ServiceCall) -> ServiceResponse:
-        return await _coordinator(hass).async_nightly("action")
+        answer: Any = await _coordinator(hass).async_nightly("action")
+        summary: ServiceResponse = answer
+        return summary
 
     async_register_admin_service(
         hass, DOMAIN, SERVICE_RUN_NIGHTLY, _run_nightly, supports_response=SupportsResponse.OPTIONAL

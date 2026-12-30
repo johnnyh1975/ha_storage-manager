@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 import threading
 import time
-from typing import Any
+from typing import NotRequired, TypedDict
 
 ROOT_CANDIDATES = ("/media", "/share", "/backup", "/addon_configs", "/ssl")
 MAX_ITEMS = 200_000
@@ -31,6 +31,88 @@ KEEP_DIRS = 3000  # folders kept across a restart (the largest)
 KEEP_LARGEST = 200  # largest files kept across a restart
 # pseudo file systems: endless or meaningless to scan
 FORBIDDEN = ("/proc", "/sys", "/dev", "/run")
+
+
+class Hidden(TypedDict):
+    """Subfolders left out."""
+
+    count: int
+    size: int
+
+
+class Node(TypedDict):
+    """A folder of a scan."""
+
+    # with everything below it
+    size: int
+    files: int
+    # its own files alone
+    own: int
+    children: list[str]
+    # only in the compact form
+    hidden: NotRequired[Hidden]
+
+
+class Scan(TypedDict):
+    """What a scan found."""
+
+    root: str
+    dirs: dict[str, Node]
+    # size and path (lists, read from the kept file)
+    largest: list[tuple[int, str]]
+    items: int
+    # stopped early: at the most entries, or cancelled
+    partial: bool
+    cancelled: bool
+    # entries that could not be read
+    warnings: int
+    scanned_at: float
+    seconds: float
+    # only the largest folders are in it
+    compact: NotRequired[bool]
+
+
+class Child(TypedDict):
+    """A subfolder."""
+
+    name: str
+    path: str
+    size: int
+    files: int
+
+
+class LargeFile(TypedDict):
+    """One of the largest files."""
+
+    path: str
+    size: int
+
+
+class Crumb(TypedDict):
+    """A folder on the way to the one shown."""
+
+    name: str
+    path: str
+
+
+class Folder(TypedDict):
+    """One folder of a scan, as the panel shows it."""
+
+    root: str
+    path: str
+    size: int
+    files: int
+    own: int
+    children: list[Child]
+    # subfolders not listed
+    rest: Hidden
+    largest: list[LargeFile]
+    crumbs: list[Crumb]
+    scanned_at: float
+    partial: bool
+    cancelled: bool
+    warnings: int
+    items: int
 
 
 def invalid_folder(path: str) -> str | None:
@@ -81,7 +163,7 @@ def scan(
     max_items: int = MAX_ITEMS,
     progress: Callable[[int], None] | None = None,
     cancel: threading.Event | None = None,
-) -> dict[str, Any]:
+) -> Scan:
     """Sizes of every folder below ``root`` and the largest files (blocking).
 
     ``progress`` is called with the number of entries seen so far every
@@ -89,7 +171,7 @@ def scan(
     """
     started = time.time()
     cancelled = False
-    dirs: dict[str, dict[str, Any]] = {}
+    dirs: dict[str, Node] = {}
     largest: list[tuple[int, str]] = []
     seen_links: set[tuple[int, int]] = set()
     warnings = 0
@@ -99,7 +181,7 @@ def scan(
     stack = [root]
     while stack:
         current = stack.pop()
-        node: dict[str, Any] = {"size": 0, "files": 0, "children": []}
+        node: Node = {"size": 0, "files": 0, "own": 0, "children": []}
         dirs[current] = node
         order.append(current)
         try:
@@ -169,9 +251,12 @@ def _depth(path: str) -> int:
     return path.rstrip("/").count("/")
 
 
-def compact(
-    result: dict[str, Any], *, max_dirs: int = KEEP_DIRS, max_largest: int = KEEP_LARGEST
-) -> dict[str, Any]:
+def _hidden(node: Node) -> Hidden:
+    """What an earlier compact form left out of a folder."""
+    return node.get("hidden") or {"count": 0, "size": 0}
+
+
+def compact(result: Scan, *, max_dirs: int = KEEP_DIRS, max_largest: int = KEEP_LARGEST) -> Scan:
     """The largest folders of a scan, small enough to keep (pure function).
 
     A folder is at least as large as any folder below it, so the largest
@@ -179,11 +264,11 @@ def compact(
     folders left out are counted per parent as ``hidden``, so the sizes of
     every folder kept stay exact.
     """
-    dirs: dict[str, dict[str, Any]] = result["dirs"]
+    dirs = result["dirs"]
     root = result["root"]
     ranked = sorted(dirs, key=lambda p: (-dirs[p]["size"], _depth(p), p))
     keep = set(ranked[:max_dirs]) | {root}
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[str, Node] = {}
     for path in keep:
         node = dirs[path]
         kept = [c for c in node["children"] if c in keep]
@@ -194,46 +279,49 @@ def compact(
             "own": node["own"],
             "children": kept,
             "hidden": {
-                "count": len(left) + int((node.get("hidden") or {}).get("count", 0)),
-                "size": sum(dirs[c]["size"] for c in left)
-                + int((node.get("hidden") or {}).get("size", 0)),
+                "count": len(left) + _hidden(node)["count"],
+                "size": sum(dirs[c]["size"] for c in left) + _hidden(node)["size"],
             },
         }
     return {
-        **{k: v for k, v in result.items() if k not in ("dirs", "largest")},
+        "root": root,
         "dirs": out,
-        "largest": [list(x) for x in result["largest"][:max_largest]],
+        "largest": result["largest"][:max_largest],
+        "items": result["items"],
+        "partial": result["partial"],
+        "cancelled": result["cancelled"],
+        "warnings": result["warnings"],
+        "scanned_at": result["scanned_at"],
+        "seconds": result["seconds"],
         "compact": True,
     }
 
 
-def browse(result: dict[str, Any], path: str) -> dict[str, Any]:
+def browse(result: Scan, path: str) -> Folder:
     """One folder of a scan: its subfolders, its own files and the largest files below."""
-    dirs: dict[str, dict[str, Any]] = result["dirs"]
+    dirs = result["dirs"]
     node = dirs.get(path)
     if node is None:
         raise KeyError(path)
     root = result["root"]
-    children = sorted(
-        (
-            {
-                "name": os.path.basename(c),
-                "path": c,
-                "size": dirs[c]["size"],
-                "files": dirs[c]["files"],
-            }
-            for c in node["children"]
-            if c in dirs
-        ),
-        key=lambda c: -c["size"],
-    )
+    children: list[Child] = [
+        {
+            "name": os.path.basename(c),
+            "path": c,
+            "size": dirs[c]["size"],
+            "files": dirs[c]["files"],
+        }
+        for c in node["children"]
+        if c in dirs
+    ]
+    children.sort(key=lambda c: -c["size"])
     prefix = path.rstrip("/") + "/"
-    largest = [
-        {"path": os.path.relpath(p, path), "size": size}
+    largest: list[LargeFile] = [
+        LargeFile(path=os.path.relpath(p, path), size=size)
         for size, p in result["largest"]
         if p.startswith(prefix)
     ][:LARGEST_SHOWN]
-    crumbs = []
+    crumbs: list[Crumb] = []
     current = path
     while True:
         crumbs.append({"name": os.path.basename(current) or current, "path": current})
@@ -248,10 +336,8 @@ def browse(result: dict[str, Any], path: str) -> dict[str, Any]:
         "own": node["own"],
         "children": children[:CHILDREN_SHOWN],
         "rest": {
-            "count": max(len(children) - CHILDREN_SHOWN, 0)
-            + int((node.get("hidden") or {}).get("count", 0)),
-            "size": sum(c["size"] for c in children[CHILDREN_SHOWN:])
-            + int((node.get("hidden") or {}).get("size", 0)),
+            "count": max(len(children) - CHILDREN_SHOWN, 0) + _hidden(node)["count"],
+            "size": sum(c["size"] for c in children[CHILDREN_SHOWN:]) + _hidden(node)["size"],
         },
         "largest": largest,
         "crumbs": list(reversed(crumbs)),

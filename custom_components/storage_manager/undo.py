@@ -30,7 +30,7 @@ import re
 import secrets
 from stat import S_ISREG
 import time
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
@@ -101,6 +101,23 @@ class Rows(TypedDict, total=False):
     influx: int
 
 
+class RescuedHours(TypedDict):
+    """The hours a rescue adds to one statistic."""
+
+    statistic_id: str
+    metadata_id: int
+    unit: str | None
+    rows: int
+    first: float
+    last: float
+    # the first hour there was
+    before: float
+    # what the sums of now are raised by
+    shift: float
+    # the total carried on before, and its reading (a list, read from a file)
+    carry: NotRequired[tuple[float, float | None] | None]
+
+
 class SpecNote(TypedDict, total=False):
     """What was deleted, as the header of the file says it."""
 
@@ -109,7 +126,7 @@ class SpecNote(TypedDict, total=False):
     event_types: list[str]
     old_statistics: list[str]
     # hours a rescue added (Spec.rescued)
-    rescued: list[dict[str, Any]]
+    rescued: list[RescuedHours]
     # entities whose values were deleted in InfluxDB
     influx: list[str]
 
@@ -198,7 +215,7 @@ class Spec:
     compiled_again: list[str] = field(default_factory=list)
     # hours a rescue adds (rescue.py): nothing is deleted, so no rows are
     # saved; the header lists what each statistic was to get
-    rescued: list[dict[str, Any]] = field(default_factory=list)
+    rescued: list[RescuedHours] = field(default_factory=list)
 
     def empty(self) -> bool:
         return not (self.states or self.statistics or self.event_types or self.old_statistics)
