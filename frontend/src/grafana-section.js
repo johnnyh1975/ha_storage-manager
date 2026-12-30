@@ -31,7 +31,13 @@ export const GrafanaSection = (Base) =>
     }
 
     _grafanaSet(status) {
+      const both = this._grafanaWithInflux;
       this._grafana = status;
+      // begun on InfluxDB's part of the page and ended on this one: the person comes along
+      if (both && !this._grafanaWithInflux && this._tab === "database" && !this._dialog && !this._detail) {
+        const at = this.renderRoot.activeElement;
+        if (!at || this.renderRoot.getElementById("sec-influx")?.contains(at)) this._goTo("grafana");
+      }
       if (status.running) this._lookAgain();
       else if (status.ready?.app && !status.ready.error) this._grafanaOpenPage(status.ready.app);
     }
@@ -43,17 +49,22 @@ export const GrafanaSection = (Base) =>
 
     // ------------------------------------------------------------ section
 
+    /** Whether something is wrong with it that the person should see. */
+    get _grafanaBad() {
+      const g = this._grafana;
+      return !!(g?.ready?.error || g?.ready?.moved || (g?.job && !g.running));
+    }
+
     _renderGrafana() {
       const t = this.t;
       const g = this._grafana;
       // it draws from InfluxDB: before that is connected, both are offered there
       if (!g?.influx || this._grafanaWithInflux) return nothing;
-      const bad = g.ready && (g.ready.error || g.ready.moved);
       return this._section(
         "grafana",
         {
           title: t("graf_title"),
-          badge: bad || (g.job && !g.running) ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
+          badge: this._grafanaBad ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
           fold: true,
           open: !!(g.ready || g.job),
         },
@@ -70,7 +81,8 @@ export const GrafanaSection = (Base) =>
     /** Found, to be installed, or somewhere else; what is there of an earlier setup is said. */
     _grafanaOff(g) {
       const t = this.t;
-      const gone = g.ready?.error === "gone" ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt">${t("graf_gone")}</div></div>` : nothing;
+      // not begun with, but not there any more: deleted in Grafana, or the app stopped or removed
+      const gone = g.ready ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt">${t(`graf_${g.ready.error}`)}</div></div>` : nothing;
       return html`<p>${t("graf_intro")}</p>${this._grafanaFlow(true, false)}${gone}${this._setupChoice(["grafana"])}`;
     }
 
@@ -79,11 +91,12 @@ export const GrafanaSection = (Base) =>
     _grafanaOn(r) {
       const t = this.t;
       const head = r.error
-        ? this._setupFound("mdi:alert-circle", t("graf_troubled"), this._errorText({ message: `grafana_${r.error}` }), "bad")
+        ? this._setupFound("mdi:alert-circle", t(r.error === "denied" ? "graf_refused" : "graf_troubled"), r.error === "denied" ? t("graf_refused_text") : this._errorText({ message: `grafana_${r.error}` }), "bad")
+        : r.moved
+        ? this._setupFound("mdi:alert-circle", t("graf_outdated"), t("graf_moved"), "bad")
         : this._setupFound("mdi:check-circle", t("graf_on"), t(r.empty ? "graf_empty" : "graf_checked"));
       const page = this._grafanaPage;
-      return html`${this._grafanaFlow(true, !r.error)}${head}
-        ${r.moved ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt">${t("graf_moved")}</div></div>` : nothing}
+      return html`${this._grafanaFlow(true, !r.error && !r.moved)}${head}
         ${!r.error && page
           ? html`<iframe class="graf-chart" title=${t("graf_w_long")} src=${this._grafanaUrl(`${page}/d-solo`, r.entity, `&panelId=${CHART}`)}></iframe>`
           : nothing}
@@ -93,7 +106,7 @@ export const GrafanaSection = (Base) =>
           ? html`<button class="btn graf-look" ?disabled=${!!this._grafanaLoading} @click=${() => this._loadGrafana()}>${t("influx_look_again")}</button>`
           : html`<button class="btn primary graf-open" @click=${() => this._grafanaOpen(r.entity)}>${t("graf_open")}</button>`}
         <dl class="influx-facts">
-          ${r.dashboards == null ? nothing : html`<div><dt>${t("graf_others")}</dt><dd>${number(r.dashboards, this.lang)}</dd></div>`}
+          <div><dt>${t("graf_others")}</dt><dd>${r.dashboards == null ? t("unknown") : number(r.dashboards, this.lang)}</dd></div>
           <div><dt>${t("graf_source")}</dt><dd>${r.source}</dd></div>
         </dl>
         <details class="more-hint"><summary class="small">${t("graf_details")}</summary>
@@ -108,8 +121,8 @@ export const GrafanaSection = (Base) =>
     /** Set up again: the app needs nothing, another Grafana the sign-in. */
     _grafanaRepair(r) {
       if (r.app && r.error !== "denied") return this._setupSend(undefined, {});
-      const at = { url: r.link || r.url, version: r.version, signed_in: false };
-      Object.assign(this._su.grafana, { way: r.app ? "found" : "have", url: r.app ? null : at.url, probe: at });
+      const at = { url: r.link || r.url, version: r.version };
+      Object.assign(this._su.grafana, { way: r.app ? "found" : "have", url: r.app ? null : at.url, probe: at, denied: !!r.app });
       this._su.sign = true;
       this._grafana = { ...this._grafana, ready: null, found: r.app ? { app: { slug: r.app, name: "Grafana", started: true }, other: at } : { app: null, other: null } };
       return undefined;
@@ -225,6 +238,7 @@ export const GrafanaSection = (Base) =>
     _grafanaReads(reads) {
       if (!reads) return nothing;
       const n = (value) => number(value, this.lang);
-      return html`<div class="copy-part"><ul>${this._line("mdi:chart-line", this.t("graf_reads"), n(reads.entities), reads.dashboards, reads.count)}</ul></div>`;
+      return html`<div class="copy-part"><ul>${reads.entities ? this._line("mdi:chart-line", this.t("graf_reads"), n(reads.entities), reads.dashboards, reads.count) : nothing}
+        ${reads.unknown ? this._warnLine(this.t("graf_reads_unknown")) : nothing}</ul></div>`;
     }
   };

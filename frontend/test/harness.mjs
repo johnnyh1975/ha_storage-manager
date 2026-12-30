@@ -801,7 +801,7 @@ window.hass = {
         influx: false, supervised: true, job: null, running: false, ready: null, copy: false,
         found: { app: null, can_install: true, free: 48 * 1024 ** 3, other: null }, ...window.__grafana,
       });
-      if (type === "grafana_probe") return { url: msg.url, version: "13.3.0", signed_in: false, dashboards: null, source: null };
+      if (type === "grafana_probe") return { url: msg.url, version: "13.3.0" };
       if (type === "grafana_setup") {
         g.running = true;
         g.job = { before: [], steps: ["install", "start", "source", "dashboard", "check"], step: "start", error: null };

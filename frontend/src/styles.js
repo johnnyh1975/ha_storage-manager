@@ -1400,6 +1400,11 @@ export const styles = css`
   .setup-form .spinner { width: 16px; height: 16px; border-width: 2px; vertical-align: text-bottom; }
   .setup-option > span { min-width: 0; overflow-wrap: anywhere; }
   .setup-option .small { display: block; }
+  .setup-only { margin: 8px 0; overflow-wrap: anywhere; }
+  .setup-only .small { display: block; }
+  .setup-agree p { margin: 8px 0; }
+  .setup-full ha-icon { --mdc-icon-size: 20px; vertical-align: text-bottom; }
+  .setup-search[aria-disabled="true"] { opacity: 0.6; cursor: default; }
   .setup-address.inset { margin-inline-start: 36px; }
   .setup-address .influx-field { margin-top: 4px; }
   .setup-search { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }

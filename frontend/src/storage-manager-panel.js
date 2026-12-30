@@ -233,7 +233,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       const hash = window.location.hash.replace("#", "");
       const tab = route(hash) || (!hash && window.location.pathname === this._path ? "overview" : undefined);
       if (!tab || tab === this._tab) return;
-      this._dialog = this._detail = undefined;
+      this._dialog = this._detail = this._grafanaShown = undefined;
       this._setTab(tab, false);
     };
     // Back closes what is open first, as on a phone. For that, an open dialog or
@@ -244,7 +244,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       this._ownStep = !!history.state?.[OWN_STEP];
       const hash = window.location.hash.replace("#", "");
       if (window.location.pathname !== this._path || (hash ? route(hash) : "overview") !== this._tab) return;
-      if (this._dialog || this._detail) {
+      if (this._grafanaShown || this._dialog || this._detail) {
         this._closeTop();
         this._addStep(); // the sheet under the dialog
       } else if (had && !this._ownStep) history.back(); // closed before: its step is none for the person
@@ -302,7 +302,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     // the dialog's body may read the panel's state (a function body): it is
     // drawn again with every render of the panel, as when it was part of it
     if (this._dialog && !changed.has("_dialog")) this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
-    if (changed.has("_dialog") || changed.has("_detail")) this._addStep();
+    if (changed.has("_dialog") || changed.has("_detail") || changed.has("_grafanaShown")) this._addStep();
     this._manageFocus(changed, "_dialog", ".dialog .copy-yes input, .dialog label.typed input, .dialog .actions .btn");
     this._manageFocus(changed, "_detail", ".sheet .icon-btn");
     this._runFocus(changed);
@@ -809,14 +809,18 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
 
   /** A step in the browser's history for what is open, so that Back closes it. */
   _addStep() {
-    if (this._ownStep || !(this._dialog || this._detail)) return;
+    if (this._ownStep || !(this._grafanaShown || this._dialog || this._detail)) return;
     history.pushState({ ...history.state, [OWN_STEP]: true }, "");
     this._ownStep = true;
   }
 
-  /** Close the open dialog, or else the detail sheet. */
+  /** Close the dashboard over everything, or the open dialog, or else the detail sheet. */
   _closeTop() {
-    if (this._dialog) this._dialog = undefined;
+    if (this._grafanaShown) {
+      // closed, not only taken away: the focus goes back to where it was opened
+      this.renderRoot.querySelector("dialog.graf-view")?.close();
+      this._grafanaClose();
+    } else if (this._dialog) this._dialog = undefined;
     else this._detail = undefined;
   }
 

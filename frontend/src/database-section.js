@@ -242,7 +242,7 @@ export const DatabaseSection = (Base) =>
         const a = influx.connected && influx.archive;
         if (a) items.push({ key: "influx-archive", label: t("arch_title"), note: a.on && (a.error || a.problems) ? t("influx_problem") : null });
       }
-      if (this._grafana?.influx && !this._grafanaWithInflux) items.push({ key: "grafana", label: "Grafana", note: this._grafana.ready?.error ? t("influx_problem") : null });
+      if (this._grafana?.influx && !this._grafanaWithInflux) items.push({ key: "grafana", label: "Grafana", note: this._grafanaBad ? t("influx_problem") : null });
       if (ent?.analysis_at) items.push({ key: "inbox", label: t("jump_inbox"), n: (ent.inbox || []).length });
       const d = this._dead;
       if (d && (d.items.length || d.disabled.length)) items.push({ key: "dead", label: t("jump_dead"), n: d.items.length || null });
