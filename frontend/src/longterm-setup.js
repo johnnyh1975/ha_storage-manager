@@ -103,7 +103,7 @@ export const LongtermSetup = (Base) =>
       const found = s?.found || (near && !s ? [near] : []);
       const pick = (value) => { d.url = value; d.error = null; this.requestUpdate(); };
       const row = (f) => {
-        const where = f.host || new URL(f.url).hostname;
+        const where = new URL(f.url).host;
         const about = [`${NAMES[kind]} ${f.version || ""}`.trim(), ...(f.name ? [where] : [])].join(" · ");
         return html`<label class="setup-option"><input type="radio" name="search-${kind}" .checked=${live(url === f.url)} @change=${() => pick(f.url)} />
           <span>${f.name || where}<span class="muted small">${about}</span></span></label>`;
@@ -265,6 +265,7 @@ export const LongtermSetup = (Base) =>
       const { copy } = this._su;
       const words = Object.fromEntries(WORDS.map((w) => [w, this.t(`graf_w_${w}`)]));
       const charts = grafana && { ...grafana, words };
+      this._su.influx.error = this._su.grafana.error = null;
       try {
         if (influx) this._influx = await this._ws("influx_setup", { ...influx, copy, ...(charts ? { grafana: charts } : {}) });
         else this._grafanaSet(await this._ws("grafana_setup", { ...charts, copy: !this._grafana.copy && copy }));

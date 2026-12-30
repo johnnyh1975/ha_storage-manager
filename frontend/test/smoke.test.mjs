@@ -4631,7 +4631,7 @@ describe("2.1: the new parts on a phone", () => {
     try {
       for (const name of TABS) {
         await tab(page, panel, name);
-        for (const fold of await panel.locator('.fold-toggle[aria-expanded="false"]').all()) await fold.click().catch(() => {});
+        await panel.locator('.fold-toggle[aria-expanded="false"]').evaluateAll((all) => all.forEach((el) => el.click()));
         assert.deepEqual(await tooSmall(page), [], name);
       }
       const dialog = panel.locator(".dialog");
@@ -6101,11 +6101,11 @@ describe("2.1: full review", () => {
       await page.evaluate(() => (window.__searchFails = "search_no_network"));
       await search.click();
       await grafana.getByText("knows no home network").waitFor();
-      await page.evaluate(() => { window.__searchFails = null; window.__network = { grafana: [{ url: "http://192.0.2.31:3000", host: "192.0.2.31", name: "nas.local", version: "13.3.0" }] }; });
+      await page.evaluate(() => { window.__searchFails = null; window.__network = { grafana: [{ url: "http://192.0.2.31:3000", name: "nas.local", version: "13.3.0" }] }; });
       await search.click();
       await grafana.getByText("nas.local").waitFor();
       assert.equal(await grafana.locator("input[name=url]").inputValue(), "http://192.0.2.31:3000");
-      assert.match(await grafana.textContent(), /Found: 1.*nas.local.*Grafana 13.3.0 · 192.0.2.31/s);
+      assert.match(await grafana.textContent(), /Found: 1.*nas.local.*Grafana 13.3.0 · 192.0.2.31:3000/s);
       assert.deepEqual(await axe(page, "#sec-grafana"), []);
       await noOverflow(page, "the search");
 
@@ -6537,7 +6537,7 @@ describe("2.1: full review", () => {
       // no apps at all: InfluxDB is only an address, one beside Home Assistant is filled in
       await load({ apps: [], near: { url: "http://influxdb.local:8086", version: "3.12.4" } }, { found: { app: null, can_install: false, free: null, other: null } });
       assert.equal(await section.locator(".setup-part.influx input[name=url]").inputValue(), "http://influxdb.local:8086");
-      assert.match(await section.textContent(), /Gefunden: 1.*influxdb\.local.*InfluxDB 3\.12\.4/s);
+      assert.match(await section.textContent(), /Gefunden: 1.*influxdb\.local:8086.*InfluxDB 3\.12\.4/s);
       assert.equal(await section.locator(".setup-part.influx input[name=setup-influx]").count(), 0);
       assert.deepEqual(await section.locator(".setup-part.grafana input[name=setup-grafana]").evaluateAll((all) => all.map((el) => el.value)), ["none", "have"]);
       await section.locator(".setup-part.grafana input[value=have]").check();

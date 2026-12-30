@@ -1350,7 +1350,7 @@ export const styles = css`
   .setup-way h3 ha-icon.good { color: var(--success-color, #43a047); }
   .setup-form { max-width: 640px; }
   .more-hint > summary.small { min-height: 24px; line-height: 24px; }
-  .setup-form .setup-main { width: 100%; min-height: 48px; margin: 8px 0; }
+  .setup-form .setup-main { width: 100%; justify-content: center; min-height: 48px; margin: 8px 0; }
   .setup-option { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; cursor: pointer; }
   .setup-option input { flex: none; width: 20px; height: 20px; margin: 0 2px; accent-color: var(--sm-accent-text, #00708f); }
   .setup-option > span { min-width: 0; overflow-wrap: anywhere; }
@@ -1359,6 +1359,7 @@ export const styles = css`
   .setup-address .influx-field { margin-top: 4px; }
   .setup-search { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
   .setup-search ha-icon { --mdc-icon-size: 20px; }
+  .setup-run .setup-choose.linklike { margin-inline-start: 16px; }
   .setup-run h3 { margin: 16px 0 0; font-size: 16px; font-weight: 500; }
   .setup-list, .setup-run ol { list-style: none; margin: 0; padding: 0; font-size: 14px; }
   .setup-list li, .setup-copy { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--divider-color); font-size: 14px; }

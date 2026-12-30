@@ -63,7 +63,7 @@ async def async_search(hass: HomeAssistant, ports: Sequence[int], look: Look) ->
         if not await listens(host, port):
             return None
         found = await _async_ask(f"http://{host}:{port}", look)
-        return found and {**found, "host": host, "name": await _async_name(host)}
+        return found and {**found, "name": await _async_name(host)}
 
     answers = await asyncio.gather(*(one(host, port) for host in hosts for port in ports))
     return {
