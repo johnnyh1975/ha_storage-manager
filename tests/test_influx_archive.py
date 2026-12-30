@@ -109,7 +109,7 @@ async def c(hass: HomeAssistant, server: FakeInflux):
     coordinator = (await setup_entry(hass)).runtime_data
     await _record(hass, POWER, {9: "1.5", 5: "2.5", 4: "unavailable", 2: "3.5", 1: "4.5"})
     await _record(hass, DOOR, {8: "on", 6: "off", 1: "on"})
-    await coordinator.async_influx_connect(
+    await coordinator.influx.async_connect(
         copy=False, url=server.url, verify_ssl=True, database="ha"
     )
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -124,6 +124,13 @@ async def _on(hass: HomeAssistant, c, *names: str) -> dict[str, Any]:
     await c.async_influx_archive_switch(list(names or (POWER,)), on=True)
     await hass.async_block_till_done(wait_background_tasks=True)
     return c.store.data.influx["archive"]
+
+
+async def test_since_when_the_archive_can_have_values(hass: HomeAssistant, c) -> None:
+    """As far back as Home Assistant kept them when it began."""
+    assert c.influx.archive.status()["from"] is None
+    began = (await _on(hass, c))["on"][POWER]["since"]
+    assert c.influx.archive.status()["from"] == began - c.standard_days() * 86400
 
 
 async def _short(hass: HomeAssistant, c, days: int = 3) -> dict[str, Any]:

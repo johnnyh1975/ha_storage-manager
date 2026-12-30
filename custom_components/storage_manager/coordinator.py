@@ -73,6 +73,7 @@ from .entity_list import EntityList
 from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
 from .folder_explorer import FolderExplorer
+from .grafana import Grafana
 from .group_rules import GroupRules
 from .influx import Influx
 from .keep_longer import KeepLonger
@@ -128,6 +129,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.statistic_move = StatisticMove(self)
         self.rescue = Rescue(self)
         self.influx = Influx(self)
+        self.grafana = Grafana(self)
         self.lean_templates = LeanTemplates(self)
         self.folders = FolderExplorer(self)
         self.emergency = Emergency(self)
@@ -658,6 +660,7 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_shutdown(self) -> None:
         """Stop a running analysis when the entry unloads."""
         self.stop_analysis()
+        self.grafana.stop()
         await super().async_shutdown()
 
     def _on_progress(self, phase: str, share: float) -> None:
@@ -1433,14 +1436,6 @@ class StorageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_influx_status(self) -> dict[str, Any]:
         """Connection, choice of entities and the copy of the statistics."""
         return await self.influx.async_status()
-
-    async def async_influx_probe(self, url: str, verify_ssl: bool) -> dict[str, Any]:
-        """Which InfluxDB answers at this address."""
-        return await self.influx.async_probe(url, verify_ssl)
-
-    async def async_influx_connect(self, *, copy: bool, **entered: Any) -> dict[str, Any]:
-        """Create database and access, and connect Home Assistant."""
-        return await self.influx.async_connect(copy=copy, **entered)
 
     async def async_influx_choose(
         self,

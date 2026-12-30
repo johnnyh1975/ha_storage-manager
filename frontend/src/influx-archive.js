@@ -173,7 +173,8 @@ export const InfluxArchive = (Base) =>
                   ${a.options.map((n) => html`<option value=${n} ?selected=${n === days}>${t("days", { n })}</option>`)}</select></label>
               ${this._influxKeeps
                 ? this._archiveNote("mdi:database-clock-outline", html`<button class="linklike" @click=${() => this._goTo("influx-keep")}>${t("arch_in_influx", { time: this._influxTime(a.keep || 0) })} <span aria-hidden="true">›</span></button>`)
-                : nothing}`
+                : nothing}
+              ${a.on ? this._grafanaOf(rows.filter((r) => r.on).sort((x, y) => y.bytes - x.bytes)[0]?.id) : nothing}`
           : this._archiveNote("mdi:information-outline", t("arch_standard_short", { n: a.standard }))}
         ${waiting.length && !locked && !a.error && !a.running
           ? html`<div class="arch-next">${longer || !frees ? nothing : html`<p>${t("arch_waiting", { n: count(waiting.length), size: bytes(frees, this.lang) })}</p>`}

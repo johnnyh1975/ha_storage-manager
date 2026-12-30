@@ -26,7 +26,7 @@ decline in small steps is not caught.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 import logging
 import math
@@ -676,12 +676,14 @@ async def async_collect(
     plausibility: dict[str, Any] | None = None,
     now: float = 0.0,
     folders: dict[str, float | None] | None = None,
+    grafana: Mapping[str, list[str]] | None = None,
 ) -> dict[str, EntityUsage]:
     """Usage for the given entities (others are skipped for speed).
 
     ``plausibility``: the state of check_plausible, updated in place; when
     the use is not believable, every entity's use counts as unknown.
     ``folders``: the same for the folders of outside programs (check_folders).
+    ``grafana``: entity -> the dashboards that read Home Assistant's own database.
     """
     wanted = set(entity_ids)
     dashboards, mentions, unreadable, custom = await _dashboards(hass)
@@ -716,6 +718,9 @@ async def async_collect(
         _LOGGER.debug("YAML scan failed: %s", err)
         yaml_refs, dynamic = {}, {}
     outside = await outside_usage.async_collect(hass, wanted, folders, now)
+    for entity_id, titles in (grafana or {}).items():
+        for title in titles if entity_id in wanted else ():
+            outside.add([entity_id], "Grafana", title, outside_usage.HISTORY)
     automations_fn = scripts_fn = None
     if "automation" in hass.config.components:
         from homeassistant.components.automation import (  # noqa: PLC0415

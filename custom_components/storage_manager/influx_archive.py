@@ -317,6 +317,12 @@ class InfluxArchive:
         since = self._data["failed_since"]
         return bool(self._on and since and time.time() - since > FAILED_LONG)
 
+    def _from(self) -> float | None:
+        """Since when values can be in the archive: what Home Assistant had when it began."""
+        days, standard = self._days_before(), self._c.standard_days()
+        began = [e["since"] - days.get(i, standard) * DAY for i, e in self._on.items()]
+        return min(began, default=None)
+
     def status(self) -> dict[str, Any]:
         """The few figures for the page, without asking InfluxDB."""
         data = self._data
@@ -327,6 +333,7 @@ class InfluxArchive:
             "options": self._options,
             "standard": self._c.standard_days(),
             "keep": data["keep"],
+            "from": self._from(),
             "freed": sum(entry["freed"] or 0 for entry in self._on.values()),
             "problems": sum(entry["problem"] is not None for entry in self._on.values()),
             "unchecked": sum(entry["checked"] is None for entry in self._on.values()),

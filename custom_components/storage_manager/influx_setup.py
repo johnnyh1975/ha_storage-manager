@@ -25,6 +25,7 @@ from homeassistant.util.json import json_loads
 import yaml
 from yarl import URL
 
+from .influx_app import AppClient, is_app
 from .influx_client import (
     INFLUX_DOMAIN,
     Connection,
@@ -38,6 +39,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DATABASE = "home_assistant"
 USER = "homeassistant"
+READER = "grafana"
 ORG = "home"
 # InfluxDB 3 has no organisations, but Home Assistant's dialog asks for one
 NO_ORG = "-"
@@ -71,23 +73,26 @@ def suggestions(installed: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
             {
                 "slug": app["slug"],
                 "name": app["name"],
+                "version": app.get("version"),
                 "started": app["state"] == "started",
+                # set up without a sign-in (influx_app.py)
+                "alone": is_app(app["slug"]),
                 "url": f"http://{app['slug'].replace('_', '-')}:{port}",
             }
         )
     return found
 
 
-async def async_probe(hass: HomeAssistant, url: str, verify_ssl: bool) -> dict[str, Any]:
+async def async_probe(
+    hass: HomeAssistant, url: str, verify_ssl: bool, timeout: float = PROBE_TIMEOUT
+) -> dict[str, Any]:
     """Which InfluxDB answers there, and what it needs to go on.
 
     ``needs``: nothing, ``password`` (an administrator of version 1), ``new``
     (version 2 without a first user yet) or ``token``.
     """
     url = address(url)
-    client = InfluxClient(
-        hass, Connection("1", url, DATABASE, verify_ssl=verify_ssl), PROBE_TIMEOUT
-    )
+    client = InfluxClient(hass, Connection("1", url, DATABASE, verify_ssl=verify_ssl), timeout)
     status, headers, body = await client.async_request("GET", "/ping", good=(200, 204, 401))
     version = str(headers.get("x-influxdb-version") or "").lstrip("v")
     if status == 401 and "cluster-uuid" in headers:
@@ -111,6 +116,29 @@ async def async_probe(hass: HomeAssistant, url: str, verify_ssl: bool) -> dict[s
     return {"url": url, "version": version, "major": int(major), "needs": needs}
 
 
+async def async_check(
+    hass: HomeAssistant,
+    url: str,
+    verify_ssl: bool,
+    username: str | None = None,
+    password: str | None = None,
+    token: str | None = None,
+) -> None:
+    """Whether this sign-in is good, before anything is begun; InfluxError when it is not."""
+    found = await async_probe(hass, url, verify_ssl)
+    c = Connection("1", found["url"], DATABASE, verify_ssl=verify_ssl)
+    if found["needs"] == "password":
+        client = InfluxClient(hass, replace(c, username=username or "", password=password))
+        await client.async_query("SHOW DATABASES")
+    elif found["needs"] == "new":
+        _first_user(username, password)
+    elif found["needs"] == "token":
+        client = InfluxClient(hass, replace(c, token=token or ""))
+        way = "/api/v2/buckets" if found["major"] == 2 else "/api/v3/configure/database"
+        ask = {"name": DATABASE} if found["major"] == 2 else {"format": "json"}
+        await client.async_request("GET", way, params=ask)
+
+
 async def _async_create_v1(client: InfluxClient, database: str) -> tuple[Connection, str | None]:
     """Database and user of version 1; the second is the user created."""
     c = replace(client.connection, database=database)
@@ -125,17 +153,58 @@ async def _async_create_v1(client: InfluxClient, database: str) -> tuple[Connect
         await client.async_query(f"CREATE DATABASE {quoted(database)}")
     if not c.username:
         return c, None  # the server asks nobody to sign in
-    user, number = USER, 2
+    made = await _async_user_v1(client, c, users, USER, "ALL")
+    return made, made.username
+
+
+async def _async_user_v1(
+    client: InfluxClient, c: Connection, users: set[str], name: str, right: str
+) -> Connection:
+    """``c`` with a new user, who has this right on this database and no other."""
+    user, number = name, 2
     while user in users:
-        user, number = f"{USER}_{number}", number + 1
+        user, number = f"{name}_{number}", number + 1
     password = secrets.token_urlsafe(24)
     await client.async_query(f"CREATE USER {quoted(user)} WITH PASSWORD {quoted_text(password)}")
     try:
-        await client.async_query(f"GRANT ALL ON {quoted(database)} TO {quoted(user)}")
+        await client.async_query(f"GRANT {right} ON {quoted(c.database)} TO {quoted(user)}")
     except InfluxError:
         await _async_forget_v1(client, user)
         raise
-    return replace(c, username=user, password=password), user
+    return replace(c, username=user, password=password)
+
+
+class Readers:
+    """Makes an access that can only read Home Assistant's database, for Grafana."""
+
+    def __init__(self, client: InfluxClient, target: Connection) -> None:
+        """``client``: signed in as an administrator; ``target``: as Home Assistant uses it."""
+        self._client = client
+        self.target = target
+        self._made: str | None = None
+
+    async def async_make(self) -> Connection:
+        """The new access."""
+        client, target = self._client, self.target
+        if target.api == "1":
+            users = await _async_names(client, "SHOW USERS")
+            made = await _async_user_v1(client, target, users, READER, "READ")
+            self._made = made.username
+            return made
+        about = {"name": target.database}
+        found = await _async_json(client, "GET", "/api/v2/buckets", params=about)
+        bucket = next(b for b in found["buckets"] if b["name"] == target.database)
+        access = await _async_token(client, bucket, "Grafana (Storage Manager)", "read")
+        self._made = str(access["id"])
+        return replace(target, token=str(access["token"]))
+
+    async def async_forget(self) -> None:
+        """Take back the access made last: nothing uses it."""
+        if self._made is None:
+            return
+        forget = _async_forget_v1 if self.target.api == "1" else _async_forget_v2
+        await forget(self._client, self._made)
+        self._made = None
 
 
 async def _async_names(client: InfluxClient, query: str) -> set[str]:
@@ -157,6 +226,25 @@ async def _async_json(client: InfluxClient, method: str, path: str, **kwargs: An
         raise InfluxError("answer") from None
 
 
+async def _async_token(
+    client: InfluxClient, bucket: dict[str, Any], name: str, *actions: str
+) -> dict[str, Any]:
+    """A token of version 2 for one bucket."""
+    org = str(bucket["orgID"])
+    resource = {"type": "buckets", "id": bucket["id"], "orgID": org}
+    made: dict[str, Any] = await _async_json(
+        client,
+        "POST",
+        "/api/v2/authorizations",
+        json={
+            "orgID": org,
+            "description": name,
+            "permissions": [{"action": action, "resource": resource} for action in actions],
+        },
+    )
+    return made
+
+
 async def _async_create_v2(client: InfluxClient, database: str) -> tuple[Connection, str | None]:
     """Bucket and token of version 2; the second is the id of the token created."""
     c = replace(client.connection, api="2", database=database)
@@ -175,19 +263,9 @@ async def _async_create_v2(client: InfluxClient, database: str) -> tuple[Connect
             json={"orgID": orgs[0]["id"], "name": database, "retentionRules": []},
         )
     org = str(bucket["orgID"])  # InfluxDB takes the id wherever it takes the name
-    resource = {"type": "buckets", "id": bucket["id"], "orgID": org}
     try:
-        access = await _async_json(
-            client,
-            "POST",
-            "/api/v2/authorizations",
-            json={
-                "orgID": org,
-                "description": "Home Assistant (Storage Manager)",
-                "permissions": [
-                    {"action": action, "resource": resource} for action in ("read", "write")
-                ],
-            },
+        access = await _async_token(
+            client, bucket, "Home Assistant (Storage Manager)", "read", "write"
         )
     except InfluxError as err:
         if err.key != "denied":
@@ -215,11 +293,16 @@ async def async_connect(
     username: str | None = None,
     password: str | None = None,
     token: str | None = None,
+    app: str | None = None,
 ) -> dict[str, Any]:
     """Create what is missing and connect Home Assistant.
 
+    ``app``: the slug of the InfluxDB app there: nobody has to sign in then.
+
     ``yaml``: the lines to write by hand, before Home Assistant 2026.3, whose
-    InfluxDB integration has no dialog.
+    InfluxDB integration has no dialog. ``readers``: makes the access for
+    Grafana; None where InfluxDB has none that only reads, or this sign-in may
+    create none.
     """
     if hass.config_entries.async_entries(INFLUX_DOMAIN):
         raise InfluxError("connected")
@@ -234,10 +317,15 @@ async def async_connect(
         verify_ssl=verify_ssl,
     )
     created: str | None
+    client: InfluxClient
     if found["major"] == 1:
         if found["needs"] == "nothing":
             connection = replace(connection, username=None, password=None)
-        client = InfluxClient(hass, connection)
+        if app and found["needs"] == "password":
+            # a name says that InfluxDB asks for a sign-in; the user is created next
+            client = AppClient(hass, replace(connection, username=USER), app)
+        else:
+            client = InfluxClient(hass, connection)
         connection, created = await _async_create_v1(client, database)
     else:
         if found["needs"] == "new":
@@ -246,7 +334,12 @@ async def async_connect(
         client = InfluxClient(hass, connection)
         create = _async_create_v2 if found["major"] == 2 else _async_create_v3
         connection, created = await create(client, database)
-    result = {"version": found["version"], "database": database, "yaml": None}
+    result = {
+        "version": found["version"],
+        "database": database,
+        "yaml": None,
+        "readers": Readers(client, connection) if created else None,
+    }
     try:
         # signed in with what Home Assistant gets: an address alone proves nothing
         await InfluxClient(hass, connection).async_retention()
@@ -263,10 +356,14 @@ async def async_connect(
     return result
 
 
+def _first_user(username: str | None, password: str | None) -> None:
+    if not username or len(password or "") < 8:
+        raise InfluxError("password_short")
+
+
 async def _async_first_user(hass: HomeAssistant, c: Connection, database: str) -> str:
     """The first user of a new version 2, with the name and password entered."""
-    if not c.username or len(c.password or "") < 8:
-        raise InfluxError("password_short")
+    _first_user(c.username, c.password)
     first = await _async_json(
         InfluxClient(hass, replace(c, username=None, password=None)),
         "POST",

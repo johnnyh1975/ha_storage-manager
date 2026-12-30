@@ -53,7 +53,7 @@ async def c(hass: HomeAssistant, server: FakeInflux):
     )
     (config / "packages").mkdir(exist_ok=True)
     coordinator = (await setup_entry(hass)).runtime_data
-    await coordinator.async_influx_connect(
+    await coordinator.influx.async_connect(
         copy=False, url=server.url, verify_ssl=True, database="ha"
     )
     await hass.async_block_till_done(wait_background_tasks=True)

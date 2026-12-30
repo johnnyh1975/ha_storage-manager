@@ -162,7 +162,7 @@ export const styles = css`
     align-items: center;
     gap: 8px;
   }
-  .card h2 .spacer { flex: 1; }
+  .card h2 .spacer, .graf-bar .spacer { flex: 1; }
   .muted { color: var(--secondary-text-color); }
   .small { font-size: 12px; }
   .hero {
@@ -1371,6 +1371,56 @@ export const styles = css`
   .influx-flow .state { display: inline-flex; align-items: center; justify-content: center; gap: 4px; margin-top: 6px; font-size: 13px; font-weight: 500; }
   .influx-flow .state ha-icon { --mdc-icon-size: 18px; }
   .influx-again { margin: 0 0 16px; }
+  .graf-flow { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; max-width: 480px; margin: 8px auto 16px; }
+  .graf-flow .end { flex: 0 0 76px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 13px; }
+  .graf-flow .end ha-icon { --mdc-icon-size: 32px; color: var(--sm-accent-text); }
+  .graf-flow .end.off b { font-weight: 400; color: var(--secondary-text-color); }
+  .graf-flow .end.off ha-icon { color: var(--secondary-text-color); }
+  .graf-flow > i { flex: 1; height: 4px; margin-top: 14px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--secondary-text-color) 0 6px, transparent 6px 12px); }
+  .graf-flow > i.on { background: var(--success-color, #43a047); }
+  .graf-chart { display: block; width: 100%; height: 320px; margin: 0 0 16px; border: 1px solid var(--divider-color); border-radius: 8px; box-sizing: border-box; }
+  .graf-rights { margin: 12px 0; }
+  .graf-entity ha-icon { --mdc-icon-size: 20px; }
+  dialog.graf-view { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; box-sizing: border-box; background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+  dialog.graf-view[open] { display: flex; flex-direction: column; }
+  .graf-bar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
+  dialog.graf-view iframe { flex: 1; width: 100%; border: 0; }
+  .setup-found { align-items: flex-start; }
+  .influx-head.plain ha-icon { color: var(--secondary-text-color); }
+  .setup-found span { overflow-wrap: anywhere; }
+  .setup-way { border: 1px solid var(--divider-color); border-radius: 12px; padding: 12px 16px 16px; margin: 0 0 16px; }
+  .setup-way h3 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 16px; font-weight: 500; }
+  .setup-way h3 .small { margin-inline-start: auto; font-weight: 400; }
+  .setup-way h3 ha-icon.good { color: var(--success-color, #43a047); }
+  .setup-form { max-width: 640px; }
+  .more-hint > summary.small { min-height: 24px; line-height: 24px; }
+  .setup-form .setup-main { width: 100%; justify-content: center; min-height: 48px; margin: 8px 0; }
+  .setup-option { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; cursor: pointer; }
+  .setup-option input[type="radio"] { appearance: none; flex: none; box-sizing: border-box; width: 20px; height: 20px; margin: 0 2px; border: 2px solid var(--secondary-text-color); border-radius: 50%; cursor: pointer; }
+  .setup-option input[type="radio"]:checked { border: 6px solid var(--sm-accent-text, #00708f); }
+  .setup-form .spinner { width: 16px; height: 16px; border-width: 2px; vertical-align: text-bottom; }
+  .setup-option > span { min-width: 0; overflow-wrap: anywhere; }
+  .setup-option .small { display: block; }
+  .setup-address.inset { margin-inline-start: 36px; }
+  .setup-address .influx-field { margin-top: 4px; }
+  .setup-search { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+  .setup-search ha-icon { --mdc-icon-size: 20px; }
+  .setup-run .setup-choose.linklike { margin-inline-start: 16px; }
+  .setup-run h3 { margin: 16px 0 0; font-size: 16px; font-weight: 500; }
+  .setup-list, .setup-run ol { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+  .setup-list li, .setup-copy { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--divider-color); font-size: 14px; }
+  .setup-list .what, .setup-copy .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .setup-list .what .small, .setup-copy .what .small { display: block; }
+  .setup-copy { margin: 0; font-weight: 400; }
+  .setup-list ha-icon, .setup-copy ha-icon { flex: none; color: var(--secondary-text-color); }
+  .setup-run { margin: 0 0 16px; }
+  .setup-run .banner { margin: 12px 0; }
+  .setup-run li { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+  .setup-run li.open { color: var(--secondary-text-color); }
+  .setup-run li.now { font-weight: 500; }
+  .setup-run li.done ha-icon { color: var(--success-color, #43a047); }
+  .setup-run li.now ha-icon { color: var(--sm-accent-text); }
+  .setup-run li.bad ha-icon { color: var(--warning-color, #ffa600); }
   .influx-made { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; font-size: 14px; }
   .influx-made ha-icon { --mdc-icon-size: 20px; flex: none; color: var(--sm-accent-text); }
   .influx-size .v { font-size: 24px; }
@@ -1460,6 +1510,8 @@ export const styles = css`
     .dialog details > summary { padding: 12px 0; min-height: 20px; }
     .dialog fieldset.move-pick label { min-height: 44px; }
     .dialog input[type="radio"] { width: 24px; height: 24px; margin: 0; flex: none; }
+    .setup-option input[type="radio"] { width: 24px; height: 24px; }
+    .setup-option input[type="radio"]:checked { border-width: 7px; }
   }
   @media (pointer: coarse) { fieldset.move-pick label, .setup-daily, .small-apps label { min-height: 40px; align-items: center; } }
   .dialog ul.setup-places { list-style: none; margin: 12px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }

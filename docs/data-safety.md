@@ -74,7 +74,7 @@ When Home Assistant has put the damaged file aside and started a new one, the ba
 - **In InfluxDB** (2.2 beta) nothing is deleted until you set a time and confirm it. Only values Home Assistant itself wrote there go, and when Storage Manager cannot be sure of that, it stops. See [How long InfluxDB keeps values](how-it-works.md#long-term-data-in-influxdb).
 - **Archived history** (2.2 beta) goes from Home Assistant only after InfluxDB has confirmed every single value, each time anew. See [Archive old history](how-it-works.md#archive-old-history).
 - **Through Home Assistant**: backups are deleted through its backup manager, unused Docker images through the Supervisor.
-- **Nothing leaves your installation** except your backups, which go to the locations you chose, the notifications you set up, and, when you connect it, the InfluxDB at the address you entered. No cloud, no telemetry.
+- **Nothing leaves your installation** except your backups, which go to the locations you chose, the notifications you set up, and, when you connect them, the InfluxDB and the Grafana at the address you entered. *Search the network* asks the addresses in your home network, only when you press it. No cloud, no telemetry.
 
 ### After a start
 

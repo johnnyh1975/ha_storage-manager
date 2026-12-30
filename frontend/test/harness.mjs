@@ -471,6 +471,7 @@ window.hass = {
       throw { code: "home_assistant_error", message: "At least one available backup agent must be selected, got []" };
     }
   },
+  themes: { darkMode: params.get("theme") === "dark" },
   callWS: async (msg) => {
     const type = msg.type.replace("storage_manager/", "");
     calls.push(msg);
@@ -485,6 +486,8 @@ window.hass = {
       delete window.__refuse[type];
       throw { code: "storage_manager_error", message };
     }
+    // the way to an app's page inside Home Assistant
+    if (type === "supervisor/api") return msg.endpoint === "/ingress/session" ? { session: "s1" } : { ingress_url: "/api/hassio_ingress/page/" };
     // the overview fails (the database unreachable) the next __failOverview times
     if (type === "overview" && window.__failOverview > 0) {
       window.__failOverview -= 1;
@@ -742,7 +745,14 @@ window.hass = {
         return structuredClone(l);
       }
       if (type === "influx_probe") return { url: msg.url, version: "1.13.2", major: 1, needs: "password", ...window.__influxFound };
-      if (type === "influx_connect") {
+      if (type === "influx_setup" && !msg.url) {
+        s.setup_running = true;
+        s.setup = { steps: [...(msg.install ? ["install"] : []), "start", "connect"], after: msg.grafana ? ["install", "start", "source", "dashboard", "check"].slice(msg.grafana.install ? 0 : 2) : [], step: msg.install ? "install" : "start", error: null };
+      }
+      // at an address of its own; the tests also connect this way
+      if (type === "influx_connect" || (type === "influx_setup" && msg.url)) {
+        if (window.__influxMade) return Object.assign(s, window.__influxMade);
+        (window.__grafana ??= {}).influx = true;
         s.connected = true;
         s.sending = true;
         s.server = { url: msg.url, database: msg.database, version: "1.13.2", keeps: null, error: null };
@@ -753,9 +763,9 @@ window.hass = {
           before: (1.9 * 1024 ** 3) / 365, now: null, measured_at: now + 5 * 86400, yaml: "influxdb:\\n  precision: ms\\n",
         };
         s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], away: false, default: null, own: {}, archive: null, archive_options: [90, 180, 365, 730, 1095, 1825], archived: 0, paused: false, running: null, open: false, last: null };
-        s.archive = { on: 0, short: 0, days: 3, options: [1, 3, 7], standard: 10, keep: null, freed: null, problems: 0, unchecked: 0, running: null, error: null, last: null, deadline: null };
+        s.archive = { on: 0, short: 0, days: 3, options: [1, 3, 7], standard: 10, keep: null, from: null, freed: null, problems: 0, unchecked: 0, running: null, error: null, last: null, deadline: null };
         if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
-        return { version: "1.13.2", database: msg.database, yaml: null, ...window.__influxMade };
+        return structuredClone(s);
       }
       if (type === "influx_choose" && msg.dry_run) return { entities: msg.mode === "all" ? 812 : 14, statistics: msg.mode === "all" ? 233 : 9 };
       if (type === "influx_choose") s.choice = { ...s.choice, mode: msg.mode, entities: msg.entities, areas: msg.areas, labels: msg.labels, state: "active", count: 14 };
@@ -778,6 +788,26 @@ window.hass = {
       }
       if (type === "influx_check") s.copy = { ...s.copy, running: true };
       return structuredClone(s);
+    }
+    if (type === "network_search") {
+      if (window.__searchWait) await window.__searchWait;
+      if (window.__searchFails) throw { code: "storage_manager_error", message: window.__searchFails };
+      return { from: "192.0.2.1", to: "192.0.2.254", ports: msg.what === "influx" ? [8086, 8181] : [3000], found: window.__network?.[msg.what] || [] };
+    }
+    // Grafana: a test sets window.__grafana to begin elsewhere
+    if (type.startsWith("grafana_")) {
+      if (window.__grafanaFails) throw { code: "storage_manager_error", message: window.__grafanaFails };
+      const g = (window.__grafana = {
+        influx: false, supervised: true, job: null, running: false, ready: null, copy: false,
+        found: { app: null, can_install: true, free: 48 * 1024 ** 3, other: null }, ...window.__grafana,
+      });
+      if (type === "grafana_probe") return { url: msg.url, version: "13.3.0", signed_in: false, dashboards: null, source: null };
+      if (type === "grafana_setup") {
+        g.running = true;
+        g.job = { before: [], steps: ["install", "start", "source", "dashboard", "check"], step: "start", error: null };
+      }
+      if (type === "grafana_remove") g.ready = null;
+      return structuredClone({ ...g, ...(type === "grafana_remove" ? { left: false } : {}) });
     }
     if (type === "rescue_copies") {
       return { copies: window.__copies || [

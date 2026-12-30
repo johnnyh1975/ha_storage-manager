@@ -47,6 +47,13 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
   ![Long-term data in InfluxDB: connected, the space it takes and what a year adds, the list of entities with a switch for each, and the switch to send less (example data)](images/influxdb.png)
 
   ![A switch just set, with Undo, and the same switch in an entity's sheet, light and dark (example data)](images/influxdb-switch.png)
+- **Charts with Grafana** (beta, 2.2): finds your Grafana or installs it as an app, connects it to InfluxDB and creates a dashboard for all years of an entity. While InfluxDB is not connected, both are set up in one block, each as an app or at an address you enter or let it search for. See [how it works](how-it-works.md#charts-with-grafana).
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/grafana-dark.png">
+    <img src="images/grafana.png" alt="InfluxDB and Grafana: how to set up each of the two, the steps of both at work, the chart on the page once it is set up, and the dashboard opened in Home Assistant (example data)">
+  </picture>
+
 
 - **Archive history** (beta, 2.2): with InfluxDB connected, move the old single values of chosen entities there and keep only 1, 3 or 7 days in Home Assistant. It starts with the entities where that is worth it, copies and checks first, and asks before anything goes. See [how it works](how-it-works.md#archive-old-history).
 

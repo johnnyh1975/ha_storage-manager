@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- **Charts of all years with Grafana.** The Database page finds your Grafana, as an app or at its address, or installs it. It connects Grafana to InfluxDB and creates one dashboard; your own dashboards stay as they are. With the app, the chart is on the page, and an entity's sheet and the archive lead to it. See [Charts with Grafana](docs/how-it-works.md#charts-with-grafana).
+- **InfluxDB and Grafana are set up in one go.** For each of the two you choose: install it as an app with the Supervisor, use the app that is there, or enter the address of one you have. Grafana is optional and can follow later. Apps need no password; a server elsewhere is signed in to once.
+- **Search the network.** A button looks for InfluxDB and Grafana around Home Assistant, so that you need not know the address. See [how it searches](docs/how-it-works.md#finding-a-server-in-the-network).
+- Grafana gets an access to InfluxDB that can only read, where Storage Manager can create one: with the InfluxDB app, and when InfluxDB 1 or 2 is set up in the same go.
+- Entities that your Grafana dashboards show from Home Assistant's database count as in use. When you shorten the time in InfluxDB, the preview says how many entities your dashboards show.
 - **Keep whole rooms, devices, kinds of sensor and integrations longer, for as many days as you like.** Under *Rules → Keep longer or shorter*, tap one and enter the days, from 1 to 3650. Entities added later follow the rule. The list shows beforehand how many entities it concerns, which of them have a time of their own, and how large the database becomes.
   - When several rules fit, the entity's own time counts, then its device's rule, then the longest of room, kind of sensor and integration. Rooms and kinds of sensor can only keep longer than the standard.
   - When an entity leaves its room or changes its kind, its older history is not cut at once: Storage Manager waits at least a day, and a repair issue and the Rules page name the entity. You choose whether it keeps its time.
@@ -17,6 +22,8 @@
 - An entity switched off and on again within an hour has no gap in InfluxDB: the values in between are added from Home Assistant's history.
 
 ### Changed
+- Setting up InfluxDB at an address of its own happens on the page, no longer in a window.
+- For the WebSocket: `grafana_status`, `grafana_probe`, `grafana_setup`, `grafana_remove`, `influx_setup` and `network_search` are new. `influx_setup` replaces `influx_connect`. `influx_status` has `near`, `can_install`, `free`, `setup`, `setup_running` and `lines`.
 - **One list instead of two boxes.** *Keep longer or shorter* takes the place of *Set one entity* and *Exceptions*. The time is changed right there.
 - **An entity's own time applies at once**, in the list and in its sheet: longer without a question and with Undo, shorter after the preview of what goes. Only recommendations are still planned first.
 - *Rules by kind of sensor* is now called *Recommendations by kind of sensor*, because it only steers the recommendations.
@@ -25,7 +32,7 @@
 
 ### Fixed
 - **No built-in address for InfluxDB any more.** With `api_version: 2` and no `host:` in `configuration.yaml`, Storage Manager used Home Assistant's default, a server of InfluxDB Cloud. Now it connects only to an address that is entered; the Database page asks for the missing line. This concerns Home Assistant before 2026.3.
-- `disclosure.yaml` and `SECURITY.md` now name the connection to InfluxDB. They still said that there is none.
+- `disclosure.yaml` and `SECURITY.md` now name the connections to InfluxDB and Grafana and the search in the network. They still said that there is none.
 - An entity kept longer that a history helper reads is no longer recommended to go back to the standard.
 
 ## 2.2.0b2 – 2026-12-29 (public beta)

@@ -151,7 +151,7 @@ async def c(hass: HomeAssistant, server: FakeInflux):
     (Path(hass.config.config_dir) / "packages").mkdir(exist_ok=True)
     _yaml(hass, "  include:\n    domains: [sensor]\n    entities: [light.named]\n")
     coordinator = (await setup_entry(hass)).runtime_data
-    await coordinator.async_influx_connect(
+    await coordinator.influx.async_connect(
         copy=False, url=server.url, verify_ssl=True, database="ha"
     )
     for name in ("sensor.a", "sensor.b", "light.named", "light.off"):

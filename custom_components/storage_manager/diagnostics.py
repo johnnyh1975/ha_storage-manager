@@ -92,6 +92,15 @@ async def async_get_config_entry_diagnostics(
             for k, v in coordinator.store.data.influx.items()
             if k not in ("target", "watched", "keep_target", "keep_open", "refill")
         },
+        "grafana": {
+            # neither the address nor the token, nor what someone named a dashboard
+            "set_up": coordinator.store.data.grafana["url"] is not None,
+            "app": coordinator.store.data.grafana["app"],
+            "own_access": coordinator.store.data.grafana["token"] is not None,
+            "source_made": coordinator.store.data.grafana["source_made"],
+            "readers": len(coordinator.store.data.grafana["readers"]),
+            "influx_readers": len(coordinator.store.data.grafana["influx_readers"]),
+        },
         "db_samples": coordinator.store.data.db_samples[-10:],
         "analysis": {
             "generated_at": analysis.get("generated_at"),

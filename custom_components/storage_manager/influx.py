@@ -20,6 +20,7 @@ is copied while the database failed its check.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from fnmatch import fnmatchcase
@@ -39,12 +40,16 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from . import (
+    addons,
+    app_setup,
     database,
+    influx_app,
     influx_filter,
     influx_pick,
     influx_setup,
     influx_sparse,
     influx_yaml,
+    network_search,
     safety,
 )
 from .const import CARRY_TS
@@ -92,6 +97,15 @@ SAME = 1e-14
 COLUMNS = (
     "metadata_id, start_ts, last_reset_ts AS last_reset, mean, mean_weight, min, max, sum, state"
 )
+
+# where an InfluxDB is looked for without being asked: its names beside Home
+# Assistant and its usual ports (InfluxDB 3 has another one)
+NEAR = ("localhost", "influxdb", "influxdb.local")
+PORTS = (influx_app.PORT, 8181)
+NEAR_TIMEOUT = 4
+NEAR_AGE = 60
+# the last step of the setup
+CONNECT = "connect"
 
 ALL, CHOSEN = "all", "chosen"
 
@@ -194,6 +208,10 @@ class Influx:
         self._choosing = asyncio.Lock()
         self._following: asyncio.Task[None] | None = None
         self._told = 0.0
+        self.setup = app_setup.Setup("InfluxDB")
+        self._lines: str | None = None
+        # an InfluxDB beside Home Assistant, and when it was looked for
+        self._near: tuple[float, dict[str, Any] | None] | None = None
         self.watch = InfluxWatch(coordinator)
         self.keep = InfluxKeep(coordinator, self._async_target)
         self.pick = InfluxPick(
@@ -240,6 +258,26 @@ class Influx:
                     about["sending"] = False
         return self._yaml_connection, about
 
+    async def async_connection(self) -> Connection | None:
+        """Where Home Assistant sends its values, for Grafana to read them there."""
+        connection, about = await self._async_connection()
+        if not _unreadable(about):
+            self._merge(about)
+        return connection
+
+    def sends(self) -> Callable[[str], bool] | None:
+        """Whether an entity goes to InfluxDB; None: not known."""
+        return influx_yaml.sends(self._merged)
+
+    async def async_version(self, connection: Connection) -> str:
+        """The version of InfluxDB, "" when it does not say."""
+        client = InfluxClient(self._c.hass, connection, influx_setup.PROBE_TIMEOUT)
+        try:
+            return str(await client.async_version() or "").removeprefix("v")
+        except InfluxError as err:
+            _LOGGER.debug("InfluxDB: %s (%s)", err.key, err.detail)
+            return ""
+
     async def _async_target(self) -> Target:
         """Where the values go, and how Home Assistant marks and names them."""
         connection, about = await self._async_connection()
@@ -269,7 +307,9 @@ class Influx:
     ) -> dict[str, Any]:
         """Change how long InfluxDB keeps values; ``dry_run`` says what that deletes."""
         if dry_run:
-            return await self.keep.async_preview(change)
+            found, touched = await self.keep.async_preview(change)
+            # other dashboards that lose what goes
+            return {**found, "grafana": await self._c.grafana.async_reads(touched)}
         await self.keep.async_set(change, final=final)
         return await self.async_status()
 
@@ -374,12 +414,122 @@ class Influx:
         return await influx_setup.async_probe(self._c.hass, url, verify_ssl)
 
     async def async_connect(self, *, copy: bool, **entered: Any) -> dict[str, Any]:
-        """Create database and access, connect Home Assistant and begin to copy."""
+        """Create database and access, connect Home Assistant and begin to copy.
+
+        See influx_setup.async_connect for the answer.
+        """
         result = await influx_setup.async_connect(self._c.hass, **entered)
         self._c.store.log("influx_connected", 0, {"version": result["version"]})
         if copy:
             self.set_copy(True)
         return result
+
+    async def async_setup(
+        self,
+        *,
+        copy: bool,
+        install: bool = False,
+        url: str | None = None,
+        verify_ssl: bool = True,
+        database: str = "",
+        grafana: dict[str, Any] | None = None,
+        **sign_in: str,
+    ) -> dict[str, Any]:
+        """Connect an InfluxDB, and set up Grafana for it where that is wanted too.
+
+        Without ``url`` it is the app, installed and started first where that
+        is missing. ``grafana``: what Grafana.async_plan takes. A wrong sign-in
+        to either is said at once, before anything is begun.
+        """
+        if self.setup.running:
+            raise InfluxError("busy")
+        hass = self._c.hass
+        if (await self._async_connection())[0] is not None:
+            raise InfluxError("connected")
+        steps: list[tuple[str, app_setup.Work]] = []
+        slug: str | None = None
+        if url is None:
+            slug, url, steps = await self._async_app_steps(install)
+        else:
+            await influx_setup.async_check(hass, url, verify_ssl, **sign_in)
+        plan = await self._c.grafana.async_plan(**grafana) if grafana else None
+        entered = {"url": url, "verify_ssl": verify_ssl, "database": database, "app": slug}
+
+        async def connect() -> None:
+            made = await self.async_connect(copy=copy, **entered, **sign_in)
+            self._lines = made["yaml"]
+            # with lines to write by hand InfluxDB is connected after a restart
+            if plan and made["yaml"] is None:
+                await self._c.grafana.async_begin(plan, made["readers"], before)
+
+        steps.append((CONNECT, connect))
+        before = [step for step, _work in steps]
+        self._lines = None
+        self.setup.start(hass, self._c.config_entry, steps, after=plan.steps if plan else [])
+        return await self.async_status()
+
+    async def _async_app_steps(
+        self, install: bool
+    ) -> tuple[str, str, list[tuple[str, app_setup.Work]]]:
+        """The InfluxDB app: its slug, its address, and the steps until it answers."""
+        hass = self._c.hass
+        installed = await addons.async_installed(hass) or []
+        app = next((a for a in installed if influx_app.is_app(a["slug"])), None)
+        if app is None and not install:
+            raise InfluxError("no_app")
+        slug = app["slug"] if app is not None else influx_app.APP
+        url = app_setup.app_url(slug, influx_app.PORT)
+
+        async def answers() -> None:
+            found = await influx_setup.async_probe(hass, url, True)
+            if found["needs"] == "password":
+                # its own page starts after InfluxDB itself
+                client = influx_app.AppClient(hass, Connection("1", url, "_internal"), slug)
+                await client.async_query("SHOW DATABASES")
+
+        # also when it runs: it may have been started a moment ago
+        steps: list[tuple[str, app_setup.Work]] = [
+            (app_setup.START, partial(app_setup.async_start, hass, slug, answers))
+        ]
+        if app is None:
+            steps.insert(0, (app_setup.INSTALL, partial(app_setup.async_install, hass, slug)))
+        return slug, url, steps
+
+    async def _async_answers(self, url: str) -> dict[str, Any]:
+        """The version of the InfluxDB at an address."""
+        try:
+            found = await influx_setup.async_probe(self._c.hass, url, True, NEAR_TIMEOUT)
+        except InfluxError as err:
+            if err.key != "no_admin":
+                raise
+            return {"version": "1"}  # what is missing there is said when it is chosen
+        return {"version": found["version"]}
+
+    async def async_search(self) -> dict[str, Any]:
+        """The InfluxDB servers in the network around Home Assistant."""
+        return await network_search.async_search(self._c.hass, PORTS, self._async_answers)
+
+    async def _async_apps(self) -> dict[str, Any]:
+        """What the page offers while nothing is connected."""
+        hass = self._c.hass
+        installed = await addons.async_installed(hass)
+        found = influx_setup.suggestions(installed)
+        for app in found:
+            # without a sign-in there is no access that only reads for Grafana
+            options = await addons.async_options(hass, app["slug"]) if app["alone"] else None
+            app["auth"] = (options or {}).get("auth") is not False
+        offer = installed is not None and not found
+        if not found and (self._near is None or time.monotonic() - self._near[0] > NEAR_AGE):
+            places = [f"http://{host}:{port}" for host in NEAR for port in PORTS]
+            near = await network_search.async_near(places, self._async_answers)
+            self._near = time.monotonic(), near
+        return {
+            # beside Home Assistant, at one of its usual names
+            "near": self._near[1] if self._near and not found else None,
+            "apps": found,
+            "can_install": offer and await app_setup.async_available(hass, influx_app.APP),
+            "free": ((self._c.data or {}).get("disk") or {}).get("free") if offer else None,
+        }
 
     async def async_status(self) -> dict[str, Any]:
         """Everything the panel shows about InfluxDB."""
@@ -402,7 +552,14 @@ class Influx:
             "away_since": data["away_since"],
             "filling": data["gap"] is not None and data["away_since"] is None,
             "filled": data["filled"],
-            "apps": influx_setup.suggestions(self._c.cached_value("addons")),
+            "apps": [],
+            "near": None,
+            "can_install": False,
+            "free": None,
+            "setup": self.setup.state,
+            "setup_running": self.setup.running,
+            # what to write by hand where Home Assistant has no dialog for it
+            "lines": self._lines,
             "copy": {
                 "on": data["copy"],
                 "running": self.running,
@@ -417,6 +574,8 @@ class Influx:
             # without the dialog the integration reads the filter only at a start
             "restart": connection is not None and about["sending"] is None,
         }
+        if connection is None and not self.setup.running:
+            found |= await self._async_apps()
         if connection is not None:
             sent = influx_yaml.sends(self._merged)
             present = self._c.hass.states.async_entity_ids()

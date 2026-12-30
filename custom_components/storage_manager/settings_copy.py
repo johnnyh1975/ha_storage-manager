@@ -159,6 +159,8 @@ NOT_COPIED = frozenset(
         *("dismissed", "attestations", "hidden_checks", "hidden_unseen"),
         # the InfluxDB connected here, the choice for it and what was copied
         "influx",
+        # the Grafana found or installed here, with a token of its own
+        "grafana",
     }
 )
 

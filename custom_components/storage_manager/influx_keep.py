@@ -359,12 +359,12 @@ class InfluxKeep:
         data = self._data
         return bool(data["copy"] and data["checked_at"] and not data["error"])
 
-    async def async_preview(self, change: dict[str, Any]) -> dict[str, Any]:
-        """What a change deletes at once."""
+    async def async_preview(self, change: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+        """What a change deletes at once, and all entities that takes from."""
         async with self._looking:
             return await self._async_preview(change)
 
-    async def _async_preview(self, change: dict[str, Any]) -> dict[str, Any]:
+    async def _async_preview(self, change: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         job = await self._async_look(change)
         points, series = job.points, job.series
         per_entity: dict[str, int] = {}
@@ -378,7 +378,7 @@ class InfluxKeep:
             goes = int(size * points / max(total, points))
         by_size = sorted(per_entity, key=lambda e: (-per_entity[e], e))
         uncovered = await self._async_uncovered(job)
-        return {
+        found = {
             "points": points,
             "entities": len(per_entity),
             "names": by_size[:NAMES],
@@ -398,6 +398,7 @@ class InfluxKeep:
             "copied": self._copied,
             "no_undo": await self._async_no_undo(points) if points else None,
         }
+        return found, by_size
 
     async def async_set(self, change: dict[str, Any], *, final: bool) -> None:
         """Take a change over. ``final``: confirmed that what goes cannot come back."""
