@@ -60,6 +60,8 @@ There is nothing to set up again, and Home Assistant 2025.12 is enough (2.0 need
 
 ### Going back to 2.0
 
+Coming from 2.2, first go through the steps for [going back to 2.1](#going-back-to-21): 2.0 does not know the archive either.
+
 Going back needs Home Assistant 2026.10 or newer. When you keep entities longer, first set the retention under **Rules > Recorder settings** to your longest time and restart. Otherwise Home Assistant deletes their older history. The details, also for small backups, are under [Keeping history longer](how-it-works.md#keeping-history-longer).
 
 2.0, 2.1.0b1 and 2.1.0b2 do not know [backups you keep](panel.md#keep-a-single-backup) and can delete them. Before you go back, switch off **Thin out local copies** and the small backups, or store a copy of these backups elsewhere.
@@ -95,7 +97,9 @@ The backup rotation in the options now also thins out local copies every night (
 
 ### Going back to 1.9.1
 
-Going back is possible in HACS, and nothing is deleted by it. But 1.9.1 does not know the rules per device, integration, and event type, the **Don't record** rules, or the renames:
+Coming from 2.1 or 2.2, first go through the steps for [going back to 2.0](#going-back-to-20).
+
+From 2.0, going back is possible in HACS, and nothing is deleted by it. But 1.9.1 does not know the rules per device, integration, and event type, the **Don't record** rules, or the renames:
 
 - Once 1.9.1 has saved its settings, they are gone.
 - Entities that only a **Don't record** rule kept out are recorded again after the next restart.

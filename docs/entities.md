@@ -47,11 +47,14 @@ Storage Manager creates a repair issue for:
 - sudden heavy writers,
 - far fewer entities in use than before (rules wait),
 - a rule about to shorten older history it has not reached before,
+- a longer time that no longer applies to an entity, for example because its device left the room: its older history goes after a day at the earliest,
 - a needed restart,
 - a recorder package file that was edited by hand (see [Troubleshooting](troubleshooting.md#message-the-recorder-package-file-was-edited)),
 - missing packages,
 - recorder settings of Storage Manager that Home Assistant does not use,
 - old long-term statistics that wait for your yes,
+- a copy to InfluxDB that has not worked for a day,
+- archived history InfluxDB has not confirmed for a day,
 - a recorder schema Storage Manager does not know,
 - entities that went down after dead entities were disabled,
 - after an update from 1.x with the rotation on, the nightly thinning waiting for your yes.
@@ -62,6 +65,7 @@ When the nightly maintenance is done, Storage Manager fires the event `storage_m
 
 - `trigger`: `schedule` or `action`.
 - `entities`: entities purged to their retention.
+- `archived`: archived entities shortened in Home Assistant after InfluxDB had confirmed their values.
 - `statistics_rows`: long-term statistics rows deleted by age.
 - `event_rows`: events deleted by the retention per event type.
 - `backups_bytes`: local backup copies thinned out, when the rotation is on.

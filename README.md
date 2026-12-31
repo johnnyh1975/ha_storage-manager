@@ -18,7 +18,7 @@
 | **Overview** | How full is it? | The disk as one bar, a forecast, and what can go |
 | **Cleanup** | What can go? | One selection, one preview, one button |
 | **Database** | What fills it? | A map in bytes, down to the single entity |
-| **Rules** | What applies for good? | How long each entity, device, or integration keeps its history |
+| **Rules** | What applies for good? | How long each entity, device, or room keeps its history |
 | **Backups** | Do they protect me? | A verdict, and the next step for every finding |
 
 ### Cleanup
@@ -35,7 +35,7 @@ Select an area on the map to see which devices and entities take the space.
 
 ### Rules
 
-Keep the history of one sensor for 2 years and of another for a day, without YAML.
+Keep a sensor or a whole room for 2 years and another sensor for a day, without YAML.
 
 ![Rules: how long things stay, as a ladder (example data)](https://raw.githubusercontent.com/johnnyh1975/ha_storage-manager/main/docs/images/readme-rules.png)
 
@@ -114,8 +114,8 @@ After that it runs by itself and tells you before the disk is full.
 
 <a id="upgrading-from-1x"></a><a id="upgrading-from-20"></a>
 
-- **Upgrading** from 1.x or 2.0 keeps your rules and settings. See [Upgrading and going back](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/upgrading.md).
-- **Before you go back to 2.0**, when you keep entities longer, follow [these steps](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/upgrading.md#going-back-to-20). Otherwise Home Assistant deletes their older history.
+- **Upgrading** from any earlier version keeps your rules and settings. See [Upgrading and going back](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/upgrading.md).
+- **Before you go back** to [2.1](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/upgrading.md#going-back-to-21) or [2.0](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/upgrading.md#going-back-to-20), follow the steps there. Otherwise archived history or history kept longer can be deleted the next night.
 - **Before you remove it**, read [Removing Storage Manager](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/removing.md): it says what stays.
 
 ## Help and contributing

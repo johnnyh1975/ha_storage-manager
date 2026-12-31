@@ -15,6 +15,8 @@ connections:
       Copies the long-term statistics to your InfluxDB, adds what it missed,
       archives history you choose there, deletes values past the times you set
       there, and asks whether it answers, which version it is and how large.
+      Sends the state of an entity that did not arrive once more, to learn why
+      InfluxDB refuses it.
     run_by: user
     network: either
     encrypted: setting
@@ -23,7 +25,8 @@ connections:
     condition: >-
       Only while InfluxDB is set up in Home Assistant; then a sign of life every
       15 seconds, also with the copy off. Copying, archiving and deleting are
-      switched on one by one.
+      switched on one by one. What it missed is added by itself, and every
+      night it is looked for refused values.
     on_by_default: false
     sends: [entity_states, physical_location, credentials]
     note: >-

@@ -73,6 +73,60 @@ The old file stays beside the new one as `storage_manager.yaml.bak` (`.bak1` and
 
 **Resolution**: Go through it once under **Settings > System > Backups** and save the emergency kit; after that, copies away from this device are possible, encrypted unless you switch that off in Home Assistant.
 
+## InfluxDB is not reachable
+
+**Description**: The Database page says *Not reachable since …*, and after an hour the problem sensor names `influxdb`. Nothing is missing in Home Assistant.
+
+**Resolution**:
+
+1. Check that InfluxDB runs and that Home Assistant can reach its address.
+2. Select **Check again**. What Home Assistant recorded in the meantime is added by itself.
+3. When you archive history, do this before the day the page names. From then on Home Assistant's own cleanup deletes values that are not in the archive yet.
+
+## Message: "The copy to InfluxDB has been stopped for over a day"
+
+**Description**: The long-term statistics cannot be copied. The reason stands under **Database > Long-term data in InfluxDB**.
+
+**Resolution**: Solve what the page names. The copy then makes up for everything Home Assistant still has. If you no longer need the copy, switch it off there.
+
+## Message: "Archived history has not been confirmed for over a day"
+
+**Description**: InfluxDB does not answer, or lacks values. Storage Manager deletes nothing of the archived entities until every value is confirmed.
+
+**Resolution**: Open **Database > Archive history**. The reason stands there, and *Not shortened* lists the entities. If a day is named, solve it before then: Home Assistant's own cleanup does not wait.
+
+## Message: "… entities do not arrive"
+
+**Description**: InfluxDB refuses their values, mostly because its table holds another kind, such as text instead of a number. See [refused values](how-it-works.md#refused-values).
+
+**Resolution**: Select **Show**. Then, by the reason:
+
+- **An attribute does not fit**: select **Leave attribute out**. Before Home Assistant 2026.3, restart afterwards.
+- **The value does not fit the table**: let the other program write to a database of its own. With InfluxDB 1 and 2 the values then arrive by themselves, mostly within a week. InfluxDB 3 keeps the kind until the table is deleted.
+- **A limit is reached**: raise it in the configuration of InfluxDB, or send fewer entities.
+
+## An entity cannot be switched off for InfluxDB
+
+**Description**: Your own `influxdb:` lines name it one by one, and Storage Manager cannot override that.
+
+**Resolution**: Select **Why?** beside the switch, delete the line shown there from your YAML, and restart Home Assistant.
+
+## Message: "Archiving does not work here yet"
+
+**Description**: The InfluxDB server itself deletes what gets older, so the archive would be lost.
+
+**Resolution**: Open **How to lift the limit** below the message. It shows the command for InfluxDB 1 and what to change in InfluxDB 2.
+
+## Grafana does not work
+
+**Resolution**, by the message on the Database page:
+
+- **Grafana does not answer at this address**: check that it runs and that Home Assistant can reach it.
+- **Grafana does not reach InfluxDB**: when Grafana runs on another machine, InfluxDB must be reachable from there. With the InfluxDB app, open its port 8086.
+- **Grafana refuses Storage Manager's access**: the access was deleted or changed in Grafana. Select **Connect again**.
+- **Home Assistant sends to another InfluxDB by now**: select **Connect again**, so that Grafana reads from the new one.
+- **The charts are empty**: right after the setup InfluxDB may hold nothing yet. For past years, switch on *Copy long-term statistics*.
+
 ## Get help
 
 1. Turn on debug logging:
