@@ -1,6 +1,6 @@
 # Storage Manager for Home Assistant
 
-[![Version](https://img.shields.io/badge/version-2.2.0rc1-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
+[![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)](https://github.com/johnnyh1975/ha_storage-manager/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.12%2B-blue.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/johnnyh1975/ha_storage-manager/blob/main/LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/johnnyh1975/ha_storage-manager/total?label=downloads)](https://github.com/johnnyh1975/ha_storage-manager/releases)
@@ -52,7 +52,8 @@ See whether your backups would save you, also when another tool makes them.
 - **After database damage**, the hourly statistics can be brought back from the damaged copy.
 - **Small backups in between**, every 1 to 12 hours.
 - **Dead entities, caches, and old logs** found and cleaned up.
-- **New in the 2.2 beta**: [long-term statistics copied to InfluxDB](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#long-term-data-in-influxdb), and [your rules and settings](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/panel.md#save-and-transfer-settings) brought back or taken to another Home Assistant. Charts of all years come from [Grafana](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#charts-with-grafana), which it finds or installs with InfluxDB. An InfluxDB you already have can be sent less, and keep values only as long as you want.
+- **InfluxDB**, new or one you already have: [long-term statistics copied there](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#long-term-data-in-influxdb), old history archived, and a view of what is sent and how long it stays. Charts of all years come from [Grafana](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#charts-with-grafana).
+- **Your rules and settings** [brought back or taken to another Home Assistant](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/panel.md#save-and-transfer-settings).
 - **For automations**: [sensors and events](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/entities.md), [actions](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/actions.md), and a [dashboard card to copy](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/examples.md).
 - **Eight languages**, light and dark, on a phone too.
 

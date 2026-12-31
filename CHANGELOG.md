@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 – 2026-12-31
+Where does old history go when the database gets too big? InfluxDB can be the lasting store, for the long-term statistics and for old single values, with Grafana for charts of all years. Whole rooms and devices can be kept longer, settings can be brought back or moved to another Home Assistant, and most pages are shorter with more pictures. Coming from 2.1, read [From 2.1 to 2.2](docs/upgrading.md#from-21-to-22) first.
+
+Everything new since 2.1.0 is in the sections 2.2.0b1 to 2.2.0rc1 below; this section lists what came after the release candidate.
 
 ### Added
 - The problem sensor has two new problems for your automations: `influxdb` when InfluxDB has not answered for an hour or the copy of the long-term statistics has not worked for a day, and `influxdb_archive` when archived history could not be confirmed there. See [Binary sensors](docs/entities.md#binary-sensors).

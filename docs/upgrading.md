@@ -2,13 +2,25 @@
 
 See the [changelog](../CHANGELOG.md) for every change.
 
-## The 2.2 beta
+## From 2.1 to 2.2
 
 There is nothing to set up again. An InfluxDB you use already stays as it is: *Send less*, the switches of the entities, a time for old values, and the archive do nothing until you choose them.
 
+Two things run by themselves with an InfluxDB that is connected, and neither deletes anything. What it missed while it was away is added afterwards. And every night, the state of an entity that did not arrive is sent once more, to find out whether InfluxDB [refuses it](how-it-works.md#refused-values).
+
 `binary_sensor.storage_manager_problem` can also name `influxdb`, `influxdb_archive` and `influxdb_refused` in its attribute `problems`. See [what they mean](entities.md#binary-sensors).
 
-Going back from 2.2.0rc1 to 2.2.0b3 needs no preparation. 2.2.0b3 counts the day's notice before a rule first deletes older history also while Home Assistant is off. Both do not know *Leave attribute out* for refused values: the attribute is sent again, and InfluxDB refuses these values again. To keep it left out, add it to `ignore_attributes` under your own `influxdb:` lines first.
+### Going back to 2.1
+
+**2.1 does not know the archive nor the longer times and can delete history the next night.** Go through these steps before, in this order; skip what you never used:
+
+1. [Switch the archive off](#going-back-to-220b2-with-influxdb).
+2. [Prepare the longer times](#going-back-to-220b2-or-older-with-longer-times).
+3. [Take back what is sent to InfluxDB](#going-back-from-220b2).
+
+### Going back to 2.2.0rc1 or 2.2.0b3
+
+No preparation is needed for your history. 2.2.0b3 counts the day's notice before a rule first deletes older history also while Home Assistant is off. Both do not know *Leave attribute out* for refused values: the attribute is sent again, and InfluxDB refuses these values again. To keep it left out, add it to `ignore_attributes` under your own `influxdb:` lines first.
 
 ### Going back to 2.2.0b2 with InfluxDB
 

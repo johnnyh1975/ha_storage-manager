@@ -192,7 +192,7 @@ Home Assistant has no purge for long-term statistics. Storage Manager deletes ro
 
 ## Long-term data in InfluxDB
 
-In beta (2.2). What it looks like: [The panel, page by page](panel.md#database-what-fills-it).
+What it looks like: [The panel, page by page](panel.md#database-what-fills-it).
 
 Home Assistant's own InfluxDB integration sends the live values of your entities, never the long-term statistics. Storage Manager adds those.
 
@@ -242,7 +242,7 @@ The same file holds what the page sets for sending less, below.
 ![Values InfluxDB refuses: the notice, the list with the reasons, and the entity's sheet before and after leaving out the attribute (example data)](images/influxdb-refused.png)
 
 - **How it is found.** Every night, and with *Check now*, Storage Manager asks InfluxDB for the newest value of each entity. Where that is older than the entity's state, it sends the state once more, exactly as Home Assistant does. If it is refused, the answer names the reason.
-- **An attribute is the cause:** *Leave attribute out* adds it to `ignore_attributes` in Storage Manager's own file. It is then missing in InfluxDB for all entities. What Home Assistant still has of the refused values is sent afterwards. *Send again* takes it back.
+- **An attribute is the cause:** *Leave attribute out* adds it to `ignore_attributes` in Storage Manager's own file. It is then missing in InfluxDB for all entities. What Home Assistant still has of the refused values is sent afterwards. *Send again* takes it back. Before Home Assistant 2026.3 it applies after a restart of Home Assistant; the missing values follow with the next look at night.
 - **The value itself is the cause:** let the other program write to a database of its own. InfluxDB 1 and 2 decide anew for each shard, by default every week, so the values then arrive by themselves. InfluxDB 3 keeps the kind until the table is deleted.
 - When values arrive again, what was missed is added from Home Assistant's history.
 
@@ -266,8 +266,6 @@ The same file holds what the page sets for sending less, below.
 
 ## Archive old history
 
-In beta (2.2).
-
 The database of Home Assistant grows with the single values of a few busy sensors. *Archive history* on the Database page moves the old ones to InfluxDB: Home Assistant keeps the last 1, 3 or 7 days, InfluxDB keeps everything.
 
 ![Archiving: choosing entities, the copy confirmed, the question before Home Assistant keeps less, and how it looks afterwards (example data)](images/influxdb-archive.png)
@@ -290,7 +288,7 @@ The database of Home Assistant grows with the single values of a few busy sensor
 
 ## Charts with Grafana
 
-In beta (2.2). Home Assistant draws charts only from its own database. Grafana draws them from InfluxDB, also for years Home Assistant no longer holds.
+Home Assistant draws charts only from its own database. Grafana draws them from InfluxDB, also for years Home Assistant no longer holds.
 
 **Finding it.** Storage Manager looks for the Grafana app, and otherwise for a Grafana on the machine of Home Assistant or of InfluxDB and at the names `grafana` and `grafana.local`. It asks only whether one answers there, without signing in and only in a private network. You can also enter an address or [search the network](#finding-a-server-in-the-network). Is there none, and Home Assistant has the Supervisor, *Install and set up* installs the app and starts it. While InfluxDB is not connected yet, both are offered together; the steps of both stand in one list, and when Grafana fails, InfluxDB stays connected and you go on with Grafana alone.
 
