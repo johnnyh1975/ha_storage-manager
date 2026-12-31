@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- The problem sensor has two new problems for your automations: `influxdb` when InfluxDB has not answered for an hour or the copy of the long-term statistics has not worked for a day, and `influxdb_archive` when archived history could not be confirmed there. See [Binary sensors](docs/entities.md#binary-sensors).
+
 ## 2.2.0rc1 – 2026-12-30 (release candidate)
 
 ### Changed

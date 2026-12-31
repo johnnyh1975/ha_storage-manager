@@ -1100,3 +1100,12 @@ class Influx:
         """Whether the copy has not worked for so long that it is worth a repair."""
         since = self._data["failed_since"]
         return bool(self._data["copy"] and since and time.time() - since > FAILED_LONG)
+
+    def problems(self) -> list[str]:
+        """What needs a look, for the problem sensor (see coordinator.problems)."""
+        found = []
+        if self.watch.away_long() or self.failing_long():
+            found.append("influxdb")
+        if self.archive.failing_long():
+            found.append("influxdb_archive")
+        return found

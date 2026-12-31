@@ -17,7 +17,16 @@ What Storage Manager adds to Home Assistant besides its [panel](panel.md). For a
 
 ## Binary sensors
 
-- **Problem** (`binary_sensor.storage_manager_problem`): on while the disk is below the warning threshold, the backup protection is red, the database is damaged, or the small backups failed three times in a row. The attribute `problems` says which: `low_space`, `backups`, `database_damaged`, `small_backups`.
+- **Problem** (`binary_sensor.storage_manager_problem`): on while the disk is below the warning threshold, the backup protection is red, the database is damaged, the small backups failed three times in a row, or InfluxDB has trouble. The attribute `problems` says which:
+
+  | Value | Meaning |
+  |---|---|
+  | `low_space` | The disk is below the warning threshold. |
+  | `backups` | The backup protection is red. |
+  | `database_damaged` | The last check found damage in the database. |
+  | `small_backups` | The small backups failed three times in a row. |
+  | `influxdb` | InfluxDB has not answered for an hour, or the copy of the long-term statistics has not worked for a day. |
+  | `influxdb_archive` | Archived history could not be confirmed in InfluxDB for a day, or Home Assistant deletes a value soon that InfluxDB does not have. |
 
 A sensor changing never starts a deletion: the sensors are there to notify you. For a message on your phone without an automation of your own, choose it under **Send notifications to** in the options.
 

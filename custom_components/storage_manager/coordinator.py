@@ -614,6 +614,10 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
           database, or the last one failed)
         - database_damaged: the last integrity check found damage
         - small_backups: the small backups failed several times in a row
+        - influxdb: InfluxDB has not answered for an hour, or the copy of the
+          long-term statistics has not worked for a day
+        - influxdb_archive: archived history could not be confirmed there for
+          a day, or a value goes before it is
         """
         found = []
         if 100 - percent_used < float(self.options[CONF_LOW_SPACE_PERCENT]):
@@ -632,7 +636,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             found.append("database_damaged")
         if self.small_backups.failing:
             found.append("small_backups")
-        return found
+        return found + self.influx.problems()
 
     # ------------------------------------------------------------------
     # analysis
