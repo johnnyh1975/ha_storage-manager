@@ -618,6 +618,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
           long-term statistics has not worked for a day
         - influxdb_archive: archived history could not be confirmed there for
           a day, or a value goes before it is
+        - influxdb_refused: InfluxDB does not take the values of an entity
         """
         found = []
         if 100 - percent_used < float(self.options[CONF_LOW_SPACE_PERCENT]):
@@ -1516,6 +1517,14 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
     async def async_influx_sparse(self, on: bool) -> influx_types.Status:
         """Send less with every value, or everything again."""
         return await self.influx.async_sparse(on)
+
+    async def async_influx_refused(
+        self, attribute: str | None = None, *, out: bool = True
+    ) -> influx_types.Status:
+        """Look for refused values, or leave an attribute out that causes them."""
+        if attribute is None:
+            return await self.influx.async_look_refused()
+        return await self.influx.async_ignore(attribute, out=out)
 
     async def async_influx_entities(self) -> influx_pick.Listed:
         """Every entity, and whether it goes to InfluxDB."""

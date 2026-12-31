@@ -286,6 +286,11 @@
       "url": "required",
       "verify_ssl": "optional"
     },
+    "storage_manager/influx_refused": {
+      "attribute": "optional",
+      "out": "optional",
+      "request_id": "optional"
+    },
     "storage_manager/influx_setup": {
       "copy": "optional",
       "database": "optional",

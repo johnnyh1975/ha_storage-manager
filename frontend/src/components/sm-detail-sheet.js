@@ -174,7 +174,7 @@ export class SmDetailSheet extends LightElement {
   /** Everything about InfluxDB in one place: sent or not, archived or not, how long it is kept there. */
   _influxBox(d) {
     const { host } = this;
-    const parts = [host._influxSwitchOf(d.entity_id), host._archiveOf(d.entity_id), host._influxKeepOf(d.entity_id), host._grafanaOf(d.entity_id)];
+    const parts = [host._influxSwitchOf(d.entity_id), host._refusedOf(d.entity_id), host._archiveOf(d.entity_id), host._influxKeepOf(d.entity_id), host._grafanaOf(d.entity_id)];
     return parts.every((part) => part === nothing) ? nothing : html`<section class="ds-box"><h3>InfluxDB</h3>${parts}</section>`;
   }
 

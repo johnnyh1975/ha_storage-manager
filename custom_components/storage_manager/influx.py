@@ -65,6 +65,7 @@ from .influx_client import (
 from .influx_keep import InfluxKeep, KeepChange, KeepPreview, Target
 from .influx_pick import InfluxPick, Listed
 from .influx_points import naming
+from .influx_refused import InfluxRefused
 from .influx_types import (
     ChoiceCount,
     ChoiceStatus,
@@ -248,6 +249,9 @@ class Influx:
         )
         self.archive = InfluxArchive(
             coordinator, self._async_target, self.pick, self.watch, self._precision
+        )
+        self.refused = InfluxRefused(
+            coordinator, self._async_target, self.watch, self._precision, self.sends
         )
         # as the last look at configuration.yaml found them
         self._yaml_connection: Connection | None = None
@@ -575,6 +579,7 @@ class Influx:
             "sparse": None,
             "keep": None,
             "archive": self.archive.status(),
+            "refused": self.refused.status(),
             "away_since": data["away_since"],
             "filling": data["gap"] is not None and data["away_since"] is None,
             "filled": data["filled"],
@@ -791,10 +796,44 @@ class Influx:
             await self.watch.async_measure(connection, now=True)
         return await self.async_status()
 
+    async def async_ignore(self, attribute: str, *, out: bool) -> Status:
+        """Leave an attribute out for all entities, or send it again."""
+        connection, about = await self._async_connection()
+        if connection is None:
+            raise InfluxError("not_connected")
+        if _unreadable(about) or not self._c.packages.available:
+            raise InfluxError("lines")
+        stored = self._data["refused"]
+        before = stored["ignored"]
+        concerned = self.refused.leave(attribute, out=out)
+        if stored["ignored"] == before:
+            return await self.async_status()
+        try:
+            await self._async_take()
+            if out and self._data["by_hand"]:
+                raise InfluxError("lines")
+        except (InfluxError, OSError):
+            stored["ignored"] = before
+            await self.async_follow_choice()
+            raise
+        action = "influx_attribute_out" if out else "influx_attribute_in"
+        self._c.store.log(action, 0, {"attribute": attribute})
+        self._c.store.schedule_save()
+        self.refused.start(concerned)
+        return await self.async_status()
+
+    async def async_look_refused(self) -> Status:
+        """Look now which values InfluxDB does not take."""
+        await self.refused.async_check()
+        return await self.async_status()
+
     def _wanted(self, about: Own) -> dict[str, Any] | None:
         """All lines of our own file."""
-        more = influx_sparse.lines(about["own"] or {}) if self._data["sparse"] else None
-        return self.pick.lines(about, more)
+        more = influx_sparse.lines(about["own"] or {}) if self._data["sparse"] else {}
+        if ignored := self._data["refused"]["ignored"]:
+            both = {*more.get("ignore_attributes", ()), *ignored}
+            more["ignore_attributes"] = sorted(both)
+        return self.pick.lines(about, more or None)
 
     def _merge(self, about: Own) -> None:
         """The user's lines and ours, as Home Assistant adds them up."""
@@ -882,7 +921,8 @@ class Influx:
         if switched:
             self.follow_soon(RENAMES_PAUSE)
         archived = self.archive.follow_rename(old, new)
-        return self.keep.follow_rename(old, new) or switched or archived
+        refused = self.refused.follow_rename(old, new)
+        return self.keep.follow_rename(old, new) or switched or archived or refused
 
     # ---- the copy ------------------------------------------------------
 
@@ -937,6 +977,11 @@ class Influx:
             await self.archive.async_tick()
         except Exception:  # noqa: BLE001 - logged; the copy goes on
             _LOGGER.warning("The archive in InfluxDB was not looked after", exc_info=True)
+        looked = data["refused"]["at"]
+        if connection is not None and (
+            looked is None or now.hour == CHECK_HOUR or time.time() - looked > CHECK_MAX_AGE
+        ):
+            self.refused.start()
         checked = data["checked_at"]
         self.start(
             full=checked is None or now.hour == CHECK_HOUR or time.time() - checked > CHECK_MAX_AGE
@@ -1108,4 +1153,6 @@ class Influx:
             found.append("influxdb")
         if self.archive.failing_long():
             found.append("influxdb_archive")
+        if self.refused.problem():
+            found.append("influxdb_refused")
         return found

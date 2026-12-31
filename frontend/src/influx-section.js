@@ -53,7 +53,7 @@ export const InfluxSection = (Base) =>
       if (!s) return nothing;
       // set up in one go: the steps of both stand here until the last one
       const both = this._grafanaWithInflux;
-      const bad = !both && s.connected && (s.server?.error || s.copy.error || s.away_since || s.sending === false);
+      const bad = !both && s.connected && (s.server?.error || s.copy.error || s.away_since || s.sending === false || s.refused?.rows.length);
       return this._section(
         "influx",
         {

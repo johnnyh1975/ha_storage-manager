@@ -778,6 +778,7 @@ window.hass = {
           before: (1.9 * 1024 ** 3) / 365, now: null, measured_at: now + 5 * 86400, yaml: "influxdb:\\n  precision: ms\\n",
         };
         s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], away: false, default: null, own: {}, archive: null, archive_options: [90, 180, 365, 730, 1095, 1825], archived: 0, paused: false, running: null, open: false, last: null };
+        s.refused = { at: now - 3600, running: false, error: null, rows: [], ignored: [], healed: {}, ...window.__influxRefused };
         s.archive = { on: 0, short: 0, days: 3, options: [1, 3, 7], standard: 10, keep: null, from: null, freed: null, problems: 0, unchecked: 0, running: null, error: null, last: null, deadline: null };
         if (msg.copy) s.copy = { ...s.copy, on: true, running: true, progress: { done: 10, of: 49, from: now, at: now - 150 * 86400 } };
         return structuredClone(s);
@@ -786,6 +787,18 @@ window.hass = {
       if (type === "influx_choose") s.choice = { ...s.choice, mode: msg.mode, entities: msg.entities, areas: msg.areas, labels: msg.labels, state: "active", count: 14 };
       if (type === "influx_copy") s.copy = { ...s.copy, on: msg.on, running: msg.on };
       if (type === "influx_sparse") s.sparse = { ...s.sparse, on: msg.on };
+      if (type === "influx_refused") {
+        const r = s.refused;
+        r.at = now;
+        const has = (x) => x.reason === "attribute" && x.name === msg.attribute;
+        if (msg.attribute) {
+          r.ignored = r.ignored.filter((a) => a !== msg.attribute).concat(msg.out ? [msg.attribute] : []);
+          r.healed = msg.out ? Object.fromEntries(r.rows.filter(has).map((x) => [x.id, { at: now, points: 1240, attribute: msg.attribute }])) : {};
+          if (msg.out) r.rows = r.rows.filter((x) => !has(x));
+        }
+        replayed("influx_refused", fields.influx_refused, [r]);
+        replayed("influx_refused.rows", fields.influx_refused_row, r.rows);
+      }
       if (type === "influx_keep" && msg.dry_run) {
         return {
           points: 5120000, entities: 408, names: ["sensor.power", "light.hall"], size: 5.4 * 1024 ** 3, bytes: 3.5 * 1024 ** 3,

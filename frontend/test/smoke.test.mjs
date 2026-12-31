@@ -5839,6 +5839,106 @@ describe("2.1: full review", () => {
     }
   });
 
+  test("InfluxDB: what it refuses is named, with the way out", async () => {
+    for (const theme of ["light", "dark"]) {
+      const { page, panel, errors, close } = await open("en", "phone", `&theme=${theme}`);
+      try {
+        await tab(page, panel, "database");
+        await page.addScriptTag({ content: AXE });
+        const calls = () => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("influx_refused")).map(({ attribute, out }) => [attribute, out]));
+        const section = panel.locator("#sec-influx");
+        const set = (refused) => page.evaluate(async (r) => {
+          const host = document.querySelector("storage-manager-panel");
+          host._influx = { ...host._influx, ...r.more, refused: { ...host._influx.refused, ...r } };
+          await host.updateComplete;
+        }, refused);
+        const look = async (what, box = "#sec-influx") => {
+          const found = await page.evaluate(async (at) => {
+            const root = document.querySelector("storage-manager-panel").renderRoot;
+            const node = root.querySelector(at) || root.querySelector("sm-detail-sheet").renderRoot.querySelector(at);
+            const result = await window.axe.run(node, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+            return result.violations.map((v) => `${v.id}: ${v.nodes[0].html.slice(0, 160)}`);
+          }, box);
+          assert.deepEqual(found, [], `axe on ${what}`);
+          await noOverflow(page, what);
+          if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/refused-${what.replaceAll(" ", "-")}-${theme}.png`, fullPage: true });
+        };
+        const id = await page.evaluate(async () => {
+          const now = Date.now() / 1000;
+          const host = document.querySelector("storage-manager-panel");
+          const first = host._entities.rows[0].entity_id;
+          const one = { sent: "string", held: "float", detail: "", never: false, since: now - 4 * 86400 };
+          window.__influxRefused = { rows: [
+            { ...one, id: first, reason: "attribute", name: "state" },
+            { ...one, id: "sensor.router_uptime", reason: "value", name: "lx", sent: "float", held: "integer", since: null, never: true },
+            { ...one, id: "sensor.washer_power", reason: "limit", name: "W", detail: "max-values-per-tag limit exceeded" },
+          ] };
+          await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
+          host._setFold("influx", true);
+          await host._loadInflux(true);
+          await host._loadInfluxList();
+          return first;
+        });
+
+        // the notice leads to them, each with its reason
+        const note = section.locator(".refused-note");
+        assert.match(await note.textContent(), /3 entities do not arrive.*Nothing is missing in Home Assistant/s);
+        await look("notice");
+        await note.getByRole("button", { name: "Show" }).click();
+        const chip = section.locator(".influx-filters .chip", { hasText: "Refused" });
+        assert.equal(await chip.getAttribute("aria-pressed"), "true");
+        const rows = section.locator("li.refused");
+        assert.equal(await rows.count(), 3);
+        assert.match(await rows.nth(0).textContent(), /The attribute “state” does not fit: text sent, decimal number expected\..*Has not arrived since/s);
+        assert.match(await rows.nth(1).textContent(), /does not fit the table “lx”: decimal number sent, whole number expected\..*Has never arrived/s);
+        assert.match(await rows.nth(2).textContent(), /A limit in InfluxDB is reached: max-values-per-tag/);
+        await look("list");
+        await rows.nth(1).getByRole("button", { name: /^What helps/ }).click();
+        assert.match(await panel.locator(".dialog").textContent(), /In “lx” it came from another program/);
+        await page.keyboard.press("Escape");
+        await section.getByRole("searchbox").fill("washer");
+        assert.equal(await rows.count(), 1);
+        await section.getByRole("searchbox").fill("");
+
+        // in the sheet: since when, why, and what to do; then that it arrives again
+        await page.evaluate((one) => document.querySelector("storage-manager-panel")._openDetail(one), id);
+        const box = panel.locator(".refused-box");
+        assert.match(await box.textContent(), /InfluxDB refuses the values.*missing since.*will be missing in InfluxDB for all/s);
+        await look("sheet", ".refused-box");
+        await box.getByRole("button", { name: /^Leave attribute out/ }).click();
+        const again = panel.locator(".refused-ok");
+        await again.getByText("Arrives again").waitFor();
+        assert.match(await again.textContent(), /Values added from Home Assistant: 1,240\./);
+        assert.deepEqual(await calls(), [["state", true]]);
+        await look("again", ".refused-ok");
+        // the button that is gone takes no focus with it: Escape still closes the sheet
+        await page.keyboard.press("Escape");
+        await panel.locator(".sheet").waitFor({ state: "detached" });
+
+        // what is left out, and back
+        assert.equal(await rows.count(), 2);
+        await section.locator(".refused-out").getByRole("button", { name: /^Send again/ }).click();
+        await section.locator(".refused-out").waitFor({ state: "detached" });
+        assert.deepEqual((await calls()).at(-1), ["state", false]);
+
+        // looking now; it did not work; InfluxDB 3; nothing left
+        await section.getByRole("button", { name: "Check now" }).click();
+        await until(async () => (await calls()).length, 3, "looked");
+        await set({ error: "unreachable", more: { server: { version: "3.12.4" } } });
+        await section.getByText("The last check did not finish.").waitFor();
+        await section.getByText("InfluxDB 3 also drops values of other entities").waitFor();
+        await set({ running: true });
+        await section.getByText("Checking …").waitFor();
+        await set({ running: false, error: null, rows: [] });
+        await section.getByText("InfluxDB takes all values.").waitFor();
+        assert.equal(await note.count(), 0);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
+
   test("InfluxDB: one list, a switch for each entity", async () => {
     const { page, panel, errors, close } = await open("en", "phone", "&theme=light");
     try {

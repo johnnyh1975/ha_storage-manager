@@ -546,6 +546,8 @@ class InfluxState(TypedDict):
     keep_open: KeepOpen | None
     keep_last: KeepLast | None
     archive: Archive
+    # what InfluxDB does not take (influx_refused.py)
+    refused: Refused
 
 
 def _refill(value: Any) -> Refill | None:
@@ -662,6 +664,78 @@ def _influx(value: Any) -> InfluxState:
         "keep_open": _keep_open(stored.get("keep_open")),
         "keep_last": _keep_last(stored.get("keep_last")),
         "archive": _archive(stored.get("archive")),
+        "refused": _refused(stored.get("refused")),
+    }
+
+
+class Refusal(TypedDict):
+    """Why InfluxDB does not take an entity's values, as stored (influx_refused.py)."""
+
+    # attribute, value, limit or other
+    reason: str
+    # the attribute, or for the other reasons the table
+    name: str
+    sent: str | None
+    held: str | None
+    detail: str
+    # when its last value arrived; ``never``: none did
+    since: float | None
+    never: bool
+
+
+class Healed(TypedDict):
+    """An entity whose values InfluxDB takes again, as stored."""
+
+    at: float
+    # values added from the recorder
+    points: int
+    # the attribute left out for it; None: it was taken again by itself
+    attribute: str | None
+
+
+class Refused(TypedDict):
+    """The last look for refused values, as stored."""
+
+    target: str | None
+    at: float | None
+    error: str | None
+    entities: dict[str, Refusal]
+    # attributes left out for all entities
+    ignored: list[str]
+    healed: dict[str, Healed]
+
+
+def _refused(value: Any) -> Refused:
+    stored = _mapping(value)
+    entities: dict[str, Refusal] = {
+        str(k): {
+            "reason": str(v["reason"]),
+            "name": str(v.get("name") or ""),
+            "sent": _text(v.get("sent")),
+            "held": _text(v.get("held")),
+            "detail": str(v.get("detail") or ""),
+            "since": _float(v.get("since")),
+            "never": v.get("never") is True,
+        }
+        for k, v in _mapping(stored.get("entities")).items()
+        if isinstance(v, dict) and v.get("reason") in ("attribute", "value", "limit", "other")
+    }
+    healed: dict[str, Healed] = {
+        str(k): {
+            "at": at,
+            "points": _number(v.get("points"), int),
+            "attribute": _text(v.get("attribute")),
+        }
+        for k, v in _mapping(stored.get("healed")).items()
+        if isinstance(v, dict) and (at := _float(v.get("at"))) is not None
+    }
+    return {
+        "target": _text(stored.get("target")),
+        "at": _float(stored.get("at")),
+        "error": _text(stored.get("error")),
+        "entities": entities,
+        "ignored": sorted({str(v) for v in _sequence(stored.get("ignored"))}),
+        "healed": healed,
     }
 
 

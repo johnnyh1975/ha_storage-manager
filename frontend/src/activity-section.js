@@ -19,6 +19,8 @@ const HISTORY_ICONS = {
   statistics_retention: "mdi:calendar-clock",
   influx_keep: "mdi:database-clock-outline",
   influx_keep_run: "mdi:database-clock-outline",
+  influx_attribute_out: "mdi:tag-off-outline",
+  influx_attribute_in: "mdi:tag-outline",
   influx_archive: "mdi:archive-arrow-down-outline",
   influx_archive_on: "mdi:archive-arrow-down-outline",
   influx_archive_off: "mdi:archive-arrow-down-outline",
@@ -158,6 +160,7 @@ export const ActivitySection = (Base) =>
       if (h.action === "influx_keep") return this._influxKeepSaid(h.details || {});
       if (["influx_keep_run", "influx_filled", "influx_left_out", "influx_sent_again", "influx_archive_on", "influx_archive_off"].includes(h.action))
         return t(`action_${h.action}`, { n: number(h.details?.count || 0, this.lang) });
+      if (["influx_attribute_out", "influx_attribute_in"].includes(h.action)) return t(`action_${h.action}`, { name: h.details?.attribute || "" });
       return t(`action_${h.action}`);
     }
 

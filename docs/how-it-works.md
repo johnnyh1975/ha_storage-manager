@@ -16,6 +16,7 @@ This page explains what Storage Manager does behind the panel. For what each pag
 | Copy to InfluxDB, when switched on | at 7 minutes past each hour; everything is compared at 05:07 |
 | Comparison with InfluxDB and shortening of archived history | with the nightly maintenance; every hour after a failure |
 | Retention in InfluxDB, when set | every night at 05:07 |
+| Look for values InfluxDB refuses, when connected | every night at 05:07 |
 
 **The database analysis** runs in the recorder's own database executor, in steps with progress and **Stop**, so it does not block Home Assistant. It calibrates its estimates with the real table sizes (SQLite `dbstat`, MariaDB and MySQL `information_schema`, PostgreSQL `pg_total_relation_size`).
 
@@ -234,6 +235,16 @@ The same file holds what the page sets for sending less, below.
 **Sending less.** With every value Home Assistant sends all attributes of the entity. *Send less* leaves out those that only describe it: `friendly_name`, `icon`, `device_class`, `state_class`, `entity_picture`, `attribution`, `supported_features`, `options`, `restored` and `editable`. Times are stored to the millisecond instead of the nanosecond. Every measured value and every other attribute stays. With 100 sensors that write a value a minute, four attributes less made InfluxDB 1 grow by 63 % less and InfluxDB 2 by 62 %. What it brings for you is an estimate at first, and measured after a week. A dashboard that looks for the display name no longer finds new values. What is stored already does not change, and the switch works in both directions.
 
 **Without a connection.** Home Assistant drops values it cannot send. Storage Manager asks InfluxDB for a sign of life every 15 seconds. When it is back, the history recorded in the meantime is sent once more, with the same names, tags and times, so nothing is there twice. The attributes are those the recorder kept, so an attribute it leaves out is missing in what is added. This works as far as Home Assistant's history has the values: entities the recorder leaves out stay missing, and so can an interruption shorter than 15 seconds. `max_retries` is not set, because since 2026.12 Home Assistant waits for the retries when it stops: 100 seconds with three of them while InfluxDB was away, 3 seconds without.
+
+<a id="refused-values"></a>
+**Refused values.** In InfluxDB the first value decides whether a field of a table holds numbers or text. When another program or another entity wrote something else there, InfluxDB refuses the value. With InfluxDB 1 Home Assistant writes this to its log; with 2 and 3 it says nothing.
+
+![Values InfluxDB refuses: the notice, the list with the reasons, and the entity's sheet before and after leaving out the attribute (example data)](images/influxdb-refused.png)
+
+- **How it is found.** Every night, and with *Check now*, Storage Manager asks InfluxDB for the newest value of each entity. Where that is older than the entity's state, it sends the state once more, exactly as Home Assistant does. If it is refused, the answer names the reason.
+- **An attribute is the cause:** *Leave attribute out* adds it to `ignore_attributes` in Storage Manager's own file. It is then missing in InfluxDB for all entities. What Home Assistant still has of the refused values is sent afterwards. *Send again* takes it back.
+- **The value itself is the cause:** let the other program write to a database of its own. InfluxDB 1 and 2 decide anew for each shard, by default every week, so the values then arrive by themselves. InfluxDB 3 keeps the kind until the table is deleted.
+- When values arrive again, what was missed is added from Home Assistant's history.
 
 **The size** is read once a day. InfluxDB 1 tells it to an administrator, and to others unless its debug pages are closed; InfluxDB 2 tells it under `/metrics`; InfluxDB 3 has no such figure. InfluxDB packs its files by the week, so the growth is taken from a whole week.
 

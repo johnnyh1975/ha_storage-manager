@@ -108,6 +108,7 @@ SERVICES = (
     "influx_app.py",
     "influx_archive.py",
     "influx_pick.py",
+    "influx_refused.py",
     "influx_setup.py",
     "app_setup.py",
     "grafana.py",

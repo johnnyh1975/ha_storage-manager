@@ -4,6 +4,7 @@
 
 ### Added
 - The problem sensor has two new problems for your automations: `influxdb` when InfluxDB has not answered for an hour or the copy of the long-term statistics has not worked for a day, and `influxdb_archive` when archived history could not be confirmed there. See [Binary sensors](docs/entities.md#binary-sensors).
+- **Values InfluxDB does not take are named.** InfluxDB refuses a value when its table already holds another kind, for example text where Home Assistant sends a number. Home Assistant hardly says so. The Database page now names these entities, the reason and since when, under *Refused* in the list and in the entity's sheet. When an attribute is the cause, one click leaves it out, and the missing values are added from Home Assistant. It is looked for every night and with *Check now*. The problem sensor names it as `influxdb_refused`, and there is a new WebSocket command, `storage_manager/influx_refused`. See [Refused values](docs/how-it-works.md#refused-values).
 
 ## 2.2.0rc1 – 2026-12-30 (release candidate)
 

@@ -99,21 +99,25 @@ def made(
     """The point Home Assistant would have sent for a row of the recorder; None: none."""
     when = dt_util.utc_from_timestamp(at)
     known = json_loads(attributes) if attributes else {}
+    return made_of(
+        State(
+            entity_id,
+            state,
+            known if isinstance(known, dict) else {},
+            last_changed=when,
+            last_updated=when,
+            validate_entity_id=False,
+        ),
+        convert,
+    )
+
+
+def made_of(state: State, convert: Convert) -> dict[str, Any] | None:
+    """The point Home Assistant sends for a state; None: none."""
     event: Event[Any] = Event(
         EVENT_STATE_CHANGED,
-        {
-            "entity_id": entity_id,
-            "old_state": None,
-            "new_state": State(
-                entity_id,
-                state,
-                known if isinstance(known, dict) else {},
-                last_changed=when,
-                last_updated=when,
-                validate_entity_id=False,
-            ),
-        },
-        time_fired_timestamp=at,
+        {"entity_id": state.entity_id, "old_state": None, "new_state": state},
+        time_fired_timestamp=state.last_updated.timestamp(),
     )
     return convert(event)
 

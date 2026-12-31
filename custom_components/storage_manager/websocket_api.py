@@ -397,6 +397,10 @@ async def _influx_sparse(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -
     return await c.async_influx_sparse(msg["on"])
 
 
+async def _influx_refused(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    return await c.async_influx_refused(msg.get("attribute"), out=msg["out"])
+
+
 async def _influx_entities(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_influx_entities()
 
@@ -874,6 +878,16 @@ def async_setup(hass: HomeAssistant) -> None:
     _register(hass, {"type": f"{DOMAIN}/influx_check"}, _influx_check)
     _register(hass, {"type": f"{DOMAIN}/influx_copy", vol.Required("on"): bool}, _influx_copy)
     _register(hass, {"type": f"{DOMAIN}/influx_sparse", vol.Required("on"): bool}, _influx_sparse)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/influx_refused",
+            # without: look now
+            vol.Optional("attribute"): vol.All(str, vol.Length(min=1, max=255)),
+            vol.Optional("out", default=True): bool,
+        },
+        _influx_refused,
+    )
     _register(
         hass,
         {
