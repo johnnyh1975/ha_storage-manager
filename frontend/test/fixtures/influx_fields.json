@@ -94,5 +94,23 @@
   "sent",
   "share",
   "why"
+ ],
+ "influx_refused": [
+  "at",
+  "error",
+  "healed",
+  "ignored",
+  "rows",
+  "running"
+ ],
+ "influx_refused_row": [
+  "detail",
+  "held",
+  "id",
+  "name",
+  "never",
+  "reason",
+  "sent",
+  "since"
  ]
 }

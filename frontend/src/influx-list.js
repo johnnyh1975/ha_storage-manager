@@ -22,6 +22,8 @@ const FILTERS = {
   changed: (r) => r.changed,
   new: (r) => r.new,
   hint: (r) => r.hint,
+  // a list of its own (influx-refused.js)
+  refused: () => false,
 };
 // always there; the others only while they hold something
 const ALWAYS = ["all", "sent", "not_sent"];
@@ -239,6 +241,7 @@ export const InfluxList = (Base) =>
         changed: list.rows.filter(FILTERS.changed).length + patterns(false),
         new: here.filter(FILTERS.new).length,
         hint: here.filter(FILTERS.hint).length + patterns(true),
+        refused: this._refused?.rows.length || 0,
       };
       const now = this._influxFilter || "all";
       return html`<div class="influx-filters" role="group" aria-label=${t("influx_filter")}>${Object.keys(FILTERS)
@@ -250,6 +253,7 @@ export const InfluxList = (Base) =>
     _influxFound(list) {
       const t = this.t;
       const filter = this._influxFilter || "all";
+      if (filter === "refused" && this._refused) return this._refusedList();
       const q = (this._influxSearch || "").trim().toLowerCase();
       const rows = this._influxFind(list.rows);
       const patterns = ["changed", "hint"].includes(filter)
@@ -288,7 +292,7 @@ export const InfluxList = (Base) =>
       const note = (text) => html`<p class="influx-made"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${text}</span></p>`;
       if (list.state === "unreadable" || list.state === "refused") return html`<div class="influx-block influx-what">${title}${note(t(`influx_${list.state}`))}</div>`;
       const count = (n) => number(n, this.lang);
-      return html`<div class="influx-block influx-what">${title}
+      return html`${this._refusedNotice()}<div class="influx-block influx-what">${title}
           <p class="muted small">${t("influx_list_text")}${list.own_filter ? ` ${t("influx_list_yaml")}` : ""}</p>
           ${list.state === "ready" ? nothing : note(t("err_influx_lines"))}
           <div role="status">${list.error ? note(`${t("influx_taken_back")} ${this._influxError(list.error)}`) : nothing}</div>
@@ -298,6 +302,7 @@ export const InfluxList = (Base) =>
             @input=${(e) => this._influxBegin({ _influxSearch: e.target.value })} />
           ${this._influxChipsRow(list)}
           ${this._influxFound(list)}
+          ${this._refusedIgnored()}
           ${list.analysed ? nothing : html`<p class="muted small">${t("influx_leave_later")}</p>`}
           ${s.restart && (s.choice.mode !== "all" || list.rows.some((r) => r.changed)) ? html`<p class="small">${t("influx_restart")}</p>` : nothing}
         </div>

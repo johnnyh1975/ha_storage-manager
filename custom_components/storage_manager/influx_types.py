@@ -11,6 +11,7 @@ from typing import TypedDict
 from .app_setup import SetupState
 from .influx_archive import Status as ArchiveStatus
 from .influx_keep import KeepStatus
+from .influx_refused import Status as RefusedStatus
 from .influx_setup import Suggestion
 from .influx_yaml import Meaning
 from .network_search import Near
@@ -155,6 +156,7 @@ class Status(Offered):
     sparse: Saving | None
     keep: KeepStatus | None
     archive: ArchiveStatus
+    refused: RefusedStatus
     away_since: float | None
     filling: bool
     filled: Filled | None

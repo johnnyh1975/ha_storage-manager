@@ -25,7 +25,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.storage_manager import influx_archive, influx_pick
+from custom_components.storage_manager import influx_archive, influx_pick, influx_refused
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
@@ -220,6 +220,8 @@ async def test_what_influxdb_shows_is_what_the_panel_tests_replay(
         "influx_archive": _fields({**listed, "rows": list(listed["rows"].values())}),
         "influx_archive_shorten": sorted(preview),
         "influx_entities": sorted(sent),
+        "influx_refused": sorted(influx_refused.Status.__annotations__),
+        "influx_refused_row": sorted(influx_refused.Row.__annotations__),
         "influx_entities_row": sorted(influx_pick.Row.__annotations__),
     }
     assert {key for row in sent["rows"] for key in row} <= {*found["influx_entities_row"]}

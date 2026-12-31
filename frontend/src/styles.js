@@ -1445,6 +1445,27 @@ export const styles = css`
   #detail-influx:focus, #detail-retention:focus { outline: none; }
   /* below the title of the sheet, which stays in place */
   #detail-influx, #detail-retention { scroll-margin-top: 90px; }
+  .refused-note { margin-top: 16px; }
+  .influx-filters { scroll-margin-top: calc(var(--header-height, 56px) + 72px); }
+  .refused-box { align-items: flex-start; margin: 8px 0; }
+  .refused-box .txt, .refused-ok .txt { min-width: 0; overflow-wrap: anywhere; }
+  .refused-box p, .refused-ok p { margin: 4px 0 8px; }
+  .refused-ok { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; margin: 8px 0; border-radius: var(--sm-radius); background: color-mix(in srgb, var(--success-color, #43a047) 12%, var(--card-background-color, #fff)); border: 1px solid color-mix(in srgb, var(--success-color, #43a047) 50%, transparent); }
+  .refused-ok > ha-icon { flex: none; color: var(--success-color, #43a047); }
+  .refused-line { height: 12px; margin: 12px 0 4px; border-radius: 6px; overflow: hidden; background: repeating-linear-gradient(45deg, var(--warning-color, #c77700) 0 4px, transparent 4px 8px); }
+  .refused-line i { display: block; height: 100%; background: var(--success-color, #43a047); }
+  .refused-axis { display: flex; justify-content: space-between; gap: 8px; }
+  .banner .refused-axis { color: inherit; }
+  .refused-do { display: flex; flex-wrap: wrap; gap: 8px; }
+  .influx-pick li.refused { padding: 12px 0; overflow-wrap: anywhere; }
+  .influx-pick li.refused p { margin: 0 0 8px; }
+  .influx-pick li.refused .name { font-size: 16px; font-weight: 500; text-align: start; }
+  .refused-box .refused-do { margin: 8px 0; }
+  .influx-pick li.refused:last-child { border-bottom: none; }
+  .refused-ok .linklike { display: block; }
+  .refused-look .linklike, .refused-ok .linklike, .refused-out .linklike, li.refused .linklike { min-height: 44px; }
+  .refused-out ul { list-style: none; margin: 0; padding: 0; }
+  .refused-out li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
   .influx-search { display: block; width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; margin: 12px 0; }
   .influx-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
   .influx-pick, .influx-pick ul { list-style: none; margin: 0; padding: 0; }

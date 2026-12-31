@@ -6,9 +6,9 @@ See the [changelog](../CHANGELOG.md) for every change.
 
 There is nothing to set up again. An InfluxDB you use already stays as it is: *Send less*, the switches of the entities, a time for old values, and the archive do nothing until you choose them.
 
-`binary_sensor.storage_manager_problem` can also name `influxdb` and `influxdb_archive` in its attribute `problems`. See [what they mean](entities.md#binary-sensors).
+`binary_sensor.storage_manager_problem` can also name `influxdb`, `influxdb_archive` and `influxdb_refused` in its attribute `problems`. See [what they mean](entities.md#binary-sensors).
 
-Going back from 2.2.0rc1 to 2.2.0b3 needs no preparation. 2.2.0b3 counts the day's notice before a rule first deletes older history also while Home Assistant is off.
+Going back from 2.2.0rc1 to 2.2.0b3 needs no preparation. 2.2.0b3 counts the day's notice before a rule first deletes older history also while Home Assistant is off. Both do not know *Leave attribute out* for refused values: the attribute is sent again, and InfluxDB refuses these values again. To keep it left out, add it to `ignore_attributes` under your own `influxdb:` lines first.
 
 ### Going back to 2.2.0b2 with InfluxDB
 

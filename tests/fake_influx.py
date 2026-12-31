@@ -62,6 +62,8 @@ class FakeInflux:
     loses: set[str] = field(default_factory=set)
     # does not take a line with one of these; the others of the same write are kept
     refuses: set[str] = field(default_factory=set)
+    # the first value of a field decides what it holds, as with the real ones
+    typed: bool = False
     # shard -> (start, end, bytes), for every database; None: it does not say
     shards: dict[str, tuple[str, str, int]] | None = None
     # says it deleted, and did not
@@ -246,6 +248,8 @@ class FakeInflux:
         if refused := [text for text in others if any(part in text for part in self.refuses)]:
             self.lines += [(precision, text) for text in others if text not in refused]
             return web.Response(status=400, text='{"error":"partial write: field type conflict"}')
+        if self.typed and (said := self._conflict(precision, others)):
+            return said
         self.lines += [(precision, text) for text in others]
         for statistic_id, fields, at in (found.groups() for found in lines):
             if statistic_id in self.loses:
@@ -257,6 +261,40 @@ class FakeInflux:
             hours = self.data[database].setdefault(statistic_id, {})
             hours.setdefault(int(at), {}).update(values)
         return web.Response(status=204)
+
+    def _conflict(self, precision: str, texts: list[str]) -> web.Response | None:
+        """The answer to values of another type; version 3 keeps none of the write."""
+        held = {(p[0], k): KINDS[type(v)] for p in self.points() for k, v in p[2].items()}
+        good, bad = [], []
+        for text in texts:
+            ((name, _tags, fields, _when),) = self.points([(precision, text)])
+            for key, value in fields.items():
+                here = KINDS[type(value)]
+                if here != held.setdefault((name, key), here):
+                    bad.append((name, key, here, held[(name, key)]))
+                    break
+            else:
+                good.append((precision, text))
+        if not bad:
+            return None
+        name, key, sent, was = bad[0]
+        if self.major == 3:
+            kind = "iox::column_type::field::"
+            message = (
+                "write buffer error: line protocol parse failed: invalid column type for column "
+                f"'{key}', expected {kind}{was}, got {kind}{sent}"
+            )
+            return web.json_response({"code": "invalid", "message": message}, status=400)
+        self.lines += good
+        message = (
+            f'partial write: field type conflict: input field "{key}" on measurement "{name}" '
+            f"is type {sent}, already exists as type {was} dropped={len(bad)}"
+        )
+        if self.major == 1:
+            return web.json_response({"error": message}, status=400)
+        message = f"failure writing points to database: {message}"
+        said = {"code": "unprocessable entity", "message": message}
+        return web.json_response(said, status=422)
 
     def points(
         self, lines: list[tuple[str, str]] | None = None
@@ -369,6 +407,32 @@ class FakeInflux:
                     )
                     one["values"].append([when, *here])
             return [{**one, "columns": ["time", "value", "state"]} for one in kept.values()]
+        if one := re.match(r'SELECT last\("(\w+)"\) FROM /\.\*/ WHERE time >= (\d+)s ', query):
+            newest: dict[tuple[str, str, str], list[Any]] = {}
+            for name, tags, fields, when in points:
+                if one[1] in fields and when >= int(one[2]) * 10**9:
+                    key = (name, tags.get("domain", ""), tags.get("entity_id", ""))
+                    newest[key] = [when // 10**9, fields[one[1]]]
+            return [
+                {
+                    "name": n,
+                    "tags": {"domain": d, "entity_id": e},
+                    "columns": ["time", "last"],
+                    "values": [last],
+                }
+                for (n, d, e), last in newest.items()
+            ]
+        if query.startswith('SELECT "value"::float') and "ORDER BY time DESC" in query:
+            asked = re.search(r' FROM "(.*)" WHERE ', query)[1]
+            plain = query.replace(" ORDER BY time DESC", "")
+            held = [p for p in points if p[0] == asked and self._holds(plain, p[1], p[3])]
+            rows = [
+                [p[3] // 10**9, p[2].get("value"), p[2].get("state")]
+                for p in held
+                if "value" in p[2] or "state" in p[2]
+            ]
+            made = {"name": asked, "columns": ["time", "value", "state"], "values": rows[-1:]}
+            return [made] if rows else []
         if query.startswith('SELECT "value"::float, "state"::string FROM'):
             asked = re.findall(r'"([^"]+)"', query.partition(" FROM ")[2].partition(" WHERE ")[0])
             first: dict[tuple[str, str], int] = {}

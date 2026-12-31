@@ -63,10 +63,17 @@ def _entry(item: LogEntry) -> dict[str, Any]:
 
 def _influx(found: InfluxState) -> dict[str, Any]:
     """InfluxDB: how many, not which; the address is not known here."""
-    archive = found["archive"]
+    archive, refused = found["archive"], found["refused"]
     shown: dict[str, Any] = {
         **found,
         "archive": {**archive, "on": len(archive["on"]), "held": len(archive["held"])},
+        "refused": {
+            "at": refused["at"],
+            "error": refused["error"],
+            "reasons": sorted(one["reason"] for one in refused["entities"].values()),
+            "ignored": len(refused["ignored"]),
+            "healed": len(refused["healed"]),
+        },
     }
     for key in ("target", "watched", "keep_target", "keep_open", "refill"):
         del shown[key]
