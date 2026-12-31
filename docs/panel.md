@@ -42,7 +42,13 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - **Database health**: write buffer (WAL), growth, whether Home Assistant's nightly cleanup keeps up (and why not), error check, sudden heavy writers and the **long-term statistics**: what Home Assistant reports per statistic in plain words (a changed unit, a sensor that is gone), hours without any statistics, and hours a statistic has twice.
 - **A statistic to its successor**: after a device swap the new sensor starts a statistic of its own and the Energy dashboard loses the years before. Storage Manager moves the old statistic to the new sensor instead of deleting it, with the meter running on without a drop.
 - **When is data written?**: new states per hour over the last week; a field shows who wrote in that hour.
-- **Long-term data in InfluxDB**: connect an InfluxDB and keep a copy of the long-term statistics there; choose which entities go to it, in one list with a switch for each, also beside a filter of your own in YAML. The two bars show how far back each side reaches. If you have set up InfluxDB already, in the interface or in `configuration.yaml`, the page shows what Home Assistant sends there and what stands out. See [how it works](how-it-works.md#long-term-data-in-influxdb). On top it says whether InfluxDB answers, how much space it takes and what a year adds. *Send less* and the *Suggestions* in the list make it leaner. *Your setup* is one line above the list, with your filter in short and the number of notes; it opens with a click, and by itself when something is wrong. *Copy long-term statistics* opens with a click, and *Archive history* below stays folded until you archive something.
+- **Long-term data in InfluxDB**: connect an InfluxDB, or see what one you use already gets. See [how it works](how-it-works.md#long-term-data-in-influxdb).
+  - **On top**: whether InfluxDB answers, how much space it takes, and what a year adds.
+  - ***Your setup***: one line with your filter in short and the number of notes. It opens with a click, and by itself when something is wrong.
+  - **What goes to InfluxDB**: one list with a switch for each entity, also beside a filter of your own in YAML. *Suggestions* are entities of little use there.
+  - ***Refused***: entities whose values InfluxDB does not take, each with the reason and what helps. A notice above the list leads there. *Check now* looks again. See [refused values](how-it-works.md#refused-values).
+  - ***Send less***: leaves out name, icon, and kind with every value.
+  - ***Copy long-term statistics***: opens with a click. The two bars show how far back each side reaches.
 
   ![Long-term data in InfluxDB: connected, the space it takes and what a year adds, your setup in one line, the list of entities with a switch for each, and the switch to send less (example data)](images/influxdb.png)
 
@@ -53,7 +59,6 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
     <source media="(prefers-color-scheme: dark)" srcset="images/grafana-dark.png">
     <img src="images/grafana.png" alt="InfluxDB and Grafana: how to set up each of the two, the steps of both at work, the chart on the page once it is set up, and the dashboard opened in Home Assistant (example data)">
   </picture>
-
 
 - **Archive history**: with InfluxDB connected, move the old single values of chosen entities there and keep only 1, 3 or 7 days in Home Assistant. It starts with the entities where that is worth it, copies and checks first, and asks before anything goes. See [how it works](how-it-works.md#archive-old-history).
 

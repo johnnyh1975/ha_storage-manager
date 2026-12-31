@@ -244,6 +244,7 @@ The same file holds what the page sets for sending less, below.
 - **How it is found.** Every night, and with *Check now*, Storage Manager asks InfluxDB for the newest value of each entity. Where that is older than the entity's state, it sends the state once more, exactly as Home Assistant does. If it is refused, the answer names the reason.
 - **An attribute is the cause:** *Leave attribute out* adds it to `ignore_attributes` in Storage Manager's own file. It is then missing in InfluxDB for all entities. What Home Assistant still has of the refused values is sent afterwards. *Send again* takes it back. Before Home Assistant 2026.3 it applies after a restart of Home Assistant; the missing values follow with the next look at night.
 - **The value itself is the cause:** let the other program write to a database of its own. InfluxDB 1 and 2 decide anew for each shard, by default every week, so the values then arrive by themselves. InfluxDB 3 keeps the kind until the table is deleted.
+- **A limit in InfluxDB is reached,** for example the number of series it allows: raise that limit in the configuration of InfluxDB, or send fewer entities. For any other reason the page shows the words of InfluxDB.
 - When values arrive again, what was missed is added from Home Assistant's history.
 
 **The size** is read once a day. InfluxDB 1 tells it to an administrator, and to others unless its debug pages are closed; InfluxDB 2 tells it under `/metrics`; InfluxDB 3 has no such figure. InfluxDB packs its files by the week, so the growth is taken from a whole week.

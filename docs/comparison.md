@@ -36,7 +36,8 @@ Several tools help with a full disk or a large recorder database in Home Assista
 | ⚡ | correct the Energy dashboard, or let Zigbee devices save less often | Database Doctor |
 | 🗓️ | run several backup schedules from automations | Auto Backup |
 | ☁️ | keep backups in Google Drive | Google Drive Backup |
-| 📈 | clean up InfluxDB 1.x as well | History Cleaner (beta) |
+| 📈 | clean up InfluxDB 1.x as well | History Cleaner (beta), or Storage Manager for values older than a time you set (InfluxDB 1 and 2) |
+| 🗄️ | keep old history in InfluxDB | Storage Manager |
 | 📊 | have a card with disk, apps and backups | Storage Monitor |
 | 📁 | find the folders that take the space | Disk Usage Explorer |
 | 🧹 | free space and keep it small, with preview, backup and undo | Storage Manager, or DB Storage Manager for the database alone |
@@ -54,7 +55,7 @@ Several tools help with a full disk or a large recorder database in Home Assista
 - **You want advice in plain words, wrong numbers in the Energy dashboard corrected, or Zigbee2MQTT devices that save less often:** Database Doctor. It suggests one cleanup of history nothing uses, corrects spikes and gaps with undo, and can keep fewer days per group or entity every night. A cleanup of history has no undo; it offers a full backup first. Error reports without names and, once a day, how it is set up go to its developer unless you switch that off; its README says so.
 - **You want several backup schedules, exclusions by name and an expiry date per backup, and like to write automations:** [Auto Backup](https://github.com/jcwillox/hass-auto-backup) (source read as of 21 December 2026), not part of the tables below. Storage Manager has one more schedule for small backups, set in the panel, and an action with exclusions that keeps a number of its own backups; it has no expiry date per backup and no password per backup.
 - **You want your backups in Google Drive, kept by day, week, month and year:** [Home Assistant Google Drive Backup](https://github.com/sabeechen/hassio-google-drive-backup) (0.112.1, source read on 26 December 2026), an app (add-on) not part of the tables below. By default it also counts backups other tools make, the small backups of Storage Manager included, and may delete older full ones to make room for them; its option `ignore_other_backups` leaves them out, but then the app uploads only its own backups, no longer the automatic ones of Home Assistant either. Storage Manager warns about this when both are in use, and says what helps.
-- **You also write to InfluxDB 1.x and want to clean up there, or join a history there after a rename:** History Cleaner, a beta with a preview but without undo so far, for SQLite and MariaDB. It is not part of the tables below. Storage Manager deletes in InfluxDB 1 and 2 what is older than a time you set, with Undo when you set it. It does not join histories there.
+- **You also write to InfluxDB 1.x and want to clean up there, or join a history there after a rename:** History Cleaner, a beta with a preview but without undo so far, for SQLite and MariaDB. It is not part of the tables below. Storage Manager deletes in InfluxDB 1 and 2 what is older than a time you set, with Undo when you set it. It also copies the long-term statistics there, archives old history, names values InfluxDB refuses, and sets up Grafana for charts ([how it works](how-it-works.md#long-term-data-in-influxdb)). It does not join histories there.
 - **You use SQLite and want recording switches per device and entity with a guided move from existing settings:** Recorder Studio, also not part of the tables below. After the setup it applies changes without a restart, suggests noisy entities, estimates the size per entity and warns before the disk is full; it does not check whether a dashboard or an automation uses an entity, and deleting has no undo.
 - **You want a dashboard card with disk, apps and backups, also for people who are not administrators:** Storage Monitor (read-only).
 - **You want to see which folders take the space:** Disk Usage Explorer (read-only), or the folder explorer of Storage Manager or HA Housekeeper.
@@ -133,8 +134,8 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 
 | | Storage Manager | Home Assistant | DB Storage Manager | RS DB Hygiene Manager | GUI Recorder | HA Housekeeper | Database Doctor |
 |---|---|---|---|---|---|---|---|
-| Retention per entity | ✓ 7, 3, 1 day, last hour; longer than the standard: 30, 90 days, 1, 2 years | ◐ `recorder.purge_entities` from your own automation | ✓ 1, 3, 5, 7 days | ✓ any period | – (by design) | ◐ shorten once, as a plan | ✓ after a cleanup or a recommendation, every night |
-| Retention per device or integration | ✓ also for entities added later | ◐ `recorder.purge_entities` by domain or pattern, from your own automation | – | ✓ also by pattern, kind of sensor, heavy writers, orphaned | – | – | – |
+| Retention per entity | ✓ any number of days from 1 to 3650, or the last hour only | ◐ `recorder.purge_entities` from your own automation | ✓ 1, 3, 5, 7 days | ✓ any period | – (by design) | ◐ shorten once, as a plan | ✓ after a cleanup or a recommendation, every night |
+| Retention per device or integration | ✓ also for entities added later; rooms and kinds of sensor too, longer than the standard only | ◐ `recorder.purge_entities` by domain or pattern, from your own automation | – | ✓ also by pattern, kind of sensor, heavy writers, orphaned | – | – | – |
 | Retention by kind of sensor, new sensors automatically | ✓ | – | – | ✓ | – | – | ◐ per group (energy, lights, signals, sensors, other), entities in use left out |
 | Retention rules by name pattern | – | ◐ `recorder.purge_entities` with patterns, from your own automation | – | ✓ | – | – | – |
 | Attributes kept shorter than the states | ◐ a lean copy without the costly attributes | – | – | ✓ | – | – | – |
@@ -210,5 +211,5 @@ The chart shows the marks of the tables below. Do not count the marks to find a 
 - Undo together with an integrity check before deleting: DB Storage Manager has undo but no integrity check, HA Housekeeper and RS DB Hygiene Manager an integrity check but no undo of deleted rows.
 - Thinning out all local backups, once switched on (off by default), by a daily, weekly and monthly schedule, manual ones included (HA Housekeeper thins only its own), without deleting the only copy (with *Only delete if stored elsewhere*, on by default), holding every backup while the database is damaged, and keeping the backup made before a change of the last 14 days.
 - An emergency path for a nearly full disk.
-- Retention per entity, device, integration, kind of sensor and event type while Home Assistant's own nightly purge stays on.
+- Retention per entity, device, room, integration, kind of sensor and event type while Home Assistant's own nightly purge stays on.
 - An accessibility check of every page in the light and dark theme on every change (HA Housekeeper has an optional one; none was found in the tests of the others).

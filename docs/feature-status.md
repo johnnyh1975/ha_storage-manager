@@ -13,6 +13,8 @@
 | Long-term statistics copied to InfluxDB 1, 2 or 3, with setup and a choice of entities | ✅ Shipped (2.2) |
 | InfluxDB and Grafana installed as apps and set up, or an existing Grafana connected | ✅ Shipped (2.2) |
 | How long InfluxDB 1 or 2 keeps values, for all and per entity | ✅ Shipped (2.2) |
+| An InfluxDB in use explained and made leaner: your `influxdb:` lines in words, *Send less*, and what it missed added afterwards | ✅ Shipped (2.2) |
+| Values InfluxDB refuses named with their reason, and InfluxDB trouble in the problem sensor | ✅ Shipped (2.2) |
 | Old history archived in InfluxDB, checked value by value, and only a few days kept in Home Assistant | ✅ Shipped (2.2) |
 | Rooms, devices, kinds of sensor and integrations kept longer, with any number of days | ✅ Shipped (2.2) |
 | Rules and settings: bring back the last states, save as a file and load in another Home Assistant | ✅ Shipped (2.2) |
