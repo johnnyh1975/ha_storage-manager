@@ -161,6 +161,22 @@ async def test_version_three_names_its_reason(hass: HomeAssistant, server: FakeI
     assert _held(server, "good") == [1.0]
 
 
+async def test_version_three_beside_the_statistics(
+    hass: HomeAssistant, server: FakeInflux, c
+) -> None:
+    """The copied statistics have a number in "state": version 3 refuses to be asked for both."""
+    await _states(hass, "1")
+    hass.states.async_set("sensor.words", "fine")
+    await hass.async_block_till_done()
+    server.major = 3
+    now = int(time.time())
+    server.lines.append(("s", f"ha_statistics,statistic_id=sensor.good state=5.0,sum=2.0 {now}"))
+    server.lines.append(("s", f"kWh,domain=other,entity_id=x state=5.0 {now}"))
+    status = await _look(c)
+    assert status["error"] is None and status["at"]
+    assert [row["id"] for row in status["rows"]] == [BAD, LIGHT]
+
+
 async def test_arrives_again_by_itself(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """The table holds something else now: nothing is refused, what was missed is added."""
     await _states(hass, "1", "2")

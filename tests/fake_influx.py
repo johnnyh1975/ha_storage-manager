@@ -407,10 +407,16 @@ class FakeInflux:
                     )
                     one["values"].append([when, *here])
             return [{**one, "columns": ["time", "value", "state"]} for one in kept.values()]
-        if one := re.match(r'SELECT last\("(\w+)"\) FROM /\.\*/ WHERE time >= (\d+)s ', query):
+        if one := re.match(r'SELECT last\("(\w+)"\) FROM (.+) WHERE time >= (\d+)s ', query):
+            asked = names if one[2] == "/.*/" else re.findall(r'"([^"]+)"', one[2])
+            texts = {
+                isinstance(p[2][one[1]], str) for p in points if p[0] in asked and one[1] in p[2]
+            }
+            if self.major == 3 and len(texts) > 1:
+                raise LookupError("internal: expected 1 selector expression, got 0")
             newest: dict[tuple[str, str, str], list[Any]] = {}
             for name, tags, fields, when in points:
-                if one[1] in fields and when >= int(one[2]) * 10**9:
+                if name in asked and one[1] in fields and when >= int(one[3]) * 10**9:
                     key = (name, tags.get("domain", ""), tags.get("entity_id", ""))
                     newest[key] = [when // 10**9, fields[one[1]]]
             return [

@@ -28,7 +28,7 @@ from homeassistant.core import State, split_entity_id
 
 from . import influx_check
 from .influx_check import Way
-from .influx_client import InfluxClient, InfluxError, point, quoted, quoted_text, tag
+from .influx_client import MEASUREMENT, InfluxClient, InfluxError, point, quoted, quoted_text, tag
 from .influx_watch import Convert, InfluxWatch, made_of
 from .store import Healed, Refusal, Refused, is_damaged
 
@@ -274,13 +274,30 @@ class InfluxRefused:
                 found[entity_id] = _Try(state, made, line)
         return found
 
+    @staticmethod
+    async def _async_tables(way: Way) -> list[tuple[str, str]]:
+        """The fields to ask for, each with its tables.
+
+        Version 3 answers with an error when the field is a number in one table
+        and a text in another (tried on 3.12.4), and the copied statistics have a
+        number in "state": only tables that hold the same are asked together.
+        """
+        if not (await way.client.async_version() or "").startswith("3"):
+            return [("value", "/.*/"), ("state", "/.*/")]
+        alike: dict[tuple[str, str], list[str]] = {}
+        for series in await way.client.async_query("SHOW FIELD KEYS"):
+            for name, kind in series.get("values", ()):
+                if name in ("value", "state") and series["name"] != MEASUREMENT:
+                    alike.setdefault((name, kind), []).append(quoted(series["name"]))
+        return [(name, ", ".join(tables)) for (name, _kind), tables in alike.items()]
+
     async def _async_newest(self, way: Way) -> dict[str, float]:
         """Entity -> the time of the newest value InfluxDB has, of the last day."""
         found: dict[str, float] = {}
         since = int(time.time()) - WINDOW
-        for name in ("value", "state"):
+        for name, tables in await self._async_tables(way):
             for series in await way.client.async_query(
-                f"SELECT last({quoted(name)}) FROM /.*/ WHERE time >= {since}s "
+                f"SELECT last({quoted(name)}) FROM {tables} WHERE time >= {since}s "
                 f"GROUP BY {tag('domain')}, {tag('entity_id')}"
             ):
                 tags = series.get("tags") or {}
