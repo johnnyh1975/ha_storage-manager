@@ -47,6 +47,8 @@ EARLY = 60
 LATE = 60
 # rows of the recorder sent together
 ROWS = 5000
+# away for this long is worth a look; an update or a restart of it is shorter
+AWAY_LONG = 3600
 SAMPLES = 90
 SAMPLE_EVERY = DAY - 1800
 
@@ -130,6 +132,8 @@ class InfluxWatch:
         self._c = coordinator
         self._seen: float | None = None
         self._busy = False
+        # the last look found nobody; what is stored may be from before a restart
+        self._missed = False
 
     @property
     def _data(self) -> InfluxState:
@@ -156,6 +160,7 @@ class InfluxWatch:
                 data["away_since"] = data["gap"] = None
                 self._c.store.schedule_save()
             self._seen = None
+            self._missed = False
             return
         if self._busy:
             return
@@ -177,6 +182,7 @@ class InfluxWatch:
 
     def _gone(self) -> None:
         data, now = self._data, time.time()
+        self._missed = True
         if data["away_since"] is None:
             data["away_since"] = now
             # what was sent before the last change may carry its time in another
@@ -189,6 +195,23 @@ class InfluxWatch:
             self._c.async_update_listeners()
         elif data["gap"]:
             data["gap"][1] = None
+
+    def _switched_off(self) -> bool:
+        """The user switched Home Assistant's integration off: nothing is sent on purpose."""
+        return any(
+            entry.disabled_by is not None
+            for entry in self._c.hass.config_entries.async_entries(INFLUX_DOMAIN)
+        )
+
+    def away_long(self) -> bool:
+        """Whether InfluxDB does not answer, and has not for so long that it needs a look."""
+        since = self._data["away_since"]
+        return (
+            self._missed
+            and since is not None
+            and time.time() - since >= AWAY_LONG
+            and not self._switched_off()
+        )
 
     def sender(self) -> tuple[Convert | None, bool]:
         """Home Assistant's way to make a point; and whether it sends just now."""
@@ -206,20 +229,16 @@ class InfluxWatch:
     def _back(self) -> None:
         data = self._data
         self._seen = time.time()
+        self._missed = False
         if data["away_since"] is not None:
             data["away_since"] = None
             self._c.store.schedule_save()
             self._c.async_update_listeners()
         gap = data["gap"]
-        if gap and gap[1] is None:
-            switched_off = any(
-                entry.disabled_by is not None
-                for entry in self._c.hass.config_entries.async_entries(INFLUX_DOMAIN)
-            )
-            # Home Assistant itself comes back a little later: missed until then
-            if self.sender()[1] or switched_off:
-                gap[1] = time.time() + LATE / 2
-                self._c.store.schedule_save()
+        # Home Assistant itself comes back a little later: missed until then
+        if gap and gap[1] is None and (self.sender()[1] or self._switched_off()):
+            gap[1] = time.time() + LATE / 2
+            self._c.store.schedule_save()
 
     # ---- what it missed ------------------------------------------------
 

@@ -9,6 +9,7 @@ import time
 from typing import Any
 from unittest.mock import patch
 
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.loader import async_get_integration
@@ -385,3 +386,45 @@ async def test_a_pattern_beside_single_entities(hass: HomeAssistant, server: Fak
     await c.influx.async_follow_choice()
     assert not _file(hass).exists()
     assert (await c.async_influx_status())["sent"]["count"] == 1
+
+
+async def test_away_for_an_hour_is_a_problem(hass: HomeAssistant, server: FakeInflux, c) -> None:
+    """The problem sensor names it after an hour, not after a restart, and not switched off."""
+
+    async def problems() -> list[str]:
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        state = hass.states.get("binary_sensor.storage_manager_problem")
+        assert state.state == ("on" if state.attributes["problems"] else "off")
+        return [p for p in state.attributes["problems"] if p.startswith("influx")]
+
+    server.broken |= AWAY
+    await c.async_influx_watch()
+    data = c.store.data.influx
+    data["away_since"] = time.time() - 3500
+    assert await problems() == []
+    data["away_since"] = time.time() - 3700
+    assert await problems() == ["influxdb"]
+    # stored before a restart: nobody has looked yet
+    c.influx.watch = influx_watch.InfluxWatch(c)
+    assert await problems() == []
+    await c.async_influx_watch()
+    assert await problems() == ["influxdb"]
+    entry = hass.config_entries.async_entries("influxdb")[0]
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, ConfigEntryDisabler.USER)
+    assert await problems() == []
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, None)
+    assert await problems() == ["influxdb"]
+    server.broken.clear()
+    await c.async_influx_watch()
+    assert await problems() == []
+
+
+async def test_another_influxdb_is_not_away(hass: HomeAssistant, server: FakeInflux, c) -> None:
+    """Without a connection nothing is missing."""
+    server.broken |= AWAY
+    await c.async_influx_watch()
+    c.store.data.influx["away_since"] = time.time() - 3700
+    assert c.influx.problems() == ["influxdb"]
+    await c.influx.watch.async_look(None, "ns")
+    assert c.influx.problems() == []
