@@ -8,6 +8,7 @@ const CHART = 3;
 // Home Assistant's session for an app's page ends after a while without this
 const KEEP_SESSION = 60000;
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const GrafanaSection = (Base) =>
   class extends Base {
     /** The panel is left: nothing goes on asking. */
@@ -124,7 +125,7 @@ export const GrafanaSection = (Base) =>
       const at = { url: r.link || r.url, version: r.version };
       Object.assign(this._su.grafana, { way: r.app ? "found" : "have", url: r.app ? null : at.url, probe: at, denied: !!r.app });
       this._su.sign = true;
-      this._grafana = { ...this._grafana, ready: null, found: r.app ? { app: { slug: r.app, name: "Grafana", started: true }, other: at } : { app: null, other: null } };
+      this._grafana = { ...this._grafana, ready: null, found: /** @type {any} */ (r.app ? { app: { slug: r.app, name: "Grafana", started: true }, other: at } : { app: null, other: null }) };
       return undefined;
     }
 

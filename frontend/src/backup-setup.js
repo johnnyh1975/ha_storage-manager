@@ -23,6 +23,7 @@ const PLACES = [
 const LOCAL = new Set(["hassio.local", "backup.local"]);
 const FIXED_HERE = new Set(["schedule", "offsite", "database_included"]);
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const BackupSetup = (Base) =>
   class extends Base {
     /** What Home Assistant's backup page is set to; null when it cannot be read. */

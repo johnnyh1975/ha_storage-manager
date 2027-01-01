@@ -11,6 +11,7 @@ const DAY = 24 * HOUR;
 const TO_SETTLE = { units_changed: "hs_unit_go", mean_type_changed: "hs_settle_go" };
 const PART_ICONS = { error: "mdi:alert-circle", warning: "mdi:alert", info: "mdi:information-outline" };
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const DbHealth = (Base) =>
   class extends Base {
     /** The database checks: folded unless something needs a look. */
@@ -66,6 +67,11 @@ export const DbHealth = (Base) =>
         <div class="hs-again"><button class="btn" ?disabled=${!!this._working} @click=${() => this._loadHealth(true)}>${t("check_again")}</button></div>`;
     }
 
+    /**
+     * @param {string} title
+     * @param {unknown} text
+     * @param {unknown} [action]
+     */
     _hsRow(title, text, action = nothing) {
       return html`<li><div class="txt"><div>${title}</div><div class="muted small">${text}</div></div>${action}</li>`;
     }
@@ -78,7 +84,10 @@ export const DbHealth = (Base) =>
 
     // ------------------------------------------------------------ statistics
 
-    /** What Home Assistant reports, per statistic; what can be done right here comes first. */
+    /**
+     * What Home Assistant reports, per statistic; what can be done right here comes first.
+     * @param {{ status: string, values?: any }} check
+     */
     _statisticsPart({ status, values = {} }) {
       if (!NEEDS_LOOK.has(status)) return nothing;
       const t = this.t;

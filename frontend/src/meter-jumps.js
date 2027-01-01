@@ -5,6 +5,7 @@ import { number, dateOnly, clock } from "./format.js";
 const HOUR = 3600;
 const SHOWN = 3;
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const MeterJumps = (Base) =>
   class extends Base {
     _amount(value, unit) {

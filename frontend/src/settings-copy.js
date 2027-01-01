@@ -27,6 +27,7 @@ const ICONS = {
   options: "mdi:cog-outline",
 };
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const SettingsCopy = (Base) =>
   class extends Base {
     async _loadCopyStates() {

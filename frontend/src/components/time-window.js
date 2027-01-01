@@ -66,6 +66,7 @@ export class TimeWindow {
   renderBar() {
     const t = this.host.t;
     const now = Date.now() / 1000;
+    /** @type {[string, number][]} */
     const quick = [["24h", 86400], ["7d", 7 * 86400]];
     return html`<div class="window-bar">
         <span class="muted small">${t("window_hint")}</span>

@@ -9,6 +9,7 @@ const FILLED_SHOWN = 7 * DAY;
 // counted again this long after the last tick or name
 const COUNT_AFTER = 400;
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const InfluxSection = (Base) =>
   class extends Base {
     async _loadInflux(again = false) {
@@ -61,13 +62,16 @@ export const InfluxSection = (Base) =>
           badge: bad ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
           fold: true,
           // set up: how it is doing; not set up: an offer that takes little room
-          open: s.connected || !!s.setup || !!s.lines || s.yaml?.connection === "no_address",
+          open: s.connected || !!s.setup || !!s.lines || /** @type {any} */ (s.yaml)?.connection === "no_address",
         },
         () => (both ? this._setupRun("grafana", this._grafana.job, true) : s.connected ? this._influxOn(s) : s.setup ? this._setupRun("influx", s.setup, s.setup_running) : this._influxOff(s))
       );
     }
 
-    /** Home Assistant on the left, InfluxDB on the right, and between them how the copy is doing. */
+    /**
+     * Home Assistant on the left, InfluxDB on the right, and between them how the copy is doing.
+     * @param {{ kind: string, icon: string, state: unknown, to: string, percent?: number }} flow
+     */
     _influxFlow({ kind, icon, state, to, percent }) {
       return html`<div class="influx-flow ${kind}">
         <div class="end"><ha-icon icon="mdi:home-assistant"></ha-icon><b>Home Assistant</b></div>
@@ -256,6 +260,7 @@ export const InfluxSection = (Base) =>
       const year = (n) => t("influx_a_year", { size: size(n) });
       const day = (n) => t("influx_a_day", { size: size(n) });
       let text = t("influx_sparse_text");
+      /** @type {unknown} */
       let bars = nothing;
       if (!p.on && p.expected) {
         const left = 1 - p.expected;

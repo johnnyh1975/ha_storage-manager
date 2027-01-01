@@ -64,6 +64,7 @@ const stepOf = (busy) => {
   return RUN_STEPS.findIndex((s) => s.busy.some((b) => (b.endsWith("_") ? key.startsWith(b) : key === b)));
 };
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const CleanupSection = (Base) =>
   class extends Base {
     /** A cleanup starts: its steps are shown while it runs. */

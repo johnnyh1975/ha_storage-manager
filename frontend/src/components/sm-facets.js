@@ -31,7 +31,7 @@ export class SmFacets extends LightElement {
   render() {
     const t = this.t;
     const all = this.rows || [];
-    const rows = this.matches || [];
+    const rows = /** @type {any} */ (this.matches || []);
     const selected = this.selected || new Set();
     const f = this.facets || {};
     const set = (key, value) => this._set({ ...f, [key]: value });

@@ -16,6 +16,7 @@ const LOOK = 2000;
 const part = (username) => ({ way: null, url: null, verify_ssl: true, username, password: "", token: "", by_token: false, database: "home_assistant", probe: null, error: null, search: null, denied: false });
 const empty = (url) => !url.trim() || /^https?:\/*$/.test(url.trim());
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const LongtermSetup = (Base) =>
   class extends Base {
     /** What is chosen and entered; a password stays only until it is sent. */
@@ -25,7 +26,7 @@ export const LongtermSetup = (Base) =>
 
     /** What there is to choose from for one of the two; `both`: they are set up in one go. */
     _setupOffer(kind, both) {
-      const found = this._grafana?.found || {};
+      const found = /** @type {import("./panel.js").GrafanaFound} */ (this._grafana?.found || {});
       const apps = this._influx?.apps || [];
       const app = kind === "influx" ? apps.find((a) => a.started) || apps[0] : found.app;
       const near = app ? null : kind === "influx" ? this._influx?.near : found.other;
@@ -37,7 +38,7 @@ export const LongtermSetup = (Base) =>
       const url = d.url ?? near?.url ?? "http://";
       // the InfluxDB app is signed in to by itself, the Grafana app with its standard
       // sign-in: whether that is still the one shows only when it is used
-      const alone = kind === "influx" ? app?.alone : !d.denied;
+      const alone = kind === "influx" ? /** @type {any} */ (app)?.alone : !d.denied;
       return { kind, app, near, ways, way, url, sign: way === "have" || (way === "found" && !alone) };
     }
 
@@ -164,7 +165,13 @@ export const LongtermSetup = (Base) =>
       return html`<p class="influx-made graf-rights"><ha-icon icon="mdi:shield-key-outline"></ha-icon><span>${this.t(reads ? "graf_rights_read" : major === 2 ? "graf_rights_token" : "graf_rights")}${grafana.way === "app" ? "" : ` ${this.t("graf_rights_there")}`}</span></p>`;
     }
 
-    /** A text field; `d` holds what is entered. */
+    /**
+     * A text field; `d` holds what is entered.
+     * @param {any} d
+     * @param {string} key
+     * @param {string} label
+     * @param {{ type?: string, hint?: string, auto?: string, change?: (value: string) => void }} [options]
+     */
     _setupField(d, key, label, { type = "text", hint, auto = "off", change = (value) => { d[key] = value; this.requestUpdate(); } } = {}) {
       return html`<label class="field influx-field"><span>${label}</span>
         <input type=${type} name=${key} autocomplete=${auto} autocapitalize="none" spellcheck="false" .value=${live(d[key])} @input=${(e) => change(e.target.value)} />
@@ -184,7 +191,7 @@ export const LongtermSetup = (Base) =>
           d.error = null;
           try {
             // the Grafana app is known already, only its sign-in is another one
-            d.probe = way === "found" && kind === "grafana" ? this._grafana.found.other || {} : await this._ws(`${kind}_probe`, { url: way === "found" ? app.url : url, verify_ssl: way === "found" || d.verify_ssl });
+            d.probe = way === "found" && kind === "grafana" ? this._grafana.found.other || {} : await this._ws(/** @type {"influx_probe" | "grafana_probe"} */ (`${kind}_probe`), { url: way === "found" ? app.url : url, verify_ssl: way === "found" || d.verify_ssl });
             return true;
           } catch (err) {
             d.error = this._errorText(err);
@@ -358,6 +365,7 @@ export const LongtermSetup = (Base) =>
       // the same again would be refused again
       const refused = kind === "grafana" && app(job.steps) && job.error === "grafana_denied";
       const slug = ["app_start", "app_install"].includes(job.error) && (kind === "grafana" ? this._grafana?.found?.app : this._influx?.apps?.[0])?.slug;
+      /** @type {{ influx?: object, grafana?: object }} */
       let last = this._setupLast;
       // after a reload: an app needs nothing entered
       if (last === undefined && app(job.steps) && (!job.after?.length || app(job.after)))

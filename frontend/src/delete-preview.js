@@ -6,6 +6,7 @@ import { bytes, number } from "./format.js";
 
 const NAMES_SHOWN = 50;
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const DeletePreview = (Base) =>
   class extends Base {
     _tile(kind, icon, value, label) {
@@ -34,6 +35,13 @@ export const DeletePreview = (Base) =>
       return html`<li class="warn-text"><div class="line"><ha-icon icon="mdi:alert-outline"></ha-icon><span class="what">${text}</span></div></li>`;
     }
 
+    /**
+     * @param {string} kind
+     * @param {string} icon
+     * @param {unknown} title
+     * @param {unknown} lines
+     * @param {unknown} [more]
+     */
     _part(kind, icon, title, lines, more = nothing) {
       return html`<div class="copy-part ${kind}"><h3><ha-icon icon=${icon}></ha-icon>${title}</h3>
         <ul>${lines}</ul>${more}</div>`;

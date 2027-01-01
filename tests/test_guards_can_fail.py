@@ -371,3 +371,59 @@ def test_private_data_a_pinned_version_is_no_address() -> None:
     assert guard.check([("requirements_ci.txt", f"tool >= {PIN}")]) == []
     # documentation addresses stay allowed
     assert guard.check([("docs/x.md", "e.g. 192.0.2.10")]) == []
+
+
+# ── generate_panel_types ──────────────────────────────────────────────────
+
+_ANSWERS = """
+class Kept(TypedDict, total=False):
+    days: Required[int | None]
+    names: list[str]
+
+Span = TypedDict("Span", {"from": int})
+
+class Shown(Kept):
+    spans: NotRequired[dict[str, Span]]
+    kind: Literal["a", "b"]
+    pair: tuple[str, float]
+"""
+_COMMANDS = """
+from . import answers
+
+async def _shown(hass, c, msg) -> answers.Shown | None:
+    return None
+
+def async_setup(hass) -> None:
+    _register(hass, {"type": f"{DOMAIN}/shown"}, _shown)
+"""
+
+
+def test_the_panels_types_follow_the_python_types(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each kind of type is translated, and a file that is old is refused."""
+    made = _load("generate_panel_types")
+    (tmp_path / "answers.py").write_text(_ANSWERS)
+    (tmp_path / "websocket_api.py").write_text(_COMMANDS)
+    text = made.generated(tmp_path)
+    for line in (
+        "  shown: AnswersShown | null;",
+        "export interface AnswersShown extends AnswersKept {",
+        "  spans?: Record<string, AnswersSpan>;",
+        '  kind: "a" | "b";',
+        "  pair: [string, number];",
+        "  days: number | null;",
+        "  names?: Array<string>;",
+        "  from: number;",
+    ):
+        assert line in text.splitlines(), text
+    monkeypatch.setattr(made, "COMPONENT", tmp_path)
+    monkeypatch.setattr(made, "TARGET", tmp_path / "api.d.ts")
+    made.TARGET.write_text(text)
+    assert made.main(["--check"]) == 0
+    (tmp_path / "answers.py").write_text(_ANSWERS.replace("names", "called"))
+    assert made.main(["--check"]) == 1
+    assert "is old" in capsys.readouterr().out
+    (tmp_path / "answers.py").write_text(_ANSWERS.replace("list[str]", "Elsewhere[str]"))
+    assert made.main([]) == 1
+    assert "cannot translate" in capsys.readouterr().out

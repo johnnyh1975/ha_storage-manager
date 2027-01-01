@@ -24,6 +24,7 @@ const CLASS_ICONS = {
   current: "mdi:current-ac", timestamp: "mdi:clock-outline", duration: "mdi:progress-clock", data_size: "mdi:database", data_rate: "mdi:transmission-tower",
 };
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const KeepList = (Base) =>
   class extends Base {
     // ------------------------------------------------------------ what there is
@@ -125,7 +126,7 @@ export const KeepList = (Base) =>
 
     /** Exclusions of a whole domain, a pattern or a kind of event, from the settings or the file. */
     _lockedRules() {
-      const rec = this._overview?.data?.recorder || {};
+      const rec = /** @type {import("./panel.js").Recorder} */ (this._overview?.data?.recorder || {});
       const ex = rec.yaml_filters?.exclude || {};
       const gone = rec.exclusion_orphans || {};
       return [["domains", "domain"], ["entity_globs", "glob"], ["event_types", "event"]].flatMap(([key, kind]) =>
@@ -160,7 +161,7 @@ export const KeepList = (Base) =>
       };
       return this._section("keep", { title: t("hold_title") }, () => html`
         <p class="muted small keep-intro">${t("hold_intro", { tier: this._keepLabel("default") })}</p>
-        ${this._renderLapsed(ent)}
+        ${this._renderLapsed()}
         ${this._renderKeepRestart()}
         <label class="keep-search"><ha-icon icon="mdi:magnify"></ha-icon>
           <input type="search" aria-label=${t("hold_search")} placeholder=${t("hold_search")} .value=${live(this._keepQuery || "")}

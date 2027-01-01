@@ -8,6 +8,7 @@ import { fr } from "../src/lang/fr.js";
 import { dayTitle, list, bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock, hourClock, uses12h } from "../src/format.js";
 import { deviceIcon } from "../src/device-icon.js";
 import { foldUndone } from "../src/activity-section.js";
+import { problems } from "../scripts/check-fields.mjs";
 
 test("squarify fills the rectangle in proportion and without overlap", () => {
   const items = [60, 25, 10, 5].map((v, i) => ({ v, i }));
@@ -395,4 +396,17 @@ test("one word for what is recorded, for the history, for Undo and for the searc
 test("a room that can only stay longer says so, in every language", async () => {
   const only = { de: /nur länger/, en: /only be kept longer/, es: /solo se pueden? conservar más/, fr: /que plus longtemps/, it: /solo più a lungo/, nl: /alleen langer/, pl: /tylko dłużej/, pt: /só pode(m)? ser (mantid|guardad|conservad)\S+ (durante )?mais/ };
   for (const [lang, texts] of Object.entries(await languages())) assert.match(texts.hold_only_longer, only[lang], lang);
+});
+
+test("a misspelt field or method of the panel is found, and so is one nobody uses", () => {
+  const panel = (body) => ({ "a.js": `class A {\n  static properties = { _seen: { state: true } };\n  render() {\n    ${body}\n  }\n}` });
+  assert.deepEqual(problems(panel("return this._seen;")), []);
+  assert.deepEqual(problems(panel("this._x = 1; return this._seen + this._x;")), []);
+  assert.deepEqual(problems(panel("return this._sen + this._seen;")), ["a.js: _sen is used, but nobody sets it"]);
+  assert.deepEqual(problems(panel("this._x = 1; return this._seen;")), ["a.js: _x is there, but nobody uses it"]);
+  assert.deepEqual(problems(panel("return this.host._sheet(this._seen);")), ["a.js: _sheet is used, but nobody sets it"]);
+  // named in a comment only, or compared: neither sets it
+  assert.deepEqual(problems(panel("// this._x = 1\n    return this._seen && this._x === 1;")), ["a.js: _x is used, but nobody sets it"]);
+  // handed on by name or in an object
+  assert.deepEqual(problems(panel('this._set({ _x: 1 }); return this[this._seen ? "_x" : "_x"];\n  }\n  _set(o) {\n    Object.assign(this, o);')), []);
 });

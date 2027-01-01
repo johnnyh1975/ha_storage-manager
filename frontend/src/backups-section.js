@@ -10,6 +10,7 @@ const HELD = ["only_local", "db_damaged", "before_damage", "before_change"]; // 
 // checks only the person can settle
 const ONLY_YOU = new Set(["emergency_kit", "restore_test"]);
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const BackupsSection = (Base) =>
   class extends Base {
     _renderBackups() {
@@ -255,7 +256,7 @@ export const BackupsSection = (Base) =>
       const withSmall = this._foldOpen("backups:small", false) || small.some((b) => b.backup_id === this._bkPick);
       const plan = every && !withSmall ? every.filter((b) => b.reason !== "small" || b.backup_id === this._bkChanged) : every;
       const rotation = !!this._overview?.data?.backups?.rotation_enabled;
-      const counts = this._overview?.data?.backups || {};
+      const counts = /** @type {import("./panel.js").Backups} */ (this._overview?.data?.backups || {});
       const elsewhere = Math.max(0, (counts.count || 0) - (counts.local_count || 0));
       const all = this._foldOpen("backups:all", false);
       // what the person keeps is never folded away, nor the row they just changed
