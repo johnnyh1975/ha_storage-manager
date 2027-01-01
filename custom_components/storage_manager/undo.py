@@ -114,8 +114,25 @@ class RescuedHours(TypedDict):
     before: float
     # what the sums of now are raised by
     shift: float
-    # the total carried on before, and its reading (a list, read from a file)
+    # the total carried on before, and its reading (a list, read from a file);
+    # in a gap, that of the hour in front of it
     carry: NotRequired[tuple[float, float | None] | None]
+    # they went into a gap between two hours, not before the first one
+    gap: NotRequired[bool]
+
+
+def rescued_key(metadata_id: int, before: float, gap: bool) -> str:
+    """Under which name the activity keeps which rows a rescue wrote.
+
+    Hours before the first one have the statistic alone, as in 2.2 and before;
+    a statistic can have many gaps.
+    """
+    return f"{metadata_id}:{int(before)}" if gap else str(metadata_id)
+
+
+def rescued_statistics(written: dict[str, list[int]]) -> set[str]:
+    """The statistics (their metadata ids) behind these names."""
+    return {key.partition(":")[0] for key in written}
 
 
 class SpecNote(TypedDict, total=False):

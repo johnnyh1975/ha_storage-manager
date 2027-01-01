@@ -1101,7 +1101,7 @@ async def test_what_stays_in_the_copy(hass: HomeAssistant) -> None:
         conn.commit()
     try:
         coordinator = (await setup_entry(hass)).runtime_data
-        await _today(hass, unit="Wh")
+        await _today(hass, unit="steps")
         preview = await coordinator.async_rescue_preview(DAMAGED)
         assert preview["left"] == {
             "unit": {"count": 1, "names": [METER]},
@@ -1477,7 +1477,9 @@ def test_stopped_while_measuring(tmp_path: Path) -> None:
     service = rescue.Rescue(None)  # type: ignore[arg-type]
     service.stop()
     with pytest.raises(salvage.SalvageError):
-        service._measure(tmp_path, [{}], {}, set())
+        service._measure(tmp_path, [{}], {}, {}, {}, set())  # type: ignore[typeddict-item]
+    with pytest.raises(salvage.SalvageError):
+        service._places(tmp_path, [{}])  # type: ignore[typeddict-item]
 
 
 def test_copies_by_damage(tmp_path: Path) -> None:

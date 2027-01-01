@@ -7156,6 +7156,8 @@ describe("2.1: full review", () => {
       assert.match(text, /512,345 hourly values for 61 statistics/);
       assert.match(text, /at most 57 hourly values/);
       assert.match(text, /because the entity is gone: 3\.\s*sensor\.old_plug/);
+      assert.match(text, /Converted to the unit of today: 2\./);
+      assert.match(text, /Older than what you keep, and therefore left out: 1\.\s*sensor\.meter_1/);
       assert.match(text, /from 1\/1\/24 to/);
       await page.addScriptTag({ content: AXE });
       const found = await page.evaluate(async () => {
