@@ -141,16 +141,18 @@ The Energy dashboard is named in the preview when it still uses the old statisti
 
 **Undo**: both statistics are saved first. Undo puts the old hours back under the old name, removes the added row, and takes the raise off the new sums, also those compiled since. It is refused once the successor's statistic was deleted or created anew, or a statistic of the old name exists again.
 
-## Statistics from a damaged database
+## Statistics from a damaged or another database
 
-**Reading the copy.** Storage Manager reads the damaged copy (`home-assistant_v2.db.corrupt.…`) in small pieces and skips only the pages that are broken. In tests with simulated damage a broken page cost only the rows on it. The copy is only read, never changed.
+**Where from.** Any database file with long-term statistics in the configuration folder counts, except the one in use: the damaged one Home Assistant put aside (`home-assistant_v2.db.corrupt.…`), or an older one you put there, for example from before a move. The one that reaches closest to today's hours comes first. Links to files elsewhere are left out.
 
-**The preview** says how many hours come back for which statistics, what is lost, and what stays in the copy.
+**Reading it.** Storage Manager reads the file in small pieces and skips only the pages that are broken. In tests with simulated damage a broken page cost only the rows on it. The file is only read, never changed. When a `-wal` file lies beside it, its newest hours are in there; then a temporary copy with both is read, which needs the size of the two as free space for a while. You can stop the reading at any time.
+
+**The preview** says how many hours come back for which statistics, what stays empty, what is lost, and what does not come back.
 
 **Writing the hours.** They go into the database one statistic at a time on the recorder thread:
 
-- only where today's statistic has the same unit and kind,
-- only before its first hour, so no value of today is replaced,
+- only where today's statistic is of the same kind; another unit of the same quantity, such as Wh and kWh, is converted,
+- only where hours are missing, before the first one and in gaps, so no hour of today is replaced,
 - without hours beyond your limits for long-term statistics.
 
 **Meters.** Their sums started at 0 again after the damage. Today's sums are raised by the old total and what the meter counted in between, so the Energy dashboard shows no jump. When the reading does not fit (the meter was reset or replaced), nothing is made up for the time in between.
@@ -161,7 +163,7 @@ The Energy dashboard is named in the preview when it still uses the old statisti
 
 The statistics check uses Home Assistant's own validation, the same as **Settings > Tools > Statistics** (**Developer tools > Statistics** before 2026.8). It lists the problems per statistic and links there to fix them.
 
-- **Hours without any statistics** in the last 30 days are rare: after a restart Home Assistant compiles missed hours itself. A gap stays when it was off longer than the history reaches back, the compile failed, or the clock jumped. Home Assistant cannot fill it later, only a damaged copy of the database that still has these hours can (**Bring statistics back**); either way it explains a gap or a jump in an energy graph.
+- **Hours without any statistics** in the last 30 days are rare: after a restart Home Assistant compiles missed hours itself. A gap stays when it was off longer than the history reaches back, the compile failed, or the clock jumped. Home Assistant cannot fill it later, only another database that still has these hours can, such as a damaged copy (**Bring statistics back**); either way it explains a gap or a jump in an energy graph.
 - **Duplicate hours** are counted only where the database lacks the unique index that prevents them.
 
 ## Is the nightly purge stuck?

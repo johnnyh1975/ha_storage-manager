@@ -23,7 +23,7 @@ Everything here is blocking and knows nothing of Home Assistant.
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -286,6 +286,16 @@ def _opens(path: Path) -> bool:
     return True
 
 
+def _last_id(path: Path) -> int:
+    """The highest id of the hours, for the progress; 0: cannot be told."""
+    try:
+        with closing(connect(path)) as conn:
+            value = conn.execute("SELECT MAX(id) FROM statistics").fetchone()[0]
+    except sqlite3.Error:
+        return 0
+    return value if isinstance(value, int) else 0
+
+
 class _Ranges:
     """Whether an id lies in one of many ranges, without looking at each."""
 
@@ -362,6 +372,7 @@ def collect(
     wanted: dict[int, tuple[float, float, bool]],
     stop: threading.Event | None = None,
     keep_free: int = 0,
+    done: Callable[[float], None] | None = None,
 ) -> Found:
     """Copy the wanted hours into the file ``work``.
 
@@ -370,13 +381,14 @@ def collect(
     earlier count too), how many were left out because their values cannot be
     right, whether SQLite could read everything (``whole``), and whether an
     unknown number is missing at the end. Stops when less than ``keep_free``
-    bytes are left on the disk.
+    bytes are left on the disk. ``done`` is told now and then how much of the
+    file is read (0 to 1).
     """
     work.parent.mkdir(parents=True, exist_ok=True)
     work.unlink(missing_ok=True)
     try:
         with closing(sqlite3.connect(work)) as out:
-            result = _Collector(path, out, wanted, stop, keep_free).run()
+            result = _Collector(path, out, wanted, stop, keep_free, done).run()
             out.commit()
             return result
     except (sqlite3.Error, OSError) as err:
@@ -398,12 +410,16 @@ class _Collector:
         wanted: dict[int, tuple[float, float, bool]],
         stop: threading.Event | None,
         keep_free: int,
+        done: Callable[[float], None] | None,
     ) -> None:
         self.path = path
         self.out = out
         self.wanted = wanted
         self.stop = stop
         self.keep_free = keep_free
+        self.done = done
+        self.last_id = 0
+        self.max_id = 0
         self.now = time.time()
         self.bad = 0
         self.seen = 0
@@ -426,12 +442,13 @@ class _Collector:
         # that SQLite took for another one. Looked for only in a file with damage
         jumps: Gaps = []
         last_id = 0
+        self.max_id = _last_id(self.path)
         try:
             with closing(connect(self.path)) as conn:
                 for row in read_rows(conn, "statistics", columns, gaps):
                     if row["id"] > last_id + 1:
                         jumps.append((last_id + 1, row["id"] - 1))
-                    last_id = row["id"]
+                    last_id = self.last_id = row["id"]
                     self.add(dict(row))
         except sqlite3.Error:
             gaps = [(1, MAX_ID)]
@@ -499,6 +516,8 @@ class _Collector:
             raise SalvageError("no_space")
         self.out.executemany(self.insert, self.batch)
         self.batch.clear()
+        if self.done is not None and self.max_id:
+            self.done(min(self.last_id / self.max_id, 1.0))
 
 
 def hours(work: Path, metadata_id: int) -> list[Hour]:

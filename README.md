@@ -49,7 +49,7 @@ See whether your backups would save you, also when another tool makes them.
 
 - **A warning before the disk is full**, as a message on your phone if you like.
 - **After a device swap**, the new sensor takes over the old long-term statistics, so the Energy dashboard keeps its years.
-- **After database damage**, the hourly statistics can be brought back from the damaged copy.
+- **After database damage**, the hourly statistics can be brought back from the damaged copy or another old database file.
 - **Small backups in between**, every 1 to 12 hours.
 - **Dead entities, caches, and old logs** found and cleaned up.
 - **InfluxDB**, new or one you already have: [long-term statistics copied there](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#long-term-data-in-influxdb), old history archived, and a view of what is sent and how long it stays. Charts of all years come from [Grafana](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/how-it-works.md#charts-with-grafana).

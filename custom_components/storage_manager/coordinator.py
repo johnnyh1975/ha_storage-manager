@@ -51,6 +51,7 @@ from . import (
     recorder_usage,
     repack,
     rescue,
+    rescue_sources,
     retention,
     safety,
     settings_copy,
@@ -1458,14 +1459,18 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             statistic_id, target, dry_run=dry_run, expect=expect
         )
 
-    # ---- statistics out of a damaged copy (rescue.py) ------------------
+    # ---- statistics out of another database (rescue.py) ----------------
 
-    async def async_rescue_copies(self) -> rescue.Copies:
-        """The damaged database copies there are."""
-        return await self.rescue.async_copies()
+    async def async_rescue_sources(self) -> rescue_sources.Sources:
+        """The files statistics can come back from."""
+        return await self.rescue.async_sources()
 
-    def rescue_status(self) -> dict[str, str | None]:
-        """Which damaged copy is being read or was read."""
+    async def async_rescue_stop(self) -> rescue.Waiting:
+        """End a reading the person no longer wants."""
+        return await self.rescue.async_stop_reading()
+
+    def rescue_status(self) -> rescue.Waiting:
+        """Which file is being read or was read."""
         return self.rescue.status()
 
     async def async_rescue_preview(self, name: str) -> rescue.Preview:

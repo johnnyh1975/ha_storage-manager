@@ -353,8 +353,16 @@ async def _move_statistic(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) 
     )
 
 
-async def _rescue_copies(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return await c.async_rescue_copies()
+async def _rescue_sources(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    return await c.async_rescue_sources()
+
+
+async def _rescue_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    return c.rescue_status()
+
+
+async def _rescue_stop(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    return await c.async_rescue_stop()
 
 
 async def _rescue_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
@@ -1010,7 +1018,9 @@ def async_setup(hass: HomeAssistant) -> None:
         _grafana_setup,
     )
     _register(hass, {"type": f"{DOMAIN}/grafana_remove"}, _grafana_remove)
-    _register(hass, {"type": f"{DOMAIN}/rescue_copies"}, _rescue_copies)
+    _register(hass, {"type": f"{DOMAIN}/rescue_sources"}, _rescue_sources)
+    _register(hass, {"type": f"{DOMAIN}/rescue_status"}, _rescue_status)
+    _register(hass, {"type": f"{DOMAIN}/rescue_stop"}, _rescue_stop)
     _register(
         hass,
         {
