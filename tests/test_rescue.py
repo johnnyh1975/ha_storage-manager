@@ -35,6 +35,7 @@ from sqlalchemy import create_engine, text
 from custom_components.storage_manager import (
     database,
     rescue,
+    rescue_fit,
     rescue_sources,
     safety,
     salvage,
@@ -298,7 +299,7 @@ def test_a_broken_sum_at_the_edge(edge: int, state: bool, value: float) -> None:
     # nothing to compare it with but one other hour
     here = {"start_ts": 50 * HOUR, "sum": 0.5, "state": None, "last_reset_ts": None}
     few = rows[:2] if edge == 0 else rows[-2:]
-    _base, shift = rescue.join(salvage.without_spikes(few), here, False)
+    _base, shift = rescue_fit.join(salvage.without_spikes(few), here, False)
     assert abs(shift) <= 0.5
 
 
@@ -458,7 +459,7 @@ def test_join(first: dict[str, Any], falls: bool, expected: tuple[float, float])
         for n in range(21)
     ]
     here = {"start_ts": 30 * HOUR, "last_reset_ts": None, **first}
-    assert rescue.join(rows, here, falls) == expected
+    assert rescue_fit.join(rows, here, falls) == expected
 
 
 def test_join_behind_a_total_carried_on() -> None:
@@ -468,7 +469,7 @@ def test_join_behind_a_total_carried_on() -> None:
     ]
     here = {"start_ts": 30 * HOUR, "sum": 80.5, "state": None, "last_reset_ts": None}
     # the copy ends at 10: 10.5 where 80.5 was
-    assert rescue.join(rows, here, False, 80.0) == (0.0, -70.0)
+    assert rescue_fit.join(rows, here, False, 80.0) == (0.0, -70.0)
 
 
 def test_join_with_the_same_use_every_hour() -> None:
@@ -478,7 +479,7 @@ def test_join_with_the_same_use_every_hour() -> None:
         total += 0.2
         rows.append({"start": n * HOUR, "sum": total, "state": 1000 + total, "last_reset_ts": None})
     first = rows.pop() | {"start_ts": 399 * HOUR}
-    base, shift = rescue.join(rows, first, False)
+    base, shift = rescue_fit.join(rows, first, False)
     step = first["sum"] + shift - (rows[-1]["sum"] - base)
     assert step == pytest.approx(0.2)
 
@@ -490,7 +491,7 @@ def test_join_before_a_total_nobody_can_explain() -> None:
     ]
     here = {"start_ts": 30 * HOUR, "sum": 1800.0, "state": None, "last_reset_ts": None}
     # the copy ends at 10: 10 where 1800 was
-    assert rescue.join(rows, here, False) == (0.0, -1790.0)
+    assert rescue_fit.join(rows, here, False) == (0.0, -1790.0)
 
 
 @pytest.mark.parametrize(
@@ -505,7 +506,7 @@ def test_join_a_long_time_later(use: float, copied: int, gap: int, total: float)
         for n in range(copied)
     ]
     here = {"start_ts": (copied - 1 + gap) * HOUR, "sum": total, "state": None}
-    base, shift = rescue.join(rows, {**here, "last_reset_ts": None, "most": use}, False)
+    base, shift = rescue_fit.join(rows, {**here, "last_reset_ts": None, "most": use}, False)
     assert here["sum"] + shift == rows[-1]["sum"] - base
 
 
@@ -518,7 +519,7 @@ def test_join_a_first_hour_that_used_more_than_the_copy_knows(hours: int) -> Non
     ]
     here = {"start_ts": hours * HOUR, "sum": 2.72, "state": None, "last_reset_ts": None}
     here["most"] = 0.3  # the hours after it
-    _base, shift = rescue.join(rows, here, False)
+    _base, shift = rescue_fit.join(rows, here, False)
     assert here["sum"] + shift - rows[-1]["sum"] == pytest.approx(2.72)
 
 
@@ -529,8 +530,8 @@ def test_join_a_reading_that_fell() -> None:
         for n in range(21)
     ]
     here = {"start_ts": 30 * HOUR, "sum": 0.5, "state": 1009.0, "last_reset_ts": None}
-    assert rescue.join(rows, here, False) == (0.0, 10.0)
-    assert rescue.join(rows, here, True) == (0.0, 8.5)
+    assert rescue_fit.join(rows, here, False) == (0.0, 10.0)
+    assert rescue_fit.join(rows, here, True) == (0.0, 8.5)
 
 
 def test_join_without_the_first_hours() -> None:
@@ -540,7 +541,7 @@ def test_join_without_the_first_hours() -> None:
         for n in range(100, 121)
     ]
     here = {"start_ts": 122 * HOUR, "sum": 0.25, "state": None, "last_reset_ts": None}
-    assert rescue.join(rows, here, False) == (50.0, 10.0)
+    assert rescue_fit.join(rows, here, False) == (50.0, 10.0)
 
 
 # ---- in Home Assistant ----------------------------------------------------
@@ -1117,8 +1118,9 @@ async def test_what_stays_in_the_copy(hass: HomeAssistant) -> None:
         assert preview["left"] == {
             "unit": {"count": 1, "names": [METER]},
             "external": {"count": 1, "names": ["tibber:home"]},
-            "missing": {"count": 1, "names": ["sensor.other_1"]},
         }
+        # no statistic today: a successor can be chosen
+        assert [o["statistic_id"] for o in preview["olds"]] == ["sensor.other_1"]
         assert [i["statistic_id"] for i in preview["items"]] == [TEMP]
 
         def empty(instance: Any) -> None:
