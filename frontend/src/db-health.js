@@ -40,6 +40,10 @@ export const DbHealth = (Base) =>
       // the growth of a stuck cleanup is told with the cleanup
       const told = checks.filter((c) => NEEDS_LOOK.has(c.status) && !look.includes(c));
       const infos = checks.filter((c) => c.status === "info");
+      const statistics = checks.find((c) => c.key === "statistics");
+      const { jumps, gaps } = statistics?.values || {};
+      // a gap has a card of its own beside worse findings in the statistics
+      const notes = infos.length + (gaps?.hours && gaps.spans?.length && statistics.status !== "info" ? 1 : 0);
       const rest = checks.filter((c) => ![...look, ...told, ...infos].includes(c)).sort(by);
       const fine = rest.filter((c) => c.status === "ok").length;
       const growth = told.find((c) => c.key === "growth")?.values;
@@ -51,13 +55,13 @@ export const DbHealth = (Base) =>
         <div class="copy-tiles hs-tiles">
           ${tile("bad", "mdi:alert-circle-outline", bad, "hs_problem")}
           ${tile("look", "mdi:alert-outline", look.length - bad, "hs_look")}
-          ${tile("note", "mdi:information-outline", infos.length, "hs_info")}
+          ${tile("note", "mdi:information-outline", notes, "hs_info")}
           ${tile("note", "mdi:help-circle-outline", rest.length - fine, "hs_unknown")}
           ${tile("fine", "mdi:check-circle-outline", fine, all ? "hs_all_fine" : "hs_fine")}
         </div>
         ${[...look, ...infos].map((c) => this._dbHealthPart(c, growth))}
-        ${this._jumpPart(checks.find((c) => c.key === "statistics")?.values?.jumps)}
-        ${this._gapPart(checks.find((c) => c.key === "statistics")?.values?.gaps)}
+        ${this._gapPart(gaps)}
+        ${jumps?.count ? nothing : this._jumpPart(jumps)}
         ${rest.length
           ? html`<button class="linklike small checks-more" aria-expanded=${open ? "true" : "false"}
                 @click=${() => (this._okOpen = open ? null : "database")}>
@@ -78,6 +82,7 @@ export const DbHealth = (Base) =>
 
     _dbHealthPart(check, growth) {
       if (check.key === "statistics") return this._statisticsPart(check);
+      if (check.key === "meter_jumps") return this._jumpPart(check.values.jumps);
       if (check.key === "purge") return this._purgePart(check, growth);
       return html`<div class="hs-part ${check.status}">${this._checkRow(check, this._checkAction(check))}</div>`;
     }
@@ -98,8 +103,6 @@ export const DbHealth = (Base) =>
       const twice = values.duplicates
         ? html`<p class="muted small">${t("stat_duplicates", { count: number(values.duplicates, this.lang) })}</p>`
         : nothing;
-      // a possible jump of a meter has a part of its own (meter-jumps.js)
-      if (!values.count && !values.duplicates) return nothing;
       if (!values.count) return this._hsPart(status, PART_ICONS[status], t("hs_stat_twice"), twice);
       return this._hsPart(status, PART_ICONS[status], t("hs_stat_title", { n: number(values.count, this.lang) }), html`
         <p class="muted small">${t("hs_stat_sub")}</p>${twice}

@@ -241,7 +241,7 @@
 <path d="M521.3 1010.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M16 1024H584" stroke="#d1d9e0"/>
 <text x="16" y="1043.0" fill="#1f2328">Repair meter outliers</text>
-<path d="M248.7 1038.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="252.7" cy="1038.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M252.7 1031.0a7 7 0 0 0 0 14z" fill="#0969da"/>
 <circle cx="298.1" cy="1038.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M298.1 1031.0a7 7 0 0 0 0 14z" fill="#0969da"/>
 <path d="M339.6 1038.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M385.0 1038.0h8" stroke="#59636e" stroke-width="2"/>
@@ -250,7 +250,7 @@
 <circle cx="525.3" cy="1038.0" r="8" fill="#0969da"/>
 <path d="M16 1052H584" stroke="#d1d9e0"/>
 <text x="16" y="1071.0" fill="#1f2328">Statistics from an old file</text>
-<circle cx="252.7" cy="1066.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M252.7 1059.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="252.7" cy="1066.0" r="8" fill="#0969da"/>
 <path d="M294.1 1066.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M339.6 1066.0h8" stroke="#59636e" stroke-width="2"/>
 <circle cx="389.0" cy="1066.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M389.0 1059.0a7 7 0 0 0 0 14z" fill="#0969da"/>

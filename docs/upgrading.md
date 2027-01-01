@@ -2,6 +2,14 @@
 
 See the [changelog](../CHANGELOG.md) for every change.
 
+## From 2.2 to 2.3
+
+There is nothing to set up again. Once a day, Storage Manager looks through the statistics of your meters for [wrong jumps](how-it-works.md#wrong-meter-jumps) and lists them under **Database health**; it corrects none by itself.
+
+### Going back to 2.2
+
+Your history and the statistics you brought back or corrected stay as they are. Only **Undo** is limited: 2.2 knows neither hours brought back into a gap nor corrected meter jumps. It refuses to undo these and changes nothing. If you want to take one back, press **Undo** before you go back.
+
 ## From 2.1 to 2.2
 
 There is nothing to set up again. An InfluxDB you use already stays as it is: *Send less*, the switches of the entities, a time for old values, and the archive do nothing until you choose them.

@@ -598,7 +598,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       p = await this._ws("undo_preview", { undo_id: undoId });
     } catch (err) {
       // why there is no Undo is worth a message that stays
-      this._state.ask({ title: t("undo_title"), body: html`<p>${this._undoError(err)}</p>`, info: true });
+      this._state.ask({ title: t("undo_title_not"), body: html`<p>${this._undoError(err)}</p>`, info: true });
       return;
     }
     const rows = Object.entries(p.rows).filter(([, n]) => n);
@@ -607,8 +607,10 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     // kept longer again: the recorder only knows after a restart
     const longer = this._restartAfterUndo({ ...p.retention, ...p.group_rules }, true);
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
+    // what is undone, by its name: only a cleanup brings back what was deleted
+    const other = ["corrected", "rescued", "moved"].find((k) => p[k]);
     this._state.ask({
-      title: t("undo_title"),
+      title: t(other ? `undo_title_${other}` : "undo_title"),
       body: p.corrected
         ? html`<p>${t("undo_jump", { name: this.hass?.states?.[p.corrected.statistic_id]?.attributes?.friendly_name || p.corrected.statistic_id })}</p>`
         : p.rescued
@@ -639,7 +641,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
         ${p.schema_changed && p.schema_ok ? html`<p class="muted small">${t("undo_schema_changed")}</p>` : nothing}
         <p class="muted small">${t("undo_note")}</p>
         ${blocked ? html`<p class="warn-text">${t(blocked, { need: bytes(p.need, this.lang), missing: (p.missing || []).join(", ") })}</p>` : nothing}`,
-      confirm: t("undo_confirm"),
+      confirm: t(other ? "undo_button" : "undo_confirm"),
       disabled: !!blocked,
       action: () => this._runUndo(undoId),
     });
@@ -668,7 +670,6 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       const restart = this._restartAfterUndo({ ...res.retention, ...res.group_rules });
       if (res.corrected !== undefined) {
         this._showToast(t(res.changed ? "undo_jump_left" : "undo_jump_done"));
-        await this._loadHealth();
       } else if (skipped || recreated.length || restart !== nothing) {
         // not everything came back: say what and why, in a message that stays
         this._state.ask({
@@ -693,6 +694,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
           : t("undo_rescued_done", { n: number(res.removed, this.lang) }));
       }
       await this._loadOverview();
+      if (this._health) await this._loadHealth();
       if (this._sources) await this._loadSources();
       if (this._unused) await this._loadUnused();
       if (this._dead) await this._loadDead();
@@ -911,6 +913,12 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     // time to read it: five seconds for a short line, more for a longer one
     const ms = Math.min(20000, (action ? 10000 : 5000) + Math.max(0, String(text).length - 80) * 60);
     this._toastTimer = setTimeout(() => (this._toast = undefined), ms);
+  }
+
+  /** The way to the Undo of what was just done, for its message. */
+  _undoAction(result) {
+    const id = result.undo?.id;
+    return id ? { label: this.t("undo_button"), run: () => this._previewUndo(id) } : undefined;
   }
 
   _navigate(path) {

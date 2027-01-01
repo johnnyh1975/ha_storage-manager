@@ -219,6 +219,9 @@ ORPHAN_QUIET_HOURS: Final = 24
 # this long: YAML helpers that read history may still be setting up
 RULES_START_GRACE: Final = 600
 
+# what is known of the long-term statistics and has to be looked at anew once
+# hours came, went or moved (coordinator.invalidate)
+STATISTICS_KNOWN = ("statistics_issues", "meter_jumps", "health")
 # start of the row that carries a meter's total on when its old hours go (1 Jan
 # 1971 UTC). Home Assistant counts the first hour it finds as use from 0; this
 # row takes that place, far from every period anyone looks at

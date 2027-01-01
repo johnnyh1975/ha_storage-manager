@@ -45,7 +45,7 @@ from sqlalchemy.orm import Session
 
 from . import database, safety, undo
 from . import usage as usage_mod
-from .const import CARRY_TS
+from .const import CARRY_TS, STATISTICS_KNOWN
 from .errors import raise_if_busy
 from .recorder_tasks import async_run_on_recorder
 from .store import LogEntry
@@ -829,6 +829,7 @@ class StatisticMove:
                 if changed := await run.async_write():
                     return {**preview, "blocked": changed}
             finally:
+                self._c.invalidate(*STATISTICS_KNOWN)
                 self._c.set_busy(None)
         run.log()
         self._c.schedule_reanalysis()

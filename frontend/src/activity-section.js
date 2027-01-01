@@ -90,6 +90,8 @@ export function latest(history) {
 
 // deleted in the database: Undo brings these back when a copy was saved
 const DB_ROWS = new Set(["orphans", "purge", "statistics", "unused_statistics", "statistics_age", "events", "dead"]);
+// their Undo takes back what was written: once done, there is nothing to bring back again
+const TAKEN_BACK = new Set(["statistics_rescued", "meter_jump_corrected", "statistic_moved"]);
 const OUTSIDE = new Set(["files", "backups", "docker"]);
 // the counts a cleanup writes down: none of them, and the step deleted nothing
 const COUNTS = {
@@ -238,6 +240,8 @@ export const ActivitySection = (Base) =>
       const available = this._undoAvailable(h);
       const undone = !!d.undone && !!d.undo;
       const open = undone && this._undoneOpen === d.undo.id;
+      // rows a cleanup deleted can be gone again and come back once more; nothing else can
+      const again = available && !TAKEN_BACK.has(h.action);
       const sub = [
         clock(Date.parse(h.time) / 1000, this.lang),
         h.freed_bytes > 0 ? bytes(h.freed_bytes, this.lang) : "",
@@ -267,8 +271,8 @@ export const ActivitySection = (Base) =>
           ? this._undoButton(h)
           : nothing}
         ${open
-          ? html`<div class="again"><p class="muted small">${t(available ? "act_undone" : "act_undone_only", { date: dateTime(d.undone, this.lang) })}</p>
-              ${available ? this._undoButton(h, "act_again") : nothing}</div>`
+          ? html`<div class="again"><p class="muted small">${t(again ? "act_undone" : "act_undone_only", { date: dateTime(d.undone, this.lang) })}</p>
+              ${again ? this._undoButton(h, "act_again") : nothing}</div>`
           : nothing}
       </li>`;
     }

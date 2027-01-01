@@ -18,7 +18,12 @@ from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
 from . import database, disk, files, repack, safety, statistics_age, undo, unused_attributes
-from .const import CONF_BACKUP_BEFORE_DELETE, CONF_BACKUP_ROTATION, CONF_TARGETED_BACKUP
+from .const import (
+    CONF_BACKUP_BEFORE_DELETE,
+    CONF_BACKUP_ROTATION,
+    CONF_TARGETED_BACKUP,
+    STATISTICS_KNOWN,
+)
 from .dead import Dead
 from .errors import raise_if_busy
 from .findings import EventType
@@ -691,6 +696,7 @@ class CleanupService:
                     if run.db_targets:
                         await self._note_running(run)
                         await self._delete_rows(run, sel)
+                        self._c.invalidate(*STATISTICS_KNOWN)
                         # a fresh sample for the effect chart and fresh sizes
                         self._c.schedule_reanalysis()
                     if "repack" in targets:

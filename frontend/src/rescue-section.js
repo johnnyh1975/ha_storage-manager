@@ -425,7 +425,8 @@ export const RescueSection = (Base) =>
           // where to look, and what is left to do: worth a message that stays
           this._state.ask(this._rescueDone(shown, res));
         }
-        await Promise.all([this._loadOverview(), this._loadSources()]);
+        // the gap under Database health is closed, or smaller
+        await Promise.all([this._loadOverview(), this._loadSources(), ...(this._health ? [this._loadHealth()] : [])]);
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {

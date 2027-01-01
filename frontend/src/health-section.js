@@ -372,7 +372,7 @@ export const HealthSection = (Base) =>
           const vars = { need: bytes(Number(res.detail) || 0, this.lang), detail: res.detail || "" };
           this._showToast(t(key, vars) !== key ? t(key, vars) : t("move_blocked", { reason: res.blocked }));
         } else {
-          this._showToast(`${t("move_done", { target })}${res.undo ? ` ${t("undo_saved")}` : ""}`);
+          this._showToast(`${t("move_done", { target })}${res.undo ? ` ${t("undo_saved")}` : ""}`, this._undoAction(res));
         }
         await Promise.all([this._loadHealth(true), this._loadOverview()]);
       } catch (err) {

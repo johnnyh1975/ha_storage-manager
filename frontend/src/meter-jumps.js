@@ -102,7 +102,8 @@ export const MeterJumps = (Base) =>
       this._state.begin("meter_jump");
       try {
         const res = await this._ws("meter_jump_correct", which);
-        this._showToast(res.blocked ? t(`blocked_${res.blocked}`, { detail: res.detail || "" }) : `${t("jump_done")} ${t("undo_saved")}`);
+        if (res.blocked) this._showToast(t(`blocked_${res.blocked}`, { detail: res.detail || "" }));
+        else this._showToast(`${t("jump_done")} ${t("undo_saved")}`, this._undoAction(res));
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {

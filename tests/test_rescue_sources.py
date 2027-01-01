@@ -72,6 +72,23 @@ def test_which_files_count(tmp_path: Path) -> None:
     assert rescue_sources.find(str(tmp_path / "gone"), "") == []
 
 
+def test_the_newest_hour_after_older_ones_came_back(tmp_path: Path) -> None:
+    """The rows written last are the old ones of a rescue; without the index they decide."""
+    path = tmp_path / OLD
+    _old_file(path, 48)
+    newest = _top() - 10 * 24 * HOUR - HOUR
+    with closing(sqlite3.connect(path)) as conn:
+        conn.executemany(
+            "INSERT INTO statistics (metadata_id, start_ts) VALUES (1, ?)",
+            [(newest - (100 + h) * HOUR,) for h in range(rescue_sources.NEWEST_ROWS)],
+        )
+        conn.commit()
+        assert rescue_sources.find(str(tmp_path), "")[0]["until"] == newest
+        conn.execute("DROP INDEX ix_statistics_start_ts")
+        conn.commit()
+    assert rescue_sources.find(str(tmp_path), "")[0]["until"] == newest - 100 * HOUR
+
+
 def _source(**values: Any) -> Any:
     return {"kind": "file", "name": "a", "at": 0.0, "until": None, "short": None, **values}
 
@@ -217,6 +234,7 @@ def _item(after: int | None, before: int, first: int, last: int) -> Any:
         "first": first * HOUR,
         "last": last * HOUR,
         "rows": last - first + 1,
+        "stretches": [(first * HOUR, (last + 1) * HOUR)],
     }
 
 
@@ -233,3 +251,18 @@ def test_the_timeline_shows_what_most_have_in_common() -> None:
     segments, days = rescue.timeline([_item(100, 500, 200, 300)], 0.0, 1000.0 * HOUR)
     assert [s["kind"] for s in segments] == ["now", "gap", "back", "gap", "now"]
     assert days == 4 + 8
+
+
+def test_the_timeline_shows_holes_in_between() -> None:
+    """Four days between an old meter and the next one; only what none of them has is empty."""
+    holed = {**_item(None, 500, 0, 499), "stretches": [(0, 100 * HOUR), (196 * HOUR, 500 * HOUR)]}
+    segments, days = rescue.timeline([holed], 0.0, 1000.0 * HOUR)
+    assert [(s["kind"], s["start"] / HOUR, s["end"] / HOUR) for s in segments] == [
+        ("back", 0, 100),
+        ("gap", 100, 196),
+        ("back", 196, 500),
+        ("now", 500, 1000),
+    ]
+    assert days == 4
+    segments, days = rescue.timeline([holed, _item(None, 500, 0, 499)], 0.0, 1000.0 * HOUR)
+    assert ([s["kind"] for s in segments], days) == (["back", "now"], 0)

@@ -71,7 +71,7 @@ from . import (
     undo,
 )
 from . import usage as usage_mod
-from .const import CARRY_TS
+from .const import CARRY_TS, STATISTICS_KNOWN
 from .errors import raise_if_busy
 from .influx_client import InfluxError
 from .recorder_tasks import async_run_on_recorder
@@ -175,6 +175,8 @@ class Item(TypedDict):
     rows: int
     first: float
     last: float
+    # from when to when there are hours, without the holes of a day and more
+    stretches: list[tuple[float, float]]
     # put together from several entities, and in the unit of now already;
     # whether any of them had another one
     joined: NotRequired[bool]
@@ -408,7 +410,7 @@ def _first_sum(session: Session, metadata_id: int) -> rescue_fit.First | None:
         "state": rows[0]["state"],
         "sum": rows[0]["sum"],
         "last_reset_ts": rows[0]["last_reset_ts"],
-        "most": rescue_fit.most_used([(float(r["start_ts"]), float(r["sum"])) for r in rows]),
+        "most": rescue_fit.most_used([{**r, "start": r["start_ts"]} for r in rows]),
     }
 
 
@@ -450,6 +452,22 @@ def _kept(
     return [hour for hour in hours if item["first"] <= hour["start"] <= item["last"]]
 
 
+def _stretches(rows: list[salvage.Hour]) -> list[tuple[float, float]]:
+    """From when to when there are hours; only holes of a day and more part them."""
+    return _merged([(row["start"], row["start"] + HOUR) for row in rows])
+
+
+def _merged(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The time that any of these cover, by start."""
+    out: list[tuple[float, float]] = []
+    for start, end in sorted(spans):
+        if out and start - out[-1][1] < DAY:
+            out[-1] = (out[-1][0], max(out[-1][1], end))
+        else:
+            out.append((start, end))
+    return out
+
+
 def _item(
     match: Match, rows: list[salvage.Hour], after: float | None = None, before: float | None = None
 ) -> Item:
@@ -470,6 +488,7 @@ def _item(
         "rows": len(rows),
         "first": rows[0]["start"],
         "last": rows[-1]["start"],
+        "stretches": _stretches(rows),
     }
 
 
@@ -510,7 +529,8 @@ def timeline(items: list[Item], begins: float, now: float) -> tuple[list[Segment
     (after, before), lot = max(
         places.items(), key=lambda p: (len(p[1]), sum(i["rows"] for i in p[1]))
     )
-    first, last = min(i["first"] for i in lot), max(i["last"] for i in lot) + HOUR
+    covered = _merged([span for item in lot for span in item["stretches"]])
+    first, last = covered[0][0], covered[-1][1]
     out: list[Segment] = []
     days = 0
 
@@ -522,7 +542,11 @@ def timeline(items: list[Item], begins: float, now: float) -> tuple[list[Segment
         if first - (after + HOUR) >= DAY:
             add("gap", after + HOUR, first)
             days += int((first - after - HOUR) // DAY)
-    add("back", first, last)
+    for number, (start, end) in enumerate(covered):
+        if number:
+            add("gap", covered[number - 1][1], start)
+            days += int((start - covered[number - 1][1]) // DAY)
+        add("back", start, end)
     if before - last >= DAY:
         add("gap", last, before)
         days += int((before - last) // DAY)
@@ -914,6 +938,7 @@ class Rescue:
                 "rows": len(put["rows"]),
                 "first": put["rows"][0]["start"],
                 "last": put["rows"][-1]["start"],
+                "stretches": _stretches(put["rows"]),
                 "joined": True,
                 "converted": put["converted"]
                 or (front is not None and front["old_unit"] != front["unit"]),
@@ -1116,11 +1141,7 @@ class Rescue:
                     )
                     item["start_sum"] = float(first["sum"])
                 out.append(item)
-            most = (
-                rescue_fit.most_used([(r["start"], r["sum"]) for r in rows])
-                if match["sum"]
-                else 0.0
-            )
+            most = rescue_fit.most_used(rows) if match["sum"] else 0.0
             around = edges.get(match["metadata_id"], {})
             for after, before in places.get(match["metadata_id"], ()):
                 at = bisect_right(starts, after)
@@ -1202,6 +1223,7 @@ class Rescue:
                     return {"blocked": "no_space", "detail": str(need)}
                 result = await self._async_write(scan)
             finally:
+                self._c.invalidate(*STATISTICS_KNOWN)
                 self._c.set_busy(None)
         await self.async_forget()
         self._c.schedule_reanalysis()

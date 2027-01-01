@@ -14,7 +14,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 from sqlalchemy import text
 
-from custom_components.storage_manager import database, rescue_fit
+from custom_components.storage_manager import database, rescue_fit, undo
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from .conftest import setup_entry
@@ -124,6 +124,8 @@ async def test_a_gap_that_changed_since_the_preview(hass: HomeAssistant, start: 
     old = await _hours(hass, METER)
     result = await coordinator.rescue.async_bring(preview["id"])
     assert (result["statistics"], result["changed"]) == (1, 1)
+    path = undo.path_for(hass.config.config_dir, result["undo"]["id"])
+    assert undo.head(path)["format"] == 4  # 2.2 does not know gaps and refuses
     assert await _hours(hass, METER) == old
     await coordinator.undo.async_undo(result["undo"]["id"])
     assert await _hours(hass, METER) == old
@@ -151,6 +153,25 @@ async def test_a_gap_the_copy_does_not_know(hass: HomeAssistant, start: int) -> 
     _old_file(path, 50, ends=start + 50 * HOUR)
     preview = await coordinator.rescue.async_preview(DAMAGED)
     assert [i["rows"] for i in preview["items"]] == [40, 40]
+
+
+async def test_health_knows_at_once(hass: HomeAssistant, start: int) -> None:
+    """The gap is no longer reported after it was filled, and is again after Undo."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _now(hass, start, lambda h: h / 2)
+
+    async def missing() -> Any:
+        found = await coordinator.health.async_health()
+        check = next(c for c in found["database"]["checks"] if c["key"] == "statistics")
+        return check["values"]["gaps"]["hours"]
+
+    before = await missing()
+    assert before
+    preview = await coordinator.rescue.async_preview(DAMAGED)
+    result = await coordinator.rescue.async_bring(preview["id"])
+    assert not await missing()
+    await coordinator.undo.async_undo(result["undo"]["id"])
+    assert await missing() == before
 
 
 @pytest.mark.parametrize("committed", [True, False])
@@ -195,6 +216,10 @@ def _edge(hour: int, total: float, state: float | None, reset: float | None = No
         ((12.0, 13.0), _edge(0, 10, 10), _edge(0, 5, 10), _edge(4, 90, 14), False, (10, 0.0)),
         # a meter that counts backwards is put right downwards too
         ((12.0, 13.0), _edge(0, 10, 10), _edge(0, 5, 10), _edge(4, 90, 14), True, (10, -81.0)),
+        # it began anew and the hour behind used more than any in the copy: its own total is that
+        ((12.0, 13.0), _edge(0, 10, 10), _edge(0, 50, 10), _edge(4, 4, 17), False, (10, 53.0)),
+        # a total far beyond the use of an hour is not taken for one
+        ((12.0, 13.0), _edge(0, 10, 10), _edge(0, 50, 10), _edge(4, 40, 17), False, (10, 13.0)),
     ],
 )
 def test_fit_gap(
@@ -202,6 +227,57 @@ def test_fit_gap(
 ) -> None:
     rows: Any = [_edge(2, 12.0, states[0]), _edge(3, 13.0, states[1])]
     assert rescue_fit.fit_gap(rows, same, after, before, 1.0, falls) == pytest.approx(expected)
+
+
+def _row(hour: int, state: float | None, total: float, reset: float | None = None) -> Any:
+    return {"start": hour * HOUR, "state": state, "sum": total, "last_reset_ts": reset}
+
+
+@pytest.mark.parametrize(
+    ("rows", "most"),
+    [
+        # no reading: the sums are all there is
+        ([_row(0, None, 0), _row(1, None, 7)], 7),
+        # a wrong jump: the reading says it was 1
+        ([_row(0, 900, 0), _row(1, 901, 901)], 1),
+        # the meter showed 0 for an hour and came back: 1 as well
+        ([_row(0, 900, 0), _row(1, 0, 0), _row(2, 901, 901)], 1),
+        # it starts at 0 every day, the day before yesterday's top is no limit
+        ([_row(0, 9, 0), _row(1, 3, 3), _row(2, 5, 5), _row(3, 1, 6, 1.0)], 3),
+        # counting backwards, and a reading of two hours
+        ([_row(0, 9, 9), _row(1, 5, 5), _row(3, 7, 7)], 4),
+        ([_row(0, 1, 1)], 0),
+    ],
+)
+def test_most_used(rows: Any, most: float) -> None:
+    """Only a use the reading confirms says what the meter can use in an hour."""
+    assert rescue_fit.most_used(rows) == pytest.approx(most)
+
+
+def test_join_after_a_wrong_jump_in_the_copy() -> None:
+    """The copy starts without a jump, and the total of another device is no use."""
+    rows = [_row(h, 1000 + h / 2, 300 + h / 2 + (1200 if h > 50 else 0)) for h in range(100)]
+    first: Any = {"start_ts": 130 * HOUR, "state": 20, "sum": 900.0, "last_reset_ts": None}
+    base, shift = rescue_fit.join(rows, {**first, "most": 0.5}, False)
+    assert base == 300
+    assert 900 + shift == rows[-1]["sum"] - base
+
+
+def test_join_counts_no_more_than_the_hours_between_can_hold() -> None:
+    """Four hours at 0.5 are 2 at most: 10 more on the reading is another device."""
+    rows = [_row(h, 1000 + h / 2, h / 2) for h in range(100)]
+    first: Any = {"start_ts": 103 * HOUR, "sum": 0.0, "last_reset_ts": None, "most": 0.5}
+    last = rows[-1]["sum"]
+    assert rescue_fit.join(rows, {**first, "state": 1049.5 + 10}, False) == (0, last)
+    assert rescue_fit.join(rows, {**first, "state": 1049.5 + 2}, False) == (0, last + 2)
+
+
+def test_join_when_the_meter_stood_still_in_the_copy() -> None:
+    """What the reading counted since is there when now shows that it can be."""
+    rows = [_row(h, 50, 0) for h in range(10)]
+    first: Any = {"start_ts": 20 * HOUR, "state": 58, "sum": 2.0, "last_reset_ts": None}
+    assert rescue_fit.join(rows, {**first, "most": 2.0}, False) == (0, 6.0)
+    assert rescue_fit.join(rows, {**first, "state": 900, "most": 2.0}, False) == (0, 0.0)
 
 
 @pytest.mark.parametrize(
