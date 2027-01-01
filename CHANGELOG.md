@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.3.0b1 – 2027-01-01 (public beta)
+Are years of statistics missing, or is one hour of a meter far too high? Long-term statistics come back from more places and into gaps too, and wrong meter jumps are found and corrected on your yes, both with a preview and Undo. Coming from 2.2, see [From 2.2 to 2.3](docs/upgrading.md#from-22-to-23).
+
+### Added
+- **Bring old statistics back from a backup, an old database file or InfluxDB**, no longer only from the damaged database. Under *Database → Bring old statistics back* you choose where from and see what comes back and which days stay empty before anything is written. Undo takes it out again for 14 days. See [how it works](docs/how-it-works.md#bringing-old-statistics-back).
+  - **Backups** of this installation that hold the database, at every location Home Assistant knows, encrypted ones too. When Home Assistant's own key does not fit, the dialog asks for the key; it is not stored.
+  - **Any database file** with long-term statistics that you put into the configuration folder, with the newest hours from a `-wal` file beside it.
+  - **The copy of the long-term statistics in InfluxDB**, if it was switched on before the loss. Nothing is written to InfluxDB.
+  - The reading shows its progress and can be stopped.
+- **Gaps are filled**, not only the time before today's first hour. A meter's total runs on without a jump, and no hour of today is replaced.
+- **Values in another unit are converted** when it is the same kind, such as Wh and kWh.
+- **Choose a successor for a replaced or renamed entity.** The old hours go in front of the successor's first own hour. Entities with a matching unit are offered, and the preview compares the use per day then and now. Nothing is chosen for you.
+- **Wrong meter jumps are found.** When a meter reports 0 for a moment, Home Assistant counts its whole reading once more, and every total after it is too high. *Database → Database health* lists such hours as possible. *Look* shows them now and once corrected, and only your yes corrects them, with the cost where it can be told, and with Undo. See [wrong meter jumps](docs/how-it-works.md#wrong-meter-jumps).
+- Before you go back from this version, read [Going back to 2.2](docs/upgrading.md#going-back-to-22).
+- For the WebSocket: `rescue_sources` replaces `rescue_copies`. `rescue_status`, `rescue_stop`, `rescue_successors`, `rescue_assign`, `meter_jump`, `meter_jump_correct` and `meter_jump_hide` are new, and `overview` has `free_now`.
+
+### Changed
+- *Bring old statistics back* is a section of its own on the Database page.
+- **Dates with a year show all four digits of it**, on every page.
+- The Undo dialog names what is undone. In the activity, a change that was undone says *undone* instead of *brought back*. After moving a statistic, the message has an Undo button.
+- The code behind the pages was tidied up: long functions split, services that no longer depend on each other in a circle, and a type check for the panel. Nothing should look or work differently because of it. Warnings of the runs by the clock now come from the loggers `custom_components.storage_manager.timed_runs` and `.listeners`.
+
+### Fixed
+- Hours that are older than what you keep are named in the preview when statistics come back. Before, they were left out without a word.
+- *Database health* no longer reports a gap that moving a statistic has just filled.
+- In the activity, *bring back again* is offered only where deleted rows can come back.
+
 ## 2.2.0 – 2026-12-31
 Where does old history go when the database gets too big? InfluxDB can be the lasting store, for the long-term statistics and for old single values, with Grafana for charts of all years. Whole rooms and devices can be kept longer, settings can be brought back or moved to another Home Assistant, and most pages are shorter with more pictures. Coming from 2.1, read [From 2.1 to 2.2](docs/upgrading.md#from-21-to-22) first.
 
