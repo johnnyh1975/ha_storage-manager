@@ -345,13 +345,13 @@ async def test_they_take_no_place_in_the_rotation(hass: HomeAssistant, manager: 
     c.options = {**c.options, CONF_BACKUP_ROTATION: True, "keep_daily": 2, "require_offsite": False}
     c.options |= {"keep_weekly": 1, "keep_monthly": 1}
     listed = await backups.async_list(hass)
-    plan = {p["backup_id"]: (p["action"], p["reason"]) for p in c.backup_plan(listed)}
+    plan = {p["backup_id"]: (p["action"], p["reason"]) for p in c.findings.backup_plan(listed)}
     assert plan["full0"] == ("keep", "newest")
     assert plan["full1"] == ("keep", "daily")
     assert {plan[f"s{i}"] for i in range(3)} == {("keep", "small")}
     # switched off: the rotation takes care of what is left
     c.store.data.small_backups["on"] = False
-    plan = {p["backup_id"]: p["reason"] for p in c.backup_plan(listed)}
+    plan = {p["backup_id"]: p["reason"] for p in c.findings.backup_plan(listed)}
     assert "small" not in plan.values()
 
 
@@ -1536,7 +1536,7 @@ async def test_a_kept_small_backup_stays_at_every_location(
         manager.add(f"s{hours}", hours, agents=[HERE, NAS])
     await c.async_keep_backup("s12", True)
     await c.async_keep_backup("s4", True)
-    plan = {p["backup_id"]: p for p in c.backup_plan()}
+    plan = {p["backup_id"]: p for p in c.findings.backup_plan()}
     assert (plan["s12"]["reason"], plan["s12"]["goes_unkept"]) == ("kept", True)
     assert (plan["s4"]["reason"], plan["s4"]["goes_unkept"]) == ("kept", False)
     assert plan["s8"]["reason"] == backups.SMALL

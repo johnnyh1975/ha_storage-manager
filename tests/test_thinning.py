@@ -63,7 +63,9 @@ async def test_rotation_on_thins_and_logs_it_as_automatic(hass: HomeAssistant) -
     """With the rotation on, the copies the plan drops go, and the activity says it ran on its own."""
     coordinator = (await setup_entry(hass, {"backup_rotation": True})).runtime_data
     coordinator._cache["backups"] = LISTING
-    dropped = [p["backup_id"] for p in coordinator.backup_plan() if p["action"] == "delete_local"]
+    dropped = [
+        p["backup_id"] for p in coordinator.findings.backup_plan() if p["action"] == "delete_local"
+    ]
     assert coordinator.thinning.due() == len(dropped) > 0
     with (
         patch.object(backup_mod, "async_list", AsyncMock(return_value=LISTING)),
@@ -326,7 +328,7 @@ async def test_a_kept_backup_stays(hass: HomeAssistant, hass_ws_client) -> None:
     ):
         coordinator.invalidate("backups")
         await coordinator.async_refresh()
-        before = {p["backup_id"]: p for p in coordinator.backup_plan()}
+        before = {p["backup_id"]: p for p in coordinator.findings.backup_plan()}
         going = [i for i, p in before.items() if p["action"] == "delete_local"]
         first, second = going[0], going[-1]
         due = coordinator.data["backups"]["deletable_count"]
@@ -349,17 +351,17 @@ async def test_a_kept_backup_stays(hass: HomeAssistant, hass_ws_client) -> None:
         assert not (await keep("nowhere", True))["success"]
         with pytest.raises(HomeAssistantError, match="backup_gone"):
             await coordinator.async_keep_backup("nowhere", True)
-        assert not coordinator.is_backup_kept("nowhere")
+        assert not coordinator.findings.is_backup_kept("nowhere")
 
         # kept while the deletion runs already: asked again before each one
-        real = coordinator.backup_plan
+        real = coordinator.findings.backup_plan
 
         def planned(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
             made = real(*args, **kwargs)
             coordinator.store.data.kept_backups = sorted([first, second])
             return made
 
-        with patch.object(coordinator, "backup_plan", planned):
+        with patch.object(coordinator.findings, "backup_plan", planned):
             await coordinator.async_clean(["backups"])
         assert set(deleted) == set(going) - {first, second}
 
@@ -390,7 +392,7 @@ async def test_a_backup_kept_while_the_deletion_runs_stays(hass: HomeAssistant) 
     ):
         coordinator.invalidate("backups")
         await coordinator.async_refresh()
-        going = [p for p in coordinator.backup_plan() if p["action"] == "delete_local"]
+        going = [p for p in coordinator.findings.backup_plan() if p["action"] == "delete_local"]
         assert len(going) > 2
         await coordinator.async_clean(["backups"])
     assert len(deleted) == 1

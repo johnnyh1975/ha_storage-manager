@@ -1043,7 +1043,7 @@ class SettingsCopy:
             if not on(state["options"]):
                 return []
             numbers = (CONF_KEEP_DAILY, CONF_KEEP_WEEKLY, CONF_KEEP_MONTHLY, CONF_REQUIRE_OFFSITE)
-            plan = self._c.emergency.backup_plan(
+            plan = self._c.findings.backup_plan(
                 options={k: state["options"][k] for k in numbers}, small=state["small_backups"]
             )
             return [p for p in plan if p["action"] == "delete_local"]
@@ -1324,7 +1324,7 @@ class SettingsCopy:
             result["rows_left"] = purge["rows_left"]
         if not plan.by_tier:
             c.store.log("settings_loaded", 0, details)
-        c.invalidate_usage()
+        c.usage.invalidate()
         if TIER_EXCLUDED in (*now["group_rules"].values(), *target["group_rules"].values()):
             await c.group_rules.async_refresh_excluded(set(plan.by_tier.get(0, [])))
         if "filters" in changed or "recorder" in changed:

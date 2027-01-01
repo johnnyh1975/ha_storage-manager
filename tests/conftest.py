@@ -116,7 +116,7 @@ def _orphans_without_a_quiet_day(request: pytest.FixtureRequest):
         yield
         return
     # below zero: also a row from the analysis' own seconds counts as old
-    with patch("custom_components.storage_manager.emergency.ORPHAN_QUIET_HOURS", -1):
+    with patch("custom_components.storage_manager.findings.ORPHAN_QUIET_HOURS", -1):
         yield
 
 

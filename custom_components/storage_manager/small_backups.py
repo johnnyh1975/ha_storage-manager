@@ -553,7 +553,7 @@ class SmallBackups:
                     self.settings["keep"],
                     made,
                     damaged=lambda: async_damaged(self._c),
-                    is_kept=self._c.is_backup_kept,
+                    is_kept=self._c.findings.is_backup_kept,
                     lost=made["gone_addons"],
                 )
                 if deleted:
@@ -767,7 +767,7 @@ async def async_create_from_action(
             keep,
             made,
             damaged=lambda: async_damaged(coordinator),
-            is_kept=coordinator.is_backup_kept,
+            is_kept=coordinator.findings.is_backup_kept,
         )
         if deleted:
             coordinator.store.log_daily("backup_series", freed, len(deleted), series=series)

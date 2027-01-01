@@ -176,7 +176,7 @@ class LeanTemplates:
             0,
             {"entity_id": entity_id, "entity_ids": built["entity_ids"], "set_up": True},
         )
-        c.invalidate_usage()
+        c.usage.invalidate()
         await c.async_refresh()
         return {
             "entity_ids": built["entity_ids"],
@@ -204,7 +204,7 @@ class LeanTemplates:
             0,
             {"entity_id": entity_id, "entity_ids": entry.get("entity_ids") or [], "set_up": False},
         )
-        c.invalidate_usage()
+        c.usage.invalidate()
         await c.async_refresh()
         return {
             "entity_ids": list(entry.get("entity_ids") or []),

@@ -20,8 +20,8 @@ from . import backups as backup_mod
 from . import database, disk, files, repack, safety, statistics_age, undo, unused_attributes
 from .const import CONF_BACKUP_BEFORE_DELETE, CONF_BACKUP_ROTATION, CONF_TARGETED_BACKUP
 from .dead import Dead
-from .emergency import EventType
 from .errors import raise_if_busy
+from .findings import EventType
 from .recorder_tasks import tasks_available
 from .targets import (
     ALL_CLEAN_TARGETS,
@@ -398,7 +398,7 @@ class CleanupService:
             # integrations still loading: their entities look deleted
             raise HomeAssistantError("orphans_not_ready")
         if "orphans" in targets:
-            valid = c.orphans()["entities"]
+            valid = c.findings.orphans()["entities"]
             if plan is not None:
                 sel.orphans = _bound(plan.get("orphans"), valid)
             else:
@@ -411,7 +411,7 @@ class CleanupService:
             }
             sel.orphan_bytes = sum(sel.orphan_sizes.values())
         if "statistics" in targets:
-            valid = c.orphans()["statistics"]
+            valid = c.findings.orphans()["statistics"]
             sel.statistics = (
                 _bound(plan.get("statistics"), valid)
                 if plan is not None
@@ -425,7 +425,7 @@ class CleanupService:
             if sel.statistics:
                 # the Energy dashboard or a statistics card still shows it (a
                 # sensor that did not load, or one to move to its successor)
-                usage = await c.async_usage(set(sel.statistics))
+                usage = await c.usage.async_get(set(sel.statistics))
                 sel.statistics = [
                     s for s in sel.statistics if not (usage.get(s) and usage[s].needs_statistics)
                 ]
@@ -445,7 +445,9 @@ class CleanupService:
             )
         if "events" in targets:
             wanted = plan.get("events") if plan is not None else event_types
-            sel.events = [] if plan is not None and not wanted else c.events_selection(wanted)
+            sel.events = (
+                [] if plan is not None and not wanted else c.findings.events_selection(wanted)
+            )
             if sel.events:
                 sel.events_max_id = await database.async_max_event_id(c.hass)
         if "statistics_age" in targets:
@@ -543,7 +545,7 @@ class CleanupService:
             }
         extra: Chosen = {}
         if "backups" in targets:
-            plan = [p for p in self._c.backup_plan() if p["action"] == "delete_local"]
+            plan = [p for p in self._c.findings.backup_plan() if p["action"] == "delete_local"]
             extra["backups"] = [p["backup_id"] for p in plan]
             preview["backups"] = {
                 "bytes": sum(p["local_size"] for p in plan),
@@ -582,7 +584,7 @@ class CleanupService:
         if "repack" in targets:
             preview["repack"] = {
                 "bytes": data["reclaimable"]["repack"],
-                "possible": self._c.repack_possible(),
+                "possible": self._c.findings.repack_possible(),
                 "plan": data["database"].get("repack"),
             }
         if "docker" in targets:
@@ -939,14 +941,14 @@ class CleanupService:
                 deleted["backups_skipped"] = fresh["agent_errors"]
                 results["backups"] = 0
             else:
-                rotation = self._c.backup_plan(fresh) if fresh is not None else []
+                rotation = self._c.findings.backup_plan(fresh) if fresh is not None else []
                 if plan is not None:
                     # only copies the preview listed; a backup that arrived since waits
                     shown = set(plan.get("backups") or [])
                     rotation = [p for p in rotation if p["backup_id"] in shown]
                 gone: list[str] = []
                 freed, errs = await backup_mod.async_apply_rotation(
-                    self._c.hass, rotation, gone, is_kept=self._c.is_backup_kept
+                    self._c.hass, rotation, gone, is_kept=self._c.findings.is_backup_kept
                 )
                 if gone:
                     deleted["backups"] = gone[:LOG_IDS_MAX]
@@ -1215,7 +1217,7 @@ class CleanupService:
         path = database.sqlite_path(self._c.hass)
         plan = self._c.data["database"].get("repack")
         if path is None or plan is None or not tasks_available():
-            if not self._c.repack_possible():
+            if not self._c.findings.repack_possible():
                 errors.append("not enough free space for repack")
                 return
             self._c.set_busy("repack")

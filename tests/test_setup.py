@@ -105,7 +105,7 @@ async def test_analysis_and_ws(hass: HomeAssistant, setup_hass, hass_ws_client) 
     assert noisy["rows"] == 40
     assert noisy["est_bytes"] > quiet["est_bytes"]
     assert noisy["attr_len"] > 0
-    assert "sensor.gone" in coordinator.orphans()["entities"]
+    assert "sensor.gone" in coordinator.findings.orphans()["entities"]
 
     client = await hass_ws_client(hass)
     await client.send_json({"id": 1, "type": f"{DOMAIN}/overview"})

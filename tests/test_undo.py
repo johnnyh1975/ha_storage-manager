@@ -239,7 +239,7 @@ async def test_clean_with_undo(hass: HomeAssistant, hass_ws_client) -> None:
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
     before = await _query(hass, Q_STATES, "sensor.gone")
-    assert "sensor.gone" in coordinator.orphans()["entities"]
+    assert "sensor.gone" in coordinator.findings.orphans()["entities"]
 
     preview = await coordinator.async_preview(["orphans"], entity_ids=["sensor.gone"])
     assert preview["safety"]["backup"] == {"action": "undo", "fallback": True}
@@ -1110,7 +1110,7 @@ async def test_undo_of_a_switched_off_statistic_that_is_compiled_again(
         },
     }
     with (
-        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value={})),
+        patch.object(coordinator.usage, "async_get", AsyncMock(return_value={})),
         patch("custom_components.storage_manager.advisor.statistics_noise", return_value="noise"),
         patch.object(safety, "async_create_backup", AsyncMock(side_effect=AssertionError)),
     ):

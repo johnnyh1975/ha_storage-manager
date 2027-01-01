@@ -798,11 +798,11 @@ async def test_an_imported_statistic_is_no_remains_of_a_sensor(
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
     if analysis == "fresh":
-        assert coordinator.orphans()["statistics"] == ["sensor.gone"]
+        assert coordinator.findings.orphans()["statistics"] == ["sensor.gone"]
     else:
         # stored before the update: it does not say which were imported
         del coordinator.store.data.analysis["statistics"][OLD]["imported"]
-        assert coordinator.orphans()["statistics"] == ["sensor.gone", OLD]
+        assert coordinator.findings.orphans()["statistics"] == ["sensor.gone", OLD]
     preview = await coordinator.async_preview(["statistics"])
     assert preview["statistics"]["items"] == ["sensor.gone"]
     await coordinator.async_clean(["statistics"])
@@ -819,7 +819,7 @@ async def test_a_name_given_later_protects(hass: HomeAssistant) -> None:
     async_import_statistics(hass, _meta(OLD), rows)
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
-    assert coordinator.orphans()["statistics"] == [OLD]
+    assert coordinator.findings.orphans()["statistics"] == [OLD]
     async_import_statistics(hass, {**_meta(OLD), "name": "Old meter"}, rows)
     await async_wait_recording_done(hass)
     assert (await coordinator.async_preview(["statistics"]))["statistics"]["items"] == []
@@ -892,7 +892,7 @@ async def _offered(coordinator: Any) -> tuple[list[str], list[str]]:
     await coordinator.async_run_analysis()
     # as from an older version: does not say which were imported
     analysis = coordinator.store.data.analysis
-    listed = coordinator.orphans()["statistics"]
+    listed = coordinator.findings.orphans()["statistics"]
     for info in analysis["statistics"].values():
         info.pop("imported", None)
     taken = (await coordinator.async_preview(["statistics"]))["statistics"]["items"]

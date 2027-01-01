@@ -256,7 +256,7 @@ async def test_a_dashboard_that_cannot_be_read_protects_what_a_rule_reaches(
     coordinator.store.data.group_rules = {"integration:plug": "1"}
     with patch.object(dashboard, "async_load", AsyncMock(side_effect=ValueError("bad yaml"))):
         assert await coordinator.group_rules.async_enforced() == {}
-    coordinator.invalidate_usage()  # read again: readable now, the rule applies
+    coordinator.usage.invalidate()  # read again: readable now, the rule applies
     assert set(await coordinator.group_rules.async_enforced()) >= {home["power"], home["energy"]}
 
 
@@ -288,7 +288,7 @@ async def test_unreadable_usage_protects_everything(hass: HomeAssistant) -> None
     coordinator = (await setup_entry(hass)).runtime_data
     home = await _home(hass)
     coordinator.store.data.group_rules = {f"device:{home['device']}": "1"}
-    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=RuntimeError("x"))):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=RuntimeError("x"))):
         assert await coordinator.group_rules.async_enforced() == {}
 
 
@@ -386,7 +386,7 @@ async def test_entity_list_names_the_rule(hass: HomeAssistant) -> None:
     standard = next(r for r in listing["rows"] if r["entity_id"] == home["energy"])
     assert standard["tier"] == TIER_STANDARD
     _helper(hass, home["loose"])
-    coordinator.invalidate_usage()
+    coordinator.usage.invalidate()
     listing = await coordinator.async_entity_rows()
     row = next(r for r in listing["rows"] if r["entity_id"] == home["loose"])
     assert row["group"]["protected"] is True
@@ -540,7 +540,7 @@ async def test_the_hourly_run_reads_no_usage_without_a_last_hour_rule(hass: Home
     coordinator = (await setup_entry(hass)).runtime_data
     await _home(hass)
     coordinator.store.data.group_rules = {"integration:plug": "7"}
-    with patch.object(coordinator, "async_usage", AsyncMock(return_value={})) as usage:
+    with patch.object(coordinator.usage, "async_get", AsyncMock(return_value={})) as usage:
         await coordinator.async_run_retention(include_drop=True, include_daily=False)
     usage.assert_not_awaited()
 
@@ -722,7 +722,7 @@ async def test_undo_judges_rules_as_set_while_usage_is_unreadable(hass: HomeAssi
     await _own_tier_change(coordinator, x, "1", "ab1")
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         assert (await coordinator.async_group_rule("integration:plug", "drop"))["blocked"] is None
-    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=RuntimeError("x"))):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=RuntimeError("x"))):
         _back, kept, _again = await coordinator.undo.async_without_shortening(
             coordinator.undo.settings_back(coordinator.undo.entry("ab1"), 0)
         )
@@ -876,7 +876,7 @@ def _aged(coordinator: Any, *entity_ids: str, days: float = 30) -> None:
 
 
 async def _due(coordinator: Any) -> dict[str, str]:
-    coordinator.invalidate_usage()
+    coordinator.usage.invalidate()
     return await coordinator.group_rules.async_due()
 
 
@@ -1099,7 +1099,7 @@ async def test_a_device_rule_can_stop_recording(hass: HomeAssistant) -> None:
     new = reg.async_get_or_create(
         "sensor", "plug", "n", suggested_object_id="washer_new", device_id=home["device"]
     ).entity_id
-    coordinator.invalidate_usage()
+    coordinator.usage.invalidate()
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         await coordinator.async_run_retention(include_drop=False, include_daily=True)
     # the energy sensor is now read by the card: no longer excluded
@@ -1124,18 +1124,18 @@ async def test_dont_record_waits_while_in_doubt_and_needs_packages(hass: HomeAss
     async def unknown(entity_ids: set[str]) -> dict[str, Any]:
         return {e: EntityUsage(implausible=True) for e in entity_ids}
 
-    with patch.object(coordinator, "async_usage", unknown):
+    with patch.object(coordinator.usage, "async_get", unknown):
         assert await coordinator.group_rules.async_refresh_excluded() is False
     assert coordinator.store.data.rule_excluded == [home["power"]]
-    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=RuntimeError("x"))):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=RuntimeError("x"))):
         assert await coordinator.group_rules.async_refresh_excluded() is False
     # not yet allowed to act: the energy sensor is not added
     coordinator._running_since = None  # noqa: SLF001 - starting
-    coordinator.invalidate_usage()
+    coordinator.usage.invalidate()
     assert await coordinator.group_rules.async_refresh_excluded() is False
     coordinator.mark_started()
     coordinator._running_since -= 3600  # noqa: SLF001
-    coordinator.invalidate_usage()
+    coordinator.usage.invalidate()
     assert await coordinator.group_rules.async_refresh_excluded() is True
     assert coordinator.store.data.rule_excluded == sorted([home["power"], home["energy"]])
     # an own setting takes an entity out of the rule
@@ -1263,7 +1263,7 @@ async def test_a_run_while_the_use_is_in_doubt_does_not_restart_the_notice(
     async def unknown(entity_ids: set[str]) -> dict[str, Any]:
         return {e: EntityUsage(implausible=True) for e in entity_ids}
 
-    with patch.object(coordinator, "async_usage", unknown):
+    with patch.object(coordinator.usage, "async_get", unknown):
         assert await coordinator.group_rules.async_due() == {}
     assert set(coordinator.store.data.rule_watch["seen"]) == {home["power"], home["energy"]}
     assert set(await _due(coordinator)) == {home["power"], home["energy"]}
@@ -1374,7 +1374,7 @@ async def test_leftover_exclusions_go_with_the_nightly_run_and_a_rule_removed_me
         coordinator.store.data.group_rules = {}
         return {e: EntityUsage() for e in entity_ids}
 
-    with patch.object(coordinator, "async_usage", removed_meanwhile):
+    with patch.object(coordinator.usage, "async_get", removed_meanwhile):
         assert await coordinator.group_rules.async_refresh_excluded() is True
     assert coordinator.store.data.rule_excluded == []
 
@@ -1405,7 +1405,7 @@ async def test_dont_record_does_not_flip_while_the_energy_dashboard_is_unreadabl
     async def energy_unknown(entity_ids: set[str]) -> dict[str, Any]:
         return {e: EntityUsage(energy=True, energy_unknown=True) for e in entity_ids}
 
-    with patch.object(coordinator, "async_usage", energy_unknown):
+    with patch.object(coordinator.usage, "async_get", energy_unknown):
         assert await coordinator.group_rules.async_refresh_excluded() is False
     assert coordinator.store.data.rule_excluded == [home["energy"]]
 
@@ -1424,7 +1424,7 @@ async def test_undo_of_a_shorter_rule_is_judged_the_same_way_on_both_sides(
     async def unknown(entity_ids: set[str]) -> dict[str, Any]:
         return {e: EntityUsage(implausible=True) for e in entity_ids}
 
-    with patch.object(coordinator, "async_usage", unknown):
+    with patch.object(coordinator.usage, "async_get", unknown):
         kept_back, kept, _again = await coordinator.undo.async_without_shortening(back)
     assert kept == 0
     assert kept_back["group_rules"] == {key: ["3", "1"]}

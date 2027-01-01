@@ -133,7 +133,7 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
         },
     }
     shown = {"sensor.hall_rssi": EntityUsage(statistics_cards=["Home"])}
-    with patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=shown)):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(return_value=shown)):
         unused = await coordinator.async_unused_statistics()
         kinds = {i["statistic_id"]: i["kind"] for i in unused["items"]}
         assert kinds == {
@@ -193,7 +193,7 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
     assert await coordinator.async_sweep_statistics_off() == []
 
     client = await hass_ws_client(hass)
-    with patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value={})):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(return_value={})):
         res = await _ws(client, {"type": f"{DOMAIN}/unused_statistics"})
         assert res["result"]["off"] == ["sensor.kitchen_rssi"]
         res = await _ws(
@@ -292,7 +292,7 @@ async def test_statistics_the_energy_dashboard_shows_are_not_unused(hass: HomeAs
         old.entity_id: EntityUsage(energy=True),
         "tibber:consumption": EntityUsage(energy=True),
     }
-    with patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=used)):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(return_value=used)):
         unused = await coordinator.async_unused_statistics()
     assert [i["statistic_id"] for i in unused["items"]] == [gone.entity_id]
 
@@ -316,7 +316,7 @@ async def test_unused_statistics_of_excluded(hass: HomeAssistant) -> None:
     usage = {"sensor.energy_meter": EntityUsage(energy=True)}
     with (
         patch.object(instance, "entity_filter", lambda e: e == "sensor.kept"),
-        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
+        patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
     ):
         unused = await coordinator.async_unused_statistics()
     assert [(i["statistic_id"], i["kind"]) for i in unused["items"]] == [
@@ -325,7 +325,7 @@ async def test_unused_statistics_of_excluded(hass: HomeAssistant) -> None:
     # without a filter everything is recorded
     with (
         patch.object(instance, "entity_filter", None),
-        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value={})),
+        patch.object(coordinator.usage, "async_get", AsyncMock(return_value={})),
     ):
         assert (await coordinator.async_unused_statistics())["items"] == []
 

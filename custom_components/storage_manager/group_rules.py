@@ -147,7 +147,7 @@ class GroupRules:
         if not tiers:
             return set(), set()
         try:
-            usage = await self._c.async_usage(set(tiers))
+            usage = await self._c.usage.async_get(set(tiers))
         except Exception:  # noqa: BLE001 - unknown use: nothing is cut
             _LOGGER.warning(
                 "Usage not readable: rules per device and integration wait", exc_info=True
@@ -503,7 +503,7 @@ class GroupRules:
         keep = current & reached
         if reached:
             try:
-                usage = await self._c.async_usage(reached)
+                usage = await self._c.usage.async_get(reached)
             except Exception:  # noqa: BLE001 - unknown use: nothing is added or lifted
                 _LOGGER.warning('Usage not readable: "don\'t record" rules wait', exc_info=True)
                 usage = {}
@@ -584,7 +584,7 @@ class GroupRules:
             # the recorder's own purge has to leave the longest time alone
             await self._c.async_sync_package()
         self._c.store.schedule_save()
-        self._c.invalidate_usage()
+        self._c.usage.invalidate()
         await self._c.async_refresh()
         return {**preview, "blocked": None, "undo": purge["undo"], "rules": self._c.rules.stored()}
 

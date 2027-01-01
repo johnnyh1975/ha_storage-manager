@@ -467,7 +467,7 @@ async def test_clean_runs_chain_and_logs(hass: HomeAssistant) -> None:
     with (
         patch.object(safety_mod, "async_run", run),
         patch.object(
-            coordinator,
+            coordinator.findings,
             "orphans",
             return_value={
                 "entities": ["sensor.gone"],

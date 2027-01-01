@@ -79,10 +79,10 @@ async def test_every_place_says_the_same(hass: HomeAssistant) -> None:
     coordinator.store.data.analysis = {"generated_at": time.time(), "entities": {DOOR: _door()}}
     about = pytest.approx(30_000, abs=10)
 
-    facts = coordinator.advice.facts(DOOR, _door())
+    facts = coordinator.findings.entity_facts(DOOR, _door())
     assert advisor.saving(facts, "7") == about
     stopped = {**_door(), "newest": time.time() - 8 * DAY}
-    assert advisor.saving(coordinator.advice.facts(DOOR, stopped), "7") == 100_000
+    assert advisor.saving(coordinator.findings.entity_facts(DOOR, stopped), "7") == 100_000
     assert coordinator.estimate_purge({7: [DOOR]}) == about
     with (
         patch.object(database, "async_purge_entities", AsyncMock(return_value=0)),

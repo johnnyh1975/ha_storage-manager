@@ -411,7 +411,7 @@ class Influx:
     def _facts(self) -> list[EntityFacts]:
         """What the last analysis knows of each entity."""
         entities = (self._c.store.data.analysis or {}).get("entities") or {}
-        return [self._c.entity_facts(e, info) for e, info in entities.items()]
+        return [self._c.findings.entity_facts(e, info) for e, info in entities.items()]
 
     def _saving(self, about: Own, facts: list[EntityFacts]) -> Saving:
         """The switch "send less": what it does, what it saves, what was measured."""

@@ -531,7 +531,7 @@ class RecorderSettings:
         known = self._c.known_entities()
         data = self._c.store.data
         alive = {e for e in excluded if e in known and e not in data.excluded}
-        usage = await self._c.async_usage(alive) if alive else {}
+        usage = await self._c.usage.async_get(alive) if alive else {}
         items: list[Judged] = []
         for entity_id in excluded:
             used = usage.get(entity_id)

@@ -229,7 +229,7 @@ async def test_a_dashboard_still_protects_in_the_undo_check(hass: HomeAssistant)
     await _own_tier_change(coordinator, x, "3", "ab1")
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         assert (await coordinator.async_group_rule("integration:plug", "1"))["blocked"] is None
-    coordinator.invalidate_usage()
+    coordinator.usage.invalidate()
     _back, kept, again = await coordinator.undo.async_without_shortening(
         coordinator.undo.settings_back(coordinator.undo.entry("ab1"), 0)
     )
@@ -275,12 +275,12 @@ async def test_a_dashboard_that_cannot_be_read_does_not_protect_in_the_undo_chec
     async def unreadable(ids):
         return {e: EntityUsage(unreadable=["Overview"]) for e in ids}
 
-    with patch.object(coordinator, "async_usage", unreadable):
+    with patch.object(coordinator.usage, "async_get", unreadable):
         _back, kept, _again = await coordinator.undo.async_without_shortening(
             coordinator.undo.settings_back(coordinator.undo.entry("ab1"), 0)
         )
         await _undo_settings_only(coordinator, "ab1")
-    coordinator.invalidate_usage()
+    coordinator.usage.invalidate()
     assert kept == 1
     assert await _purged_keep(coordinator, x) == [1]
 
@@ -301,7 +301,7 @@ async def test_the_count_includes_a_rule_whose_use_cannot_be_read(hass: HomeAssi
     async def unreadable(ids):
         return {e: EntityUsage(unreadable=["Overview"]) for e in ids}
 
-    with patch.object(coordinator, "async_usage", unreadable):
+    with patch.object(coordinator.usage, "async_get", unreadable):
         _back, _kept, again = await coordinator.undo.async_without_shortening(
             {"excluded": {x: True}, "entities": [x]}
         )

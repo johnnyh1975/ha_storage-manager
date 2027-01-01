@@ -207,7 +207,7 @@ async def test_gui_recorder_exclusions_are_judged_before_the_import(
         return {e: usage[e] for e in ids if e in usage}
 
     client = await hass_ws_client(hass)
-    with patch.object(coordinator, "async_usage", fake_usage):
+    with patch.object(coordinator.usage, "async_get", fake_usage):
         msg = await _ws(client, {"type": f"{DOMAIN}/gui_recorder_preview"})
     assert msg["success"], msg
     preview = msg["result"]
