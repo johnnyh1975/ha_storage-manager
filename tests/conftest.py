@@ -25,6 +25,8 @@ pytest_plugins = ["pytest_homeassistant_custom_component"]
 def pytest_addoption(parser: pytest.Parser) -> None:
     """--load-rows: size of the generated database for tests/load (0 skips them)."""
     parser.addoption("--load-rows", action="store", type=int, default=0)
+    # --simulated-days: how long tests/load/test_long_run.py goes on (0 skips it)
+    parser.addoption("--simulated-days", action="store", type=int, default=0)
     # a pause between analysis chunks as on a slow database: background
     # analyses then overlap with what a test does next (finds races)
     parser.addoption("--analysis-pause", action="store", type=float, default=0.0)
