@@ -28,7 +28,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 - While it runs, the cleanup shows its steps (files and backups, checks and backup, deleting in the database, making the file smaller) and ends with what was freed.
 - **Your decision**: what no tick can do, such as shorter retention or debug logging; a click opens the right page.
 - **Look at each part**, a line for each list: dead entities (unavailable for at least 7 days, or no longer provided by their integration for a week), helpers and automations switched off for 30 days, sensors the Energy dashboard no longer makes, statistics nobody needs, events by type, caches and old logs, and the largest files.
-- **Bring statistics back from a damaged database**: after damage Home Assistant starts an empty database and puts the old one aside. **Bring statistics back**, beside **Corrupt database copies** and under **Database > Database health**, reads the hourly values that are still in that copy and puts them in front of today's, before you delete it.
+- **Bring statistics back from a damaged database**: after damage Home Assistant starts an empty database and puts the old one aside. **Bring statistics back**, beside **Corrupt database copies** and under **Database > Database health**, reads the hourly values that are still in that copy and puts them where today hours are missing, in front of the first one and in gaps in between, before you delete it. Values in another unit of the same kind, such as Wh and kWh, are converted, and a meter's total runs on without a jump.
 
   ![Bring statistics back: what was found in the damaged copy, what is lost and what stays in it, before anything is written (example data)](images/rescue.png)
 

@@ -1653,6 +1653,17 @@ def carried_total(session: Session, metadata_id: int) -> tuple[float, float | No
     return (float(row[0]), row[1]) if row is not None and row[0] is not None else None
 
 
+def has_carried_total(session: Session, metadata_id: int) -> bool:
+    """Whether a total is carried on for hours deleted by age."""
+    return (
+        session.execute(
+            text("SELECT 1 FROM statistics WHERE metadata_id = :m AND start_ts = :carry"),
+            {"m": metadata_id, "carry": CARRY_TS},
+        ).first()
+        is not None
+    )
+
+
 def drop_carried_total(session: Session, metadata_id: int) -> None:
     """Take it away: the hours it stands for are there again."""
     session.execute(

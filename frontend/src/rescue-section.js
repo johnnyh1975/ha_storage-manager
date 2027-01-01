@@ -2,7 +2,7 @@
 import { html, nothing } from "lit";
 import { bytes, number, dateOnly, dateTime } from "./format.js";
 
-const LEFT = ["missing", "unit", "new", "external"];
+const LEFT = ["missing", "unit", "new", "old", "external"];
 
 export const RescueSection = (Base) =>
   class extends Base {
@@ -115,7 +115,8 @@ export const RescueSection = (Base) =>
               ${p.energy ? t("rescue_energy", { count: n(p.energy) }) : nothing}</p>
             <details class="small"><summary>${t("rescue_names")}</summary>
               <ul class="rescue-list">${p.items.map((i) => html`<li>${name(i.statistic_id)} <span class="muted">${day(i.first)} – ${day(i.last)}</span></li>`)}</ul></details>
-            ${p.meters ? html`<p>${t("rescue_meters")}</p>` : nothing}`
+            ${p.meters ? html`<p>${t("rescue_meters")}</p>` : nothing}
+            ${p.converted ? html`<p class="small">${t("rescue_converted", { count: n(p.converted) })}</p>` : nothing}`
           : html`<p>${t("rescue_none")}</p>`}
         ${p.lost || p.bad || p.open_end
           ? html`<p class="small">${p.lost ? t("rescue_lost", { count: n(p.lost) }) : nothing}

@@ -5,15 +5,20 @@ After damage Home Assistant starts an empty database and leaves the old one as
 begin anew. salvage.py reads what is left of the hours in that copy; here they
 go in front of the hours the database has now.
 
-Only for statistics that exist now with the same unit and kind, and only hours
-before the first one they have: no value of today is replaced. What the copy
-knows beyond that is counted and named, not written.
+Only for statistics that exist now and are of the same kind, and only hours they
+do not have: those before the first one, and those in a gap between two others.
+No value of today is replaced. Another unit of the same kind (Wh and kWh) is
+converted. What the copy knows beyond that is counted and named, not written.
 
 A meter's sum started again at 0 in the new database. The sums of now are
 raised by the total of the copy plus what the meter counted in between (its
 reading then and now), so no graph has a jump where the two meet. When the
 reading says more than the meter ever used in that time, it is another device
-or was reset: then nothing is made up for the time in between.
+or was reset: then nothing is made up for the time in between. How hours fit into
+a gap is told in rescue_fit.py.
+
+One statistic can get hours in several places: each is an item of its own, all
+of them are written in one transaction.
 
 The rows keep the time they were first written, so they do not look imported.
 
@@ -30,9 +35,10 @@ stay.
 from __future__ import annotations
 
 import asyncio
+from bisect import bisect_left, bisect_right
 import contextlib
 from copy import deepcopy
-from itertools import pairwise
+from itertools import groupby, pairwise
 import logging
 from pathlib import Path
 import secrets
@@ -47,7 +53,7 @@ from homeassistant.util import dt as dt_util
 from sqlalchemy import column, table, text
 from sqlalchemy.orm import Session
 
-from . import database, files, safety, salvage, undo
+from . import database, files, rescue_fit, safety, salvage, undo
 from . import usage as usage_mod
 from .const import CARRY_TS
 from .errors import raise_if_busy
@@ -73,6 +79,8 @@ KEEP_SCAN = 3600
 # hours of now that show how much a meter uses
 FIRST_HOURS = 48
 CHUNK = 5000
+# hours looked up with one query
+EDGES = 200
 DAY = 86400
 
 _COLUMNS = ("metadata_id", "start_ts", *salvage.KEPT)
@@ -104,6 +112,8 @@ class Here(TypedDict):
     first: float | None
     # the total carried on for hours deleted by age, and its reading
     carry: tuple[float, float | None] | None
+    # where hours are missing: the hours of now on both sides, oldest first
+    gaps: list[tuple[float, float]]
 
 
 class First(TypedDict):
@@ -125,21 +135,35 @@ class Match(TypedDict):
     # its id in the copy
     old_id: int
     unit: str | None
+    # the unit in the copy
+    old_unit: str | None
     sum: bool
     before: float
     carry: tuple[float, float | None] | None
+    gaps: list[tuple[float, float]]
 
 
-class Item(Match):
-    """What a statistic gets."""
+class Item(TypedDict):
+    """What a statistic gets in one place."""
 
+    statistic_id: str
+    metadata_id: int
+    old_id: int
+    unit: str | None
+    old_unit: str | None
+    sum: bool
+    # the hour of now in front of the gap; None: these come before all of now
+    after: float | None
+    # the hour of now behind them
+    before: float
+    # the total carried on before, or that of the hour in front of the gap
+    carry: tuple[float, float | None] | None
     # taken off the hours of the copy, added to all sums of now (join)
     base: float
     shift: float
-    # the first sum of now; None: nothing to fit the hours to
+    # what they were fitted to: the first sum of now, or the step of the sums
+    # over the gap; None: nothing to fit the hours to
     start_sum: float | None
-    # hours left out: their sum is a broken number
-    bad: int
     rows: int
     first: float
     last: float
@@ -172,6 +196,8 @@ class Preview(Copy):
     first: float | None
     last: float | None
     items: list[ShownItem]
+    # statistics whose hours are converted to the unit of now
+    converted: int
     # what the copy knows and stays there: how many, and which
     left: dict[str, Left]
     lost: int
@@ -265,6 +291,7 @@ def _now(session: Session) -> dict[str, Here]:
             "mean_type": int(row["mean_type"] or 0),
             "first": None,
             "carry": None,
+            "gaps": [],
         }
     by_id = {item["id"]: item for item in out.values()}
     for metadata_id, first in session.execute(
@@ -282,6 +309,45 @@ def _now(session: Session) -> dict[str, Here]:
     ):
         if metadata_id in by_id and total is not None:
             by_id[metadata_id]["carry"] = (float(total), state)
+    for metadata_id, after, before in session.execute(
+        text(
+            "SELECT metadata_id, after_ts, start_ts FROM ("
+            "SELECT metadata_id, start_ts, LAG(start_ts) OVER "
+            "(PARTITION BY metadata_id ORDER BY start_ts) AS after_ts "
+            "FROM statistics WHERE start_ts > :carry) hours "
+            "WHERE start_ts - after_ts > :hour ORDER BY metadata_id, start_ts"
+        ),
+        {"carry": CARRY_TS, "hour": HOUR},
+    ):
+        if metadata_id in by_id:
+            by_id[metadata_id]["gaps"].append((float(after), float(before)))
+    return out
+
+
+def _edges(
+    session: Session, wanted: dict[int, list[tuple[float, float]]]
+) -> dict[int, dict[float, rescue_fit.Edge]]:
+    """The hours of now around gaps, of meters: by statistic and start."""
+    out: dict[int, dict[float, rescue_fit.Edge]] = {}
+    for metadata_id, gaps in wanted.items():
+        starts = sorted({start for gap in gaps for start in gap})
+        found = out.setdefault(metadata_id, {})
+        for i in range(0, len(starts), EDGES):
+            names = {f"s{n}": start for n, start in enumerate(starts[i : i + EDGES])}
+            for row in session.execute(
+                text(
+                    "SELECT start_ts, state, sum, last_reset_ts FROM statistics "  # noqa: S608 - fixed text
+                    "WHERE metadata_id = :m AND sum IS NOT NULL "
+                    f"AND start_ts IN ({', '.join(f':{n}' for n in names)})"
+                ),
+                {"m": metadata_id, **names},
+            ).mappings():
+                found[float(row["start_ts"])] = {
+                    "start": float(row["start_ts"]),
+                    "state": row["state"],
+                    "sum": float(row["sum"]),
+                    "last_reset_ts": row["last_reset_ts"],
+                }
     return out
 
 
@@ -339,17 +405,62 @@ def join(
         # hour that only used more than any in a short copy keeps its use. A
         # meter with no use in the copy nor now has nothing to compare with
         use = 0.0
-    if (
-        last["state"] is not None
-        and first["state"] is not None
-        and last["last_reset_ts"] == first["last_reset_ts"]
-    ):
-        counted = float(first["state"]) - last["state"]
-        # a meter with the same use every hour is equal but for the rounding
-        slack = 1e-9 * max(abs(first["state"]), abs(last["state"]), 1.0)
-        if (counted >= 0 or falls) and abs(counted) <= possible + slack:
-            use = counted
+    if (between := rescue_fit.counted(last, first, possible, falls)) is not None:
+        use = between
     return base, last["sum"] - base + use - float(first["sum"])
+
+
+def _read(work: Path, item: Match | Item) -> list[salvage.Hour]:
+    """The hours of one statistic in the unit of now (blocking)."""
+    rows = salvage.hours(work, item["old_id"])
+    if item["old_unit"] == item["unit"]:
+        return rows
+    convert = rescue_fit.converter(item["old_unit"], item["unit"])
+    if convert is None:  # pragma: no cover - _match takes none of these
+        raise salvage.SalvageError("expired")
+    return rescue_fit.converted(rows, convert)
+
+
+def _item(
+    match: Match, rows: list[salvage.Hour], after: float | None = None, before: float | None = None
+) -> Item:
+    """What a statistic gets in one place, its sums not fitted yet."""
+    return {
+        "statistic_id": match["statistic_id"],
+        "metadata_id": match["metadata_id"],
+        "old_id": match["old_id"],
+        "unit": match["unit"],
+        "old_unit": match["old_unit"],
+        "sum": match["sum"],
+        "after": after,
+        "before": match["before"] if before is None else before,
+        "carry": match["carry"] if after is None else None,
+        "base": 0.0,
+        "shift": 0.0,
+        "start_sum": None,
+        "rows": len(rows),
+        "first": rows[0]["start"],
+        "last": rows[-1]["start"],
+    }
+
+
+def shown_items(items: list[Item]) -> list[ShownItem]:
+    """One line for each statistic, however many places its hours go to."""
+    out: dict[str, ShownItem] = {}
+    for item in items:
+        line = out.setdefault(
+            item["statistic_id"],
+            {
+                "statistic_id": item["statistic_id"],
+                "rows": 0,
+                "first": item["first"],
+                "last": item["last"],
+            },
+        )
+        line["rows"] += item["rows"]
+        line["first"] = min(line["first"], item["first"])
+        line["last"] = max(line["last"], item["last"])
+    return list(out.values())
 
 
 class Rescue:
@@ -451,36 +562,44 @@ class Rescue:
             for s in hass.states.async_all("sensor")
             if s.attributes.get("state_class") == "total"
         }
+        meters = {i["metadata_id"] for i in matches if i["sum"]}
         try:
-            items = await hass.async_add_executor_job(self._measure, work, matches, firsts, falls)
+            places = await hass.async_add_executor_job(self._places, work, matches)
+            edges = await database.async_read(
+                hass, lambda s: _edges(s, {m: g for m, g in places.items() if m in meters})
+            )
+            items, bad = await hass.async_add_executor_job(
+                self._measure, work, matches, firsts, places, edges, falls
+            )
         except salvage.SalvageError as err:
             raise HomeAssistantError(f"rescue_{err.reason}") from err
-        items.sort(key=lambda i: (i["statistic_id"] not in energy, -i["rows"], i["statistic_id"]))
+        shown = sorted(
+            shown_items(items),
+            key=lambda i: (i["statistic_id"] not in energy, -i["rows"], i["statistic_id"]),
+        )
+        rank = {line["statistic_id"]: n for n, line in enumerate(shown)}
+        # the places of one statistic stay together, oldest first
+        items.sort(key=lambda i: (rank[i["statistic_id"]], i["first"]))
+        names = {m["old_id"]: m["statistic_id"] for m in matches}
+        left["old"] = [names[i] for i in found["older"] if i in names]
         hours = sum(i["rows"] for i in items)
         scan_id = work.stem
         need = self._space(hours)
         answer: Preview = {
             "id": scan_id,
             **copy,
-            "statistics": len(items),
+            "statistics": len(shown),
             "hours": hours,
-            "meters": sum(i["sum"] for i in items),
-            "energy": sum(i["statistic_id"] in energy for i in items),
+            "meters": len({i["statistic_id"] for i in items if i["sum"]}),
+            "energy": sum(i["statistic_id"] in energy for i in shown),
+            "converted": len({i["statistic_id"] for i in items if i["old_unit"] != i["unit"]}),
             "first": min((i["first"] for i in items), default=None),
             "last": max((i["last"] for i in items), default=None),
-            "items": [
-                {
-                    "statistic_id": i["statistic_id"],
-                    "rows": i["rows"],
-                    "first": i["first"],
-                    "last": i["last"],
-                }
-                for i in items
-            ],
+            "items": shown,
             "left": {k: {"count": len(v), "names": sorted(v)} for k, v in left.items() if v},
             "lost": found["lost"],
             "open_end": found["open_end"],
-            "bad": found["bad"] + sum(i["bad"] for i in items),
+            "bad": found["bad"] + bad,
             "whole": found["whole"],
             "need": need,
             "free": int(self._c.data["disk"]["free"]),
@@ -551,76 +670,101 @@ class Rescue:
             here = now.get(name)
             if here is None or name in taken:
                 left["missing"].append(old_name)
-            elif (meta["unit_of_measurement"], meta["has_sum"], meta["mean_type"]) != (
-                here["unit"],
-                here["has_sum"],
-                here["mean_type"],
+            elif (meta["has_sum"], meta["mean_type"]) != (here["has_sum"], here["mean_type"]) or (
+                rescue_fit.converter(meta["unit_of_measurement"], here["unit"]) is None
             ):
                 left["unit"].append(old_name)
             elif here["first"] is None:
                 left["new"].append(old_name)
             else:
                 taken.add(name)
-                wanted[old_id] = (since(name), here["first"], meta["has_sum"])
+                # up to the last place where something is missing
+                end = here["gaps"][-1][1] if here["gaps"] else here["first"]
+                wanted[old_id] = (since(name), end, meta["has_sum"])
                 items.append(
                     {
                         "statistic_id": name,
                         "metadata_id": here["id"],
                         "old_id": old_id,
                         "unit": here["unit"],
+                        "old_unit": meta["unit_of_measurement"],
                         "sum": here["has_sum"],
                         "before": here["first"],
                         "carry": here["carry"],
+                        "gaps": here["gaps"],
                     }
                 )
         return wanted, items, left
+
+    def _places(self, work: Path, matches: list[Match]) -> dict[int, list[tuple[float, float]]]:
+        """The gaps the copy has hours for, by the statistic of now (blocking)."""
+        out: dict[int, list[tuple[float, float]]] = {}
+        for match in matches:
+            if self._stop.is_set():
+                raise salvage.SalvageError("stopped")
+            if not match["gaps"]:
+                continue
+            starts = salvage.starts(work, match["old_id"])
+            out[match["metadata_id"]] = [
+                (after, before)
+                for after, before in match["gaps"]
+                if bisect_right(starts, after) < bisect_left(starts, before)
+            ]
+        return out
 
     def _measure(
         self,
         work: Path,
         matches: list[Match],
         firsts: dict[int, First | None],
+        places: dict[int, list[tuple[float, float]]],
+        edges: dict[int, dict[float, rescue_fit.Edge]],
         falls: set[str],
-    ) -> list[Item]:
-        """What each statistic gets, and how its sums fit together (blocking)."""
+    ) -> tuple[list[Item], int]:
+        """What each statistic gets, and how its sums fit together (blocking).
+
+        Also how many hours are left out because their sum is a broken number.
+        """
         out: list[Item] = []
+        bad = 0
         for match in matches:
             if self._stop.is_set():
                 raise salvage.SalvageError("stopped")
-            item: Item = {
-                **match,
-                "base": 0.0,
-                "shift": 0.0,
-                "start_sum": None,
-                "bad": 0,
-                "rows": 0,
-                "first": 0.0,
-                "last": 0.0,
-            }
-            if match["sum"]:
-                raw = salvage.hours(work, match["old_id"])
-                rows = salvage.without_spikes(raw)
-                if not rows:
-                    continue
+            raw = _read(work, match)
+            rows = salvage.without_spikes(raw) if match["sum"] and raw else raw
+            bad += len(raw) - len(rows)
+            starts = [row["start"] for row in rows]
+            head = rows[: bisect_left(starts, match["before"])]
+            down = match["statistic_id"] in falls
+            if head:
+                item = _item(match, head)
                 first = firsts.get(match["metadata_id"])
                 if first is not None:
                     item["base"], item["shift"] = join(
-                        rows,
-                        first,
-                        match["statistic_id"] in falls,
-                        match["carry"][0] if match["carry"] else 0.0,
+                        head, first, down, match["carry"][0] if match["carry"] else 0.0
                     )
                     item["start_sum"] = float(first["sum"])
-                item["bad"] = len(raw) - len(rows)
-                item["rows"] = len(rows)
-                item["first"], item["last"] = rows[0]["start"], rows[-1]["start"]
-            else:
-                count, first_at, last_at = salvage.span(work, match["old_id"])
-                if first_at is None or last_at is None:
+                out.append(item)
+            most = _most([(r["start"], r["sum"]) for r in rows]) if match["sum"] else 0.0
+            around = edges.get(match["metadata_id"], {})
+            for after, before in places.get(match["metadata_id"], ()):
+                at = bisect_right(starts, after)
+                inside = rows[at : bisect_left(starts, before)]
+                if not inside:
                     continue
-                item["rows"], item["first"], item["last"] = count, first_at, last_at
-            out.append(item)
-        return out
+                item = _item(match, inside, after, before)
+                if match["sum"]:
+                    front, behind = around.get(after), around.get(before)
+                    if front is None or behind is None:
+                        continue  # a meter without a total there: nothing to fit them to
+                    same = rows[at - 1] if at and starts[at - 1] == after else None
+                    item["base"], item["shift"] = rescue_fit.fit_gap(
+                        inside, same, front, behind, most, down
+                    )
+                    item["start_sum"] = behind["sum"] - front["sum"]
+                    item["carry"] = (front["sum"], front["state"])
+                out.append(item)
+        return out, bad
 
     async def _async_expire(self, _now: Any) -> None:
         self._forget = None
@@ -697,6 +841,9 @@ class Rescue:
             }
             for i in scan["items"]
         ]
+        for line, item in zip(rescued, scan["items"], strict=True):
+            if item["after"] is not None:
+                line["gap"] = True
         spec = undo.Spec(rescued=rescued)
         info = await database.async_read(hass, lambda s: undo.export(s, path, spec))
         done = {"statistics": 0, "hours": 0, "changed": 0}
@@ -706,24 +853,32 @@ class Rescue:
             "written": written,
             "open": None,
             # whose sums it raises: these can only be undone newest first
-            "shifted": [i["statistic_id"] for i in scan["items"] if i["shift"]],
+            # (hours in a gap stand on the sums in front of it)
+            "shifted": sorted(
+                {
+                    i["statistic_id"]
+                    for i in scan["items"]
+                    if i["shift"] or (i["sum"] and i["after"] is not None)
+                }
+            ),
             "copy": scan["copy"]["name"],
             "undo": {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]},
         }
         await self._c.store.async_mark_running(ACTION, note)
         failed: str | None = "stopped"
         try:
-            for item in scan["items"]:
+            for metadata_id, places in groupby(scan["items"], key=lambda i: i["metadata_id"]):
                 if self._stop.is_set():
                     break
-                rows = await hass.async_add_executor_job(self._rows, scan["work"], item)
-                note["open"] = item["metadata_id"]
+                items = list(places)
+                rows = await hass.async_add_executor_job(self._rows, scan["work"], items)
+                note["open"] = metadata_id
                 await self._c.store.async_mark_running(ACTION, note)
-                ids = await self._async_one(item, rows)
+                ids = await self._async_one(items, rows)
                 if ids is not None:
-                    written[str(item["metadata_id"])] = ids
+                    written.update(ids)
                     done["statistics"] += 1
-                    done["hours"] += len(rows)
+                    done["hours"] += sum(len(r) for r in rows)
                 else:
                     done["changed"] += 1
                 note.update(done, open=None)
@@ -746,62 +901,51 @@ class Rescue:
         }
 
     @staticmethod
-    def _rows(work: Path, item: Item) -> list[dict[str, Any]]:
-        """The rows of one statistic as they go into the database (blocking)."""
-        hours = salvage.hours(work, item["old_id"])
-        if item["sum"]:
-            hours = salvage.without_spikes(hours)
-        rows = []
-        for hour in hours:
-            row: dict[str, Any] = {
-                **hour,
-                "metadata_id": item["metadata_id"],
-                "start_ts": hour["start"],
-            }
-            del row["start"]
-            if item["base"]:
-                row["sum"] -= item["base"]
-            rows.append(row)
-        return rows
+    def _rows(work: Path, items: list[Item]) -> list[list[dict[str, Any]]]:
+        """The rows of one statistic as they go into the database, for each place (blocking).
 
-    async def _async_one(self, item: Item, rows: list[dict[str, Any]]) -> list[int] | None:
-        """Write one statistic, all of it or nothing: the first and last id of its new rows.
+        In a gap the sums still count from the hour in front of it.
+        """
+        hours = _read(work, items[0])
+        if items[0]["sum"]:
+            hours = salvage.without_spikes(hours)
+        out = []
+        for item in items:
+            rows = []
+            for hour in hours:
+                if not item["first"] <= hour["start"] <= item["last"]:
+                    continue
+                row: dict[str, Any] = {
+                    **hour,
+                    "metadata_id": item["metadata_id"],
+                    "start_ts": hour["start"],
+                }
+                del row["start"]
+                if item["base"]:
+                    row["sum"] -= item["base"]
+                rows.append(row)
+            out.append(rows)
+        return out
+
+    async def _async_one(
+        self, items: list[Item], rows: list[list[dict[str, Any]]]
+    ) -> dict[str, list[int]] | None:
+        """Write one statistic, all its places or none: the first and last id of the new rows.
 
         None when it is no longer what was shown.
         """
-        out: list[list[int] | None] = []
+        out: list[dict[str, list[int]] | None] = []
 
-        def write(session: Session) -> list[int] | None:
-            here = session.execute(
-                text(
-                    "SELECT m.statistic_id, m.unit_of_measurement, MIN(s.start_ts) "
-                    "FROM statistics_meta m JOIN statistics s ON s.metadata_id = m.id "
-                    "WHERE m.id = :m AND s.start_ts > :carry "
-                    "GROUP BY m.statistic_id, m.unit_of_measurement"
-                ),
-                {"m": item["metadata_id"], "carry": CARRY_TS},
-            ).first()
-            if here is None or tuple(here) != (item["statistic_id"], item["unit"], item["before"]):
+        def write(session: Session) -> dict[str, list[int]] | None:
+            # all are looked at before the first write: then none is done by half
+            if not all(_as_shown(session, item) for item in items):
                 return None
-            if item["start_sum"] is not None:
-                first = _first_sum(session, item["metadata_id"])
-                if first is None or abs(float(first["sum"]) - item["start_sum"]) > 1e-6:
-                    return None
-            if item["shift"]:
-                _raise_sums(session, item["metadata_id"], item["before"], item["shift"])
-            # the hours come before the first one now: no total is carried on to it any more
-            database.drop_carried_total(session, item["metadata_id"])
-            for i in range(0, len(rows), CHUNK):
-                session.execute(_STATISTICS.insert(), rows[i : i + CHUNK])
-            # nothing was before the first hour of now: all rows there are new
-            ids = session.execute(
-                text(
-                    "SELECT MIN(id), MAX(id) FROM statistics "
-                    "WHERE metadata_id = :m AND start_ts < :before"
-                ),
-                {"m": item["metadata_id"], "before": item["before"]},
-            ).one()
-            return [int(ids[0]), int(ids[1])]
+            return {
+                undo.rescued_key(item["metadata_id"], item["before"], item["after"] is not None): (
+                    _write_place(session, item, place)
+                )
+                for item, place in zip(items, rows, strict=True)
+            }
 
         def job(instance: Any) -> None:
             out.append(database.run_write(instance, write))
@@ -823,12 +967,11 @@ class Rescue:
         """
         result: Taken = {"removed": 0, "changed": 0}
         written = details.get("written") or {}
+        opened = details.get("open")
         for item in items:
-            key = str(item["metadata_id"])
+            key = undo.rescued_key(item["metadata_id"], item["before"], item.get("gap", False))
             ids = written.get(key)
-            if ids is None and (
-                details.get("open") != item["metadata_id"] or self._by_another(key, details)
-            ):
+            if ids is None and (opened != item["metadata_id"] or self._by_another(key, details)):
                 continue  # this run did not get to it, or left it as it was
             name = undo.follow(self._c.store.data.renamed, str(item["statistic_id"]), since)
             out: list[int | None] = []
@@ -867,6 +1010,71 @@ class Rescue:
         )
 
 
+def _as_shown(session: Session, item: Item) -> bool:
+    """Whether the place where hours go is still what the preview saw."""
+    here = session.execute(
+        text("SELECT statistic_id, unit_of_measurement FROM statistics_meta WHERE id = :m"),
+        {"m": item["metadata_id"]},
+    ).first()
+    if here is None or tuple(here) != (item["statistic_id"], item["unit"]):
+        return False
+    rows = session.execute(
+        text(
+            "SELECT start_ts, sum FROM statistics "
+            "WHERE metadata_id = :m AND start_ts > :carry AND start_ts >= :after "
+            "AND start_ts <= :before ORDER BY start_ts LIMIT 3"
+        ),
+        {
+            "m": item["metadata_id"],
+            "carry": CARRY_TS,
+            "after": CARRY_TS if item["after"] is None else item["after"],
+            "before": item["before"],
+        },
+    ).all()
+    edges = [item["before"]] if item["after"] is None else [item["after"], item["before"]]
+    if [float(r[0]) for r in rows] != edges:
+        return False
+    if item["start_sum"] is None:
+        return True
+    if item["after"] is None:
+        first = _first_sum(session, item["metadata_id"])
+        return first is not None and abs(float(first["sum"]) - item["start_sum"]) <= 1e-6
+    if rows[0][1] is None or rows[1][1] is None:
+        return False
+    return rescue_fit.near(float(rows[1][1]) - float(rows[0][1]), item["start_sum"])
+
+
+def _write_place(session: Session, item: Item, rows: list[dict[str, Any]]) -> list[int]:
+    """Write the hours of one place: the first and the last id of the new rows."""
+    span = {
+        "m": item["metadata_id"],
+        "after": CARRY_TS if item["after"] is None else item["after"],
+        "before": item["before"],
+    }
+    if item["shift"]:
+        _raise_sums(session, item["metadata_id"], item["before"], item["shift"])
+    if item["after"] is None:
+        # the hours come before the first one now: no total is carried on to it any more
+        database.drop_carried_total(session, item["metadata_id"])
+    elif item["sum"]:
+        # read here: hours that came in front of all may just have raised it
+        front = session.execute(
+            text("SELECT sum FROM statistics WHERE metadata_id = :m AND start_ts = :after"), span
+        ).scalar_one()
+        rows = [{**row, "sum": row["sum"] + float(front)} for row in rows]
+    for i in range(0, len(rows), CHUNK):
+        session.execute(_STATISTICS.insert(), rows[i : i + CHUNK])
+    # nothing was there before: all rows there are new
+    ids = session.execute(
+        text(
+            "SELECT MIN(id), MAX(id) FROM statistics "
+            "WHERE metadata_id = :m AND start_ts > :after AND start_ts < :before"
+        ),
+        span,
+    ).one()
+    return [int(ids[0]), int(ids[1])]
+
+
 def _raise_sums(session: Session, metadata_id: int, start: float, by: float) -> None:
     for name in ("statistics", "statistics_short_term"):
         session.execute(
@@ -888,7 +1096,9 @@ def _carry_as_before(session: Session, item: undo.RescuedHours) -> None:
         {"m": item["metadata_id"], "carry": CARRY_TS, "before": item["before"]},
     ).first()
     if left is not None:
-        return  # hours imported meanwhile are in front
+        return  # the hours in front of the gap, or hours imported meanwhile
+    if item.get("gap") and not database.has_carried_total(session, item["metadata_id"]):
+        return  # the hours in front went without leaving a total
     database.drop_carried_total(session, item["metadata_id"])
     if carry := item.get("carry"):
         database.carry_total(session, item["metadata_id"], *carry)
