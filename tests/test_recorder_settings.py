@@ -139,7 +139,7 @@ async def test_import_gui_recorder(hass: HomeAssistant, hass_ws_client, hass_sto
     entry = await _setup(hass)
     client = await hass_ws_client(hass)
     coordinator = entry.runtime_data
-    real_apply = coordinator.async_apply_recorder_changes
+    real_apply = coordinator.retention.async_apply_recorder_changes
     with patch.object(
         coordinator.retention, "async_apply_recorder_changes", side_effect=real_apply
     ) as apply:

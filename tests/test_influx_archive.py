@@ -839,7 +839,7 @@ async def test_the_preview_of_a_rule_for_the_last_hour(
                 side_effect=lambda s=None, *_a, **_k: {e: r["tier"] for e, r in resolve(s).items()},
             ),
         ):
-            now, night = await rules.async_shortened_split(after, {POWER, DOOR})
+            now, night = await c.shortening.async_split(after, {POWER, DOOR})
         assert (now, night) == ({0: [DOOR]}, later)
 
 
