@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from homeassistant.exceptions import HomeAssistantError
 
-from . import database, estimate, group_rules, influx_check, safety, undo
+from . import database, estimate, influx_check, safety, undo
 from .const import (
     CONF_TARGETED_BACKUP,
     RETENTION_TIERS,
@@ -40,6 +40,7 @@ from .influx_client import InfluxClient, InfluxError
 from .influx_keep import CLOCK, Target
 from .influx_pick import InfluxPick
 from .influx_watch import InfluxWatch
+from .retention_rules import protects
 from .store import Archive, ArchiveEntry, ArchiveLast, ArchiveRun, is_damaged
 from .usage import EntityUsage
 
@@ -259,7 +260,7 @@ class InfluxArchive:
         ids = sorted(e for found in by_days.values() for e in found)
         if not ids:
             return None
-        size = self._c.estimate_purge(by_days)
+        size = self._c.rules.estimate_purge(by_days)
         return {"entities": len(ids), "bytes": size, "names": ids[:NAMES]}
 
     def before(self) -> dict[str, str]:
@@ -267,13 +268,13 @@ class InfluxArchive:
         return {
             e: entry["before"]
             for e, entry in self._on.items()
-            if entry["set"] and self._c.tier_of(e) == entry["set"]
+            if entry["set"] and self._c.rules.tier_of(e) == entry["set"]
         }
 
     def _days_before(self) -> dict[str, int]:
         """The same in days: without a setting of its own, those of the rule that reaches it."""
-        standard = self._c.standard_days()
-        rules = self._c.group_rules.resolve(own_too=True)
+        standard = self._c.rules.standard()
+        rules = self._c.rules.resolve(own_too=True)
         out: dict[str, int] = {}
         for entity_id, tier in self.before().items():
             if tier == TIER_DEFAULT and (rule := rules.get(entity_id)):
@@ -308,7 +309,7 @@ class InfluxArchive:
         for entity_id in gone:
             del self._on[entity_id]
         for entity_id, entry in self._on.items():
-            if entry["set"] and self._c.tier_of(entity_id) != entry["set"]:
+            if entry["set"] and self._c.rules.tier_of(entity_id) != entry["set"]:
                 # another time was chosen, or Undo put the one before back
                 entry.update({"set": None, "freed": None})
         if gone:
@@ -364,7 +365,7 @@ class InfluxArchive:
 
     @property
     def _options(self) -> list[int]:
-        return [days for days in DAYS if days < self._c.standard_days()]
+        return [days for days in DAYS if days < self._c.rules.standard()]
 
     def _fits(
         self, days: int, current: int | None, used: EntityUsage | None
@@ -378,9 +379,9 @@ class InfluxArchive:
             return None, None
         if used is None or used.unknown:
             return None, "unknown"
-        standard = self._c.standard_days()
+        standard = self._c.rules.standard()
         for more in self._options:
-            if more >= days and not group_rules.protects(used, str(more), standard):
+            if more >= days and not protects(used, str(more), standard):
                 if current is not None and current <= more:
                     return None, None
                 return more, "dashboard" if more > days else None
@@ -401,7 +402,7 @@ class InfluxArchive:
         """Entity -> days, where a setting of its own or a rule says so."""
         tiers = {**await self._c.group_rules.async_enforced(), **self._c.store.data.retention}
         own = {e: days for e, tier in tiers.items() if (days := tier_days(tier)) is not None}
-        for entity_id, days in self._c.keep_longer.held().items():
+        for entity_id, days in self._c.rules.held().items():
             # no rule keeps it that long any more, and nobody was asked yet
             if entity_id not in self._c.store.data.retention:
                 own[entity_id] = max(days, own.get(entity_id, 0))
@@ -409,7 +410,7 @@ class InfluxArchive:
 
     async def _async_longer(self) -> dict[str, int]:
         """Entity -> days, where someone wanted it kept longer than the standard."""
-        standard = self._c.standard_days()
+        standard = self._c.rules.standard()
         return {e: days for e, days in (await self._async_own()).items() if days > standard}
 
     # ---- what the panel shows ------------------------------------------
@@ -424,18 +425,18 @@ class InfluxArchive:
 
     def _refused_until(self) -> float | None:
         """For the oldest value InfluxDB did not take."""
-        if self._c.keep_longer.enforced():
+        if self._c.rules.enforced():
             return None
         oldest = [e["oldest"] for e in self._on.values() if e["problem"] and e["oldest"]]
         # at the latest the next purge
-        return max(min(oldest) + self._c.standard_days() * DAY, time.time()) if oldest else None
+        return max(min(oldest) + self._c.rules.standard() * DAY, time.time()) if oldest else None
 
     def _away_until(self) -> float | None:
         """While nothing can be compared at all."""
         data = self._data
-        if data["error"] is None or not self._on or self._c.keep_longer.enforced():
+        if data["error"] is None or not self._on or self._c.rules.enforced():
             return None
-        standard = self._c.standard_days() * DAY
+        standard = self._c.rules.standard() * DAY
         away: float | None = self._c.store.data.influx["away_since"]
         if data["error"] == "unreachable" and away is not None:
             return away + standard  # until then it was sent as it came
@@ -446,7 +447,7 @@ class InfluxArchive:
 
     def _short(self) -> dict[str, int]:
         """Archived entity -> days, where it keeps less than the standard by its own setting."""
-        tiers, standard = self._c.store.data.retention, self._c.standard_days()
+        tiers, standard = self._c.store.data.retention, self._c.rules.standard()
         return {
             e: days
             for e in self._on
@@ -461,7 +462,7 @@ class InfluxArchive:
 
     def _from(self) -> float | None:
         """Since when values can be in the archive: what Home Assistant had when it began."""
-        days, standard = self._days_before(), self._c.standard_days()
+        days, standard = self._days_before(), self._c.rules.standard()
         began = [
             e["since"] - days.get(i, standard) * DAY for i, e in self._on.items() if e["since"]
         ]
@@ -475,7 +476,7 @@ class InfluxArchive:
             "short": len(self._short()),
             "days": data["days"],
             "options": self._options,
-            "standard": self._c.standard_days(),
+            "standard": self._c.rules.standard(),
             "keep": data["keep"],
             "from": self._from(),
             "freed": sum(entry["freed"] or 0 for entry in self._on.values()),
@@ -556,7 +557,7 @@ class InfluxArchive:
         Values InfluxDB does not have for sure wait here for as long as it is
         archived. Then the time that applies takes them, with the next run.
         """
-        data, standard = self._c.store.data, self._c.standard_days()
+        data, standard = self._c.store.data, self._c.rules.standard()
         open_ = [
             e
             for e in entities
@@ -568,11 +569,11 @@ class InfluxArchive:
         if not open_:
             return {}
         rules = await self._c.group_rules.async_enforced()
-        before, enforced = self.before(), self._c.keep_longer.enforced()
+        before, enforced = self.before(), self._c.rules.enforced()
         infos = (data.analysis or {}).get("entities") or {}
         out: dict[str, Goes] = {}
         for entity_id in open_:
-            tier = before.get(entity_id) or self._c.tier_of(entity_id)
+            tier = before.get(entity_id) or self._c.rules.tier_of(entity_id)
             if tier == TIER_DEFAULT:
                 tier = rules.get(entity_id, tier)
             days = tier_days(tier)
@@ -620,7 +621,7 @@ class InfluxArchive:
             for entity_id in fresh:
                 entry = self._on.pop(entity_id)
                 self._due.pop(entity_id, None)
-                if entry["set"] and self._c.tier_of(entity_id) == entry["set"]:
+                if entry["set"] and self._c.rules.tier_of(entity_id) == entry["set"]:
                     # as it was before; that keeps more, so nothing goes
                     self._c.retention.set_tier(entity_id, entry["before"], settle=False)
             self._c.retention.settled()
@@ -733,7 +734,7 @@ class InfluxArchive:
         total = sum(frees.values())
         return {
             "days": days,
-            "standard": self._c.standard_days(),
+            "standard": self._c.rules.standard(),
             "entities": len(plan),
             "entity_ids": by_size,
             "plan": plan,
@@ -799,7 +800,7 @@ class InfluxArchive:
 
     async def _async_settings(self, entities: Iterable[str]) -> dict[str, Setting]:
         own = await self._async_own()
-        return {e: (self._c.tier_of(e), own.get(e)) for e in entities}
+        return {e: (self._c.rules.tier_of(e), own.get(e)) for e in entities}
 
     async def _async_same(self, expect: dict[str, int], was: dict[str, Setting]) -> dict[str, int]:
         """Those of a confirmed change that would get the same days now, from the same setting."""
@@ -844,7 +845,7 @@ class InfluxArchive:
     ) -> None:
         """Shorten them, and note in ``last`` how it went."""
         retention = self._c.retention
-        before = {e: self._c.tier_of(e) for e in good}
+        before = {e: self._c.rules.tier_of(e) for e in good}
         by_days: dict[int, list[str]] = {}
         for entity_id, kept in good.items():
             by_days.setdefault(kept, []).append(entity_id)
@@ -854,7 +855,7 @@ class InfluxArchive:
         def apply() -> None:
             self._covers(begun)
             if self._c.store.data.group_rules != rules or any(
-                e not in self._on or self._c.tier_of(e) != was[e][0] for e in good
+                e not in self._on or self._c.rules.tier_of(e) != was[e][0] for e in good
             ):
                 raise InfluxError("changed")
             for entity_id, kept in good.items():
@@ -924,7 +925,7 @@ class InfluxArchive:
         rules = await self._async_rules()
         due = self._still(self._due, rules)
         good, begun = await self._async_compared(way, due)
-        standard = self._c.standard_days()
+        standard = self._c.rules.standard()
         for entity_id in [e for e in self._on if e not in due]:
             # Home Assistant itself deletes these next: early enough to say so before
             await self._async_check(way, entity_id, begun[0] - standard * DAY + EARLY + AHEAD)
@@ -971,13 +972,13 @@ class InfluxArchive:
     def _still(self, due: dict[str, int], rules: set[str]) -> dict[str, int]:
         """Those archived entities the settings of now still keep for these days only."""
         c = self._c
-        standard = c.standard_days() if c.keep_longer.enforced() else None
-        reached, held = c.group_rules.resolve(), c.keep_longer.held()
+        standard = c.rules.standard() if c.rules.enforced() else None
+        reached, held = c.rules.resolve(), c.rules.held()
 
         def still(entity_id: str, days: int) -> bool:
             if entity_id not in self._on:
                 return False
-            tier = c.tier_of(entity_id)
+            tier = c.rules.tier_of(entity_id)
             if tier == TIER_DEFAULT:
                 if days < held.get(entity_id, 0):
                     return False  # its notice is not over yet
@@ -994,7 +995,7 @@ class InfluxArchive:
 
     def unproven(self) -> Unproven | None:
         """Archived entities with old values a purge now takes, and InfluxDB may not have."""
-        limit = time.time() - self._c.standard_days() * DAY
+        limit = time.time() - self._c.rules.standard() * DAY
         infos = (self._c.store.data.analysis or {}).get("entities") or {}
         found = [
             e

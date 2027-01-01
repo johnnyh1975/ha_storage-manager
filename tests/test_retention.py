@@ -432,7 +432,7 @@ async def test_apply_purges_only_what_the_preview_named(
         )
     purged = {e for call in purge.await_args_list for e in call.args[1]}
     assert purged == {"sensor.p"}
-    assert coordinator.retention.tier_of("sensor.q") == "drop"
+    assert coordinator.rules.tier_of("sensor.q") == "drop"
 
     # the same through the panel's command: "expect" reaches the coordinator
     client = await hass_ws_client(hass)
@@ -461,7 +461,7 @@ async def test_saving_rules_without_deleting_does_not_wait_for_a_running_change(
     coordinator = (await setup_entry(hass)).runtime_data
     async with coordinator.lock:
         await coordinator.async_apply_recorder_changes(retention={"sensor.b": "3"}, purge_now=False)
-        assert coordinator.retention.tier_of("sensor.b") == "3"
+        assert coordinator.rules.tier_of("sensor.b") == "3"
         with pytest.raises(HomeAssistantError, match="Another cleanup is running"):
             await coordinator.async_apply_recorder_changes(retention={"sensor.c": "3"})
 

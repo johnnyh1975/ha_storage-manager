@@ -91,8 +91,8 @@ from .const import (
 )
 from .errors import raise_if_busy
 from .event_retention import EVENT_RETENTION_DAYS
-from .group_rules import AREA, CLASS, DEVICE, KINDS, Settings
 from .recorder_config import FILTER_KEYS, SETTING_KEYS
+from .retention_rules import AREA, CLASS, DEVICE, KINDS, Settings
 from .statistics_age import STATS_KEEP_MONTHS
 
 if TYPE_CHECKING:
@@ -468,7 +468,7 @@ class _Fit:
         if value is None:
             return
         have = self._now["retention"]
-        standard, unavailable = self._c.standard_days(), self._c.keep_longer.unavailable()
+        standard, unavailable = self._c.rules.standard(), self._c.rules.unavailable()
         out: dict[str, str] = {}
         # what was set for the id an entity has now wins over one it had before
         for entity_id, tier in sorted(value.items(), key=lambda i: self._follow(i[0]) == i[0]):
@@ -590,7 +590,7 @@ class _Fit:
         value = self._take("group_rules", dict)
         if value is None:
             return
-        standard, unavailable = self._c.standard_days(), self._c.keep_longer.unavailable()
+        standard, unavailable = self._c.rules.standard(), self._c.rules.unavailable()
         found: dict[str, list[tuple[str, str]]] = {}
         for key, tier in value.items():
             kind, _, ref = key.partition(":")
@@ -838,7 +838,7 @@ class SettingsCopy:
         for key, value in c.locked_settings.items():
             # what the user's own configuration.yaml says counts here as well: a file
             # without it would mean Home Assistant's default elsewhere
-            recorder[key] = c.standard_days() if key == KEEP_DAYS else value
+            recorder[key] = c.rules.standard() if key == KEEP_DAYS else value
         options = {**DEFAULT_OPTIONS, CONF_NIGHTLY_THINNING: False, **c.config_entry.options}
         small = c.small_backups.settings
         state: dict[str, Any] = {
@@ -1023,7 +1023,7 @@ class SettingsCopy:
         if after.get(AUTO_PURGE, True) is False:
             return None
         purge_on = not get_instance(self._c.hass).auto_purge
-        days = self._c.standard_days()
+        days = self._c.rules.standard()
         new = int(after.get(KEEP_DAYS) or HA_DEFAULT_KEEP_DAYS)
         if new >= days and not purge_on:
             return None
@@ -1117,7 +1117,7 @@ class SettingsCopy:
                     target["standard_kept"] = [e for e in target["standard_kept"] if e != entity_id]
         changed = differences(now, target)
 
-        rules = self._c.group_rules
+        rules = self._c.rules
         before, after = rules.settings(), self._view(target)
         scope = {
             *before.own(),
@@ -1127,11 +1127,11 @@ class SettingsCopy:
         }
         # loading a rule ends the notice of all it reaches (_apply)
         confirms = {e for key in changed.get("group_rules", []) for e in rules.members(key)}
-        by_tier, waits = await rules.async_shortened_split(
+        by_tier, waits = await self._c.group_rules.async_shortened_split(
             after, scope | confirms, confirms=confirms
         )
         archived = self._c.influx.archive.later(waits)
-        size = self._c.estimate_purge(by_tier)
+        size = self._c.rules.estimate_purge(by_tier)
 
         events: dict[str, int] = {}
         event_items: list[EventsGone] = []
@@ -1260,7 +1260,7 @@ class SettingsCopy:
         data.group_rules.clear()
         data.group_rules.update(target["group_rules"])
         for key in changed.get("group_rules", []):
-            self._c.keep_longer.confirm(self._c.group_rules.members(key))
+            self._c.keep_longer.confirm(self._c.rules.members(key))
         for event_type in changed.get("event_retention", []):
             if event_type in waiting:
                 continue  # its rows go first, with a chain of their own
@@ -1278,7 +1278,7 @@ class SettingsCopy:
 
     def _revert(self, now: State, target: State, purged: set[str]) -> undo.Revert:
         """What an Undo has to put back, or the next run deletes the rows again."""
-        rules = self._c.group_rules
+        rules = self._c.rules
         tiers = {e: [self._tier(now, e), self._tier(target, e)] for e in purged}
         out = {e: [e in now["excluded"], e in target["excluded"]] for e in purged}
         return {

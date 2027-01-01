@@ -88,7 +88,7 @@ async def test_a_start_after_days_off_leaves_the_notice_its_time(
     }
     c = (await setup_entry(hass)).runtime_data
     c.keep_longer.check()
-    assert c.keep_longer.held() == {"sensor.a": 400}
+    assert c.rules.held() == {"sensor.a": 400}
     assert c.keep_longer.lapsed()[0]["until"] > now + 22 * 3600
 
 

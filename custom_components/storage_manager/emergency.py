@@ -182,7 +182,7 @@ class Emergency:
             return not isinstance(last, int | float) or last < lately
 
         # kept on purpose, also after the entity is gone: not offered
-        longer = self._c.keep_longer.days()
+        longer = self._c.rules.days()
         forever = set(self._c.store.data.stats_forever)
         entities = analysis.get("entities") or {}
         orphan_entities = sorted(

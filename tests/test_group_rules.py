@@ -125,14 +125,14 @@ async def test_device_rule_reaches_its_entities_and_wins_over_the_integration(
     assert res["entities"] == 2
     assert res["blocked"] is None
     assert res["rules"] == {"integration:plug": "7", f"device:{home['device']}": "1"}
-    resolved = coordinator.group_rules.resolve()
+    resolved = coordinator.rules.resolve()
     assert resolved[home["power"]] == {"tier": "1", "rule": f"device:{home['device']}"}
     assert resolved[home["loose"]] == {"tier": "7", "rule": "integration:plug"}
     # an entity's own tier is more exact than any rule, and so is "standard"
     coordinator.set_tier(home["energy"], "3")
     coordinator.set_tier(home["loose"], TIER_STANDARD)
-    assert home["energy"] not in coordinator.group_rules.resolve()
-    assert home["loose"] not in coordinator.group_rules.resolve()
+    assert home["energy"] not in coordinator.rules.resolve()
+    assert home["loose"] not in coordinator.rules.resolve()
     assert coordinator.tier_of(home["loose"]) == TIER_STANDARD
     coordinator.set_tier(home["loose"], TIER_DEFAULT)
     assert coordinator.tier_of(home["loose"]) == TIER_DEFAULT
@@ -1487,16 +1487,16 @@ async def test_an_own_tier_for_an_entity_held_by_a_notice_is_previewed(
     # a rule's tier still waits for the notice: put back to 7 days (as an Undo
     # would), the rule is longer than the 1-day rule in force, no shortening
     # (it was compared with the standard the waiting entity still keeps)
-    longer = coordinator.group_rules.settings().with_rule("integration:plug", "7")
+    longer = coordinator.rules.settings().with_rule("integration:plug", "7")
     assert await coordinator.group_rules.async_shortened(longer, strict=True) == {}
     assert await coordinator.group_rules.async_shortened(longer) == {}
     # an Undo putting back an own 7 days (the change had removed it) is compared
     # with the rule in force too: it keeps more than the rule, it goes back
-    own_back = coordinator.group_rules.settings().with_entities({home["loose"]: "7"}, {})
+    own_back = coordinator.rules.settings().with_entities({home["loose"]: "7"}, {})
     assert (
         await coordinator.group_rules.async_shortened(own_back, {home["loose"]}, strict=True) == {}
     )
-    shorter_rule = coordinator.group_rules.settings().with_rule("integration:plug", "drop")
+    shorter_rule = coordinator.rules.settings().with_rule("integration:plug", "drop")
     assert home["loose"] in {
         e
         for ids in (await coordinator.group_rules.async_shortened(shorter_rule)).values()

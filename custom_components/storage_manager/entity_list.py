@@ -38,9 +38,9 @@ from .const import (
     USAGE_MAX_AGE,
 )
 from .emergency import EventType
-from .group_rules import NamedBy, protects, rule_days, sensor_class
 from .keep_longer import Status as KeepLongerStatus
 from .outside_usage import VALUE
+from .retention_rules import NamedBy, protects, rule_days, sensor_class
 from .targets import changes_database
 
 if TYPE_CHECKING:
@@ -326,7 +326,7 @@ class EntityList:
             for event_type, rows in found["events"]
         ]
         # the recorder purges rows older than its keep_days every night
-        oldest = time.time() - self._c.standard_days() * 86400
+        oldest = time.time() - self._c.rules.standard() * 86400
         return {
             "start": start,
             "end": end,
@@ -348,7 +348,7 @@ class EntityList:
             "advice": advice,
             "info": info,
             "analysis_at": analysis.get("generated_at"),
-            "keep_days": self._c.standard_days(),
+            "keep_days": self._c.rules.standard(),
         }
 
     async def async_attribute_template(
@@ -408,7 +408,7 @@ class EntityList:
     async def async_entity_rows(self) -> Listing:
         """All entities with recording info and advice, sorted by size."""
         hass = self._c.hass
-        if self._c.keep_longer.by_hand or self._c.days_to_write:
+        if self._c.rules.by_hand or self._c.days_to_write:
             await self._c.async_refresh_locked()  # the line may have changed since
         ent_reg = er.async_get(hass)
         dev_reg = dr.async_get(hass)
@@ -439,11 +439,11 @@ class EntityList:
             _LOGGER.debug("Usage for the entity list not available", exc_info=True)
             usage = {}
         ids |= {e for e in disabled if (u := usage.get(e)) is not None and u.used}
-        groups = self._c.group_rules.resolve()
+        groups = self._c.rules.resolve()
         # rules that reach an entity with its own setting: the panel offers "standard"
-        reaching = self._c.group_rules.resolve(own_too=True)
+        reaching = self._c.rules.resolve(own_too=True)
         # every rule that names an entity: those that do not apply are overridden
-        named = self._c.group_rules.reaching()
+        named = self._c.rules.reaching()
         auto = set(data.auto_applied)
         rule_excluded = set(data.rule_excluded)
         rows: list[Row] = []
@@ -486,8 +486,8 @@ class EntityList:
                     if info.get("rows")
                     else {},
                     "oldest": info.get("oldest"),
-                    "tier": self._c.tier_of(entity_id),
-                    "group": _group(rule, usage.get(entity_id), self._c.standard_days()),
+                    "tier": self._c.rules.tier_of(entity_id),
+                    "group": _group(rule, usage.get(entity_id), self._c.rules.standard()),
                     "rule": would["rule"] if would else None,
                     "overridden": [
                         r
@@ -527,11 +527,11 @@ class EntityList:
             "loose_attribute_bytes": (analysis.get("totals") or {}).get("loose_attribute_bytes", 0),
             "events": analysis.get("events") or [],
             "table_sizes": analysis.get("table_sizes") or {},
-            "keep_days": self._c.standard_days(),
+            "keep_days": self._c.rules.standard(),
             "keep_longer": self._c.keep_longer.status(),
             "packages_available": self._c.packages.available,
             "yaml_filters": self._c.yaml_filters,
-            "group_rules": self._c.group_rules.rules(),
+            "group_rules": self._c.rules.stored(),
             "size_source": source,
             "event_retention": self._c.event_retention.rules(),
             "total_bytes": total,

@@ -239,7 +239,7 @@ async def test_influxdb_is_away(hass: HomeAssistant, server: FakeInflux, c) -> N
     assert abs(archive.deadline() - time.time() - 7 * DAY) < DAY
     c.store.data.influx["away_since"] = time.time() - DAY
     assert abs(archive.deadline() - time.time() - 9 * DAY) < 60
-    with patch.object(c.keep_longer, "enforced", return_value=True):
+    with patch.object(c.rules, "enforced", return_value=True):
         assert archive.deadline() is None
     assert not archive.failing_long()
     data["failed_since"] = time.time() - 2 * DAY
@@ -281,8 +281,8 @@ async def test_the_standard_is_held_back_too(hass: HomeAssistant, server: FakeIn
     await _age(hass, POWER, [12, 11, 5, 4, 3])
     await _age(hass, DOOR, [12, 11, 3])
     with (
-        patch.object(c.keep_longer, "enforced", return_value=True),
-        patch.object(c.keep_longer, "standard", return_value=10),
+        patch.object(c.rules, "enforced", return_value=True),
+        patch.object(c.rules, "standard", return_value=10),
     ):
         await c.async_keep_standard()
         assert await _kept(hass) == [12, 11, 5, 4, 3]
@@ -538,7 +538,7 @@ async def test_a_rule_waits_too(hass: HomeAssistant, server: FakeInflux, c) -> N
     rule = {POWER: {"tier": "3", "rule": "integration:demo"}}
     with (
         patch.object(c.group_rules, "async_due", return_value={POWER: "3"}),
-        patch.object(c.group_rules, "resolve", return_value=rule),
+        patch.object(c.rules, "resolve", return_value=rule),
     ):
         await c.async_run_retention(include_drop=False, include_daily=True)
         assert await _kept(hass) == [9, 5, 4, 2, 1]
@@ -554,7 +554,7 @@ async def test_a_rule_waits_too(hass: HomeAssistant, server: FakeInflux, c) -> N
         c.influx.archive._due[POWER] = 3
         with (
             patch.object(c.group_rules, "async_due", **due),
-            patch.object(c.group_rules, "resolve", return_value=rule),
+            patch.object(c.rules, "resolve", return_value=rule),
         ):
             await c.influx.archive.async_run()
         assert await _kept(hass) == [4, 2]
@@ -605,7 +605,7 @@ async def test_what_was_to_stay_longer_is_named(hass: HomeAssistant, server: Fak
     assert rows[POWER]["longer"] == 400 and "worth" not in rows[POWER]
     assert "longer" not in rows[DOOR] and rows[DOOR]["worth"]
     # held for a day because a rule stopped, and nobody was asked yet
-    with patch.object(c.keep_longer, "held", return_value={DOOR: 90}):
+    with patch.object(c.rules, "held", return_value={DOOR: 90}):
         rows = (await c.async_influx_archive(3))["rows"]
     assert (rows[POWER]["longer"], rows[DOOR]["longer"]) == (400, 90)
     await _on(hass, c, POWER, DOOR)
@@ -621,7 +621,7 @@ async def test_what_was_to_stay_longer_is_named(hass: HomeAssistant, server: Fak
     assert looked["changes"] == []
     # one without a time of its own goes back to its rule
     rule = {DOOR: {"tier": "90", "rule": "area:hall"}}
-    with patch.object(c.group_rules, "resolve", return_value=rule):
+    with patch.object(c.rules, "resolve", return_value=rule):
         rows = (await c.async_influx_archive(3))["rows"]
     assert (rows[POWER]["before"], rows[DOOR]["before"]) == (400, 90)
     # and after a restart it is known as well
@@ -698,7 +698,7 @@ async def test_switched_on_and_off_at_once_holds_nothing(
     with patch.object(c.influx.archive, "_async_way", return_value=None):
         data = await _on(hass, c)
     data["on"][POWER]["checked"] = None
-    with patch.object(c.keep_longer, "enforced", return_value=True):
+    with patch.object(c.rules, "enforced", return_value=True):
         await c.async_influx_archive_switch([POWER], on=False)
     assert data["on"] == {} and data["held"] == []
 
@@ -749,7 +749,7 @@ async def test_off_while_values_wait(hass: HomeAssistant, server: FakeInflux, c)
     archive = c.influx.archive
     with patch.dict(entities[POWER], {"oldest": time.time() - 40 * DAY}):
         assert await archive._async_loses([POWER]) == {}
-        with patch.object(c.keep_longer, "enforced", return_value=True):
+        with patch.object(c.rules, "enforced", return_value=True):
             assert (await archive._async_loses([POWER]))[POWER]["days"] == c.standard_days()
         with patch.object(c.group_rules, "async_enforced", return_value={POWER: "5"}):
             assert (await archive._async_loses([POWER]))[POWER]["days"] == 5
@@ -803,7 +803,7 @@ async def test_a_rule_for_the_last_hour(hass: HomeAssistant, server: FakeInflux,
     server.broken |= AWAY
     with (
         patch.object(c.group_rules, "async_due", return_value={POWER: "drop"}),
-        patch.object(c.group_rules, "resolve", return_value=rule),
+        patch.object(c.rules, "resolve", return_value=rule),
     ):
         await c.async_run_retention(include_drop=True, include_daily=False)
         assert c.influx.archive._due == {POWER: 1}
@@ -823,7 +823,7 @@ async def test_the_preview_of_a_rule_for_the_last_hour(
 ) -> None:
     await _on(hass, c)
     rules = c.group_rules
-    before = rules.settings()
+    before = c.rules.settings()
     for tier, later in (("drop", {1: [POWER]}), ("excluded", {})):
         after = before.with_rule("integration:demo", tier)
 
@@ -832,7 +832,7 @@ async def test_the_preview_of_a_rule_for_the_last_hour(
             return {POWER: rule, DOOR: rule} if settings is not None and settings.rules else {}
 
         with (
-            patch.object(rules, "resolve", side_effect=resolve),
+            patch.object(c.rules, "resolve", side_effect=resolve),
             patch.object(
                 rules,
                 "async_enforced",
@@ -870,7 +870,7 @@ async def test_said_before_home_assistant_deletes_it(
     await c.async_refresh()
     assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_ARCHIVE)
     # held back here: nothing goes
-    with patch.object(c.keep_longer, "enforced", return_value=True):
+    with patch.object(c.rules, "enforced", return_value=True):
         assert archive.deadline() is None and not archive.failing_long()
     # overdue: the next purge
     data["on"][POWER]["oldest"] = 1.0
@@ -896,7 +896,7 @@ async def test_a_time_chosen_while_the_night_compares(
 
 
 async def test_an_old_note_against_a_notice(hass: HomeAssistant, server: FakeInflux, c) -> None:
-    """It waits for an answer (keep_longer.held): what a run noted before does not cut it."""
+    """It waits for an answer (rules.held): what a run noted before does not cut it."""
     await _on(hass, c)
     await _age(hass, POWER, [30, 20, 4, 2, 1])
     c.influx.archive._due[POWER] = 10
@@ -906,8 +906,8 @@ async def test_an_old_note_against_a_notice(hass: HomeAssistant, server: FakeInf
         "let": [],
     }
     with (
-        patch.object(c.keep_longer, "enforced", return_value=True),
-        patch.object(c.keep_longer, "standard", return_value=10),
+        patch.object(c.rules, "enforced", return_value=True),
+        patch.object(c.rules, "standard", return_value=10),
     ):
         await c.influx.archive.async_run()
     assert await _kept(hass) == [30, 20, 4, 2, 1]
@@ -1020,7 +1020,7 @@ async def test_archived_with_lines_in_yaml(hass: HomeAssistant, server: FakeInfl
 async def test_the_rules_are_read_once_for_all(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """Read per entity, a night with hundreds of them stopped Home Assistant for seconds."""
     await _on(hass, c, POWER, DOOR)
-    with patch.object(c.group_rules, "resolve", return_value={}) as resolve:
+    with patch.object(c.rules, "resolve", return_value={}) as resolve:
         assert c.influx.archive._still(dict.fromkeys((POWER, DOOR), 3), set()) == {}
     assert resolve.call_count == 1
     plan = c.influx.pick.plan((await c.influx.pick._read())[1])

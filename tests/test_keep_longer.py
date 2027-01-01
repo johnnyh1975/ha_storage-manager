@@ -23,7 +23,13 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 from sqlalchemy import text
 
-from custom_components.storage_manager import database, keep_longer, recorder_config, safety
+from custom_components.storage_manager import (
+    database,
+    keep_longer,
+    recorder_config,
+    retention_rules,
+    safety,
+)
 from custom_components.storage_manager.const import (
     DOMAIN,
     PACKAGE_AT_START,
@@ -667,6 +673,7 @@ def _model() -> tuple[KeepLonger, SimpleNamespace, SimpleNamespace]:
         package_at_start={},
         packages=SimpleNamespace(available=True),
     )
+    coordinator.rules = retention_rules.Rules(coordinator)  # type: ignore[arg-type]
     return KeepLonger(coordinator), coordinator, recorder  # type: ignore[arg-type]
 
 
@@ -684,7 +691,7 @@ def test_in_any_order_the_standard_is_the_users_own_number() -> None:
         keep, coordinator, recorder = _model()
         data = coordinator.store.data
         own, asked_line = 60, False
-        with patch.object(keep_longer, "get_instance", lambda _hass, r=recorder: r):
+        with patch.object(retention_rules, "get_instance", lambda _hass, r=recorder: r):
             for step in order:
                 line = coordinator.locked_settings["purge_keep_days"]
                 if step == "restart":
@@ -706,9 +713,9 @@ def test_in_any_order_the_standard_is_the_users_own_number() -> None:
                         data.retention = {} if step == "default" else {"sensor.a": step}
                     keep.note()
                 if recorder.keep_days >= own:
-                    assert keep.standard() >= own, order
+                    assert coordinator.rules.standard() >= own, order
                 if step == "restart":
-                    assert keep.standard() == own, order
+                    assert coordinator.rules.standard() == own, order
 
 
 PANEL_STEPS = (
@@ -734,12 +741,14 @@ def test_in_any_order_the_panels_number_is_the_standard() -> None:
 
         def write(k=keep, c=coordinator, d=data, f=file) -> None:
             if c.packages.available:
-                number = max(k.recorder_setting() or 0, d.settings.get("purge_keep_days") or 0)
+                number = max(
+                    c.rules.recorder_setting() or 0, d.settings.get("purge_keep_days") or 0
+                )
                 f.clear()
                 if number and not c.locked_settings:
                     f["purge_keep_days"] = number
 
-        with patch.object(keep_longer, "get_instance", lambda _hass, r=recorder: r):
+        with patch.object(retention_rules, "get_instance", lambda _hass, r=recorder: r):
             keep.note()
             write()
             for step in ("restart", *order, "restart"):
@@ -767,9 +776,9 @@ def test_in_any_order_the_panels_number_is_the_standard() -> None:
                         data.settings["purge_keep_days"] = int(step.split()[1])
                     keep.set_standard(data.settings.get("purge_keep_days"))
                 write()
-                if keep.raised():
+                if coordinator.rules.raised():
                     panel = data.settings.get("purge_keep_days") or 10
-                    assert keep.standard() == panel, order
+                    assert coordinator.rules.standard() == panel, order
 
 
 async def test_without_a_packages_folder(hass: HomeAssistant) -> None:
@@ -954,13 +963,13 @@ async def test_a_time_below_the_standard_raises_nothing(hass: HomeAssistant, tie
     assert "sensor.other" not in shown["entity_ids"]
     await c.async_apply_recorder_changes(retention={"sensor.keep": tier})
     assert "purge_keep_days" not in (_block(hass) or {})
-    assert (c.keep_longer.recorder_setting(), c.keep_longer.status()["longest"]) == (None, 0)
+    assert (c.rules.recorder_setting(), c.keep_longer.status()["longest"]) == (None, 0)
     # nor with a standard that was written down for other reasons
     c.store.data.settings["purge_keep_days"] = 20
     c.store.data.retention["sensor.keep"] = "15"
-    assert c.keep_longer.recorder_setting() is None
+    assert c.rules.recorder_setting() is None
     c.store.data.retention["sensor.keep"] = "21"
-    assert c.keep_longer.recorder_setting() == 21
+    assert c.rules.recorder_setting() == 21
 
 
 async def test_eight_days_from_the_click_to_the_purge(hass: HomeAssistant) -> None:

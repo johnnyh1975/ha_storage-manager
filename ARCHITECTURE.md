@@ -45,6 +45,8 @@ flowchart TB
 
 InfluxDB and Grafana are set up by `influx_setup.py` and `grafana.py`. Installing and starting an app, and the steps of a setup in the background, are shared in `app_setup.py`. `influx_app.py` creates the database and the user through the page of the InfluxDB app, only while a setup a person started is at work. Both can be set up in one go: `Influx.async_setup` checks everything that was entered, runs its steps and hands over to `Grafana.async_begin`, with a way to create an access that only reads. `network_search.py` looks for servers around Home Assistant, only when asked; a few known names are asked without that, but only in a private network. Before the person presses the button nobody signs in anywhere. What is stored has its types in `store.py`, what the page shows of InfluxDB in `influx_types.py`, the analysis of the database in `analysis_types.py`, the overview (`coordinator.data`) in `overview_types.py`, everything else in the module it comes from. What `grafana.py` could not read of the dashboards is unknown, never "not used".
 
+How long an entity's history is kept is answered in one place, `retention_rules.py` (`coordinator.rules`): the standard, the entity's own setting, the rules that reach it. That module only reads, so every part may ask it. What changes these settings, and deletes, is in `retention.py`, `group_rules.py` and `keep_longer.py`.
+
 Two things to know when you change this path:
 
 - **Nothing reads the database before Home Assistant has started** (`database_ready`), so a slow recorder does not hold up the start.
