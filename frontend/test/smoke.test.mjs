@@ -5917,6 +5917,12 @@ describe("2.1: full review", () => {
         await page.evaluate((one) => document.querySelector("storage-manager-panel")._openDetail(one), id);
         const box = panel.locator(".refused-box");
         assert.match(await box.textContent(), /InfluxDB refuses the values.*missing since.*will be missing in InfluxDB for all/s);
+        const lines = await box.locator(".refused-axis span:not(.gap)").evaluateAll((all) => all.map((e) => {
+          const range = document.createRange();
+          range.selectNodeContents(e);
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        }));
+        assert.deepEqual(lines, [1, 1], "the two days stand in one line each");
         await look("sheet", ".refused-box");
         await box.getByRole("button", { name: /^Leave attribute out/ }).click();
         const again = panel.locator(".refused-ok");
@@ -7632,7 +7638,7 @@ describe("2.1: full review", () => {
       await dialog.locator(".rescue-strip").waitFor();
       assert.deepEqual(await asked(), [{ name: "backup:a", key: undefined }, { name: "backup:a", key: "wrong" }, { name: "backup:a", key: "right" }]);
       await press("Cancel");
-      assert.match(await panel.locator("#sec-rescue").textContent(), /Read: Backup, 9\/14\/26, nas/);
+      assert.match(await panel.locator("#sec-rescue").textContent(), /Read: Backup, Sep 14, 2026, nas/);
       await until(() => page.evaluate(() => JSON.stringify(document.querySelector("storage-manager-panel")._choice).includes("right")), false, "the key kept nowhere");
 
       // only one backup and nothing else: no choice, and what else there could be

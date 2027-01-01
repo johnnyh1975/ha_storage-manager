@@ -115,11 +115,11 @@ export function relativeTime(ts, t, lang = "en") {
   return "";
 }
 
-/** The day alone, short: an axis on a phone has no room for the time. */
+/** The day alone, written like in dateTime(): the year in full, in English the month by its name. */
 export function dateOnly(value, lang = "en") {
   if (!value) return unavailable;
   const d = typeof value === "number" ? new Date(value * 1000) : new Date(value);
-  return new Intl.DateTimeFormat(lang, { dateStyle: "short", timeZone }).format(d);
+  return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeZone }).format(d);
 }
 
 /** The day an instant falls on, to tell days apart. */

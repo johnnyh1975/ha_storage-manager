@@ -1,7 +1,7 @@
 // "Database health" in the Database tab: how many checks need a look, one
 // framed part per finding with its picture and its action, the rest folded.
 import { html, nothing } from "lit";
-import { bytes, number, dateOnly, dateTime, clock } from "./format.js";
+import { bytes, clock, dateOnly, dateTime, dayKey, number } from "./format.js";
 import { STATUS_ORDER, NEEDS_LOOK, PURGE_CAUSES } from "./health-section.js";
 
 const STATISTICS_SHOWN = 3;
@@ -144,12 +144,12 @@ export const DbHealth = (Base) =>
       const days = gaps.days || 30;
       const now = Date.now() / 1000;
       // by the calendar day, as the dates below name it
-      const back = new Map(Array.from({ length: days }, (_, i) => [dateOnly(now - i * DAY, this.lang), i]));
+      const back = new Map(Array.from({ length: days }, (_, i) => [dayKey((now - i * DAY) * 1000), i]));
       const marked = new Set();
-      for (const s of gaps.spans) for (let ts = s.start; ts < s.end; ts += HOUR) marked.add(back.get(dateOnly(ts, this.lang)) ?? days - 1);
+      for (const s of gaps.spans) for (let ts = s.start; ts < s.end; ts += HOUR) marked.add(back.get(dayKey(ts * 1000)) ?? days - 1);
       // only the newest gaps are named one by one: a strip without the others would look fine where it was not
       const known = gaps.spans.reduce((sum, s) => sum + s.hours, 0) >= gaps.hours;
-      const sameDay = dateOnly(span.start, this.lang) === dateOnly(span.end, this.lang);
+      const sameDay = dayKey(span.start * 1000) === dayKey(span.end * 1000);
       return this._hsPart("info gap", "mdi:chart-timeline-variant", t("hs_gap_title", { n: number(gaps.hours, this.lang) }), html`
         ${known
           ? html`<div class="hs-days" role="img" aria-label=${t("hs_gap_strip", { n: days, gaps: marked.size })}>
