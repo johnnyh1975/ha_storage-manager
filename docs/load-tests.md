@@ -37,3 +37,22 @@ Since 2.0 a phase checks the heatmap *When is data written?*: one grouped count 
 A phase deletes leftover attribute rows (a fifth as many as states, without a state) in steps of 4,000 rows, so the recorder keeps writing in between (limit 120 s per million rows, 128 MB). For 200,000 rows beside one million states it took 1.2 s on SQLite, 5.3 s on PostgreSQL and 12.5 s on MariaDB, with at most 28 MB.
 
 The load test also runs on MariaDB and PostgreSQL, in CI and with `--dburl`.
+
+## Long run: simulated weeks
+
+`tests/load/test_long_run.py` lets several weeks of Home Assistant pass in a few minutes. It moves the clock from one appointment to the next, so the hourly and nightly runs start by Storage Manager's own timers, next to Home Assistant's own statistics and its purge. Every entity writes one state an hour.
+
+```bash
+python -m pytest tests/load/test_long_run.py -q -s --simulated-days=42
+```
+
+After each night the test compares the database with what it wrote itself:
+
+- History and events: exactly the rows each retention promises, no more and no less (last hour only, 1, 3 and 7 days, a rule for a device, the standard of 10 days, and 20 days with Home Assistant's own number raised).
+- Statistics: the sum of a meter rises hour by hour without a gap, the limit by age takes only what is older, and a statistic kept forever stays whole.
+- No warning in the log, no step left open, no lock held.
+- From day to day: the activity, the store, the undo files, timers and listeners do not pile up.
+
+Once a week Storage Manager is reloaded, and a deleted entity is cleaned up and brought back with Undo. The weeks take in the change to daylight saving time.
+
+CI runs it nightly: six weeks on SQLite, two weeks on MariaDB and PostgreSQL. Not part of it: InfluxDB, backups and their thinning, and a real restart of Home Assistant.
