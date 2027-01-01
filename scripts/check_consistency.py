@@ -9,10 +9,13 @@
   point to existing files
 - no two panel mixins define a method with the same name (the class that
   mixes them in last would silently replace the other one)
+- no module reaches into the coordinator's internals
+- every module that deletes is named in ARCHITECTURE.md
 """
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 import re
@@ -90,47 +93,67 @@ def mixin_methods() -> list[str]:
     return errors
 
 
-SERVICES = (
-    "cleanup.py",
-    "undo_service.py",
-    "dead.py",
-    "statistics_age.py",
-    "recorder_settings.py",
-    "lean_templates.py",
-    "advice.py",
-    "unused_statistics.py",
-    "entity_list.py",
-    "safety_service.py",
-    "retention.py",
-    "emergency.py",
-    "folder_explorer.py",
-    "influx.py",
-    "influx_app.py",
-    "influx_archive.py",
-    "influx_pick.py",
-    "influx_refused.py",
-    "influx_setup.py",
-    "app_setup.py",
-    "grafana.py",
-    "network_search.py",
-    "settings_copy.py",
-)
-PRIVATE = re.compile(r"\b(?:self\._c|c)\._[a-z]")
+# every module but the coordinator itself
+PRIVATE = re.compile(r"\b(?:self\._c|c|coordinator|self\.coordinator)\._[a-z]")
 
 
 def service_boundary() -> list[str]:
-    """The services use the coordinator's public methods, not its internals."""
+    """The modules use the coordinator's public methods, not its internals."""
     errors = []
-    base = ROOT / "custom_components" / "storage_manager"
-    for name in SERVICES:
-        for number, line in enumerate((base / name).read_text().splitlines(), 1):
+    for path in sorted(INTEGRATION.glob("*.py")):
+        if path.name == "coordinator.py":
+            continue
+        for number, line in enumerate(path.read_text().splitlines(), 1):
             if PRIVATE.search(line):
-                errors.append(f"{name}:{number}: reaches into the coordinator: {line.strip()}")
+                errors.append(f"{path.name}:{number}: reaches into the coordinator: {line.strip()}")
     return errors
 
 
+# what deletes: SQL, files, and the functions and actions of Home Assistant
+DELETE_SQL = re.compile(r"\bDELETE FROM\b|\bDROP (?:TABLE|SERIES|MEASUREMENT)\b")
+DELETE_CALLS = {"unlink", "rmtree", "async_clear_statistics", "async_delete_backup"}
+DELETE_OTHER = {"os.remove", "os.rmdir"}
+PURGE_ACTIONS = {"purge", "purge_entities"}
+DELETING = "## Where deleting is allowed"
+
+
+def _deletes(path: Path) -> int | None:
+    """The line of the first thing in a module that deletes."""
+    tree = ast.parse(path.read_text())
+    texts = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}  # docstrings
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if id(node) not in texts and DELETE_SQL.search(node.value):
+                found.append(node.lineno)
+        elif isinstance(node, ast.Call):
+            name = ast.unparse(node.func)
+            values = {a.value for a in node.args if isinstance(a, ast.Constant)}
+            if (
+                name.rpartition(".")[2] in DELETE_CALLS
+                or name in DELETE_OTHER
+                or (name.endswith("async_call") and values & PURGE_ACTIONS)
+            ):
+                found.append(node.lineno)
+    return min(found, default=None)
+
+
+def deleting_modules() -> list[str]:
+    """A module that deletes is named on the page that lists them."""
+    page = (ROOT / "ARCHITECTURE.md").read_text()
+    if DELETING not in page:
+        return [f"ARCHITECTURE.md: the section {DELETING!r} is missing"]
+    section = page.split(DELETING, 1)[1].split("\n## ", 1)[0]
+    named = set(re.findall(r"`(\w+\.py)`", section))
+    return [
+        f"{path.name}:{line}: deletes, but ARCHITECTURE.md does not name it under {DELETING!r}"
+        for path in sorted(INTEGRATION.glob("*.py"))
+        if path.name not in named and (line := _deletes(path)) is not None
+    ]
+
+
 def main() -> int:
-    errors = versions() + links() + mixin_methods() + service_boundary()
+    errors = versions() + links() + mixin_methods() + service_boundary() + deleting_modules()
     if errors:
         print("\n".join(errors))
         return 1

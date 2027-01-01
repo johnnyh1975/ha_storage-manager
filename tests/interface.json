@@ -36,6 +36,7 @@
     "emergency",
     "files",
     "forecast",
+    "free_now",
     "freed_total",
     "heavy_writers",
     "is_hassio",

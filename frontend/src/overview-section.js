@@ -173,16 +173,15 @@ export const OverviewSection = (Base) =>
       return from === to ? this.t(atKey, { at: from }) : this.t(key, { from, to });
     }
 
-    /** What the cleanup can free, as the card above adds it up: the forecast counts the same. */
+    /** What the cleanup can free: the sum of the parts in the card above. */
     _gain(data) {
-      return this._freeParts(data, this._dbDamaged()).reduce((a, p) => a + (p.key === "plan" ? 0 : p.bytes), 0);
+      return data.free_now.total;
     }
 
     /** What the forecast says, in sentences: drawn as lines, read as text. */
     _forecastText(data) {
       const t = this.t;
       const fc = data.forecast;
-      const gain = this._gain(data);
       const g = fc.growth_per_day;
       if (g === null) return null;
       const lo = fc.days_full_min ?? fc.days_until_full;
@@ -191,17 +190,11 @@ export const OverviewSection = (Base) =>
       if (g <= MIB) today = t("fc_today_flat");
       else if (hi != null) today = this._whenRange("fc_today_range", "fc_today_at", lo, Math.max(lo, hi));
       else today = t("fc_today_from", { from: this._when(lo) });
-      // a gain under one percent of the free space would draw the same line twice
-      const after = g > MIB && gain > data.disk.free * 0.01 ? this._afterText(fc, data.disk.free + gain) : null;
-      return { today, after };
+      return { today, after: fc.after ? this._afterText(fc.after) : null };
     }
 
-    _afterText(fc, start) {
-      const g = fc.growth_per_day;
-      const lo = start / Math.max(fc.growth_high ?? g, g);
-      const slow = fc.growth_low ?? g;
-      if (slow <= MIB) return this.t("fc_after_from", { from: this._when(lo) });
-      return this._whenRange("fc_after_range", "fc_after", lo, start / slow);
+    _afterText({ days_full_min: lo, days_full_max: hi }) {
+      return hi == null ? this.t("fc_after_from", { from: this._when(lo) }) : this._whenRange("fc_after_range", "fc_after", lo, hi);
     }
 
     _renderForecast(data) {
@@ -362,23 +355,19 @@ export const OverviewSection = (Base) =>
     /** The parts of what can go. With a damaged database only the files: an older backup may hold the last healthy one. */
     _freeParts(data, damaged) {
       const t = this.t;
-      const r = data.reclaimable;
+      const r = data.free_now;
       const out = [];
       const add = (key, title, size, text) => {
         if (size > 0) out.push({ key, title, bytes: size, text });
       };
       const names = (...x) => x.filter(([size]) => size > 0).map(([, key]) => t(key)).join(" · ");
-      const backups = damaged ? 0 : r.backups || 0;
-      add("good", t("free_good"), (r.files || 0) + backups, names([backups, "free_backups"], [r.files, "free_files"]));
+      add("good", t("free_good"), r.files + r.backups, names([r.backups, "free_backups"], [r.files, "free_files"]));
       if (damaged) return out;
       // deleted history only comes back when the targeted backup saves it first
       const back = this._overview.options.targeted_backup;
       const later = data.database?.dialect === "sqlite" ? ` ${t("free_disk_later")}` : "";
-      add(back ? "back" : "dbgood", back ? t("free_back", { days: UNDO_DAYS }) : t("free_db_good"), r.orphans || 0, `${t("free_orphans")}.${later}`);
-      // the backend offers these steps from a size that is worth it: below that Cleanup has no step for them
-      const offered = (part) => ((this._overview.recommendations || []).some((x) => x.action === "clean" && (x.targets || []).includes(part)) ? r[part] || 0 : 0);
-      const [repack, attributes] = [offered("repack"), offered("unused_attributes")];
-      add("plain", t("free_plain"), attributes + repack, names([repack, "free_repack"], [attributes, "free_attributes"]));
+      add(back ? "back" : "dbgood", back ? t("free_back", { days: UNDO_DAYS }) : t("free_db_good"), r.orphans, `${t("free_orphans")}.${later}`);
+      add("plain", t("free_plain"), r.unused_attributes + r.repack, names([r.repack, "free_repack"], [r.unused_attributes, "free_attributes"]));
       const plan = data.retention_potential;
       add("plan", t("free_plan"), plan?.bytes || 0, t("free_plan_n", { n: plan?.count ?? 0 }));
       return out;

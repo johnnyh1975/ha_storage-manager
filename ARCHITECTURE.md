@@ -91,7 +91,7 @@ The parts of the way to the recorder database:
 
 ## Where deleting is allowed
 
-Only the modules in these tables delete. **A new place that deletes is a change to this page**, and goes through the steps above.
+Only the modules in these tables delete. **A new place that deletes is a change to this page**, and goes through the steps above. `scripts/check_consistency.py` refuses a module that deletes and is not named here.
 
 ### In the recorder database
 
@@ -125,7 +125,7 @@ The SQL for this is in `database.py`, `undo.py` and the modules named. A repack 
 
 InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a lock, but not the safety chain, which is about the recorder database.
 
-**Its own files** Storage Manager also removes: Undo files past 14 days or beyond 1 GB (`undo.py`), working copies of a rescue (`rescue.py`, `rescue_sources.py`, `salvage.py`), its package files (`recorder_config.py`, `influx_filter.py`), and its stored data when the integration is removed (`__init__.py`).
+**Its own files** Storage Manager also removes: Undo files past 14 days or beyond 1 GB, and one that could not be finished (`undo.py`, `undo_service.py`), working copies of a rescue (`rescue.py`, `rescue_sources.py`, `salvage.py`), its package files (`recorder_config.py`, `influx_filter.py`), and its stored data when the integration is removed (`__init__.py`).
 
 ### Without a person
 

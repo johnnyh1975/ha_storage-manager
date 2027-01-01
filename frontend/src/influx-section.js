@@ -224,8 +224,8 @@ export const InfluxSection = (Base) =>
       return html`<div class="kpis influx-size">
         <div class="kpi"><div class="v">${bytes(size.bytes, this.lang)}</div>
           <div class="l">${old ? t("influx_size_old", { date: dateOnly(size.at, this.lang) }) : t("influx_size")}</div></div>
-        ${size.per_day != null
-          ? html`<div class="kpi"><div class="v">+${bytes(size.per_day * 365, this.lang)}</div><div class="l">${t("influx_grows")}</div></div>`
+        ${size.per_year != null
+          ? html`<div class="kpi"><div class="v">+${bytes(size.per_year, this.lang)}</div><div class="l">${t("influx_grows")}</div></div>`
           : !server.keeps && sparse?.measured_at
           ? html`<div class="kpi"><div class="v">…</div><div class="l">${t("influx_grows_from", { date: dateOnly(sparse.measured_at, this.lang) })}</div></div>`
           : nothing}
@@ -253,14 +253,14 @@ export const InfluxSection = (Base) =>
       const p = s.sparse;
       if (!p) return nothing;
       const size = (n) => bytes(n, this.lang);
-      const year = (n) => t("influx_a_year", { size: size(n * 365) });
+      const year = (n) => t("influx_a_year", { size: size(n) });
       const day = (n) => t("influx_a_day", { size: size(n) });
       let text = t("influx_sparse_text");
       let bars = nothing;
       if (!p.on && p.expected) {
         const left = 1 - p.expected;
         bars = p.before
-          ? [this._influxBar(t("influx_today"), 1, year(p.before), "now"), this._influxBar(t("influx_then"), left, t("influx_about", { size: size(p.before * left * 365) }), "less")]
+          ? [this._influxBar(t("influx_today"), 1, year(p.year), "now"), this._influxBar(t("influx_then"), left, t("influx_about", { size: size(p.year_less) }), "less")]
           : [this._influxBar(t("influx_today"), 1, percent(1, this.lang), "now"), this._influxBar(t("influx_then"), left, t("influx_about", { size: percent(left, this.lang) }), "less")];
       } else if (p.on && p.now) {
         const less = p.before ? Math.round(100 * (1 - p.now / p.before)) : 0;

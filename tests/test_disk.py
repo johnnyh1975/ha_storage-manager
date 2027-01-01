@@ -120,6 +120,46 @@ def test_forecast_range() -> None:
     assert fc["days_full_min"] < fc["days_until_full"] < fc["days_full_max"]
 
 
+def _forecast(growth: int | None, low: int | None, high: int | None) -> disk.Forecast:
+    return {
+        "growth_per_day": growth,
+        "growth_low": low,
+        "growth_high": high,
+        "days_until_full": None,
+        "days_full_min": None,
+        "days_full_max": None,
+        "span_days": 7.0,
+        "after": None,
+    }
+
+
+def test_the_forecast_after_a_cleanup() -> None:
+    """The same growth from more free space: 100 MiB a day, 50 to 200, and 2000 MiB then free."""
+    mib = 1024**2
+    fc = _forecast(100 * mib, 50 * mib, 200 * mib)
+    assert disk.after_cleanup(fc, 1500 * mib, 500 * mib) == {
+        "freed": 500 * mib,
+        "days_full_min": 10.0,
+        "days_full_max": 40.0,
+    }
+    # the slow end does not grow: no latest day
+    fc = _forecast(100 * mib, -5 * mib, 200 * mib)
+    after = disk.after_cleanup(fc, 1500 * mib, 500 * mib)
+    assert after is not None and after["days_full_max"] is None
+
+
+def test_no_forecast_after_a_cleanup_that_says_nothing() -> None:
+    """One percent of the free space or less, no growth, and growth not known."""
+    mib = 1024**2
+    growing = _forecast(100 * mib, 50 * mib, 200 * mib)
+    assert disk.after_cleanup(growing, 1000 * mib, 10 * mib) is None
+    assert disk.after_cleanup(growing, 1000 * mib, 11 * mib) is not None
+    assert disk.after_cleanup(growing, 0, 0) is None
+    flat = _forecast(mib // 2, 0, 2 * mib)
+    assert disk.after_cleanup(flat, 1000 * mib, 500 * mib) is None
+    assert disk.after_cleanup(_forecast(None, None, None), 1000 * mib, 500 * mib) is None
+
+
 def test_forecast_range_open_ended() -> None:
     """When the slow end of the band does not grow, the latest day is unknown."""
     gib, mib = 1024**3, 1024**2

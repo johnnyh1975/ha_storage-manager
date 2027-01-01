@@ -5675,6 +5675,7 @@
     "scanned_at": 1795846809.9659796
    },
    "forecast": {
+    "after": null,
     "days_full_max": 3317.4,
     "days_full_min": 1613.8,
     "days_until_full": 2169.7,
@@ -5682,6 +5683,14 @@
     "growth_low": 9000000,
     "growth_per_day": 13762383,
     "span_days": 7.0
+   },
+   "free_now": {
+    "backups": 0,
+    "files": 5000000,
+    "orphans": 27844539,
+    "repack": 0,
+    "total": 32844539,
+    "unused_attributes": 0
    },
    "freed_total": 37693688,
    "heavy_writers": [],

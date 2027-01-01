@@ -29,6 +29,10 @@ KNOWN_CATEGORIES = {
 }
 
 
+# a cleanup that frees less than this share of the free space moves no date
+WORTH_A_LINE = 0.01
+
+
 class Usage(TypedDict):
     """The disk that holds the configuration."""
 
@@ -48,6 +52,16 @@ class Node(TypedDict):
     children: list[Node]
 
 
+class AfterCleanup(TypedDict):
+    """The forecast once everything a cleanup can free now is gone."""
+
+    # bytes the cleanup gets back
+    freed: int
+    days_full_min: float
+    # None: the slow end does not grow
+    days_full_max: float | None
+
+
 class Forecast(TypedDict):
     """How the disk fills; None where nobody can say (see forecast)."""
 
@@ -60,6 +74,8 @@ class Forecast(TypedDict):
     days_full_max: float | None
     # the time the samples cover
     span_days: float | None
+    # None: the disk does not fill, or a cleanup changes next to nothing
+    after: AfterCleanup | None
 
 
 def local_disk_usage(path: str) -> Usage:
@@ -111,6 +127,11 @@ async def async_supervisor_repair(hass: HomeAssistant) -> None:
     await get_supervisor_client(hass).supervisor.repair()
 
 
+def days_to_fill(free: float, growth_per_day: float) -> float | None:
+    """Days until this room is used up; None: it does not fill (noise below 1 MiB a day)."""
+    return round(free / growth_per_day, 1) if growth_per_day > 1024 * 1024 else None
+
+
 def forecast(samples: list[list[float]], now_ts: float) -> Forecast:
     """Linear regression over recent samples.
 
@@ -130,6 +151,7 @@ def forecast(samples: list[list[float]], now_ts: float) -> Forecast:
         "days_full_min": None,
         "days_full_max": None,
         "span_days": None,
+        "after": None,
     }
     if len(points) < 3:
         return result
@@ -160,11 +182,22 @@ def forecast(samples: list[list[float]], now_ts: float) -> Forecast:
     used = samples[-1][1]
     free = max(total - used, 0)
 
-    def _days(growth: float) -> float | None:
-        # ignore noise below 1 MiB/day
-        return round(free / growth, 1) if growth > 1024 * 1024 else None
-
-    result["days_until_full"] = _days(growth_per_day)
-    result["days_full_min"] = _days(growth_per_day + spread)
-    result["days_full_max"] = _days(growth_per_day - spread)
+    result["days_until_full"] = days_to_fill(free, growth_per_day)
+    result["days_full_min"] = days_to_fill(free, growth_per_day + spread)
+    result["days_full_max"] = days_to_fill(free, growth_per_day - spread)
     return result
+
+
+def after_cleanup(fc: Forecast, free: int, freed: int) -> AfterCleanup | None:
+    """The same growth, from the free space a cleanup leaves."""
+    growth, low, high = fc["growth_per_day"], fc["growth_low"], fc["growth_high"]
+    if growth is None or low is None or high is None or freed <= free * WORTH_A_LINE:
+        return None
+    first = days_to_fill(free + freed, high)
+    if first is None or days_to_fill(free, growth) is None:
+        return None
+    return {
+        "freed": freed,
+        "days_full_min": first,
+        "days_full_max": days_to_fill(free + freed, low),
+    }

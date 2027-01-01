@@ -2349,7 +2349,7 @@ describe("2.0: the overview", () => {
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
-        host._overview = { ...o, data: { ...o.data, reclaimable: { ...o.data.reclaimable, files: 8 * 1024 ** 3, total: 8 * 1024 ** 3 + o.data.reclaimable.orphans } } };
+        host._overview = { ...o, data: { ...o.data, free_now: { ...o.data.free_now, files: 8 * 1024 ** 3, total: 8 * 1024 ** 3 + o.data.free_now.orphans }, forecast: { ...o.data.forecast, after: { freed: 8 * 1024 ** 3 + o.data.free_now.orphans, days_full_min: 2079.6, days_full_max: 4274.8 } } } };
       });
       assert.equal(await card.locator("svg.fc-chart line.after").count(), 1);
       assert.match(await card.locator(".fc-legend").textContent(), /After the cleanup: full \d{4} to/);
@@ -2392,7 +2392,7 @@ describe("2.0: the overview", () => {
       await tab(page, panel, "overview");
       // little space and nothing to clean: the way leads to the rules
       const none = { files: 0, backups: 0, orphans: 0, repack: 0, unused_attributes: 0, total: 0, unknown: [] };
-      await set({ data: { reclaimable: none, retention_potential: null }, recommendations: [] });
+      await set({ data: { reclaimable: none, free_now: none, retention_potential: null }, recommendations: [] });
       assert.match(await card.textContent(), /Nothing to free right now.*Rules show where shorter retention pays off/s);
       await card.locator("button.primary", { hasText: "See the rules" }).waitFor();
       assert.deepEqual(errors, []);
@@ -2409,7 +2409,7 @@ describe("2.0: the overview", () => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
         const none = { files: 0, backups: 0, orphans: 0, repack: 0, unused_attributes: 0, total: 0, unknown: [] };
-        host._overview = { ...o, recommendations: [], data: { ...o.data, disk: { ...o.data.disk, percent_used: 40 }, reclaimable: none, retention_potential: null } };
+        host._overview = { ...o, recommendations: [], data: { ...o.data, disk: { ...o.data.disk, percent_used: 40 }, reclaimable: none, free_now: none, retention_potential: null } };
         host._health = { backups: { status: "warning", checks: [] }, database: { status: "ok", checks: [] } };
       });
       assert.match(await card.textContent(), /Nothing to free right now/);
@@ -2501,8 +2501,8 @@ describe("2.0: Cleanup", () => {
       await patch(page, () => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
-        const reclaimable = { ...o.data.reclaimable, orphans: 0, repack: 0, unused_attributes: 1006 * 1024 ** 2 };
-        host._overview = { ...o, data: { ...o.data, reclaimable } };
+        const free_now = { backups: 0, files: 5e6, orphans: 0, repack: 0, unused_attributes: 1006 * 1024 ** 2, total: 5e6 + 1006 * 1024 ** 2 };
+        host._overview = { ...o, data: { ...o.data, free_now } };
       });
       const band = await panel.locator("#reclaim").textContent();
       assert.match(band, /Nothing is lost\s*1,006 MB\s*Leftover attributes/);
@@ -7627,7 +7627,7 @@ describe("the panel review before 2.1.0b2", () => {
       await patch(page, () => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
-        host._overview = { ...o, options: { ...o.options, low_space_percent: 100 }, data: { ...o.data, reclaimable: { ...o.data.reclaimable, files: 5e6 } } };
+        host._overview = { ...o, options: { ...o.options, low_space_percent: 100 }, data: { ...o.data, free_now: { ...o.data.free_now, files: 5e6 } } };
       });
       assert.equal(await panel.locator("main .btn.primary").count(), 1);
       await tab(page, panel, "rules");
@@ -8387,8 +8387,10 @@ describe("found in the independent review of the short pages", () => {
     try {
       await set(page, (p) => {
         const o = p._overview;
+        // as the backend sends it with a damaged database: the files alone
         const reclaimable = { ...o.data.reclaimable, backups: 3e9, files: 5e6 };
-        p._overview = { ...o, data: { ...o.data, reclaimable, database: { ...o.data.database, integrity: { result: "corrupt" } }, backups: { ...o.data.backups, deletable_count: 3, deletable_bytes: 3e9 } } };
+        const free_now = { backups: 0, files: 5e6, orphans: 0, repack: 0, unused_attributes: 0, total: 5e6 };
+        p._overview = { ...o, data: { ...o.data, reclaimable, free_now, database: { ...o.data.database, integrity: { result: "corrupt" } }, backups: { ...o.data.backups, deletable_count: 3, deletable_bytes: 3e9 } } };
       });
       assert.match(await panel.locator("#reclaim h2").textContent(), /4\.77 MB/);
       assert.equal(await page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); return p._gain(p._overview.data); }), 5e6, "the forecast counts the same");
@@ -8409,7 +8411,7 @@ describe("found in the independent review of the short pages", () => {
         await set(page, (p, [health, more]) => {
           const o = p._overview;
           const none = { files: 0, backups: 0, orphans: 0, repack: 0, unused_attributes: 0, total: 0, unknown: [] };
-          p._overview = { ...o, recommendations: [], data: { ...o.data, disk: { ...o.data.disk, percent_used: 40 }, reclaimable: none, retention_potential: null, post_disable: [], ...more } };
+          p._overview = { ...o, recommendations: [], data: { ...o.data, disk: { ...o.data.disk, percent_used: 40 }, reclaimable: none, free_now: none, retention_potential: null, post_disable: [], ...more } };
           p._health = health;
         }, [health, more]);
         return /All good/.test(await panel.locator("#reclaim").textContent());
@@ -8422,10 +8424,10 @@ describe("found in the independent review of the short pages", () => {
       // nothing measured yet is not "nothing to free"
       await said({ backups: ok, database: ok }, { reclaimable: { files: 0, backups: 0, orphans: 0, total: 0, unknown: ["files"] } });
       assert.match(await panel.locator("#reclaim h2").textContent(), /Not known yet what can go/);
-      // too little for a step of its own: Cleanup offers nothing, so the overview promises nothing
+      // too little for a step of its own: the backend does not count it as free now
       const little = { files: 0, backups: 0, orphans: 0, repack: 3e6, unused_attributes: 145005, total: 3145005, unknown: [] };
       assert.equal(await said({ backups: ok, database: ok }, { reclaimable: little }), true);
-      await set(page, (p) => (p._overview = { ...p._overview, recommendations: [{ id: "repack", action: "clean", targets: ["repack"], bytes: 3e6 }] }));
+      await set(page, (p) => (p._overview = { ...p._overview, data: { ...p._overview.data, free_now: { ...p._overview.data.free_now, repack: 3e6, total: 3e6 } } }));
       assert.match(await panel.locator("#reclaim h2").textContent(), /2\.86 MB/, "only the step Cleanup has");
       assert.deepEqual(errors, []);
     } finally {

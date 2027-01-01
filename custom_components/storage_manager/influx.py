@@ -424,6 +424,7 @@ class Influx:
         if data["keep"]:
             steady = None  # what goes at night hides what comes in
         measured = influx_sparse.growth(data["sizes"], steady) if steady else None
+        before = data["rate_before"] if data["sparse"] else rate
         return {
             "on": data["sparse"],
             # without a folder for it the user adds the lines; unreadable lines stay alone
@@ -436,8 +437,10 @@ class Influx:
             else "ready",
             "attributes": names,
             "expected": share,
-            "before": data["rate_before"] if data["sparse"] else rate,
+            "before": before,
             "now": measured if data["sparse"] else None,
+            "year": influx_sparse.a_year(before),
+            "year_less": influx_sparse.a_year(before, share),
             "measured_at": steady + influx_sparse.MEASURED_DAYS * 86400 if steady else None,
             "yaml": influx_filter.snippet(influx_sparse.lines(own)),
         }
@@ -654,7 +657,12 @@ class Influx:
                 at, size = data["sizes"][-1]
                 # what is deleted after a while does not grow by the year
                 rate = None if server["keeps"] or self._data["keep"] else self.watch.rate()
-                found["size"] = {"bytes": size, "at": at, "per_day": rate}
+                found["size"] = {
+                    "bytes": size,
+                    "at": at,
+                    "per_day": rate,
+                    "per_year": influx_sparse.a_year(rate),
+                }
         return found
 
     # ---- which entities ------------------------------------------------

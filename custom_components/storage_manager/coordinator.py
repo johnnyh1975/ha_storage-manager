@@ -67,7 +67,7 @@ from . import (
 )
 from . import backups as backup_mod
 from . import usage as usage_mod
-from .advice import Advice, EntityAdvice, Recommendation
+from .advice import NOTHING_FREE, Advice, EntityAdvice, Recommendation, free_now
 from .advisor import EntityFacts, WhatIf
 from .analysis_types import Analysis, EntityInfo, Progress
 from .cleanup import CleanupService
@@ -578,6 +578,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
                 ),
                 "unknown": unknown,
             },
+            "free_now": NOTHING_FREE,
             "recorder": self.recorder_status(),
             "emergency": usage["free"] < safety.EMERGENCY_BELOW,
             "retention_potential": potential,
@@ -602,7 +603,12 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             "busy": self.busy,
             "open_recommendations": [],
         }
-        result["open_recommendations"] = [r["id"] for r in self.advice.recommendations(result)]
+        recommended = self.advice.recommendations(result)
+        result["open_recommendations"] = [r["id"] for r in recommended]
+        result["free_now"] = free_now(
+            result["reclaimable"], recommended, damaged=is_damaged(self.store.data.integrity)
+        )
+        fc["after"] = disk.after_cleanup(fc, usage["free"], result["free_now"]["total"])
         return result
 
     def problems(
