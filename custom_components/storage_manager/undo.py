@@ -548,22 +548,40 @@ def count(session: Session, spec: Spec) -> int:
     return total
 
 
-def export(session: Session, path: Path, spec: Spec) -> Exported:
-    """Write the rows ``spec`` covers to ``path`` and verify the file (blocking)."""
-    if not AVAILABLE:  # pragma: no cover - recorder internals changed
-        raise UndoError("unavailable")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    rows: dict[str, int] = {}
+class _Export:
+    """Writes the rows a spec covers, with the lookup rows they point to."""
 
-    def put(out: Any, line: dict[str, Any]) -> None:
-        out.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
+    def __init__(self, session: Session, out: Any, spec: Spec) -> None:
+        self.session = session
+        self.out = out
+        self.spec = spec
+        # lines written per kind
+        self.rows: dict[str, int] = {}
+
+    def _put(self, line: dict[str, Any]) -> None:
+        self.out.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
         if "t" in line:
-            rows[line["t"]] = rows.get(line["t"], 0) + 1
+            self.rows[line["t"]] = self.rows.get(line["t"], 0) + 1
 
-    with gzip.open(tmp, "wb", compresslevel=6) as out:
-        put(
-            out,
+    def _rows_with(self, table: Any, column: Any, values: list[Any]) -> Iterator[Any]:
+        """The rows whose ``column`` holds one of the values."""
+        for i in range(0, len(values), 500):
+            yield from self.session.execute(
+                select(table).where(column.in_(values[i : i + 500]))
+            ).mappings()
+
+    def write(self) -> dict[str, int]:
+        """The whole file; the row counts its end line names."""
+        self._header()
+        self._states()
+        self._statistics()
+        self._old_statistics()
+        self._events()
+        self.out.write(json.dumps({"kind": "end", "rows": self.rows}).encode() + b"\n")
+        return self.rows
+
+    def _header(self) -> None:
+        self._put(
             {
                 "kind": "header",
                 "format": FORMAT,
@@ -574,103 +592,96 @@ def export(session: Session, path: Path, spec: Spec) -> Exported:
                     for kind, table in _tables().items()
                 },
                 "created": time.time(),
-                "spec": spec.as_dict(),
-            },
+                "spec": self.spec.as_dict(),
+            }
         )
-        # states with their entity ids and attributes
+
+    def _states(self) -> None:
+        """States with their entity ids and attributes."""
         st = States.__table__
-        meta = _ids(session, StatesMeta.entity_id, StatesMeta.metadata_id, list(spec.states))
+        meta = _ids(
+            self.session, StatesMeta.entity_id, StatesMeta.metadata_id, list(self.spec.states)
+        )
         attr_ids: set[int] = set()
         for entity_id, metadata_id in sorted(meta.items()):
-            put(out, {"t": "meta", "id": metadata_id, "entity_id": entity_id})
-            before = spec.states[entity_id]
+            self._put({"t": "meta", "id": metadata_id, "entity_id": entity_id})
+            before = self.spec.states[entity_id]
             where = st.c.metadata_id == metadata_id
             if before is not None:
                 where = where & (st.c.last_updated_ts < before)
-            for row in _paged(session, st, st.c.state_id, where):
+            for row in _paged(self.session, st, st.c.state_id, where):
                 if row.get("attributes_id") is not None:
                     attr_ids.add(int(row["attributes_id"]))
-                put(
-                    out,
-                    {
-                        "t": "state",
-                        "m": metadata_id,
-                        "a": row.get("attributes_id"),
-                        "r": _row(
-                            row, ("state_id", "metadata_id", "attributes_id", "old_state_id")
-                        ),
-                    },
+                kept = _row(row, ("state_id", "metadata_id", "attributes_id", "old_state_id"))
+                self._put(
+                    {"t": "state", "m": metadata_id, "a": row.get("attributes_id"), "r": kept}
                 )
         at = StateAttributes.__table__
-        ordered = sorted(attr_ids)
-        for i in range(0, len(ordered), 500):
-            for attr in session.execute(
-                select(at).where(at.c.attributes_id.in_(ordered[i : i + 500]))
-            ).mappings():
-                put(
-                    out,
-                    {"t": "attr", "id": attr["attributes_id"], "r": _row(attr, ("attributes_id",))},
-                )
-        # statistics with their metadata
+        for attr in self._rows_with(at, at.c.attributes_id, sorted(attr_ids)):
+            self._put(
+                {"t": "attr", "id": attr["attributes_id"], "r": _row(attr, ("attributes_id",))}
+            )
+
+    def _statistics(self) -> None:
+        """Statistics with their metadata."""
         sm = StatisticsMeta.__table__
-        for i in range(0, len(spec.statistics), 500):
-            for smeta in session.execute(
-                select(sm).where(sm.c.statistic_id.in_(spec.statistics[i : i + 500]))
-            ).mappings():
-                meta_id = int(smeta["id"])
-                # "gone": the change deletes the statistic itself, with its metadata
-                gone = smeta["statistic_id"] not in spec.compiled_again
-                put(out, {"t": "smeta", "id": meta_id, "gone": gone, "r": _row(smeta, ("id",))})
-                for kind, table in (("stat", Statistics), ("stst", StatisticsShortTerm)):
-                    t = table.__table__
-                    for stat in _paged(session, t, t.c.id, t.c.metadata_id == meta_id):
-                        put(out, {"t": kind, "m": meta_id, "r": _row(stat, ("id", "metadata_id"))})
-        # old long-term rows of statistics that stay
-        exported = set(spec.statistics)
-        old = sorted(set(spec.old_statistics) - exported)
-        st_long = Statistics.__table__
-        for i in range(0, len(old), 500):
-            for smeta in session.execute(
-                select(sm).where(sm.c.statistic_id.in_(old[i : i + 500]))
-            ).mappings():
-                meta_id = int(smeta["id"])
-                before = spec.old_statistics[str(smeta["statistic_id"])]
-                put(out, {"t": "smeta", "id": meta_id, "r": _row(smeta, ("id",))})
-                where = (st_long.c.metadata_id == meta_id) & (st_long.c.start_ts < before)
-                for stat in _paged(session, st_long, st_long.c.id, where):
-                    # with its id: a rescue knows the hours it brought back by theirs
-                    put(out, {"t": "stat", "m": meta_id, "r": _row(stat, ("metadata_id",))})
-        # events with their types and data
-        types = _ids(session, EventTypes.event_type, EventTypes.event_type_id, spec.event_types)
+        for smeta in self._rows_with(sm, sm.c.statistic_id, self.spec.statistics):
+            meta_id = int(smeta["id"])
+            # "gone": the change deletes the statistic itself, with its metadata
+            gone = smeta["statistic_id"] not in self.spec.compiled_again
+            self._put({"t": "smeta", "id": meta_id, "gone": gone, "r": _row(smeta, ("id",))})
+            for kind, table in (("stat", Statistics), ("stst", StatisticsShortTerm)):
+                t = table.__table__
+                for stat in _paged(self.session, t, t.c.id, t.c.metadata_id == meta_id):
+                    self._put({"t": kind, "m": meta_id, "r": _row(stat, ("id", "metadata_id"))})
+
+    def _old_statistics(self) -> None:
+        """Old long-term rows of statistics that stay."""
+        sm = StatisticsMeta.__table__
+        t = Statistics.__table__
+        old = sorted(set(self.spec.old_statistics) - set(self.spec.statistics))
+        for smeta in self._rows_with(sm, sm.c.statistic_id, old):
+            meta_id = int(smeta["id"])
+            before = self.spec.old_statistics[str(smeta["statistic_id"])]
+            self._put({"t": "smeta", "id": meta_id, "r": _row(smeta, ("id",))})
+            where = (t.c.metadata_id == meta_id) & (t.c.start_ts < before)
+            for stat in _paged(self.session, t, t.c.id, where):
+                # with its id: a rescue knows the hours it brought back by theirs
+                self._put({"t": "stat", "m": meta_id, "r": _row(stat, ("metadata_id",))})
+
+    def _events(self) -> None:
+        """Events with their types and data."""
+        spec = self.spec
+        types = _ids(
+            self.session, EventTypes.event_type, EventTypes.event_type_id, spec.event_types
+        )
         ev = Events.__table__
         data_ids: set[int] = set()
         for event_type, type_id in sorted(types.items()):
-            put(out, {"t": "etype", "id": type_id, "event_type": event_type})
+            self._put({"t": "etype", "id": type_id, "event_type": event_type})
             where = ev.c.event_type_id == type_id
             if spec.events_max_id is not None:
                 where = where & (ev.c.event_id <= spec.events_max_id)
             if spec.events_before is not None:
                 where = where & (ev.c.time_fired_ts < spec.events_before)
-            for row in _paged(session, ev, ev.c.event_id, where):
+            for row in _paged(self.session, ev, ev.c.event_id, where):
                 if row.get("data_id") is not None:
                     data_ids.add(int(row["data_id"]))
-                put(
-                    out,
-                    {
-                        "t": "event",
-                        "ty": type_id,
-                        "d": row.get("data_id"),
-                        "r": _row(row, ("event_id", "event_type_id", "data_id")),
-                    },
-                )
+                kept = _row(row, ("event_id", "event_type_id", "data_id"))
+                self._put({"t": "event", "ty": type_id, "d": row.get("data_id"), "r": kept})
         ed = EventData.__table__
-        ordered = sorted(data_ids)
-        for i in range(0, len(ordered), 500):
-            for data in session.execute(
-                select(ed).where(ed.c.data_id.in_(ordered[i : i + 500]))
-            ).mappings():
-                put(out, {"t": "edata", "id": data["data_id"], "r": _row(data, ("data_id",))})
-        out.write(json.dumps({"kind": "end", "rows": rows}).encode() + b"\n")
+        for data in self._rows_with(ed, ed.c.data_id, sorted(data_ids)):
+            self._put({"t": "edata", "id": data["data_id"], "r": _row(data, ("data_id",))})
+
+
+def export(session: Session, path: Path, spec: Spec) -> Exported:
+    """Write the rows ``spec`` covers to ``path`` and verify the file (blocking)."""
+    if not AVAILABLE:  # pragma: no cover - recorder internals changed
+        raise UndoError("unavailable")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with gzip.open(tmp, "wb", compresslevel=6) as out:
+        rows = _Export(session, out, spec).write()
     header, found, _columns = read_header(tmp)
     if found != rows:  # pragma: no cover - the file system lost data
         tmp.unlink(missing_ok=True)
@@ -984,6 +995,206 @@ def follow(renames: list[list[Any]] | None, name: str, since: float = 0.0) -> st
     return name
 
 
+class _Lookups:
+    """First pass of a restore: the ids the file's lookup rows have in the database now."""
+
+    def __init__(
+        self,
+        session: Session,
+        path: Path,
+        renames: list[list[Any]] | None,
+        since: float,
+        columns: dict[str, set[str]],
+    ) -> None:
+        self.session = session
+        self.path = path
+        self.renames = renames
+        self.since = since
+        self.columns = columns
+        # id in the file -> id now; a statistic without one stays in the file
+        self.entities: dict[int, int] = {}
+        self.attributes: dict[int, int] = {}
+        self.statistics: dict[int, int | None] = {}
+        self.event_types: dict[int, int] = {}
+        self.event_data: dict[int, int] = {}
+        # statistics someone created anew since
+        self.recreated: list[str] = []
+        # statistics this restore created, now or in an attempt that was cut off
+        self.started = _started(path)
+        self.created: set[int] = set()
+
+    def read(self) -> None:
+        """Match every lookup row to one that is there, or insert it."""
+        readers = {
+            "meta": self._entity,
+            "attr": self._attributes,
+            "smeta": self._statistic,
+            "etype": self._event_type,
+            "edata": self._event_data,
+        }
+        for line in read_lines(self.path):
+            if (reader := readers.get(str(line.get("t")))) is not None:
+                reader(line)
+        if self.created - self.started:
+            # before the commit: a second attempt has to know these are not
+            # statistics their integration created anew. No note, no commit
+            note = _started_path(self.path)
+            tmp = note.with_name(note.name + ".tmp")
+            tmp.write_text(json.dumps(sorted(self.created)), encoding="utf-8")
+            tmp.replace(note)
+        self.session.commit()
+
+    def _entity(self, line: dict[str, Any]) -> None:
+        entity_id = follow(self.renames, line["entity_id"], self.since)
+        self.entities[int(line["id"])] = _lookup(
+            self.session, StatesMeta, StatesMeta.metadata_id, {"entity_id": entity_id}
+        ) or _insert_one(self.session, StatesMeta, {"entity_id": entity_id})
+
+    def _attributes(self, line: dict[str, Any]) -> None:
+        values = _columns(StateAttributes, line["r"], self.columns.get("attr", set()))
+        self.attributes[int(line["id"])] = _lookup(
+            self.session,
+            StateAttributes,
+            StateAttributes.attributes_id,
+            {"hash": values.get("hash"), "shared_attrs": values.get("shared_attrs")},
+        ) or _insert_one(self.session, StateAttributes, values)
+
+    def _statistic(self, line: dict[str, Any]) -> None:
+        values = _columns(StatisticsMeta, line["r"], self.columns.get("smeta", set()))
+        if values.get("source") == "recorder":
+            # Home Assistant renames an entity's statistic with the entity
+            values["statistic_id"] = follow(self.renames, str(values["statistic_id"]), self.since)
+        file_id = int(line["id"])
+        found = _lookup(
+            self.session,
+            StatisticsMeta,
+            StatisticsMeta.id,
+            {"statistic_id": values["statistic_id"]},
+        )
+        if found is None:
+            new = _insert_one(self.session, StatisticsMeta, values)
+            self.created.add(new)
+            self.statistics[file_id] = new
+        elif found in self.started or _is_empty(
+            # left empty by an attempt before 2.1.0b2 noted them: no new sum to mix with
+            self.session,
+            found,
+            values.get("unit_of_measurement"),
+        ):
+            self.created.add(found)
+            self.statistics[file_id] = found
+        elif line.get("gone"):
+            # deleted with the change, so it exists again only because its
+            # integration created it anew: the old rows would run ahead of a
+            # new sum (or carry another unit); they stay in the file
+            self.statistics[file_id] = None
+            self.recreated.append(str(values["statistic_id"]))
+        else:
+            self.statistics[file_id] = found
+
+    def _event_type(self, line: dict[str, Any]) -> None:
+        event_type = line["event_type"]
+        self.event_types[int(line["id"])] = _lookup(
+            self.session, EventTypes, EventTypes.event_type_id, {"event_type": event_type}
+        ) or _insert_one(self.session, EventTypes, {"event_type": event_type})
+
+    def _event_data(self, line: dict[str, Any]) -> None:
+        values = _columns(EventData, line["r"], self.columns.get("edata", set()))
+        self.event_data[int(line["id"])] = _lookup(
+            self.session,
+            EventData,
+            EventData.data_id,
+            {"hash": values.get("hash"), "shared_data": values.get("shared_data")},
+        ) or _insert_one(self.session, EventData, values)
+
+
+class _DataRows:
+    """Second pass of a restore: the data rows, under the ids of the first."""
+
+    def __init__(self, ids: _Lookups) -> None:
+        self.ids = ids
+        session = ids.session
+        self.states = _Batch(session, States, "metadata_id", "last_updated_ts")
+        self.stats = _Batch(session, Statistics, "metadata_id", "start_ts")
+        self.short = _Batch(session, StatisticsShortTerm, "metadata_id", "start_ts")
+        self.events = _Batch(session, Events, "event_type_id", "time_fired_ts")
+        self.skipped_recreated = 0
+        # per statistic: the oldest hour in the file, and the total carried on it holds
+        self.oldest: dict[int, float] = {}
+        self.carried: dict[int, dict[str, Any]] = {}
+
+    def read(self) -> None:
+        """Put the rows back that are missing."""
+        readers = {
+            "state": self._state,
+            "stat": self._hour,
+            "stst": self._five_minutes,
+            "event": self._event,
+        }
+        for line in read_lines(self.ids.path):
+            if (reader := readers.get(str(line.get("t")))) is not None:
+                reader(line)
+        for batch in (self.states, self.stats, self.short, self.events):
+            batch.flush()
+        for metadata_id in {*self.oldest, *self.carried}:
+            done = _carry_back(
+                self.ids.session,
+                metadata_id,
+                self.oldest.get(metadata_id),
+                self.carried.get(metadata_id),
+            )
+            if metadata_id in self.carried:
+                self.stats.added += done
+                self.stats.skipped += not done
+        self.ids.session.commit()
+
+    def _state(self, line: dict[str, Any]) -> None:
+        names = self.ids.columns.get("state", set())
+        values = _columns(States, line["r"], names, ("state_id", "old_state_id"))
+        values["metadata_id"] = self.ids.entities[int(line["m"])]
+        values["attributes_id"] = (
+            self.ids.attributes.get(int(line["a"])) if line.get("a") is not None else None
+        )
+        self.states.add(values)
+
+    def _statistic(self, line: dict[str, Any], table: Any) -> dict[str, Any] | None:
+        """The row of a statistic; None when it stays in the file."""
+        values = _columns(table, line["r"], self.ids.columns.get(line["t"], set()), ("id",))
+        metadata_id = self.ids.statistics[int(line["m"])]
+        if metadata_id is None:
+            self.skipped_recreated += 1
+            return None
+        values["metadata_id"] = metadata_id
+        if line["r"].get("id") is not None:
+            values["id"] = line["r"]["id"]
+        return values
+
+    def _hour(self, line: dict[str, Any]) -> None:
+        values = self._statistic(line, Statistics)
+        if values is None:
+            return
+        metadata_id = values["metadata_id"]
+        start = float(values.get("start_ts") or 0)
+        if start == CARRY_TS:
+            self.carried[metadata_id] = values
+            return
+        self.oldest[metadata_id] = min(start, self.oldest.get(metadata_id, start))
+        self.stats.add(values)
+
+    def _five_minutes(self, line: dict[str, Any]) -> None:
+        values = self._statistic(line, StatisticsShortTerm)
+        if values is not None:
+            self.short.add(values)
+
+    def _event(self, line: dict[str, Any]) -> None:
+        values = _columns(Events, line["r"], self.ids.columns.get("event", set()), ("event_id",))
+        values["event_type_id"] = self.ids.event_types[int(line["ty"])]
+        values["data_id"] = (
+            self.ids.event_data.get(int(line["d"])) if line.get("d") is not None else None
+        )
+        self.events.add(values)
+
+
 def restore(session: Session, path: Path, renames: list[list[Any]] | None = None) -> Restored:
     """Bring the rows of ``path`` back (blocking, on the recorder thread).
 
@@ -993,136 +1204,13 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
     if not AVAILABLE:  # pragma: no cover - recorder internals changed
         raise UndoError("unavailable")
     header, _rows, columns = read_header(path)
-    since = float(header.get("created") or 0)
     missing = missing_columns(columns)
     if missing:
         raise UndoError("schema", ", ".join(missing))
-
-    meta: dict[int, int] = {}
-    attrs: dict[int, int] = {}
-    smeta: dict[int, int | None] = {}
-    recreated: list[str] = []
-    # statistics this restore created, now or in an attempt that was cut off
-    started = _started(path)
-    created: set[int] = set()
-    etypes: dict[int, int] = {}
-    edata: dict[int, int] = {}
-    # pass 1: lookup rows
-    for line in read_lines(path):
-        kind = line.get("t")
-        if kind == "meta":
-            entity_id = follow(renames, line["entity_id"], since)
-            meta[int(line["id"])] = _lookup(
-                session, StatesMeta, StatesMeta.metadata_id, {"entity_id": entity_id}
-            ) or _insert_one(session, StatesMeta, {"entity_id": entity_id})
-        elif kind == "attr":
-            values = _columns(StateAttributes, line["r"], columns.get("attr", set()))
-            attrs[int(line["id"])] = _lookup(
-                session,
-                StateAttributes,
-                StateAttributes.attributes_id,
-                {"hash": values.get("hash"), "shared_attrs": values.get("shared_attrs")},
-            ) or _insert_one(session, StateAttributes, values)
-        elif kind == "smeta":
-            values = _columns(StatisticsMeta, line["r"], columns.get("smeta", set()))
-            if values.get("source") == "recorder":
-                # Home Assistant renames an entity's statistic with the entity
-                values["statistic_id"] = follow(renames, str(values["statistic_id"]), since)
-            found = _lookup(
-                session, StatisticsMeta, StatisticsMeta.id, {"statistic_id": values["statistic_id"]}
-            )
-            ours = found is not None and (
-                found in started
-                # left empty by an attempt before 2.1.0b2 noted them: no new sum to mix with
-                or _is_empty(session, found, values.get("unit_of_measurement"))
-            )
-            if found is not None and ours:
-                created.add(found)
-                smeta[int(line["id"])] = found
-            elif found is not None and line.get("gone"):
-                # deleted with the change, so it exists again only because its
-                # integration created it anew: the old rows would run ahead of a
-                # new sum (or carry another unit); they stay in the file
-                smeta[int(line["id"])] = None
-                recreated.append(str(values["statistic_id"]))
-            elif found is not None:
-                smeta[int(line["id"])] = found
-            else:
-                new = _insert_one(session, StatisticsMeta, values)
-                created.add(new)
-                smeta[int(line["id"])] = new
-        elif kind == "etype":
-            event_type = line["event_type"]
-            etypes[int(line["id"])] = _lookup(
-                session, EventTypes, EventTypes.event_type_id, {"event_type": event_type}
-            ) or _insert_one(session, EventTypes, {"event_type": event_type})
-        elif kind == "edata":
-            values = _columns(EventData, line["r"], columns.get("edata", set()))
-            edata[int(line["id"])] = _lookup(
-                session,
-                EventData,
-                EventData.data_id,
-                {"hash": values.get("hash"), "shared_data": values.get("shared_data")},
-            ) or _insert_one(session, EventData, values)
-    if created - started:
-        # before the commit: a second attempt has to know these are not
-        # statistics their integration created anew. No note, no commit
-        note = _started_path(path)
-        tmp = note.with_name(note.name + ".tmp")
-        tmp.write_text(json.dumps(sorted(created)), encoding="utf-8")
-        tmp.replace(note)
-    session.commit()
-
-    # pass 2: data rows
-    states = _Batch(session, States, "metadata_id", "last_updated_ts")
-    stats = _Batch(session, Statistics, "metadata_id", "start_ts")
-    short = _Batch(session, StatisticsShortTerm, "metadata_id", "start_ts")
-    events = _Batch(session, Events, "event_type_id", "time_fired_ts")
-    skipped_recreated = 0
-    # per statistic: the oldest hour in the file, and the total carried on it holds
-    oldest: dict[int, float] = {}
-    carried: dict[int, dict[str, Any]] = {}
-    for line in read_lines(path):
-        kind = line.get("t")
-        if kind == "state":
-            values = _columns(
-                States, line["r"], columns.get("state", set()), ("state_id", "old_state_id")
-            )
-            values["metadata_id"] = meta[int(line["m"])]
-            values["attributes_id"] = (
-                attrs.get(int(line["a"])) if line.get("a") is not None else None
-            )
-            states.add(values)
-        elif kind in ("stat", "stst"):
-            table = Statistics if kind == "stat" else StatisticsShortTerm
-            values = _columns(table, line["r"], columns.get(kind, set()), ("id",))
-            metadata_id = smeta[int(line["m"])]
-            if metadata_id is None:
-                skipped_recreated += 1
-                continue
-            values["metadata_id"] = metadata_id
-            if line["r"].get("id") is not None:
-                values["id"] = line["r"]["id"]
-            if kind == "stat":
-                start = float(values.get("start_ts") or 0)
-                if start == CARRY_TS:
-                    carried[metadata_id] = values
-                    continue
-                oldest[metadata_id] = min(start, oldest.get(metadata_id, start))
-            (stats if kind == "stat" else short).add(values)
-        elif kind == "event":
-            values = _columns(Events, line["r"], columns.get("event", set()), ("event_id",))
-            values["event_type_id"] = etypes[int(line["ty"])]
-            values["data_id"] = edata.get(int(line["d"])) if line.get("d") is not None else None
-            events.add(values)
-    for batch in (states, stats, short, events):
-        batch.flush()
-    for metadata_id in {*oldest, *carried}:
-        done = _carry_back(session, metadata_id, oldest.get(metadata_id), carried.get(metadata_id))
-        if metadata_id in carried:
-            stats.added += done
-            stats.skipped += not done
-    session.commit()
+    ids = _Lookups(session, path, renames, float(header.get("created") or 0), columns)
+    ids.read()
+    rows = _DataRows(ids)
+    rows.read()
     try:
         # complete: the database may give these ids to other statistics later
         _started_path(path).unlink(missing_ok=True)
@@ -1130,16 +1218,16 @@ def restore(session: Session, path: Path, renames: list[list[Any]] | None = None
         _LOGGER.warning("Could not remove %s", _started_path(path), exc_info=True)
     return {
         "added": {
-            "states": states.added,
-            "statistics": stats.added + short.added,
-            "events": events.added,
+            "states": rows.states.added,
+            "statistics": rows.stats.added + rows.short.added,
+            "events": rows.events.added,
         },
         "skipped": {
-            "states": states.skipped,
-            "statistics": stats.skipped + short.skipped + skipped_recreated,
-            "events": events.skipped,
+            "states": rows.states.skipped,
+            "statistics": rows.stats.skipped + rows.short.skipped + rows.skipped_recreated,
+            "events": rows.events.skipped,
         },
-        "recreated": sorted(set(recreated)),
+        "recreated": sorted(set(ids.recreated)),
     }
 
 

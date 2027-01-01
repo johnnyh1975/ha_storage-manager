@@ -20,14 +20,10 @@ KNOWN = {
     "advice.py:recommendations": 17,
     "advisor.py:recommend": 16,
     "backups.py:plan_rotation": 19,
-    "database.py:_analyze": 37,
     "dead.py:async_list": 17,
     "explorer.py:scan": 20,
     "renames.py:async_follow": 21,
     "repairs.py:async_update_issues": 19,
-    "statistic_move.py:async_move": 29,
-    "undo.py:export": 25,
-    "undo.py:restore": 26,
     "usage.py:scan_yaml": 16,
 }
 
