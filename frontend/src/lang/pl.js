@@ -787,6 +787,7 @@ export const pl = {
   busy_rescue: "Odzyskiwanie dawnych statystyk",
   action_statistics_rescued: "Odzyskano dawne statystyki",
   undo_rescued: "Odzyskane wartości godzinowe są znów usuwane (statystyki: {count}), a sumy liczników wracają do poprzedniego stanu. To, co zapisano od tamtej pory, zostaje.",
+  undo_rescued_one: "Odzyskane wartości godzinowe są znów usuwane (statystyki: 1), a sumy liczników wracają do poprzedniego stanu. To, co zapisano od tamtej pory, zostaje.",
   undo_rescued_done: "Usunięte ponownie wartości godzinowe: {n}.",
   err_rescue_not_ready: "Home Assistant jeszcze się uruchamia. Spróbuj ponownie za chwilę.",
   err_rescue_reading: "Trwa odczyt innego źródła. Spróbuj ponownie później.",

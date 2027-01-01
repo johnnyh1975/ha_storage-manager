@@ -392,6 +392,18 @@ test("one word for what is recorded, for the history, for Undo and for the searc
   }
 });
 
+test("taking a rescue back names one statistic as one, and its button does not say restore", async () => {
+  for (const language of ["de", "en", "es", "fr", "it", "nl", "pl", "pt"]) {
+    await loadLanguage({ language });
+    const t = translator({ language });
+    // Polish writes "statystyki: 1", the same for any number
+    if (language !== "pl") assert.notEqual(t("undo_rescued", { count: "1" }), t("undo_rescued", { count: "2" }).replace("2", "1"), language);
+    // Undo also takes hours away again: it must not read as bringing something back
+    assert.notEqual(t("undo_button"), t("undo_confirm"), language);
+    assert.ok(t("undo_saved").includes(t("undo_button")), language);
+  }
+});
+
 test("a room that can only stay longer says so, in every language", async () => {
   const only = { de: /nur länger/, en: /only be kept longer/, es: /solo se pueden? conservar más/, fr: /que plus longtemps/, it: /solo più a lungo/, nl: /alleen langer/, pl: /tylko dłużej/, pt: /só pode(m)? ser (mantid|guardad|conservad)\S+ (durante )?mais/ };
   for (const [lang, texts] of Object.entries(await languages())) assert.match(texts.hold_only_longer, only[lang], lang);

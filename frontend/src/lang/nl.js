@@ -785,6 +785,7 @@ export const nl = {
   busy_rescue: "Oude statistieken worden teruggehaald",
   action_statistics_rescued: "Oude statistieken teruggehaald",
   undo_rescued: "De teruggehaalde uurwaarden van {count} statistieken worden weer verwijderd en de sommen van de meters dalen naar waar ze waren. Wat sindsdien is vastgelegd, blijft.",
+  undo_rescued_one: "De teruggehaalde uurwaarden van 1 statistiek worden weer verwijderd en de sommen van de meters dalen naar waar ze waren. Wat sindsdien is vastgelegd, blijft.",
   undo_rescued_done: "{n} uurwaarden weer verwijderd.",
   err_rescue_not_ready: "Home Assistant start nog. Probeer het zo opnieuw.",
   err_rescue_reading: "Er wordt een andere bron gelezen. Probeer het daarna opnieuw.",

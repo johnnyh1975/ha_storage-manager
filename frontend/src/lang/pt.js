@@ -786,6 +786,7 @@ export const pt = {
   busy_rescue: "A recuperar estatísticas antigas",
   action_statistics_rescued: "Estatísticas antigas recuperadas",
   undo_rescued: "Os valores horários recuperados de {count} estatísticas são retirados de novo, e as somas dos contadores descem para onde estavam. O que foi registado desde então fica.",
+  undo_rescued_one: "Os valores horários recuperados de 1 estatística são retirados de novo, e as somas dos contadores descem para onde estavam. O que foi registado desde então fica.",
   undo_rescued_done: "{n} valores horários retirados de novo.",
   err_rescue_not_ready: "O Home Assistant ainda está a iniciar. Tente de novo dentro de momentos.",
   err_rescue_reading: "Está a ser lida outra fonte. Tente de novo depois.",
