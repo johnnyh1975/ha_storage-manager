@@ -25,9 +25,6 @@ KNOWN = {
     "explorer.py:scan": 20,
     "renames.py:async_follow": 21,
     "repairs.py:async_update_issues": 19,
-    "statistic_move.py:async_move": 29,
-    "undo.py:export": 25,
-    "undo.py:restore": 26,
     "usage.py:scan_yaml": 16,
 }
 
