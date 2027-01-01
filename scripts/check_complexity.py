@@ -20,7 +20,6 @@ KNOWN = {
     "advice.py:recommendations": 17,
     "advisor.py:recommend": 16,
     "backups.py:plan_rotation": 19,
-    "database.py:_analyze": 37,
     "dead.py:async_list": 17,
     "explorer.py:scan": 20,
     "renames.py:async_follow": 21,
