@@ -62,7 +62,6 @@ from . import (
     statistics_age,
     switched_off,
     thinning,
-    undo,
     undo_service,
     unused_statistics,
     write_heatmap,
@@ -104,6 +103,7 @@ from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
 from .findings import Findings
 from .group_rules import GroupRules
+from .gui_recorder_import import GuiRecorder, GuiRecorderImport, Imported
 from .health_service import HealthService
 from .influx import Influx
 from .keep_longer import KeepLonger
@@ -111,10 +111,10 @@ from .lean_templates import LeanTemplates, Removed, SetUp
 from .notifications import Notifier
 from .outlook import InAYear, Outlook
 from .overview_types import Overview
+from .purge import Purge
 from .purge_watch import PurgeWatch
 from .recorder_settings import (
     ExclusionOrphans,
-    GuiRecorder,
     OrphansRemoved,
     RecorderSettings,
     RecorderStatus,
@@ -123,12 +123,16 @@ from .recorder_settings import (
 from .renames import Renames
 from .retention import Retention
 from .retention_rules import Rules
+from .rules_enforced import RulesEnforced
 from .safety_service import Safety
+from .shortening import Shortening
 from .small_backups import SmallBackups
+from .standard_run import StandardRun
 from .statistics_age import StatisticsAge
 from .store import ManagerStore, SmallState, is_damaged
 from .switched_off import SwitchedOff
 from .thinning import BackupThinning
+from .tiers import Tiers
 from .undo_files import UndoFiles
 from .undo_service import UndoService
 from .unused_statistics import SwitchedOn, Unused, UnusedStatistics
@@ -169,6 +173,12 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         self.rules = Rules(self)
         self.findings = Findings(self)
         self.usage = UsageLookup(self)
+        self.rules_enforced = RulesEnforced(self)
+        self.shortening = Shortening(self)
+        self.tiers = Tiers(self)
+        self.purge = Purge(self)
+        self.standard_run = StandardRun(self)
+        self.gui_recorder = GuiRecorderImport(self)
         self.undo_files = UndoFiles(self)
         self.entity_refs = EntityRefs(self)
         self.health = HealthService(self)
@@ -1094,7 +1104,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     async def async_keep_standard(self) -> int:
         """Delete what the standard no longer keeps while single entities are kept longer."""
-        return await self.keep_longer.async_run()
+        return await self.standard_run.async_run()
 
     def thinning_preview(self, options: dict[str, Any]) -> thinning.Preview:
         """What the thinning would delete with these settings."""
@@ -1400,11 +1410,11 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     async def async_gui_recorder_preview(self) -> GuiRecorder:
         """GUI Recorder's exclusions, each judged before the import."""
-        return await self.recorder_settings.async_gui_recorder_preview()
+        return await self.gui_recorder.async_preview()
 
-    async def async_import_gui_recorder(self, entity_ids: list[str]) -> retention.Imported:
+    async def async_import_gui_recorder(self, entity_ids: list[str]) -> Imported:
         """Take the chosen ones of GUI Recorder's exclusions over."""
-        return await self.recorder_settings.async_import_gui_recorder(entity_ids)
+        return await self.gui_recorder.async_import(entity_ids)
 
     async def async_db_storage_preview(self) -> db_storage_import.Preview:
         """DB Storage Manager's rules, each judged before the import."""
@@ -1655,7 +1665,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     async def async_keep_lapsed(self, entity_ids: list[str], *, keep: bool) -> None:
         """Answer for entities a rule no longer keeps longer: keep their history, or let it go."""
-        await self.keep_longer.async_answer(entity_ids, keep=keep)
+        await self.group_rules.async_answer(entity_ids, keep=keep)
 
     async def async_follow_rename(self, old: str, new: str) -> list[str]:
         """Move the rules of a renamed entity to its new id (renames.py)."""
@@ -1799,30 +1809,16 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
     # ---- Retention (retention.py)
 
     def estimate_purge(self, by_tier: dict[int, list[str]]) -> int:
-        """Rough bytes freed when purging entities down to keep_days (retention.py)."""
+        """Rough bytes freed when purging entities down to keep_days (retention_rules.py)."""
         return self.rules.estimate_purge(by_tier)
 
     def tier_of(self, entity_id: str) -> str:
-        """An entity's own retention setting (retention.py)."""
+        """An entity's own retention setting (retention_rules.py)."""
         return self.rules.tier_of(entity_id)
 
     def set_tier(self, entity_id: str, tier: str) -> None:
-        """Store an entity's own retention setting (retention.py)."""
-        self.retention.set_tier(entity_id, tier)
-
-    async def async_purge_now(
-        self,
-        by_tier: dict[int, list[str]],
-        *,
-        apply: Callable[[], None],
-        action: str,
-        details: dict[str, Any],
-        revert: undo.Revert | None = None,
-    ) -> retention.Purged:
-        """Change settings and purge what they no longer keep, after the safety chain."""
-        return await self.retention.async_purge_now(
-            by_tier, apply=apply, action=action, details=details, revert=revert
-        )
+        """Store an entity's own retention setting (tiers.py)."""
+        self.tiers.set_tier(entity_id, tier)
 
     async def async_apply_recorder_changes(
         self,

@@ -101,7 +101,7 @@ async def test_every_place_says_the_same(hass: HomeAssistant) -> None:
     # what was read from the database stays: a rule decides by it whether it may cut
     # without notice, and after an Undo the older rows are back
     assert left["oldest"] == pytest.approx(time.time() - 10 * DAY, abs=60)
-    assert coordinator.group_rules._young(DOOR, 7, time.time()) is False
+    assert coordinator.rules_enforced._young(DOOR, 7, time.time()) is False
     # the history is 7 days long now: a second cut starts from there
     assert coordinator.estimate_purge({7: [DOOR]}) == pytest.approx(0, abs=10)
     assert coordinator.estimate_purge({1: [DOOR]}) == pytest.approx(60_000, abs=100)

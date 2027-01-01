@@ -95,7 +95,7 @@ class Outlook:
         if not entities or not size:
             return None
         data = c.store.data
-        rules = await c.group_rules.async_enforced()
+        rules = await c.rules_enforced.async_enforced()
         excluded = {*data.excluded, *data.rule_excluded}
         standard = c.rules.standard()
         known = c.known_entities()

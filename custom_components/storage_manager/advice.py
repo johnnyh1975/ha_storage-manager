@@ -1,4 +1,4 @@
-"""Recommendations: facts per entity, the advisor's rules, kinds, savings and writers."""
+"""Recommendations: the advisor's rules, kinds, savings and writers."""
 
 from __future__ import annotations
 
@@ -213,7 +213,7 @@ def free_now(parts: Reclaimable, steps: list[Recommendation], *, damaged: bool) 
 
 
 class Advice:
-    """Recommendations: facts per entity, the advisor's rules, kinds, savings and writers."""
+    """Recommendations: the advisor's rules, kinds, savings and writers."""
 
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass, store and the shared data come from it."""

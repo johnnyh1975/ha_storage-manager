@@ -307,12 +307,12 @@ async def test_a_rule_that_keeps_less_waits_as_well(hass: HomeAssistant) -> None
         dr.async_get(hass).async_update_device(home["id"], area_id=None)
         c.keep_longer.check()
         assert c.rules.days()["sensor.keep"] == 730
-        assert "sensor.keep" not in await c.group_rules.async_due()
+        assert "sensor.keep" not in await c.rules_enforced.async_due()
         for entity_id in c.store.data.keep_watch["pending"]:
             c.store.data.keep_watch["pending"][entity_id] -= NOTICE_SECONDS
         c.keep_longer.check()
         assert c.rules.days()["sensor.keep"] == 400
-        assert (await c.group_rules.async_due())["sensor.keep"] == "400"
+        assert (await c.rules_enforced.async_due())["sensor.keep"] == "400"
 
 
 async def test_removing_a_rule_is_previewed_and_undone(hass: HomeAssistant) -> None:

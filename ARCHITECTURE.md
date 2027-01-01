@@ -45,7 +45,7 @@ flowchart TB
 
 InfluxDB and Grafana are set up by `influx_setup.py` and `grafana.py`. Installing and starting an app, and the steps of a setup in the background, are shared in `app_setup.py`. `influx_app.py` creates the database and the user through the page of the InfluxDB app, only while a setup a person started is at work. Both can be set up in one go: `Influx.async_setup` checks everything that was entered, runs its steps and hands over to `Grafana.async_begin`, with a way to create an access that only reads. `network_search.py` looks for servers around Home Assistant, only when asked; a few known names are asked without that, but only in a private network. Before the person presses the button nobody signs in anywhere. What is stored has its types in `store.py`, what the page shows of InfluxDB in `influx_types.py`, the analysis of the database in `analysis_types.py`, the overview (`coordinator.data`) in `overview_types.py`, everything else in the module it comes from. What `grafana.py` could not read of the dashboards is unknown, never "not used".
 
-How long an entity's history is kept is answered in one place, `retention_rules.py` (`coordinator.rules`): the standard, the entity's own setting, the rules that reach it. That module only reads, so every part may ask it. So do `findings.py` (`coordinator.findings`: what is left over, what a backup plan would delete, what a repack needs) and `usage_lookup.py` (`coordinator.usage`: what uses an entity). What changes these settings, and deletes, is in `retention.py`, `group_rules.py` and `keep_longer.py`.
+How long an entity's history is kept is answered in one place, `retention_rules.py` (`coordinator.rules`): the standard, the entity's own setting, the rules that reach it. That module only reads, so every part may ask it. So do `findings.py` (`coordinator.findings`: what is left over, what a backup plan would delete, what a repack needs) and `usage_lookup.py` (`coordinator.usage`: what uses an entity). What changes these settings is in `retention.py`, `group_rules.py` and `tiers.py`; what then deletes is in `purge.py` (at once, after a confirmation), `retention.py` and `standard_run.py` (every night).
 
 Two things to know when you change this path:
 
@@ -101,11 +101,11 @@ Only the modules in these tables delete. **A new place that deletes is a change 
 |---|---|---|---|
 | History, statistics and events chosen in a cleanup | `cleanup.py` | Panel, action | yes |
 | History beyond the retention, and attributes nothing uses | `cleanup.py`, `unused_attributes.py` | Panel, action | no |
-| History past a shorter tier or rule | `retention.py` (also for `group_rules.py` and `settings_copy.py`) | Panel, action `set_retention`; then every hour or night | when applied |
+| History past a shorter tier or rule | `purge.py` (for `retention.py`, `group_rules.py` and `settings_copy.py`), then `retention.py` | Panel, action `set_retention`; then every hour or night | when applied |
 | Events past the rule for their type | `event_retention.py` | Panel; then every night | when applied |
 | Long-term statistics past their age | `statistics_age.py` | Panel (through `cleanup.py`); then every night | when applied |
-| Everything past the standard or its own longer time, while something is kept longer (single entities, or a rule for a device, room, kind of sensor or integration) | `keep_longer.py` | Every day, in place of Home Assistant's own purge | no |
-| History of archived entities past their time | `influx_archive.py`, with `influx_check.py` | Panel (through `retention.py`); then every night, only what InfluxDB has confirmed value by value | when applied |
+| Everything past the standard or its own longer time, while something is kept longer (single entities, or a rule for a device, room, kind of sensor or integration) | `standard_run.py` | Every day, in place of Home Assistant's own purge | no |
+| History of archived entities past their time | `influx_archive.py`, with `influx_check.py` | Panel (through `purge.py`); then every night, only what InfluxDB has confirmed value by value | when applied |
 | Hours compiled after a statistic was switched off | `unused_statistics.py` | Start and every day | no |
 | The old name of a statistic moved to its successor | `statistic_move.py` | Panel | yes |
 | Hours a rescue or a move had added, also those of an old entity | `rescue.py` (joined by `rescue_successors.py`), `statistic_move.py` | Undo | |
@@ -125,7 +125,7 @@ The SQL for this is in `database.py`, `undo.py` and the modules named. A repack 
 | Values in InfluxDB 1 and 2 past their time | `influx_keep.py`, `influx_points.py` | Only what Home Assistant sent; never the copied statistics. Undo when applied, up to a limit; none for the nightly run |
 | The dashboard Storage Manager made in Grafana | `grafana.py` | Only that one, by its own id; no Undo, it can be created again |
 
-`retention.py`, `keep_longer.py` and `group_rules.py` leave archived entities out of their own runs (`InfluxArchive.hold_back` and `split`), so none of these runs deletes their history without the comparison. The exception is Home Assistant's own purge, nightly or started by a cleanup (`cleanup.py`, target `purge`): it cannot leave out entities. The preview of that cleanup names the archived entities InfluxDB has not confirmed (`InfluxArchive.unproven`).
+`retention.py`, `standard_run.py` and `shortening.py` leave archived entities out of their own runs (`InfluxArchive.hold_back` and `split`), so none of these runs deletes their history without the comparison. The exception is Home Assistant's own purge, nightly or started by a cleanup (`cleanup.py`, target `purge`): it cannot leave out entities. The preview of that cleanup names the archived entities InfluxDB has not confirmed (`InfluxArchive.unproven`).
 
 InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a lock, but not the safety chain, which is about the recorder database.
 

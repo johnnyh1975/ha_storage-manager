@@ -1,4 +1,4 @@
-"""The safety chain and the health checks as the coordinator offers them."""
+"""The safety chain as the coordinator offers them."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 class Safety:
-    """The safety chain and the health checks as the coordinator offers them."""
+    """The safety chain as the coordinator offers them."""
 
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass, store and the shared data come from it."""

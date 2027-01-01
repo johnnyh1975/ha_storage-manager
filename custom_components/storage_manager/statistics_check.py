@@ -39,7 +39,7 @@ class Issue(TypedDict):
     type: str
     # what Home Assistant says about it, by type
     data: dict[str, Any]
-    # it belongs to no entity Home Assistant knows (safety_service.py)
+    # it belongs to no entity Home Assistant knows (health_service.py)
     orphan: NotRequired[bool]
 
 

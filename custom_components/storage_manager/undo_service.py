@@ -514,7 +514,7 @@ class UndoService:
             candidate = view.with_entities({entity_id: old}, {})
             # archived ones too: they would go at night
             if entity_id not in waits and any(
-                await self._c.group_rules.async_shortened_split(candidate, {entity_id}, strict=True)
+                await self._c.shortening.async_split(candidate, {entity_id}, strict=True)
             ):
                 kept += 1
                 continue
@@ -527,7 +527,7 @@ class UndoService:
             candidate = view.with_rule(key, old)
             reached = self._members(key) - waits.keys()
             if any(
-                await self._c.group_rules.async_shortened_split(
+                await self._c.shortening.async_split(
                     candidate, reached, strict=True, confirms=reached
                 )
             ):
@@ -538,7 +538,7 @@ class UndoService:
         excluded = back.get("excluded")
         if isinstance(excluded, dict):
             view = view.with_entities({}, {e: False for e, lifted in excluded.items() if lifted})
-        tiers = await self._c.group_rules.async_enforced(view, strict=True)
+        tiers = await self._c.rules_enforced.async_enforced(view, strict=True)
         standard = self._c.rules.standard()
         again = 0
         # a rule's entities too: an Undo of a rule per device or integration
@@ -594,9 +594,9 @@ class UndoService:
         self._c.unused.forget_sweeps(statistics_on)
         for entity_id, (old, new) in _pairs(back.get("retention")).items():
             if is_tier(old) and self._c.rules.tier_of(entity_id) == new:
-                self._c.retention.set_tier(entity_id, old, settle=False)
+                self._c.tiers.set_tier(entity_id, old, settle=False)
                 done["retention"][entity_id] = old
-        self._c.retention.settled()
+        self._c.tiers.settled()
         excluded = back.get("excluded") or {}
         if isinstance(excluded, dict):
             done["include"] = [e for e in data.excluded if excluded.get(e)]

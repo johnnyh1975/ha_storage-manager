@@ -29,6 +29,7 @@ from custom_components.storage_manager import (
     recorder_config,
     retention_rules,
     safety,
+    standard_run,
 )
 from custom_components.storage_manager.const import (
     DOMAIN,
@@ -207,7 +208,7 @@ async def test_the_standard_reaches_every_entity(hass: HomeAssistant) -> None:
 
     with (
         _restarted(coordinator, 90),
-        patch.object(keep_longer, "PURGE_CHUNK", 10),
+        patch.object(standard_run, "PURGE_CHUNK", 10),
         patch.object(database, "async_purge_entities", purge),
     ):
         count = await coordinator.async_keep_standard()
@@ -240,7 +241,7 @@ async def test_a_standard_run_cut_short_is_in_the_activity(hass: HomeAssistant) 
     await _old_rows(hass, 20)
     with (
         _restarted(coordinator, 90),
-        patch.object(keep_longer, "PURGE_CHUNK", 10),
+        patch.object(standard_run, "PURGE_CHUNK", 10),
         patch.object(
             database, "async_purge_entities", AsyncMock(side_effect=[0, OSError("disk full")])
         ),
@@ -408,7 +409,7 @@ async def test_the_daily_step_runs_it(hass: HomeAssistant) -> None:
     coordinator.options = {**coordinator.options, "nightly_run": False}
     at = dt_util.now().replace(hour=4, minute=37, second=0) + timedelta(days=1)
     with (
-        patch.object(coordinator.keep_longer, "async_run", AsyncMock(return_value=0)) as run,
+        patch.object(coordinator.standard_run, "async_run", AsyncMock(return_value=0)) as run,
         patch.object(coordinator, "async_nightly", AsyncMock()) as nightly,
     ):
         async_fire_time_changed(hass, at)
