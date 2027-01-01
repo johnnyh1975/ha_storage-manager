@@ -1003,6 +1003,10 @@ class ManagerData:
     # package file last written instead of writing it without them
     unreadable: list[str] = field(default_factory=list, compare=False)
 
+    def is_backup_kept(self, backup_id: str) -> bool:
+        """A person keeps this backup: nothing here deletes it."""
+        return backup_id in self.kept_backups
+
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ManagerData:
         """Build from stored dict, tolerating missing keys."""

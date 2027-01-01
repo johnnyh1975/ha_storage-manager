@@ -268,7 +268,7 @@ async def test_a_run_uses_the_settings_of_its_moment(
     await _age(hass, POWER, [4, 2])
     server.broken |= AWAY
     await c.async_nightly("test")
-    c.retention.set_tier(POWER, "7")
+    c.tiers.set_tier(POWER, "7")
     server.broken.clear()
     await c.influx.archive.async_tick()
     assert await _kept(hass) == [4, 2]
@@ -314,14 +314,14 @@ async def test_too_late_or_changed(
     assert data["last"]["error"] == "slow" and await _kept(hass) == [9, 5, 4, 2, 1]
     # the safety chain has the last word
     with patch.object(
-        c.retention,
-        "async_purge_now",
+        c.purge,
+        "async_now",
         return_value={"blocked": {"reason": "no_backup", "detail": "7"}},
     ):
         await _short(hass, c)
     last = data["last"]
     assert (last["error"], last["reason"], last["detail"]) == ("blocked", "no_backup", "7")
-    with patch.object(c.retention, "async_purge_now", side_effect=HomeAssistantError("x")):
+    with patch.object(c.purge, "async_now", side_effect=HomeAssistantError("x")):
         await _short(hass, c)
     assert data["last"]["error"] == "failed"
 
@@ -333,7 +333,7 @@ async def test_too_late_or_changed(
     assert data["last"]["error"] == "changed" and await _kept(hass) == [9, 5, 4, 2, 1]
     c.store.data.retention.clear()
     # a page of the database, or what a test does not know: said, and logged
-    with patch.object(c.retention, "async_purge_now", side_effect=RuntimeError("x")):
+    with patch.object(c.purge, "async_now", side_effect=RuntimeError("x")):
         await _short(hass, c)
     assert data["last"]["error"] == "failed" and archive.status()["running"] is None
     assert "not shortened" in caplog.text
@@ -429,7 +429,7 @@ async def test_what_cannot_be_archived(hass: HomeAssistant, server: FakeInflux, 
     ):
         await c.async_influx_archive_switch([POWER], on=True)
     # it records nothing any more: no longer archived
-    c.retention.set_tier("sensor.kept_back", "drop")
+    c.tiers.set_tier("sensor.kept_back", "drop")
     assert data.influx["archive"]["on"] == {}
     rows = (await c.async_influx_archive())["rows"]
     assert archive.status()["on"] == 0 and rows[POWER]["on"] is False
@@ -537,7 +537,7 @@ async def test_a_rule_waits_too(hass: HomeAssistant, server: FakeInflux, c) -> N
     await _on(hass, c)
     rule = {POWER: {"tier": "3", "rule": "integration:demo"}}
     with (
-        patch.object(c.group_rules, "async_due", return_value={POWER: "3"}),
+        patch.object(c.rules_enforced, "async_due", return_value={POWER: "3"}),
         patch.object(c.rules, "resolve", return_value=rule),
     ):
         await c.async_run_retention(include_drop=False, include_daily=True)
@@ -553,7 +553,7 @@ async def test_a_rule_waits_too(hass: HomeAssistant, server: FakeInflux, c) -> N
     for due in ({"return_value": {}}, {"side_effect": RuntimeError}):
         c.influx.archive._due[POWER] = 3
         with (
-            patch.object(c.group_rules, "async_due", **due),
+            patch.object(c.rules_enforced, "async_due", **due),
             patch.object(c.rules, "resolve", return_value=rule),
         ):
             await c.influx.archive.async_run()
@@ -685,7 +685,7 @@ async def test_never_shortened_and_renamed(hass: HomeAssistant, server: FakeInfl
     await _night(c)
     assert 8.0 in [value for _at, value in _there(server)]
     # nothing recorded any more ends it: what InfluxDB has stays there as well
-    c.retention.set_tier("sensor.new", "drop")
+    c.tiers.set_tier("sensor.new", "drop")
     assert data["on"] == {} and data["held"] == ["sensor.new", POWER]
     assert c.store.data.history[-1]["action"] == "influx_archive_off"
 
@@ -751,7 +751,7 @@ async def test_off_while_values_wait(hass: HomeAssistant, server: FakeInflux, c)
         assert await archive._async_loses([POWER]) == {}
         with patch.object(c.rules, "enforced", return_value=True):
             assert (await archive._async_loses([POWER]))[POWER]["days"] == c.standard_days()
-        with patch.object(c.group_rules, "async_enforced", return_value={POWER: "5"}):
+        with patch.object(c.rules_enforced, "async_enforced", return_value={POWER: "5"}):
             assert (await archive._async_loses([POWER]))[POWER]["days"] == 5
     c.store.data.retention[POWER] = "3"
     await c.async_influx_archive_switch([POWER], on=False, final=True)
@@ -767,7 +767,7 @@ async def test_a_longer_time_chosen_while_it_compares(
 
     async def meanwhile(*args: Any) -> Any:
         found = await check(*args)
-        c.retention.set_tier(POWER, "400")
+        c.tiers.set_tier(POWER, "400")
         return found
 
     with patch.object(archive, "_async_check", meanwhile):
@@ -789,7 +789,7 @@ async def test_fewer_days_than_shown(hass: HomeAssistant, server: FakeInflux, c)
     assert await _kept(hass) == [5, 4, 2, 1]
     # and a time chosen between the preview and the click counts
     looked = await c.async_influx_archive_shorten(3, dry_run=True, expect={})
-    c.retention.set_tier(POWER, "30")
+    c.tiers.set_tier(POWER, "30")
     await c.async_influx_archive_shorten(3, dry_run=False, expect=looked["plan"])
     await hass.async_block_till_done(wait_background_tasks=True)
     assert await _kept(hass) == [5, 4, 2, 1]
@@ -802,7 +802,7 @@ async def test_a_rule_for_the_last_hour(hass: HomeAssistant, server: FakeInflux,
     rule = {POWER: {"tier": "drop", "rule": "integration:demo"}}
     server.broken |= AWAY
     with (
-        patch.object(c.group_rules, "async_due", return_value={POWER: "drop"}),
+        patch.object(c.rules_enforced, "async_due", return_value={POWER: "drop"}),
         patch.object(c.rules, "resolve", return_value=rule),
     ):
         await c.async_run_retention(include_drop=True, include_daily=False)
@@ -834,7 +834,7 @@ async def test_the_preview_of_a_rule_for_the_last_hour(
         with (
             patch.object(c.rules, "resolve", side_effect=resolve),
             patch.object(
-                rules,
+                c.rules_enforced,
                 "async_enforced",
                 side_effect=lambda s=None, *_a, **_k: {e: r["tier"] for e, r in resolve(s).items()},
             ),
@@ -846,7 +846,7 @@ async def test_the_preview_of_a_rule_for_the_last_hour(
 async def test_compared_further_than_it_deletes(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """What a run could still reach until it is done is compared before."""
     await _on(hass, c)
-    c.retention.set_tier(POWER, "3")
+    c.tiers.set_tier(POWER, "3")
     await _age(hass, POWER, [9, 5, 4, 2.9, 1])
     server.lines.clear()
     server.refuses.add("value=3.5")
@@ -881,12 +881,12 @@ async def test_a_time_chosen_while_the_night_compares(
     hass: HomeAssistant, server: FakeInflux, c
 ) -> None:
     await _on(hass, c)
-    c.retention.set_tier(POWER, "3")
+    c.tiers.set_tier(POWER, "3")
     archive, check = c.influx.archive, c.influx.archive._async_check
 
     async def meanwhile(*args: Any) -> Any:
         found = await check(*args)
-        c.retention.set_tier(POWER, "7")
+        c.tiers.set_tier(POWER, "7")
         return found
 
     archive._due[POWER] = 3
@@ -916,7 +916,7 @@ async def test_an_old_note_against_a_notice(hass: HomeAssistant, server: FakeInf
 async def test_an_unknown_recorder_schema(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """As for every other run: nothing is read or deleted."""
     await _on(hass, c)
-    c.retention.set_tier(POWER, "3")
+    c.tiers.set_tier(POWER, "3")
     c.influx.archive._due[POWER] = 3
     with patch.object(c, "async_schema", return_value={"ok": False}):
         assert await c.influx.archive.async_run() == 0

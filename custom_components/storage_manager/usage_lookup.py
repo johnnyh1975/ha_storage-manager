@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 import time
 from typing import TYPE_CHECKING
 
@@ -12,6 +13,7 @@ from .const import USAGE_MAX_AGE
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
+    from .grafana_dashboard import Reads
 
 
 class UsageLookup:
@@ -22,6 +24,8 @@ class UsageLookup:
         self._c = coordinator
         self._found: dict[str, usage_mod.EntityUsage] = {}
         self._at = 0.0
+        # Grafana registers here: which dashboards read these entities
+        self.dashboards: Callable[[set[str]], Awaitable[Reads]] | None = None
 
     def invalidate(self) -> None:
         """Something changed that usage depends on: read again next time."""
@@ -35,7 +39,7 @@ class UsageLookup:
             folders = self._c.store.data.outside_folders
             before = (dict(check), dict(folders))
             every = entity_ids | set(self._found)
-            grafana = await self._c.grafana.async_readers(every)
+            grafana = await self.dashboards(every) if self.dashboards else None
             self._found = await usage_mod.async_collect(
                 self._c.hass, every, check, dt_util.utcnow().timestamp(), folders, grafana
             )

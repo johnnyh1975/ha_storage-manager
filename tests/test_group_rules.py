@@ -31,12 +31,12 @@ from custom_components.storage_manager import safety as safety_mod
 from custom_components.storage_manager.const import (
     DOMAIN,
     ISSUE_RULE_NOTICE,
+    NOTICE_SECONDS,
     PACKAGE_FILE,
     TIER_DEFAULT,
     TIER_EXCLUDED,
     TIER_STANDARD,
 )
-from custom_components.storage_manager.group_rules import NOTICE_SECONDS
 from custom_components.storage_manager.store import ManagerData
 from custom_components.storage_manager.usage import EntityUsage
 
@@ -255,9 +255,9 @@ async def test_a_dashboard_that_cannot_be_read_protects_what_a_rule_reaches(
     dashboard = hass.data[LOVELACE_DATA].dashboards[None]
     coordinator.store.data.group_rules = {"integration:plug": "1"}
     with patch.object(dashboard, "async_load", AsyncMock(side_effect=ValueError("bad yaml"))):
-        assert await coordinator.group_rules.async_enforced() == {}
+        assert await coordinator.rules_enforced.async_enforced() == {}
     coordinator.usage.invalidate()  # read again: readable now, the rule applies
-    assert set(await coordinator.group_rules.async_enforced()) >= {home["power"], home["energy"]}
+    assert set(await coordinator.rules_enforced.async_enforced()) >= {home["power"], home["energy"]}
 
 
 async def test_rules_wait_while_home_assistant_starts_and_a_while_after(
@@ -289,7 +289,7 @@ async def test_unreadable_usage_protects_everything(hass: HomeAssistant) -> None
     home = await _home(hass)
     coordinator.store.data.group_rules = {f"device:{home['device']}": "1"}
     with patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=RuntimeError("x"))):
-        assert await coordinator.group_rules.async_enforced() == {}
+        assert await coordinator.rules_enforced.async_enforced() == {}
 
 
 async def test_a_failing_rule_check_keeps_the_own_tiers_running(hass: HomeAssistant) -> None:
@@ -299,7 +299,7 @@ async def test_a_failing_rule_check_keeps_the_own_tiers_running(hass: HomeAssist
     coordinator.store.data.retention[home["power"]] = "1"
     with (
         patch.object(
-            coordinator.group_rules, "async_enforced", AsyncMock(side_effect=RuntimeError("x"))
+            coordinator.rules_enforced, "async_enforced", AsyncMock(side_effect=RuntimeError("x"))
         ),
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
     ):
@@ -877,7 +877,7 @@ def _aged(coordinator: Any, *entity_ids: str, days: float = 30) -> None:
 
 async def _due(coordinator: Any) -> dict[str, str]:
     coordinator.usage.invalidate()
-    return await coordinator.group_rules.async_due()
+    return await coordinator.rules_enforced.async_due()
 
 
 async def test_a_rule_waits_a_day_before_it_first_cuts_older_history(
@@ -893,12 +893,12 @@ async def test_a_rule_waits_a_day_before_it_first_cuts_older_history(
     # the first run after an update knows what is enforced: nothing waits
     coordinator.store.data.rule_watch = None
     assert set(await _due(coordinator)) == {home["power"], home["energy"]}
-    assert coordinator.group_rules.waiting() == []
+    assert coordinator.rules_enforced.waiting() == []
 
     # the integration's rule now also reaches the loose sensor: it waits
     coordinator.store.data.group_rules = {device: "3", "integration:plug": "7"}
     assert set(await _due(coordinator)) == {home["power"], home["energy"]}
-    assert [e for e, _ in coordinator.group_rules.waiting()] == [home["loose"]]
+    assert [e for e, _ in coordinator.rules_enforced.waiting()] == [home["loose"]]
     coordinator.async_update_listeners()
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_RULE_NOTICE)
     assert issue is not None
@@ -907,20 +907,20 @@ async def test_a_rule_waits_a_day_before_it_first_cuts_older_history(
     # a day later it is cut, and the notice goes
     coordinator.store.data.rule_watch["pending"][home["loose"]] -= NOTICE_SECONDS
     assert set(await _due(coordinator)) == set(home.values()) - {home["device"]}
-    assert coordinator.group_rules.waiting() == []
+    assert coordinator.rules_enforced.waiting() == []
     coordinator.async_update_listeners()
     assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_RULE_NOTICE) is None
 
     # a shorter tier than the last run kept is noticed too
     coordinator.store.data.group_rules = {device: "1", "integration:plug": "7"}
     assert set(await _due(coordinator)) == {home["loose"]}
-    assert {e for e, _ in coordinator.group_rules.waiting()} == {home["power"], home["energy"]}
+    assert {e for e, _ in coordinator.rules_enforced.waiting()} == {home["power"], home["energy"]}
 
     # leaving the rule forgets it: coming back is new again
     coordinator.store.data.group_rules = {device: "3"}
     await _due(coordinator)
     assert home["loose"] not in coordinator.store.data.rule_watch["seen"]
-    assert coordinator.group_rules.waiting() == []
+    assert coordinator.rules_enforced.waiting() == []
 
 
 async def test_young_history_and_a_previewed_change_are_not_held(hass: HomeAssistant) -> None:
@@ -943,12 +943,12 @@ async def test_young_history_and_a_previewed_change_are_not_held(hass: HomeAssis
     coordinator.store.data.group_rules = {device: "drop"}
     assert await _due(coordinator) == {}
     # a cut the user previewed counts as seen
-    coordinator.group_rules.mark_cut({0: [home["power"], home["energy"]]})
+    coordinator.rules_enforced.mark_cut({0: [home["power"], home["energy"]]})
     assert set(await _due(coordinator)) == {home["power"], home["energy"]}
-    assert coordinator.group_rules.waiting() == []
+    assert coordinator.rules_enforced.waiting() == []
     # before the first run there is nothing to mark
     coordinator.store.data.rule_watch = None
-    coordinator.group_rules.mark_cut({0: [home["power"]]})
+    coordinator.rules_enforced.mark_cut({0: [home["power"]]})
     assert coordinator.store.data.rule_watch is None
 
 
@@ -1264,10 +1264,10 @@ async def test_a_run_while_the_use_is_in_doubt_does_not_restart_the_notice(
         return {e: EntityUsage(implausible=True) for e in entity_ids}
 
     with patch.object(coordinator.usage, "async_get", unknown):
-        assert await coordinator.group_rules.async_due() == {}
+        assert await coordinator.rules_enforced.async_due() == {}
     assert set(coordinator.store.data.rule_watch["seen"]) == {home["power"], home["energy"]}
     assert set(await _due(coordinator)) == {home["power"], home["energy"]}
-    assert coordinator.group_rules.waiting() == []
+    assert coordinator.rules_enforced.waiting() == []
 
 
 async def test_dont_record_set_right_after_a_start_excludes_what_the_preview_cut(
@@ -1307,19 +1307,19 @@ async def test_a_notice_ends_when_its_entity_is_no_longer_reached(hass: HomeAssi
     coordinator.store.data.rule_watch = {"seen": {}, "pending": {}}
     coordinator.store.data.group_rules = {device: "3"}
     await _due(coordinator)
-    assert {e for e, _ in coordinator.group_rules.waiting()} == {home["power"], home["energy"]}
+    assert {e for e, _ in coordinator.rules_enforced.waiting()} == {home["power"], home["energy"]}
     # set to the standard as the notice advises: gone from the notice at once
     coordinator.set_tier(home["power"], TIER_STANDARD)
-    assert [e for e, _ in coordinator.group_rules.waiting()] == [home["energy"]]
+    assert [e for e, _ in coordinator.rules_enforced.waiting()] == [home["energy"]]
     # the rule removed: the next run forgets the noticed time too
     coordinator.store.data.group_rules = {}
-    assert coordinator.group_rules.waiting() == []
+    assert coordinator.rules_enforced.waiting() == []
     await _due(coordinator)
     assert coordinator.store.data.rule_watch["pending"] == {}
     # a "don't record" rule is no cut by the runs: nothing waits, nothing raises
     coordinator.store.data.group_rules = {device: TIER_EXCLUDED}
     assert await _due(coordinator) == {home["energy"]: TIER_EXCLUDED}
-    assert coordinator.group_rules.waiting() == []
+    assert coordinator.rules_enforced.waiting() == []
 
 
 async def test_a_removed_device_and_a_rename_update_the_package_file(hass: HomeAssistant) -> None:
@@ -1448,13 +1448,13 @@ async def test_an_own_tier_for_an_entity_held_by_a_notice_is_previewed(
     # new to the integration's one-day rule: the loose sensor waits, still at the standard
     coordinator.store.data.group_rules = {device: "3", "integration:plug": "1"}
     await _due(coordinator)
-    assert [e for e, _ in coordinator.group_rules.waiting()] == [home["loose"]]
+    assert [e for e, _ in coordinator.rules_enforced.waiting()] == [home["loose"]]
     preview = await coordinator.async_apply_preview(retention={home["loose"]: "3"}, excluded={})
     assert preview["entity_ids"] == [home["loose"]]
     # a member that waits for a shorter tier keeps what the last run kept (3 days)
     coordinator.store.data.group_rules = {device: "1", "integration:plug": "1"}
     await _due(coordinator)
-    assert home["power"] in {e for e, _ in coordinator.group_rules.waiting()}
+    assert home["power"] in {e for e, _ in coordinator.rules_enforced.waiting()}
     same = await coordinator.async_apply_preview(retention={home["power"]: "3"}, excluded={})
     assert same["entity_ids"] == []
     shorter = await coordinator.async_apply_preview(retention={home["power"]: "1"}, excluded={})
@@ -1462,21 +1462,21 @@ async def test_an_own_tier_for_an_entity_held_by_a_notice_is_previewed(
     # set to "Standard, even against rules" as the notice advises, then to 7
     # days: a cut from the standard, previewed (it keeps the standard now)
     # stored as the panel stores it: "Standard, even against rules" opts out of rules
-    coordinator.retention.set_tier(home["loose"], "standard")
+    coordinator.tiers.set_tier(home["loose"], "standard")
     assert coordinator.store.data.group_optout == [home["loose"]]
     from_standard = await coordinator.async_apply_preview(
         retention={home["loose"]: "7"}, excluded={}
     )
     assert from_standard["entity_ids"] == [home["loose"]]
-    coordinator.retention.set_tier(home["loose"], "default")
+    coordinator.tiers.set_tier(home["loose"], "default")
     # the same for a member that waits for a shorter tier: "Standard" now, 3
     # days after the change, is a cut (not compared with the 3 days it kept)
-    coordinator.retention.set_tier(home["power"], "standard")
+    coordinator.tiers.set_tier(home["power"], "standard")
     standard_to_3 = await coordinator.async_apply_preview(
         retention={home["power"]: "3"}, excluded={}
     )
     assert standard_to_3["entity_ids"] == [home["power"]]
-    coordinator.retention.set_tier(home["power"], "default")
+    coordinator.tiers.set_tier(home["power"], "default")
     # excluded now, recorded with one day after: nothing that exists goes
     coordinator.store.data.excluded = [home["power"]]
     recorded_again = await coordinator.async_apply_preview(
@@ -1488,19 +1488,15 @@ async def test_an_own_tier_for_an_entity_held_by_a_notice_is_previewed(
     # would), the rule is longer than the 1-day rule in force, no shortening
     # (it was compared with the standard the waiting entity still keeps)
     longer = coordinator.rules.settings().with_rule("integration:plug", "7")
-    assert await coordinator.group_rules.async_shortened(longer, strict=True) == {}
-    assert await coordinator.group_rules.async_shortened(longer) == {}
+    assert await coordinator.shortening.async_find(longer, strict=True) == {}
+    assert await coordinator.shortening.async_find(longer) == {}
     # an Undo putting back an own 7 days (the change had removed it) is compared
     # with the rule in force too: it keeps more than the rule, it goes back
     own_back = coordinator.rules.settings().with_entities({home["loose"]: "7"}, {})
-    assert (
-        await coordinator.group_rules.async_shortened(own_back, {home["loose"]}, strict=True) == {}
-    )
+    assert await coordinator.shortening.async_find(own_back, {home["loose"]}, strict=True) == {}
     shorter_rule = coordinator.rules.settings().with_rule("integration:plug", "drop")
     assert home["loose"] in {
-        e
-        for ids in (await coordinator.group_rules.async_shortened(shorter_rule)).values()
-        for e in ids
+        e for ids in (await coordinator.shortening.async_find(shorter_rule)).values() for e in ids
     }
     # once the notices ran out (nothing waits): an own tier as long as the rule
     # in force is no cut

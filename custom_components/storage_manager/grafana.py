@@ -371,6 +371,9 @@ class Grafana:
         self._drop: CALLBACK_TYPE | None = None
         # when the dashboards were read, for which entities, and what reads each
         self._read: tuple[float, set[str], Reads] | None = None
+        # they ask for the dashboards without knowing Grafana
+        coordinator.influx.dashboards = self
+        coordinator.usage.dashboards = self.async_readers
 
     @property
     def _hass(self) -> HomeAssistant:

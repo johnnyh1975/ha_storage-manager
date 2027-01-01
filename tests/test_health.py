@@ -458,13 +458,13 @@ async def test_a_failed_health_check_is_tried_again_at_once(hass: HomeAssistant)
     coordinator = (await setup_entry(hass)).runtime_data
     with (
         patch.object(
-            coordinator.safety, "_async_build_health", AsyncMock(side_effect=RuntimeError("x"))
+            coordinator.health, "_async_build_health", AsyncMock(side_effect=RuntimeError("x"))
         ),
         pytest.raises(HomeAssistantError, match="health_unavailable"),
     ):
         await coordinator.async_health()
     healthy = {"database": {}, "backups": {}}
-    with patch.object(coordinator.safety, "_async_build_health", AsyncMock(return_value=healthy)):
+    with patch.object(coordinator.health, "_async_build_health", AsyncMock(return_value=healthy)):
         assert await coordinator.async_health() == healthy
 
 

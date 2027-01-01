@@ -275,7 +275,7 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_USAGE_DROPPED)
 
-    waiting = coordinator.group_rules.waiting()
+    waiting = coordinator.rules_enforced.waiting()
     if waiting:
         ir.async_create_issue(
             hass,

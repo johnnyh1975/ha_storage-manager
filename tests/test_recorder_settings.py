@@ -140,7 +140,9 @@ async def test_import_gui_recorder(hass: HomeAssistant, hass_ws_client, hass_sto
     client = await hass_ws_client(hass)
     coordinator = entry.runtime_data
     real_apply = coordinator.async_apply_recorder_changes
-    with patch.object(coordinator, "async_apply_recorder_changes", side_effect=real_apply) as apply:
+    with patch.object(
+        coordinator.retention, "async_apply_recorder_changes", side_effect=real_apply
+    ) as apply:
         await client.send_json(
             {
                 "id": 1,
@@ -569,7 +571,7 @@ async def test_gui_recorder_odd_files_give_only_entity_ids(
     """A string is not a list of letters, and only entity ids count."""
     hass_storage["gui_recorder.data"] = {"version": 1, "key": "gui_recorder.data", "data": stored}
     entry = await _setup(hass)
-    excluded = await entry.runtime_data.recorder_settings._gui_recorder_excluded()
+    excluded = await entry.runtime_data.gui_recorder._excluded()
     assert excluded == (
         ["sensor.a"]
         if isinstance(stored, dict) and isinstance(stored["excluded_entities"], list)
