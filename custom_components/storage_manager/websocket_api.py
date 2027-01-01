@@ -258,7 +258,7 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Ans
         "history": c.store.recent(50, undo_available),
         "undo_available": undo_available,
         "options": c.options,
-        "rescue": c.rescue_status(),
+        "rescue": c.rescue.status(),
         "gui_recorder": bool(hass.config_entries.async_entries("gui_recorder")),
         "gui_recorder_imported": "gui_recorder" in c.store.data.migrated_from,
         # switching over from other integrations (a notice or an import, once)
@@ -374,31 +374,31 @@ async def _meter_jump_hide(hass: HomeAssistant, c: StorageCoordinator, msg: Msg)
 
 
 async def _rescue_sources(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return await c.async_rescue_sources(backups=msg["backups"])
+    return await c.rescue.async_sources(backups=msg["backups"])
 
 
 async def _rescue_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return c.rescue_status()
+    return c.rescue.status()
 
 
 async def _rescue_stop(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return await c.async_rescue_stop()
+    return await c.rescue.async_stop_reading()
 
 
 async def _rescue_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return await c.async_rescue_preview(msg["name"], msg.get("key"))
+    return await c.rescue.async_preview(msg["name"], msg.get("key"))
 
 
 async def _rescue_successors(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return {"items": c.rescue_successors(msg["scan"], msg["statistic_id"])}
+    return {"items": c.rescue.successors(msg["scan"], msg["statistic_id"])}
 
 
 async def _rescue_assign(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return await c.async_rescue_assign(msg["scan"], msg["successors"])
+    return await c.rescue.async_assign(msg["scan"], msg["successors"])
 
 
 async def _rescue(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return await c.async_rescue(msg["scan"])
+    return await c.rescue.async_bring(msg["scan"])
 
 
 async def _influx_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:

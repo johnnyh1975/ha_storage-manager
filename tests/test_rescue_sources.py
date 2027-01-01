@@ -106,16 +106,16 @@ async def test_another_file_with_open_changes(hass: HomeAssistant) -> None:
     try:
         coordinator = (await setup_entry(hass)).runtime_data
         await _today(hass)
-        listed = await coordinator.async_rescue_sources()
+        listed = await coordinator.rescue.async_sources()
         assert [(s["kind"], s["name"]) for s in listed["sources"]] == [("file", OLD)]
         assert listed["sources"][0]["need"] > path.stat().st_size
         assert listed["begins"] == _top() - 5 * HOUR
-        preview = await coordinator.async_rescue_preview(OLD)
+        preview = await coordinator.rescue.async_preview(OLD)
         assert preview["hours"] == 200
         # ten days between the last old hour and the first of now
         assert [s["kind"] for s in preview["timeline"]] == ["back", "gap", "now"]
         assert preview["missing_days"] == 9
-        result = await coordinator.async_rescue(preview["id"])
+        result = await coordinator.rescue.async_bring(preview["id"])
         assert len(await _hours(hass, METER)) == len(await _hours(hass, TEMP)) == 105
         assert (await coordinator.undo.async_undo(result["undo"]["id"]))["removed"] == 200
         assert [p.read_bytes() for p in both] == was
@@ -153,7 +153,7 @@ async def test_stop_a_reading(hass: HomeAssistant, hass_ws_client: Any) -> None:
     try:
         coordinator = (await setup_entry(hass)).runtime_data
         await _today(hass)
-        assert (await coordinator.async_rescue_stop())["reading"] is None
+        assert (await coordinator.rescue.async_stop_reading())["reading"] is None
         started, go = threading.Event(), threading.Event()
         collect = salvage.collect
 
@@ -165,7 +165,7 @@ async def test_stop_a_reading(hass: HomeAssistant, hass_ws_client: Any) -> None:
 
         client = await hass_ws_client(hass)
         with patch.object(salvage, "collect", slow):
-            reading = hass.async_create_task(coordinator.async_rescue_preview(OLD))
+            reading = hass.async_create_task(coordinator.rescue.async_preview(OLD))
             await hass.async_add_executor_job(started.wait, 20)
             status = await _ws(client, {"type": "storage_manager/rescue_status"})
             assert status["result"] == {"reading": OLD, "read": None, "step": "read", "share": 0.5}
@@ -177,7 +177,7 @@ async def test_stop_a_reading(hass: HomeAssistant, hass_ws_client: Any) -> None:
             assert (await stopping)["result"]["reading"] is None
             with pytest.raises(HomeAssistantError, match="rescue_stopped"):
                 await reading
-        assert (await coordinator.async_rescue_preview(OLD))["hours"] == 200
+        assert (await coordinator.rescue.async_preview(OLD))["hours"] == 200
     finally:
         path.unlink()
 
@@ -198,9 +198,9 @@ async def test_stop_before_the_file_is_opened(hass: HomeAssistant) -> None:
             return await sources(**kwargs)
 
         with patch.object(coordinator.rescue, "async_sources", slow):
-            reading = hass.async_create_task(coordinator.async_rescue_preview(OLD))
+            reading = hass.async_create_task(coordinator.rescue.async_preview(OLD))
             await looking.wait()
-            stopping = hass.async_create_task(coordinator.async_rescue_stop())
+            stopping = hass.async_create_task(coordinator.rescue.async_stop_reading())
             await asyncio.sleep(0)
             go.set()
             assert (await stopping)["read"] is None

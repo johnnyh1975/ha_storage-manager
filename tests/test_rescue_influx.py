@@ -130,9 +130,9 @@ async def test_the_copy_of_several_databases(
     held = server.data["ha"][METER]
     # three days before, with a display that counted 10 in between
     held |= _meter(first - 120 * HOUR, 48, state=1116.5, total=5000)
-    preview = await c.async_rescue_preview(rescue_influx.NAME)
+    preview = await c.rescue.async_preview(rescue_influx.NAME)
     assert preview["hours"] == 2 * OLD + 48
-    await c.async_rescue(preview["id"])
+    await c.rescue.async_bring(preview["id"])
     sums = [row[1] for row in await _hours(hass, METER)]
     assert sums == [h / 2 for h in range(48)] + [33.5 + h / 2 for h in range(OLD)] + [
         103 + h / 2 for h in range(5)
@@ -179,7 +179,7 @@ async def test_renamed(hass: HomeAssistant, server: FakeInflux, c: Any) -> None:
     # the old name was given to another entity afterwards, which is gone by now
     held["sensor.before"] |= _warm(turn + 20 * HOUR, 3, unit="%")
     c.store.data.renamed = [["sensor.before", TEMP, float(turn)]]
-    preview = await c.async_rescue_preview(rescue_influx.NAME)
+    preview = await c.rescue.async_preview(rescue_influx.NAME)
     lines = {i["statistic_id"]: i["rows"] for i in preview["items"]}
     assert lines == {METER: OLD, TEMP: OLD}
     assert "unit" not in preview["left"]
@@ -197,12 +197,12 @@ async def test_units_and_kinds(hass: HomeAssistant, server: FakeInflux, c: Any) 
             point["unit"] = "%"
         elif at < first + 20 * HOUR:
             point["mean_weight"] = 1.0
-    preview = await c.async_rescue_preview(rescue_influx.NAME)
+    preview = await c.rescue.async_preview(rescue_influx.NAME)
     lines = {i["statistic_id"]: i["rows"] for i in preview["items"]}
     assert lines == {METER: OLD, TEMP: OLD - 20}
     assert preview["converted"] == 1
     assert preview["left"] == {"unit": {"count": 1, "names": [TEMP]}}
-    await c.async_rescue(preview["id"])
+    await c.rescue.async_bring(preview["id"])
     sums = [row[1] for row in await _hours(hass, METER)]
     assert sums == pytest.approx([h / 2 for h in range(OLD)] + [69.5 + h / 2 for h in range(5)])
 
@@ -226,7 +226,7 @@ async def test_without_an_hour_yet(hass: HomeAssistant, server: FakeInflux, c: A
             },
         },
     ):
-        preview = await c.async_rescue_preview(rescue_influx.NAME)
+        preview = await c.rescue.async_preview(rescue_influx.NAME)
     assert preview["left"] == {"new": {"count": 1, "names": ["sensor.new"]}}
 
 
@@ -234,7 +234,7 @@ async def test_only_what_can_be_missing_is_read(
     hass: HomeAssistant, server: FakeInflux, c: Any
 ) -> None:
     """Without a gap nothing behind the first hour of now is asked for."""
-    await c.async_rescue_preview(rescue_influx.NAME)
+    await c.rescue.async_preview(rescue_influx.NAME)
     asked = [q for q in server.queries if 'SELECT "mean", "mean_weight"' in q or '"unit"' in q]
     assert asked
     assert all(int(q.split("time < ")[1].split("s")[0]) <= _top() - 5 * HOUR for q in asked)
@@ -244,7 +244,7 @@ async def test_sources(hass: HomeAssistant, server: FakeInflux, c: Any) -> None:
     """What the choice says about the copy."""
 
     async def look() -> Any:
-        return await c.async_rescue_sources(backups=True)
+        return await c.rescue.async_sources(backups=True)
 
     # version 3 is asked in small steps, and its newest hour is still the right one
     server.longest = 20 * 86400
@@ -273,17 +273,17 @@ async def test_sources(hass: HomeAssistant, server: FakeInflux, c: Any) -> None:
     found = await look()
     assert (found["sources"], found["influx_away"]) == ([], True)
     with pytest.raises(HomeAssistantError, match="rescue_influx"):
-        await c.async_rescue_preview(rescue_influx.NAME)
+        await c.rescue.async_preview(rescue_influx.NAME)
     await server.start()
 
 
 async def test_not_connected(hass: HomeAssistant, server: FakeInflux) -> None:
     """Without InfluxDB there is nothing to ask, and nothing to say about it."""
     coordinator = (await setup_entry(hass)).runtime_data
-    found = await coordinator.async_rescue_sources(backups=True)
+    found = await coordinator.rescue.async_sources(backups=True)
     assert (found["sources"], found["influx_away"]) == ([], False)
     with pytest.raises(HomeAssistantError, match="rescue_gone"):
-        await coordinator.async_rescue_preview(rescue_influx.NAME)
+        await coordinator.rescue.async_preview(rescue_influx.NAME)
 
 
 @pytest.mark.parametrize(
@@ -301,7 +301,7 @@ async def test_ends_half_way(
         patch.object(InfluxClient, where, side_effect=raises),
         pytest.raises(HomeAssistantError if reason else asyncio.CancelledError, match=reason),
     ):
-        await c.async_rescue_preview(rescue_influx.NAME)
+        await c.rescue.async_preview(rescue_influx.NAME)
     _nothing_left(hass)
 
 
@@ -311,12 +311,12 @@ async def test_no_room(hass: HomeAssistant, server: FakeInflux, c: Any) -> None:
         patch.object(rescue_influx.shutil, "disk_usage", return_value=SimpleNamespace(free=1)),
         pytest.raises(HomeAssistantError, match="rescue_no_space"),
     ):
-        await c.async_rescue_preview(rescue_influx.NAME)
+        await c.rescue.async_preview(rescue_influx.NAME)
     with (
         patch.object(rescue_influx._File, "create", side_effect=sqlite3.OperationalError),
         pytest.raises(HomeAssistantError, match="rescue_no_space"),
     ):
-        await c.async_rescue_preview(rescue_influx.NAME)
+        await c.rescue.async_preview(rescue_influx.NAME)
     _nothing_left(hass)
 
 
@@ -327,7 +327,7 @@ async def test_connection_goes_meanwhile(hass: HomeAssistant, server: FakeInflux
         patch.object(c.influx, "async_connection", side_effect=[connection, None]),
         pytest.raises(HomeAssistantError, match="rescue_gone"),
     ):
-        await c.async_rescue_preview(rescue_influx.NAME)
+        await c.rescue.async_preview(rescue_influx.NAME)
 
 
 async def test_stop(hass: HomeAssistant, server: FakeInflux, c: Any) -> None:
@@ -339,10 +339,10 @@ async def test_stop(hass: HomeAssistant, server: FakeInflux, c: Any) -> None:
         await asyncio.Event().wait()
 
     with patch.object(InfluxClient, "async_points", never):
-        reading = hass.async_create_task(c.async_rescue_preview(rescue_influx.NAME))
+        reading = hass.async_create_task(c.rescue.async_preview(rescue_influx.NAME))
         await asyncio.wait_for(waits.wait(), 10)
-        assert c.rescue_status()["step"] == "fetch"
-        await asyncio.wait_for(c.async_rescue_stop(), 10)
+        assert c.rescue.status()["step"] == "fetch"
+        await asyncio.wait_for(c.rescue.async_stop_reading(), 10)
         with pytest.raises(HomeAssistantError, match="rescue_stopped"):
             await reading
     # between two questions
@@ -357,7 +357,7 @@ async def test_stop(hass: HomeAssistant, server: FakeInflux, c: Any) -> None:
         patch.object(InfluxClient, "async_totals", then_stop),
         pytest.raises(HomeAssistantError, match="rescue_stopped"),
     ):
-        await c.async_rescue_preview(rescue_influx.NAME)
+        await c.rescue.async_preview(rescue_influx.NAME)
     _nothing_left(hass)
 
 
