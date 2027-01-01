@@ -168,7 +168,7 @@ async def test_stop_a_reading(hass: HomeAssistant, hass_ws_client: Any) -> None:
             reading = hass.async_create_task(coordinator.async_rescue_preview(OLD))
             await hass.async_add_executor_job(started.wait, 20)
             status = await _ws(client, {"type": "storage_manager/rescue_status"})
-            assert status["result"] == {"reading": OLD, "read": None, "share": 0.5}
+            assert status["result"] == {"reading": OLD, "read": None, "step": "read", "share": 0.5}
             stopping = hass.async_create_task(_ws(client, {"type": "storage_manager/rescue_stop"}))
             # the reading goes on only once it is told to stop
             while not coordinator.rescue._stop.is_set():
@@ -192,10 +192,10 @@ async def test_stop_before_the_file_is_opened(hass: HomeAssistant) -> None:
         looking, go = asyncio.Event(), asyncio.Event()
         sources = coordinator.rescue.async_sources
 
-        async def slow() -> Any:
+        async def slow(**kwargs: Any) -> Any:
             looking.set()
             await go.wait()
-            return await sources()
+            return await sources(**kwargs)
 
         with patch.object(coordinator.rescue, "async_sources", slow):
             reading = hass.async_create_task(coordinator.async_rescue_preview(OLD))

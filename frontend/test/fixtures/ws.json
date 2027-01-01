@@ -6309,7 +6309,8 @@
   "rescue": {
    "read": null,
    "reading": null,
-   "share": null
+   "share": null,
+   "step": "read"
   },
   "rs_db_hygiene": false,
   "rs_db_hygiene_seen": false,

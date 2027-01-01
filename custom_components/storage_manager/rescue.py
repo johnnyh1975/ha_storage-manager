@@ -55,7 +55,7 @@ from homeassistant.helpers.recorder import get_instance
 from sqlalchemy import column, table, text
 from sqlalchemy.orm import Session
 
-from . import database, rescue_fit, rescue_sources, safety, salvage, undo
+from . import database, rescue_backups, rescue_fit, rescue_sources, safety, salvage, undo
 from . import usage as usage_mod
 from .const import CARRY_TS
 from .errors import raise_if_busy
@@ -92,7 +92,9 @@ class Waiting(TypedDict):
 
     reading: str | None
     read: str | None
-    # how much of the file being read is done, 0 to 1
+    # fetch: the database is taken out of a backup; read: its hours are read
+    step: str
+    # how much of this step is done, 0 to 1
     share: float | None
 
 
@@ -516,16 +518,19 @@ class Rescue:
         self._scan: Scan | None = None
         self._forget: CALLBACK_TYPE | None = None
         self._share: float | None = None
+        self._fetch: rescue_backups.Fetch | None = None
 
     # ---- reading ---------------------------------------------------------
 
-    async def async_sources(self) -> rescue_sources.Sources:
-        """The files there are, the best one first."""
+    async def async_sources(self, *, backups: bool = False) -> rescue_sources.Sources:
+        """The files there are, the best one first; with the backups all locations are asked."""
         hass = self._c.hass
         found = await hass.async_add_executor_job(
             rescue_sources.find, hass.config.config_dir, str(get_instance(hass).db_url or "")
         )
         begins = await database.async_read(hass, _begins)
+        if backups:
+            found += await rescue_backups.async_find(hass, begins)
         return {
             "sources": rescue_sources.ranked(found, begins),
             "begins": begins,
@@ -542,15 +547,17 @@ class Rescue:
         return {
             "reading": reading[0] if reading is not None else None,
             "read": self._scan["copy"]["name"] if self._scan is not None else None,
+            "step": "fetch" if self._fetch is not None else "read",
             "share": self._share if reading is not None else None,
         }
 
-    async def async_preview(self, name: str) -> Preview:
+    async def async_preview(self, name: str, key: str | None = None) -> Preview:
         """Read a copy and say what it would bring back. Changes nothing.
 
         Reading a large file takes minutes. Who asks again meanwhile (the panel
         after a lost connection) gets the answer of the same reading, and who
         asks later the one that was read, while nothing changed that it hangs on.
+        ``key`` opens an encrypted backup; it is not kept.
         """
         if self._c.hass.state is not CoreState.running:
             raise HomeAssistantError("rescue_not_ready")
@@ -563,7 +570,7 @@ class Rescue:
         # before the reading begins: a stop from now on is meant for it
         self._stop.clear()
         task = self._c.hass.async_create_background_task(
-            self._async_read(name), "storage_manager_rescue_read"
+            self._async_read(name, key), "storage_manager_rescue_read"
         )
         self._reading = (name, task)
         self._share = None
@@ -580,10 +587,12 @@ class Rescue:
         self._c.notify()  # the panel shows it, also after the page was left
         return await asyncio.shield(task)
 
-    async def _async_read(self, name: str) -> Preview:
+    async def _async_read(self, name: str, key: str | None) -> Preview:
         hass = self._c.hass
         config_dir = hass.config.config_dir
-        copy = next((c for c in (await self.async_sources())["sources"] if c["name"] == name), None)
+        backup = name.startswith(rescue_backups.PREFIX)
+        known_sources = (await self.async_sources(backups=backup))["sources"]
+        copy = next((c for c in known_sources if c["name"] == name), None)
         if copy is None:
             raise HomeAssistantError("rescue_gone")
         if not (await self._c.async_schema())["ok"]:
@@ -601,7 +610,10 @@ class Rescue:
         seen = copy["at"] if copy["kind"] == "corrupt" else copy["until"] or copy["at"]
         readable = path
         try:
-            if copy["kind"] == "file":
+            if backup:
+                readable = work.with_name(f"{work.stem}-source.db")
+                await self._async_fetch(copy, readable, key)
+            elif copy["kind"] == "file":
                 readable = await hass.async_add_executor_job(
                     rescue_sources.prepare, path, work, self._stop, safety.MIN_FREE
                 )
@@ -611,7 +623,7 @@ class Rescue:
                 salvage.collect, readable, work, wanted, self._stop, safety.MIN_FREE, self._done
             )
         except salvage.SalvageError as err:
-            if err.reason != "stopped":
+            if err.reason not in ("stopped", "key_needed", "key_wrong"):
                 _LOGGER.warning("%s could not be read: %s", name, err)
             raise HomeAssistantError(f"rescue_{err.reason}") from err
         finally:
@@ -685,6 +697,16 @@ class Rescue:
         }
         self._keep()
         return answer
+
+    async def _async_fetch(
+        self, copy: rescue_sources.Source, target: Path, key: str | None
+    ) -> None:
+        self._fetch = rescue_backups.Fetch(self._c.hass, copy, self._stop, self._done)
+        try:
+            await self._fetch.async_run(target, key, safety.MIN_FREE)
+        finally:
+            self._fetch = None
+            self._share = None
 
     def _done(self, share: float) -> None:
         """How far the reading is (called from its thread)."""
@@ -867,7 +889,7 @@ class Rescue:
     async def async_stop_reading(self) -> Waiting:
         """End a reading the person no longer wants; what was read before it is gone too."""
         if (reading := self._now_reading()) is not None:
-            self._stop.set()
+            self.stop()
             with contextlib.suppress(HomeAssistantError):
                 await asyncio.shield(reading[1])
         return self.status()
@@ -875,6 +897,9 @@ class Rescue:
     def stop(self) -> None:
         """Home Assistant stops or the entry unloads: end after the current step."""
         self._stop.set()
+        if self._fetch is not None:
+            # it may wait for a location that does not answer
+            self._fetch.abort()
 
     # ---- writing ---------------------------------------------------------
 

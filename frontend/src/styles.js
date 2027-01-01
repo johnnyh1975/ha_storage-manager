@@ -1570,7 +1570,15 @@ export const styles = css`
   .rescue-source > span > span { display: block; }
   .rescue-source > span > .rescue-line { display: flex; }
   .rescue-source > ha-icon { flex: none; color: var(--secondary-text-color, #727272); }
+  .dialog fieldset.rescue-sources { max-height: none; }
   .dialog fieldset.rescue-sources label.rescue-source { align-items: flex-start; }
+  .rescue-more { padding-inline-start: 36px; }
+  .dialog .rescue-more label { display: block; min-height: 0; margin-top: 8px; color: var(--secondary-text-color, #727272); }
+  .rescue-more select, .rescue-more input {
+    display: block; box-sizing: border-box; width: 100%; height: 44px; margin-top: 4px; padding: 0 12px; font: inherit; font-size: 14px; border-radius: 8px;
+    border: 1px solid var(--secondary-text-color, #727272); color: var(--primary-text-color); background: var(--card-background-color, #fff);
+  }
+  .rescue-more input[aria-invalid] { border-color: var(--error-color, #db4437); }
   .rescue-back { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
   @media (pointer: coarse) {
     .dialog fieldset.move-pick label { min-height: 44px; }
