@@ -28,6 +28,7 @@ const FILTERS = {
 // always there; the others only while they hold something
 const ALWAYS = ["all", "sent", "not_sent"];
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const InfluxList = (Base) =>
   class extends Base {
     // ----------------------------------------------------------- the state
@@ -56,7 +57,12 @@ export const InfluxList = (Base) =>
       return (this._influxQueue = (this._influxQueue || Promise.resolve()).then(ask));
     }
 
-    /** Switch at once; the answer says what applies. */
+    /**
+     * Switch at once; the answer says what applies.
+     * @param {string} id
+     * @param {boolean} on
+     * @param {{ name?: string, undo?: boolean }} [options]
+     */
     async _influxSwitch(id, on, { name, undo = true } = {}) {
       const list = this._influxList;
       this._influxStay = new Set([...(this._influxStay || []), id]);
@@ -136,6 +142,10 @@ export const InfluxList = (Base) =>
       return share == null ? "" : share < LEAST_SHARE ? `< ${percent(0.01, this.lang)}` : percent(share, this.lang);
     }
 
+    /**
+     * @param {any} row
+     * @param {{ device?: string, hint?: unknown }} [options]
+     */
     _influxRow(row, { device, hint } = {}) {
       const t = this.t;
       const full = this._influxName(row);
@@ -322,6 +332,7 @@ export const InfluxList = (Base) =>
         : t(auto.yaml.length ? "influx_auto_rest" : "influx_auto_all", { names: auto.yaml.join(", ") });
       // beside a filter that only leaves things out, everything else comes along as it is
       const along = own_filter && (auto.kind === "some" || auto.area_ids.length + auto.label_ids.length > 0) && all_areas.length + all_labels.length > 0;
+      /** @type {[string, () => unknown]} */
       const link = state !== "ready" ? null : !own_filter ? ["influx_auto_choose", () => this._influxChoose()] : along ? ["influx_auto_along", () => this._influxAlong(s, auto)] : null;
       return html`<div class="influx-block influx-auto"><b class="cap">${t("influx_auto_title")}</b>
         <p class="muted small">${text}</p>

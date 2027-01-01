@@ -27,6 +27,7 @@ export const CATEGORY_COLORS = {
   other: "var(--sm-c7)",
 };
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const OverviewSection = (Base) =>
   class extends Base {
     _renderOverview() {
@@ -161,7 +162,9 @@ export const OverviewSection = (Base) =>
       if (days >= 730) return String(at.getFullYear());
       // Polish needs the month's genitive after "około": a month standing alone is
       // nominative ("styczeń"), so the month is given as a number there ("01.2029")
+      /** @type {Intl.DateTimeFormatOptions} */
       const monthOnly = this.lang.startsWith("pl") ? { month: "2-digit", year: "numeric" } : { month: "long", year: "numeric" };
+      /** @type {Intl.DateTimeFormatOptions} */
       const opts = days < 60 ? { day: "numeric", month: "long" } : monthOnly;
       return at.toLocaleDateString(this.lang, opts);
     }
@@ -375,7 +378,10 @@ export const OverviewSection = (Base) =>
 
     // ------------------------------------------------------------ database and latest
 
-    /** A line that leads somewhere: icon, what, and the number. */
+    /**
+     * A line that leads somewhere: icon, what, and the number.
+     * @param {{ icon: string, title: string, text: unknown, value?: unknown, warn?: boolean, go: () => unknown }} row
+     */
     _ovRow({ icon, title, text, value, warn = false, go }) {
       return html`<button class="ov-row ${warn ? "warn" : ""}" @click=${go}>
         <ha-icon icon=${icon}></ha-icon>

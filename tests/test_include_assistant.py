@@ -7,11 +7,11 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.core import HomeAssistant
 import pytest
 
-from custom_components.storage_manager import coordinator as coord_mod
 from custom_components.storage_manager import (
     include_assistant,
 )
 from custom_components.storage_manager.const import DOMAIN
+from custom_components.storage_manager.entity_list import EntityList
 
 from .conftest import setup_entry
 
@@ -96,9 +96,7 @@ async def test_include_plan_command(hass: HomeAssistant, hass_ws_client) -> None
         "entity_globs": ["sensor.*_rssi"],
         "domains": ["media_player"],
     }
-    with patch.object(
-        coord_mod.StorageCoordinator, "async_entity_rows", AsyncMock(return_value=listing)
-    ):
+    with patch.object(EntityList, "async_entity_rows", AsyncMock(return_value=listing)):
         client = await hass_ws_client(hass)
         await client.send_json({"id": 1, "type": f"{DOMAIN}/include_plan"})
         msg = await client.receive_json()

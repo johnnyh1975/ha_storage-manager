@@ -134,7 +134,7 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
     }
     shown = {"sensor.hall_rssi": EntityUsage(statistics_cards=["Home"])}
     with patch.object(coordinator.usage, "async_get", AsyncMock(return_value=shown)):
-        unused = await coordinator.async_unused_statistics()
+        unused = await coordinator.unused.async_unused_statistics()
         kinds = {i["statistic_id"]: i["kind"] for i in unused["items"]}
         assert kinds == {
             "sensor.kitchen_rssi": "noise",
@@ -143,24 +143,24 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
         }
         assert unused["packages"] is False
         # without packages a diagnostic value cannot be switched off
-        preview = await coordinator.async_preview(["unused_statistics"])
+        preview = await coordinator.cleanup.async_preview(["unused_statistics"])
         # and the action (no ids) takes no import: it may be the old years of a meter
         assert {i["statistic_id"] for i in preview["unused_statistics"]["items"]} == {off.entity_id}
-        preview = await coordinator.async_preview(
+        preview = await coordinator.cleanup.async_preview(
             ["unused_statistics"], statistic_ids=["tibber:old"]
         )
         assert [i["statistic_id"] for i in preview["unused_statistics"]["items"]] == ["tibber:old"]
         await coordinator.async_refresh()
         assert coordinator.data["unused_statistics"]["count"] == 2
-        assert any(r["id"] == "unused_statistics" for r in coordinator.recommendations())
+        assert any(r["id"] == "unused_statistics" for r in coordinator.advice.recommendations())
 
         _packages(coordinator, tmp_path)
-        preview = await coordinator.async_preview(
+        preview = await coordinator.cleanup.async_preview(
             ["unused_statistics"], statistic_ids=["sensor.kitchen_rssi"]
         )
         assert preview["unused_statistics"]["switch_off"] == 1
         with patch.object(database, "async_clear_statistics", AsyncMock()) as clear:
-            result = await coordinator.async_clean(
+            result = await coordinator.cleanup.async_clean(
                 ["unused_statistics"], statistic_ids=["sensor.kitchen_rssi", off.entity_id]
             )
     assert result["blocked"] is None
@@ -170,27 +170,27 @@ async def test_unused_statistics(hass: HomeAssistant, hass_ws_client, tmp_path: 
     package = yaml.safe_load((tmp_path / "packages" / "storage_manager.yaml").read_text())
     assert package["homeassistant"]["customize"] == {"sensor.kitchen_rssi": {"state_class": None}}
     assert "sensor.kitchen_rssi" not in coordinator.store.data.analysis["statistics"]
-    assert coordinator.recorder_status()["restart_required"]
+    assert coordinator.recorder_settings.status()["restart_required"]
 
     # after the restart the state has no state_class: leftovers are cleared
     hass.states.async_set("sensor.kitchen_rssi", "1", {})
     with patch.object(database, "async_clear_statistics", AsyncMock()) as clear:
         # not while a change runs: an Undo may be putting such rows back
         async with coordinator.lock:
-            assert await coordinator.async_sweep_statistics_off() == []
+            assert await coordinator.unused.async_sweep_statistics_off() == []
         clear.assert_not_called()
         # nor in a damaged database: it waits, and goes on once that is repaired
         coordinator.store.data.integrity = {"result": "corrupt"}
-        assert await coordinator.async_sweep_statistics_off() == []
+        assert await coordinator.unused.async_sweep_statistics_off() == []
         clear.assert_not_called()
         coordinator.store.data.integrity = {"result": "ok"}
-        assert await coordinator.async_sweep_statistics_off() == ["sensor.kitchen_rssi"]
+        assert await coordinator.unused.async_sweep_statistics_off() == ["sensor.kitchen_rssi"]
     clear.assert_called_once()
     logged = coordinator.store.data.history[-1]
     assert logged["action"] == "statistics_off_run"
     assert logged["details"] == {"statistics": ["sensor.kitchen_rssi"]}
     hass.states.async_set("sensor.kitchen_rssi", "1", {"state_class": "measurement"})
-    assert await coordinator.async_sweep_statistics_off() == []
+    assert await coordinator.unused.async_sweep_statistics_off() == []
 
     client = await hass_ws_client(hass)
     with patch.object(coordinator.usage, "async_get", AsyncMock(return_value={})):
@@ -217,17 +217,17 @@ async def test_switched_on_again_while_the_database_is_damaged(
     data.stats_off, data.stats_off_sweep = ["sensor.a"], {"sensor.a": time.time() - 30 * 86400}
     data.integrity = {"result": "corrupt"}
     if way == "action":
-        await coordinator.async_statistics_on(["sensor.a"])
+        await coordinator.unused.async_statistics_on(["sensor.a"])
     elif way == "undo":
         coordinator.undo._apply_settings({"statistics_on": ["sensor.a"]})
     else:
         data.stats_off = []
-        assert await coordinator.async_sweep_statistics_off() == []
+        assert await coordinator.unused.async_sweep_statistics_off() == []
     assert data.stats_off_sweep == {}
     data.stats_off, data.integrity = ["sensor.a"], {"result": "ok"}
     hass.states.async_set("sensor.a", "1", {})
     with patch.object(database, "async_clear_statistics", AsyncMock()) as clear:
-        assert await coordinator.async_sweep_statistics_off() == []
+        assert await coordinator.unused.async_sweep_statistics_off() == []
     clear.assert_not_called()
 
 
@@ -293,7 +293,7 @@ async def test_statistics_the_energy_dashboard_shows_are_not_unused(hass: HomeAs
         "tibber:consumption": EntityUsage(energy=True),
     }
     with patch.object(coordinator.usage, "async_get", AsyncMock(return_value=used)):
-        unused = await coordinator.async_unused_statistics()
+        unused = await coordinator.unused.async_unused_statistics()
     assert [i["statistic_id"] for i in unused["items"]] == [gone.entity_id]
 
 
@@ -318,7 +318,7 @@ async def test_unused_statistics_of_excluded(hass: HomeAssistant) -> None:
         patch.object(instance, "entity_filter", lambda e: e == "sensor.kept"),
         patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
     ):
-        unused = await coordinator.async_unused_statistics()
+        unused = await coordinator.unused.async_unused_statistics()
     assert [(i["statistic_id"], i["kind"]) for i in unused["items"]] == [
         ("sensor.old_power", "excluded")
     ]
@@ -327,7 +327,7 @@ async def test_unused_statistics_of_excluded(hass: HomeAssistant) -> None:
         patch.object(instance, "entity_filter", None),
         patch.object(coordinator.usage, "async_get", AsyncMock(return_value={})),
     ):
-        assert (await coordinator.async_unused_statistics())["items"] == []
+        assert (await coordinator.unused.async_unused_statistics())["items"] == []
 
 
 async def test_statistics_by_age(hass: HomeAssistant, hass_ws_client) -> None:
@@ -338,59 +338,59 @@ async def test_statistics_by_age(hass: HomeAssistant, hass_ws_client) -> None:
     await _add_stats(hass, "demo:energy", [800, 500, 10])
     energy = AsyncMock(return_value={"demo:energy"})
     with patch.object(usage, "async_energy_statistics", energy):
-        plan = await coordinator.async_statistics_age_plan(12, None)
+        plan = await coordinator.statistics_age.async_plan(12, None)
         assert plan["groups"]["other"]["rows"] == 3
         assert plan["groups"]["other"]["statistics"] == 1
         assert plan["groups"]["energy"] == {"months": None, "statistics": 0, "rows": 0, "bytes": 0}
-        plan = await coordinator.async_statistics_age_plan(12, 24)
+        plan = await coordinator.statistics_age.async_plan(12, 24)
         assert plan["groups"]["energy"]["rows"] == 1
         assert plan["bytes"] > 0
 
         with pytest.raises(HomeAssistantError):
-            coordinator.set_statistics_retention(5, None)
-        status = coordinator.set_statistics_retention(12, 24)
+            coordinator.statistics_age.set_limits(5, None)
+        status = coordinator.statistics_age.set_limits(12, 24)
         assert status["active"] is False
-        assert await coordinator.async_run_statistics_age() == 0
+        assert await coordinator.statistics_age.async_run() == 0
 
-        preview = await coordinator.async_preview(["statistics_age"])
+        preview = await coordinator.cleanup.async_preview(["statistics_age"])
         assert preview["statistics_age"]["rows"] == 4
         assert preview["safety"]["backup"]["action"] == "undo"
 
-        result = await coordinator.async_clean(["statistics_age"])
+        result = await coordinator.cleanup.async_clean(["statistics_age"])
         assert result["blocked"] is None
         assert result["undo"]["rows"]["statistics"] == 4
         assert await _rows(hass, "demo:other") == 1
         assert await _rows(hass, "demo:energy") == 2
-        assert coordinator.statistics_retention()["active"] is True
+        assert coordinator.statistics_age.status()["active"] is True
         assert (
             coordinator.store.data.history[-1]["details"]["deleted"]["statistics_age"]["rows"] == 4
         )
 
         # undo brings the old rows back and the nightly run leaves them alone
         # until the limit is applied again with a preview
-        preview = await coordinator.async_undo_preview(result["undo"]["id"])
+        preview = await coordinator.undo.async_preview(result["undo"]["id"])
         assert preview["statistics_limits"] is True
-        restored = await coordinator.async_undo(result["undo"]["id"])
+        restored = await coordinator.undo.async_undo(result["undo"]["id"])
         assert restored["statistics_limits"] is True
         await async_wait_recording_done(hass)
         assert await _rows(hass, "demo:other") == 4
-        assert coordinator.statistics_retention()["active"] is False
-        assert await coordinator.async_run_statistics_age() == 0
+        assert coordinator.statistics_age.status()["active"] is False
+        assert await coordinator.statistics_age.async_run() == 0
         assert await _rows(hass, "demo:other") == 4
-        await coordinator.async_clean(["statistics_age"])
+        await coordinator.cleanup.async_clean(["statistics_age"])
         assert await _rows(hass, "demo:other") == 1
-        assert coordinator.statistics_retention()["active"] is True
-        assert await coordinator.async_run_statistics_age() == 0
+        assert coordinator.statistics_age.status()["active"] is True
+        assert await coordinator.statistics_age.async_run() == 0
 
         # a damaged database stops the nightly run
         await _add_stats(hass, "demo:other", [700])
         coordinator.store.data.integrity = {"result": "corrupt", "at": 0}
-        assert await coordinator.async_run_statistics_age() == 0
+        assert await coordinator.statistics_age.async_run() == 0
         coordinator.store.data.integrity = None
 
         # longer limits keep the nightly run, shorter ones wait for a confirmed run
-        assert coordinator.set_statistics_retention(24, None)["active"] is True
-        assert coordinator.set_statistics_retention(6, None)["active"] is False
+        assert coordinator.statistics_age.set_limits(24, None)["active"] is True
+        assert coordinator.statistics_age.set_limits(6, None)["active"] is False
 
         client = await hass_ws_client(hass)
         msg = await _ws(client, {"type": f"{DOMAIN}/statistics_retention"})
@@ -457,7 +457,7 @@ async def test_energy_unknown_stops_statistics_by_age(hass: HomeAssistant) -> No
         ),
         pytest.raises(usage.EnergyUnknownError),
     ):
-        await coordinator.async_statistics_age_plan(12, 24)
+        await coordinator.statistics_age.async_plan(12, 24)
     # without the energy integration the set is just empty
     hass.config.components.remove("energy")
     assert await usage.async_energy_statistics(hass) == set()
@@ -503,17 +503,17 @@ async def test_statistics_age_follows_the_plan(hass: HomeAssistant) -> None:
         ),
         patch.object(coordinator.undo_files, "async_protect", AsyncMock(return_value=None)),
     ):
-        plan_id = (await coordinator.async_preview(["statistics_age"]))["plan_id"]
-        await coordinator.async_clean(["statistics_age"], plan_id=plan_id)
+        plan_id = (await coordinator.cleanup.async_preview(["statistics_age"]))["plan_id"]
+        await coordinator.cleanup.async_clean(["statistics_age"], plan_id=plan_id)
         used = deleted.await_args.args[0]
         assert [i["statistic_id"] for i in used["items"]] == ["sensor.a"]
         assert used["items"][0]["cutoff"] == 100.0
         assert used["bytes"] == 2000
 
-        plan_id = (await coordinator.async_preview(["statistics_age"]))["plan_id"]
+        plan_id = (await coordinator.cleanup.async_preview(["statistics_age"]))["plan_id"]
         coordinator.store.data.stats_keep_months = 6
         with pytest.raises(HomeAssistantError, match="plan_expired"):
-            await coordinator.async_clean(["statistics_age"], plan_id=plan_id)
+            await coordinator.cleanup.async_clean(["statistics_age"], plan_id=plan_id)
 
 
 async def test_statistics_age_run_holds_the_lock(hass: HomeAssistant) -> None:
@@ -534,7 +534,7 @@ async def test_statistics_age_run_holds_the_lock(hass: HomeAssistant) -> None:
         patch.object(coordinator.statistics_age, "async_current", AsyncMock(return_value=plan)),
         patch.object(coordinator.statistics_age, "async_delete", side_effect=delete),
     ):
-        assert await coordinator.async_run_statistics_age() == 2
+        assert await coordinator.statistics_age.async_run() == 2
     assert seen == [(True, "statistics_age")]
     logged = coordinator.store.data.history[-1]
     assert logged["action"] == "statistics_age_run"
@@ -550,7 +550,7 @@ async def test_statistics_age_run_holds_the_lock(hass: HomeAssistant) -> None:
         ),
         pytest.raises(OSError),
     ):
-        await coordinator.async_run_statistics_age()
+        await coordinator.statistics_age.async_run()
     assert len(coordinator.store.data.history) > 1
     assert coordinator.store.data.history[-1]["details"] == {
         "statistics": 1,
@@ -578,7 +578,7 @@ async def test_statistics_age_plan_is_made_once_it_is_the_runs_turn(hass: HomeAs
         ) as delete,
     ):
         async with coordinator.lock:
-            run = asyncio.ensure_future(coordinator.async_run_statistics_age())
+            run = asyncio.ensure_future(coordinator.statistics_age.async_run())
             await asyncio.sleep(0)
             active["active"] = False
         assert await run == 0
@@ -621,12 +621,12 @@ async def test_statistics_age_checks_again_after_a_failed_check(hass: HomeAssist
     ):
         still = AsyncMock(return_value={"result": safety.RESULT_ERROR})
         with patch.object(safety, "async_integrity", still):
-            assert await coordinator.async_run_statistics_age() == 0
+            assert await coordinator.statistics_age.async_run() == 0
         still.assert_awaited_once()
         deleted.assert_not_awaited()
         fine = AsyncMock(return_value={"result": safety.RESULT_OK})
         with patch.object(safety, "async_integrity", fine):
-            assert await coordinator.async_run_statistics_age() == 2
+            assert await coordinator.statistics_age.async_run() == 2
 
 
 async def test_statistics_kept_forever(hass: HomeAssistant, hass_ws_client) -> None:
@@ -641,25 +641,25 @@ async def test_statistics_kept_forever(hass: HomeAssistant, hass_ws_client) -> N
     entries = len(coordinator.store.data.history)
     await _ws(client, {**call, "on": True})  # again: nothing changes
     assert len(coordinator.store.data.history) == entries
-    coordinator.set_statistics_retention(12, 12)
-    plan = await coordinator.async_statistics_age_current()
+    coordinator.statistics_age.set_limits(12, 12)
+    plan = await coordinator.statistics_age.async_current()
     assert [i["statistic_id"] for i in plan["items"]] == ["demo:other"]
-    preview = await coordinator.async_preview(["statistics_age"])
-    await coordinator.async_clean(["statistics_age"], plan_id=preview["plan_id"])
+    preview = await coordinator.cleanup.async_preview(["statistics_age"])
+    await coordinator.cleanup.async_clean(["statistics_age"], plan_id=preview["plan_id"])
     assert await _rows(hass, "demo:keep") == 2
     assert await _rows(hass, "demo:other") == 1
-    assert coordinator.statistics_retention()["active"] is True
-    await coordinator.async_run_statistics_age()
+    assert coordinator.statistics_age.status()["active"] is True
+    await coordinator.statistics_age.async_run()
     assert await _rows(hass, "demo:keep") == 2
 
     # a preview made before the protection went no longer holds
-    preview = await coordinator.async_preview(["statistics_age"])
+    preview = await coordinator.cleanup.async_preview(["statistics_age"])
     res = await _ws(client, {**call, "on": False})
     assert res["result"]["forever"] == []
     assert res["result"]["active"] is False
     with pytest.raises(HomeAssistantError, match="plan_expired"):
-        await coordinator.async_clean(["statistics_age"], plan_id=preview["plan_id"])
-    await coordinator.async_run_statistics_age()
+        await coordinator.cleanup.async_clean(["statistics_age"], plan_id=preview["plan_id"])
+    await coordinator.statistics_age.async_run()
     assert await _rows(hass, "demo:keep") == 2
     data = ManagerData.from_dict({**coordinator.store.data.as_dict(), "stats_forever": ["b", "a"]})
     assert ManagerData.from_dict(data.as_dict()).stats_forever == ["a", "b"]
@@ -673,17 +673,17 @@ async def test_the_night_takes_no_years_it_never_saw(hass: HomeAssistant, hass_w
     await _add_stats(hass, "demo:other", [370, 10])
     energy = AsyncMock(return_value={"demo:meter"})
     with patch.object(usage, "async_energy_statistics", energy):
-        coordinator.set_statistics_retention(12, None)
-        await coordinator.async_clean(["statistics_age"])
+        coordinator.statistics_age.set_limits(12, None)
+        await coordinator.cleanup.async_clean(["statistics_age"])
         assert await _rows(hass, "demo:other") == 1
         await _add_stats(hass, "demo:other", [390])  # aged past the limit lately
         await _add_stats(hass, "demo:import", [800, 700])
         energy.return_value = {"demo:new meter"}
-        assert await coordinator.async_run_statistics_age() == 1
+        assert await coordinator.statistics_age.async_run() == 1
         assert await _rows(hass, "demo:other") == 1
         assert await _rows(hass, "demo:meter") == 3
         assert await _rows(hass, "demo:import") == 2
-        assert coordinator.statistics_retention()["waiting"] == ["demo:import", "demo:meter"]
+        assert coordinator.statistics_age.status()["waiting"] == ["demo:import", "demo:meter"]
         await coordinator.async_refresh()
         issue = ir.async_get(hass).async_get_issue(DOMAIN, "statistics_wait")
         assert issue is not None
@@ -692,23 +692,23 @@ async def test_the_night_takes_no_years_it_never_saw(hass: HomeAssistant, hass_w
             "statistics": "demo:import, demo:meter",
         }
         # kept for good: no longer asked about
-        coordinator.set_statistic_forever("demo:meter", True)
-        assert coordinator.statistics_retention()["waiting"] == ["demo:import"]
+        coordinator.statistics_age.set_forever("demo:meter", True)
+        assert coordinator.statistics_age.status()["waiting"] == ["demo:import"]
         # the yes: with a preview, and an Undo
-        result = await coordinator.async_clean(["statistics_age"])
+        result = await coordinator.cleanup.async_clean(["statistics_age"])
         assert result["undo"]["rows"]["statistics"] == 2
-        assert coordinator.statistics_retention()["waiting"] == []
+        assert coordinator.statistics_age.status()["waiting"] == []
         assert await _rows(hass, "demo:meter") == 3
         await coordinator.async_refresh()
         assert ir.async_get(hass).async_get_issue(DOMAIN, "statistics_wait") is None
         # other limits: the next night looks again
         coordinator.store.data.stats_waiting = ["demo:meter"]
-        coordinator.set_statistics_retention(24, None)
-        assert coordinator.statistics_retention()["waiting"] == []
+        coordinator.statistics_age.set_limits(24, None)
+        assert coordinator.statistics_age.status()["waiting"] == []
         # without limits nobody is asked
         coordinator.store.data.stats_waiting = ["demo:meter"]
-        coordinator.set_statistics_retention(None, None)
-        assert coordinator.statistics_retention()["waiting"] == []
+        coordinator.statistics_age.set_limits(None, None)
+        assert coordinator.statistics_age.status()["waiting"] == []
 
 
 async def _changes(hass: HomeAssistant, statistic_id: str, days: int) -> list[float | None]:
@@ -755,22 +755,22 @@ async def test_statistics_by_age_keeps_the_use_right(hass: HomeAssistant) -> Non
     meter = "demo:meter"
     await _add_meter(hass, meter, {900: 0.5, 800: 1700.0, 400: 1751.8, 300: 1752.0, 10: 1752.5})
     with patch.object(usage, "async_energy_statistics", AsyncMock(return_value=set())):
-        coordinator.set_statistics_retention(24, None)
-        first = await coordinator.async_clean(["statistics_age"])
+        coordinator.statistics_age.set_limits(24, None)
+        first = await coordinator.cleanup.async_clean(["statistics_age"])
         assert await _changes(hass, meter, 1000) == pytest.approx([51.8, 0.2, 0.5])
-        coordinator.set_statistics_retention(12, None)
-        plan = await coordinator.async_statistics_age_current()
+        coordinator.statistics_age.set_limits(12, None)
+        plan = await coordinator.statistics_age.async_current()
         assert plan["rows"] == 1  # the total carried on is no hour
-        second = await coordinator.async_clean(["statistics_age"])
+        second = await coordinator.cleanup.async_clean(["statistics_age"])
         assert await _changes(hass, meter, 1000) == pytest.approx([0.2, 0.5])
         assert await _carried(hass, meter) == [1751.8]
 
         # taking back the second run brings the first one's total back with the hour
-        await coordinator.async_undo(second["undo"]["id"])
+        await coordinator.undo.async_undo(second["undo"]["id"])
         await async_wait_recording_done(hass)
         assert await _changes(hass, meter, 1000) == pytest.approx([51.8, 0.2, 0.5])
         assert await _carried(hass, meter) == [1700.0]
-        await coordinator.async_undo(first["undo"]["id"])
+        await coordinator.undo.async_undo(first["undo"]["id"])
         await async_wait_recording_done(hass)
         assert await _changes(hass, meter, 1000) == pytest.approx([0.5, 1699.5, 51.8, 0.2, 0.5])
         assert await _carried(hass, meter) == []
@@ -786,7 +786,7 @@ async def test_the_night_puts_a_wrong_first_hour_right(hass: HomeAssistant) -> N
     coordinator.store.data.stats_limits_applied = [12, None]
     assert await _changes(hass, "demo:meter", 500) == pytest.approx([1752.0, 0.2, 0.3])
     with patch.object(usage, "async_energy_statistics", AsyncMock(return_value=set())):
-        assert await coordinator.async_run_statistics_age() == 2
+        assert await coordinator.statistics_age.async_run() == 2
     assert await _changes(hass, "demo:meter", 500) == pytest.approx([0.2, 0.3])
     # nothing left: Home Assistant starts such a meter at 0 again
     assert await _carried(hass, "demo:gone") == []
@@ -813,8 +813,8 @@ async def _two_runs(hass: HomeAssistant, coordinator: Any, meter: str) -> tuple[
     await _add_meter(hass, meter, {900: 0.5, 800: 1700.0, 400: 1751.8, 300: 1752.0, 10: 1752.5})
     runs = []
     for months in (24, 12):
-        coordinator.set_statistics_retention(months, None)
-        runs.append((await coordinator.async_clean(["statistics_age"]))["undo"]["id"])
+        coordinator.statistics_age.set_limits(months, None)
+        runs.append((await coordinator.cleanup.async_clean(["statistics_age"]))["undo"]["id"])
     assert await _carried(hass, meter) == [1751.8]
     return runs[0], runs[1]
 
@@ -826,7 +826,7 @@ async def test_two_runs_taken_back_in_any_order(hass: HomeAssistant, order: tupl
     with patch.object(usage, "async_energy_statistics", AsyncMock(return_value=set())):
         runs = await _two_runs(hass, coordinator, "demo:meter")
         for number in order:
-            await coordinator.async_undo(runs[number])
+            await coordinator.undo.async_undo(runs[number])
     await async_wait_recording_done(hass)
     assert await _changes(hass, "demo:meter", 1000) == pytest.approx([0.5, 1699.5, 51.8, 0.2, 0.5])
     assert await _carried(hass, "demo:meter") == []

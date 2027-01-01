@@ -173,7 +173,7 @@ async def test_three_meters_become_one(
     assert [r[2] for r in await _hours(hass, TEMP)] == [15.0] * 50 + [5.0] * 37
     details = coordinator.store.data.history[-1]["details"]
     assert details["successors"] == {OLDER: METER, OLD: METER, OLD_TEMP: TEMP}
-    await coordinator.async_undo(brought["undo"]["id"])
+    await coordinator.undo.async_undo(brought["undo"]["id"])
     assert (await _hours(hass, METER), await _hours(hass, TEMP)) == was
 
 
@@ -186,24 +186,24 @@ async def test_the_swap_after_the_source(hass: HomeAssistant, start: int) -> Non
     _source(path, start, meter_old=("kWh", 0, 100, 0.5, 1000.5))
     await _now(hass, start, list(range(300, 397)))
     was = await _hours(hass, METER)
-    first = await coordinator.async_rescue_preview(SOURCE)
+    first = await coordinator.rescue.async_preview(SOURCE)
     assert first["hours"] == 0 and first["items"] == []
-    shown = await coordinator.async_rescue_assign(first["id"], {OLD: METER})
+    shown = await coordinator.rescue.async_assign(first["id"], {OLD: METER})
     assert _line(shown, OLD)["empty_days"] == 8
-    brought = await coordinator.async_rescue(shown["id"])
+    brought = await coordinator.rescue.async_bring(shown["id"])
     meter = await _hours(hass, METER)
     assert len(meter) == 197 and set(_steps(meter)) == {0.5}
-    await coordinator.async_undo(brought["undo"]["id"])
+    await coordinator.undo.async_undo(brought["undo"]["id"])
     assert await _hours(hass, METER) == was
     # taken back before it was written: nothing comes
-    first = await coordinator.async_rescue_preview(SOURCE)
-    await coordinator.async_rescue_assign(first["id"], {OLD: METER})
+    first = await coordinator.rescue.async_preview(SOURCE)
+    await coordinator.rescue.async_assign(first["id"], {OLD: METER})
     scan = coordinator.rescue._scan
     assert scan is not None
-    none = await coordinator.async_rescue_assign(scan["id"], {})
+    none = await coordinator.rescue.async_assign(scan["id"], {})
     assert none["hours"] == 0 and _line(none, OLD) == _line(first, OLD)
     with pytest.raises(HomeAssistantError, match="rescue_nothing"):
-        await coordinator.async_rescue(none["id"])
+        await coordinator.rescue.async_bring(none["id"])
 
 
 async def test_who_can_be_a_successor(hass: HomeAssistant, start: int) -> None:
@@ -212,22 +212,22 @@ async def test_who_can_be_a_successor(hass: HomeAssistant, start: int) -> None:
     await _now(hass, start, list(range(300, 397)))
     hass.states.async_set("sensor.gas_old", "5", {"unit_of_measurement": "m³"})
     hass.states.async_set(OLD_TEMP, "unavailable", {"restored": True})
-    first = await coordinator.async_rescue_preview(SOURCE)
+    first = await coordinator.rescue.async_preview(SOURCE)
     # one that works without a statistic is not gone; one only remembered is
     assert first["left"] == {"bare": {"count": 1, "names": ["sensor.gas_old"]}}
     assert OLD_TEMP in {o["statistic_id"] for o in first["olds"]}
 
     def ids(name: str) -> list[str]:
-        return [s["entity_id"] for s in coordinator.rescue_successors(first["id"], name)]
+        return [s["entity_id"] for s in coordinator.rescue.successors(first["id"], name)]
 
     assert ids(OLD) == [METER] and ids(OLD_TEMP) == [TEMP]
     for pairs in ({OLD: TEMP}, {"sensor.gas_old": METER}, {OLD: "sensor.nothing"}):
         with pytest.raises(HomeAssistantError, match="rescue_expired"):
-            await coordinator.async_rescue_assign(first["id"], pairs)
+            await coordinator.rescue.async_assign(first["id"], pairs)
     with pytest.raises(HomeAssistantError, match="rescue_expired"):
         ids("sensor.gas_old")
     with pytest.raises(HomeAssistantError, match="rescue_expired"):
-        coordinator.rescue_successors("0" * 16, OLD)
+        coordinator.rescue.successors("0" * 16, OLD)
     hass.states.async_set(METER, "unavailable", {"restored": True})
     assert ids(OLD) == []
 
@@ -236,10 +236,10 @@ async def test_a_choice_that_comes_too_late(hass: HomeAssistant, start: int) -> 
     """Thrown away meanwhile, or still being put together: nothing is written."""
     coordinator = (await setup_entry(hass)).runtime_data
     await _now(hass, start, list(range(300, 397)))
-    first = await coordinator.async_rescue_preview(SOURCE)
+    first = await coordinator.rescue.async_preview(SOURCE)
     async with coordinator.rescue._choosing:
         with pytest.raises(HomeAssistantError, match="rescue_expired"):
-            await coordinator.async_rescue(first["id"])
+            await coordinator.rescue.async_bring(first["id"])
     roles = usage.async_energy_roles
 
     async def slow(hass: HomeAssistant) -> dict[str, str]:
@@ -250,14 +250,14 @@ async def test_a_choice_that_comes_too_late(hass: HomeAssistant, start: int) -> 
         patch.object(usage, "async_energy_roles", slow),
         pytest.raises(HomeAssistantError, match="rescue_expired"),
     ):
-        await coordinator.async_rescue_assign(first["id"], {OLD: METER})
+        await coordinator.rescue.async_assign(first["id"], {OLD: METER})
 
 
 async def test_no_room_to_put_them_together(hass: HomeAssistant, start: int) -> None:
     """The disk is full just then: said, and what was read stays as it was."""
     coordinator = (await setup_entry(hass)).runtime_data
     await _now(hass, start, list(range(300, 397)))
-    first = await coordinator.async_rescue_preview(SOURCE)
+    first = await coordinator.rescue.async_preview(SOURCE)
     scan = coordinator.rescue._scan
     assert scan is not None
     with closing(sqlite3.connect(scan["work"])) as conn:
@@ -266,7 +266,7 @@ async def test_no_room_to_put_them_together(hass: HomeAssistant, start: int) -> 
         patch.object(rescue_successors.salvage, "hours", return_value=[]),
         pytest.raises(HomeAssistantError, match="rescue_no_space"),
     ):
-        await coordinator.async_rescue_assign(first["id"], {OLD: METER})
+        await coordinator.rescue.async_assign(first["id"], {OLD: METER})
     assert coordinator.rescue._scan is scan
 
 
@@ -281,19 +281,19 @@ async def test_from_influx(hass: HomeAssistant, server: Any, c: Any) -> None:  #
     server.data["ha"] |= {OLD: old, "tibber:energy": _meter(first, 3, state=1)}
     hass.states.async_set(METER, "1222", {"state_class": "total_increasing"})
     was = await _hours(hass, METER)
-    shown = await c.async_rescue_preview(rescue_influx.NAME)
+    shown = await c.rescue.async_preview(rescue_influx.NAME)
     assert list(shown["left"]) == ["external"]
     assert _line(shown, OLD)["hours"] == 99
-    shown = await c.async_rescue_assign(shown["id"], {OLD: METER})
+    shown = await c.rescue.async_assign(shown["id"], {OLD: METER})
     assert _line(shown, OLD)["brought"] == 99
-    brought = await c.async_rescue(shown["id"])
+    brought = await c.rescue.async_bring(shown["id"])
     rows = await _hours(hass, METER)
     steps = _steps(rows)
     assert len(rows) == 99 + 100 + 5
     # the new device, and then what its own reading counted while nothing was recorded
     assert [steps.pop(198), steps.pop(98)] == [20.0, 0.0]
     assert set(steps) == {0.5}
-    await c.async_undo(brought["undo"]["id"])
+    await c.undo.async_undo(brought["undo"]["id"])
     assert await _hours(hass, METER) == was
 
 

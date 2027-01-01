@@ -142,7 +142,7 @@ class LeanTemplates:
             # with an include list the exclusion has no effect and the copy
             # would not be recorded unless added to the list by hand
             raise HomeAssistantError("include_in_use")
-        built = await c.async_attribute_template(entity_id, attributes, language)
+        built = await c.entity_list.async_attribute_template(entity_id, attributes, language)
         data = c.store.data
         async with self._lock:
             if entity_id in data.lean_templates or set(

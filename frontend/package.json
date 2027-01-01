@@ -6,6 +6,7 @@
   "scripts": {
     "prebuild": "node scripts/clean.mjs",
     "build": "esbuild src/storage-manager-panel.js --bundle --splitting --format=esm --minify --target=es2021 --legal-comments=none --outdir=../custom_components/storage_manager/frontend --entry-names=[name] --chunk-names=[name]-[hash]",
+    "check": "tsc -p . && node scripts/check-fields.mjs",
     "test:unit": "node --test test/unit.test.mjs",
     "test:smoke": "node --test test/smoke.test.mjs",
     "test": "node --test test/unit.test.mjs test/smoke.test.mjs"
@@ -16,6 +17,7 @@
   "devDependencies": {
     "axe-core": "^4.14.1",
     "esbuild": "^0.28.2",
-    "playwright": "^1.66.1"
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2"
   }
 }

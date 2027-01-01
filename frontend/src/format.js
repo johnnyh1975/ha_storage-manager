@@ -97,6 +97,7 @@ export function relativeTime(ts, t, lang = "en") {
   const seconds = Math.round(Date.now() / 1000 - ts);
   if (seconds < 60) return t("just_now");
   const rtf = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
+  /** @type {[number, Intl.RelativeTimeFormatUnit][]} */
   const steps = [
     [60, "second"],
     [60, "minute"],

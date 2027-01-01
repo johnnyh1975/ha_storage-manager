@@ -71,7 +71,7 @@ async def test_sizes_from_the_report_before_the_first_analysis(hass: HomeAssista
     with patch.dict(sys.modules, {MODULE: _module(cache)}):
         sizes = await recorder_usage.async_entity_sizes(hass)
         assert sizes == {"sensor.big": {"rows": 40, "est_bytes": 4000, "est_state_bytes": 4000}}
-        listing = await coordinator.async_entity_rows()
+        listing = await coordinator.entity_list.async_entity_rows()
     assert listing["size_source"] == "recorder"
     row = next(r for r in listing["rows"] if r["entity_id"] == "sensor.big")
     assert row["est_bytes"] == 4000
@@ -190,7 +190,7 @@ async def test_after_an_analysis_the_sizes_match_home_assistant(hass: HomeAssist
         patch.object(database, "async_database_size", AsyncMock(return_value=None)),
     ):
         await coordinator.async_run_analysis()
-        listing = await coordinator.async_entity_rows()
+        listing = await coordinator.entity_list.async_entity_rows()
     cache.async_refresh.assert_awaited()
     analysis = coordinator.store.data.analysis
     big = analysis["entities"]["sensor.big"]

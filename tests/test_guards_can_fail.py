@@ -256,6 +256,68 @@ def test_complexity(
     assert said in capsys.readouterr().out
 
 
+# ── check_direction ───────────────────────────────────────────────────────
+
+_COORDINATOR = """
+class StorageCoordinator:
+    def __init__(self) -> None:
+        self.a = A(self)
+        self.b = b.B(self)
+
+    async def async_orphans(self, days: int) -> int:
+        \"\"\"Passed on.\"\"\"
+        return await self.b.async_orphans(days)
+
+    def busy(self) -> bool:
+        return self.entry.state.busy()
+"""
+_A = """
+class A:
+    def __init__(self, coordinator) -> None:
+        self._c = coordinator
+        self.part = Part(coordinator)
+
+    def go(self) -> None:
+        self._c.b.orphans()
+"""
+_PART = """
+class Part:
+    def read(self) -> None:
+        self._c.a.part.read()
+"""
+
+
+@pytest.mark.parametrize(
+    ("b", "circle"),
+    [
+        ("self._c.a.go()", "a.py -> b.py -> a.py"),
+        ("self._c.a.go(self._c.a.part.read())", "a.py -> b.py -> a.py"),
+        ("self._c.a.part.read()", None),
+        ("self._c.store.a.go()", None),
+    ],
+)
+def test_services_in_a_circle_are_refused(tmp_path: Path, b: str, circle: str | None) -> None:
+    """A needs B and B needs A is refused; a part of A that needs nobody is not."""
+    guard = _load("check_direction")
+    (tmp_path / "coordinator.py").write_text(_COORDINATOR)
+    (tmp_path / "a.py").write_text(_A)
+    (tmp_path / "part.py").write_text(_PART)
+    (tmp_path / "b.py").write_text(f"class B:\n    def go(self) -> None:\n        {b}\n")
+    found = [line for line in guard.problems(tmp_path) if "circle" in line]
+    assert [circle in line for line in found] == ([True] if circle else [])
+
+
+def test_a_method_that_only_passes_on_is_refused(tmp_path: Path) -> None:
+    """Such a method is named; one that only reads from the coordinator itself is not."""
+    guard = _load("check_direction")
+    (tmp_path / "coordinator.py").write_text(_COORDINATOR)
+    (tmp_path / "a.py").write_text("class A:\n    pass\n")
+    (tmp_path / "b.py").write_text("class B:\n    pass\n")
+    found = guard.problems(tmp_path)
+    assert len(found) == 1
+    assert "async_orphans only passes" in found[0]
+
+
 # ── check_silent_excepts ──────────────────────────────────────────────────
 
 
@@ -309,3 +371,59 @@ def test_private_data_a_pinned_version_is_no_address() -> None:
     assert guard.check([("requirements_ci.txt", f"tool >= {PIN}")]) == []
     # documentation addresses stay allowed
     assert guard.check([("docs/x.md", "e.g. 192.0.2.10")]) == []
+
+
+# ── generate_panel_types ──────────────────────────────────────────────────
+
+_ANSWERS = """
+class Kept(TypedDict, total=False):
+    days: Required[int | None]
+    names: list[str]
+
+Span = TypedDict("Span", {"from": int})
+
+class Shown(Kept):
+    spans: NotRequired[dict[str, Span]]
+    kind: Literal["a", "b"]
+    pair: tuple[str, float]
+"""
+_COMMANDS = """
+from . import answers
+
+async def _shown(hass, c, msg) -> answers.Shown | None:
+    return None
+
+def async_setup(hass) -> None:
+    _register(hass, {"type": f"{DOMAIN}/shown"}, _shown)
+"""
+
+
+def test_the_panels_types_follow_the_python_types(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each kind of type is translated, and a file that is old is refused."""
+    made = _load("generate_panel_types")
+    (tmp_path / "answers.py").write_text(_ANSWERS)
+    (tmp_path / "websocket_api.py").write_text(_COMMANDS)
+    text = made.generated(tmp_path)
+    for line in (
+        "  shown: AnswersShown | null;",
+        "export interface AnswersShown extends AnswersKept {",
+        "  spans?: Record<string, AnswersSpan>;",
+        '  kind: "a" | "b";',
+        "  pair: [string, number];",
+        "  days: number | null;",
+        "  names?: Array<string>;",
+        "  from: number;",
+    ):
+        assert line in text.splitlines(), text
+    monkeypatch.setattr(made, "COMPONENT", tmp_path)
+    monkeypatch.setattr(made, "TARGET", tmp_path / "api.d.ts")
+    made.TARGET.write_text(text)
+    assert made.main(["--check"]) == 0
+    (tmp_path / "answers.py").write_text(_ANSWERS.replace("names", "called"))
+    assert made.main(["--check"]) == 1
+    assert "is old" in capsys.readouterr().out
+    (tmp_path / "answers.py").write_text(_ANSWERS.replace("list[str]", "Elsewhere[str]"))
+    assert made.main([]) == 1
+    assert "cannot translate" in capsys.readouterr().out

@@ -369,7 +369,7 @@ async def test_buttons_diagnostics_and_schedules(
     """Buttons call the coordinator; diagnostics render; timers fire."""
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    with patch.object(coordinator, "async_clean", AsyncMock()) as clean:
+    with patch.object(coordinator.cleanup, "async_clean", AsyncMock()) as clean:
         await hass.services.async_call(
             "button",
             "press",
@@ -512,10 +512,10 @@ async def test_buttons_diagnostics_and_schedules(
         )
         await hass.async_block_till_done()
     assert "Daily step async_sweep_statistics_off failed" not in caplog.text
-    assert "Daily step async_prune_undo failed" in caplog.text
+    assert "Daily step undo_files.async_prune failed" in caplog.text
 
     # Home Assistant stopping: a running folder scan is cancelled too
-    with patch.object(coordinator, "cancel_folder_scan") as cancel:
+    with patch.object(coordinator.folders, "cancel") as cancel:
         hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
         await hass.async_block_till_done()
     cancel.assert_called_once()
@@ -529,7 +529,7 @@ async def test_reload_and_remove(hass: HomeAssistant) -> None:
         "homeassistant:\n  packages: !include_dir_named packages\n"
     )
     entry = await setup_entry(hass)
-    await entry.runtime_data.async_apply_recorder_changes(
+    await entry.runtime_data.retention.async_apply_recorder_changes(
         excluded={"sensor.x": True}, purge_now=False
     )
     assert (config / "packages" / PACKAGE_FILE).exists()
@@ -611,7 +611,7 @@ async def test_actions_and_buttons_need_admin(
     ):
         with pytest.raises(Unauthorized):
             await hass.services.async_call(DOMAIN, action, data, blocking=True, context=user)
-    with patch.object(coordinator, "async_clean", AsyncMock()) as clean:
+    with patch.object(coordinator.cleanup, "async_clean", AsyncMock()) as clean:
         with pytest.raises(Unauthorized):
             await hass.services.async_call(
                 "button",
@@ -662,7 +662,7 @@ async def test_button_refuses_other_users(hass: HomeAssistant, hass_read_only_us
     entity.hass = hass
     entity.async_set_context(Context(user_id=hass_read_only_user.id))
     with (
-        patch.object(coordinator, "async_clean", AsyncMock()) as clean,
+        patch.object(coordinator.cleanup, "async_clean", AsyncMock()) as clean,
         pytest.raises(Unauthorized),
     ):
         await entity.async_press()
@@ -806,7 +806,7 @@ async def test_actions_and_buttons_fail_when_nothing_was_deleted(hass: HomeAssis
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     stopped = {"blocked": {"reason": "no_space", "detail": str(2 * 1024**3)}}
-    with patch.object(coordinator, "async_clean", AsyncMock(return_value=stopped)):
+    with patch.object(coordinator.cleanup, "async_clean", AsyncMock(return_value=stopped)):
         with pytest.raises(HomeAssistantError) as err:
             await hass.services.async_call(
                 DOMAIN, "cleanup", {"targets": ["orphans"]}, blocking=True, return_response=True
@@ -837,14 +837,17 @@ async def test_actions_and_buttons_fail_when_nothing_was_deleted(hass: HomeAssis
             )
         assert err.value.translation_key == "cleanup_blocked"
     busy = AsyncMock(side_effect=HomeAssistantError("Another cleanup is running"))
-    with patch.object(coordinator, "async_clean", busy), pytest.raises(HomeAssistantError) as err:
+    with (
+        patch.object(coordinator.cleanup, "async_clean", busy),
+        pytest.raises(HomeAssistantError) as err,
+    ):
         await hass.services.async_call(
             DOMAIN, "cleanup", {"targets": ["orphans"]}, blocking=True, return_response=True
         )
     assert err.value.translation_key == "busy"
     unknown = AsyncMock(side_effect=HomeAssistantError("something else"))
     with (
-        patch.object(coordinator, "async_clean", unknown),
+        patch.object(coordinator.cleanup, "async_clean", unknown),
         pytest.raises(HomeAssistantError) as err,
     ):
         await hass.services.async_call(
@@ -859,8 +862,8 @@ async def test_a_failing_daily_step_does_not_skip_the_nightly_run(hass: HomeAssi
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     with (
-        patch.object(coordinator, "async_sweep_statistics_off", AsyncMock()) as sweep,
-        patch.object(coordinator, "async_prune_undo", AsyncMock(side_effect=OSError("busy"))),
+        patch.object(coordinator.unused, "async_sweep_statistics_off", AsyncMock()) as sweep,
+        patch.object(coordinator.undo_files, "async_prune", AsyncMock(side_effect=OSError("busy"))),
         patch.object(coordinator, "async_nightly", AsyncMock()) as nightly,
     ):
         now = dt_util.now()
@@ -928,11 +931,12 @@ def test_known_errors_become_sentences() -> None:
 async def test_the_start_sweep_waits_for_the_database(hass: HomeAssistant) -> None:
     """Without a database connection the start skips the sweep."""
     from custom_components.storage_manager.coordinator import StorageCoordinator
+    from custom_components.storage_manager.unused_statistics import UnusedStatistics
 
     sweep = AsyncMock()
     with (
         patch.object(StorageCoordinator, "async_start_database", AsyncMock()),
-        patch.object(StorageCoordinator, "async_sweep_statistics_off", sweep),
+        patch.object(UnusedStatistics, "async_sweep_statistics_off", sweep),
     ):
         entry = await setup_entry(hass)
         await hass.async_block_till_done()
@@ -945,10 +949,10 @@ async def test_a_failing_start_sweep_is_logged(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A failing sweep at the start is logged, not an unhandled error in a background task."""
-    from custom_components.storage_manager.coordinator import StorageCoordinator
+    from custom_components.storage_manager.unused_statistics import UnusedStatistics
 
     failing = AsyncMock(side_effect=RuntimeError("sweep"))
-    with patch.object(StorageCoordinator, "async_sweep_statistics_off", failing):
+    with patch.object(UnusedStatistics, "async_sweep_statistics_off", failing):
         entry = await setup_entry(hass)
         await hass.async_block_till_done()
     failing.assert_awaited()
@@ -959,7 +963,7 @@ async def test_a_failing_start_sweep_is_logged(
     stopped = AsyncMock(
         side_effect=HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
     )
-    with patch.object(StorageCoordinator, "async_sweep_statistics_off", stopped):
+    with patch.object(UnusedStatistics, "async_sweep_statistics_off", stopped):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
     stopped.assert_awaited()
@@ -996,13 +1000,13 @@ async def test_a_reload_keeps_the_restart_that_is_due(hass: HomeAssistant) -> No
         "homeassistant:\n  packages: !include_dir_named packages\n"
     )
     entry = await setup_entry(hass)
-    await entry.runtime_data.async_apply_recorder_changes(
+    await entry.runtime_data.retention.async_apply_recorder_changes(
         excluded={"sensor.x": True}, purge_now=False
     )
-    assert entry.runtime_data.recorder_status()["restart_required"]
+    assert entry.runtime_data.recorder_settings.status()["restart_required"]
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.runtime_data.recorder_status()["restart_required"]
+    assert entry.runtime_data.recorder_settings.status()["restart_required"]
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -1137,7 +1141,7 @@ async def test_a_full_disk_at_the_start_does_not_stop_the_setup(
         await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
     assert "Writing the recorder package file failed" in caplog.text
-    assert entry.runtime_data.recorder_status()["unwritten"]
+    assert entry.runtime_data.recorder_settings.status()["unwritten"]
 
 
 @pytest.mark.usefixtures("prepared_hass")

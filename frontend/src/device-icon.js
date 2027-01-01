@@ -4,6 +4,7 @@ const ROUTER = "mdi:router-wireless";
 const PLUG = "mdi:power-plug";
 
 // what an entity cannot tell: words for the device in the panel's languages, also in the icon somebody gave it
+/** @type {[RegExp, string][]} */
 const NAMED = [
   [/wasch.?maschine|washing.?machine|\bwasher\b|lave.?linge|lavatrice|lavadora|wasmachine|pralka|máquina de lavar roupa/, "mdi:washing-machine"],
   [/trockner|tumble.?dryer|\bdryer\b|sèche.?linge|asciugatrice|secadora|wasdroger|suszarka|máquina de secar/, "mdi:tumble-dryer"],

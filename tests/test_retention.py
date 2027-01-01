@@ -84,7 +84,9 @@ async def test_apply_rejects_unknown_tier(hass: HomeAssistant) -> None:
     """Invalid tiers raise."""
     entry = await setup_entry(hass)
     with pytest.raises(HomeAssistantError):
-        await entry.runtime_data.async_apply_recorder_changes(retention={"sensor.a": "forever"})
+        await entry.runtime_data.retention.async_apply_recorder_changes(
+            retention={"sensor.a": "forever"}
+        )
 
 
 # a fixed time: the hour this test moves on must not take in the daily run at 04:37
@@ -111,15 +113,15 @@ async def test_retention_scheduler_and_estimate(hass: HomeAssistant) -> None:
         patch.object(database_mod, "async_purge_entities", _purge),
         patch.object(coordinator, "schedule_reanalysis"),
     ):
-        result = await coordinator.async_apply_recorder_changes(
+        result = await coordinator.retention.async_apply_recorder_changes(
             retention={"sensor.a": "7", "sensor.b": "drop", "sensor.e": "1", "sensor.unknown": "3"}
         )
         assert result["restart_required"] is False
         calls.clear()
-        await coordinator.async_run_retention(include_drop=True, include_daily=False)
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=False)
         assert calls == [(["sensor.b"], 0)]
         calls.clear()
-        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+        await coordinator.retention.async_run_retention(include_drop=False, include_daily=True)
         assert sorted(calls) == [(["sensor.a"], 7), (["sensor.e"], 1), (["sensor.unknown"], 3)]
         # scheduler wiring
         calls.clear()
@@ -173,7 +175,9 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
         ),
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
     ):
-        result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "1"})
+        result = await coordinator.retention.async_apply_recorder_changes(
+            retention={"sensor.a": "1"}
+        )
     assert result["blocked"] == {"reason": "backup_failed", "detail": "agent down"}
     purge.assert_not_awaited()
     # nothing changed: a saved tier would be purged later by the nightly run, without the backup
@@ -191,7 +195,9 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
         patch.object(coordinator, "schedule_reanalysis"),
     ):
-        result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "drop"})
+        result = await coordinator.retention.async_apply_recorder_changes(
+            retention={"sensor.a": "drop"}
+        )
     assert result["blocked"] is None
     purge.assert_awaited_once()
     log = coordinator.store.data.history[-1]
@@ -207,10 +213,12 @@ async def test_apply_runs_chain(hass: HomeAssistant) -> None:
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=5)),
         patch.object(coordinator, "schedule_reanalysis"),
     ):
-        result = await coordinator.async_apply_recorder_changes(retention={"sensor.a": "drop"})
+        result = await coordinator.retention.async_apply_recorder_changes(
+            retention={"sensor.a": "drop"}
+        )
         assert result["rows_left"] == 5
         assert coordinator.store.data.history[-1]["details"]["rows_left"] == 5
-        await coordinator.async_run_retention(include_drop=True, include_daily=True)
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=True)
     assert coordinator.store.data.history[-1]["details"]["rows_left"] == 5
 
 
@@ -229,7 +237,9 @@ async def test_apply_is_logged_when_nothing_older_is_expected(hass: HomeAssistan
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
         patch.object(coordinator, "schedule_reanalysis"),
     ):
-        result = await coordinator.async_apply_recorder_changes(retention={"sensor.new": "1"})
+        result = await coordinator.retention.async_apply_recorder_changes(
+            retention={"sensor.new": "1"}
+        )
     purge.assert_awaited_once()
     assert result["undo"] == undo_info
     log = coordinator.store.data.history[-1]
@@ -245,10 +255,10 @@ async def test_the_hourly_run_is_one_entry_a_day(hass: HomeAssistant) -> None:
     coordinator = entry.runtime_data
     coordinator.store.data.retention = {"sensor.noisy": "drop"}
     with patch.object(database, "async_purge_entities", AsyncMock(return_value=0)):
-        await coordinator.async_run_retention(include_drop=True, include_daily=False)
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=False)
         # still one entry when there are more entities the next time
         coordinator.store.data.retention["sensor.other"] = "drop"
-        await coordinator.async_run_retention(include_drop=True, include_daily=False)
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=False)
     logged = [e for e in coordinator.store.data.history if e["action"] == "retention_hourly"]
     assert [e["details"] for e in logged] == [{"count": 2, "automatic": True, "entities": 2}]
 
@@ -266,7 +276,7 @@ async def test_a_run_cut_short_is_in_the_activity(
     if not daily:
         purge.side_effect = OSError("disk full")
     with patch.object(database, "async_purge_entities", purge), pytest.raises(OSError):
-        await coordinator.async_run_retention(include_drop=True, include_daily=daily)
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=daily)
     logged = coordinator.store.data.history[-1]
     assert logged["action"] == action
     assert logged["details"]["failed"] == "disk full"
@@ -280,7 +290,7 @@ async def test_retention_skipped_on_damaged_database(hass: HomeAssistant) -> Non
     coordinator.store.data.retention = {"sensor.a": "1"}
     coordinator.store.data.integrity = {"result": "corrupt", "at": 0}
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge:
-        await coordinator.async_run_retention(include_drop=True, include_daily=True)
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=True)
     purge.assert_not_awaited()
 
 
@@ -292,7 +302,7 @@ async def test_apply_preview(hass: HomeAssistant, hass_ws_client) -> None:
         hass.states.async_set("sensor.p", value)
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
-    preview = await coordinator.async_apply_preview(
+    preview = await coordinator.retention.async_apply_preview(
         retention={"sensor.p": "drop"}, excluded={"sensor.q": True}
     )
     assert preview["entities"] == 2
@@ -300,7 +310,7 @@ async def test_apply_preview(hass: HomeAssistant, hass_ws_client) -> None:
     assert preview["entity_ids"] == ["sensor.p", "sensor.q"]
     assert preview["bytes"] > 0
     assert preview["safety"]["backup"]["action"] == "undo"
-    nothing = await coordinator.async_apply_preview(
+    nothing = await coordinator.retention.async_apply_preview(
         retention={"sensor.p": "default"}, excluded={"sensor.q": False}
     )
     assert nothing == {
@@ -313,7 +323,7 @@ async def test_apply_preview(hass: HomeAssistant, hass_ws_client) -> None:
         "safety": None,
     }
     with pytest.raises(HomeAssistantError):
-        await coordinator.async_apply_preview(retention={"sensor.p": "x"}, excluded={})
+        await coordinator.retention.async_apply_preview(retention={"sensor.p": "x"}, excluded={})
 
     client = await hass_ws_client(hass)
     msg = await _ws(client, {"type": f"{DOMAIN}/apply_preview", "retention": {"sensor.p": "1"}})
@@ -335,7 +345,7 @@ async def test_scheduled_runs_wait_for_a_cleanup(hass: HomeAssistant) -> None:
     with patch.object(database, "async_purge_entities", purge):
         await coordinator._lock.acquire()
         run = asyncio.ensure_future(
-            coordinator.async_run_retention(include_drop=True, include_daily=False)
+            coordinator.retention.async_run_retention(include_drop=True, include_daily=False)
         )
         await asyncio.sleep(0.05)
         assert order == []  # waits for the lock
@@ -346,7 +356,9 @@ async def test_scheduled_runs_wait_for_a_cleanup(hass: HomeAssistant) -> None:
     assert coordinator.store.data.running is None
     # nothing to do: no lock, no marker
     coordinator.store.data.retention = {}
-    assert await coordinator.async_run_retention(include_drop=True, include_daily=True) == 0
+    assert (
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=True) == 0
+    )
 
 
 async def test_apply_does_not_purge_entities_excluded_before(hass: HomeAssistant) -> None:
@@ -365,7 +377,7 @@ async def test_apply_does_not_purge_entities_excluded_before(hass: HomeAssistant
         patch.object(coordinator.undo_files, "async_protect", AsyncMock(return_value=None)),
         patch.object(database, "async_purge_entities", purge),
     ):
-        await coordinator.async_apply_recorder_changes(
+        await coordinator.retention.async_apply_recorder_changes(
             excluded={"sensor.old": True, "sensor.new": True}
         )
     purged = {e for call in purge.await_args_list for e in call.args[1]}
@@ -378,7 +390,7 @@ async def test_apply_while_a_cleanup_runs_changes_nothing(hass: HomeAssistant) -
     coordinator = entry.runtime_data
     async with coordinator._lock:
         with pytest.raises(HomeAssistantError, match="Another cleanup"):
-            await coordinator.async_apply_recorder_changes(retention={"sensor.a": "1"})
+            await coordinator.retention.async_apply_recorder_changes(retention={"sensor.a": "1"})
     assert "sensor.a" not in coordinator.store.data.retention
 
 
@@ -405,11 +417,11 @@ async def test_an_entity_both_excluded_and_tiered_is_saved_whole(hass: HomeAssis
         hass.states.async_set("sensor.both", value)
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
-    res = await coordinator.async_apply_recorder_changes(
+    res = await coordinator.retention.async_apply_recorder_changes(
         retention={"sensor.both": "7"}, excluded={"sensor.both": True}
     )
     await async_wait_recording_done(hass)
-    await coordinator.async_undo(res["undo"]["id"])
+    await coordinator.undo.async_undo(res["undo"]["id"])
     await async_wait_recording_done(hass)
     assert len(await _query(hass, Q_STATES, "sensor.both")) == 3
 
@@ -427,7 +439,7 @@ async def test_apply_purges_only_what_the_preview_named(
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
     with patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge:
-        await coordinator.async_apply_recorder_changes(
+        await coordinator.retention.async_apply_recorder_changes(
             retention={"sensor.p": "drop", "sensor.q": "drop"}, expect=["sensor.p"]
         )
     purged = {e for call in purge.await_args_list for e in call.args[1]}
@@ -460,10 +472,12 @@ async def test_saving_rules_without_deleting_does_not_wait_for_a_running_change(
     """purge_now off saves the settings even while a change runs (only deleting waits)."""
     coordinator = (await setup_entry(hass)).runtime_data
     async with coordinator.lock:
-        await coordinator.async_apply_recorder_changes(retention={"sensor.b": "3"}, purge_now=False)
+        await coordinator.retention.async_apply_recorder_changes(
+            retention={"sensor.b": "3"}, purge_now=False
+        )
         assert coordinator.rules.tier_of("sensor.b") == "3"
         with pytest.raises(HomeAssistantError, match="Another cleanup is running"):
-            await coordinator.async_apply_recorder_changes(retention={"sensor.c": "3"})
+            await coordinator.retention.async_apply_recorder_changes(retention={"sensor.c": "3"})
 
 
 async def test_many_entities_fit_into_the_recorders_events(
@@ -476,7 +490,10 @@ async def test_many_entities_fit_into_the_recorders_events(
     coordinator.store.data.retention = dict.fromkeys(ids, "3")
     calls: list[Event] = []
     hass.bus.async_listen(EVENT_CALL_SERVICE, callback(lambda event: calls.append(event)))
-    assert await coordinator.async_run_retention(include_drop=True, include_daily=True) == 1500
+    assert (
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=True)
+        == 1500
+    )
     await async_wait_recording_done(hass)
     purges = [e.data for e in calls if e.data["service"] == "purge_entities"]
     assert len(purges) > 1

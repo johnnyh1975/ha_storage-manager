@@ -138,11 +138,11 @@ async def test_successors_same_unit_and_kind_most_similar_first(hass: HomeAssist
     ):
         hass.states.async_set(entity_id, value, {"state_class": cls, "unit_of_measurement": unit})
     hass.states.async_set("sensor.plain", "1", {"unit_of_measurement": "kWh"})
-    found = await coordinator.async_statistic_successors(OLD)
+    found = await coordinator.statistic_move.async_successors(OLD)
     assert found["unit"] == "kWh"
     assert [i["entity_id"] for i in found["items"]] == [NEW, "sensor.zzz"]
     with pytest.raises(HomeAssistantError, match="move_missing"):
-        await coordinator.async_statistic_successors("sensor.nothing")
+        await coordinator.statistic_move.async_successors("sensor.nothing")
 
 
 async def test_rename_runs_the_meter_on_and_undo_gives_it_back(hass: HomeAssistant) -> None:
@@ -155,12 +155,12 @@ async def test_rename_runs_the_meter_on_and_undo_gives_it_back(hass: HomeAssista
         "sensor", "test", "new", suggested_object_id="new_meter"
     )
     _sensor(hass, "1")
-    coordinator.set_statistic_forever(OLD, True)
-    preview = await coordinator.async_move_statistic(OLD, NEW, dry_run=True)
+    coordinator.statistics_age.set_forever(OLD, True)
+    preview = await coordinator.statistic_move.async_move(OLD, NEW, dry_run=True)
     assert preview["mode"] == "rename" and preview["blocked"] is None
     assert preview["old"]["rows"] == 4
     assert preview["continuity"]["sum"] == 13.0 and preview["continuity"]["state"] == 1.0
-    result = await coordinator.async_move_statistic(
+    result = await coordinator.statistic_move.async_move(
         OLD, NEW, expect={"mode": "rename", "adjustment": 0}
     )
     await async_wait_recording_done(hass)
@@ -183,9 +183,9 @@ async def test_rename_runs_the_meter_on_and_undo_gives_it_back(hass: HomeAssista
     assert _sums(await _rows(hass, NEW, "statistics_short_term"))[-1] == pytest.approx(15.0)
 
     undo_id = result["undo"]["id"]
-    preview = await coordinator.async_undo_preview(undo_id)
+    preview = await coordinator.undo.async_preview(undo_id)
     assert preview["moved"] == {"statistic_id": OLD, "target": NEW, "mode": "rename"}
-    back = await coordinator.async_undo(undo_id)
+    back = await coordinator.undo.async_undo(undo_id)
     await async_wait_recording_done(hass)
     assert back["added"]["statistics"] == 4
     assert _sums(await _rows(hass, OLD)) == [10.0, 11.0, 12.0, 13.0]
@@ -210,10 +210,10 @@ async def test_merge_into_hours_without_5_minute_rows_carries_the_raised_total(
     await _import(hass, OLD, range(0, 3), 500.0)
     await _import(hass, NEW, range(5, 8), 50.0)
     _sensor(hass, "1")
-    preview = await coordinator.async_move_statistic(OLD, NEW, dry_run=True)
+    preview = await coordinator.statistic_move.async_move(OLD, NEW, dry_run=True)
     assert preview["adjustment"] == 502.0
     assert preview["continuity"]["sum"] == 554.0
-    await coordinator.async_move_statistic(OLD, NEW)
+    await coordinator.statistic_move.async_move(OLD, NEW)
     await async_wait_recording_done(hass)
     assert _sums(await _rows(hass, NEW))[-1] == 554.0
     _sensor(hass, "3")
@@ -234,16 +234,16 @@ async def test_merge_raises_the_new_sums_by_the_newest_old_total(hass: HomeAssis
     await _short(hass, OLD, [(base + 3 * 3600 + 300 * i, 503.0 + i) for i in range(6)])
     await _short(hass, NEW, [(base + 5 * 3600 + 300 * i, float(i)) for i in range(2)])
     _sensor(hass)
-    preview = await coordinator.async_move_statistic(OLD, NEW, dry_run=True)
+    preview = await coordinator.statistic_move.async_move(OLD, NEW, dry_run=True)
     assert preview["mode"] == "merge" and preview["blocked"] is None
     assert preview["adjustment"] == 508.0
     assert preview["continuity"] is None
-    result = await coordinator.async_move_statistic(OLD, NEW)
+    result = await coordinator.statistic_move.async_move(OLD, NEW)
     await async_wait_recording_done(hass)
     assert _sums(await _rows(hass, NEW)) == [500.0, 501.0, 502.0, 508.0, 509.0, 510.0]
     assert _sums(await _rows(hass, NEW, "statistics_short_term"))[-2:] == [508.0, 509.0]
 
-    back = await coordinator.async_undo(result["undo"]["id"])
+    back = await coordinator.undo.async_undo(result["undo"]["id"])
     await async_wait_recording_done(hass)
     assert back["added"]["statistics"] == 3
     assert back["added"]["statistics_short_term"] == 6
@@ -271,9 +271,9 @@ async def test_merge_in_front_of_a_total_carried_on(hass: HomeAssistant, aged: b
     )
     before = await _rows(hass, NEW)
     _sensor(hass)
-    preview = await coordinator.async_move_statistic(OLD, NEW, dry_run=True)
+    preview = await coordinator.statistic_move.async_move(OLD, NEW, dry_run=True)
     assert preview["blocked"] is None and preview["new"]["rows"] == 3
-    result = await coordinator.async_move_statistic(OLD, NEW)
+    result = await coordinator.statistic_move.async_move(OLD, NEW)
     await async_wait_recording_done(hass)
     # the first own hour used 1 before, and does now
     assert _sums(await _rows(hass, NEW)) == [500.0, 501.0, 502.0, 503.0, 504.0, 505.0]
@@ -291,7 +291,7 @@ async def test_merge_in_front_of_a_total_carried_on(hass: HomeAssistant, aged: b
 
         assert await async_run_on_recorder(hass, delete)
         assert _sums(await _rows(hass, NEW))[0] == 502.0
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     await async_wait_recording_done(hass)
     assert await _rows(hass, NEW) == before
     assert _sums(await _rows(hass, OLD)) == ([] if aged else [500.0, 501.0, 502.0])
@@ -313,10 +313,10 @@ async def test_5_minute_rows_only_leave_a_total_carried_on(hass: HomeAssistant) 
     )
     before = await _rows(hass, NEW)
     _sensor(hass)
-    result = await coordinator.async_move_statistic(OLD, NEW)
+    result = await coordinator.statistic_move.async_move(OLD, NEW)
     await async_wait_recording_done(hass)
     assert _sums(await _rows(hass, NEW)) == [500.0, 501.0, 502.0, 503.0]
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     await async_wait_recording_done(hass)
     assert await _rows(hass, NEW) == before
 
@@ -334,12 +334,12 @@ async def test_merge_into_a_statistic_without_rows(hass: HomeAssistant) -> None:
         {"n": NEW},
     )
     _sensor(hass, "7")
-    result = await coordinator.async_move_statistic(OLD, NEW)
+    result = await coordinator.statistic_move.async_move(OLD, NEW)
     await async_wait_recording_done(hass)
     assert result["mode"] == "merge" and result["adjustment"] == 0.0
     assert _sums(await _rows(hass, NEW)) == [40.0, 41.0, 42.0]
     assert _sums(await _rows(hass, NEW, "statistics_short_term")) == [42.0]
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     await async_wait_recording_done(hass)
     assert _sums(await _rows(hass, OLD)) == [40.0, 41.0, 42.0]
     assert await _rows(hass, NEW) == []
@@ -361,11 +361,11 @@ async def test_merge_into_a_successor_with_5_minute_rows_only(hass: HomeAssistan
     base = _hour0().timestamp()
     await _short(hass, NEW, [(base + 5 * 3600 + 300 * i, float(i)) for i in range(3)])
     _sensor(hass)
-    preview = await coordinator.async_move_statistic(OLD, NEW, dry_run=True)
+    preview = await coordinator.statistic_move.async_move(OLD, NEW, dry_run=True)
     assert preview["blocked"] is None
     assert preview["adjustment"] == 42.0
     assert preview["continuity"] is None
-    await coordinator.async_move_statistic(OLD, NEW)
+    await coordinator.statistic_move.async_move(OLD, NEW)
     await async_wait_recording_done(hass)
     assert _sums(await _rows(hass, NEW, "statistics_short_term")) == [42.0, 43.0, 44.0]
 
@@ -377,7 +377,7 @@ async def test_merge_of_averages_keeps_the_values(hass: HomeAssistant) -> None:
     await _import(hass, OLD, range(0, 2), 0.0, has_sum=False, unit="°C")
     await _import(hass, NEW, range(3, 5), 0.0, has_sum=False, unit="°C")
     _sensor(hass, "20", "°C", "measurement")
-    result = await coordinator.async_move_statistic(OLD, NEW)
+    result = await coordinator.statistic_move.async_move(OLD, NEW)
     await async_wait_recording_done(hass)
     assert result["adjustment"] == 0.0 and result["continuity"] is None
     assert len(await _rows(hass, NEW)) == 4
@@ -412,7 +412,7 @@ async def test_blocked(hass: HomeAssistant, new: dict | None, sensor: tuple, rea
             has_sum=new.get("has_sum", True),
         )
     _sensor(hass, *sensor)
-    result = await coordinator.async_move_statistic(OLD, NEW)
+    result = await coordinator.statistic_move.async_move(OLD, NEW)
     assert result["blocked"] == reason
     assert "done" not in result
     assert len(await _rows(hass, OLD)) == 2
@@ -429,7 +429,7 @@ async def test_a_move_whose_undo_file_fails_is_explained(hass: HomeAssistant) ->
     _sensor(hass)
     before = await _rows(hass, OLD)
     with patch.object(undo, "export", side_effect=undo.UndoError("no_space", "")):
-        result = await coordinator.async_move_statistic(OLD, NEW)
+        result = await coordinator.statistic_move.async_move(OLD, NEW)
     assert result["blocked"] == "undo_failed"
     assert result["detail"] == "no_space"
     assert await _rows(hass, OLD) == before
@@ -450,7 +450,7 @@ async def test_a_failing_cache_reset_after_the_write_keeps_the_move(hass: HomeAs
         # the note is replaced by the entry, never cleared on its own before it
         patch.object(coordinator.store, "async_clear_running", AsyncMock()) as cleared,
     ):
-        result = await coordinator.async_move_statistic(OLD, NEW)
+        result = await coordinator.statistic_move.async_move(OLD, NEW)
     cleared.assert_not_awaited()
     assert coordinator.store.data.running is None
     assert result["done"]
@@ -473,7 +473,7 @@ async def test_hours_go_to_another_statistic_only_with_the_recorder_cache_reacha
     await _import(hass, NEW, range(5, 7), 1.0)
     _sensor(hass)
     with patch.object(statistic_move, "cache_api_available", return_value=False):
-        result = await coordinator.async_move_statistic(OLD, NEW)
+        result = await coordinator.statistic_move.async_move(OLD, NEW)
     assert result["blocked"] == "unavailable"
     assert statistic_move.cache_api_available()
 
@@ -485,7 +485,7 @@ async def test_a_statistic_written_in_the_last_day_waits(hass: HomeAssistant) ->
     await _import(hass, OLD, range(0, 2), 1.0)
     await _short(hass, OLD, [(dt_util.utcnow().timestamp() - 3600, 9.0)])
     _sensor(hass)
-    assert (await coordinator.async_move_statistic(OLD, NEW))["blocked"] == "recent"
+    assert (await coordinator.statistic_move.async_move(OLD, NEW))["blocked"] == "recent"
 
 
 async def test_refused(hass: HomeAssistant) -> None:
@@ -496,36 +496,44 @@ async def test_refused(hass: HomeAssistant) -> None:
     _sensor(hass)
     hass.states.async_set("sensor.alive", "1")
     with pytest.raises(HomeAssistantError, match="move_not_orphan"):
-        await coordinator.async_move_statistic("sensor.alive", NEW)
-    assert (await coordinator.async_move_statistic(OLD, OLD))["blocked"] == "same"
-    assert (await coordinator.async_move_statistic("sensor.nothing", NEW))["blocked"] == "missing"
-    changed = await coordinator.async_move_statistic(
+        await coordinator.statistic_move.async_move("sensor.alive", NEW)
+    assert (await coordinator.statistic_move.async_move(OLD, OLD))["blocked"] == "same"
+    assert (await coordinator.statistic_move.async_move("sensor.nothing", NEW))[
+        "blocked"
+    ] == "missing"
+    changed = await coordinator.statistic_move.async_move(
         OLD, NEW, expect={"mode": "merge", "adjustment": 1}
     )
     assert changed["blocked"] == "changed"
     async with coordinator.lock:
         with pytest.raises(HomeAssistantError, match="Another cleanup"):
-            await coordinator.async_move_statistic(OLD, NEW)
+            await coordinator.statistic_move.async_move(OLD, NEW)
     with (
         patch.object(coordinator, "async_schema", AsyncMock(return_value={"ok": False})),
         pytest.raises(HomeAssistantError, match="schema_unknown"),
     ):
-        await coordinator.async_move_statistic(OLD, NEW)
+        await coordinator.statistic_move.async_move(OLD, NEW)
     with patch.object(
-        coordinator, "async_safety", AsyncMock(side_effect=safety.SafetyError("no_space", "9"))
+        coordinator.safety,
+        "async_safety",
+        AsyncMock(side_effect=safety.SafetyError("no_space", "9")),
     ):
-        result = await coordinator.async_move_statistic(OLD, NEW)
+        result = await coordinator.statistic_move.async_move(OLD, NEW)
     assert result["blocked"] == "no_space"
     energy = statistic_move.usage_mod
     with patch.object(energy, "async_energy_statistics", AsyncMock(return_value={OLD})):
-        assert (await coordinator.async_move_statistic(OLD, NEW, dry_run=True))["energy"] is True
+        assert (await coordinator.statistic_move.async_move(OLD, NEW, dry_run=True))[
+            "energy"
+        ] is True
     with patch.object(energy, "async_energy_statistics", AsyncMock(side_effect=RuntimeError)):
-        assert (await coordinator.async_move_statistic(OLD, NEW, dry_run=True))["energy"] is False
+        assert (await coordinator.statistic_move.async_move(OLD, NEW, dry_run=True))[
+            "energy"
+        ] is False
     assert len(await _rows(hass, OLD)) == 2
     hass.set_state(CoreState.starting)
     try:
         with pytest.raises(HomeAssistantError, match="move_not_ready"):
-            await coordinator.async_move_statistic(OLD, NEW)
+            await coordinator.statistic_move.async_move(OLD, NEW)
     finally:
         hass.set_state(CoreState.running)
 
@@ -543,7 +551,7 @@ async def test_a_failing_write_keeps_nothing(hass: HomeAssistant) -> None:
         raise HomeAssistantError("move_overlap")
 
     with patch.object(statistic_move, "move", failing):
-        res = await coordinator.async_move_statistic(OLD, NEW)
+        res = await coordinator.statistic_move.async_move(OLD, NEW)
     # a reason the move does not run comes back as blocked, as from the preview
     assert res["blocked"] == "overlap"
     assert len(await _rows(hass, OLD)) == 2
@@ -554,7 +562,7 @@ async def test_a_failing_write_keeps_nothing(hass: HomeAssistant) -> None:
         raise HomeAssistantError("move_unexpected")
 
     with patch.object(statistic_move, "move", broken), pytest.raises(HomeAssistantError) as err:
-        await coordinator.async_move_statistic(OLD, NEW)
+        await coordinator.statistic_move.async_move(OLD, NEW)
     assert str(err.value) == "move_unexpected"
     assert len(await _rows(hass, OLD)) == 2
 
@@ -579,7 +587,7 @@ async def test_a_move_cut_short_keeps_its_undo(hass: HomeAssistant) -> None:
         patch.object(statistic_move, "async_run_on_recorder", cancelled),
         pytest.raises(asyncio.CancelledError),
     ):
-        await coordinator.async_move_statistic(OLD, NEW)
+        await coordinator.statistic_move.async_move(OLD, NEW)
     undo_id = notes[0]["details"]["undo"]["id"]
     last = coordinator.store.data.history[-1]
     assert last["action"] == statistic_move.ACTION
@@ -589,7 +597,7 @@ async def test_a_move_cut_short_keeps_its_undo(hass: HomeAssistant) -> None:
     assert coordinator.busy is None
     # cut short before anything was written: Undo is not offered as a restore
     with pytest.raises(HomeAssistantError, match="move_interrupted"):
-        await coordinator.async_undo(undo_id)
+        await coordinator.undo.async_undo(undo_id)
 
 
 async def test_a_move_written_after_its_caller_was_cut_short_is_undone_by_moving_back(
@@ -617,11 +625,11 @@ async def test_a_move_written_after_its_caller_was_cut_short_is_undone_by_moving
         patch.object(statistic_move, "async_run_on_recorder", written_then_cancelled),
         pytest.raises(asyncio.CancelledError),
     ):
-        await coordinator.async_move_statistic(OLD, NEW)
+        await coordinator.statistic_move.async_move(OLD, NEW)
     await hass.async_block_till_done()
     last = coordinator.store.data.history[-1]
     assert last["details"]["moved"]["target"] == NEW
-    await coordinator.async_undo(last["details"]["undo"]["id"])
+    await coordinator.undo.async_undo(last["details"]["undo"]["id"])
     await async_wait_recording_done(hass)
     assert await _rows(hass, NEW) == before_new
     assert await _rows(hass, OLD) == before_old
@@ -650,7 +658,7 @@ async def test_a_move_still_running_when_its_caller_was_cut_short_is_noted_once_
         patch.object(statistic_move, "async_run_on_recorder", cut_while_running),
         pytest.raises(asyncio.CancelledError),
     ):
-        await coordinator.async_move_statistic(OLD, NEW)
+        await coordinator.statistic_move.async_move(OLD, NEW)
     last = coordinator.store.data.history[-1]
     assert "moved" not in last["details"]
     with patch.object(coordinator.store, "async_flush", AsyncMock()) as flush:
@@ -667,18 +675,18 @@ async def test_undo_refused_when_the_statistics_changed(hass: HomeAssistant) -> 
     await _import(hass, OLD, range(2), 1.0)
     await _import(hass, NEW, range(5, 7), 0.0)
     _sensor(hass)
-    result = await coordinator.async_move_statistic(OLD, NEW)
+    result = await coordinator.statistic_move.async_move(OLD, NEW)
     await async_wait_recording_done(hass)
     # the old name came back meanwhile
     await _import(hass, OLD, range(10, 11), 1.0)
     with pytest.raises(HomeAssistantError, match="^move_undo_taken$"):
-        await coordinator.async_undo(result["undo"]["id"])
+        await coordinator.undo.async_undo(result["undo"]["id"])
     await _sql(hass, "DELETE FROM statistics_meta WHERE statistic_id = :o", {"o": OLD})
     # the successor's statistic was deleted and started again
     await _sql(hass, "DELETE FROM statistics_meta WHERE statistic_id = :n", {"n": NEW})
     await _import(hass, NEW, range(20, 22), 7.0)
     with pytest.raises(HomeAssistantError, match="^move_undo_changed$"):
-        await coordinator.async_undo(result["undo"]["id"])
+        await coordinator.undo.async_undo(result["undo"]["id"])
     assert _sums(await _rows(hass, NEW)) == [7.0, 8.0]
 
 
@@ -690,7 +698,7 @@ async def test_run_cache_is_refreshed(hass: HomeAssistant) -> None:
     await _short(hass, OLD, [(_hour0().timestamp() + 600, 2.0)])
     _sensor(hass)
     cache = get_short_term_statistics_run_cache(hass)
-    await coordinator.async_move_statistic(OLD, NEW)
+    await coordinator.statistic_move.async_move(OLD, NEW)
     await async_wait_recording_done(hass)
     moved = coordinator.store.data.history[-1]["details"]["moved"]
     target = moved["target_metadata_id"]
@@ -748,10 +756,10 @@ async def test_what_was_confirmed_is_checked_again_in_the_write(hass: HomeAssist
             return original_move(session, *args)
 
     with patch.object(statistic_move, "move", move):
-        res = await coordinator.async_move_statistic(OLD, NEW, expect=expect)
+        res = await coordinator.statistic_move.async_move(OLD, NEW, expect=expect)
     assert res["blocked"] == "changed"
     assert len(await _rows(hass, OLD)) == 2
-    nan = await coordinator.async_move_statistic(
+    nan = await coordinator.statistic_move.async_move(
         OLD, NEW, expect={"mode": "rename", "adjustment": float("nan")}
     )
     assert nan["blocked"] == "changed"
@@ -765,7 +773,7 @@ async def test_the_backup_before_a_move_is_held_by_the_rotation(hass: HomeAssist
     _sensor(hass)
     backup = {"backup_id": "b1", "name": "Before move"}
     with patch.object(safety, "async_run", AsyncMock(return_value={"backup": backup})):
-        await coordinator.async_move_statistic(OLD, NEW)
+        await coordinator.statistic_move.async_move(OLD, NEW)
     assert coordinator.store.data.history[-1]["details"]["backup"] == "Before move"
     assert "Before move" in coordinator.store.data.change_backups
 
@@ -777,10 +785,10 @@ async def test_the_preview_does_not_wait_for_a_running_change(hass: HomeAssistan
     await _import(hass, OLD, range(4), 10.0)
     _sensor(hass, "1")
     async with coordinator.lock:
-        preview = await coordinator.async_move_statistic(OLD, NEW, dry_run=True)
+        preview = await coordinator.statistic_move.async_move(OLD, NEW, dry_run=True)
         assert preview["mode"] == "rename"
         with pytest.raises(HomeAssistantError, match="Another cleanup is running"):
-            await coordinator.async_move_statistic(
+            await coordinator.statistic_move.async_move(
                 OLD, NEW, expect={"mode": "rename", "adjustment": 0}
             )
 
@@ -803,9 +811,9 @@ async def test_an_imported_statistic_is_no_remains_of_a_sensor(
         # stored before the update: it does not say which were imported
         del coordinator.store.data.analysis["statistics"][OLD]["imported"]
         assert coordinator.findings.orphans()["statistics"] == ["sensor.gone", OLD]
-    preview = await coordinator.async_preview(["statistics"])
+    preview = await coordinator.cleanup.async_preview(["statistics"])
     assert preview["statistics"]["items"] == ["sensor.gone"]
-    await coordinator.async_clean(["statistics"])
+    await coordinator.cleanup.async_clean(["statistics"])
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 1
     assert await _rows(hass, "sensor.gone") == []
@@ -822,7 +830,7 @@ async def test_a_name_given_later_protects(hass: HomeAssistant) -> None:
     assert coordinator.findings.orphans()["statistics"] == [OLD]
     async_import_statistics(hass, {**_meta(OLD), "name": "Old meter"}, rows)
     await async_wait_recording_done(hass)
-    assert (await coordinator.async_preview(["statistics"]))["statistics"]["items"] == []
+    assert (await coordinator.cleanup.async_preview(["statistics"]))["statistics"]["items"] == []
 
 
 @pytest.mark.parametrize("analysis", ["fresh", "from an older version"])
@@ -846,9 +854,9 @@ async def test_imported_hours_of_a_disabled_meter_stay(hass: HomeAssistant, anal
     if analysis != "fresh":
         del coordinator.store.data.analysis["statistics"]["sensor.filled"]["imported"]
     else:
-        found = await coordinator.async_unused_statistics()
+        found = await coordinator.unused.async_unused_statistics()
         assert [i["statistic_id"] for i in found["items"]] == ["sensor.plain"]
-    await coordinator.async_clean(["unused_statistics"])
+    await coordinator.cleanup.async_clean(["unused_statistics"])
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, "sensor.filled")) == 1
     assert await _rows(hass, "sensor.plain") == []
@@ -864,7 +872,7 @@ async def test_the_daily_sweep_leaves_an_import_alone(hass: HomeAssistant) -> No
     hass.states.async_set(OLD, "1")
     coordinator.store.data.stats_off = [OLD]
     coordinator.store.data.stats_off_sweep = {OLD: 0.0}
-    assert await coordinator.async_sweep_statistics_off() == []
+    assert await coordinator.unused.async_sweep_statistics_off() == []
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 1
 
@@ -895,7 +903,7 @@ async def _offered(coordinator: Any) -> tuple[list[str], list[str]]:
     listed = coordinator.findings.orphans()["statistics"]
     for info in analysis["statistics"].values():
         info.pop("imported", None)
-    taken = (await coordinator.async_preview(["statistics"]))["statistics"]["items"]
+    taken = (await coordinator.cleanup.async_preview(["statistics"]))["statistics"]["items"]
     return listed, taken
 
 
@@ -929,7 +937,7 @@ async def test_hours_imported_without_a_name_are_no_remains(
     await _import(hass, "sensor.gone", range(48), 10.0)
     await _written(hass, "sensor.gone", "start_ts + 3610")
     assert await _offered(coordinator) == (["sensor.gone"], ["sensor.gone"])
-    await coordinator.async_clean(["statistics"])
+    await coordinator.cleanup.async_clean(["statistics"])
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == hours
     assert await _rows(hass, "sensor.gone") == []
@@ -974,10 +982,10 @@ async def test_a_move_and_its_undo_keep_what_was_imported(
         await _import(hass, NEW, range(5, 8), 0.0)
         await _written(hass, NEW, "start_ts + 3610")
     _sensor(hass)
-    result = await coordinator.async_move_statistic(OLD, NEW)
+    result = await coordinator.statistic_move.async_move(OLD, NEW)
     await async_wait_recording_done(hass)
     assert await database.async_imported_statistics(hass, [OLD, NEW]) == {NEW}
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     await async_wait_recording_done(hass)
     assert await database.async_imported_statistics(hass, [OLD, NEW]) == {OLD}
 
@@ -989,10 +997,10 @@ async def test_undo_makes_no_import_of_a_compiled_statistic(hass: HomeAssistant)
     await _import(hass, OLD, range(48), 10.0)
     await _written(hass, OLD, "start_ts + 3610")
     await coordinator.async_run_analysis()
-    result = await coordinator.async_clean(["statistics"])
+    result = await coordinator.cleanup.async_clean(["statistics"])
     await async_wait_recording_done(hass)
     assert await _rows(hass, OLD) == []
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 48
     assert await _offered(coordinator) == ([OLD], [OLD])
@@ -1006,7 +1014,7 @@ async def test_the_daily_sweep_leaves_an_import_without_a_name_alone(hass: HomeA
     hass.states.async_set(OLD, "1")
     coordinator.store.data.stats_off = [OLD]
     coordinator.store.data.stats_off_sweep = {OLD: 0.0}
-    assert await coordinator.async_sweep_statistics_off() == []
+    assert await coordinator.unused.async_sweep_statistics_off() == []
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 3
 
@@ -1023,7 +1031,7 @@ async def test_switching_statistics_off_spares_an_import(hass: HomeAssistant) ->
         "items": [{"statistic_id": s, "kind": "noise", "bytes": 1} for s in (OLD, "sensor.plain")]
     }
     with patch.object(coordinator.unused, "async_unused_statistics", AsyncMock(return_value=found)):
-        chosen = await coordinator.async_unused_selection(None)
+        chosen = await coordinator.unused.async_unused_selection(None)
     assert [i["statistic_id"] for i in chosen] == ["sensor.plain"]
 
 
@@ -1042,14 +1050,14 @@ async def test_the_sweep_clears_only_what_came_since_the_switch(hass: HomeAssist
     hass.states.async_set(OLD, "1")
     _wait_for_sweep(coordinator, _hour0().timestamp() + 60)
     with imported:
-        assert await coordinator.async_sweep_statistics_off() == [OLD]
+        assert await coordinator.unused.async_sweep_statistics_off() == [OLD]
     await async_wait_recording_done(hass)
     assert await _rows(hass, OLD) == []
     assert coordinator.store.data.stats_off == [OLD]
     # another sensor's history under the id later on
     await _import(hass, OLD, range(3), 10.0)
     with imported:
-        assert await coordinator.async_sweep_statistics_off() == []
+        assert await coordinator.unused.async_sweep_statistics_off() == []
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 3
 
@@ -1062,7 +1070,7 @@ async def test_the_sweep_leaves_older_hours_alone(hass: HomeAssistant) -> None:
     hass.states.async_set(OLD, "1")
     _wait_for_sweep(coordinator, _hour0().timestamp() + 20 * 3600)
     with patch.object(database, "async_imported_statistics", AsyncMock(return_value=set())):
-        assert await coordinator.async_sweep_statistics_off() == []
+        assert await coordinator.unused.async_sweep_statistics_off() == []
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 30
     assert coordinator.store.data.stats_off_sweep == {}
@@ -1085,7 +1093,7 @@ async def test_the_sweep_leaves_a_sensor_renamed_to_the_id_alone(hass: HomeAssis
     assert len(await _rows(hass, OLD)) == 30
     hass.states.async_set(OLD, "1")
     with patch.object(database, "async_imported_statistics", AsyncMock(return_value=set())):
-        assert await coordinator.async_sweep_statistics_off() == []
+        assert await coordinator.unused.async_sweep_statistics_off() == []
     await async_wait_recording_done(hass)
     assert len(await _rows(hass, OLD)) == 30
 

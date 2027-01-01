@@ -178,7 +178,7 @@ async def c(hass: HomeAssistant) -> Any:
 
 
 async def _statistics(c: Any) -> Any:
-    checks = (await c.async_health())["database"]["checks"]
+    checks = (await c.health.async_health())["database"]["checks"]
     return next(check for check in checks if check["key"] == "statistics")
 
 
@@ -241,11 +241,11 @@ async def test_correct_and_undo(
     check = await _statistics(c)
     assert check["values"]["jumps"] == {"items": [], "count": 0, "hidden": 0}
     with pytest.raises(HomeAssistantError, match="jump_gone"):
-        await c.async_meter_jump_correct(**which)
+        await c.meter_jumps.async_correct(**which)
 
     preview = await ask("undo_preview", undo_id=done["undo"]["id"])
     assert preview["corrected"] == {"statistic_id": POWER, "at": jump["at"]}
-    await c.async_undo(done["undo"]["id"])
+    await c.undo.async_undo(done["undo"]["id"])
     for key, sums in before.items():
         assert await _sums(hass, *key) == pytest.approx(sums)
     assert (await _statistics(c))["values"]["jumps"]["count"] == 1
@@ -276,7 +276,7 @@ async def test_taken_for_right(hass: HomeAssistant, hass_ws_client: Any, c: Any)
     check = await hide(True)
     jumps = check["values"]["jumps"]
     assert (jumps["count"], jumps["hidden"], jumps["items"][0]["hidden"]) == (0, 1, True)
-    assert (await c.async_meter_jump(**which))["hidden"] is True
+    assert (await c.meter_jumps.async_preview(**which))["hidden"] is True
     data = c.store.data
     assert type(data).from_dict(data.as_dict()).jumps_fine == data.jumps_fine != []
     assert (await hide(False))["values"]["jumps"]["count"] == 1
@@ -286,13 +286,13 @@ async def test_what_keeps_it_from_running(hass: HomeAssistant, c: Any) -> None:
     """Nothing is written when a safety step fails or the sums changed since."""
     which = await _one(hass, c)
     before = await _sums(hass, POWER)
-    with patch.object(c, "async_safety", side_effect=safety.SafetyError("damaged")):
-        assert (await c.async_meter_jump_correct(**which))["blocked"] == "damaged"
+    with patch.object(c.safety, "async_safety", side_effect=safety.SafetyError("damaged")):
+        assert (await c.meter_jumps.async_correct(**which))["blocked"] == "damaged"
     with (
         patch.object(c, "async_schema", return_value={"ok": False}),
         pytest.raises(HomeAssistantError, match="schema_unknown"),
     ):
-        await c.async_meter_jump_correct(**which)
+        await c.meter_jumps.async_correct(**which)
     plan, calls = meter_jumps.plan, []
 
     def once(*args: Any) -> Any:
@@ -303,12 +303,12 @@ async def test_what_keeps_it_from_running(hass: HomeAssistant, c: Any) -> None:
         patch.object(meter_jumps, "plan", once),
         pytest.raises(HomeAssistantError, match="jump_gone"),
     ):
-        await c.async_meter_jump_correct(**which)
+        await c.meter_jumps.async_correct(**which)
     assert await _sums(hass, POWER) == before
     assert c.store.data.history[-1]["details"]["failed"] == "jump_gone"
     assert c.store.data.running is None
     with pytest.raises(HomeAssistantError, match="jump_gone"):
-        await c.async_meter_jump(metadata_id=999, at=0)
+        await c.meter_jumps.async_preview(metadata_id=999, at=0)
 
 
 @pytest.mark.parametrize("how", ["renamed", "another unit", "hours deleted", "imported"])
@@ -317,7 +317,7 @@ async def test_undo_of_what_changed(hass: HomeAssistant, c: Any, how: str) -> No
     before = None
     which = await _one(hass, c)
     before = await _sums(hass, POWER)
-    done = await c.async_meter_jump_correct(**which)
+    done = await c.meter_jumps.async_correct(**which)
     change = {
         "renamed": "UPDATE statistics_meta SET statistic_id = 'sensor.new'",
         "another unit": "UPDATE statistics_meta SET unit_of_measurement = 'Wh'",
@@ -329,7 +329,7 @@ async def test_undo_of_what_changed(hass: HomeAssistant, c: Any, how: str) -> No
         c.store.data.renamed = [[POWER, "sensor.new", float(_top() + 9 * HOUR)]]
     name = "sensor.new" if how == "renamed" else POWER
     was = await _sums(hass, name)
-    result = await c.async_undo(done["undo"]["id"])
+    result = await c.undo.async_undo(done["undo"]["id"])
     assert result["changed"] == (how != "renamed")
     assert await _sums(hass, name) == (pytest.approx(before) if how == "renamed" else was)
 
@@ -368,12 +368,12 @@ async def test_cost_that_cannot_be_told(
         )
     hass.data["energy"] = {"cost_sensors": {POWER: COST}}
     was = await _sums(hass, COST)
-    cost = (await c.async_meter_jump(**which))["cost"]
+    cost = (await c.meter_jumps.async_preview(**which))["cost"]
     if then is None:
         assert cost is None
     else:
         assert (cost["statistic_id"], cost["then"]) == (COST, None)
-    await c.async_meter_jump_correct(**which)
+    await c.meter_jumps.async_correct(**which)
     assert await _sums(hass, COST) == was
     # a cost sensor without statistics says nothing
     hass.data["energy"] = {"cost_sensors": {POWER: "sensor.none"}}
@@ -419,10 +419,10 @@ async def test_price_of_a_cost_that_began_long_ago(hass: HomeAssistant, c: Any) 
     bad = _broken(_readings(), AT * 60 + 20, 1, lambda v: 0.0)
     await _meter(hass, COST, bad, price=0.3, unit="EUR")
     hass.data["energy"] = {"cost_sensors": {POWER: COST}}
-    wanted = (await c.async_meter_jump(**which))["cost"]
+    wanted = (await c.meter_jumps.async_preview(**which))["cost"]
     assert wanted["then"] < 30 < 1000 < wanted["now"]
     await _sql(hass, ("UPDATE statistics SET sum = sum + 50000 WHERE metadata_id = 2", {}))
-    assert (await c.async_meter_jump(**which))["cost"] == pytest.approx(wanted)
+    assert (await c.meter_jumps.async_preview(**which))["cost"] == pytest.approx(wanted)
 
 
 def test_the_use_of_a_day() -> None:

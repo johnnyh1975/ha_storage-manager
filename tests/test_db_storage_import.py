@@ -141,7 +141,7 @@ async def test_the_rules_are_judged_and_only_the_chosen_ones_are_handed_on(
     assert preview["statistics"] == {"stats_months": 12, "energy_months": 24, "own": False}
     with (
         patch.object(coordinator.usage, "async_get", fake_usage),
-        patch.object(coordinator, "async_apply_recorder_changes") as apply,
+        patch.object(coordinator.retention, "async_apply_recorder_changes") as apply,
         patch.object(coordinator.purge, "async_now") as purge,
     ):
         msg = await _ws(
@@ -183,10 +183,10 @@ async def test_own_statistics_limits_are_kept(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     coordinator = entry.runtime_data
     coordinator.store.data.energy_stats_keep_months = 36
-    preview = await coordinator.async_db_storage_preview()
+    preview = await coordinator.db_storage_import.async_preview()
     assert preview["statistics"]["own"] is True
     # nothing chosen: the notice goes at once
-    result = await coordinator.async_import_db_storage([], statistics=True)
+    result = await coordinator.db_storage_import.async_import([], statistics=True)
     assert result == {"retention": {}, "imported": 0, "statistics": False}
     assert coordinator.store.data.energy_stats_keep_months == 36
     assert coordinator.store.data.stats_keep_months is None
@@ -198,7 +198,7 @@ async def test_unticked_limits_are_not_stored(hass: HomeAssistant) -> None:
     """The statistics limits come over only when ticked."""
     entry = await _setup(hass)
     coordinator = entry.runtime_data
-    result = await coordinator.async_import_db_storage([], statistics=False)
+    result = await coordinator.db_storage_import.async_import([], statistics=False)
     assert result["statistics"] is False
     assert coordinator.store.data.stats_keep_months is None
     assert coordinator.store.data.energy_stats_keep_months is None
@@ -211,12 +211,12 @@ async def test_imported_limits_wait_for_their_confirmation(hass: HomeAssistant) 
     coordinator = entry.runtime_data
     data = coordinator.store.data
     data.stats_limits_applied = [6, 6]
-    coordinator.set_statistics_retention(None, None)
-    assert coordinator.statistics_retention()["active"] is False
-    result = await coordinator.async_import_db_storage([], statistics=True)
+    coordinator.statistics_age.set_limits(None, None)
+    assert coordinator.statistics_age.status()["active"] is False
+    result = await coordinator.db_storage_import.async_import([], statistics=True)
     assert result["statistics"] is True
     assert (data.stats_keep_months, data.energy_stats_keep_months) == (12, 24)
-    assert coordinator.statistics_retention()["active"] is False
+    assert coordinator.statistics_age.status()["active"] is False
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -228,7 +228,7 @@ async def test_a_rule_the_standard_keeps_no_longer_is_left_out(hass: HomeAssista
         patch.object(coordinator.rules, "standard", return_value=3),
         patch.object(coordinator.usage, "async_get", return_value={}),
     ):
-        preview = await coordinator.async_db_storage_preview()
+        preview = await coordinator.db_storage_import.async_preview()
     groups = {i["entity_id"]: i["group"] for i in preview["items"]}
     assert groups["sensor.chart"] == "longer"
     assert groups["sensor.noise"] == "longer"
@@ -254,7 +254,7 @@ async def test_the_rs_db_hygiene_notice_shows_until_it_was_read(
     overview = (await _ws(client, {"type": f"{DOMAIN}/overview"}))["result"]
     assert overview["rs_db_hygiene_seen"] is True
     # read twice: listed once
-    entry.runtime_data.mark_migration_seen("rs_db_hygiene")
+    entry.runtime_data.recorder_settings.mark_migration_seen("rs_db_hygiene")
     assert entry.runtime_data.store.data.migrated_from.count("rs_db_hygiene") == 1
     # only known sources
     msg = await _ws(client, {"type": f"{DOMAIN}/migration_seen", "source": "other"})

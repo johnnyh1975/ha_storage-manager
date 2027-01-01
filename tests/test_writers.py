@@ -195,7 +195,7 @@ async def test_whatif_and_debug_in_overview(hass: HomeAssistant, hass_ws_client)
         patch.object(logs, "log_file_size", return_value=5 * 1024**2),
     ):
         await coordinator.async_refresh()
-    rec = next(r for r in coordinator.recommendations() if r["id"] == "debug_logging")
+    rec = next(r for r in coordinator.advice.recommendations() if r["id"] == "debug_logging")
     assert rec == {
         "id": "debug_logging",
         "bytes": 5 * 1024**2,
@@ -206,7 +206,7 @@ async def test_whatif_and_debug_in_overview(hass: HomeAssistant, hass_ws_client)
     }
     with patch.object(logs, "debug_sources", return_value=[]):
         await coordinator.async_refresh()
-    assert "debug_logging" not in [r["id"] for r in coordinator.recommendations()]
+    assert "debug_logging" not in [r["id"] for r in coordinator.advice.recommendations()]
 
 
 async def test_small_log_shows_no_size(hass: HomeAssistant) -> None:
@@ -218,5 +218,5 @@ async def test_small_log_shows_no_size(hass: HomeAssistant) -> None:
         patch.object(logs, "log_file_size", return_value=2048),
     ):
         await coordinator.async_refresh()
-    rec = next(r for r in coordinator.recommendations() if r["id"] == "debug_logging")
+    rec = next(r for r in coordinator.advice.recommendations() if r["id"] == "debug_logging")
     assert rec["bytes"] == 0 and rec["sources"] == ["default"]

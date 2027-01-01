@@ -228,7 +228,7 @@ class GroupRules:
             "by_tier": {str(k): v for k, v in by_tier.items()},
             "archived": self._c.influx.archive.later(archived),
             "safety": (
-                await self._c.async_safety_plan(
+                await self._c.safety.async_safety_plan(
                     delete_bytes=self._c.rules.estimate_purge(by_tier),
                     undo=undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP]),
                 )

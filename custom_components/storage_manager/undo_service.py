@@ -654,10 +654,10 @@ class UndoService:
             raise
         done = self._apply_settings(back)
         if preview["enable"]:
-            await self._c.async_enable_dead(preview["enable"])
+            await self._c.dead.async_enable(preview["enable"])
         if done["statistics_on"]:
             # logged, and the package written (takes effect after a restart)
-            await self._c.async_statistics_on(done["statistics_on"])
+            await self._c.unused.async_statistics_on(done["statistics_on"])
         await self._c.async_sync_package()
         self._c.undo_files.mark_undone(
             undo_id, partly=bool(result.get("recreated") or result.get("changed"))

@@ -44,6 +44,7 @@ const BACKUP_PLACES = {
   agents: ["backup_open_locations", "/config/backup/settings"],
 };
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const HealthSection = (Base) =>
   class extends Base {
     // ------------------------------------------------------------ loading
@@ -203,6 +204,10 @@ export const HealthSection = (Base) =>
       return BACKUP_TOOLS[tool] || tool;
     }
 
+    /**
+     * @param {any} check
+     * @param {unknown} [extra]
+     */
     _checkRow(check, extra = nothing) {
       const t = this.t;
       const v = { ...(check.values || {}) };
@@ -336,6 +341,7 @@ export const HealthSection = (Base) =>
 
     _moveText(unit) {
       const t = this.t;
+      /** @type {import("./panel.js").Move} */
       const p = this._movePreview;
       if (!this._movePick) return nothing;
       if (!p) return html`<p class="muted small">${t("move_checking")}</p>`;

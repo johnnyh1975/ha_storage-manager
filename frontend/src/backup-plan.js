@@ -8,6 +8,7 @@ const SETTINGS = "/config/backup/settings";
 const NAMES_SHOWN = 5;
 const LOCAL = new Set(["hassio.local", "backup.local"]);
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const BackupPlan = (Base) =>
   class extends Base {
     /** "36 hours", "14 days" */
@@ -98,6 +99,7 @@ export const BackupPlan = (Base) =>
       return lines;
     }
 
+    /** @param {{ key: string, icon: string, title: string, text: unknown, warn?: boolean, action?: () => unknown, label?: string }} row */
     _planRow({ key, icon, title, text, warn, action, label }) {
       return html`<li class="plan-${key}">
         <ha-icon icon=${icon} aria-hidden="true"></ha-icon>

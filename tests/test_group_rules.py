@@ -129,13 +129,13 @@ async def test_device_rule_reaches_its_entities_and_wins_over_the_integration(
     assert resolved[home["power"]] == {"tier": "1", "rule": f"device:{home['device']}"}
     assert resolved[home["loose"]] == {"tier": "7", "rule": "integration:plug"}
     # an entity's own tier is more exact than any rule, and so is "standard"
-    coordinator.set_tier(home["energy"], "3")
-    coordinator.set_tier(home["loose"], TIER_STANDARD)
+    coordinator.tiers.set_tier(home["energy"], "3")
+    coordinator.tiers.set_tier(home["loose"], TIER_STANDARD)
     assert home["energy"] not in coordinator.rules.resolve()
     assert home["loose"] not in coordinator.rules.resolve()
-    assert coordinator.tier_of(home["loose"]) == TIER_STANDARD
-    coordinator.set_tier(home["loose"], TIER_DEFAULT)
-    assert coordinator.tier_of(home["loose"]) == TIER_DEFAULT
+    assert coordinator.rules.tier_of(home["loose"]) == TIER_STANDARD
+    coordinator.tiers.set_tier(home["loose"], TIER_DEFAULT)
+    assert coordinator.rules.tier_of(home["loose"]) == TIER_DEFAULT
     assert coordinator.store.data.group_optout == []
     log = coordinator.store.data.history[-1]
     assert log["action"] == "group_rule"
@@ -165,9 +165,9 @@ async def test_a_shorter_rule_deletes_now_with_undo_and_undo_takes_the_rule_back
     log = coordinator.store.data.history[-1]
     assert log["details"]["revert"] == {"group_rules": {key: [None, "drop"]}}
 
-    undo_preview = await coordinator.async_undo_preview(res["undo"]["id"])
+    undo_preview = await coordinator.undo.async_preview(res["undo"]["id"])
     assert undo_preview["group_rules"] == {key: None}
-    await coordinator.async_undo(res["undo"]["id"])
+    await coordinator.undo.async_undo(res["undo"]["id"])
     await async_wait_recording_done(hass)
     assert await _rows(hass, home["power"]) == 3
     assert coordinator.store.data.group_rules == {}
@@ -233,7 +233,9 @@ async def test_retention_run_spares_what_a_dashboard_or_a_helper_reads(
     _helper(hass, home["loose"])
     coordinator.store.data.group_rules = {"integration:plug": "1"}
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge:
-        count = await coordinator.async_run_retention(include_drop=False, include_daily=True)
+        count = await coordinator.retention.async_run_retention(
+            include_drop=False, include_daily=True
+        )
     assert count == 1
     purge.assert_awaited_once()
     assert purge.await_args.args[1:] == ([home["energy"]], 1)
@@ -273,13 +275,13 @@ async def test_rules_wait_while_home_assistant_starts_and_a_while_after(
     coordinator._running_since = None  # noqa: SLF001 - not started yet
     purge = AsyncMock(return_value=0)
     with patch.object(database_mod, "async_purge_entities", purge):
-        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+        await coordinator.retention.async_run_retention(include_drop=False, include_daily=True)
         purge.assert_not_awaited()
         coordinator.mark_started()  # just now: the grace time runs
-        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+        await coordinator.retention.async_run_retention(include_drop=False, include_daily=True)
         purge.assert_not_awaited()
         coordinator._running_since -= 3600  # noqa: SLF001
-        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+        await coordinator.retention.async_run_retention(include_drop=False, include_daily=True)
     assert home["energy"] in purge.await_args.args[1]
 
 
@@ -303,7 +305,9 @@ async def test_a_failing_rule_check_keeps_the_own_tiers_running(hass: HomeAssist
         ),
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
     ):
-        count = await coordinator.async_run_retention(include_drop=False, include_daily=True)
+        count = await coordinator.retention.async_run_retention(
+            include_drop=False, include_daily=True
+        )
     assert count == 1
     assert purge.await_args.args[1:] == ([home["power"]], 1)
 
@@ -364,7 +368,7 @@ async def test_a_removed_device_takes_its_rule_along(hass: HomeAssistant) -> Non
     await hass.async_block_till_done()
     assert coordinator.store.data.group_rules == {"integration:x": "7"}
     assert coordinator.store.data.history[-1]["details"]["gone"] is True
-    assert coordinator.forget_device_rule("nothing") is False
+    assert coordinator.group_rules.forget_device("nothing") is False
 
 
 async def test_entity_list_names_the_rule(hass: HomeAssistant) -> None:
@@ -374,8 +378,8 @@ async def test_entity_list_names_the_rule(hass: HomeAssistant) -> None:
     coordinator.store.data.group_rules = {"integration:plug": "3"}
     hass.states.async_set(home["loose"], "1")
     hass.states.async_set(home["energy"], "1")
-    coordinator.set_tier(home["energy"], TIER_STANDARD)
-    listing = await coordinator.async_entity_rows()
+    coordinator.tiers.set_tier(home["energy"], TIER_STANDARD)
+    listing = await coordinator.entity_list.async_entity_rows()
     row = next(r for r in listing["rows"] if r["entity_id"] == home["loose"])
     assert row["group"] == {
         "tier": "3",
@@ -387,7 +391,7 @@ async def test_entity_list_names_the_rule(hass: HomeAssistant) -> None:
     assert standard["tier"] == TIER_STANDARD
     _helper(hass, home["loose"])
     coordinator.usage.invalidate()
-    listing = await coordinator.async_entity_rows()
+    listing = await coordinator.entity_list.async_entity_rows()
     row = next(r for r in listing["rows"] if r["entity_id"] == home["loose"])
     assert row["group"]["protected"] is True
     assert listing["group_rules"] == {"integration:plug": "3"}
@@ -405,8 +409,8 @@ async def test_entity_list_names_the_rules_that_lose(hass: HomeAssistant) -> Non
     for entity_id in home.values():
         if entity_id.startswith("sensor."):
             hass.states.async_set(entity_id, "1")
-    coordinator.set_tier(home["energy"], "7")
-    rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
+    coordinator.tiers.set_tier(home["energy"], "7")
+    rows = {r["entity_id"]: r for r in (await coordinator.entity_list.async_entity_rows())["rows"]}
     device = {"tier": "1", "rule": f"device:{home['device']}"}
     integration = {"tier": "3", "rule": "integration:plug"}
     # the device's rule applies, the integration's loses
@@ -419,7 +423,7 @@ async def test_entity_list_names_the_rules_that_lose(hass: HomeAssistant) -> Non
     # only the integration names it, and that rule applies
     assert rows[home["loose"]]["overridden"] == []
     coordinator.store.data.group_rules = {}
-    rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
+    rows = {r["entity_id"]: r for r in (await coordinator.entity_list.async_entity_rows())["rows"]}
     assert rows[home["energy"]]["overridden"] == []
 
 
@@ -464,7 +468,7 @@ async def test_removing_a_device_rule_that_falls_back_to_a_shorter_one_deletes_s
     assert res["undo"]["id"]
     assert await _rows(hass, home["power"]) == 0
     assert coordinator.store.data.group_rules == {"integration:plug": "drop"}
-    await coordinator.async_undo(res["undo"]["id"])
+    await coordinator.undo.async_undo(res["undo"]["id"])
     await async_wait_recording_done(hass)
     assert await _rows(hass, home["power"]) == 3
     assert coordinator.store.data.group_rules == {"integration:plug": "drop", key: "7"}
@@ -477,26 +481,30 @@ async def test_an_own_tier_back_to_default_under_a_shorter_rule_deletes_safely(
     coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
     home = await _home(hass)
     coordinator.store.data.group_rules = {"integration:plug": "drop"}
-    coordinator.set_tier(home["power"], "7")
-    coordinator.set_tier(home["energy"], TIER_STANDARD)
+    coordinator.tiers.set_tier(home["power"], "7")
+    coordinator.tiers.set_tier(home["energy"], TIER_STANDARD)
     await _record(hass, home["power"], home["energy"])
     await coordinator.async_run_analysis()
     draft = {home["power"]: "default", home["energy"]: "default"}
-    preview = await coordinator.async_apply_preview(retention=draft, excluded={})
+    preview = await coordinator.retention.async_apply_preview(retention=draft, excluded={})
     assert preview["entities"] == 2
-    res = await coordinator.async_apply_recorder_changes(retention=draft)
+    res = await coordinator.retention.async_apply_recorder_changes(retention=draft)
     await async_wait_recording_done(hass)
     assert res["undo"]["id"]
     assert await _rows(hass, home["power"]) == 0
-    await coordinator.async_undo(res["undo"]["id"])
+    await coordinator.undo.async_undo(res["undo"]["id"])
     await async_wait_recording_done(hass)
     assert await _rows(hass, home["power"]) == 3
-    assert coordinator.tier_of(home["power"]) == "7"
-    assert coordinator.tier_of(home["energy"]) == TIER_STANDARD
+    assert coordinator.rules.tier_of(home["power"]) == "7"
+    assert coordinator.rules.tier_of(home["energy"]) == TIER_STANDARD
     # the preview names the fallback again; an own tier longer than the rule deletes nothing
-    again = await coordinator.async_apply_preview(retention={home["power"]: "default"}, excluded={})
+    again = await coordinator.retention.async_apply_preview(
+        retention={home["power"]: "default"}, excluded={}
+    )
     assert again["entities"] == 1
-    longer = await coordinator.async_apply_preview(retention={home["loose"]: "7"}, excluded={})
+    longer = await coordinator.retention.async_apply_preview(
+        retention={home["loose"]: "7"}, excluded={}
+    )
     assert longer["entities"] == 0
 
 
@@ -530,7 +538,7 @@ async def test_a_purge_that_fails_half_way_keeps_its_undo(hass: HomeAssistant) -
     undo_id = log["details"]["undo"]["id"]
     assert undo_id in coordinator.store.data.undo_meta
     assert notes[-1]["undo"]["id"] == undo_id
-    await coordinator.async_undo(undo_id)
+    await coordinator.undo.async_undo(undo_id)
     await async_wait_recording_done(hass)
     assert await _rows(hass, home["power"]) == 3
 
@@ -541,7 +549,7 @@ async def test_the_hourly_run_reads_no_usage_without_a_last_hour_rule(hass: Home
     await _home(hass)
     coordinator.store.data.group_rules = {"integration:plug": "7"}
     with patch.object(coordinator.usage, "async_get", AsyncMock(return_value={})) as usage:
-        await coordinator.async_run_retention(include_drop=True, include_daily=False)
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=False)
     usage.assert_not_awaited()
 
 
@@ -567,7 +575,7 @@ async def test_a_rule_set_while_undo_restores_stays(hass: HomeAssistant) -> None
         patch.object(undo_service_mod, "async_run_on_recorder", meanwhile),
         patch.object(coordinator, "schedule_reanalysis"),
     ):
-        await coordinator.async_undo(res["undo"]["id"])
+        await coordinator.undo.async_undo(res["undo"]["id"])
     assert coordinator.store.data.group_rules == {key: "7"}
 
 
@@ -599,7 +607,7 @@ async def _purged_keep(coordinator, entity_id: str) -> list[int]:
         return 0
 
     with patch.object(database_mod, "async_purge_entities", capture):
-        await coordinator.async_run_retention(include_drop=True, include_daily=True)
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=True)
     return calls
 
 
@@ -611,7 +619,7 @@ async def _undo_settings_only(coordinator, undo_id: str) -> None:
         patch.object(undo_service_mod, "async_run_on_recorder", AsyncMock(return_value=True)),
         patch.object(coordinator, "schedule_reanalysis"),
     ):
-        await coordinator.async_undo(undo_id)
+        await coordinator.undo.async_undo(undo_id)
 
 
 async def test_undo_keeps_an_own_tier_a_shorter_rule_would_replace(hass: HomeAssistant) -> None:
@@ -631,7 +639,7 @@ async def test_undo_keeps_an_own_tier_a_shorter_rule_would_replace(hass: HomeAss
         ),
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
     ):
-        await coordinator.async_apply_recorder_changes(retention={x: "7"})
+        await coordinator.retention.async_apply_recorder_changes(retention={x: "7"})
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         assert (await coordinator.async_group_rule("integration:plug", "1"))["blocked"] is None
     assert await _purged_keep(coordinator, x) == [7]
@@ -642,7 +650,7 @@ async def test_undo_keeps_an_own_tier_a_shorter_rule_would_replace(hass: HomeAss
     assert kept == 1, "the dialog says one setting stays"
     assert again == 1, "and that its history older than 7 days goes again"
     await _undo_settings_only(coordinator, "abc1")
-    assert coordinator.tier_of(x) == "7"
+    assert coordinator.rules.tier_of(x) == "7"
     assert await _purged_keep(coordinator, x) == [7]
 
 
@@ -693,9 +701,9 @@ async def test_undo_still_puts_back_what_lengthens(hass: HomeAssistant) -> None:
         ),
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
     ):
-        await coordinator.async_apply_recorder_changes(retention={x: "1"})
+        await coordinator.retention.async_apply_recorder_changes(retention={x: "1"})
     await _undo_settings_only(coordinator, "abc3")
-    assert coordinator.tier_of(x) == "default"
+    assert coordinator.rules.tier_of(x) == "default"
 
 
 async def _own_tier_change(coordinator, x: str, tier: str, uid: str) -> None:
@@ -707,7 +715,7 @@ async def _own_tier_change(coordinator, x: str, tier: str, uid: str) -> None:
         ),
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
     ):
-        res = await coordinator.async_apply_recorder_changes(retention={x: tier})
+        res = await coordinator.retention.async_apply_recorder_changes(retention={x: tier})
     assert res["blocked"] is None
 
 
@@ -743,8 +751,8 @@ async def test_undo_checks_again_for_a_rule_set_while_the_rows_come_back(
     x = home["loose"]
     await _record(hass, x)
     await coordinator.async_run_analysis()
-    coordinator.set_tier(home["power"], "7")
-    coordinator.set_tier(home["energy"], "7")
+    coordinator.tiers.set_tier(home["power"], "7")
+    coordinator.tiers.set_tier(home["energy"], "7")
     await _own_tier_change(coordinator, x, "3", "ab2")
 
     async def meanwhile(*args, **kwargs):
@@ -756,7 +764,7 @@ async def test_undo_checks_again_for_a_rule_set_while_the_rows_come_back(
         patch.object(undo_service_mod, "async_run_on_recorder", meanwhile),
         patch.object(coordinator, "schedule_reanalysis"),
     ):
-        await coordinator.async_undo("ab2")
+        await coordinator.undo.async_undo("ab2")
     assert await _purged_keep(coordinator, x) == [3]
 
 
@@ -777,7 +785,7 @@ async def test_undo_counts_entities_whose_restored_history_goes_again(hass: Home
         ),
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)),
     ):
-        await coordinator.async_apply_recorder_changes(excluded={x: True})
+        await coordinator.retention.async_apply_recorder_changes(excluded={x: True})
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         await coordinator.async_group_rule(f"device:{home['device']}", "drop")
     _back, _kept, again = await coordinator.undo.async_without_shortening(
@@ -1088,8 +1096,8 @@ async def test_a_device_rule_can_stop_recording(hass: HomeAssistant) -> None:
     assert purge.await_args.args[1:] == ([home["energy"]], 0)
     assert coordinator.store.data.rule_excluded == [home["energy"]]
     assert home["energy"] in _package(hass) and home["power"] not in _package(hass)
-    assert coordinator.recorder_status()["restart_required"] is True
-    rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
+    assert coordinator.recorder_settings.status()["restart_required"] is True
+    rows = {r["entity_id"]: r for r in (await coordinator.entity_list.async_entity_rows())["rows"]}
     assert rows[home["energy"]]["group"]["tier"] == TIER_EXCLUDED
     assert rows[home["power"]]["group"]["protected"] is True
 
@@ -1101,7 +1109,7 @@ async def test_a_device_rule_can_stop_recording(hass: HomeAssistant) -> None:
     ).entity_id
     coordinator.usage.invalidate()
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
-        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+        await coordinator.retention.async_run_retention(include_drop=False, include_daily=True)
     # the energy sensor is now read by the card: no longer excluded
     assert coordinator.store.data.rule_excluded == sorted([home["power"], new])
     assert new in _package(hass) and home["energy"] not in _package(hass)
@@ -1139,7 +1147,7 @@ async def test_dont_record_waits_while_in_doubt_and_needs_packages(hass: HomeAss
     assert await coordinator.group_rules.async_refresh_excluded() is True
     assert coordinator.store.data.rule_excluded == sorted([home["power"], home["energy"]])
     # an own setting takes an entity out of the rule
-    coordinator.set_tier(home["power"], TIER_STANDARD)
+    coordinator.tiers.set_tier(home["power"], TIER_STANDARD)
     assert await coordinator.group_rules.async_refresh_excluded() is True
     assert coordinator.store.data.rule_excluded == [home["energy"]]
     # nothing reached, nothing excluded: nothing to do
@@ -1227,7 +1235,7 @@ async def test_undo_of_a_dont_record_rule_records_again(hass: HomeAssistant) -> 
     assert await _rows(hass, home["power"]) == 0
     assert coordinator.store.data.rule_excluded == sorted([home["power"], home["energy"]])
     assert home["power"] in _package(hass)
-    await coordinator.async_undo(res["undo"]["id"])
+    await coordinator.undo.async_undo(res["undo"]["id"])
     await async_wait_recording_done(hass)
     assert await _rows(hass, home["power"]) == 3
     assert coordinator.store.data.group_rules == {}
@@ -1309,7 +1317,7 @@ async def test_a_notice_ends_when_its_entity_is_no_longer_reached(hass: HomeAssi
     await _due(coordinator)
     assert {e for e, _ in coordinator.rules_enforced.waiting()} == {home["power"], home["energy"]}
     # set to the standard as the notice advises: gone from the notice at once
-    coordinator.set_tier(home["power"], TIER_STANDARD)
+    coordinator.tiers.set_tier(home["power"], TIER_STANDARD)
     assert [e for e, _ in coordinator.rules_enforced.waiting()] == [home["energy"]]
     # the rule removed: the next run forgets the noticed time too
     coordinator.store.data.group_rules = {}
@@ -1363,7 +1371,7 @@ async def test_leftover_exclusions_go_with_the_nightly_run_and_a_rule_removed_me
     home = await _home(hass)
     coordinator.store.data.rule_excluded = [home["power"]]
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
-        await coordinator.async_run_retention(include_drop=False, include_daily=True)
+        await coordinator.retention.async_run_retention(include_drop=False, include_daily=True)
     assert coordinator.store.data.rule_excluded == []
 
     key = f"device:{home['device']}"
@@ -1449,22 +1457,28 @@ async def test_an_own_tier_for_an_entity_held_by_a_notice_is_previewed(
     coordinator.store.data.group_rules = {device: "3", "integration:plug": "1"}
     await _due(coordinator)
     assert [e for e, _ in coordinator.rules_enforced.waiting()] == [home["loose"]]
-    preview = await coordinator.async_apply_preview(retention={home["loose"]: "3"}, excluded={})
+    preview = await coordinator.retention.async_apply_preview(
+        retention={home["loose"]: "3"}, excluded={}
+    )
     assert preview["entity_ids"] == [home["loose"]]
     # a member that waits for a shorter tier keeps what the last run kept (3 days)
     coordinator.store.data.group_rules = {device: "1", "integration:plug": "1"}
     await _due(coordinator)
     assert home["power"] in {e for e, _ in coordinator.rules_enforced.waiting()}
-    same = await coordinator.async_apply_preview(retention={home["power"]: "3"}, excluded={})
+    same = await coordinator.retention.async_apply_preview(
+        retention={home["power"]: "3"}, excluded={}
+    )
     assert same["entity_ids"] == []
-    shorter = await coordinator.async_apply_preview(retention={home["power"]: "1"}, excluded={})
+    shorter = await coordinator.retention.async_apply_preview(
+        retention={home["power"]: "1"}, excluded={}
+    )
     assert shorter["entity_ids"] == [home["power"]]
     # set to "Standard, even against rules" as the notice advises, then to 7
     # days: a cut from the standard, previewed (it keeps the standard now)
     # stored as the panel stores it: "Standard, even against rules" opts out of rules
     coordinator.tiers.set_tier(home["loose"], "standard")
     assert coordinator.store.data.group_optout == [home["loose"]]
-    from_standard = await coordinator.async_apply_preview(
+    from_standard = await coordinator.retention.async_apply_preview(
         retention={home["loose"]: "7"}, excluded={}
     )
     assert from_standard["entity_ids"] == [home["loose"]]
@@ -1472,14 +1486,14 @@ async def test_an_own_tier_for_an_entity_held_by_a_notice_is_previewed(
     # the same for a member that waits for a shorter tier: "Standard" now, 3
     # days after the change, is a cut (not compared with the 3 days it kept)
     coordinator.tiers.set_tier(home["power"], "standard")
-    standard_to_3 = await coordinator.async_apply_preview(
+    standard_to_3 = await coordinator.retention.async_apply_preview(
         retention={home["power"]: "3"}, excluded={}
     )
     assert standard_to_3["entity_ids"] == [home["power"]]
     coordinator.tiers.set_tier(home["power"], "default")
     # excluded now, recorded with one day after: nothing that exists goes
     coordinator.store.data.excluded = [home["power"]]
-    recorded_again = await coordinator.async_apply_preview(
+    recorded_again = await coordinator.retention.async_apply_preview(
         retention={home["power"]: "1"}, excluded={home["power"]: False}
     )
     assert recorded_again["entity_ids"] == []
@@ -1501,7 +1515,7 @@ async def test_an_own_tier_for_an_entity_held_by_a_notice_is_previewed(
     # once the notices ran out (nothing waits): an own tier as long as the rule
     # in force is no cut
     coordinator.store.data.rule_watch = {**coordinator.store.data.rule_watch, "pending": {}}
-    same_as_rule = await coordinator.async_apply_preview(
+    same_as_rule = await coordinator.retention.async_apply_preview(
         retention={home["power"]: "1"}, excluded={}
     )
     assert same_as_rule["entity_ids"] == []
@@ -1518,7 +1532,7 @@ async def test_the_apply_preview_names_own_settings_that_set_a_rule_aside(
         f"device:{home['device']}": "excluded",
         "integration:plug": "7",
     }
-    preview = await coordinator.async_apply_preview(
+    preview = await coordinator.retention.async_apply_preview(
         retention={
             home["power"]: "3",  # sets "Don't record" aside
             home["loose"]: "7",  # the same as its rule: nothing aside
@@ -1528,11 +1542,13 @@ async def test_the_apply_preview_names_own_settings_that_set_a_rule_aside(
         excluded={},
     )
     assert preview["overrides"] == [home["power"]]
-    own_exclusion = await coordinator.async_apply_preview(
+    own_exclusion = await coordinator.retention.async_apply_preview(
         retention={}, excluded={home["loose"]: True, home["energy"]: False}
     )
     assert own_exclusion["overrides"] == [home["loose"]]
     # an entity with an own setting already: the rule it sets aside still counts
     coordinator.store.data.retention[home["loose"]] = "3"
-    changed = await coordinator.async_apply_preview(retention={home["loose"]: "1"}, excluded={})
+    changed = await coordinator.retention.async_apply_preview(
+        retention={home["loose"]: "1"}, excluded={}
+    )
     assert changed["overrides"] == [home["loose"]]

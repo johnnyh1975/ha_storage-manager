@@ -117,6 +117,7 @@ export function stepsDone({ targets = [], results, deleted = {} }) {
   });
 }
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const ActivitySection = (Base) =>
   class extends Base {
     /** The history line: what happened, with the entity where it says which. */
@@ -220,7 +221,10 @@ export const ActivitySection = (Base) =>
         @click=${() => this._previewUndo(h.details.undo.id)}>${this.t(label)}</button>`;
     }
 
-    /** That a run did not get through, in words. */
+    /**
+     * That a run did not get through, in words.
+     * @param {{ details?: any }} entry
+     */
     _historyStopped({ details: d = {} }) {
       return [d?.blocked && this.t("history_blocked"), d?.failed && this.t("history_failed")].filter(Boolean).join(" · ");
     }

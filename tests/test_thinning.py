@@ -53,7 +53,7 @@ async def test_rotation_off_thins_nothing(hass: HomeAssistant) -> None:
     coordinator = (await setup_entry(hass)).runtime_data
     coordinator._cache["backups"] = LISTING
     clean = AsyncMock()
-    with patch.object(coordinator, "async_clean", clean):
+    with patch.object(coordinator.cleanup, "async_clean", clean):
         assert coordinator.thinning.due() == 0
         assert await coordinator.thinning.async_run() == 0
     clean.assert_not_awaited()
@@ -88,7 +88,7 @@ async def test_damaged_database_holds_the_thinning(hass: HomeAssistant) -> None:
     coordinator._cache["backups"] = LISTING
     coordinator.store.data.integrity = {"at": 0.0, "result": "corrupt", "details": []}
     clean = AsyncMock()
-    with patch.object(coordinator, "async_clean", clean):
+    with patch.object(coordinator.cleanup, "async_clean", clean):
         assert coordinator.thinning.due() == 0
         assert await coordinator.thinning.async_run() == 0
     clean.assert_not_awaited()
@@ -99,14 +99,14 @@ async def test_nightly_run_reports_the_thinning(hass: HomeAssistant) -> None:
     coordinator = (await setup_entry(hass, {"backup_rotation": True})).runtime_data
     with (
         patch.object(coordinator.retention, "async_run_retention", AsyncMock(return_value=0)),
-        patch.object(coordinator, "async_run_statistics_age", AsyncMock(return_value=0)),
+        patch.object(coordinator.statistics_age, "async_run", AsyncMock(return_value=0)),
         patch.object(coordinator.thinning, "async_run", AsyncMock(return_value=500)),
     ):
         summary = await coordinator.async_nightly("schedule")
     assert summary["backups_bytes"] == 500
     with (
         patch.object(coordinator.retention, "async_run_retention", AsyncMock(return_value=0)),
-        patch.object(coordinator, "async_run_statistics_age", AsyncMock(return_value=0)),
+        patch.object(coordinator.statistics_age, "async_run", AsyncMock(return_value=0)),
         patch.object(coordinator.thinning, "async_run", AsyncMock(side_effect=RuntimeError("z"))),
     ):
         summary = await coordinator.async_nightly("schedule")
@@ -122,7 +122,7 @@ async def test_failed_copies_reach_the_nightly_errors(hass: HomeAssistant) -> No
         return_value={"results": {"backups": 0}, "errors": ["b3: busy"], "blocked": {"reason": "x"}}
     )
     errors: list[str] = []
-    with patch.object(coordinator, "async_clean", clean):
+    with patch.object(coordinator.cleanup, "async_clean", clean):
         assert await coordinator.thinning.async_run(errors) == 0
     assert errors == ["backups: b3: busy", "backups: blocked (x)"]
 
@@ -149,7 +149,7 @@ async def test_an_update_from_1x_with_the_rotation_on_waits_for_a_yes(hass: Home
     coordinator = entry.runtime_data
     coordinator._cache["backups"] = LISTING
     clean = AsyncMock()
-    with patch.object(coordinator, "async_clean", clean):
+    with patch.object(coordinator.cleanup, "async_clean", clean):
         assert coordinator.thinning.due() == 0
         assert await coordinator.thinning.async_run() == 0
     clean.assert_not_awaited()
@@ -350,7 +350,7 @@ async def test_a_kept_backup_stays(hass: HomeAssistant, hass_ws_client) -> None:
         # one that is gone cannot be kept
         assert not (await keep("nowhere", True))["success"]
         with pytest.raises(HomeAssistantError, match="backup_gone"):
-            await coordinator.async_keep_backup("nowhere", True)
+            await coordinator.thinning.async_keep("nowhere", True)
         assert not coordinator.store.data.is_backup_kept("nowhere")
 
         # kept while the deletion runs already: asked again before each one
@@ -362,12 +362,12 @@ async def test_a_kept_backup_stays(hass: HomeAssistant, hass_ws_client) -> None:
             return made
 
         with patch.object(coordinator.findings, "backup_plan", planned):
-            await coordinator.async_clean(["backups"])
+            await coordinator.cleanup.async_clean(["backups"])
         assert set(deleted) == set(going) - {first, second}
 
         deleted.clear()
         await keep(first, False)
-        await coordinator.async_clean(["backups"])
+        await coordinator.cleanup.async_clean(["backups"])
         assert first in deleted
         assert second not in deleted
 
@@ -394,7 +394,7 @@ async def test_a_backup_kept_while_the_deletion_runs_stays(hass: HomeAssistant) 
         await coordinator.async_refresh()
         going = [p for p in coordinator.findings.backup_plan() if p["action"] == "delete_local"]
         assert len(going) > 2
-        await coordinator.async_clean(["backups"])
+        await coordinator.cleanup.async_clean(["backups"])
     assert len(deleted) == 1
 
 
@@ -403,7 +403,7 @@ async def test_a_kept_backup_is_saved_at_once(hass: HomeAssistant, hass_storage:
     coordinator = (await setup_entry(hass)).runtime_data
     with patch.object(backup_mod, "async_list", AsyncMock(return_value=LISTING)):
         backup_id = LISTING["backups"][3]["backup_id"]
-        await coordinator.async_keep_backup(backup_id, True)
+        await coordinator.thinning.async_keep(backup_id, True)
     stored = [v["data"].get("kept_backups") for k, v in hass_storage.items() if DOMAIN in k]
     assert [backup_id] in stored
 
@@ -427,7 +427,7 @@ async def test_the_options_say_what_goes_before_it_starts(hass: HomeAssistant) -
             if key.default is not vol.UNDEFINED
         }
         with (
-            patch.object(entry.runtime_data, "thinning_preview", preview),
+            patch.object(entry.runtime_data.thinning, "preview", preview),
             patch.object(entry.runtime_data, "cached_value", return_value=known),
         ):
             return await hass.config_entries.options.async_configure(
@@ -487,7 +487,7 @@ async def test_an_old_question_about_the_thinning_saves_nothing(hass: HomeAssist
         return await hass.config_entries.options.async_configure(asked["flow_id"], {})
 
     with (
-        patch.object(coordinator, "thinning_preview", preview),
+        patch.object(coordinator.thinning, "preview", preview),
         patch.object(coordinator, "cached_value", return_value={"backups": []}),
     ):
         asked = await ask()
@@ -495,7 +495,7 @@ async def test_an_old_question_about_the_thinning_saves_nothing(hass: HomeAssist
         again = await confirm(asked)
         assert (again["step_id"], again["description_placeholders"]["count"]) == ("thinning", "4")
         assert not entry.options.get("backup_rotation")
-        await coordinator.async_configure_thinning(False, {"keep_daily": 20})
+        await coordinator.thinning.async_configure(False, {"keep_daily": 20})
         stale = await confirm(again)
         assert (stale["step_id"], stale["errors"]) == ("init", {"base": "options_changed"})
     assert entry.options["backup_rotation"] is False

@@ -114,7 +114,7 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
         patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
         patch.object(coordinator, "async_schedule_analysis"),
     ):
-        dead = await coordinator.async_dead_entities()
+        dead = await coordinator.dead.async_list()
         by_id = {i["entity_id"]: i for i in dead["items"]}
         assert set(by_id) == {
             ids["old"],
@@ -144,16 +144,18 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
 
         await coordinator.async_refresh()
         assert coordinator.data["dead_entities"] == {"count": 4, "bytes": 5800}
-        rec = next(r for r in coordinator.recommendations() if r["id"] == "dead_entities")
+        rec = next(r for r in coordinator.advice.recommendations() if r["id"] == "dead_entities")
         assert rec["count"] == 4
 
         # nothing without an explicit selection
-        assert (await coordinator.async_preview(["dead"]))["dead"]["items"] == []
-        preview = await coordinator.async_preview(["dead"], entity_ids=[ids["old"], ids["used"]])
+        assert (await coordinator.cleanup.async_preview(["dead"]))["dead"]["items"] == []
+        preview = await coordinator.cleanup.async_preview(
+            ["dead"], entity_ids=[ids["old"], ids["used"]]
+        )
         assert [i["entity_id"] for i in preview["dead"]["items"]] == [ids["old"]]
         assert "safety" in preview
 
-        result = await coordinator.async_disable_dead([ids["free"], ids["used"]])
+        result = await coordinator.dead.async_disable([ids["free"], ids["used"]])
         assert result == {"disabled": [ids["free"]], "skipped": [ids["used"]]}
         reg = er.async_get(hass)
         assert reg.async_get(ids["free"]).disabled_by is er.RegistryEntryDisabler.USER
@@ -169,7 +171,7 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
             # into the sizes (the flaky failure in CI)
             patch.object(coordinator, "schedule_reanalysis") as reanalysis,
         ):
-            result = await coordinator.async_clean(["dead"], entity_ids=[ids["old"]])
+            result = await coordinator.cleanup.async_clean(["dead"], entity_ids=[ids["old"]])
         reanalysis.assert_called_once()
         assert result["blocked"] is None
         assert result["results"]["dead"] == 5700
@@ -180,12 +182,12 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
         assert ids["old"] not in coordinator.store.data.analysis["entities"]
         assert ids["old"] not in coordinator.store.data.analysis["statistics"]
 
-        dead = await coordinator.async_dead_entities()
+        dead = await coordinator.dead.async_list()
         assert {d["entity_id"] for d in dead["disabled"]} == {ids["free"], ids["old"]}
 
         # someone else disabled it in between: we leave it alone
         reg.async_update_entity(ids["old"], disabled_by=er.RegistryEntryDisabler.INTEGRATION)
-        result = await coordinator.async_enable_dead([ids["free"], ids["old"], ids["used"]])
+        result = await coordinator.dead.async_enable([ids["free"], ids["old"], ids["used"]])
         assert result == {"enabled": [ids["free"]]}
         assert reg.async_get(ids["free"]).disabled_by is None
         assert reg.async_get(ids["old"]).disabled_by is er.RegistryEntryDisabler.INTEGRATION
@@ -213,7 +215,7 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
         assert [i["entity_id"] for i in msg["result"]["dead"]["items"]] == [ids["never"]]
 
     with pytest.raises(HomeAssistantError):
-        await coordinator.async_disable_dead([])
+        await coordinator.dead.async_disable([])
 
 
 @pytest.mark.parametrize("kept", ["longer", "forever"])
@@ -228,7 +230,7 @@ async def test_kept_on_purpose_is_not_offered(hass: HomeAssistant, kept: str) ->
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
         patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
     ):
-        dead = await coordinator.async_dead_entities()
+        dead = await coordinator.dead.async_list()
     by_id = {i["entity_id"]: i for i in dead["items"]}
     assert (by_id[ids["free"]]["kept"], by_id[ids["free"]]["selectable"]) == (True, False)
     assert (by_id[ids["old"]]["kept"], by_id[ids["old"]]["selectable"]) == (False, True)
@@ -242,7 +244,7 @@ async def test_gone_waits_after_start(hass: HomeAssistant) -> None:
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
         patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
     ):
-        dead = await coordinator.async_dead_entities()
+        dead = await coordinator.dead.async_list()
     assert ids["gone"] not in {i["entity_id"] for i in dead["items"]}
 
 
@@ -262,7 +264,7 @@ async def test_an_entity_whose_integration_is_only_late_is_not_offered(
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
         patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
     ):
-        dead = await coordinator.async_dead_entities()
+        dead = await coordinator.dead.async_list()
     assert ids["gone"] not in {i["entity_id"] for i in dead["items"]}
 
 
@@ -273,12 +275,12 @@ async def test_dead_without_database(hass: HomeAssistant) -> None:
         patch.object(database, "async_last_values", AsyncMock(side_effect=RuntimeError)),
         patch.object(coordinator.usage, "async_get", AsyncMock(return_value={})),
     ):
-        dead = await coordinator.async_dead_entities()
+        dead = await coordinator.dead.async_list()
     # a placeholder that changed just now is not a week old: not offered
     assert {i["entity_id"] for i in dead["items"]} == {ids["unrecorded"]}
     for entity_id in list(hass.states.async_entity_ids()):
         hass.states.async_remove(entity_id)
-    assert (await coordinator.async_dead_entities())["items"] == []
+    assert (await coordinator.dead.async_list())["items"] == []
 
 
 async def test_dead_summary_fails_quietly(hass: HomeAssistant) -> None:

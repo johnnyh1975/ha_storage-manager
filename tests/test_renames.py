@@ -81,7 +81,7 @@ async def test_rules_follow_a_rename(hass: HomeAssistant) -> None:
     # the package file names the new id, so the recorder keeps excluding it after a restart
     content = (Path(hass.config.config_dir) / "packages" / PACKAGE_FILE).read_text(encoding="utf-8")
     assert new in content and old not in content
-    assert coordinator.recorder_status()["restart_required"] is True
+    assert coordinator.recorder_settings.status()["restart_required"] is True
     last = data.history[-1]
     assert last["action"] == "rename_followed"
     assert last["details"]["from"] == old and last["details"]["to"] == new
@@ -172,7 +172,7 @@ async def test_many_renames_at_once_keep_every_exclusion(hass: HomeAssistant) ->
     ids = [f"sensor.many_{n}" for n in range(12)]
     for n, entity_id in enumerate(ids):
         reg.async_get_or_create("sensor", "demo", f"m{n}", suggested_object_id=entity_id[7:])
-    await coordinator.async_apply_recorder_changes(
+    await coordinator.retention.async_apply_recorder_changes(
         excluded=dict.fromkeys(ids, True), purge_now=False
     )
     for entity_id in ids:
@@ -206,7 +206,7 @@ async def test_renamed_while_not_loaded(hass: HomeAssistant, kept: str) -> None:
     entry, reg, old = await _setup(hass)
     coordinator = entry.runtime_data
     if kept == "longer":
-        await coordinator.async_apply_recorder_changes(retention={old: "365"})
+        await coordinator.retention.async_apply_recorder_changes(retention={old: "365"})
     else:
         coordinator.statistics_age.set_forever(old, True)
     await hass.config_entries.async_unload(entry.entry_id)
@@ -256,7 +256,7 @@ async def test_the_list_knows_a_statistic_without_states(hass: HomeAssistant) ->
     coordinator = entry.runtime_data
     coordinator.store.data.analysis = {"entities": {}, "statistics": {old: {"rows": 9000}}}
     hass.states.async_set(old, "unavailable")
-    listed = await coordinator.async_entity_rows()
+    listed = await coordinator.entity_list.async_entity_rows()
     assert next(r for r in listed["rows"] if r["entity_id"] == old)["stat_rows"] == 9000
 
 
@@ -299,9 +299,9 @@ async def test_settings_an_undo_puts_back_are_followed_too(hass: HomeAssistant) 
     """Shortened, and back to a year: the registry id is noted again, the number raised again."""
     entry, reg, old = await _setup(hass)
     coordinator = entry.runtime_data
-    await coordinator.async_apply_recorder_changes(retention={old: "365"})
+    await coordinator.retention.async_apply_recorder_changes(retention={old: "365"})
     ref = reg.async_get(old).id
-    await coordinator.async_apply_recorder_changes(retention={old: "7"})
+    await coordinator.retention.async_apply_recorder_changes(retention={old: "7"})
     assert coordinator.store.data.entity_refs == {}
     coordinator.undo._apply_settings({"retention": {old: ["365", "7"]}})  # noqa: SLF001
     assert coordinator.store.data.retention == {old: "365"}
@@ -333,7 +333,7 @@ async def test_a_leftover_rule_does_not_shorten_the_renamed_entity(
     assert logged[-1]["details"] == {"to": new, "still": ["excluded"], "dropped": "drop"}
     before = len(await _query(hass, Q_STATES, new))
     assert before >= 20
-    await coordinator.async_run_retention(include_drop=True, include_daily=False)
+    await coordinator.retention.async_run_retention(include_drop=True, include_daily=False)
     await database.async_wait_idle(hass)
     await async_wait_recording_done(hass)
     assert len(await _query(hass, Q_STATES, new)) == before
@@ -351,7 +351,7 @@ async def test_a_leftover_rule_and_a_rename_while_not_loaded(
     ).entity_id
     if gone_first:
         reg.async_remove(taken)
-    await coordinator.async_apply_recorder_changes(retention={taken: "drop"})
+    await coordinator.retention.async_apply_recorder_changes(retention={taken: "drop"})
     coordinator.store.data.auto_applied = [taken]
     coordinator.store.data.stats_off = [taken]
     for value in range(20):
@@ -373,7 +373,7 @@ async def test_a_leftover_rule_and_a_rename_while_not_loaded(
     assert [h["details"] for h in logged] == [
         {"to": taken, "still": ["stats_off"], "dropped": "drop"}
     ]
-    await coordinator.async_run_retention(include_drop=True, include_daily=False)
+    await coordinator.retention.async_run_retention(include_drop=True, include_daily=False)
     await async_wait_recording_done(hass)
     assert len(await _query(hass, Q_STATES, taken)) >= 20
 
@@ -385,7 +385,7 @@ async def test_a_short_rule_stays_with_a_swapped_device(hass: HomeAssistant) -> 
     swap = reg.async_get_or_create("sensor", "demo", "swap", suggested_object_id="swap").entity_id
     rules = {same: "3", back: "3", swap: "3"}
     coordinator = entry.runtime_data
-    await coordinator.async_apply_recorder_changes(retention=rules)
+    await coordinator.retention.async_apply_recorder_changes(retention=rules)
     reg.async_remove(back)
     coordinator.entity_refs.remember()
     await hass.config_entries.async_unload(entry.entry_id)
@@ -404,7 +404,7 @@ async def test_a_leftover_rule_and_an_entity_created_while_not_loaded(
 ) -> None:
     """Switched off for days: a new device came and was renamed to the old one's id."""
     entry, reg, taken = await _setup(hass)
-    await entry.runtime_data.async_apply_recorder_changes(retention={taken: "drop"})
+    await entry.runtime_data.retention.async_apply_recorder_changes(retention={taken: "drop"})
     await hass.config_entries.async_unload(entry.entry_id)
     reg.async_remove(taken)
     created = reg.async_get_or_create("sensor", "demo", "later", suggested_object_id="later")
@@ -423,7 +423,7 @@ async def test_a_rename_is_found_after_an_undo_that_was_cut_off(hass: HomeAssist
         reg.async_get_or_create("sensor", "demo", x, suggested_object_id=x).entity_id
         for x in ("long", "other")
     )
-    await coordinator.async_apply_recorder_changes(retention={taken: "drop", long: "365"})
+    await coordinator.retention.async_apply_recorder_changes(retention={taken: "drop", long: "365"})
     coordinator.store.data.running = {
         "action": "undo",
         "started": "2026-12-26T00:00:00+00:00",
@@ -464,7 +464,7 @@ async def test_a_leftover_time_below_the_standard(hass: HomeAssistant, tier: str
     coordinator = entry.runtime_data
     with patch.object(get_instance(hass), "keep_days", 30):
         coordinator.store.data.retention["sensor.gone"] = tier
-        await coordinator.async_follow_rename(old, "sensor.gone")
+        await coordinator.renames.async_follow(old, "sensor.gone")
         assert coordinator.store.data.retention == {}
 
 

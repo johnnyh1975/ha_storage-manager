@@ -4,6 +4,7 @@ import { dateOnly, number } from "./format.js";
 
 const DAY = 86400;
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const InfluxRefused = (Base) =>
   class extends Base {
     get _refused() {

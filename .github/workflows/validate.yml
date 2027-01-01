@@ -437,6 +437,10 @@ jobs:
         run: ruff format --check .
       - name: Check that no function gets too many branches
         run: python3 scripts/check_complexity.py
+      - name: Check that the services depend on each other in one direction
+        run: python3 scripts/check_direction.py
+      - name: Check that the panel has the types the backend answers with
+        run: python3 scripts/generate_panel_types.py --check
 
   typing:
     name: Typing (mypy --strict)
@@ -551,6 +555,8 @@ jobs:
           cd frontend
           npm ci
           npm run build
+      - name: Type check, and every field the panel uses exists
+        run: cd frontend && npm run check
       - name: Built bundle matches the sources
         # the language chunks are files of their own: a new or missing chunk
         # counts as much as a changed one

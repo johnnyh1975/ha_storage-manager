@@ -302,7 +302,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
         await coordinator.async_refresh()
         assert coordinator.data["database"]["repack"]["method"] == repack.METHOD_VACUUM
         assert coordinator.findings.repack_possible()
-        preview = await coordinator.async_preview(["repack"])
+        preview = await coordinator.cleanup.async_preview(["repack"])
         assert preview["repack"]["plan"]["method"] == repack.METHOD_VACUUM
         assert "safety" not in preview
         run = AsyncMock()
@@ -310,7 +310,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
             patch.object(repack_mod, "async_repack", run),
             patch.object(coordinator, "schedule_reanalysis"),
         ):
-            result = await coordinator.async_clean(["repack"])
+            result = await coordinator.cleanup.async_clean(["repack"])
         assert result["blocked"] is None
         assert run.await_args.kwargs == {
             "method": repack.METHOD_VACUUM,
@@ -324,7 +324,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
             patch.object(repack_mod, "async_repack", run),
             patch.object(coordinator, "schedule_reanalysis"),
         ):
-            result = await coordinator.async_clean(["repack"], repack_method="incremental")
+            result = await coordinator.cleanup.async_clean(["repack"], repack_method="incremental")
         assert result["errors"] == ["not enough free space for repack"]
 
         coordinator.store.data.integrity = None
@@ -333,7 +333,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
             "integrity_check",
             return_value={"result": "corrupt", "details": ["x"]},
         ):
-            result = await coordinator.async_clean(["repack"])
+            result = await coordinator.cleanup.async_clean(["repack"])
         assert result["blocked"]["reason"] == "corrupt"
 
     # other engines fall back to Home Assistant's own repack
@@ -343,7 +343,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
         patch.object(database_mod, "async_repack", AsyncMock()) as ha_repack,
         patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):
-        await coordinator.async_clean(["repack"])
+        await coordinator.cleanup.async_clean(["repack"])
     ha_repack.assert_awaited_once()
 
 
@@ -363,7 +363,7 @@ async def test_repack_falls_back_without_recorder_tasks(
         patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):
         await coordinator.async_refresh()
-        await coordinator.async_clean(["repack"])
+        await coordinator.cleanup.async_clean(["repack"])
     ha_repack.assert_awaited_once()
 
 
@@ -401,7 +401,7 @@ async def test_figures_refresh_after_cleanup(hass: HomeAssistant, tmp_path: Path
             patch.object(coordinator, "schedule_reanalysis") as reanalyse,
             patch.object(coordinator, "invalidate", wraps=coordinator.invalidate) as inv,
         ):
-            result = await coordinator.async_clean(["repack"])
+            result = await coordinator.cleanup.async_clean(["repack"])
     assert result["blocked"] is None
     reanalyse.assert_called_once()
     assert any("breakdown" in call.args for call in inv.call_args_list)
@@ -417,7 +417,7 @@ async def test_repack_waits_for_a_check_that_ran(hass: HomeAssistant) -> None:
         patch.object(safety, "async_integrity", failed),
         patch.object(cleanup.CleanupService, "_clean_repack", AsyncMock()) as repack,
     ):
-        result = await coordinator.async_clean(["repack"])
+        result = await coordinator.cleanup.async_clean(["repack"])
     assert result["blocked"] == {"reason": "integrity_error", "detail": "locked"}
     repack.assert_not_awaited()
 
@@ -433,6 +433,6 @@ async def test_a_repack_alone_does_not_need_the_schema(hass: HomeAssistant) -> N
         patch.object(cleanup.CleanupService, "_async_require_integrity", AsyncMock()),
         patch.object(cleanup.CleanupService, "_clean_repack", AsyncMock()) as repack,
     ):
-        result = await coordinator.async_clean(["repack"])
+        result = await coordinator.cleanup.async_clean(["repack"])
     assert result["blocked"] is None
     repack.assert_awaited_once()

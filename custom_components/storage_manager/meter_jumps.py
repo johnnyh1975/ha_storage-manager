@@ -495,7 +495,7 @@ class MeterJumps:
             self._c.set_busy("meter_jump")
             try:
                 try:
-                    await self._c.async_safety(skip_backup=True, backup_needed=False)
+                    await self._c.safety.async_safety(skip_backup=True, backup_needed=False)
                 except safety.SafetyError as err:
                     return {"blocked": err.reason, "detail": err.detail}
                 planned = await self._async_plan(metadata_id, at)

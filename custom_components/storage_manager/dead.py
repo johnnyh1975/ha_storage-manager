@@ -247,7 +247,7 @@ class DeadEntities:
         done = []
         now = dt_util.utcnow().isoformat()
         # the neighbours that work now are watched for a while (watch.py)
-        self._c.watch_start(entity_ids)
+        self._c.watch.start(entity_ids)
         for entity_id in entity_ids:
             entry = ent_reg.async_get(entity_id)
             if entry is None or entry.disabled_by is not None:
@@ -283,7 +283,7 @@ class DeadEntities:
                 continue
             ent_reg.async_update_entity(entity_id, disabled_by=None)
             done.append(entity_id)
-        self._c.watch_forget(entity_ids)
+        self._c.watch.forget(entity_ids)
         self._c.store.schedule_save()
         self._dead_key = None
         self._c.store.log("enable_dead", 0, {"entities": done[:LOG_IDS_MAX]})

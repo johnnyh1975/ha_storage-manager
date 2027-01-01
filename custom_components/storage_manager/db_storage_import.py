@@ -230,11 +230,11 @@ class DbStorageImport:
         )
         data = self._c.store.data
         if limits:
-            self._c.set_statistics_retention(stats["stats_months"], stats["energy_months"])
+            self._c.statistics_age.set_limits(stats["stats_months"], stats["energy_months"])
             # limits applied once and switched off later would count as confirmed
             # again: imported ones wait for their own confirmation
             data.stats_limits_applied = None
         if not retention:
-            self._c.mark_migration_seen(SOURCE)
+            self._c.recorder_settings.mark_migration_seen(SOURCE)
         self._c.store.schedule_save()
         return {"retention": retention, "imported": len(retention), "statistics": bool(limits)}

@@ -6,7 +6,10 @@
 // texts, the WebSocket and shared state (busy, toast) come from it.
 import { LitElement } from "lit";
 
-export class LightElement extends LitElement {
+const Base = /** @type {typeof import("../panel.js").ComponentBase} */ (/** @type {unknown} */ (LitElement));
+
+export class LightElement extends Base {
+  /** @type {Record<string, object>} */
   static properties = { host: { attribute: false } };
 
   createRenderRoot() {

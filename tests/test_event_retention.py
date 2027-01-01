@@ -45,9 +45,9 @@ async def test_rules_are_set_and_removed(hass: HomeAssistant, hass_ws_client) ->
     res = await _ws(client, {"type": f"{DOMAIN}/event_retention", "event_type": "call_service"})
     assert res["result"]["event_retention"] == {}
     with pytest.raises(HomeAssistantError):
-        await coordinator.async_set_event_retention("state_changed", 1)
+        await coordinator.event_retention.async_set("state_changed", 1)
     with pytest.raises(HomeAssistantError):
-        await coordinator.async_set_event_retention("call_service", 2)
+        await coordinator.event_retention.async_set("call_service", 2)
     data = ManagerData.from_dict({"event_retention": {"a": 3, "b": 30, "c": "1"}})
     assert data.event_retention == {"a": 3}
     assert ManagerData.from_dict(data.as_dict()).event_retention == {"a": 3}
@@ -91,7 +91,7 @@ async def test_nightly_run_deletes_only_older_events(hass: HomeAssistant) -> Non
     """Events of a type with a rule go when older than the rule; newer ones and other types stay."""
     coordinator = (await setup_entry(hass)).runtime_data
     # the rule exists before the events age: the nightly run deletes them
-    await coordinator.async_set_event_retention("noisy_event", 3)
+    await coordinator.event_retention.async_set("noisy_event", 3)
     await _fire(hass)
     instance = get_instance(hass)
     with patch.object(coordinator, "schedule_reanalysis") as again:
@@ -128,7 +128,7 @@ async def test_a_rule_removed_while_the_nightly_run_waits_holds(hass: HomeAssist
     meantime still deleted that night.
     """
     coordinator = (await setup_entry(hass)).runtime_data
-    await coordinator.async_set_event_retention("noisy_event", 3)
+    await coordinator.event_retention.async_set("noisy_event", 3)
     await _fire(hass)
     instance = get_instance(hass)
     async with coordinator.lock:
@@ -145,7 +145,7 @@ async def test_a_new_rule_deletes_now_with_undo(hass: HomeAssistant) -> None:
     coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
     await _fire(hass)
     instance = get_instance(hass)
-    preview = await coordinator.async_set_event_retention("noisy_event", 3, dry_run=True)
+    preview = await coordinator.event_retention.async_set("noisy_event", 3, dry_run=True)
     assert preview["rows"] == 2
     assert preview["safety"] is not None
     assert coordinator.store.data.event_retention == {}
@@ -155,7 +155,7 @@ async def test_a_new_rule_deletes_now_with_undo(hass: HomeAssistant) -> None:
         patch.object(coordinator, "schedule_reanalysis"),
         patch.object(coordinator.store, "async_clear_running", AsyncMock()) as cleared,
     ):
-        res = await coordinator.async_set_event_retention("noisy_event", 3)
+        res = await coordinator.event_retention.async_set("noisy_event", 3)
     cleared.assert_not_awaited()
     assert coordinator.store.data.running is None
     assert res["blocked"] is None
@@ -164,9 +164,9 @@ async def test_a_new_rule_deletes_now_with_undo(hass: HomeAssistant) -> None:
     log = coordinator.store.data.history[-1]
     assert log["details"]["rows"] == 2
     assert log["details"]["revert"] == {"event_retention": {"noisy_event": [None, 3]}}
-    undo_preview = await coordinator.async_undo_preview(res["undo"]["id"])
+    undo_preview = await coordinator.undo.async_preview(res["undo"]["id"])
     assert undo_preview["event_retention"] == {"noisy_event": None}
-    await coordinator.async_undo(res["undo"]["id"])
+    await coordinator.undo.async_undo(res["undo"]["id"])
     await async_wait_recording_done(hass)
     assert await instance.async_add_executor_job(_event_rows, hass, "noisy_event") == 4
     assert coordinator.store.data.event_retention == {}
@@ -179,10 +179,10 @@ async def test_a_stopped_safety_chain_sets_no_rule(hass: HomeAssistant) -> None:
     with patch.object(
         safety_mod, "async_run", AsyncMock(side_effect=safety_mod.SafetyError("disk_low"))
     ):
-        res = await coordinator.async_set_event_retention("noisy_event", 1)
+        res = await coordinator.event_retention.async_set("noisy_event", 1)
     assert res["blocked"]["reason"] == "disk_low"
     coordinator.store.data.integrity = {"at": 0.0, "result": "corrupt", "details": []}
-    res = await coordinator.async_set_event_retention("noisy_event", 1)
+    res = await coordinator.event_retention.async_set("noisy_event", 1)
     assert res["blocked"]["reason"] == "corrupt"
     assert coordinator.store.data.event_retention == {}
     count = await get_instance(hass).async_add_executor_job(_event_rows, hass, "noisy_event")
@@ -208,7 +208,7 @@ async def test_an_unknown_schema_stops_event_retention(hass: HomeAssistant) -> N
     coordinator = (await setup_entry(hass)).runtime_data
     await _fire(hass)
     with patch.object(coordinator, "async_schema", AsyncMock(return_value={"ok": False})):
-        res = await coordinator.async_set_event_retention("noisy_event", 1)
+        res = await coordinator.event_retention.async_set("noisy_event", 1)
         assert res["blocked"]["reason"] == "schema_unknown"
         assert coordinator.store.data.event_retention == {}
         coordinator.store.data.event_retention = {"noisy_event": 1}
@@ -229,7 +229,7 @@ async def test_a_deletion_that_fails_keeps_its_undo(hass: HomeAssistant) -> None
         ),
         pytest.raises(HomeAssistantError),
     ):
-        await coordinator.async_set_event_retention("noisy_event", 3)
+        await coordinator.event_retention.async_set("noisy_event", 3)
     log = coordinator.store.data.history[-1]
     assert log["action"] == "event_retention"
     assert log["details"]["failed"] == "x"
@@ -244,7 +244,7 @@ async def test_a_rule_set_while_undo_restores_stays(hass: HomeAssistant) -> None
     coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
     await _fire(hass)
     with patch.object(coordinator, "schedule_reanalysis"):
-        res = await coordinator.async_set_event_retention("noisy_event", 3)
+        res = await coordinator.event_retention.async_set("noisy_event", 3)
     real = async_run_on_recorder
 
     async def meanwhile(*args, **kwargs):
@@ -255,7 +255,7 @@ async def test_a_rule_set_while_undo_restores_stays(hass: HomeAssistant) -> None
         patch.object(undo_service_mod, "async_run_on_recorder", meanwhile),
         patch.object(coordinator, "schedule_reanalysis"),
     ):
-        await coordinator.async_undo(res["undo"]["id"])
+        await coordinator.undo.async_undo(res["undo"]["id"])
     assert coordinator.store.data.event_retention == {"noisy_event": 30}
 
 
@@ -266,7 +266,7 @@ async def test_a_rule_asked_for_while_the_entry_unloads_says_so(hass: HomeAssist
     coordinator.lock.closing = True
     try:
         with pytest.raises(HomeAssistantError) as err:
-            await coordinator.async_set_event_retention("noisy_event", 3)
+            await coordinator.event_retention.async_set("noisy_event", 3)
     finally:
         coordinator.lock.closing = False
     assert err.value.translation_key == "not_loaded"

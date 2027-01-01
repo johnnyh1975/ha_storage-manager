@@ -290,20 +290,22 @@ async def test_recommendations_all_kinds(hass: HomeAssistant) -> None:
     ):
         coordinator.invalidate("backups")
         await coordinator.async_refresh()
-        ids = [r["id"] for r in coordinator.recommendations()]
+        ids = [r["id"] for r in coordinator.advice.recommendations()]
         assert {"backups", "orphans", "statistics", "repack", "top_entities"} <= set(ids)
         # statistics of deleted entities show what they take
-        stats_rec = next(r for r in coordinator.recommendations() if r["id"] == "statistics")
+        stats_rec = next(r for r in coordinator.advice.recommendations() if r["id"] == "statistics")
         assert stats_rec["bytes"] == 700
         assert ids == sorted(
             ids,
-            key=lambda i: -next(r["bytes"] for r in coordinator.recommendations() if r["id"] == i),
+            key=lambda i: (
+                -next(r["bytes"] for r in coordinator.advice.recommendations() if r["id"] == i)
+            ),
         )
 
         # rotation off -> navigate instead of clean
         coordinator.options["backup_rotation"] = False
         await coordinator.async_refresh()
-        ids = [r["id"] for r in coordinator.recommendations()]
+        ids = [r["id"] for r in coordinator.advice.recommendations()]
         assert "backups_rotation_off" in ids
 
     only_local = [_plan_item(3, "keep", "only_local", remote=False)]
@@ -325,7 +327,7 @@ async def test_recommendations_all_kinds(hass: HomeAssistant) -> None:
     ):
         coordinator.invalidate("backups")
         await coordinator.async_refresh()
-        assert "backups_offsite" in [r["id"] for r in coordinator.recommendations()]
+        assert "backups_offsite" in [r["id"] for r in coordinator.advice.recommendations()]
 
 
 def test_what_is_free_now() -> None:
@@ -393,7 +395,7 @@ async def test_recommendations_empty(hass: HomeAssistant) -> None:
     coordinator.store.data.analysis = None
     assert coordinator.advice._top_entities() is None
     coordinator.data = None
-    assert coordinator.recommendations() == []
+    assert coordinator.advice.recommendations() == []
     assert coordinator.findings.repack_possible() is False
 
 
@@ -455,10 +457,12 @@ async def test_apply_clears_dismissal_and_reanalyses(hass: HomeAssistant) -> Non
     coordinator = entry.runtime_data
     coordinator.store.data.dismissed = {"sensor.a": "1"}
     with patch.object(coordinator, "schedule_reanalysis") as reanalyse:
-        await coordinator.async_apply_recorder_changes(retention={"sensor.a": "1"})
+        await coordinator.retention.async_apply_recorder_changes(retention={"sensor.a": "1"})
     reanalyse.assert_called_once()
     assert coordinator.store.data.dismissed == {}
-    await coordinator.async_apply_recorder_changes(retention={"sensor.b": "3"}, purge_now=False)
+    await coordinator.retention.async_apply_recorder_changes(
+        retention={"sensor.b": "3"}, purge_now=False
+    )
     assert coordinator.store.data.history[-1]["action"] == "recorder_changes"
 
     with patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)):
@@ -701,17 +705,17 @@ async def test_kind_rules_and_overview(hass: HomeAssistant, hass_ws_client) -> N
         # back to the built-in rule: None or the default value
         res = await _ws(client, {"type": f"{DOMAIN}/kind_rules", "rules": {"noise": None}})
         assert res["result"]["kind_rules"] == {}
-        coordinator.set_kind_rules({"power": "7"})
-        assert coordinator.set_kind_rules({"power": "3"}) == {}
+        coordinator.advice.set_kind_rules({"power": "7"})
+        assert coordinator.advice.set_kind_rules({"power": "3"}) == {}
 
         res = await _ws(client, {"type": f"{DOMAIN}/kind_rules", "rules": {"power": "excluded"}})
         assert not res["success"]
         res = await _ws(client, {"type": f"{DOMAIN}/kind_rules", "rules": {"bogus": "1"}})
         assert not res["success"]
     with pytest.raises(HomeAssistantError, match="Unknown kind"):
-        coordinator.set_kind_rules({"bogus": "1"})
+        coordinator.advice.set_kind_rules({"bogus": "1"})
     with pytest.raises(HomeAssistantError, match="Unknown value"):
-        coordinator.set_kind_rules({"power": "9"})
+        coordinator.advice.set_kind_rules({"power": "9"})
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -725,13 +729,13 @@ async def test_retention_replaces_top_entities(hass: HomeAssistant) -> None:
     top = {"count": 10, "bytes": 500 * MB, "share": 0.5}
     with patch.object(coordinator.advice, "_top_entities", return_value=top):
         coordinator.data["retention_potential"] = {"count": 3, "bytes": 200 * MB}
-        ids = [r["id"] for r in coordinator.recommendations()]
+        ids = [r["id"] for r in coordinator.advice.recommendations()]
         assert "retention" in ids and "top_entities" not in ids
         coordinator.data["retention_potential"] = {"count": 0, "bytes": 0}
-        ids = [r["id"] for r in coordinator.recommendations()]
+        ids = [r["id"] for r in coordinator.advice.recommendations()]
         assert "retention" not in ids and "top_entities" in ids
         coordinator.data["retention_potential"] = None
-        assert "top_entities" in [r["id"] for r in coordinator.recommendations()]
+        assert "top_entities" in [r["id"] for r in coordinator.advice.recommendations()]
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -769,7 +773,7 @@ async def test_new_sensors_get_their_rule(hass: HomeAssistant, hass_ws_client) -
 
     # never twice: the user may change it back afterwards
     data.retention.pop(new.entity_id)
-    assert await coordinator.async_apply_kind_auto() == []
+    assert await coordinator.advice.async_apply_kind_auto() == []
     assert new.entity_id not in data.retention
 
     rows = (await _ws(client, {"type": f"{DOMAIN}/entities"}))["result"]
@@ -778,13 +782,13 @@ async def test_new_sensors_get_their_rule(hass: HomeAssistant, hass_ws_client) -
 
     # switched off kinds and switched off automation do nothing
     data.auto_applied = []
-    coordinator.set_kind_rules({"noise": "off"})
-    assert await coordinator.async_apply_kind_auto() == []
-    coordinator.set_kind_rules({"noise": None})
-    coordinator.set_kind_auto({"noise": False})
-    assert await coordinator.async_apply_kind_auto() == []
+    coordinator.advice.set_kind_rules({"noise": "off"})
+    assert await coordinator.advice.async_apply_kind_auto() == []
+    coordinator.advice.set_kind_rules({"noise": None})
+    coordinator.advice.set_kind_auto({"noise": False})
+    assert await coordinator.advice.async_apply_kind_auto() == []
     with pytest.raises(HomeAssistantError, match="Unknown kind"):
-        coordinator.set_kind_auto({"bogus": True})
+        coordinator.advice.set_kind_auto({"bogus": True})
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -795,7 +799,7 @@ async def test_auto_exclusion_needs_packages(hass: HomeAssistant) -> None:
 
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    coordinator.set_kind_auto({"noise": True})
+    coordinator.advice.set_kind_auto({"noise": True})
     ent = er.async_get(hass).async_get_or_create(
         "sensor", "sm_test", "x", suggested_object_id="plain_rssi"
     )
@@ -821,7 +825,7 @@ async def test_auto_respects_usage_and_registry(hass: HomeAssistant) -> None:
 
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    coordinator.set_kind_auto({"noise": True})
+    coordinator.advice.set_kind_auto({"noise": True})
     reg = er.async_get(hass)
     read = reg.async_get_or_create("sensor", "sm_test", "r", suggested_object_id="read_rssi")
     plain = reg.async_get_or_create("sensor", "sm_test", "p", suggested_object_id="plain_rssi")
@@ -843,7 +847,7 @@ async def test_auto_respects_usage_and_registry(hass: HomeAssistant) -> None:
         patch.object(type(coordinator.packages), "available", True),
         patch.object(coordinator, "async_sync_package", return_value=True),
     ):
-        applied = await coordinator.async_apply_kind_auto()
+        applied = await coordinator.advice.async_apply_kind_auto()
     assert applied == [plain.entity_id]
     assert coordinator.store.data.excluded == [plain.entity_id]
 
@@ -869,9 +873,9 @@ async def test_system_log_events(hass: HomeAssistant) -> None:
         "bytes": 9 * MB,
     }
     await coordinator.async_refresh()
-    assert "system_log_events" in [r["id"] for r in coordinator.recommendations()]
+    assert "system_log_events" in [r["id"] for r in coordinator.advice.recommendations()]
     hass.data["system_log"] = SimpleNamespace(fire_event=False)
     await coordinator.async_refresh()
-    assert "system_log_rows" in [r["id"] for r in coordinator.recommendations()]
+    assert "system_log_rows" in [r["id"] for r in coordinator.advice.recommendations()]
     coordinator.store.data.analysis["events"] = []
     assert coordinator.findings.system_log_events() is None

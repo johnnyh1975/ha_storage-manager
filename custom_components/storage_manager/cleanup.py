@@ -442,10 +442,12 @@ class CleanupService:
         if "unused_statistics" in targets:
             wanted = plan.get("unused_statistics") if plan is not None else statistic_ids
             sel.unused = (
-                [] if plan is not None and not wanted else await c.async_unused_selection(wanted)
+                []
+                if plan is not None and not wanted
+                else await c.unused.async_unused_selection(wanted)
             )
         if "dead" in targets:
-            sel.dead = await c.async_dead_selection(
+            sel.dead = await c.dead.async_selection(
                 plan.get("dead") if plan is not None else entity_ids
             )
         if "events" in targets:
@@ -456,7 +458,7 @@ class CleanupService:
             if sel.events:
                 sel.events_max_id = await database.async_max_event_id(c.hass)
         if "statistics_age" in targets:
-            sel.age = await c.async_statistics_age_current()
+            sel.age = await c.statistics_age.async_current()
             if plan is not None:
                 sel.age = _bound_age(sel.age, plan.get("statistics_age"))
         return sel
@@ -599,7 +601,7 @@ class CleanupService:
         preview["total"] = sum(int(p.get("bytes") or 0) for p in parts.values())
         db_targets: list[str] = [t for t in DB_DELETE_TARGETS if t in targets]
         if db_targets:
-            preview["safety"] = await self._c.async_safety_plan(
+            preview["safety"] = await self._c.safety.async_safety_plan(
                 delete_bytes=sum(int((parts.get(t) or {}).get("bytes") or 0) for t in db_targets),
                 backup_needed=_needs_backup(
                     db_targets, purges_nightly=database.purges_nightly(self._c.hass)
@@ -772,7 +774,7 @@ class CleanupService:
             # with the nightly purge off) and no full backup is
             # wanted instead: stop, as when an undo file fails
             raise safety.SafetyError("undo_failed", "purge")
-        run.chain = await self._c.async_safety(
+        run.chain = await self._c.safety.async_safety(
             skip_backup=skip_backup or planned or emergency,
             delete_bytes=(
                 min(_largest_step(sel), safety.EMERGENCY_STEP_BYTES) if emergency else estimate
@@ -1131,7 +1133,7 @@ class CleanupService:
         self._c.set_busy("dead")
         items = sel.dead
         ids = [i["entity_id"] for i in items]
-        self._c.disable_entities(ids)
+        self._c.dead.disable(ids)
         # in the entry at once: Undo after a cut-short run enables them again
         deleted["dead"] = ids
         await self._c.store.async_flush()  # on disk before anything is deleted
@@ -1177,8 +1179,8 @@ class CleanupService:
     ) -> None:
         self._c.set_busy("statistics_age")
         # the plan the targeted backup was written for, so both use the same cutoffs
-        plan = plan if plan is not None else await self._c.async_statistics_age_current()
-        rows = await self._c.async_delete_old_statistics(plan)
+        plan = plan if plan is not None else await self._c.statistics_age.async_current()
+        rows = await self._c.statistics_age.async_delete(plan)
         data = self._c.store.data
         if data.stats_keep_months or data.energy_stats_keep_months:
             data.stats_limits_applied = [data.stats_keep_months, data.energy_stats_keep_months]

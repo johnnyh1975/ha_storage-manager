@@ -79,15 +79,15 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def _cleanup(call: ServiceCall) -> ServiceResponse:
         coordinator = _coordinator(hass)
-        targets: list[str] = call.data.get("targets") or coordinator.safe_targets()
+        targets: list[str] = call.data.get("targets") or coordinator.safety.safe_targets()
         with errors.for_people():
             if call.data["dry_run"]:
-                preview = await coordinator.async_preview(targets)
+                preview = await coordinator.cleanup.async_preview(targets)
                 # the action selects when it runs: a plan id would be of no use here
                 preview.pop("plan_id", None)
                 shown: Any = {"dry_run": True, **preview}
                 return dict(shown)
-            result: Any = await coordinator.async_clean(targets)
+            result: Any = await coordinator.cleanup.async_clean(targets)
         if blocked := result["blocked"]:
             # nothing was deleted: an automation must not take this for done
             raise await errors.async_blocked(hass, blocked, what="cleanup_blocked")
@@ -119,7 +119,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def _set_retention(call: ServiceCall) -> None:
         coordinator = _coordinator(hass)
         with errors.for_people():
-            result = await coordinator.async_apply_recorder_changes(
+            result = await coordinator.retention.async_apply_recorder_changes(
                 retention={eid: call.data["tier"] for eid in call.data["entity_id"]},
                 purge_now=call.data["purge_now"],
             )
@@ -167,7 +167,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
 
     async def _test_notification(call: ServiceCall) -> ServiceResponse:
-        sent: list[Any] = list(await _coordinator(hass).async_send_test_notification())
+        sent: list[Any] = list(await _coordinator(hass).notifier.async_test())
         return {"sent": sent}
 
     async_register_admin_service(

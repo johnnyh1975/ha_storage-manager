@@ -206,7 +206,10 @@ async def test_entity_rows_with_registry(hass: HomeAssistant) -> None:
         "sensor", "test", "power", device_id=device.id, original_name="Power"
     )
     hass.states.async_set(reg.entity_id, "5")
-    rows = {r["entity_id"]: r for r in (await entry.runtime_data.async_entity_rows())["rows"]}
+    rows = {
+        r["entity_id"]: r
+        for r in (await entry.runtime_data.entity_list.async_entity_rows())["rows"]
+    }
     row = rows[reg.entity_id]
     assert row["name"] == "Power"
     assert row["area"] == "Kitchen"
@@ -396,7 +399,7 @@ async def test_entity_rows_facet_fields(hass: HomeAssistant) -> None:
     hass.states.async_set("sensor.facet_down", "unavailable")
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
-    rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
+    rows = {r["entity_id"]: r for r in (await coordinator.entity_list.async_entity_rows())["rows"]}
     live = rows["sensor.facet_live"]
     assert live["newest"] == pytest.approx(time.time(), abs=60)
     assert live["used"] == "no"
@@ -419,7 +422,9 @@ async def test_entity_rows_facet_fields(hass: HomeAssistant) -> None:
         return await real(ids)
 
     with patch.object(coordinator.usage, "async_get", _usage):
-        rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
+        rows = {
+            r["entity_id"]: r for r in (await coordinator.entity_list.async_entity_rows())["rows"]
+        }
     assert rows["sensor.facet_live"]["used"] is None
 
 
@@ -431,7 +436,7 @@ async def test_integration_names(hass: HomeAssistant) -> None:
     hass.states.async_set("sensor.plain", "1")
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
-    rows = await coordinator.async_entity_rows()
+    rows = await coordinator.entity_list.async_entity_rows()
     assert rows["integration_names"]["sensor"] == "Sensor"
     from custom_components.storage_manager.entity_list import _integration_names
 
@@ -582,7 +587,7 @@ async def test_disabled_entities_still_used_are_listed(prepared_hass: HomeAssist
     )
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    answer = await coordinator.async_entity_rows()
+    answer = await coordinator.entity_list.async_entity_rows()
     rows = {r["entity_id"]: r for r in answer["rows"]}
     assert rows[named.entity_id]["disabled"] is True
     assert rows[named.entity_id]["used"] == "yes"
@@ -812,7 +817,9 @@ async def test_the_runs_cut_nothing_while_the_use_is_in_doubt(
         coordinator.usage._at = 0  # noqa: SLF001
         purge = AsyncMock(return_value=0)
         with patch.object(database_mod, "async_purge_entities", purge):
-            await coordinator.async_run_retention(include_drop=hourly, include_daily=not hourly)
+            await coordinator.retention.async_run_retention(
+                include_drop=hourly, include_daily=not hourly
+            )
         return {e for call in purge.await_args_list for e in call.args[1]} & set(ids.values())
 
     assert await run() == set()
@@ -833,7 +840,7 @@ async def test_new_sensors_get_no_automatic_rule_while_the_use_is_unknown(
 ) -> None:
     """The automatic rule for new sensors waits too; it is applied once the use is known."""
     coordinator = (await setup_entry(hass)).runtime_data
-    coordinator.set_kind_auto({"noise": True})
+    coordinator.advice.set_kind_auto({"noise": True})
     ent = er.async_get(hass).async_get_or_create(
         "sensor", "sm_test", "n", suggested_object_id="new_rssi"
     )
@@ -851,7 +858,7 @@ async def test_new_sensors_get_no_automatic_rule_while_the_use_is_unknown(
         await coordinator.async_run_analysis()
     data = coordinator.store.data
     assert ent.entity_id not in data.retention and not data.auto_applied
-    assert await coordinator.async_apply_kind_auto() == [ent.entity_id]
+    assert await coordinator.advice.async_apply_kind_auto() == [ent.entity_id]
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -868,7 +875,7 @@ async def test_nothing_is_cut_for_a_day_after_a_programs_folder_vanished(
     with patch.object(outside_usage, "SHARE", str(share)):
         coordinator = (await setup_entry(hass)).runtime_data
         await hass.async_block_till_done(wait_background_tasks=True)
-        coordinator.set_kind_auto({"noise": True})
+        coordinator.advice.set_kind_auto({"noise": True})
         later = reg.async_get_or_create("sensor", "sm_test", "l", suggested_object_id="late_rssi")
         text = flows.read_text().replace(ent.entity_id, f"{ent.entity_id}, {later.entity_id}")
         flows.write_text(text)
@@ -890,7 +897,7 @@ async def test_nothing_is_cut_for_a_day_after_a_programs_folder_vanished(
                 await coordinator.group_rules.async_refresh_excluded({later.entity_id})
             excluded = later.entity_id in data.rule_excluded
             data.group_rules, data.rule_excluded = {}, []
-            auto = later.entity_id in await coordinator.async_apply_kind_auto()
+            auto = later.entity_id in await coordinator.advice.async_apply_kind_auto()
             return group, excluded, auto
 
         assert await cuts() == (False, False, False)

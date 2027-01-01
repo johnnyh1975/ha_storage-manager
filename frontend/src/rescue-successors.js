@@ -15,6 +15,7 @@ const has = (text, query) => text.toLowerCase().includes(query.trim().toLowerCas
 // 9.4 kWh a day, 0.042 as well
 const rate = (v) => (Math.abs(v) < 10 ? Number(v.toPrecision(2)) : Math.round(v));
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const RescueSuccessors = (Base) =>
   class extends Base {
     _oldWithout(p) {

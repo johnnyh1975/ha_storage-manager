@@ -83,12 +83,12 @@ async def test_every_place_says_the_same(hass: HomeAssistant) -> None:
     assert advisor.saving(facts, "7") == about
     stopped = {**_door(), "newest": time.time() - 8 * DAY}
     assert advisor.saving(coordinator.findings.entity_facts(DOOR, stopped), "7") == 100_000
-    assert coordinator.estimate_purge({7: [DOOR]}) == about
+    assert coordinator.rules.estimate_purge({7: [DOOR]}) == about
     with (
         patch.object(database, "async_purge_entities", AsyncMock(return_value=0)),
         patch.object(coordinator, "schedule_reanalysis"),
     ):
-        result = await coordinator.async_apply_recorder_changes(
+        result = await coordinator.retention.async_apply_recorder_changes(
             retention={DOOR: "7"}, skip_backup=True
         )
     assert result["blocked"] is None
@@ -103,8 +103,8 @@ async def test_every_place_says_the_same(hass: HomeAssistant) -> None:
     assert left["oldest"] == pytest.approx(time.time() - 10 * DAY, abs=60)
     assert coordinator.rules_enforced._young(DOOR, 7, time.time()) is False
     # the history is 7 days long now: a second cut starts from there
-    assert coordinator.estimate_purge({7: [DOOR]}) == pytest.approx(0, abs=10)
-    assert coordinator.estimate_purge({1: [DOOR]}) == pytest.approx(60_000, abs=100)
+    assert coordinator.rules.estimate_purge({7: [DOOR]}) == pytest.approx(0, abs=10)
+    assert coordinator.rules.estimate_purge({1: [DOOR]}) == pytest.approx(60_000, abs=100)
     # and a longer time brings nothing back
     coordinator.adjust_analysis({1: [DOOR]})
     coordinator.adjust_analysis({7: [DOOR]})
@@ -124,7 +124,7 @@ async def test_the_list_and_the_preview_carry_the_figures_the_panel_shows(
         **(coordinator.store.data.analysis or {}),
         "entities": {DOOR: door, "sensor.empty": {**door, "rows": 0, "est_state_bytes": 0}},
     }
-    rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
+    rows = {r["entity_id"]: r for r in (await coordinator.entity_list.async_entity_rows())["rows"]}
     assert rows[DOOR]["frees"] == {
         tier: pytest.approx(expected, abs=10)
         for tier, expected in {
@@ -137,13 +137,13 @@ async def test_the_list_and_the_preview_carry_the_figures_the_panel_shows(
     }
     assert rows["sensor.empty"]["frees"] == {}
     # 100 rows of 100 bytes a day, for the 20 days beyond the standard of 10
-    preview = await coordinator.async_apply_preview(
+    preview = await coordinator.retention.async_apply_preview(
         retention={DOOR: "30", "sensor.unknown": "365"}, excluded={}
     )
     assert preview["grows"] == pytest.approx(200_000, abs=100)
-    shorter = await coordinator.async_apply_preview(retention={DOOR: "7"}, excluded={})
+    shorter = await coordinator.retention.async_apply_preview(retention={DOOR: "7"}, excluded={})
     assert shorter["grows"] == 0
     # only what comes on top of how long it stays now: 365 days to 100 add nothing
     coordinator.store.data.retention[DOOR] = "365"
-    fewer = await coordinator.async_apply_preview(retention={DOOR: "100"}, excluded={})
+    fewer = await coordinator.retention.async_apply_preview(retention={DOOR: "100"}, excluded={})
     assert fewer["grows"] == 0
