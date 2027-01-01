@@ -39,6 +39,8 @@ class Supervisor:
         self.page: int | None = None  # answers with this status instead
         self.says: str | None = None  # or with this text
         self.sessions = 0  # the last one is good
+        self.may_start = asyncio.Event()  # cleared: the app's start takes until it is set
+        self.may_start.set()
         self.store = SimpleNamespace(
             addon_info=AsyncMock(return_value=SimpleNamespace(available=True)),
             install_addon=self._install,
@@ -59,6 +61,7 @@ class Supervisor:
         self.add("stopped")
 
     async def _start(self, slug: str) -> None:
+        await self.may_start.wait()
         self.done.append("start")
         self.installed[0]["state"] = "started"
 
@@ -196,11 +199,13 @@ async def test_a_page_that_does_not_answer(
     i = entry.runtime_data.influx
     apps.add("stopped")
     apps.page = 502
+    apps.may_start.clear()
     with patch.object(app_setup, "START_TIMEOUT", 0):
         status = await i.async_setup(install=False, copy=True)
         assert (status["setup_running"], status["setup"]["steps"]) == (True, ["start", "connect"])
         with pytest.raises(InfluxError, match="influx_busy"):
             await i.async_setup(install=False, copy=True)
+        apps.may_start.set()
         await i.setup.async_wait()
     status = await i.async_status()
     assert (status["setup"]["step"], status["setup"]["error"]) == ("start", "app_start")
