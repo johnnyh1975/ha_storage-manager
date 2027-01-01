@@ -98,7 +98,7 @@ class Retention:
 
     async def _check_tiers(self, tiers: Iterable[str]) -> None:
         tiers = set(tiers)
-        if any(long_days(t) for t in tiers) or self._c.keep_longer.by_hand:
+        if any(long_days(t) for t in tiers) or self._c.rules.by_hand:
             await self._c.async_refresh_locked()
         for tier in tiers:
             self._check_tier(tier)
@@ -106,9 +106,7 @@ class Retention:
     def _check_tier(self, tier: str) -> None:
         if not is_tier(tier):
             raise HomeAssistantError(f"Unknown tier {tier}")
-        if long_days(tier) > self._c.standard_days() and (
-            reason := self._c.keep_longer.unavailable()
-        ):
+        if long_days(tier) > self._c.rules.standard() and (reason := self._c.rules.unavailable()):
             raise HomeAssistantError(f"keep_longer_{reason}")
 
     async def async_apply_recorder_changes(
@@ -142,7 +140,7 @@ class Retention:
             raise_if_busy(self._c.lock)
         # what the entities had before: undo puts it back, or the next
         # retention run deletes the restored rows again
-        previous_tiers = {e: self.tier_of(e) for e in retention}
+        previous_tiers = {e: self._c.rules.tier_of(e) for e in retention}
         previous_excluded = {e: e in data.excluded for e in excluded}
 
         def save() -> None:
@@ -223,15 +221,8 @@ class Retention:
     ) -> dict[int, list[str]]:
         """Days kept -> entities that keep less after these changes than now."""
         rules = self._c.group_rules
-        after = rules.settings().with_entities(retention, excluded)
+        after = self._c.rules.settings().with_entities(retention, excluded)
         return await rules.async_shortened(after, {*retention, *excluded})
-
-    def tier_of(self, entity_id: str) -> str:
-        """The entity's own setting: a tier, "standard" against a rule, or "default"."""
-        data = self._c.store.data
-        if entity_id in data.retention:
-            return data.retention[entity_id]
-        return TIER_STANDARD if entity_id in data.group_optout else TIER_DEFAULT
 
     def set_tier(self, entity_id: str, tier: str, *, settle: bool = True) -> None:
         """Store an entity's own setting (no purge, no save).
@@ -255,10 +246,6 @@ class Retention:
         self._c.influx.archive.settle()
         self._c.keep_longer.note()
         self._c.renames.remember()
-
-    def estimate_purge(self, by_tier: dict[int, list[str]]) -> int:
-        """Rough bytes freed when purging entities down to keep_days."""
-        return self._estimate_purge(by_tier)
 
     async def async_purge_now(
         self,
@@ -284,7 +271,7 @@ class Retention:
             apply()
             return result
         raise_if_busy(self._c.lock)
-        expected = self._estimate_purge(by_tier)
+        expected = self._c.rules.estimate_purge(by_tier)
         result["estimate"] = expected
         async with self._c.lock:
             try:
@@ -310,7 +297,7 @@ class Retention:
                 self._c.set_busy(None)
             # what waited for its notice until this change: Undo puts the notice back
             cut = {e for ids in by_tier.values() for e in ids}
-            waited = {e: seen for e, seen in self._c.keep_longer.waiting().items() if e in cut}
+            waited = {e: seen for e, seen in self._c.rules.waiting().items() if e in cut}
             apply()
             self._c.store.schedule_save()
             info: dict[str, Any] = {
@@ -358,14 +345,14 @@ class Retention:
         await self._check_tiers(retention.values())
         rules = self._c.group_rules
         by_tier, archived = await rules.async_shortened_split(
-            rules.settings().with_entities(retention, excluded), {*retention, *excluded}
+            self._c.rules.settings().with_entities(retention, excluded), {*retention, *excluded}
         )
-        expected = self._estimate_purge(by_tier)
+        expected = self._c.rules.estimate_purge(by_tier)
         entities = sorted({e for ids in by_tier.values() for e in ids})
         planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
         # an own setting comes before every rule per device or integration
         # (also "Don't record"): the dialog says which ones it sets aside
-        reached = self._c.group_rules.resolve(own_too=True)
+        reached = self._c.rules.resolve(own_too=True)
         own = {
             **{e: t for e, t in retention.items() if t not in (TIER_DEFAULT, TIER_STANDARD)},
             **{e: TIER_EXCLUDED for e, flag in excluded.items() if flag},
@@ -385,21 +372,10 @@ class Retention:
             ),
         }
 
-    def _estimate_purge(self, by_tier: dict[int, list[str]]) -> int:
-        """Rough bytes freed when purging entities down to keep_days."""
-        analysis = self._c.store.data.analysis or {}
-        entities = analysis.get("entities") or {}
-        total = 0
-        for keep_days, entity_ids in by_tier.items():
-            for entity_id in entity_ids:
-                # long-term statistics are not touched by purge_entities
-                total += estimate.freed_bytes(entities.get(entity_id) or {}, keep_days)
-        return total
-
     def _estimate_growth(self, retention: dict[str, str]) -> int:
         """Rough bytes that come on top once the longer times have passed."""
         entities = (self._c.store.data.analysis or {}).get("entities") or {}
-        standard, now = self._c.standard_days(), self._c.keep_longer.days()
+        standard, now = self._c.rules.standard(), self._c.rules.days()
         added = {
             entity_id: long_days(tier) - max(standard, now.get(entity_id, 0))
             for entity_id, tier in retention.items()

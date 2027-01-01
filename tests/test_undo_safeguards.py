@@ -370,7 +370,7 @@ async def test_the_count_includes_members_of_a_rule_changed_again_since(
     back = coordinator.undo.settings_back(entry, 0)
     assert back["group_rules"] == {}  # changed since: Undo leaves it
     _back, kept, again = await coordinator.undo.async_without_shortening(back)
-    members = set(coordinator.group_rules.members("integration:plug"))
+    members = set(coordinator.rules.members("integration:plug"))
     assert x in members
     assert (kept, again) == (0, len(members))
 

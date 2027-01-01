@@ -67,7 +67,7 @@ PLUG = "integration:plug"
 
 
 def _tiers(coordinator: Any) -> dict[str, tuple[str, str]]:
-    found = coordinator.group_rules.resolve()
+    found = coordinator.rules.resolve()
     return {e: (r["tier"], r["rule"]) for e, r in found.items()}
 
 
@@ -101,7 +101,7 @@ async def test_which_rule_applies(hass: HomeAssistant) -> None:
     rules[PLUG] = "excluded"
     assert _tiers(c)["light.lamp"] == ("400", home["area"])
     # a rule for an area that is no longer than the standard does not count
-    with patch.object(c, "standard_days", return_value=500):
+    with patch.object(c.rules, "standard", return_value=500):
         assert _tiers(c)["light.lamp"] == ("excluded", PLUG)
 
 
@@ -132,7 +132,7 @@ async def test_an_area_is_kept_longer(hass: HomeAssistant, hass_ws_client) -> No
     await _old_rows(hass, 20)
     hass.states.async_set("sensor.outside", "1")
     with _restarted(c, 400):
-        assert c.keep_longer.days() == {"sensor.keep": 400, "sensor.other": 400, "light.lamp": 400}
+        assert c.rules.days() == {"sensor.keep": 400, "sensor.other": 400, "light.lamp": 400}
         assert (await c.async_group_rule(TEMP, "300", dry_run=True))["restart"] is False
         await c.async_keep_standard()
         await c.async_run_retention(include_drop=True, include_daily=True)
@@ -285,11 +285,11 @@ async def test_a_removed_device_waits_too(hass: HomeAssistant) -> None:
     c = await _coordinator(hass)
     home = await _home(hass)
     with await _kept(hass, c, home["device"]):
-        assert c.keep_longer.days()["sensor.keep"] == 400
+        assert c.rules.days()["sensor.keep"] == 400
         dr.async_get(hass).async_remove_device(home["id"])
         await hass.async_block_till_done()
         assert c.store.data.group_rules == {}
-        assert c.keep_longer.recorder_setting() == 400
+        assert c.rules.recorder_setting() == 400
         await c.async_keep_standard()
         await async_wait_recording_done(hass)
         assert (await _counts(hass))["sensor.keep"] == 3
@@ -306,12 +306,12 @@ async def test_a_rule_that_keeps_less_waits_as_well(hass: HomeAssistant) -> None
         c.keep_longer.check()
         dr.async_get(hass).async_update_device(home["id"], area_id=None)
         c.keep_longer.check()
-        assert c.keep_longer.days()["sensor.keep"] == 730
+        assert c.rules.days()["sensor.keep"] == 730
         assert "sensor.keep" not in await c.group_rules.async_due()
         for entity_id in c.store.data.keep_watch["pending"]:
             c.store.data.keep_watch["pending"][entity_id] -= NOTICE_SECONDS
         c.keep_longer.check()
-        assert c.keep_longer.days()["sensor.keep"] == 400
+        assert c.rules.days()["sensor.keep"] == 400
         assert (await c.group_rules.async_due())["sensor.keep"] == "400"
 
 
@@ -349,7 +349,7 @@ async def test_fewer_days_than_before_are_previewed_too(hass: HomeAssistant) -> 
         assert "sensor.keep" not in left
         assert left["sensor.other"] == 3
         # it was not in the preview (joined since): it waits for its notice
-        assert set(c.keep_longer.held()) == {"light.lamp", "sensor.other"}
+        assert set(c.rules.held()) == {"light.lamp", "sensor.other"}
 
 
 def test_stored_and_read_again() -> None:
@@ -434,7 +434,7 @@ async def test_a_rule_below_the_standard_raises_nothing(hass: HomeAssistant) -> 
     assert "purge_keep_days" not in (_block(hass) or {})
     with _restarted(c, 10):
         c.keep_longer.settle()
-        assert c.standard_days() == 10 and not c.keep_longer.enforced()
+        assert c.standard_days() == 10 and not c.rules.enforced()
 
 
 @pytest.mark.parametrize("tier", ["15", "standard"])
@@ -447,7 +447,7 @@ async def test_an_answer_by_another_setting_is_previewed(hass: HomeAssistant, ti
         c.keep_longer.check()
         dr.async_get(hass).async_update_device(home["id"], area_id=hall.id)
         c.keep_longer.check()
-        assert c.keep_longer.held()["sensor.keep"] == 400
+        assert c.rules.held()["sensor.keep"] == 400
         # a change about something else ends nothing
         shown = await c.async_apply_preview(retention={"sensor.outside": "3"}, excluded={})
         assert "sensor.keep" not in shown["entity_ids"]
@@ -477,8 +477,8 @@ async def test_a_notice_goes_along_with_a_rename(hass: HomeAssistant, looked: bo
         assert (await _counts(hass))["sensor.moved"] == 3
         await c.async_keep_standard()
         await async_wait_recording_done(hass)
-        assert c.keep_longer.held()["sensor.moved"] == 400
-        assert "sensor.keep" not in c.keep_longer.held()
+        assert c.rules.held()["sensor.moved"] == 400
+        assert "sensor.keep" not in c.rules.held()
         assert ("sensor.moved" in c.store.data.keep_watch["let"]) == looked
         assert (await _counts(hass)).get("sensor.moved") == 3
 
@@ -493,7 +493,7 @@ async def test_a_notice_where_both_names_have_rows(hass: HomeAssistant) -> None:
     watch["pending"]["sensor.old"] = 5.0
     watch["seen"]["sensor.new"] = [90, "area:x"]
     assert keep.follow_rename("sensor.old", "sensor.new")
-    assert keep.held() == {"sensor.old": 400, "sensor.new": 400}
+    assert c.rules.held() == {"sensor.old": 400, "sensor.new": 400}
     # one kept longer already stays as it is
     watch["seen"]["sensor.other"] = [30, "area:x"]
     assert keep.follow_rename("sensor.other", "sensor.new")
@@ -506,7 +506,7 @@ async def _moved(hass: HomeAssistant, c: Any, home: dict[str, str]) -> str:
     c.keep_longer.check()
     dr.async_get(hass).async_update_device(home["id"], area_id=hall.id)
     c.keep_longer.check()
-    assert c.keep_longer.held()["sensor.keep"] == 400
+    assert c.rules.held()["sensor.keep"] == 400
     return f"area:{hall.id}"
 
 
@@ -544,11 +544,11 @@ async def test_undo_of_an_answer_brings_the_notice_back(
             await c.async_apply_recorder_changes(excluded={keep: False})
         elif since:
             await c.async_group_rule(hall, None)
-        assert keep not in c.keep_longer.held()
+        assert keep not in c.rules.held()
         await c.async_undo(done["undo"]["id"])
         await async_wait_recording_done(hass)
         assert c.store.data.retention == {} and hall not in c.store.data.group_rules
-        assert c.keep_longer.held()[keep] == 400
+        assert c.rules.held()[keep] == 400
         await _night(hass, c)
         assert (await _counts(hass))[keep] == 3
 
@@ -565,7 +565,7 @@ async def test_a_newer_choice_stays_and_is_said(hass: HomeAssistant, newer: str)
         assert (await c.async_undo_preview(done["undo"]["id"]))["go_again"] == 1
         await c.async_undo(done["undo"]["id"])
         assert c.tier_of("sensor.keep") == newer
-        assert "sensor.keep" not in c.keep_longer.held()
+        assert "sensor.keep" not in c.rules.held()
 
 
 async def test_a_notice_that_comes_back_begins_afresh(hass: HomeAssistant) -> None:

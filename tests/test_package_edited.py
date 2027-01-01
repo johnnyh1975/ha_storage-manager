@@ -360,11 +360,11 @@ async def test_a_number_in_the_file_is_not_cut_to_the_standard(hass: HomeAssista
     coordinator = await _coordinator(hass)
     await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
     coordinator = await _start(hass, coordinator, 365)
-    assert coordinator.keep_longer.enforced()
+    assert coordinator.rules.enforced()
     file = _file(coordinator)
     file.write_text(file.read_text().replace("365", "500"))
     coordinator = await _start(hass, coordinator, 500)
-    assert not coordinator.keep_longer.enforced()
+    assert not coordinator.rules.enforced()
     assert coordinator.standard_days() == 500
     # a reload does not forget whose number it is
     entry = coordinator.config_entry
@@ -373,10 +373,10 @@ async def test_a_number_in_the_file_is_not_cut_to_the_standard(hass: HomeAssista
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     coordinator = entry.runtime_data
-    assert not coordinator.keep_longer.enforced()
+    assert not coordinator.rules.enforced()
     # written by Storage Manager and restarted: the standard holds again
     coordinator = await _start(hass, coordinator, 365)
-    assert coordinator.keep_longer.enforced()
+    assert coordinator.rules.enforced()
 
 
 async def test_a_line_put_back_by_hand_clears_no_statistics(hass: HomeAssistant) -> None:
@@ -517,13 +517,13 @@ async def test_a_number_taken_over_from_the_file_is_the_users(hass: HomeAssistan
     coordinator.store.data.package_written = {}
     file.write_text(own.replace("365", "500"))
     coordinator = await _start(hass, coordinator, 500)
-    assert not coordinator.keep_longer.enforced()
+    assert not coordinator.rules.enforced()
     # its own number again: the standard holds
     coordinator.store.data.package_written = {}
     coordinator.store.data.settings = {}
     file.write_text(own)
     coordinator = await _start(hass, coordinator, 365)
-    assert coordinator.keep_longer.enforced()
+    assert coordinator.rules.enforced()
 
 
 async def test_the_repair_ends_when_the_file_is_back(hass: HomeAssistant) -> None:
@@ -911,7 +911,7 @@ async def test_days_raised_by_hand_survive_a_longer_entity(hass: HomeAssistant, 
     assert days == max(365, int(tier))
     coordinator = await _start(hass, coordinator, days)
     assert coordinator.standard_days() == 365
-    assert coordinator.keep_longer.enforced() is (tier == "730")
+    assert coordinator.rules.enforced() is (tier == "730")
     # and it stays so once the entity is like the others again
     await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "default"})
     assert _block(hass)["purge_keep_days"] == 365

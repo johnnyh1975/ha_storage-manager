@@ -119,6 +119,7 @@ from .recorder_settings import (
 )
 from .renames import Renames
 from .retention import Retention
+from .retention_rules import Rules
 from .safety_service import Safety
 from .small_backups import SmallBackups
 from .statistics_age import StatisticsAge
@@ -160,6 +161,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         """Initialize."""
         self.options = {**DEFAULT_OPTIONS, **entry.options}
         self.setup_at = time.time()
+        self.rules = Rules(self)
         self.undo = UndoService(self)
         self.dead = DeadEntities(self)
         self.statistics_age = StatisticsAge(self)
@@ -351,7 +353,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             data.unreadable = []
             self.store.schedule_save()
         # a file taken over: only the number an entity kept longer needs is ours
-        ours = self.keep_longer.needed() if adopted else None
+        ours = self.rules.needed() if adopted else None
         self.package_days_ours = hass.data.setdefault(
             PACKAGE_DAYS_OURS,
             current.get("purge_keep_days") == (ours or data.package_written.get("purge_keep_days")),
@@ -536,7 +538,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
                 "dialect": (analysis or {}).get("dialect"),
                 "engine": database.engine(hass),
                 "schema": self.schema,
-                "keep_days": self.standard_days(),
+                "keep_days": self.rules.standard(),
                 "analysis_at": (analysis or {}).get("generated_at"),
                 "analysis_running": self.analysis_running,
                 "analysis_progress": self.analysis_progress,
@@ -1034,7 +1036,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         writes over an edited file; closed without a yes, the next call writes
         (the entities page, or an update once the repair had its time).
         """
-        before, standard = "purge_keep_days" in self.locked_settings, self.standard_days()
+        before, standard = "purge_keep_days" in self.locked_settings, self.rules.standard()
         try:
             self.locked_settings = await self.hass.async_add_executor_job(
                 partial(
@@ -1077,8 +1079,8 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         self.days_to_write = not written or (ask and self.recorder_settings.file_edited())
 
     def standard_days(self) -> int:
-        """Days of history kept by what has no setting of its own (keep_longer.py)."""
-        return self.keep_longer.standard()
+        """Days of history kept by what has no setting of its own (retention_rules.py)."""
+        return self.rules.standard()
 
     async def async_keep_standard(self) -> int:
         """Delete what the standard no longer keeps while single entities are kept longer."""
@@ -1806,11 +1808,11 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     def estimate_purge(self, by_tier: dict[int, list[str]]) -> int:
         """Rough bytes freed when purging entities down to keep_days (retention.py)."""
-        return self.retention.estimate_purge(by_tier)
+        return self.rules.estimate_purge(by_tier)
 
     def tier_of(self, entity_id: str) -> str:
         """An entity's own retention setting (retention.py)."""
-        return self.retention.tier_of(entity_id)
+        return self.rules.tier_of(entity_id)
 
     def set_tier(self, entity_id: str, tier: str) -> None:
         """Store an entity's own retention setting (retention.py)."""

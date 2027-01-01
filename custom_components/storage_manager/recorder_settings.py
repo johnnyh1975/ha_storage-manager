@@ -133,7 +133,7 @@ class RecorderSettings:
         excluded = sorted({*data.excluded, *data.rule_excluded})
         # what the user's own YAML sets is theirs: twice the same key breaks the configuration
         settings = {k: v for k, v in data.settings.items() if k not in self._c.locked_settings}
-        if longest := self._c.keep_longer.recorder_setting():
+        if longest := self._c.rules.recorder_setting():
             # entities kept longer: Home Assistant's purge must not take their history
             settings["purge_keep_days"] = max(longest, int(settings.get("purge_keep_days") or 0))
         return recorder_config.build_block(
@@ -194,10 +194,10 @@ class RecorderSettings:
         data, instance = self._c.store.data, get_instance(self._c.hass)
         after = {**self._c.locked_settings, **self.desired_block()}
         days = int(after.get("purge_keep_days") or HA_DEFAULT_KEEP_DAYS)
-        if self._c.keep_longer.recorder_setting() or days in data.standard_asked:
+        if self._c.rules.recorder_setting() or days in data.standard_asked:
             days = data.standard_days or data.settings.get("purge_keep_days") or days
         return (
-            self._c.standard_days() if instance.auto_purge else None,
+            self._c.rules.standard() if instance.auto_purge else None,
             days if after.get("auto_purge", True) else None,
         )
 
@@ -237,15 +237,15 @@ class RecorderSettings:
             "unwritten": sorted(desired ^ written),
             "file_edited": self.file_edited(),
             "yaml_filters": self._c.yaml_filters,
-            "keep_days": self._c.standard_days(),
+            "keep_days": self._c.rules.standard(),
             "tiers": dict(RETENTION_TIERS),
             "filters": {k: data.filters.get(k, []) for k in recorder_config.FILTER_KEYS},
             "exclusion_orphans": self.exclusion_orphans(),
             "settings": self.settings_shown(),
-            "locked_settings": self._c.keep_longer.locked_settings(),
+            "locked_settings": self._c.rules.locked_settings(),
             "keep_longer": self._c.keep_longer.status(),
             "effective_settings": {
-                "purge_keep_days": self._c.standard_days(),
+                "purge_keep_days": self._c.rules.standard(),
                 "commit_interval": instance.commit_interval,
                 "auto_purge": instance.auto_purge,
                 "auto_repack": instance.auto_repack,
@@ -307,7 +307,7 @@ class RecorderSettings:
         days = self._set_by_hand(decided).get("purge_keep_days")
         if (
             days is None
-            or not self._c.keep_longer.recorder_setting()
+            or not self._c.rules.recorder_setting()
             or not int(data.settings.get("purge_keep_days") or HA_DEFAULT_KEEP_DAYS)
             < days
             <= int(desired["purge_keep_days"])

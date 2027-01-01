@@ -142,7 +142,7 @@ class DbStorageImport:
         """Why this tier is too short: what reads the history longer (known use only).
 
         The same use that keeps a rule per device or integration away
-        (group_rules.protects): a card showing more days, a history helper.
+        (retention_rules.protects): a card showing more days, a history helper.
         """
         return [
             reason
@@ -166,12 +166,12 @@ class DbStorageImport:
         """
         rules, settings = await self._stored()
         known = self._c.known_entities()
-        keep_days = self._c.standard_days()
+        keep_days = self._c.rules.standard()
         data = self._c.store.data
         candidates = {
             e
             for e, days in rules.items()
-            if e in known and self._c.tier_of(e) == TIER_DEFAULT and e not in data.excluded
+            if e in known and self._c.rules.tier_of(e) == TIER_DEFAULT and e not in data.excluded
         }
         usage = await self._c.async_usage(candidates) if candidates else {}
         items: list[Rule] = []
@@ -180,7 +180,7 @@ class DbStorageImport:
             reasons: list[str] = []
             if entity_id not in known:
                 group = "gone"
-            elif self._c.tier_of(entity_id) != TIER_DEFAULT or entity_id in data.excluded:
+            elif self._c.rules.tier_of(entity_id) != TIER_DEFAULT or entity_id in data.excluded:
                 group = "own"
             elif tier is None or RETENTION_TIERS[tier] >= keep_days:
                 group, tier = "longer", None

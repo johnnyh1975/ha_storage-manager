@@ -180,7 +180,7 @@ class DeadEntities:
             # lock) counts as use: not offered until it can be told again
             in_use = used is not None and (used.used or used.unknown)
             # kept longer or forever on purpose: not offered, and said why
-            kept = entity_id in data.stats_forever or self._c.keep_longer.is_longer(
+            kept = entity_id in data.stats_forever or self._c.rules.is_longer(
                 data.retention.get(entity_id)
             )
             item: Dead = {

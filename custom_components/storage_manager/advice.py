@@ -272,11 +272,11 @@ class Advice:
         candidates = {e for e in entities if e in known}
         usage = await self._c.async_usage(candidates)
         total = int(sum(i.get("est_bytes", 0) for i in entities.values()))
-        keep_days = self._c.standard_days()
+        keep_days = self._c.rules.standard()
         advice: dict[str, EntityAdvice] = {}
         all_facts = {e: self.facts(e, entities[e]) for e in candidates}
         # kept longer by a rule on purpose: nothing recommends less for them
-        for entity_id, days in self._c.keep_longer.rule_days().items():
+        for entity_id, days in self._c.rules.rule_days().items():
             if entity_id in all_facts:
                 all_facts[entity_id] = replace(all_facts[entity_id], current=str(days))
         policy = self._c.store.data.kind_rules
@@ -540,14 +540,14 @@ class Advice:
         """Estimated change in state history for other global retention values."""
         data = self._c.store.data
         entities = (data.analysis or {}).get("entities") or {}
-        keep_days = self._c.standard_days()
+        keep_days = self._c.rules.standard()
         return [
             advisor.retention_whatif(
                 entities,
                 keep_days=keep_days,
                 days=d,
                 tiers={
-                    **{e: str(d) for e, d in self._c.keep_longer.rule_days().items()},
+                    **{e: str(d) for e, d in self._c.rules.rule_days().items()},
                     **data.retention,
                 },
                 excluded=set(data.excluded),
@@ -577,7 +577,7 @@ class Advice:
         ent_reg = er.async_get(self._c.hass)
         known = self._c.known_entities()
         # a rule of the device or integration is a decision too
-        covered = self._c.group_rules.resolve()
+        covered = self._c.rules.resolve()
         skip = {
             *data.retention,
             *data.excluded,
@@ -604,7 +604,7 @@ class Advice:
         if not found:
             return []
         usage = await self._c.async_usage(set(found))
-        keep_days = self._c.standard_days()
+        keep_days = self._c.rules.standard()
         retention: dict[str, str] = {}
         excluded: dict[str, bool] = {}
         for entity_id, facts in found.items():

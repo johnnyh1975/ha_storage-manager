@@ -67,7 +67,7 @@ class Outlook:
         """Bytes the long-term statistics grow by."""
         data = self._c.store.data
         known = self._c.known_entities()
-        short = SHORT_ROWS_PER_DAY * self._c.standard_days()
+        short = SHORT_ROWS_PER_DAY * self._c.rules.standard()
         grown = 0.0
         for statistic_id, info in statistics.items():
             rows = int(info.get("rows") or 0)
@@ -97,7 +97,7 @@ class Outlook:
         data = c.store.data
         rules = await c.group_rules.async_enforced()
         excluded = {*data.excluded, *data.rule_excluded}
-        standard = c.standard_days()
+        standard = c.rules.standard()
         known = c.known_entities()
 
         def window(entity_id: str) -> float:

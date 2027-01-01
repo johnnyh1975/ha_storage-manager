@@ -36,7 +36,7 @@ UNDO_PURGE_WAIT = 300
 if TYPE_CHECKING:
     from .cleanup import Selection
     from .coordinator import StorageCoordinator
-    from .group_rules import Settings
+    from .retention_rules import Settings
     from .store import LogEntry
 
 _LOGGER = logging.getLogger(__name__)
@@ -646,7 +646,7 @@ class UndoService:
             "retention": {
                 now_id(e): [old, new]
                 for e, (old, new) in (revert.get("retention") or {}).items()
-                if self._c.tier_of(now_id(e)) == new
+                if self._c.rules.tier_of(now_id(e)) == new
             },
             "group_rules": {
                 k: [old, new]
@@ -689,7 +689,7 @@ class UndoService:
         (a newer change, a rule, a setting left in place): their restored
         history older than that goes again with the nightly run.
         """
-        rules = self._c.group_rules
+        rules = self._c.rules
         view = rules.settings()
         kept = 0
         # these wait for their notice again (_apply_settings): nothing goes unasked
@@ -701,7 +701,7 @@ class UndoService:
             candidate = view.with_entities({entity_id: old}, {})
             # archived ones too: they would go at night
             if entity_id not in waits and any(
-                await rules.async_shortened_split(candidate, {entity_id}, strict=True)
+                await self._c.group_rules.async_shortened_split(candidate, {entity_id}, strict=True)
             ):
                 kept += 1
                 continue
@@ -714,7 +714,9 @@ class UndoService:
             candidate = view.with_rule(key, old)
             reached = self._members(key) - waits.keys()
             if any(
-                await rules.async_shortened_split(candidate, reached, strict=True, confirms=reached)
+                await self._c.group_rules.async_shortened_split(
+                    candidate, reached, strict=True, confirms=reached
+                )
             ):
                 kept += 1
                 continue
@@ -723,8 +725,8 @@ class UndoService:
         excluded = back.get("excluded")
         if isinstance(excluded, dict):
             view = view.with_entities({}, {e: False for e, lifted in excluded.items() if lifted})
-        tiers = await rules.async_enforced(view, strict=True)
-        standard = self._c.standard_days()
+        tiers = await self._c.group_rules.async_enforced(view, strict=True)
+        standard = self._c.rules.standard()
         again = 0
         # a rule's entities too: an Undo of a rule per device or integration
         # leaves them to what is in force (the rule kept, a rule set since),
@@ -752,7 +754,7 @@ class UndoService:
     def _members(self, key: str) -> set[str]:
         """The entities a rule key names; none for a key a damaged note holds."""
         try:
-            return set(self._c.group_rules.members(key))
+            return set(self._c.rules.members(key))
         except HomeAssistantError:
             return set()
 
@@ -778,7 +780,7 @@ class UndoService:
         data.stats_off = sorted(set(data.stats_off) - statistics_on)
         self._c.unused.forget_sweeps(statistics_on)
         for entity_id, (old, new) in _pairs(back.get("retention")).items():
-            if is_tier(old) and self._c.tier_of(entity_id) == new:
+            if is_tier(old) and self._c.rules.tier_of(entity_id) == new:
                 self._c.retention.set_tier(entity_id, old, settle=False)
                 done["retention"][entity_id] = old
         self._c.retention.settled()
@@ -795,7 +797,7 @@ class UndoService:
                     data.group_rules[key] = old
                 done["group_rules"][key] = old
                 self._c.keep_longer.confirm(self._members(key))
-        view, waits = self._c.group_rules.settings(), _waited(back)
+        view, waits = self._c.rules.settings(), _waited(back)
         self._c.keep_longer.wait_again(
             {e: seen for e, seen in waits.items() if self._waits_again(e, waits, view)}
         )

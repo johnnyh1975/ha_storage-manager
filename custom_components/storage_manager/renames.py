@@ -46,7 +46,7 @@ class Renames:
     def _shortens(self, tier: Any) -> bool:
         """Whether a tier keeps no more than the standard: it can only cost history."""
         days = tier_days(tier)
-        return days is not None and days <= self._c.standard_days()
+        return days is not None and days <= self._c.rules.standard()
 
     async def async_follow(self, old: str, new: str) -> list[str]:
         """Move everything kept for old to new. Returns what moved."""
@@ -82,7 +82,7 @@ class Renames:
         ]
 
         longer = long_days(data.retention.get(old))
-        if not self._c.keep_longer.is_longer(data.retention.get(old)):
+        if not self._c.rules.is_longer(data.retention.get(old)):
             longer = 0
         if longer > long_days(data.retention.get(new)):
             # kept longer: that wins over a tier the new id still has. The old id
