@@ -580,7 +580,8 @@ def forget_latest_rows(hass: HomeAssistant, session: Session, metadata_ids: list
         _LOGGER.debug("Could not refresh the recorder's 5-minute run cache", exc_info=True)
 
 
-def _similar(a: str, b: str) -> float:
+def similar(a: str, b: str) -> float:
+    """How alike two entity ids are, 0 to 1."""
     return SequenceMatcher(None, a.split(".", 1)[-1], b.split(".", 1)[-1]).ratio()
 
 
@@ -774,7 +775,7 @@ class StatisticMove:
                 {
                     "entity_id": state.entity_id,
                     "name": state.name,
-                    "score": round(_similar(statistic_id, state.entity_id), 3),
+                    "score": round(similar(statistic_id, state.entity_id), 3),
                 }
             )
         found.sort(key=lambda item: (-item["score"], item["entity_id"]))

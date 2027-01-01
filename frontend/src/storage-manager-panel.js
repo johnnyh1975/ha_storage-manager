@@ -22,6 +22,7 @@ import { InfluxSection } from "./influx-section.js";
 import { DeletePreview } from "./delete-preview.js";
 import { SettingsCopy } from "./settings-copy.js";
 import { RescueSection } from "./rescue-section.js";
+import { RescueSuccessors } from "./rescue-successors.js";
 import { SmallBackups } from "./small-backups.js";
 import { styles } from "./styles.js";
 import "./components/sm-dialog.js";
@@ -97,7 +98,7 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(InfluxRefused(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(MeterJumps(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))))))))))))) {
+class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(InfluxRefused(RescueSection(RescueSuccessors(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(MeterJumps(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement)))))))))))))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },

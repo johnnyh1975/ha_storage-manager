@@ -56,6 +56,8 @@ TABLES = ("statistics_meta", "statistics")
 META_NEEDS = {"statistic_id", "unit_of_measurement", "has_sum"}
 
 type Gaps = list[tuple[int, int]]
+# how many hours, the first and the last
+type Span = tuple[int, float, float]
 
 
 class SalvageError(Exception):
@@ -535,6 +537,33 @@ def starts(work: Path, metadata_id: int) -> list[float]:
     with closing(sqlite3.connect(f"{work.absolute().as_uri()}?mode=ro", uri=True)) as conn:
         query = "SELECT start FROM hours WHERE m = ? ORDER BY start"
         return [float(start) for (start,) in conn.execute(query, (metadata_id,))]
+
+
+def spans(work: Path) -> dict[int, Span]:
+    """How many hours there are of each statistic, the first and the last."""
+    with closing(sqlite3.connect(f"{work.absolute().as_uri()}?mode=ro", uri=True)) as conn:
+        query = "SELECT m, COUNT(*), MIN(start), MAX(start) FROM hours GROUP BY m"
+        return {int(m): (int(n), float(a), float(b)) for m, n, a, b in conn.execute(query)}
+
+
+def put(work: Path, rows: dict[int, list[Hour]], first_id: int) -> None:
+    """Keep hours put together from others: these, and no longer those from ``first_id`` on."""
+    columns = ("start", *KEPT)
+    try:
+        with closing(sqlite3.connect(work)) as conn:
+            conn.execute("DELETE FROM hours WHERE m >= ?", (first_id,))
+            conn.executemany(
+                f"INSERT INTO hours (m, {', '.join(columns)}) "  # noqa: S608 - fixed names
+                f"VALUES ({', '.join('?' * (len(columns) + 1))})",
+                [
+                    (statistic, *(row[name] for name in columns))  # type: ignore[literal-required]
+                    for statistic, hours in rows.items()
+                    for row in hours
+                ],
+            )
+            conn.commit()
+    except sqlite3.Error as err:
+        raise SalvageError("no_space", str(err)) from err
 
 
 def _backed(a: Hour, b: Hour) -> bool | None:

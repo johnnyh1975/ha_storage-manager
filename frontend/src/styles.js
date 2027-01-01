@@ -889,6 +889,7 @@ export const styles = css`
     overflow: auto;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
   }
+  @media (min-width: 900px) { .dialog.wide { width: 860px; } }
   .dialog #dialog-title { margin: 0 0 12px; font-size: 20px; font-weight: 400; }
   .dialog ul { padding-left: 18px; margin: 8px 0; }
   .dialog li { margin: 4px 0; overflow-wrap: anywhere; }
@@ -1583,6 +1584,21 @@ export const styles = css`
     border: 1px solid var(--secondary-text-color, #727272); color: var(--primary-text-color); background: var(--card-background-color, #fff);
   }
   .rescue-more input[aria-invalid] { border-color: var(--error-color, #db4437); }
+  .rescue-ask { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3)); }
+  .rescue-ask > ha-icon { flex: none; margin-inline-start: 12px; --mdc-icon-size: 20px; color: var(--secondary-text-color, #727272); }
+  .rescue-ask .btn { margin-top: 10px; }
+  .dialog ul.rescue-olds { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 0 32px; }
+  .dialog ul.rescue-olds > li { margin: 0; padding: 12px 0; border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3)); }
+  .rescue-olds li > b { font-weight: 500; }
+  .rescue-olds li > span, .rescue-to > span > span, .rescue-pick label > span > span { display: block; }
+  .rescue-olds li > .btn { margin-top: 8px; }
+  .rescue-olds li > .rescue-line { display: flex; margin-top: 6px; }
+  .rescue-to { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .rescue-to > ha-icon { flex: none; --mdc-icon-size: 20px; }
+  .rescue-to > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .rescue-to .linklike { min-height: 44px; flex: none; }
+  .dialog fieldset.rescue-pick { max-height: none; }
+  .rescue-pick label > span { min-width: 0; overflow-wrap: anywhere; }
   .rescue-back { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
   @media (pointer: coarse) {
     .dialog fieldset.move-pick label { min-height: 44px; }
