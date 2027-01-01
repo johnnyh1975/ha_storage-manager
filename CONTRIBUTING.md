@@ -19,6 +19,8 @@ bash scripts/check_all.sh   # ruff, mypy --strict, translations, versions and li
 python -m pytest tests -n auto --dburl="postgresql://user@localhost/sm_test" --drop-existing-db
 # load tests on a generated database (see docs/load-tests.md)
 python -m pytest tests/load -s --load-rows=2000000
+# several simulated weeks, hour by hour (same page)
+python -m pytest tests/load/test_long_run.py -s --simulated-days=42
 ```
 
 ## Standards
