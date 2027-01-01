@@ -22,6 +22,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from . import database
+from .meter_jumps import Jumps
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -69,6 +70,8 @@ class Report(TypedDict):
     # None: could not be read
     gaps: Gaps | None
     duplicates: int | None
+    # hours that show a use that hardly was (meter_jumps.py); None: could not be read
+    jumps: NotRequired[Jumps | None]
 
 
 def _plain(value: Any) -> Any:

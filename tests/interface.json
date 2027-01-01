@@ -346,6 +346,22 @@
       "language": "optional",
       "request_id": "optional"
     },
+    "storage_manager/meter_jump": {
+      "at": "required",
+      "metadata_id": "required",
+      "request_id": "optional"
+    },
+    "storage_manager/meter_jump_correct": {
+      "at": "required",
+      "metadata_id": "required",
+      "request_id": "optional"
+    },
+    "storage_manager/meter_jump_hide": {
+      "at": "required",
+      "hidden": "required",
+      "metadata_id": "required",
+      "request_id": "optional"
+    },
     "storage_manager/migration_seen": {
       "request_id": "optional",
       "source": "required"

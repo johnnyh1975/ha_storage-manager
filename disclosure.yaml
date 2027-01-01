@@ -219,6 +219,8 @@ home_assistant_access:
     purpose: >-
       Reads and deletes recorder history and statistics of the entities you
       choose or your rules reach; that can include device trackers and zones.
+      Looks through the statistics of your meters for hours counted twice, and
+      corrects the totals of one when you confirm it (Undo for 14 days).
   - uses: actions
     actions:
       - recorder.purge

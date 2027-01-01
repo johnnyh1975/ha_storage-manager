@@ -88,6 +88,13 @@ class Moved(TypedDict):
     mode: str | None
 
 
+class CorrectedJump(TypedDict):
+    """A correction of a meter that Undo takes back."""
+
+    statistic_id: str
+    at: float | None
+
+
 class Rescued(TypedDict):
     """A rescue whose hours go again."""
 
@@ -139,6 +146,7 @@ class Preview(TypedDict):
     # one of these when it is no cleanup
     moved: NotRequired[Moved]
     rescued: NotRequired[Rescued]
+    corrected: NotRequired[CorrectedJump]
     influx: NotRequired[OfInflux]
 
 
@@ -152,6 +160,8 @@ class Undone(TypedDict, total=False):
     # of a rescue: hours taken out again, and statistics changed since, which stay
     removed: int
     changed: int
+    # of a correction: statistics whose sums are as before again
+    corrected: int
     # dead entities enabled again
     enabled: list[str]
     # as in PutBack
@@ -414,6 +424,8 @@ class UndoService:
             wrote = undo.rescued_statistics(details.get("written") or {})
             wrote.add(str(details.get("open")))
             names = {str(i["statistic_id"]) for i in rescued if str(i["metadata_id"]) in wrote}
+        elif corrected := spec.get("corrected"):
+            names = {c["statistic_id"] for c in corrected}
         elif spec:
             names = {*(spec.get("statistics") or []), *(spec.get("old_statistics") or [])}
         else:
@@ -595,6 +607,12 @@ class UndoService:
                 "statistic_id": moved.get("statistic_id"),
                 "target": moved.get("target"),
                 "mode": moved.get("mode"),
+            }
+        if corrected := spec.pop("corrected", None):
+            # the sums rise again; where by how much is long
+            info["corrected"] = {
+                "statistic_id": corrected[0]["statistic_id"],
+                "at": details.get("at"),
             }
         if spec.pop("rescued", None) is not None:
             # hours that were added go again; the list itself is long
@@ -856,18 +874,7 @@ class UndoService:
         if preview["free"] < preview["need"]:
             raise HomeAssistantError("undo_no_space")
         raise_if_busy(self._c.lock)
-        path = undo.path_for(self._c.hass.config.config_dir, undo_id)
         result: Undone = {}
-
-        def job(instance: Any) -> None:
-            renames = [list(r) for r in self._c.store.data.renamed]
-            found: undo.Restored = database.run_write(
-                instance, lambda s: undo.restore(s, path, renames)
-            )
-            result["added"] = found["added"]
-            result["skipped"] = found["skipped"]
-            result["recreated"] = found["recreated"]
-            undo.reset_caches(instance)
 
         async with self._c.lock:
             # a purge that outlasted its wait goes on in batches that re-queue
@@ -885,19 +892,7 @@ class UndoService:
             )
             await self._c.store.async_mark_running("undo", {"undo_id": undo_id, REVERTS_KEY: back})
             try:
-                if preview.get("moved"):
-                    entry = self.entry(undo_id)
-                    result["added"] = await self._c.statistic_move.async_revert(entry)
-                elif preview.get("rescued"):
-                    header = await self._c.hass.async_add_executor_job(undo.describe, path)
-                    taken = await self._c.rescue.async_revert(
-                        header["spec"]["rescued"],
-                        float(header["created"]),
-                        self._details(undo_id),
-                    )
-                    result["removed"], result["changed"] = taken["removed"], taken["changed"]
-                elif not await async_run_on_recorder(self._c.hass, job):  # pragma: no cover
-                    raise HomeAssistantError("undo_unavailable")
+                await self._async_put_back(preview, undo_id, result)
             except Exception as err:
                 # rows committed before the failure stay: said in the activity
                 # (doing it again is safe, rows already back are skipped), and
@@ -962,6 +957,39 @@ class UndoService:
         # what was put back, not what the preview offered: a choice made
         # meanwhile stayed
         return {**result, "enabled": preview["enable"], **done}
+
+    async def _async_put_back(self, preview: Preview, undo_id: str, result: Undone) -> None:
+        """What was done to the database, each kind in its own way; ``result`` says how much."""
+        path = undo.path_for(self._c.hass.config.config_dir, undo_id)
+
+        def rows(instance: Any) -> None:
+            renames = [list(r) for r in self._c.store.data.renamed]
+            found: undo.Restored = database.run_write(
+                instance, lambda s: undo.restore(s, path, renames)
+            )
+            result["added"] = found["added"]
+            result["skipped"] = found["skipped"]
+            result["recreated"] = found["recreated"]
+            undo.reset_caches(instance)
+
+        if preview.get("moved"):
+            entry = self.entry(undo_id)
+            result["added"] = await self._c.statistic_move.async_revert(entry)
+        elif preview.get("rescued"):
+            header = await self._c.hass.async_add_executor_job(undo.describe, path)
+            taken = await self._c.rescue.async_revert(
+                header["spec"]["rescued"],
+                float(header["created"]),
+                self._details(undo_id),
+            )
+            result["removed"], result["changed"] = taken["removed"], taken["changed"]
+        elif preview.get("corrected"):
+            header = await self._c.hass.async_add_executor_job(undo.describe, path)
+            items = header["spec"]["corrected"]
+            left = await self._c.meter_jumps.async_revert(items, float(header["created"]))
+            result["changed"], result["corrected"] = left, len(items) - left
+        elif not await async_run_on_recorder(self._c.hass, rows):  # pragma: no cover
+            raise HomeAssistantError("undo_unavailable")
 
     async def async_settings_after_cut(self, back: SettingsBack) -> int:
         """At the start after an Undo a stop cut short: the change's settings back.

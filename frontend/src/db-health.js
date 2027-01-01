@@ -55,6 +55,7 @@ export const DbHealth = (Base) =>
           ${tile("fine", "mdi:check-circle-outline", fine, all ? "hs_all_fine" : "hs_fine")}
         </div>
         ${[...look, ...infos].map((c) => this._dbHealthPart(c, growth))}
+        ${this._jumpPart(checks.find((c) => c.key === "statistics")?.values?.jumps)}
         ${this._gapPart(checks.find((c) => c.key === "statistics")?.values?.gaps)}
         ${rest.length
           ? html`<button class="linklike small checks-more" aria-expanded=${open ? "true" : "false"}
@@ -88,6 +89,8 @@ export const DbHealth = (Base) =>
       const twice = values.duplicates
         ? html`<p class="muted small">${t("stat_duplicates", { count: number(values.duplicates, this.lang) })}</p>`
         : nothing;
+      // a possible jump of a meter has a part of its own (meter-jumps.js)
+      if (!values.count && !values.duplicates) return nothing;
       if (!values.count) return this._hsPart(status, PART_ICONS[status], t("hs_stat_twice"), twice);
       return this._hsPart(status, PART_ICONS[status], t("hs_stat_title", { n: number(values.count, this.lang) }), html`
         <p class="muted small">${t("hs_stat_sub")}</p>${twice}

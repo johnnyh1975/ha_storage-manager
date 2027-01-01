@@ -905,6 +905,8 @@ class ManagerData:
     attestations: dict[str, str] = field(default_factory=dict)
     # backup warnings a person hid {check: what it was about} (health.mark_hidden)
     hidden_checks: dict[str, str] = field(default_factory=dict)
+    # jumps of meters taken for right: "statistic:hour" (meter_jumps.py)
+    jumps_fine: list[str] = field(default_factory=list)
     # file categories the cleanup leaves alone (files.KEEPABLE)
     kept_files: list[str] = field(default_factory=list)
     # backups a person keeps: no thinning of ours deletes them (thinning.async_keep)
@@ -1039,6 +1041,7 @@ class ManagerData:
             ],
             integrity=data.get("integrity"),
             attestations={str(k): str(v) for k, v in _mapping(data.get("attestations")).items()},
+            jumps_fine=[str(k) for k in _sequence(data.get("jumps_fine"))],
             hidden_checks={str(k): str(v) for k, v in _mapping(data.get("hidden_checks")).items()},
             kept_files=sorted({str(k) for k in _sequence(data.get("kept_files"))}),
             kept_backups=sorted({str(b) for b in _sequence(data.get("kept_backups"))}),
@@ -1200,6 +1203,7 @@ class ManagerData:
             "integrity": self.integrity,
             "attestations": self.attestations,
             "hidden_checks": self.hidden_checks,
+            "jumps_fine": self.jumps_fine,
             "kept_files": self.kept_files,
             "kept_backups": self.kept_backups,
             "hidden_unseen": self.hidden_unseen,
